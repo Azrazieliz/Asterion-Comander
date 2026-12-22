@@ -138,10 +138,22 @@ public final class ControlRepositoryAcquisitionJniTest {
         check(declaration,"Actual indexed Rust declaration is not accessible to shared reasoning");
         check(!admitted.evidence().toString().contains(marker),"Reviewed index copied unrelated original source bytes");
         JSONObject rustEntry=new JSONObject().put("language","rust").put("path","src/task.rs").put("symbol","build"),rustCaller=new JSONObject().put("language","rust").put("path","src/task.rs").put("symbol","compose");
+        String sourceRun=runtime.submitRepositoryExecution(rustIndex,rustIndexResult.getString("snapshotDigest"),rustEntry,new JSONObject().put("name","owned original"));
+        JSONObject sourceRunTask=await(work,sourceRun),sourceRunResult=sourceRunTask.getJSONObject("result");
+        check("repository-computed".equals(sourceRunResult.opt("state"))&&Boolean.TRUE.equals(sourceRunResult.opt("sourceExecutionObserved"))&&
+            "owned original".equals(sourceRunResult.getJSONObject("result").opt("name"))&&!sourceRunResult.getJSONObject("result").getBoolean("ready"),
+            "Original repository source computation did not execute its exact native behavior");
+        check(!sourceRunResult.getBoolean("ambientCodeExecuted")&&!sourceRunResult.getBoolean("publicationAuthorized")&&
+            !sourceRunTask.getJSONObject("request").has("snapshot"),"Source computation acquired ambient authority or duplicated originals");
         JSONArray rustRefs=new JSONArray().put(new JSONObject().put("language","rust").put("path","src/task.rs").put("symbol","reference"));
         JSONArray rustCases=new JSONArray().put(new JSONObject().put("entry",rustEntry).put("cases",new JSONArray().put(observation("held-rust-target","evaluation","élan",false))))
             .put(new JSONObject().put("entry",rustCaller).put("cases",new JSONArray().put(observation("held-rust-caller","evaluation","alpha",true))));
-        String rustRepair=runtime.submitRepositoryRepair(rustIndex,rustIndexResult.getString("snapshotDigest"),rustEntry,new JSONArray(),fit,rustCases);
+        String sourceRunDigest=ControlCognitiveTasks.requestSha256(sourceRunResult);
+        boolean unchangedRejected=false;
+        try{runtime.submitRepositoryCorrection(sourceRun,sourceRunDigest,sourceRunResult.get("result"),rustCases);}
+        catch(IllegalArgumentException expected){unchangedRejected=true;}
+        check(unchangedRejected,"An unchanged original computation was accepted as a corrective objective");
+        String rustRepair=runtime.submitRepositoryCorrection(sourceRun,sourceRunDigest,new JSONObject().put("name","owned original").put("ready",true),rustCases);
         JSONObject rustTask=await(work,rustRepair),rustReport=rustTask.getJSONObject("result");
         check("repository-revision-assessed".equals(rustReport.opt("state"))&&rustReport.getJSONObject("detail").getBoolean("declaredCasesPassed"),"Native mixed repository Rust repair not assessed: "+rustReport);
         check(rustTask.getJSONObject("request").getJSONArray("automaticReferenceEntries").length()>0&&
@@ -158,6 +170,12 @@ public final class ControlRepositoryAcquisitionJniTest {
         removed=false;try{work.task(rustRepair);}catch(IllegalArgumentException expected){removed=true;}check(removed,"Revoked mixed snapshot unit left Rust repair accessible");
         check(!suggestion.current(runtime.snapshot()),"Withdrawn source left an exact Elysium suggestion current");
         check(!admitted.lease().current(),"Original source revocation left reviewed repository evidence available");
+        boolean executionRevoked=false;try{work.task(sourceRun);}catch(IllegalArgumentException expected){executionRevoked=true;}
+        check(executionRevoked,"Revoked repository source left the original source computation available");
+        boolean correctionRevoked=false;
+        try{runtime.submitRepositoryCorrection(sourceRun,sourceRunDigest,new JSONObject().put("name","owned original").put("ready",true),rustCases);}
+        catch(SecurityException|IllegalArgumentException expected){correctionRevoked=true;}
+        check(correctionRevoked,"Revoked original execution could still launch a correction");
         boolean revokedReviewDenied=false;
         try{runtime.converseReviewedEvidence(new JSONObject(reviewedRequest.toString()).put("objectiveId","reviewed-repo-followup").put("requestId","reviewed-repo-followup"),
             reviewed.getJSONObject("context"),new JSONArray(),admitted.lease()::current,false,()->false);}

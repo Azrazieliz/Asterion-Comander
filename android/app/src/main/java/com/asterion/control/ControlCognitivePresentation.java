@@ -42,6 +42,23 @@ public final class ControlCognitivePresentation {
             " Original files remain unchanged. No publication or general engineering qualification.";
         return description.length()<=budget?description:lead.length()<=budget?lead:budget==0?"":"…";
     }
+    static String repositoryExecutionPreview(JSONObject result,int budget){
+        if(result==null||!"asterion.control.repository-source-execution/1".equals(result.opt("schema")))return null;
+        if(!"repository-computed".equals(result.opt("state"))||!Boolean.TRUE.equals(result.opt("sourceExecutionObserved"))||
+            !Boolean.FALSE.equals(result.opt("ambientCodeExecuted"))||!Boolean.FALSE.equals(result.opt("publicationAuthorized")))
+            return ControlCognitivePresentation.limitText("The original function could not be computed within the admitted native source mechanisms.",budget);
+        String output=String.valueOf(result.opt("result"));
+        String lead="Original source computation";
+        String note="Original files unchanged. Exact native execution, not host-language equivalence.";
+        if(budget<=lead.length())return ControlCognitivePresentation.limitText(lead,budget);
+        int room=Math.max(0,budget-lead.length()-note.length()-6);
+        String shown=output.length()<=room?output:ControlCognitivePresentation.limitText(output,room);
+        return ControlCognitivePresentation.limitText(lead+"\n\n"+shown+"\n\n"+note,budget);
+    }
+    private static String limitText(String value,int budget){
+        if(budget<=0)return "";if(value.length()<=budget)return value;if(budget==1)return "…";
+        int end=budget-1;if(Character.isHighSurrogate(value.charAt(end-1)))end--;return value.substring(0,end)+"…";
+    }
     /** Returns null when the caller's general structured presentation is needed. */
     public static String render(Object value,int maxChars){
         if(!(value instanceof JSONObject))return null;JSONObject result=(JSONObject)value;
@@ -65,6 +82,7 @@ public final class ControlCognitivePresentation {
             String hint="completed".equals(reply.state())?"Open Exact evidence for the full answer.":"No complete answer.";
             return hint.length()<=budget?hint:budget==0?"":"…";
         }
+        String execution=repositoryExecutionPreview(result,budget);if(execution!=null)return execution;
         String repair=repositoryRepairPreview(result,budget);
         if(repair==null&&nested!=null)repair=repositoryRepairPreview(nested,budget);
         if(repair!=null)return repair;

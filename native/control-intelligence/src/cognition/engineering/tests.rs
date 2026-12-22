@@ -406,3 +406,21 @@ fn cross_module_rust_workflow_reconstructs_original_import_alias_and_relinks_act
     assert_eq!(patch["sourcePath"],"src/caller.rs");assert_eq!(patch["originalCallRoutesPreserved"],true);assert!(source.contains("use super::policy::pack as build_record"));assert!(source.contains("build_record(name, true)"));
     assert_eq!(result["proposal"]["unselectedModulesModified"],false);assert_eq!(result["publicationAuthorized"],false);
 }
+
+#[test]
+fn original_repository_computation_is_renewable_and_pinned_to_source_bytes(){
+    let source="def build(name):\n    return {\"name\": name, \"ready\": False}\n";
+    let mut request=json!({"operation":"cognition.engineering.repository.execute_workflow",
+        "snapshot":{"repositoryId":"owner/source-run","revision":"exact","files":[{"path":"pkg/policy.py","module":"pkg.policy","source":source}]},
+        "entry":{"module":"pkg.policy","symbol":"build"},"input":{"name":"élan"},
+        "grant":{"steps":1,"memoryBytes":256<<20}});
+    let mut rounds=0;let result=loop{let r=execute_cancelable(&request,&stop()).unwrap();
+        if r["complete"]==true{break r;}
+        request["checkpoint"]=r["checkpoint"].clone();rounds+=1;assert!(rounds<100);
+    };
+    assert!(rounds>1);assert_eq!(result["state"],"repository-computed");
+    assert_eq!(result["result"],json!({"name":"élan","ready":false}));assert_eq!(result["objectiveComplete"],true);
+    assert_eq!(result["sourceExecutionObserved"],true);assert_eq!(result["ambientCodeExecuted"],false);assert_eq!(result["publicationAuthorized"],false);
+    let mut changed=request.clone();changed["snapshot"]["files"][0]["source"]=json!(source.replace("False","True"));
+    assert!(execute_cancelable(&changed,&stop()).unwrap_err().starts_with("E_REVISION:"));
+}

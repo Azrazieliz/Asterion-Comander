@@ -753,6 +753,12 @@ public final class ControlCognitionActivity extends Activity {
         if(ControlRepositoryAcquisition.OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject report&&
             "indexed".equals(report.opt("state"))&&Boolean.TRUE.equals(report.opt("complete"))&&report.optString("snapshotDigest","").matches("[0-9a-f]{64}")&&!task.optBoolean("workerActive",false)){
             addAction(actions,"Propose repair",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryRepairTask(id,report);});
+            addAction(actions,"Run function locally",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryExecutionTask(id,report);});
+        }
+        if(ControlRepositoryAcquisition.EXECUTE_OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject computation&&
+            "completed".equals(status)&&"repository-computed".equals(computation.opt("state"))&&Boolean.TRUE.equals(computation.opt("sourceExecutionObserved"))&&
+            Boolean.FALSE.equals(computation.opt("ambientCodeExecuted"))&&request!=null){
+            addAction(actions,"Correct this behavior",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryExecutionCorrection(task,computation);});
         }
         addAction(actions,"Evidence",()->{
             if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)showEvidence(objective,task,new WorkEvidence(index));
@@ -1811,9 +1817,9 @@ public final class ControlCognitionActivity extends Activity {
             }catch(Exception invalid){showNotice("Provide valid initial assumptions as a JSON array.");}
         }));dialog.show();
     }
-    private void repositoryRepairTask(String indexTaskId,JSONObject index){
-        LinearLayout form=form();form.addView(text("Use the exact indexed project sources to acquire mechanisms, find a repair from observed failures, reconstruct the original source and independently assess the revised function and its callers. Nothing is written to the repository.",14,DesignSystem.MUTED,false));
-        ArrayList<String> functions=new ArrayList<>();ArrayList<JSONObject> sourceEntries=new ArrayList<>();JSONArray units=index.optJSONArray("units");
+    private record RepositoryEntry(String label,JSONObject entry){}
+    private java.util.List<RepositoryEntry> repositoryEntries(JSONObject index){
+        ArrayList<RepositoryEntry> entries=new ArrayList<>();java.util.HashSet<String> seen=new java.util.HashSet<>();JSONArray units=index.optJSONArray("units");
         if(units!=null)for(int i=0;i<units.length();i++){
             JSONObject unit=units.optJSONObject(i);if(unit==null||!"indexed".equals(unit.opt("status")))continue;
             String module=unit.optString("module",""),path=unit.optString("path","");boolean rust="rust".equals(unit.opt("language"));
@@ -1822,11 +1828,63 @@ public final class ControlCognitionActivity extends Activity {
             for(int j=0;j<symbols.length();j++){JSONObject symbol=symbols.optJSONObject(j);if(symbol==null||!"function".equals(symbol.opt("kind"))||symbol.optString("name","").isBlank())continue;
                 if(rust&&(!symbol.isNull("parent")||!Boolean.TRUE.equals(symbol.opt("has_body"))))continue;
                 String name=symbol.optString("name"),label=(rust?path:module)+" · "+name;
-                if(functions.contains(label))continue;
+                if(!seen.add(label))continue;
                 try{JSONObject entry=new JSONObject().put("symbol",name);if(rust)entry.put("language","rust").put("path",path);else entry.put("module",module);
-                    functions.add(label);sourceEntries.add(entry);}catch(Exception invalid){/* malformed index row cannot be selected */}
+                    entries.add(new RepositoryEntry(label,entry));}catch(Exception invalid){/* malformed index row cannot be selected */}
             }
         }
+        return java.util.List.copyOf(entries);
+    }
+    private void repositoryExecutionTask(String indexTaskId,JSONObject index){
+        java.util.List<RepositoryEntry> entries=repositoryEntries(index);
+        if(entries.isEmpty()){showNotice("No mapped source function is available for native execution.");return;}
+        String[] names=entries.stream().map(RepositoryEntry::label).toArray(String[]::new);
+        LinearLayout form=form();form.addView(text("Run a source-linked pure function on the phone. Original files, Windows and repository publication are unaffected. Unsupported source behavior remains unqualified.",14,DesignSystem.MUTED,false));
+        final int[] selected={0};TextView label=text(names[0],14,DesignSystem.TEXT,true);form.addView(label);
+        form.addView(button("Choose function",()->new AlertDialog.Builder(this).setTitle("Original function").setSingleChoiceItems(names,selected[0],(d,i)->{selected[0]=i;label.setText(names[i]);d.dismiss();}).setNegativeButton("Cancel",null).show()));
+        EditText input=editor("JSON input, including named arguments",true);input.setText("{}");form.addView(input);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Run original source function").setView(form).setNegativeButton("Cancel",null).setPositiveButton("Run locally",null).create();
+        dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            try{org.json.JSONTokener tokener=new org.json.JSONTokener(input.getText().toString());Object value=tokener.nextValue();
+                if(tokener.nextClean()!=0){showNotice("Enter one complete JSON input value.");return;}
+                JSONObject entry=entries.get(selected[0]).entry();String digest=index.getString("snapshotDigest");
+                dialog.dismiss();perform(()->new JSONObject().put("id",runtime.submitRepositoryExecution(indexTaskId,digest,entry,value)),r->{select("Work");toast("Native source computation queued");refresh();});
+            }catch(Exception invalid){showNotice("Provide a valid JSON input.");}
+        }));dialog.show();
+    }
+    private void repositoryExecutionCorrection(JSONObject task,JSONObject actual){
+        JSONObject request=task.optJSONObject("request"),entry=request==null?null:request.optJSONObject("entry");
+        if(entry==null||!request.has("input")){showNotice("The original source computation is unavailable.");return;}
+        LinearLayout form=form();
+        form.addView(text("Observed original result",14,DesignSystem.TEXT,true));
+        TextView observed=text(summary(actual.opt("result"),4000),14,DesignSystem.TEXT,false);observed.setTextIsSelectable(true);form.addView(observed);
+        gap(form,12);form.addView(text("What should the same input produce?",14,DesignSystem.TEXT,true));
+        EditText expected=editor("Correct JSON result",true);form.addView(expected);
+        gap(form,12);form.addView(text("Independent target and downstream checks",14,DesignSystem.TEXT,true));
+        EditText independent=editor("JSON checks: entry and independent cases with inputs, outputs, sourceRoot, partition",true);form.addView(independent);
+        try{independent.setText(new JSONArray().put(new JSONObject().put("entry",entry).put("cases",new JSONArray())).toString(2));}catch(Exception ignored){}
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Correct original source behavior").setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Find repair",null).create();
+        dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            try{
+                org.json.JSONTokener tokener=new org.json.JSONTokener(expected.getText().toString());Object wanted=tokener.nextValue();
+                if(tokener.nextClean()!=0){showNotice("Enter one complete expected JSON result.");return;}
+                if(ControlCognitiveTasks.requestSha256(new JSONObject().put("value",wanted)).equals(
+                    ControlCognitiveTasks.requestSha256(new JSONObject().put("value",actual.opt("result"))))){
+                    showNotice("The expected result is already the observed result.");return;
+                }
+                JSONArray checks=new JSONArray(independent.getText().toString());
+                String executionId=task.getString("id"),digest=ControlCognitiveTasks.requestSha256(actual);
+                dialog.dismiss();perform(()->new JSONObject().put("id",runtime.submitRepositoryCorrection(executionId,digest,wanted,checks)),
+                    result->{select("Work");toast("Native correction objective queued");refresh();});
+            }catch(Exception invalid){showNotice("Provide an expected JSON result and independent target/caller checks.");}
+        }));dialog.show();
+    }
+    private void repositoryRepairTask(String indexTaskId,JSONObject index){
+        LinearLayout form=form();form.addView(text("Use the exact indexed project sources to acquire mechanisms, find a repair from observed failures, reconstruct the original source and independently assess the revised function and its callers. Nothing is written to the repository.",14,DesignSystem.MUTED,false));
+        java.util.List<RepositoryEntry> entries=repositoryEntries(index);
+        ArrayList<String> functions=new ArrayList<>();ArrayList<JSONObject> sourceEntries=new ArrayList<>();
+        for(RepositoryEntry entry:entries){functions.add(entry.label());sourceEntries.add(entry.entry());}
         if(functions.isEmpty()){showNotice("This index has no mapped Python or owned Rust function available for native repair yet.");return;}
         String[] names=functions.toArray(String[]::new);final int[] selected={0};
         TextView target=text("Target: "+names[0],14,DesignSystem.TEXT,true);form.addView(target);
@@ -2458,6 +2516,10 @@ public final class ControlCognitionActivity extends Activity {
         }
         // A reviewed effect may be complete while its objective remains
         // blocked. The generic renderer otherwise labels it "Completed: Yes".
+        if(ControlRepositoryAcquisition.EXECUTE_OPERATION.equals(operation)){
+            String computed=ControlCognitivePresentation.repositoryExecutionPreview(result,limit);
+            if(computed!=null)return computed;
+        }
         if(ControlRepositoryAcquisition.REPAIR_OPERATION.equals(operation)){
             String repair=ControlCognitivePresentation.repositoryRepairPreview(result,limit);
             if(repair!=null)return repair;
@@ -2479,7 +2541,7 @@ public final class ControlCognitionActivity extends Activity {
             &&(!value.has("blocked")||value.opt("blocked") instanceof Boolean);
     }
     private static String operationLabel(String operation){
-        switch(operation){case "reasoning.solve_linear":return "Exact linear algebra";case "reasoning.analyze_source":return "Source structure";case "reasoning.deduce":return "Deduction and proof";case "reasoning.counterfactual":return "Counterfactual investigation";case "reasoning.synthesize":return "Program construction";case "competence.construct":return "Reusable mechanism construction";case "source.acquire":return "Knowledge acquisition";case "foundation.inspect":return "Native runtime inspection";case "cognition.engineering.repository.repair_workflow":return "Repository repair";default:return human(operation);}
+        switch(operation){case "reasoning.solve_linear":return "Exact linear algebra";case "reasoning.analyze_source":return "Source structure";case "reasoning.deduce":return "Deduction and proof";case "reasoning.counterfactual":return "Counterfactual investigation";case "reasoning.synthesize":return "Program construction";case "competence.construct":return "Reusable mechanism construction";case "source.acquire":return "Knowledge acquisition";case "foundation.inspect":return "Native runtime inspection";case "cognition.engineering.repository.repair_workflow":return "Repository repair";case "cognition.engineering.repository.execute_workflow":return "Original source computation";default:return human(operation);}
     }
     private static String summary(Object value,int limit){String presentation=ControlCognitivePresentation.render(value,limit);if(presentation!=null)return trim(presentation,limit);StringBuilder out=new StringBuilder();describe(value,out,0,limit);return trim(out.toString().strip(),limit);}
     private static int fieldPriority(String key){switch(key){case "status":return 0;case "reason":return 1;case "error":return 2;case "result":return 3;case "source":return 4;case "verification":return 5;default:return 20;}}

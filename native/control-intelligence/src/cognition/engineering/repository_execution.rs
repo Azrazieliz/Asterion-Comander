@@ -1,0 +1,67 @@
+//! Execute an original, source-linked repository function in the shared pure
+//! WP09 runtime. No host language initialization, filesystem, network,
+//! process execution, or source mutation is admitted.
+use super::{analysis,digest,repository,required,resident_bytes};
+use crate::cognition::continuation;
+use serde_json::{json,Value};
+use std::sync::atomic::{AtomicBool,Ordering};
+
+fn binding(q:&Value)->Result<String,String>{
+    digest("control.engineering.repository-execution-input",&json!({"snapshot":required(q,"snapshot")?,"entry":required(q,"entry")?,"input":required(q,"input")?}))
+}
+fn suspended(state:&Value,blocker:Value)->Result<Value,String>{
+    Ok(json!({"state":"suspended","complete":false,"objectiveComplete":false,"blocker":blocker,
+        "checkpoint":{"state":state,"digest":digest("control.engineering.repository-execution-cursor",state)?},
+        "progress":{"stage":state["phase"],"nativeStepsTotal":state["nativeSteps"]},
+        "externalEffectsAuthorized":false,"ambientCodeExecuted":false}))
+}
+pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let pin=binding(q)?;
+    let mut state=if let Some(cursor)=q.get("checkpoint"){
+        let state=required(cursor,"state")?;
+        if cursor["digest"]!=digest("control.engineering.repository-execution-cursor",state)?||
+            state["schema"]!="asterion.control.repository-execution-cursor/1"||state["binding"]!=pin{
+            return Err("E_REVISION: original repository execution input or cursor changed".into());
+        }state.clone()
+    }else{
+        if q["snapshot"]["files"].as_array().ok_or("E_SOURCE: repository snapshot required")?.iter().any(|f|f.get("syntax").is_some()){
+            return Err("E_SCOPE: source execution requires native linkage from original bytes".into());}
+        json!({"schema":"asterion.control.repository-execution-cursor/1","binding":pin,"phase":"link","nativeSteps":0})
+    };
+    if cancel.load(Ordering::Acquire){return suspended(&state,json!({"kind":"interrupted"}));}
+    let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
+    let held=resident_bytes(q)?.saturating_mul(2).saturating_add(resident_bytes(&state)?.saturating_mul(2));
+    let Some(available)=memory.checked_sub(held).filter(|m|*m>0)else{return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)}));};
+    if state["phase"]=="link"{
+        let linked=match repository::import(&json!({"snapshot":q["snapshot"],"entry":q["entry"],"grant":{"memoryBytes":available}}),cancel){
+            Ok(linked)=>linked,
+            Err(error) if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),
+            Err(error) if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),
+            Err(error)=>return Ok(json!({"schema":"asterion.control.repository-source-execution/1","state":"repository-computation-unresolved",
+                "complete":true,"objectiveComplete":false,"blocked":true,"blocker":{"kind":"source-linkage","detail":error},
+                "sourceExecutionObserved":false,"ambientCodeExecuted":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"generalEngineeringQualified":false})),
+        };
+        analysis::pure_closed(&linked["program"])?;
+        state["identity"]=json!({"snapshotDigest":linked["snapshotDigest"],"closureDigest":linked["closureDigest"],"programDigest":linked["programDigest"],
+            "entry":q["entry"],"sourceClosure":linked["sourceClosure"]});
+        state["vm"]=continuation::start(&linked["program"],required(q,"input")?)?;
+        state["phase"]=json!("execute");
+        return suspended(&state,Value::Null);
+    }
+    if state["phase"]!="execute"{return Err("E_CHECKPOINT: repository source execution phase".into());}
+    let mut grant=q.get("grant").cloned().unwrap_or_else(||json!({}));grant["memoryBytes"]=json!(available);
+    let result=continuation::resume(required(&state,"vm")?,&grant,cancel)?;
+    state["nativeSteps"]=result["receipt"]["totalSteps"].clone();
+    if result["state"]=="suspended"{
+        state["vm"]=result["checkpoint"].clone();let mut blocker=result["blocker"].clone();
+        if let Some(needed)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(needed.saturating_add(held));}
+        return suspended(&state,blocker);
+    }
+    let complete=result["state"]=="completed";
+    Ok(json!({"schema":"asterion.control.repository-source-execution/1","state":if complete{"repository-computed"}else{"repository-computation-unresolved"},
+        "complete":true,"objectiveComplete":complete,"blocked":!complete,"identity":state["identity"],
+        "result":result["result"],"receipt":result["receipt"],"blocker":result["blocker"],"sourceExecutionObserved":complete,
+        "scope":"original source-linked pure native program; no host-language runtime equivalence or publication",
+        "ambientCodeExecuted":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"generalEngineeringQualified":false,
+        "progress":{"stage":"complete","nativeStepsTotal":state["nativeSteps"]}}))
+}

@@ -15,9 +15,10 @@ import java.util.Set;
 final class ControlRepositoryAcquisition {
     static final String OPERATION="cognition.engineering.repository.index";
     static final String REPAIR_OPERATION="cognition.engineering.repository.repair_workflow";
+    static final String EXECUTE_OPERATION="cognition.engineering.repository.execute_workflow";
     record Selection(String sourceId,String sourceRevision,String sourceSha256,String path,String module){}
     private ControlRepositoryAcquisition(){}
-    static boolean retained(JSONObject request){return (OPERATION.equals(request.opt("operation"))||REPAIR_OPERATION.equals(request.opt("operation")))&&Boolean.TRUE.equals(request.opt("retainedRepository"));}
+    static boolean retained(JSONObject request){return (OPERATION.equals(request.opt("operation"))||REPAIR_OPERATION.equals(request.opt("operation"))||EXECUTE_OPERATION.equals(request.opt("operation")))&&Boolean.TRUE.equals(request.opt("retainedRepository"));}
     private static String hash(String content)throws Exception{
         StringBuilder out=new StringBuilder(64);
         for(byte b:MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8)))
@@ -82,13 +83,7 @@ final class ControlRepositoryAcquisition {
     }
     static JSONObject repairRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexTaskId,String indexDigest,
                                     JSONObject entry,JSONArray references,JSONArray observations,JSONArray checks,boolean discover)throws Exception{
-        JSONObject parent=tasks.task(indexTaskId),request=parent.getJSONObject("request"),result=parent.optJSONObject("result");
-        if(!OPERATION.equals(request.opt("operation"))||!retained(request)||result==null||!"indexed".equals(result.opt("state"))||
-            !Boolean.TRUE.equals(result.opt("complete"))||indexDigest==null||!indexDigest.matches("[0-9a-f]{64}")||!indexDigest.equals(result.opt("snapshotDigest"))||
-            parent.optBoolean("workerActive",false)||parent.optBoolean("deletionPending",false)||!parent.optString("requestedControl","").isEmpty()||
-            !("completed".equals(parent.opt("status"))||"blocked".equals(parent.opt("status"))))
-            throw new SecurityException("The selected repository index is no longer available");
-        validateCurrent(store,request);
+        JSONObject parent=requireIndex(tasks,store,indexTaskId,indexDigest),request=parent.getJSONObject("request"),result=parent.getJSONObject("result");
         if(entry==null||references==null||observations==null||observations.length()==0||checks==null||checks.length()==0)
             throw new IllegalArgumentException("Select an entry and provide fit observations and independent checks");
         Set<String> modules=new HashSet<>(),rustPaths=new HashSet<>();JSONArray originalRefs=request.getJSONArray("repositoryReferences");
@@ -114,6 +109,31 @@ final class ControlRepositoryAcquisition {
         if(discover)prepared.put("automaticReferenceEntries",discoverReferences(result,entry,modules,rustPaths));
         return prepared;
 
+    }
+    private static JSONObject requireIndex(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexTaskId,String indexDigest)throws Exception{
+        JSONObject parent=tasks.task(indexTaskId),request=parent.getJSONObject("request"),result=parent.optJSONObject("result");
+        if(!OPERATION.equals(request.opt("operation"))||!retained(request)||result==null||!"indexed".equals(result.opt("state"))||
+            !Boolean.TRUE.equals(result.opt("complete"))||indexDigest==null||!indexDigest.matches("[0-9a-f]{64}")||!indexDigest.equals(result.opt("snapshotDigest"))||
+            parent.optBoolean("workerActive",false)||parent.optBoolean("deletionPending",false)||!parent.optString("requestedControl","").isEmpty()||
+            !("completed".equals(parent.opt("status"))||"blocked".equals(parent.opt("status"))))
+            throw new SecurityException("The selected repository index is no longer available");
+        validateCurrent(store,request);
+        return parent;
+    }
+    static JSONObject executionRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexTaskId,String indexDigest,JSONObject entry,Object input)throws Exception{
+        JSONObject parent=requireIndex(tasks,store,indexTaskId,indexDigest),request=parent.getJSONObject("request");
+        if(entry==null)throw new IllegalArgumentException("Select an original function");
+        Set<String> modules=new HashSet<>(),rustPaths=new HashSet<>();JSONArray originalRefs=request.getJSONArray("repositoryReferences");
+        for(int i=0;i<originalRefs.length();i++){
+            JSONObject ref=originalRefs.getJSONObject(i);String module=ref.optString("module",""),path=ref.getString("path");
+            if(!module.isEmpty())modules.add(module);if(path.endsWith(".rs"))rustPaths.add(path);
+        }
+        validateEntry(entry,modules,rustPaths);
+        JSONObject execution=new JSONObject();
+        for(String field:new String[]{"retainedRepository","ownerRepositoryPermission","project","repositoryId","repositoryRevision","repositoryReferences","repositoryBytes","largestRepositorySourceBytes","sourceDependencies"})
+            execution.put(field,request.get(field));
+        return new JSONObject(execution.toString()).put("operation",EXECUTE_OPERATION).put("indexedFromTaskId",indexTaskId).put("retainedIndexDigest",indexDigest)
+            .put("entry",new JSONObject(entry.toString())).put("input",input==null?JSONObject.NULL:input);
     }
     /** Select possible mechanisms from the actual original index. These are
      * only candidates; native linkage independently admits each pure closure. */

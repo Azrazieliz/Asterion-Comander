@@ -372,6 +372,31 @@ public final class ControlCognitionRuntime {
     ControlRepositoryEvidence.Admission reviewedRepository(String project,String taskId,String snapshotDigest)throws Exception{
         return ControlRepositoryEvidence.open(tasks,cognition,project,taskId,snapshotDigest);
     }
+    String submitRepositoryExecution(String indexTaskId,String indexDigest,JSONObject entry,Object input)throws Exception{
+        JSONObject request=ControlRepositoryAcquisition.executionRequest(tasks,cognition,indexTaskId,indexDigest,entry,input);
+        return submit(new JSONObject().put("objective","Run original "+entry.optString("module",entry.optString("path"))+" · "+entry.getString("symbol")).put("request",request),false,true);
+    }
+    String submitRepositoryCorrection(String executionTaskId,String resultDigest,Object expected,JSONArray checks)throws Exception{
+        JSONObject task=tasks.task(executionTaskId),request=task.optJSONObject("request"),actual=task.optJSONObject("result");
+        if(request==null||actual==null||!ControlRepositoryAcquisition.EXECUTE_OPERATION.equals(request.opt("operation"))||
+            !ControlRepositoryAcquisition.retained(request)||!"completed".equals(task.opt("status"))||
+            task.optBoolean("workerActive",false)||task.optBoolean("deletionPending",false)||
+            !"repository-computed".equals(actual.opt("state"))||!Boolean.TRUE.equals(actual.opt("sourceExecutionObserved"))||
+            !Boolean.FALSE.equals(actual.opt("ambientCodeExecuted"))||!Boolean.FALSE.equals(actual.opt("publicationAuthorized"))||
+            resultDigest==null||!resultDigest.equals(ControlCognitiveTasks.requestSha256(actual)))
+            throw new SecurityException("original_source_computation_revoked_or_changed");
+        ControlRepositoryAcquisition.validateCurrent(cognition,request);
+        Object wanted=expected==null?JSONObject.NULL:expected;
+        if(ControlCognitiveTasks.requestSha256(new JSONObject().put("value",wanted)).equals(
+            ControlCognitiveTasks.requestSha256(new JSONObject().put("value",actual.get("result")))))
+            throw new IllegalArgumentException("Expected behavior already matches original computation");
+        String correctionId=java.util.UUID.randomUUID().toString();
+        JSONArray fit=new JSONArray().put(new JSONObject().put("id","correction:"+correctionId)
+            .put("sourceRoot","owner-correction:"+executionTaskId+":"+resultDigest+":"+correctionId).put("partition","fit")
+            .put("input",request.get("input")).put("output",wanted));
+        return submitRepositoryRepair(request.getString("indexedFromTaskId"),request.getString("retainedIndexDigest"),
+            request.getJSONObject("entry"),new JSONArray(),fit,checks);
+    }
     String submitRepositoryRepair(String indexTaskId,String indexDigest,JSONObject entry,JSONArray referenceEntries,JSONArray observations,JSONArray checks)throws Exception{
         return submitRepositoryRepair(indexTaskId,indexDigest,entry,referenceEntries,observations,checks,referenceEntries!=null&&referenceEntries.length()==0);
     }

@@ -18,6 +18,7 @@ mod python_frontend;
 mod repository;
 mod repository_revision;
 mod repository_workflow;
+mod repository_execution;
 mod python_backend;
 mod python_scan;
 mod hygiene;
@@ -154,6 +155,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.repository.index" => repository::index(request,cancel),
         "cognition.engineering.repository.propose_repair" => repository_revision::propose(request,cancel),
         "cognition.engineering.repository.repair_workflow" => repository_workflow::run(request,cancel),
+        "cognition.engineering.repository.execute_workflow" => repository_execution::run(request,cancel),
         "cognition.engineering.python.emit" => python_source::emit(request),
         "cognition.engineering.python.scan" => python_scan::scan(request,cancel),
         "cognition.engineering.hygienize" => hygiene::propose(request),
