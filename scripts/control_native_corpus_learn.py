@@ -136,12 +136,48 @@ def source_documents(manifest: Path, language: str, memory: int):
                                "selectionFiles": sum(d["partition"] == "selection" for d in documents)}
 
 
-def invoke(kernel: Path, request, timeout: int, directory: Path):
-    # File-backed request and response avoid another live pipe-sized copy of
-    # a large checkpoint. Temporary inputs are not the durable result.
+def invoke(kernel: Path, request, timeout: int, directory: Path, checkpoint: Path | None = None,
+           checkpoint_sha256: str | None = None):
+    # File-backed input/output avoids retaining a second checkpoint DOM in
+    # Python while native owns its memory. Stream the immutable exact JSON
+    # checkpoint into the request, verifying every byte before child launch.
+    if (checkpoint is None) != (checkpoint_sha256 is None) or "checkpoint" in request:
+        raise ValueError("Exact file-backed native checkpoint and digest required")
     with tempfile.TemporaryFile(dir=directory, mode="w+", encoding="utf-8", newline="\n") as incoming, \
          tempfile.TemporaryFile(dir=directory, mode="w+", encoding="utf-8", newline="\n") as outgoing:
-        json.dump(request, incoming, ensure_ascii=False, separators=(",", ":"))
+        if checkpoint is None:
+            json.dump(request, incoming, ensure_ascii=False, separators=(",", ":"))
+        else:
+            incoming.write("{")
+            for index, (key, value) in enumerate(request.items()):
+                if index:
+                    incoming.write(",")
+                json.dump(key, incoming, ensure_ascii=False)
+                incoming.write(":")
+                json.dump(value, incoming, ensure_ascii=False, separators=(",", ":"))
+            incoming.write(',"checkpoint":' if request else '"checkpoint":')
+            actual = hashlib.sha256()
+            with checkpoint.open("r", encoding="utf-8", newline="") as original:
+                chunk = original.read(1024 * 1024)
+                if not chunk:
+                    raise ValueError("Empty retained native checkpoint")
+                while chunk:
+                    following = original.read(1024 * 1024)
+                    actual.update(chunk.encode("utf-8"))
+                    # seal_new writes one compact JSON record plus its LF.
+                    # Keep that LF in the verified file digest but not in the
+                    # embedded object: the native CLI is line framed.
+                    if not following:
+                        if not chunk.endswith("\n"):
+                            raise ValueError("Retained checkpoint lacks canonical line terminator")
+                        chunk = chunk[:-1]
+                    if "\n" in chunk or "\r" in chunk:
+                        raise ValueError("Retained checkpoint is not a single compact JSON record")
+                    incoming.write(chunk)
+                    chunk = following
+            if actual.hexdigest() != checkpoint_sha256:
+                raise ValueError("Retained native learning cursor changed during streaming")
+            incoming.write("}")
         incoming.write("\n")
         incoming.flush()
         incoming.seek(0)
@@ -172,7 +208,7 @@ def retained_checkpoint(directory: Path, receipt):
     checkpoint = local_file(directory, receipt["checkpointFile"])
     if digest(checkpoint) != receipt["checkpointSha256"]:
         raise ValueError("Retained native learning cursor changed")
-    return json.loads(checkpoint.read_text(encoding="utf-8"))
+    return checkpoint
 
 
 def fork_candidate(parent: Path, expected: str, provenance, directory: Path):
@@ -241,6 +277,8 @@ def main():
         previous = None
         generation = 0
         forked_from = None
+        checkpoint_path = None
+        checkpoint_pin = None
         if latest.exists():
             if args.fork_from is not None:
                 raise ValueError("A published successor must resume its own exact provenance")
@@ -252,16 +290,18 @@ def main():
             if receipt["state"] != "suspended":
                 print(json.dumps({"state": receipt["state"], "receiptSha256": previous, "alreadySettled": True}))
                 return
-            request["checkpoint"] = retained_checkpoint(directory, receipt)
+            checkpoint_path = retained_checkpoint(directory, receipt)
+            checkpoint_pin = receipt["checkpointSha256"]
         elif args.fork_from is not None:
-            request["checkpoint"], forked_from = fork_candidate(args.fork_from, args.parent_receipt_sha256, provenance, directory)
+            checkpoint_path, forked_from = fork_candidate(args.fork_from, args.parent_receipt_sha256, provenance, directory)
+            checkpoint_pin = forked_from["checkpointSha256"]
             previous = forked_from["receiptSha256"]
         for _ in range(args.grants):
             current = kernel.stat()
             if (current.st_dev,current.st_ino,current.st_size,current.st_mtime_ns) != (identity.st_dev,identity.st_ino,identity.st_size,identity.st_mtime_ns):
                 raise ValueError("Native kernel changed during the acquisition")
             started = time.monotonic()
-            result = invoke(kernel, request, args.timeout_seconds, directory)
+            result = invoke(kernel, request, args.timeout_seconds, directory, checkpoint_path, checkpoint_pin)
             if result.get("generalLanguageQualified") is not False or result.get("worldFactsAsserted") is not False or result.get("selectionParametersUpdated") is not False:
                 raise ValueError("Acquisition returned unverified qualification or fit authority")
             generation += 1
@@ -277,11 +317,13 @@ def main():
                 if result["progress"].get("totalWork", -1) < forked_from["progress"]["totalWork"]:
                     raise ValueError("Successor lost committed original-source work")
             if result["state"] == "suspended":
-                checkpoint = result["checkpoint"]
+                checkpoint = result.pop("checkpoint")
                 filename = f"checkpoint-{suffix}.json"
                 receipt["checkpointFile"] = filename
-                receipt["checkpointSha256"] = seal_new(directory / filename, checkpoint)
-                request["checkpoint"] = checkpoint
+                checkpoint_path = directory / filename
+                checkpoint_pin = seal_new(checkpoint_path, checkpoint)
+                receipt["checkpointSha256"] = checkpoint_pin
+                del checkpoint
             else:
                 filename = f"candidate-{suffix}.json"
                 receipt["candidateFile"] = filename
