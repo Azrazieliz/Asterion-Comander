@@ -51,7 +51,8 @@ def test_overlay_never_starts_visible_over_a_locked_display(tmp_path):
     final FrameGate frames=new FrameGate();
     static final class Settings{boolean getBoolean(String name,boolean otherwise){return otherwise;}}
     final Settings settings=new Settings();
-    int reads,layouts,cancels;
+    int reads,layouts,cancels,translationRetirements;
+    void retireScreenTranslation(){translationRetirements++;}
     void refresh(){if(screenOn)reads++;}
     void reposition(){layouts++;}
     void cancelGesture(boolean restore){if(restore)cancels++;}
@@ -79,7 +80,7 @@ def test_overlay_never_starts_visible_over_a_locked_display(tmp_path):
 
         host.event(Intent.ACTION_SCREEN_OFF);
         check(!host.screenOn&&!host.observation.active&&host.presence.visibility==View.GONE&&
-            host.cancels>=1&&host.frames.invalidations>=1&&host.presence.clears>=1,"screen off discards the frame");
+            host.cancels>=1&&host.frames.invalidations>=1&&host.presence.clears>=1&&host.translationRetirements>=1,"screen off discards the frame and translation");
         host.event(Intent.ACTION_SCREEN_ON);
         check(host.screenOn&&host.reads==2,"no-keyguard wake does not require user-present signal");
         host.lock=null;host.event(Intent.ACTION_USER_PRESENT);

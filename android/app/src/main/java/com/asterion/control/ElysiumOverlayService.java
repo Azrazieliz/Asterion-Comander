@@ -44,10 +44,23 @@ public final class ElysiumOverlayService extends Service {
     private static final String CHANNEL="elysium_presence";private static final int NOTICE=2137;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService reads=Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.ThreadPoolExecutor screenTranslationWork=new java.util.concurrent.ThreadPoolExecutor(1,1,0,
+        java.util.concurrent.TimeUnit.MILLISECONDS,new java.util.concurrent.LinkedBlockingQueue<>(1));
+    private java.util.concurrent.Future<?> screenTranslationFuture;
     // Pending notification controls are specific to this service lifetime.
     private final String notificationGeneration=java.util.UUID.randomUUID().toString();
     private final FrameGate frames=new FrameGate();
     private final Observation observation=new Observation();
+    private final java.util.concurrent.atomic.AtomicLong screenTranslationEpoch=new java.util.concurrent.atomic.AtomicLong();
+    private android.app.AlertDialog screenTranslationDialog;
+    private ControlScreenTranslation.Pin screenTranslationPin;
+    private record ScreenTranslationResult(long ticket,String text){}
+    private final java.util.concurrent.atomic.AtomicReference<ScreenTranslationResult> screenTranslationReturn=new java.util.concurrent.atomic.AtomicReference<>();
+    private final Runnable translationGrantCheck=new Runnable(){public void run(){
+        if(screenTranslationDialog==null)return;
+        if(passive||!translationVisible()||screenTranslationPin==null||!screenTranslationPin.current()){retireScreenTranslation();return;}
+        ui.postDelayed(this,250);
+    }};
     private ControlCognitionRuntime runtime;
     private WindowManager windows;
     private Context overlayContext;
@@ -148,7 +161,7 @@ public final class ElysiumOverlayService extends Service {
         boolean changed=screenOn!=allowed;
         screenOn=allowed;
         if(!allowed){
-            observation.stop();
+            observation.stop();retireScreenTranslation();
             if(floating!=null)floating.clear();
 
             if(changed){
@@ -407,6 +420,7 @@ public final class ElysiumOverlayService extends Service {
                 if(alpha<=0)return false; // no visible pass-through when the OS permits none
             }
         }catch(RuntimeException unavailable){return false;}
+        if(requested)retireScreenTranslation();
         cancelGesture(true);if(retiring)return false;
         layout.flags=requested?layout.flags|WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE:
             layout.flags&~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
@@ -433,7 +447,7 @@ public final class ElysiumOverlayService extends Service {
         if(retiring)return;retiring=true;screenOn=false;
         if(presence!=null)presence.setVisibility(View.GONE);
         if(floating!=null)floating.clear();
-        observation.stop();frames.invalidate();cancelGesture(false);
+        observation.stop();retireScreenTranslation();frames.invalidate();cancelGesture(false);
         settings.edit().putBoolean("visible",false).putBoolean("passive",false).apply();
         reportInteraction("hide");stopSelf();
     }
@@ -492,14 +506,99 @@ public final class ElysiumOverlayService extends Service {
         if(Observation.sampled(receipt))return "Screen sampled without saving its contents.";
         return "Screen observation unavailable. Check screen sharing in Control.";
     }
+    private boolean translationVisible(){
+        try{return alive&&!retiring&&registered&&screenOn&&displayReady()&&settings.getBoolean("visible",false)&&Settings.canDrawOverlays(this);}
+        catch(RuntimeException unavailable){return false;}
+    }
+    private void retireScreenTranslation(){
+        screenTranslationEpoch.incrementAndGet();screenTranslationReturn.set(null);screenTranslationPin=null;ui.removeCallbacks(translationGrantCheck);
+        java.util.concurrent.Future<?> pending=screenTranslationFuture;screenTranslationFuture=null;
+        if(pending!=null)pending.cancel(true);screenTranslationWork.purge();
+        android.app.AlertDialog previous=screenTranslationDialog;screenTranslationDialog=null;
+        if(previous!=null)try{previous.dismiss();}catch(RuntimeException ignored){}
+    }
+    private boolean showTranslationDialog(android.app.AlertDialog dialog,long ticket,ControlScreenTranslation.Pin pin){
+        if(passive||ticket!=screenTranslationEpoch.get()||pin==null||!pin.current()||!translationVisible())return false;
+        android.app.AlertDialog previous=screenTranslationDialog;
+        screenTranslationDialog=dialog;screenTranslationPin=pin;
+        dialog.setOnDismissListener(ignored->{if(screenTranslationDialog==dialog)retireScreenTranslation();});
+        try{
+            if(previous!=null)previous.dismiss();
+            android.view.Window window=dialog.getWindow();
+            if(window==null)throw new IllegalStateException("Screen selection window unavailable");
+            window.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            dialog.show();ui.removeCallbacks(translationGrantCheck);ui.post(translationGrantCheck);return true;
+        }catch(RuntimeException unavailable){retireScreenTranslation();return false;}
+    }
+    private android.app.AlertDialog.Builder translationDialog(){
+        return new android.app.AlertDialog.Builder(new android.view.ContextThemeWrapper(overlayContext,android.R.style.Theme_Material_Dialog_Alert));
+    }
+    private void selectScreenTranslation(java.util.List<ControlScreenTranslation.Region> regions,long ticket,ControlScreenTranslation.Pin pin){
+        String[] labels=new String[regions.size()];
+        for(int i=0;i<labels.length;i++){
+            ControlScreenTranslation.Region r=regions.get(i);
+            String preview=r.text();if(preview.length()>180){int end=180;if(Character.isHighSurrogate(preview.charAt(end-1)))end--;preview=preview.substring(0,end)+"…";}
+            labels[i]=r.label()+": "+preview;
+        }
+        android.app.AlertDialog dialog=translationDialog().setTitle("Screen observation · select text to translate")
+            .setItems(labels,(d,i)->{
+                if(i<0||i>=regions.size())return;
+                ControlScreenTranslation.Region selected=regions.get(i);
+                String[] languages={"English","French","German","Japanese","Spanish","Italian","Portuguese","Chinese","Korean"};
+                String[] codes={"en","fr","de","ja","es","it","pt","zh","ko"};
+                showTranslationDialog(translationDialog().setTitle("Translate sampled "+selected.label().toLowerCase(java.util.Locale.ROOT))
+                    .setItems(languages,(picker,index)->translateScreenRegion(selected,codes[index],ticket,pin))
+                    .setNegativeButton("Cancel",null).create(),ticket,pin);
+            }).setNegativeButton("Close",null).create();
+        if(!showTranslationDialog(dialog,ticket,pin))Toast.makeText(this,"Screen observation expired.",Toast.LENGTH_SHORT).show();
+    }
+    private void translateScreenRegion(ControlScreenTranslation.Region selected,String language,long ticket,ControlScreenTranslation.Pin pin){
+        android.app.AlertDialog progress=translationDialog().setTitle("Native translation")
+            .setMessage("Translating the selected accessibility text locally.").setNegativeButton("Stop",null).create();
+        if(!showTranslationDialog(progress,ticket,pin))return;
+        try{screenTranslationFuture=screenTranslationWork.submit(()->{
+            String answer;
+            try{answer=ControlScreenTranslation.translate(selected,language,pin,
+                ()->screenTranslationEpoch.get()!=ticket||!displayReady()||!Settings.canDrawOverlays(this),runtime::answerTextJob);}
+            catch(InterruptedException stopped){return;}
+            catch(Exception unavailable){answer=null;}
+            if(ticket!=screenTranslationEpoch.get()||!pin.current())return;
+            ScreenTranslationResult returned=new ScreenTranslationResult(ticket,answer);
+            screenTranslationReturn.set(returned);
+            if(ticket!=screenTranslationEpoch.get()||!pin.current()){screenTranslationReturn.compareAndSet(returned,null);return;}
+            // Queue only the epoch and grant pin. Retiring the display clears
+            // actual text even if the main thread has not processed this callback.
+            boolean posted=ui.post(()->{
+                ScreenTranslationResult ready=screenTranslationReturn.get();
+                if(ready==null||ready.ticket()!=ticket||!screenTranslationReturn.compareAndSet(ready,null))return;
+                if(ticket!=screenTranslationEpoch.get()||!pin.current()||!translationVisible())return;
+                String output=ready.text();
+                showTranslationDialog(translationDialog().setTitle("Sampled accessibility text")
+                    .setMessage(output==null?"The acquired native language knowledge could not verify this translation.":
+                        output+"\n\nTranslation of the selected accessible text, not pixel OCR or the whole page.")
+                    .setPositiveButton("Close",null).create(),ticket,pin);
+            });
+            if(!posted)screenTranslationReturn.compareAndSet(returned,null);
+        });}catch(java.util.concurrent.RejectedExecutionException destroyed){retireScreenTranslation();}
+    }
     private void observeScreen(){
         if(runtime==null||!alive||retiring||!registered||!screenOn||!displayReady())return;
+        retireScreenTranslation();long ticket=screenTranslationEpoch.get();
+        java.util.concurrent.atomic.AtomicReference<ControlScreenTranslation.Pin> pin=new java.util.concurrent.atomic.AtomicReference<>();
         observation.request(reads,ui::post,()->{
             if(!displayReady()||!settings.getBoolean("visible",false)||!Settings.canDrawOverlays(this))return null;
+            pin.set(ControlScreenTranslation.pin());
             return runtime.execute(new JSONObject().put("operation","perception.screen.sample"));
         },result->{
-            if(alive&&registered&&screenOn&&displayReady()&&settings.getBoolean("visible",false))
-                Toast.makeText(this,observationMessage(result),Toast.LENGTH_LONG).show();
+            if(!displayReady()||!translationVisible()||ticket!=screenTranslationEpoch.get())return;
+            ControlScreenTranslation.Pin scope=pin.get();
+            java.util.List<ControlScreenTranslation.Region> regions=ControlScreenTranslation.regions(result,scope);
+            if(!passive&&!regions.isEmpty()){
+                try{selectScreenTranslation(regions,ticket,scope);return;}
+                catch(RuntimeException inaccessible){retireScreenTranslation();}
+            }
+            Toast.makeText(this,observationMessage(result),Toast.LENGTH_LONG).show();
         });
     }
     private void openWorkspace(){
@@ -637,8 +736,8 @@ public final class ElysiumOverlayService extends Service {
         reposition();
     }
     @Override public void onDestroy(){
-        alive=false;stopWatchingOverlayGrant();if(current.get()==this)current.clear();if(floating!=null)floating.clear();frames.invalidate();observation.stop();cancelGesture(false);ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detach();}
-        if(settings!=null){settings.unregisterOnSharedPreferenceChangeListener(preferenceChanged);settings.edit().putBoolean("visible",false).putBoolean("passive",false).apply();if(registered)reportInteraction("hide");}reads.shutdown();
+        alive=false;stopWatchingOverlayGrant();if(current.get()==this)current.clear();if(floating!=null)floating.clear();frames.invalidate();observation.stop();retireScreenTranslation();cancelGesture(false);ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detach();}
+        if(settings!=null){settings.unregisterOnSharedPreferenceChangeListener(preferenceChanged);settings.edit().putBoolean("visible",false).putBoolean("passive",false).apply();if(registered)reportInteraction("hide");}reads.shutdown();screenTranslationWork.shutdownNow();
         if(registered)unregisterReceiver(screen);
         // Completed gestures are saved on release. Writing the cached frame here
         // could undo a newer workspace override still queued for our listener.

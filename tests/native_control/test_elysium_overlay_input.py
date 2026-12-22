@@ -62,7 +62,8 @@ class ElysiumModeHost {
         final java.util.Map<String,Boolean> values=new java.util.HashMap<>();
         Prefs edit(){return this;}Prefs putBoolean(String key,boolean v){values.put(key,v);return this;}void apply(){}
     }
-    final Prefs settings=new Prefs();int stops;
+    final Prefs settings=new Prefs();int stops,translationRetirements;
+    void retireScreenTranslation(){translationRetirements++;}
     <T>T getSystemService(Class<T> c){return c.cast(c==InputManager.class?input:c==AppOpsManager.class?ops:notices);}
     String getPackageName(){return "control";}void cancelGesture(boolean restore){}boolean notification(){return passive;}
     void reportInteraction(String name){}void stopSelf(){stops++;}
@@ -75,7 +76,7 @@ class ElysiumModeHost {
         }
         h.input.max=.5f;h.notices.enabled=false;check(!h.applyPassive(true));
         h.notices.enabled=true;h.notices.channel.importance=0;check(!h.applyPassive(true));
-        h.notices.channel.importance=1;check(h.applyPassive(true)&&h.passive&&h.windows.updates==1);
+        h.notices.channel.importance=1;check(h.applyPassive(true)&&h.passive&&h.windows.updates==1&&h.translationRetirements==1);
         check(h.windows.alpha>0&&h.windows.alpha<.5f&&h.windows.flags==17&&h.presence.role==4&&h.notices.state);
         check(h.applyPassive(true)&&h.windows.updates==1);
         check(h.applyPassive(false)&&!h.passive&&h.windows.flags==1&&h.windows.alpha==.95f&&h.presence.role==0&&!h.notices.state);
