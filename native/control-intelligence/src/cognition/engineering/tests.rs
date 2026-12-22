@@ -298,3 +298,32 @@ fn native_repair_reconstructs_original_repository_module_and_relinks_caller(){
     assert!(execute_cancelable(&stale,&stop()).unwrap_err().starts_with("E_REVISION:"));
     assert_eq!(repair["publicationAuthorized"],false);
 }
+
+#[test]
+fn repository_workflow_acquires_from_references_repairs_and_assesses_held_callers(){
+    let target="def build(name):\n    return {\"name\": name, \"ready\": False}\n";
+    let reference="def sample():\n    return True\n";
+    let caller="from .policy import build\ndef compose(name):\n    return {\"task\": build(name)}\n";
+    let entry=json!({"module":"pkg.policy","symbol":"build"});
+    let consumer=json!({"module":"pkg.caller","symbol":"compose"});
+    let snapshot=json!({"repositoryId":"isolated/workflow","revision":"original","files":[{"path":"pkg/policy.py","module":"pkg.policy","source":target},
+        {"path":"pkg/reference.py","module":"pkg.reference","source":reference},{"path":"pkg/caller.py","module":"pkg.caller","source":caller},
+        {"path":"README.md","source":"Project source ownership remains unchanged.\n"}]});
+    let mut request=json!({"operation":"cognition.engineering.repository.repair_workflow","snapshot":snapshot,"entry":entry,
+        "referenceEntries":[{"module":"pkg.reference","symbol":"sample"}],"observations":[row("repair-ready",json!({"name":"delta"}),json!({"name":"delta","ready":true})),row("repair-other",json!({"name":"gamma"}),json!({"name":"gamma","ready":true}))],
+        "checks":[{"entry":entry,"cases":[{"sourceRoot":"held-target","id":"unseen-target","partition":"evaluation","input":{"name":"élan"},"output":{"name":"élan","ready":true}}]},
+        {"entry":consumer,"cases":[{"sourceRoot":"held-caller","id":"unseen-caller","partition":"evaluation","input":{"name":"alpha"},"output":{"task":{"name":"alpha","ready":true}}}]}],
+        "grant":{"steps":8,"executionSteps":128,"memoryBytes":256<<20}});
+    let mut count=0;
+    let result=loop{
+        let result=execute_cancelable(&request,&stop()).unwrap();
+        if result["complete"]==true{break result;}
+        assert_eq!(result["state"],"suspended","{result}");
+        request["checkpoint"]=result["checkpoint"].clone();count+=1;assert!(count<1000,"workflow did not settle: {}",result["progress"]);
+    };
+    assert!(count>5);assert_eq!(result["state"],"repository-revision-assessed","{result}");
+    assert_eq!(result["detail"]["declaredCasesPassed"],true);assert_eq!(result["assessment"].as_array().unwrap().len(),5);
+    assert_eq!(result["proposal"]["patch"]["sourcePath"],"pkg/policy.py");assert_eq!(result["publicationAuthorized"],false);
+    let mut stale=request.clone();stale["snapshot"]["files"][3]["source"]=json!("changed readme");
+    assert!(execute_cancelable(&stale,&stop()).unwrap_err().starts_with("E_REVISION:"));
+}

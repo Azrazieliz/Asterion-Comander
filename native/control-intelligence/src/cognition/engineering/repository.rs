@@ -64,6 +64,7 @@ fn path_ok(path: &str) -> bool {
     !path.is_empty()
         && !path.starts_with('/')
         && !path.contains('\\')
+        && !path.chars().any(char::is_control)
         && path
             .split('/')
             .all(|p| !p.is_empty() && p != "." && p != "..")
@@ -818,11 +819,24 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
     }
     let mut units = BTreeMap::new();
     let mut paths = BTreeSet::new();
+    let mut identity_only = BTreeMap::new();
     let native_syntax: Vec<OnceCell<Result<Value,String>>> = (0..files.len()).map(|_| OnceCell::new()).collect();
     let syntax_memory = Cell::new(memory.saturating_sub(super::resident_bytes(snapshot)?.saturating_mul(8)));
     for (row,parsed) in files.iter().zip(&native_syntax) {
         if cancel.load(Ordering::Acquire) {
             return Err("E_CANCELLED: repository source admission".into());
+        }
+        // Mixed-language and unmapped source units retain their exact
+        // identity in the repository manifest without entering a Python
+        // execution closure. An unmapped dependency must still fail closed.
+        if row.get("module").is_none(){
+            let path=nonempty(row,"path")?;
+            if !path_ok(&path)||!paths.insert(path.clone()){return Err("E_SOURCE: duplicate or invalid original repository path".into());}
+            let source=required(row,"source")?.as_str().ok_or("E_TYPE: exact repository source bytes")?;
+            let sha=python_source::raw_digest(source);
+            if row.get("sha256").is_some_and(|v|v!=&json!(sha)){return Err("E_REVISION: repository source digest mismatch".into());}
+            identity_only.insert(path.clone(),json!({"path":path,"sourceSha256":sha,"module":Value::Null}));
+            continue;
         }
         let (module, unit) = admit_unit(row,parsed,&syntax_memory)?;
         if !paths.insert(unit.path.clone()) || units.insert(module, unit).is_some() {
@@ -938,17 +952,18 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
     original_binding["module"]=json!(entry_module);original_binding["sourceSha256"]=json!(origin.sha256);
     original_binding["parserAuthority"]=json!(if origin.syntax.is_none(){"native RustPython syntax from exact original bytes"}else{"supplied host syntax"});
     let semantics = analysis::analyze_program(&linked["program"], request.get("inputTypes"))?;
-    let supplied = units
+    let mut supplied = units
         .iter()
         .map(|(module, unit)| json!({"module":module,"path":unit.path,"sourceSha256":unit.sha256}))
         .collect::<Vec<_>>();
+    supplied.extend(identity_only.values().cloned());
     let identity =
         json!({"repositoryId":repository,"revision":revision,"sourceUnits":supplied,"entry":entry});
     let closure_identity = json!({"repositoryId":repository,"revision":revision,"sourceClosure":closure,"entry":entry});
     Ok(
         json!({"state":"linked","schema":"asterion.control.repository-semantics/1","repositoryId":repository,"revision":revision,
         "snapshotDigest":digest("control.engineering.repository-snapshot",&identity)?,"closureDigest":digest("control.engineering.repository-closure",&closure_identity)?,"sourceUnits":supplied,"entry":entry,"sourceClosure":closure,"resolvedSymbols":source_symbols,"dependencyRoutes":dependency_routes,"binding":linked["binding"],"originalEntryBinding":original_binding,
-        "providedSourceUnits":files.len(),"semanticallyReachedSourceUnits":linker.used_modules.len(),
+        "providedSourceUnits":files.len(),"identityOnlySourceUnits":identity_only.len(),"semanticallyReachedSourceUnits":linker.used_modules.len(),
         "semanticallyBoundSourceUnits":units.values().filter(|unit|unit.linked.get().is_some()).count(),"program":linked["program"],"programDigest":linked["binding"]["programDigest"],"semantics":semantics,
         "parserAuthority":if linker.used_modules.iter().all(|module|units[module].syntax.is_none()) {"native RustPython syntax from exact reached source bytes; native lexical linkage and lowering"} else {"native or supplied host syntax; native lexical linkage and lowering"},
         "nativeParsedSourceUnits":units.values().filter(|u|matches!(u.native_syntax.get(),Some(Ok(_)))).count(),
