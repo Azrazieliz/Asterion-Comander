@@ -205,7 +205,7 @@ fn rust_literal(value:&Value)->Result<String,String>{
         Value::Object(o)=>format!("{{{}}}",o.iter().map(|(k,v)|Ok(format!("{k:?}: {}",rust_literal(v)?))).collect::<Result<Vec<_>,String>>()?.join(", ")),
         _=>return Err("E_UNSUPPORTED: Rust floating-point reconstruction requires an admitted numeric profile".into())})
 }
-struct Emitter{parameters:BTreeMap<String,Projection>,functions:BTreeMap<String,Vec<Projection>>}
+struct Emitter{parameters:BTreeMap<String,Projection>,functions:BTreeMap<String,Vec<Projection>>,call_names:BTreeMap<String,String>}
 impl Emitter{
     fn original_input<'a>(&self,node:&'a Value)->Result<(&'a str,Projection),String>{
         let name=node["path"].as_str().and_then(|v|v.strip_prefix('/')).filter(|v|!v.contains('/')&&!v.contains('~')).ok_or("E_SCOPE: Rust native input must name an exact original parameter")?;
@@ -222,7 +222,7 @@ impl Emitter{
             "call"=>{
                 let f=nonempty(node,"name")?;let types=self.functions.get(&f).ok_or("E_DEPENDENCY: reconstructed Rust callable not owned by exact original source")?;
                 let args=node["args"].as_array().filter(|v|v.len()==types.len()).ok_or("E_TYPE: Rust reconstruction arity")?;
-                format!("{f}({})",args.iter().zip(types).map(|(arg,ty)|self.argument(arg,*ty,depth+1)).collect::<Result<Vec<_>,_>>()?.join(", "))
+                format!("{}({})",self.call_names.get(&f).unwrap_or(&f),args.iter().zip(types).map(|(arg,ty)|self.argument(arg,*ty,depth+1)).collect::<Result<Vec<_>,_>>()?.join(", "))
             },
             "compare"|"and"|"or"=>format!("::serde_json::json!({})",self.boolean(node,depth+1)?),
             _=>return Err("E_UNSUPPORTED: Rust candidate requires additional type-aware source reconstruction".into()),
@@ -293,7 +293,7 @@ pub(crate) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         }
         functions.insert(name,signature);
     }}
-    let emitter=Emitter{parameters,functions};let expression=emitter.value(&native["body"],0)?;
+    let emitter=Emitter{parameters,functions,call_names:BTreeMap::new()};let expression=emitter.value(&native["body"],0)?;
     let binding=&original["binding"];let start=binding["bodyStartByte"].as_u64().ok_or("E_SOURCE: Rust body start")? as usize;let end=binding["bodyEndByte"].as_u64().ok_or("E_SOURCE: Rust body end")? as usize;
     let old=source.get(start..end).ok_or("E_SOURCE: Rust original body outside exact source")?;
     if binding["originalBody"]!=old{return Err("E_REVISION: Rust original body changed".into());}
@@ -308,4 +308,66 @@ pub(crate) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             "constructedBehavior":super::evaluation::start_evaluation(&json!({"program":native,"cases":cases,"trainingRoots":roots}))?,
             "relinkedBehavior":super::evaluation::start_evaluation(&json!({"program":relinked["program"],"cases":cases,"trainingRoots":roots}))?},
         "nativeAssessmentPending":true,"hostCompilerQualificationPending":true,"written":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
+}
+
+
+fn original_unit<'a>(snapshot:&'a Value,path:&str,sha:&str)->Result<&'a str,String>{
+    let source=snapshot["files"].as_array().into_iter().flatten().find(|row|row["path"]==path).and_then(|row|row["source"].as_str()).ok_or("E_SOURCE: linked Rust original unit missing")?;
+    if raw_digest(source)!=sha{return Err("E_REVISION: linked Rust original source changed".into());}Ok(source)
+}
+fn original_signature(source:&str,symbol:&str)->Result<Vec<(String,Projection)>,String>{
+    let parsed=syn::parse_file(source).map_err(|e|format!("E_SOURCE: original Rust signature syntax: {e}"))?;
+    let mut imports=BTreeMap::new();for item in &parsed.items{if let Item::Use(u)=item{uses(&u.tree,"",&mut imports);}}
+    let mut functions=parsed.items.iter().filter_map(|item|if let Item::Fn(f)=item{if f.sig.ident==symbol{Some(f)}else{None}}else{None});
+    let function=functions.next().ok_or("E_SOURCE: original Rust function definition missing")?;if functions.next().is_some(){return Err("E_SCOPE: ambiguous original Rust signature".into());}
+    function.sig.inputs.iter().map(|arg|{
+        let FnArg::Typed(arg)=arg else{return Err("E_SCOPE: unsupported original Rust receiver".into());};
+        let Pat::Ident(id)=arg.pat.as_ref()else{return Err("E_SCOPE: unsupported original Rust parameter".into());};
+        Ok((id.ident.to_string(),projection(&arg.ty,&imports)?))
+    }).collect()
+}
+/// Emit a linked native repair only through directly witnessed original Rust
+/// call paths. A newly invented import or a rewritten helper needs separate
+/// source ownership and qualification; neither is silently inlined here.
+pub(super) fn linked_patch(snapshot:&Value,original:&Value,candidate:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let binding=&original["originalEntryBinding"];let path=nonempty(binding,"sourcePath")?;let sha=nonempty(binding,"sourceSha256")?;
+    let entry=nonempty(binding,"entry")?;let module=nonempty(binding,"module")?;let source=original_unit(snapshot,&path,&sha)?;
+    let native=required(candidate,"program")?;let proposal=required(candidate,"sourceProposal")?;
+    if proposal["beforeDigest"]!=original["programDigest"]||proposal["afterDigest"]!=candidate["programDigest"]||
+        candidate["programDigest"]!=digest("control.engineering.source",native)?||proposal["replacementProgram"]!=*native||
+        proposal["nativeAuthoredReplacement"]!=true||proposal["beforeDigest"]==proposal["afterDigest"]||original["program"]["functions"]!=native["functions"]{
+        return Err("E_REVISION: linked Rust repair changed original source identity or owned helper semantics".into());
+    }
+    analysis::pure_closed(native)?;
+    let parameters=original_signature(source,&entry)?.into_iter().collect::<BTreeMap<_,_>>();
+    let mut paths:BTreeMap<String,BTreeSet<String>>=BTreeMap::new();
+    for route in original["dependencyRoutes"].as_array().ok_or("E_PROVENANCE: original Rust call routes required")?{
+        if route["fromModule"]==module&&route["fromSymbol"]==entry{
+            paths.entry(nonempty(route,"qualifiedSymbol")?).or_default().insert(nonempty(route,"originalCall")?);
+        }
+    }
+    let mut functions=BTreeMap::new();let mut call_names=BTreeMap::new();
+    for symbol in original["resolvedSymbols"].as_array().ok_or("E_PROVENANCE: original Rust source symbols needed")?{
+        if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: linked Rust source reconstruction".into());}
+        let id=nonempty(symbol,"qualifiedSymbol")?;
+        let Some(names)=paths.get(&id).filter(|names|names.len()==1)else{continue;};
+        let name=names.iter().next().unwrap().clone();
+        // This path was reported directly from an exact original expression
+        // and statically resolved to its owned function. Only Rust path
+        // syntax is accepted, not arbitrary source fragments.
+        let parsed=syn::parse_str::<syn::Path>(&name).map_err(|_|"E_SOURCE: original Rust call path syntax")?;
+        if parsed.segments.iter().any(|part|!part.arguments.is_empty()){return Err("E_UNSUPPORTED: original Rust generic callable path".into());}
+        let unit=original_unit(snapshot,&nonempty(symbol,"path")?,&nonempty(symbol,"sourceSha256")?)?;
+        let types=original_signature(unit,&nonempty(symbol,"symbol")?)?.into_iter().map(|(_,ty)|ty).collect::<Vec<_>>();
+        functions.insert(id.clone(),types);call_names.insert(id,name);
+    }
+    let emitter=Emitter{parameters,functions,call_names};let expression=emitter.value(&native["body"],0)?;
+    let start=binding["bodyStartByte"].as_u64().ok_or("E_SOURCE: original linked Rust body start")? as usize;let end=binding["bodyEndByte"].as_u64().ok_or("E_SOURCE: original linked Rust body end")? as usize;
+    let old=source.get(start..end).ok_or("E_SOURCE: original linked Rust body span")?;if binding["originalBody"]!=old{return Err("E_REVISION: original linked Rust body changed".into());}
+    let replacement=format!("{{\n    {expression}\n}}");let revised=format!("{}{replacement}{}",&source[..start],&source[end..]);
+    Ok(json!({"schema":"asterion.control.rust-source-repair-proposal/1","state":"source-proposed","sourcePath":path,"entry":entry,
+        "beforeSha256":sha,"afterSha256":raw_digest(&revised),"replacementSource":revised,"patch":{"startByte":start,"endByte":end,"before":old,"after":replacement},
+        "originalEntrySignaturePreserved":true,"originalOwnedHelpersPreserved":true,"originalCallRoutesPreserved":true,
+        "constructedProgramDigest":candidate["programDigest"],"nativeReconstructionReparsed":false,"nativeAssessmentPending":true,"hostCompilerQualificationPending":true,
+        "written":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
 }

@@ -384,3 +384,24 @@ fn native_rust_repository_linker_follows_original_module_declarations_and_alias_
     request["snapshot"]["files"][0]["source"]=json!("pub mod caller;");
     assert!(execute_cancelable(&request,&stop()).unwrap_err().starts_with("E_DEPENDENCY:"));
 }
+
+#[test]
+fn cross_module_rust_workflow_reconstructs_original_import_alias_and_relinks_actual_caller(){
+    let snapshot=json!({"repositoryId":"isolated/cross-rust-workflow","revision":"original","files":[
+        {"path":"src/lib.rs","source":"pub mod policy; pub mod caller; pub mod consumer;"},
+        {"path":"src/policy.rs","source":"use serde_json::{json, Value}; pub fn pack(name: &str, ready: bool) -> Value { json!({\"name\": name, \"ready\": ready}) }"},
+        {"path":"src/caller.rs","source":"use super::policy::pack as build_record; use serde_json::{Value,json}; pub fn build(name: &str) -> Value { build_record(name, false) } fn reference() -> Value { json!(true) }"},
+        {"path":"src/consumer.rs","source":"use super::caller::build as build_task; use serde_json::{Value,json}; pub fn compose(name: &str) -> Value { json!({\"task\": build_task(name)}) }"}]});
+    let entry=json!({"language":"rust","path":"src/caller.rs","symbol":"build"});let consumer=json!({"language":"rust","path":"src/consumer.rs","symbol":"compose"});
+    let mut request=json!({"operation":"cognition.engineering.repository.repair_workflow","snapshot":snapshot,"entry":entry,
+        "referenceEntries":[{"language":"rust","path":"src/caller.rs","symbol":"reference"}],"observations":[row("repair-ready",json!({"name":"delta"}),json!({"name":"delta","ready":true})),row("repair-other",json!({"name":"gamma"}),json!({"name":"gamma","ready":true}))],
+        "checks":[{"entry":entry,"cases":[{"sourceRoot":"held-cross-rust-target","id":"unseen-target","partition":"evaluation","input":{"name":"élan"},"output":{"name":"élan","ready":true}}]},
+        {"entry":consumer,"cases":[{"sourceRoot":"held-cross-rust-caller","id":"unseen-caller","partition":"evaluation","input":{"name":"alpha"},"output":{"task":{"name":"alpha","ready":true}}}]}],
+        "grant":{"steps":8,"executionSteps":128,"memoryBytes":256<<20}});
+    let mut rounds=0;let result=loop{let r=execute_cancelable(&request,&stop()).unwrap();if r["complete"]==true{break r;}
+        request["checkpoint"]=r["checkpoint"].clone();rounds+=1;assert!(rounds<2000,"{}",r["progress"]);};
+    assert_eq!(result["state"],"repository-revision-assessed","{result}");assert_eq!(result["assessment"].as_array().unwrap().len(),5);
+    let patch=&result["proposal"]["patch"];let source=patch["replacementSource"].as_str().unwrap();
+    assert_eq!(patch["sourcePath"],"src/caller.rs");assert_eq!(patch["originalCallRoutesPreserved"],true);assert!(source.contains("use super::policy::pack as build_record"));assert!(source.contains("build_record(name, true)"));
+    assert_eq!(result["proposal"]["unselectedModulesModified"],false);assert_eq!(result["publicationAuthorized"],false);
+}
