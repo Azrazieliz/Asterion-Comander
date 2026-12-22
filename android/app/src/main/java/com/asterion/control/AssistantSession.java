@@ -224,7 +224,7 @@ final class AssistantSession {
                         .put("project",project).put("conversation_id",target.id).put("requestId",invocation);
                     JSONObject result;
                     try{result=runtime.converseReviewedEvidence(computation,priorCurrent?priorReviewed:previousContext,
-                        evidence.sources(),evidence::current,retain,request::isCancelled);}
+                        evidence.sources(),evidence::current,retain,request::isCancelled,evidence.model());}
                     catch(Exception unavailable){
                         // Preserve the established local measurement, even when
                         // the general reasoning engine cannot admit this turn.

@@ -701,13 +701,18 @@ final class ControlNativeCognition {
     /** History-off conversations retain only the caller's live in-memory context. */
     static JSONObject runTransient(JSONObject original,JSONObject context,Kernel kernel,java.util.function.BooleanSupplier cancelled,
                                    VolatileAdmission admission)throws Exception{
+        return runTransient(original,context,kernel,cancelled,null,admission);
+    }
+    static JSONObject runTransient(JSONObject original,JSONObject context,Kernel kernel,java.util.function.BooleanSupplier cancelled,
+                                   JSONObject reviewedModel,VolatileAdmission admission)throws Exception{
         JSONObject request=new JSONObject().put("operation","cognition.interact").put("text",required(original,"text"))
             .put("sourceId","transient:"+requestIdentity(original)).put("objectiveId",original.getString("objectiveId"))
             .put("language",original.optString("language","en")).put("requestId",original.getString("requestId"));
         if(context!=null)request.put("knowledge",context.getJSONObject("knowledge")).put("selfModel",context.getJSONObject("selfModel")).put("discourse",context.optJSONObject("discourse"))
                 .put("nativeLearning",context.optJSONObject("nativeLearning"));
         if(original.has("reviewedSources"))request.put("reviewedSources",original.getJSONArray("reviewedSources"));
-        if(context!=null&&context.optJSONObject("model")!=null)request.put("model",context.getJSONObject("model"));
+        if(reviewedModel!=null)request.put("model",reviewedModel);
+        else if(context!=null&&context.optJSONObject("model")!=null)request.put("model",context.getJSONObject("model"));
         long reservation=original.optLong("memory_bytes",32L<<20);
         JSONObject grant=new JSONObject().put("work",20000).put("transitions",8).put("memoryBytes",reservation/4);
         request.put("grant",grant).put("memory_bytes",reservation);

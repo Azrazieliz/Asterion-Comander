@@ -204,6 +204,23 @@ public final class ControlRepositoryAcquisitionJniTest {
         boolean priorRetained=false;for(java.util.Iterator<String> keys=oldMeanings.keys();keys.hasNext();){String key=keys.next();if(key.startsWith("repository-concept:")&&newMeanings.has(key))priorRetained=true;}
         check(priorRetained&&newMeanings.length()>oldMeanings.length()&&!chainedTask.getJSONObject("request").has("model")&&
             !chainedTask.getJSONObject("checkpoint").getJSONObject("nativeComputation").has("model"),"Chained mechanism lost prior competence or duplicated retained model bytes");
+        String chainedRevision=chained.getJSONObject("model").getString("revision"),chainedDigest=ControlCognitiveTasks.requestSha256(chained);
+        check(runtime.reviewedNativeModelChoices("Repository integration","reviewed-native-repo-chat").toString().contains(chainedId)&&
+            runtime.reviewedNativeModelChoices("Separate project","reviewed-native-repo-chat").length()==0,"Reviewed native model choices crossed project scope");
+        ControlLanguageTrial.ReviewedModel selectedModel=runtime.reviewedNativeModel("Repository integration","reviewed-native-repo-chat",chainedId,chainedDigest,chainedRevision);
+        boolean wrongScope=false;try{runtime.reviewedNativeModel("Separate project","reviewed-native-repo-chat",chainedId,chainedDigest,chainedRevision);}
+        catch(SecurityException expected){wrongScope=true;}
+        check(wrongScope,"Reviewed native model was available outside its project");
+        JSONObject modelChat=runtime.converseReviewedEvidence(new JSONObject(reviewedRequest.toString()).put("objectiveId","reviewed-model-chat").put("requestId","reviewed-model-chat"),
+            reviewed.getJSONObject("context"),admitted.evidence(),()->admitted.lease().current()&&selectedModel.current(),false,()->false,selectedModel);
+        check(chainedRevision.equals(modelChat.getJSONObject("context").opt("modelRevision"))&&chainedRevision.equals(modelChat.opt("reviewedNativeModelRevision"))&&
+            !modelChat.getBoolean("canonicalModelActivationAuthorized")&&!modelChat.getBoolean("externalEffectsAuthorized"),
+            "The reviewed native model was not actually used in the ordinary source-aware objective");
+        check(modelChat.getJSONObject("reviewedEvidence").getInt("sourcesIntegrated")==2,"Reviewed acquired model disconnected original repository observations");
+        JSONObject modelFollowup=runtime.converseReviewedEvidence(new JSONObject(reviewedRequest.toString()).put("objectiveId","reviewed-model-followup").put("requestId","reviewed-model-followup"),
+            modelChat.getJSONObject("context"),new JSONArray(),()->admitted.lease().current()&&selectedModel.current(),false,()->false);
+        check(chainedRevision.equals(modelFollowup.getJSONObject("context").opt("modelRevision"))&&!modelFollowup.getBoolean("externalEffectsAuthorized"),
+            "Ordinary reviewed follow-up lost the exact acquired native model");
         boolean unchangedRejected=false;
         try{runtime.submitRepositoryCorrection(sourceRun,sourceRunDigest,sourceRunResult.get("result"),rustCases);}
         catch(IllegalArgumentException expected){unchangedRejected=true;}
@@ -232,6 +249,12 @@ public final class ControlRepositoryAcquisitionJniTest {
         check(groundingRevoked,"Revoked original execution left a dependent grounded concept available");
         boolean chainedRevoked=false;try{work.task(chainedId);}catch(IllegalArgumentException expected){chainedRevoked=true;}
         check(chainedRevoked,"Revoked source left an exact successor acquired model available");
+        check(!selectedModel.current(),"Withdrawn original source left the reviewed acquired model current");
+        boolean modelRevoked=false;try{runtime.converseReviewedEvidence(new JSONObject(reviewedRequest.toString()).put("objectiveId","model-revoked-followup").put("requestId","model-revoked-followup"),
+            modelFollowup.getJSONObject("context"),new JSONArray(),selectedModel::current,false,()->false);}
+        catch(SecurityException expected){modelRevoked=true;}
+        check(modelRevoked,"Withdrawn acquired model was reused in an ordinary follow-up");
+
 
         boolean correctionRevoked=false;
         try{runtime.submitRepositoryCorrection(sourceRun,sourceRunDigest,new JSONObject().put("name","owned original").put("ready",true),rustCases);}

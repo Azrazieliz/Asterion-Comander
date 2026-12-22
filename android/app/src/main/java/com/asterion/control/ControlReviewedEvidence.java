@@ -39,6 +39,7 @@ final class ControlReviewedEvidence {
     private final HashSet<String> roots=new HashSet<>();
     private final JSONArray sources=new JSONArray();
     private String imageSummary="",imageEvidence="";
+    private ControlLanguageTrial.ReviewedModel model;
     ControlReviewedEvidence(Context context){app=context.getApplicationContext();}
     static String sha(String text)throws Exception{
         StringBuilder out=new StringBuilder(64);
@@ -90,7 +91,13 @@ final class ControlReviewedEvidence {
         for(AssistantProjectSelection.WorkRef ref:selected.work){
             if(cancelled.getAsBoolean())throw new InterruptedException("reviewed_source_cancelled");
             ControlWorkEvidence.Admission admission=cognition.reviewedWork(project,conversation,ref.taskId(),ref.resultDigest());
-            addWorkLease(admission.lease());JSONObject row=admission.evidence();
+            addWorkLease(admission.lease());
+            if(ref.modelSelected()){
+                if(model!=null)throw new SecurityException("multiple_reviewed_native_models");
+                model=cognition.reviewedNativeModel(project,conversation,ref.taskId(),ref.resultDigest(),ref.modelRevision());
+                addWorkLease(model.lease());
+            }
+            JSONObject row=admission.evidence();
             if(roots.add(row.getString("sourceRoot")))sources.put(row);
         }
     }
@@ -106,6 +113,7 @@ final class ControlReviewedEvidence {
         sources.put(reviewed);
     }
     JSONArray sources(){return sources;}
+    ControlLanguageTrial.ReviewedModel model(){return model;}
     String imageSummary(){return imageSummary;}
     String imageEvidence(){return imageEvidence;}
     private void addRepositoryLease(ControlRepositoryEvidence.Lease lease){

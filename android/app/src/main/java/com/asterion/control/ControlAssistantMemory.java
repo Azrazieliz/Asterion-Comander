@@ -148,7 +148,7 @@ final class ControlAssistantMemory {
         for(AssistantProjectSelection.RepositoryRef ref:selected.repositories)repositories.put(new JSONObject()
             .put("taskId",ref.taskId()).put("name",ref.name()).put("snapshotDigest",ref.snapshotDigest()));
         JSONArray work=new JSONArray();for(AssistantProjectSelection.WorkRef ref:selected.work)work.put(new JSONObject()
-            .put("taskId",ref.taskId()).put("name",ref.name()).put("resultDigest",ref.resultDigest()));
+            .put("taskId",ref.taskId()).put("name",ref.name()).put("resultDigest",ref.resultDigest()).put("modelRevision",ref.modelRevision()));
         return new JSONObject().put("project",selected.project).put("sources",rows).put("repositories",repositories).put("work",work);
     }
     private static AssistantProjectSelection decodeReviewedSelection(JSONObject value)throws Exception{
@@ -162,7 +162,7 @@ final class ControlAssistantMemory {
             repositories.add(new AssistantProjectSelection.RepositoryRef(r.getString("taskId"),r.getString("name"),r.getString("snapshotDigest")));}
         JSONArray workRows=value.optJSONArray("work");ArrayList<AssistantProjectSelection.WorkRef> work=new ArrayList<>();
         for(int i=0;workRows!=null&&i<workRows.length();i++){JSONObject r=workRows.getJSONObject(i);
-            work.add(new AssistantProjectSelection.WorkRef(r.getString("taskId"),r.getString("name"),r.getString("resultDigest")));}
+            work.add(new AssistantProjectSelection.WorkRef(r.getString("taskId"),r.getString("name"),r.getString("resultDigest"),r.optString("modelRevision","")));}
         return new AssistantProjectSelection(value.getString("project"),refs,repositories,work);
     }
     static JSONArray projectSources(Context c,String project)throws Exception{

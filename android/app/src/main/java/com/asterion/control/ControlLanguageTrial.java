@@ -64,6 +64,25 @@ final class ControlLanguageTrial {
         }
         return model;
     }
+    /** An owner-selected candidate may contribute to a real, transient Chat
+     * objective. The exact Work lease remains the authority, never the model
+     * bytes alone. It does not activate a canonical model or any action. */
+    record ReviewedModel(ControlWorkEvidence.Lease lease,JSONObject model,String revision,String modelDigest){
+        boolean current(){
+            try{return lease.current()&&revision.equals(model.opt("revision"))&&modelDigest.equals(ControlCognitiveTasks.requestSha256(model));}
+            catch(Exception unavailable){return false;}
+        }
+    }
+    static ReviewedModel reviewedModel(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String conversation,String id,String resultDigest,String revision)throws Exception{
+        ControlWorkEvidence.Admission admission=ControlWorkEvidence.open(tasks,store,project,conversation,id,resultDigest);
+        JSONObject task=candidate(tasks,id,revision),result=task.getJSONObject("result"),model=result.getJSONObject("model");
+        if(!"grounded-within-observations".equals(result.opt("state"))||!resultDigest.equals(ControlCognitiveTasks.requestSha256(result)))
+            throw new SecurityException("Reviewed acquired model unavailable");
+        ControlRepositoryAcquisition.validateGroundingCurrent(tasks,store,task.getJSONObject("request"));
+        ReviewedModel selected=new ReviewedModel(admission.lease(),model,revision,ControlCognitiveTasks.requestSha256(model));
+        if(!selected.current())throw new SecurityException("Reviewed acquired model revoked");
+        return selected;
+    }
     /** Owner-selected transition hypotheses can enter an isolated ordinary
      * language objective. They never gain execution authority or canonical
      * conversation memory, including after a successful hypothetical plan. */

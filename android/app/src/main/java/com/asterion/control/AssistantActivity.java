@@ -1746,12 +1746,13 @@ public final class AssistantActivity extends Activity {
         if(sourceIntake.active()){notice("Finish or close the current source selection first.");return;}
         AssistantConversation original=session.conversation;
         new AlertDialog.Builder(this).setTitle("Attach or manage project sources")
-            .setItems(new String[]{"Attach small text to next message","Import searchable project text (up to 2 MiB)","Manage imported project sources","Import PDF text by page range","Analyze a selected image locally","Take a photo for local analysis","Select multiple project sources for analysis","Attach indexed repositories","Attach native work results"},(dialog,which)->{
+            .setItems(new String[]{"Attach small text to next message","Import searchable project text (up to 2 MiB)","Manage imported project sources","Import PDF text by page range","Analyze a selected image locally","Take a photo for local analysis","Select multiple project sources for analysis","Attach indexed repositories","Attach native work results","Use acquired native model in Chat"},(dialog,which)->{
                 if(!idle()||original!=session.conversation)return;
                 if(which==2){showProjectSources(session.conversation.project);return;}
                 if(which==6){showReviewedProjectSelection(original.project);return;}
                 if(which==7){showReviewedRepositorySelection(original.project);return;}
                 if(which==8){showReviewedWorkSelection(original.project);return;}
+                if(which==9){showReviewedModelSelection(original.project);return;}
                 if(which==4){chooseImage();return;}
                 if(which==5){chooseCameraImage();return;}
                 if(which==3){
@@ -1869,6 +1870,49 @@ public final class AssistantActivity extends Activity {
             }catch(Exception unavailable){runOnUiThread(()->{if(alive&&review.matches(session.conversation))notice("Native repository indexes unavailable.");});}
         });
     }
+    private void showReviewedModelSelection(String scope){
+        AssistantConversation owner=session.conversation;AssistantConversation.Review review=owner.review();String pendingId=owner.pendingSourceId;
+        session.work.execute(()->{
+            try{
+                JSONArray choices=ControlCognitionRuntime.get(this).reviewedNativeModelChoices(scope,owner.id);
+                AssistantProjectSelection.Ref individual=null;
+                if(!pendingId.isEmpty()){
+                    JSONArray documents=ControlAssistantMemory.projectSources(this,scope);
+                    for(int i=0;i<documents.length();i++){JSONObject row=documents.getJSONObject(i);
+                        if(pendingId.equals(row.opt("id"))){individual=new AssistantProjectSelection.Ref(pendingId,row.getString("name"),row.getString("sha256"),row.getLong("bytes"));break;}}
+                }
+                final AssistantProjectSelection.Ref existingIndividual=individual;
+                runOnUiThread(()->{
+                    if(!alive||session.busy()||!review.matches(session.conversation)||!scope.equals(owner.project))return;
+                    String[] labels=new String[choices.length()+1];labels[0]="Default native model (clear reviewed model)";
+                    for(int i=0;i<choices.length();i++)labels[i+1]=choices.optJSONObject(i).optString("name","Acquired native model");
+                    new AlertDialog.Builder(this).setTitle("Model for reviewed Chat")
+                        .setItems(labels,(d,which)->{
+                            if(!managementCurrent(review)||!scope.equals(owner.project))return;
+                            try{
+                                AssistantProjectSelection prior=owner.pendingReviewedSources;
+                                java.util.ArrayList<AssistantProjectSelection.Ref> documents=new java.util.ArrayList<>(prior==null?java.util.List.of():prior.refs);
+                                if(existingIndividual!=null)documents.add(existingIndividual);
+                                if(!owner.pendingSourceId.isEmpty()&&existingIndividual==null){notice("Review your current document again before changing attachments.");return;}
+                                java.util.List<AssistantProjectSelection.RepositoryRef> repositories=prior==null?java.util.List.of():prior.repositories;
+                                java.util.ArrayList<AssistantProjectSelection.WorkRef> work=new java.util.ArrayList<>();
+                                JSONObject picked=which==0?null:choices.getJSONObject(which-1);
+                                if(prior!=null)for(AssistantProjectSelection.WorkRef ref:prior.work)
+                                    if(!ref.modelSelected()&&(picked==null||!ref.taskId().equals(picked.getString("taskId"))))work.add(ref);
+                                if(picked!=null)work.add(new AssistantProjectSelection.WorkRef(picked.getString("taskId"),picked.getString("name"),picked.getString("resultDigest"),picked.getString("revision")));
+                                String id=owner.pendingSourceId,name=owner.pendingSourceName;
+                                owner.selectReviewedSources(documents.isEmpty()&&repositories.isEmpty()&&work.isEmpty()?null:new AssistantProjectSelection(scope,documents,repositories,work));session.save(this);
+                                if(!session.persistenceIssue.isEmpty()){
+                                    owner.pendingReviewedSources=prior;owner.pendingSourceId=id;owner.pendingSourceName=name;notice("Could not save your selection. Previous attachments were kept.");
+                                }else if(picked==null)session.clearReviewedContext(owner);
+                                else notice("Reviewed model selected for the next objective and its live follow-ups. No default model activation.");
+                                render();composer.requestFocus();
+                            }catch(Exception invalid){notice("The exact acquired model could not be selected.");}
+                        }).setNegativeButton("Cancel",null).show();
+                });
+            }catch(Exception unavailable){runOnUiThread(()->{if(alive&&review.matches(session.conversation))notice("Acquired native models unavailable.");});}
+        });
+    }
     private void showReviewedWorkSelection(String scope){
         AssistantConversation owner=session.conversation;AssistantConversation.Review review=owner.review();String pendingId=owner.pendingSourceId;
         session.work.execute(()->{
@@ -1899,7 +1943,10 @@ public final class AssistantActivity extends Activity {
                                 java.util.ArrayList<AssistantProjectSelection.WorkRef> work=new java.util.ArrayList<>();
                                 for(int i=0;i<checked.length;i++)if(checked[i]){
                                     JSONObject row=choices.getJSONObject(i);
-                                    work.add(new AssistantProjectSelection.WorkRef(row.getString("taskId"),row.getString("name"),row.getString("resultDigest")));
+                                    AssistantProjectSelection.WorkRef priorModel=null;
+                                    if(owner.pendingReviewedSources!=null)for(AssistantProjectSelection.WorkRef existing:owner.pendingReviewedSources.work)
+                                        if(existing.modelSelected()&&existing.taskId().equals(row.opt("taskId"))&&existing.resultDigest().equals(row.opt("resultDigest")))priorModel=existing;
+                                    work.add(priorModel==null?new AssistantProjectSelection.WorkRef(row.getString("taskId"),row.getString("name"),row.getString("resultDigest")):priorModel);
                                 }
                                 AssistantProjectSelection prior=owner.pendingReviewedSources;
                                 java.util.ArrayList<AssistantProjectSelection.Ref> documents=new java.util.ArrayList<>(prior==null?java.util.List.of():prior.refs);

@@ -8,7 +8,10 @@ import java.util.List;
 final class AssistantProjectSelection {
     record Ref(String id,String name,String sha256,long bytes){}
     record RepositoryRef(String taskId,String name,String snapshotDigest){}
-    record WorkRef(String taskId,String name,String resultDigest){}
+    record WorkRef(String taskId,String name,String resultDigest,String modelRevision){
+        WorkRef(String taskId,String name,String resultDigest){this(taskId,name,resultDigest,"");}
+        boolean modelSelected(){return modelRevision!=null&&!modelRevision.isEmpty();}
+    }
     final String project;
     final List<Ref> refs;
     final List<RepositoryRef> repositories;
@@ -34,11 +37,13 @@ final class AssistantProjectSelection {
                 !repository.snapshotDigest().matches("[0-9a-f]{64}")||!taskIds.add(repository.taskId()))
                 throw new IllegalArgumentException("invalid_repository_selection");
         }
-        HashSet<String> workIds=new HashSet<>();
+        HashSet<String> workIds=new HashSet<>();int modelCount=0;
         for(WorkRef selected:work){
             if(selected==null||selected.taskId()==null||!selected.taskId().matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")||
                 selected.name()==null||selected.name().isBlank()||selected.resultDigest()==null||
-                !selected.resultDigest().matches("[0-9a-f]{64}")||!workIds.add(selected.taskId()))throw new IllegalArgumentException("invalid_work_selection");
+                !selected.resultDigest().matches("[0-9a-f]{64}")||!workIds.add(selected.taskId())||selected.modelRevision()==null||
+                selected.modelSelected()&&!selected.modelRevision().matches("[0-9a-f]{64}"))throw new IllegalArgumentException("invalid_work_selection");
+            if(selected.modelSelected()&&++modelCount>1)throw new IllegalArgumentException("multiple_reviewed_native_models");
         }
         this.project=project;this.refs=List.copyOf(refs);this.repositories=List.copyOf(repositories);this.work=List.copyOf(work);
     }
@@ -49,7 +54,9 @@ final class AssistantProjectSelection {
     String summary(){
         String documents=refs.isEmpty()?"":refs.size()+" reviewed project source"+(refs.size()==1?"":"s");
         String repos=repositories.isEmpty()?"":repositories.size()+" indexed repositor"+(repositories.size()==1?"y":"ies");
-        String workLabel=work.isEmpty()?"":work.size()+" native work result"+(work.size()==1?"":"s");
-        return java.util.stream.Stream.of(documents,repos,workLabel).filter(s->!s.isEmpty()).collect(java.util.stream.Collectors.joining(" + "));
+        long count=work.stream().filter(r->!r.modelSelected()).count();
+        String workLabel=count==0?"":count+" native work result"+(count==1?"":"s");
+        String model=work.stream().anyMatch(WorkRef::modelSelected)?"1 reviewed acquired model":"";
+        return java.util.stream.Stream.of(documents,repos,workLabel,model).filter(s->!s.isEmpty()).collect(java.util.stream.Collectors.joining(" + "));
     }
 }

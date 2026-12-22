@@ -375,6 +375,22 @@ public final class ControlCognitionRuntime {
     ControlWorkEvidence.Admission reviewedWork(String project,String conversation,String task,String digest)throws Exception{
         return ControlWorkEvidence.open(tasks,cognition,project,conversation,task,digest);
     }
+    JSONArray reviewedNativeModelChoices(String project,String conversation)throws Exception{
+        JSONArray choices=new JSONArray(),rows=repositoryGroundingBases(project);
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.getJSONObject(i);
+            try{
+                JSONObject task=tasks.task(row.getString("taskId")),result=task.getJSONObject("result");
+                String digest=ControlCognitiveTasks.requestSha256(result);
+                ControlLanguageTrial.reviewedModel(tasks,cognition,project,conversation,row.getString("taskId"),digest,row.getString("revision"));
+                choices.put(new JSONObject(row.toString()).put("resultDigest",digest));
+            }catch(SecurityException|IllegalArgumentException unavailable){/* No stale or cross-scope candidates. */}
+        }
+        return choices;
+    }
+    ControlLanguageTrial.ReviewedModel reviewedNativeModel(String project,String conversation,String task,String digest,String revision)throws Exception{
+        return ControlLanguageTrial.reviewedModel(tasks,cognition,project,conversation,task,digest,revision);
+    }
     JSONArray reviewedRepositoryChoices(String project)throws Exception{
         JSONArray result=new JSONArray(),rows=tasks.snapshot().optJSONArray("tasks");
         for(int i=0;rows!=null&&i<rows.length();i++){
@@ -818,30 +834,45 @@ public final class ControlCognitionRuntime {
     JSONObject converseReviewedEvidence(JSONObject original,JSONObject context,JSONArray sources,
                                       java.util.function.BooleanSupplier current,boolean useSavedContext,
                                       java.util.function.BooleanSupplier cancelled)throws Exception{
-        if(current==null||!current.getAsBoolean())throw new SecurityException("reviewed_source_revision_revoked");
+        return converseReviewedEvidence(original,context,sources,current,useSavedContext,cancelled,null);
+    }
+    JSONObject converseReviewedEvidence(JSONObject original,JSONObject context,JSONArray sources,
+                                      java.util.function.BooleanSupplier current,boolean useSavedContext,
+                                      java.util.function.BooleanSupplier cancelled,ControlLanguageTrial.ReviewedModel reviewedModel)throws Exception{
+        if(current==null||!current.getAsBoolean()||(reviewedModel!=null&&!reviewedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
         JSONObject request=new JSONObject(original.toString()).put("reviewedSources",sources);
         if(context==null&&useSavedContext)
             context=nativeCognition.reviewedContext(request.optString("project","General"),request.getString("conversation_id"));
-        request.put("memory_bytes",resourceReservation(request));
         final JSONObject pinnedContext=context;
         String project=request.optString("project","General"),conversation=request.getString("conversation_id");
+        if(reviewedModel!=null&&(!project.equals(reviewedModel.lease().project())||!conversation.equals(reviewedModel.lease().conversation())))
+            throw new SecurityException("reviewed_native_model_scope");
+        final JSONObject activeModel=reviewedModel==null?(context==null?null:context.optJSONObject("model")):reviewedModel.model();
+        long reservation=resourceReservation(request);
+        if(activeModel!=null)reservation=Math.max(reservation,Math.multiplyExact((long)activeModel.toString().getBytes(StandardCharsets.UTF_8).length,64L));
+        request.put("memory_bytes",reservation);
         JSONObject answer=transientInteraction(request,context,cancelled,quantum->{
-            if(!current.getAsBoolean())throw new SecurityException("reviewed_source_revision_revoked");
+            if(!current.getAsBoolean()||(reviewedModel!=null&&!reviewedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
             nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
             JSONObject result=cognitiveQuantum(quantum);
-            if(!current.getAsBoolean())throw new SecurityException("reviewed_source_revision_revoked");
+            if(!current.getAsBoolean()||(reviewedModel!=null&&!reviewedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
             nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
             return result;
-        });
-        if(!current.getAsBoolean())throw new SecurityException("reviewed_source_revision_revoked");
+        },activeModel);
+        if(!current.getAsBoolean()||(reviewedModel!=null&&!reviewedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
         nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
         if(pinnedContext!=null&&answer.optJSONObject("context")!=null)
             for(String field:new String[]{"reviewedCanonicalRecord","reviewedCanonicalDigest"})
                 if(pinnedContext.has(field))answer.getJSONObject("context").put(field,pinnedContext.get(field));
         // Carry the exact previous model only in the transient reviewed
         // context; it is not installed from any source response.
-        if(context!=null&&context.optJSONObject("model")!=null&&answer.optJSONObject("context")!=null)
-            answer.getJSONObject("context").put("model",context.getJSONObject("model"));
+        if(activeModel!=null&&answer.optJSONObject("context")!=null){
+            if(!activeModel.getString("revision").equals(answer.getJSONObject("context").opt("modelRevision"))){
+                if("suspended".equals(answer.opt("state")))answer.remove("context");
+                else throw new SecurityException("reviewed_native_model_revision_changed");
+            }else answer.getJSONObject("context").put("model",activeModel);
+        }
+        if(reviewedModel!=null)answer.put("reviewedNativeModelRevision",reviewedModel.revision()).put("canonicalModelActivationAuthorized",false);
         return answer.put("retention","reviewed-evidence-turn-scoped").put("externalEffectsAuthorized",false);
     }
     // Text jobs have no selected conversation or action grant. Use the same
@@ -852,8 +883,12 @@ public final class ControlCognitionRuntime {
     }
     private JSONObject transientInteraction(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled,
                                            ControlNativeCognition.Kernel kernel)throws Exception{
+        return transientInteraction(original,context,cancelled,kernel,null);
+    }
+    private JSONObject transientInteraction(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled,
+                                           ControlNativeCognition.Kernel kernel,JSONObject reviewedModel)throws Exception{
         conversationalCancellation.set(cancelled);
-        try{return ControlNativeCognition.runTransient(original,context,kernel,cancelled,
+        try{return ControlNativeCognition.runTransient(original,context,kernel,cancelled,reviewedModel,
             (grant,reservation,blocker)->{
                 while(true){
                     if(cancelled.getAsBoolean())throw new InterruptedException("conversation_cancelled");
