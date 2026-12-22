@@ -346,3 +346,23 @@ fn native_repair_reconstructs_rust_entry_with_original_owned_helper_signature(){
     }
     assert_eq!(proposal["publicationAuthorized"],false);assert_eq!(proposal["written"],false);
 }
+
+#[test]
+fn mixed_repository_workflow_repairs_rust_entry_and_assesses_owned_downstream_caller(){
+    let source="use serde_json::{json, Value};\nfn pack(name: &str, ready: bool) -> Value { json!({\"name\": name, \"ready\": ready}) }\nfn build(name: &str) -> Value { pack(name, false) }\nfn compose(name: &str) -> Value { json!({\"task\": build(name)}) }\nfn reference() -> Value { json!(true) }\n";
+    let entry=json!({"language":"rust","path":"src/task.rs","symbol":"build"});
+    let caller=json!({"language":"rust","path":"src/task.rs","symbol":"compose"});
+    let snapshot=json!({"repositoryId":"isolated/mixed-workflow","revision":"original","files":[{"path":"src/task.rs","source":source},
+        {"path":"README.md","source":"Unchanged project specification."},{"path":"tools/other.py","module":"tools.other","source":"def unrelated():\n    return False\n"}]});
+    let mut request=json!({"operation":"cognition.engineering.repository.repair_workflow","snapshot":snapshot,"entry":entry,
+        "referenceEntries":[{"language":"rust","path":"src/task.rs","symbol":"reference"}],"observations":[row("repair-ready",json!({"name":"delta"}),json!({"name":"delta","ready":true})),row("repair-other",json!({"name":"gamma"}),json!({"name":"gamma","ready":true}))],
+        "checks":[{"entry":entry,"cases":[{"sourceRoot":"held-rust-target","id":"unseen-target","partition":"evaluation","input":{"name":"élan"},"output":{"name":"élan","ready":true}}]},
+        {"entry":caller,"cases":[{"sourceRoot":"held-rust-caller","id":"unseen-caller","partition":"evaluation","input":{"name":"alpha"},"output":{"task":{"name":"alpha","ready":true}}}]}],
+        "grant":{"steps":8,"executionSteps":128,"memoryBytes":256<<20}});
+    let mut rounds=0;let result=loop{let r=execute_cancelable(&request,&stop()).unwrap();if r["complete"]==true{break r;}
+        request["checkpoint"]=r["checkpoint"].clone();rounds+=1;assert!(rounds<2000,"{}",r["progress"]);};
+    assert!(rounds>5);assert_eq!(result["state"],"repository-revision-assessed","{result}");
+    assert_eq!(result["assessment"].as_array().unwrap().len(),5);assert_eq!(result["proposal"]["patch"]["sourcePath"],"src/task.rs");
+    assert_eq!(result["proposal"]["unselectedModulesModified"],false);assert_eq!(result["publicationAuthorized"],false);
+    assert!(result["proposal"]["patch"]["replacementSource"].as_str().unwrap().contains("pack(name, true)"));
+}

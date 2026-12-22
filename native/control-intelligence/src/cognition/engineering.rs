@@ -11,6 +11,7 @@ mod search;
 mod evaluation;
 mod python_source;
 mod rust_source;
+mod rust_repository;
 pub(crate) mod python_syntax;
 mod python_frontend;
 mod repository;

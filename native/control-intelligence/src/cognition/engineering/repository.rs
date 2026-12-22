@@ -60,7 +60,7 @@ fn identifier(v: &Value) -> Result<String, String> {
 fn kind(v: &Value) -> &str {
     python_source::kind(v)
 }
-fn path_ok(path: &str) -> bool {
+pub(super) fn path_ok(path: &str) -> bool {
     !path.is_empty()
         && !path.starts_with('/')
         && !path.contains('\\')
@@ -804,6 +804,7 @@ fn shift_lines(node: &mut Value, lines: u64) {
     }
 }
 pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
+    if request["entry"]["language"]=="rust"{return super::rust_repository::import(request,cancel);}
     let snapshot = required(request, "snapshot")?;
     let repository = nonempty(snapshot, "repositoryId")?;
     let revision = nonempty(snapshot, "revision")?;

@@ -17,6 +17,7 @@ fn symbols(link:&Value)->BTreeSet<(String,String)>{
 }
 
 pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    if q["entry"]["language"]=="rust"{return super::rust_repository::propose(q,cancel);}
     let original=required(q,"snapshot")?;
     let entry=required(q,"entry")?;
     let candidate=required(q,"candidate")?;

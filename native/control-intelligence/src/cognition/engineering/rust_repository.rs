@@ -1,0 +1,80 @@
+//! Repository-level adapter for the admitted native Rust JSON function profile.
+//! Every supplied source unit contributes its exact revision identity; only the
+//! defining Rust module and its reached owned functions acquire semantics.
+use super::{digest,nonempty,required,resident_bytes,rust_source,repository,python_source::raw_digest,evaluation};
+use serde_json::{json,Value};
+use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
+
+fn manifest(snapshot:&Value,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+    let rows=snapshot["files"].as_array().filter(|v|!v.is_empty()).ok_or("E_SOURCE: supplied repository source units required")?;
+    let mut files=BTreeMap::new();
+    for row in rows{
+        if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native Rust repository identity".into());}
+        let path=nonempty(row,"path")?;if !repository::path_ok(&path){return Err("E_SCOPE: original repository path must be canonical".into());}
+        let source=required(row,"source")?.as_str().ok_or("E_TYPE: exact repository source text")?;let sha=raw_digest(source);
+        if row.get("sha256").is_some_and(|pin|pin!=&json!(sha)){return Err("E_REVISION: original repository source digest changed".into());}
+        if files.insert(path.clone(),json!({"path":path,"module":row["module"],"sourceSha256":sha})).is_some(){return Err("E_SOURCE: duplicate original repository unit".into());}
+    }Ok(files.into_values().collect())
+}
+fn available(input:&Value,memory:u64)->Result<u64,String>{memory.checked_sub(resident_bytes(input)?.saturating_mul(4)).filter(|n|*n>0).ok_or("E_RESOURCE: native Rust repository source memory admission".into())}
+fn target_source<'a>(snapshot:&'a Value,path:&str)->Result<&'a str,String>{
+    snapshot["files"].as_array().into_iter().flatten().find(|row|row["path"]==path).and_then(|row|row["source"].as_str()).ok_or("E_SOURCE: original Rust module absent".into())
+}
+pub(super) fn import(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let snapshot=required(q,"snapshot")?;let entry=required(q,"entry")?;
+    let repo=nonempty(snapshot,"repositoryId")?;let revision=nonempty(snapshot,"revision")?;
+    let path=nonempty(entry,"path")?;let symbol=nonempty(entry,"symbol")?;
+    if entry["language"]!="rust"||!path.ends_with(".rs")||!repository::path_ok(&path){return Err("E_SCOPE: select an original Rust module and named function".into());}
+    let memory=available(snapshot,q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20))?;
+    let units=manifest(snapshot,cancel)?;let source=target_source(snapshot,&path)?;
+    let imported=rust_source::import(&json!({"source":source,"sourcePath":path,"entry":symbol,"grant":{"memoryBytes":memory}}),cancel)?;
+    let identity=json!({"repositoryId":repo,"revision":revision,"sourceUnits":units,"entry":entry});
+    let closure=vec![json!({"path":path,"sourceSha256":imported["binding"]["sourceSha256"],"language":"rust"})];
+    let closure_identity=json!({"repositoryId":repo,"revision":revision,"sourceClosure":closure,"entry":entry});
+    Ok(json!({"state":"linked","schema":"asterion.control.repository-semantics/1","repositoryId":repo,"revision":revision,"entry":entry,
+        "snapshotDigest":digest("control.engineering.rust-repository-snapshot",&identity)?,"closureDigest":digest("control.engineering.rust-repository-closure",&closure_identity)?,
+        "sourceUnits":units,"sourceClosure":closure,"providedSourceUnits":units.len(),"semanticallyReachedSourceUnits":1,"identityOnlySourceUnits":units.len()-1,
+        "originalEntryBinding":imported["binding"],"program":imported["program"],"programDigest":imported["binding"]["programDigest"],"semantics":imported["semantics"],
+        "parserAuthority":imported["parserAuthority"],"singleModuleProfile":true,"ambientModuleCodeExecuted":false,"repositoryIdentityAuthenticatedByThisOperation":false,
+        "generalRepositoryComprehension":false,"publicationAuthorized":false,"limitations":["reached owned functions in the exact defining Rust source unit","cross-module Rust dependencies and compiler-only semantics require additional linkage"]}))
+}
+pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let snapshot=required(q,"snapshot")?;let entry=required(q,"entry")?;let candidate=required(q,"candidate")?;
+    let path=nonempty(entry,"path")?;let symbol=nonempty(entry,"symbol")?;
+    let memory=available(q,q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20))?;
+    let original=import(&json!({"snapshot":snapshot,"entry":entry,"grant":{"memoryBytes":memory}}),cancel)?;
+    if original["snapshotDigest"]!=json!(nonempty(q,"snapshotDigest")?){return Err("E_REVISION: original Rust repository snapshot changed".into());}
+    let checks=q["checks"].as_array().filter(|v|!v.is_empty()).ok_or("E_EVIDENCE: original Rust target and caller assessment cases required")?;
+    let target=checks.iter().find(|row|row["entry"]==*entry).ok_or("E_EVIDENCE: independent exact Rust target observations required")?;
+    let source=target_source(snapshot,&path)?;
+    let patch=rust_source::propose(&json!({"source":source,"sourcePath":path,"entry":symbol,"sourceSha256":original["originalEntryBinding"]["sourceSha256"],
+        "candidate":candidate,"cases":target["cases"],"grant":{"memoryBytes":memory}}),cancel)?;
+    let mut revised=snapshot.clone();let unit=revised["files"].as_array_mut().ok_or("E_SOURCE: Rust repository source units")?.iter_mut().find(|row|row["path"]==path).ok_or("E_SOURCE: revised Rust source unit")?;
+    unit["source"]=patch["replacementSource"].clone();unit["sha256"]=patch["afterSha256"].clone();
+    let revision=digest("control.engineering.rust-repository-proposed-revision",&json!({"base":original["snapshotDigest"],"path":path,"after":patch["afterSha256"]}))?;
+    revised["revision"]=json!(format!("proposed:{revision}"));
+    let after=import(&json!({"snapshot":revised,"entry":entry,"grant":{"memoryBytes":memory}}),cancel)?;
+    if after["programDigest"]!=patch["relinkedProgramDigest"]{return Err("E_INVARIANT: Rust revised repository linkage diverged from reconstructed original module".into());}
+    let mut jobs=Vec::new();let mut seen=BTreeSet::new();let roots=required(candidate,"trainingRoots")?;
+    for check in checks{
+        if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: Rust repository caller assessment preparation".into());}
+        let target_entry=required(check,"entry")?;let cases=required(check,"cases")?;
+        if !seen.insert(digest("control.engineering.repository-check-entry",target_entry)?){return Err("E_EVIDENCE: duplicate Rust repository assessment entry".into());}
+        let target=target_entry==entry;
+        let old=if target{original.clone()}else{repository::import(&json!({"snapshot":snapshot,"entry":target_entry,"grant":{"memoryBytes":memory}}),cancel)?};
+        let new=if target{after.clone()}else{repository::import(&json!({"snapshot":revised,"entry":target_entry,"grant":{"memoryBytes":memory}}),cancel)?};
+        if old["originalEntryBinding"]["parameters"]!=new["originalEntryBinding"]["parameters"]{return Err("E_SCOPE: original repository caller signature changed unexpectedly".into());}
+        let eval=|program:&Value|evaluation::start_evaluation(&json!({"program":program,"cases":cases,"trainingRoots":roots}));
+        jobs.push(json!({"entry":target_entry,"originalProgramDigest":old["programDigest"],"revisedProgramDigest":new["programDigest"],
+            "originalClosureDigest":old["closureDigest"],"revisedClosureDigest":new["closureDigest"],
+            "originalBehavior":eval(&old["program"])?,"relinkedBehavior":eval(&new["program"])?,"constructedBehavior":if target{eval(&candidate["program"])?}else{Value::Null}}));
+        if resident_bytes(&json!(jobs))?.saturating_mul(4)>memory{return Err("E_RESOURCE: native Rust repository assessment cursor admission".into());}
+    }
+    let mut source_patch=patch;source_patch.as_object_mut().unwrap().remove("assessmentJobs");
+    Ok(json!({"schema":"asterion.control.repository-revision-proposal/1","state":"repository-revision-proposed","repositoryId":original["repositoryId"],
+        "baseRevision":original["revision"],"baseSnapshotDigest":original["snapshotDigest"],"proposedRevision":revised["revision"],"proposedSnapshotDigest":after["snapshotDigest"],
+        "originalEntry":entry,"patch":source_patch,"assessmentJobs":jobs,"assessmentState":"pending independent execution using cognition.engineering.evaluate.resume for each exact cursor",
+        "nativeReconstructionReparsedFromOriginalModule":true,"originalSnapshotModified":false,"unselectedModulesModified":false,"generalRepositoryQualification":false,
+        "qualificationScope":"admitted Rust owned module-local source; independent native execution, not host compiler or cross-module Rust runtime qualification",
+        "publicationAuthorized":false,"externalEffectsAuthorized":false}))
+}
