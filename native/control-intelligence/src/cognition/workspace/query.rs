@@ -6,12 +6,37 @@ pub(in crate::cognition) enum Projection{Bindings,DistinctCount,GroundedAlternat
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Candidate{atom:Atom,evidence:Value}
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]
+struct IndexedMatches{positive:Vec<usize>,conditional:Vec<usize>}
+impl IndexedMatches{
+    fn count(&self,source:bool)->usize{self.positive.len()+if source{self.conditional.len()}else{0}}
+    fn witness(&self,index:usize,positive_count:usize,source:bool)->Option<usize>{
+        if let Some(position)=self.positive.get(index){return Some(*position);}
+        if !source{return None;}
+        self.conditional.get(index.checked_sub(self.positive.len())?).map(|i|positive_count+*i)
+    }
+}
+static EMPTY_INDEX:IndexedMatches=IndexedMatches{positive:Vec::new(),conditional:Vec::new()};
+fn exact_index_key(value:&Value)->Option<String>{
+    // Exact equality for these scalar classes is stable. Numeric and compound
+    // terms still use the full structural unifier, not an unsafe hash filter.
+    if value.is_string()||value.is_boolean(){serde_json::to_string(value).ok()}else{None}
+}
+fn add_binding_index(index:&mut BTreeMap<String,BTreeMap<String,IndexedMatches>>,bindings:&Value,position:usize,conditional:bool){
+    if let Some(values)=bindings.as_object(){for(name,value)in values{
+        let keys=index.entry(name.clone()).or_default();
+        if let Some(key)=exact_index_key(value){
+            let rows=keys.entry(key).or_default();if conditional{rows.conditional.push(position);}else{rows.positive.push(position);}
+        }
+    }}
+}
+#[derive(Clone,Debug,Serialize,Deserialize,Default)]
 struct Summary{
     positive:Vec<Candidate>,negative:Vec<Candidate>,conditional:Vec<Candidate>,opposites:BTreeMap<String,Vec<Value>>,
     // A source-scoped query can join conditional witnesses, but they are
     // never inserted into the trusted positive relation.
     #[serde(default,skip_serializing_if="Vec::is_empty")] conditional_matches:Vec<usize>,
     #[serde(default,skip_serializing_if="BTreeMap::is_empty")] conditional_opposites:BTreeMap<String,Vec<usize>>,
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")] binding_index:BTreeMap<String,BTreeMap<String,IndexedMatches>>,
 }
 impl Summary{
     fn candidate_count(&self,source:bool)->usize{
@@ -23,9 +48,21 @@ impl Summary{
         let conditional=*self.conditional_matches.get(index.checked_sub(self.positive.len())?)?;
         self.conditional.get(conditional).map(|row|(row,true))
     }
+    fn matching_index(&self,bindings:&Bindings,source:bool)->Option<&IndexedMatches>{
+        let mut most_selective:Option<&IndexedMatches>=None;
+        for(name,keys)in &self.binding_index{
+            if let Some(key)=bindings.get(name).and_then(exact_index_key){
+                let rows=keys.get(&key).unwrap_or(&EMPTY_INDEX);
+                if most_selective.is_none_or(|old|rows.count(source)<old.count(source)){most_selective=Some(rows);}
+            }
+        }
+        most_selective
+    }
     fn index_conditional(&mut self,position:usize){
         let Some(row)=self.conditional.get(position)else{return;};
         if row.evidence["supportsRequestedPolarity"]==true{
+            let ordinal=self.conditional_matches.len();
+            add_binding_index(&mut self.binding_index,&row.evidence["bindings"],ordinal,true);
             self.conditional_matches.push(position);
         }else{
             self.conditional_opposites.entry(row.atom.key()).or_default().push(position);
@@ -43,6 +80,7 @@ impl Solution{
     fn root()->Self{Self{bindings:Bindings::new(),witnesses:vec![]}}
 }
 fn false_value(value:&bool)->bool{!*value}
+fn is_zero(value:&u8)->bool{*value==0}
 const SCHEMA:&str="asterion.control.conjunctive-query/2";
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct State{
@@ -50,11 +88,12 @@ struct State{
     summaries:Vec<Summary>,solutions:Vec<Solution>,next:Vec<Solution>,solution:usize,candidate:usize,
     #[serde(default,skip_serializing_if="Option::is_none")] excluded:Option<Value>,
     #[serde(default,skip_serializing_if="false_value")] source_conditional:bool,
+    #[serde(default,skip_serializing_if="is_zero")] join_index_profile:u8,
     work:u64,
 }
 impl State{
     fn start(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,excluded:Option<&Value>,projection:Projection)->Self{
-        Self{schema:SCHEMA.into(),revision:knowledge.revision.clone(),queries:queries.to_vec(),time,excluded:excluded.cloned(),source_conditional:projection==Projection::SourceConditional,stage:"scan".into(),slot:0,query:0,
+        Self{schema:SCHEMA.into(),revision:knowledge.revision.clone(),queries:queries.to_vec(),time,excluded:excluded.cloned(),source_conditional:projection==Projection::SourceConditional,join_index_profile:1,stage:"scan".into(),slot:0,query:0,
             summaries:vec![Summary::default();queries.len()],solutions:vec![Solution::root()],next:vec![],solution:0,candidate:0,work:0}
     }
     fn migrate(&mut self)->bool{
@@ -77,6 +116,7 @@ impl State{
         // from that verified scan without rescanning the original source.
         for summary in &mut self.summaries{
             summary.conditional_matches.clear();summary.conditional_opposites.clear();
+            for keys in summary.binding_index.values_mut(){for rows in keys.values_mut(){rows.conditional.clear();}}
             for position in 0..summary.conditional.len(){summary.index_conditional(position);}
         }
         if self.stage!="scan"{
@@ -111,7 +151,10 @@ impl State{
                                 let position=summary.conditional.len();summary.conditional.push(candidate);
                                 if self.source_conditional{summary.index_conditional(position);}
                             }
-                            else if same{summary.positive.push(candidate);}
+                            else if same{
+                                if self.join_index_profile==1{add_binding_index(&mut summary.binding_index,&candidate.evidence["bindings"],summary.positive.len(),false);}
+                                summary.positive.push(candidate);
+                            }
                             else{summary.opposites.entry(b.atom.key()).or_default().push(evidence);summary.negative.push(candidate);}
                         }
                     }}self.query+=1;
@@ -120,15 +163,25 @@ impl State{
             "join"=>{
                 if self.query==self.queries.len(){self.stage="complete".into();}
                 else if self.solution==self.solutions.len(){self.solutions=std::mem::take(&mut self.next);self.solution=0;self.candidate=0;self.query+=1;}
-                else if self.candidate==self.summaries[self.query].candidate_count(self.source_conditional){self.solution+=1;self.candidate=0;}
                 else{
-                    let source=&self.solutions[self.solution];let (candidate,_)=self.summaries[self.query]
-                        .candidate(self.candidate,self.source_conditional).ok_or("E_CONTINUATION: missing indexed query candidate")?;
-                    let mut bindings=source.bindings.clone();
-                    if semantic::unify_atom(&self.queries[self.query],&candidate.atom,&mut bindings)?{
-                        let mut witnesses=source.witnesses.clone();witnesses.push(self.candidate);
-                        self.next.push(Solution{bindings,witnesses});
-                    }self.candidate+=1;
+                    let source=&self.solutions[self.solution];let summary=&self.summaries[self.query];
+                    let index=if self.join_index_profile==1{summary.matching_index(&source.bindings,self.source_conditional)}else{None};
+                    let count=index.map_or_else(||summary.candidate_count(self.source_conditional),|rows|rows.count(self.source_conditional));
+                    if self.candidate>count{return Err("E_CONTINUATION: conjunctive indexed join cursor".into());}
+                    if self.candidate==count{self.solution+=1;self.candidate=0;}
+                    else{
+                        let witness=if let Some(rows)=index{
+                            rows.witness(self.candidate,summary.positive.len(),self.source_conditional).ok_or("E_CONTINUATION: missing indexed witness")?
+                        }else{self.candidate};
+                        let (candidate,_)=summary.candidate(witness,self.source_conditional).ok_or("E_CONTINUATION: missing indexed query candidate")?;
+                        let mut bindings=source.bindings.clone();
+                        // The index excludes only impossible exact scalar
+                        // matches. Full unification still checks all terms.
+                        if semantic::unify_atom(&self.queries[self.query],&candidate.atom,&mut bindings)?{
+                            let mut witnesses=source.witnesses.clone();witnesses.push(witness);
+                            self.next.push(Solution{bindings,witnesses});
+                        }self.candidate+=1;
+                    }
                 }
             },"complete"=>{},_=>return Err("E_CONTINUATION: conjunctive query phase".into()),
         }
@@ -239,6 +292,7 @@ pub(in crate::cognition) fn execute(knowledge:&ReasonState,queries:&[Atom],time:
         if !matches!(s.schema.as_str(),SCHEMA|"asterion.control.conjunctive-query/1")||s.revision!=knowledge.revision||s.queries!=queries||s.excluded.as_ref()!=excluded||s.time!=time||s.summaries.len()!=queries.len()||s.slot>knowledge.beliefs.len()||s.query>queries.len()||s.solution>s.solutions.len(){
             return Err("E_CONTINUATION: query input identity or cursor".into());
         }
+        if s.join_index_profile>1{return Err("E_CONTINUATION: unsupported conjunctive index profile".into());}
         if s.schema!=SCHEMA&&!matches!(s.stage.as_str(),"scan"|"join"|"complete"){
             return Err("E_CONTINUATION: legacy query phase".into());
         }
@@ -260,7 +314,7 @@ pub(in crate::cognition) fn execute(knowledge:&ReasonState,queries:&[Atom],time:
         if after>rows{size=size.saturating_add((after-rows)as u64*8192);}
     }
     let complete=s.stage=="complete";let answer=if complete{s.answer(knowledge,projection)?}else{Value::Null};
-    Ok(json!({"complete":complete,"answer":answer,"checkpoint":s,"blocker":blocker,"progress":{"workThisGrant":s.work-start,"workTotal":s.work,"previousCandidatesReplayed":if restarted_join{Value::Null}else{json!(0)},"legacyJoinRestarted":restarted_join}}))
+    Ok(json!({"complete":complete,"answer":answer,"checkpoint":s,"blocker":blocker,"progress":{"workThisGrant":s.work-start,"workTotal":s.work,"previousCandidatesReplayed":if restarted_join{Value::Null}else{json!(0)},"legacyJoinRestarted":restarted_join,"exactScalarJoinIndex":s.join_index_profile==1}}))
 }
 
 #[cfg(test)]
@@ -289,5 +343,32 @@ mod conditional_join_tests{
         assert_eq!(answer["conditionalSolutions"][0]["bindings"]["subject"],"lin");
         assert_eq!(answer["conditionalSolutions"][0]["contraryEvidence"].as_array().unwrap().len(),1);
         assert_eq!(answer["conditionalSolutions"][0]["sourceTruthIndependentlyEstablished"],false);
+    }
+    #[test]
+    fn exact_scalar_index_avoids_cartesian_join_without_dropping_proofs(){
+        let mut facts=Vec::new();
+        for index in 0..120{
+            let entity=format!("source-unit-{index}");let path=format!("src/{index}.rs");
+            for (p,value) in [("declares",format!("function-{index}")),("path",path)]{
+                let id=format!("{p}-{index}");facts.push(Fact{id:id.clone(),atom:Atom{predicate:p.into(),arguments:vec![json!(entity),json!(value)],negative:false},
+                    epistemic:Epistemic::Observed,sources:vec![format!("original:{id}")],valid:Interval::default()});
+            }
+        }
+        let mut knowledge=ReasonState::new(facts,vec![]).unwrap();while knowledge.step().unwrap(){}
+        let query=vec![Atom{predicate:"declares".into(),arguments:vec![json!({"var":"file"}),json!({"var":"symbol"})],negative:false},
+            Atom{predicate:"path".into(),arguments:vec![json!({"var":"file"}),json!({"var":"path"})],negative:false}];
+        let stop=AtomicBool::new(false);let grant=json!({"work":67,"memoryBytes":128<<20});
+        let mut result=execute(&knowledge,&query,None,None,&grant,Projection::Bindings,None,&stop).unwrap();
+        while result["complete"]!=true{result=execute(&knowledge,&query,None,Some(&result["checkpoint"]),&grant,Projection::Bindings,None,&stop).unwrap();}
+        assert_eq!(result["answer"]["status"],"supported");
+        let matches=result["answer"]["solutions"].as_array().unwrap();assert_eq!(matches.len(),120);
+        for row in matches{let entity=row["bindings"]["file"].as_str().unwrap().strip_prefix("source-unit-").unwrap();
+            assert_eq!(row["bindings"]["path"],format!("src/{entity}.rs"));assert_eq!(row["evidence"].as_array().unwrap().len(),2);}
+        assert!(result["progress"]["workTotal"].as_u64().unwrap()<2000,"{}",result["progress"]);
+        // Legacy full-join cursors still produce the identical proof outcome.
+        let mut legacy=State::start(&knowledge,&query,None,None,Projection::Bindings);legacy.join_index_profile=0;
+        let old=serde_json::to_value(legacy).unwrap();let grant=json!({"work":50000,"memoryBytes":128<<20});
+        let old=execute(&knowledge,&query,None,Some(&old),&grant,Projection::Bindings,None,&stop).unwrap();
+        assert_eq!(old["answer"],result["answer"]);assert!(old["progress"]["workTotal"].as_u64().unwrap()>10000);
     }
 }
