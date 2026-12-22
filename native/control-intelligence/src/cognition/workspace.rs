@@ -13,6 +13,7 @@ mod adaptation;
 mod context_model;
 mod calls;
 mod calculation;
+mod equations;
 
 const SCHEMA:&str="asterion.control.interaction/1";
 const LEARNED_CONTEXT:&str="native-context-model/1";
@@ -686,6 +687,18 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         },
         "parse-native"|"parse"=>{
             if s.pending.is_none()&&contextual_instruction(s)?{return Ok(());}
+            if s.pending.is_none(){
+                if let Some((source,french,explicit))=equations::surface(&s.text,&s.language){
+                    // Explicit solve requests are interpreted as formal math.
+                    // Bare expressions must first parse completely; prose
+                    // containing a digit and '=' cannot preempt acquired meaning.
+                    if explicit||equations::parse(&source,cancel,grant["memoryBytes"].as_u64().unwrap_or(64<<20)).is_ok(){
+                        if french{s.language="fr".into();}else if s.language=="auto"{s.language="en".into();}
+                        s.meaning=json!({"act":"formal-computation","composition":"linear-equations","source":source});
+                        s.phase="formal".into();s.blocker=Value::Null;return Ok(());
+                    }
+                }
+            }
             // The original phase name remains the compatibility route; a
             // pre-upgrade checkpoint continues against its original input.
             let exact=s.phase=="parse-native";
@@ -785,6 +798,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 "generalTranslationQualified":false}));}
         },
         "formal"=>{
+            if s.meaning["composition"]=="linear-equations"{return equations::solve(s,grant,cancel);}
             // Preserve the actual WP09 source compiler/evaluator. Successful full
             // formal parsing is the only selection criterion; there is no text
             // keyword classifier and no natural-language acquisition claim.
@@ -1054,7 +1068,8 @@ fn resource_hint(s:&mut Interaction,grant:&Value){
         s.blocker["requestedPrimitiveWork"]=json!(old.saturating_mul(2).min(i64::MAX as u64));
     }else if formal&&detail.contains("execution budget"){
         let steps=grant["executionSteps"].as_u64().unwrap_or_else(||grant["work"].as_u64().unwrap_or(1));
-        s.blocker["requestedExecutionSteps"]=json!(steps.saturating_mul(2).min(u32::MAX as u64));
+        let requested=s.blocker["requestedExecutionSteps"].as_u64().unwrap_or(0);
+        s.blocker["requestedExecutionSteps"]=json!(requested.max(steps.saturating_mul(2)).min(i64::MAX as u64));
     }
 }
 
@@ -1090,7 +1105,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }
     s.turn=s.turn.checked_add(1).ok_or("E_RESOURCE: exact cognitive continuation counter")?;
     let answer=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
-    let completed=s.phase=="done"&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"|"learning-updated"|"translated"));
+    let completed=s.phase=="done"&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"|"linear-solved"|"learning-updated"|"translated"));
     let status=match s.phase.as_str(){"done"=>"answered","blocked"=>"unresolved","awaiting-action"=>"awaiting-action","deleted"=>"deleted",_=>"suspended"};
     let sources=dependencies(&s);
     // A verified answer to a proposed query establishes the answer, not the

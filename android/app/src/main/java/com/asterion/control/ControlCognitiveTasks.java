@@ -493,6 +493,8 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         if(wantedWork>oldWork&&!"memory".equals(blocked.optString("kind")))grant.put("primitiveWork",wantedWork);
         long wantedSteps=resourceHint(blocked,"requestedExecutionSteps");
         if(wantedSteps>effective.optLong("executionSteps",0))grant.put("executionSteps",wantedSteps);
+        long wantedWorkspace=resourceHint(blocked,"requestedWorkspaceWork");
+        if(wantedWorkspace>effective.optLong("work",20000))grant.put("work",wantedWorkspace);
         if(grant.length()==0)return decision.put("state","requires-investigation").put("reason","native-diagnosis-does-not-increase-required-resources");
         if(wantedMemory>Long.MAX_VALUE/4)return decision.put("state","waiting-physical").put("reason","required-memory-outside-exact-host-representation");
         long proposed=Math.max(reservation,wantedMemory>0?wantedMemory*4:reservation);

@@ -196,6 +196,13 @@ public final class ControlCognitivePresentation {
             }
             JSONObject grounding=result.optJSONObject("grounding"),plan=result.optJSONObject("plan");
             boolean noEffects=grounding!=null&&Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"));
+            if("linear-solved".equals(status)&&meaning!=null&&"formal-computation".equals(meaning.opt("act"))&&
+                "linear-equations".equals(meaning.opt("composition"))&&noEffects){
+                JSONObject exact=answers.optJSONObject("result"),certificate=exact==null?null:exact.optJSONObject("verification");
+                if(exact!=null&&"asterion.control.exact-linear-result/1".equals(exact.opt("schema"))&&
+                   certificate!=null&&Boolean.TRUE.equals(certificate.opt("certificate_recomputed")))
+                    return new Reply(linear(exact,4000,"fr".equals(result.opt("responseLanguage"))),"completed");
+            }
             if("translated".equals(status)&&answer!=null&&meaning!=null&&"translate".equals(meaning.opt("act"))&&
                 noEffects&&Boolean.TRUE.equals(answers.opt("semanticTransfer"))&&Boolean.FALSE.equals(answers.opt("worldFactsAsserted"))&&
                 Boolean.FALSE.equals(answers.opt("generalTranslationQualified"))&&answers.opt("targetLanguage") instanceof String target&&
@@ -212,6 +219,10 @@ public final class ControlCognitivePresentation {
         }else if("translation-evidence".equals(kind)&&INTERACTION.equals(result.opt("schema"))&&
                 "unresolved".equals(result.opt("state"))&&Boolean.FALSE.equals(result.opt("objectiveComplete"))){
             message="I couldn’t verify a complete translation with the acquired language knowledge.";
+        }else if("linear-equation-syntax".equals(kind)&&INTERACTION.equals(result.opt("schema"))&&
+                "unresolved".equals(result.opt("state"))&&Boolean.FALSE.equals(result.opt("objectiveComplete"))){
+            JSONObject detail=blocker.optJSONObject("detail");
+            message=detail==null?"I could not parse that exact linear system.":detail.optString("reason","I could not parse that exact linear system.");
         }else if("undefined-division".equals(kind)&&INTERACTION.equals(result.opt("schema"))
                 &&"unresolved".equals(result.opt("state"))&&Boolean.FALSE.equals(result.opt("objectiveComplete"))){
             message="Division by zero is undefined. Check the divisor and try again.";
@@ -921,14 +932,15 @@ public final class ControlCognitivePresentation {
         }
         return used?proof:null;
     }
-    private static String linear(JSONObject result,int budget){
+    private static String linear(JSONObject result,int budget){return linear(result,budget,false);}
+    private static String linear(JSONObject result,int budget,boolean french){
         // The caller also trims previews by character count. Never hand it a
         // partial numerator, denominator or direction that reads as a value.
         int previewLimit=budget-MORE.length();
         String status=result.optString("status");StringBuilder out=new StringBuilder();
-        if("inconsistent".equals(status))out.append("No solution satisfies all equations.\n");
-        else if("unique".equals(status))out.append("Unique exact solution\n");
-        else if("underdetermined".equals(status))out.append("A family of solutions exists. One exact solution is:\n");
+        if("inconsistent".equals(status))out.append(french?"Aucune solution ne satisfait toutes les équations.\n":"No solution satisfies all equations.\n");
+        else if("unique".equals(status))out.append(french?"Solution exacte unique\n":"Unique exact solution\n");
+        else if("underdetermined".equals(status))out.append(french?"Il existe une famille de solutions. Une solution exacte est :\n":"A family of solutions exists. One exact solution is:\n");
         else out.append("Linear system: ").append(status).append('\n');
         int complete=out.length()<=previewLimit?out.length():0;
         JSONArray names=result.optJSONArray("names"),values=result.optJSONArray("particular");
@@ -938,7 +950,7 @@ public final class ControlCognitivePresentation {
             if(out.length()<=previewLimit)complete=out.length();
         }
         JSONArray basis=result.optJSONArray("nullspace");if(basis!=null&&basis.length()>0){
-            out.append("\nAdd any combination of these solution directions:\n");
+            out.append(french?"\nAjoutez toute combinaison de ces directions :\n":"\nAdd any combination of these solution directions:\n");
             for(int i=0;i<basis.length()&&out.length()<=budget;i++){
                 JSONArray direction=basis.optJSONArray(i);if(direction==null)continue;out.append("Direction ").append(i+1).append(": ");
                 for(int j=0;j<direction.length()&&out.length()<=budget;j++){if(j>0)out.append(", ");out.append(columnLabel(names,j,numbered)).append(" = ").append(String.valueOf(direction.opt(j)));}out.append('\n');
@@ -946,18 +958,18 @@ public final class ControlCognitivePresentation {
             }
         }
         JSONObject verification=result.optJSONObject("verification");if(out.length()<=budget&&verification!=null&&Boolean.TRUE.equals(verification.opt("certificate_recomputed"))){
-            out.append("\nThe elimination certificate was independently recomputed.");
+            out.append(french?"\nLe certificat d’élimination a été recalculé indépendamment.":"\nThe elimination certificate was independently recomputed.");
             JSONObject proof="inconsistent".equals(status)?contradiction(result):null;
             if(proof!=null){
                 out.append('\n');
                 if(out.length()<=previewLimit)complete=out.length();
-                out.append("Contradiction: 0 = ").append(proof.optString("nonzero_right")).append('\n');
+                out.append(french?"Contradiction : 0 = ":"Contradiction: 0 = ").append(proof.optString("nonzero_right")).append('\n');
                 if(out.length()<=previewLimit)complete=out.length();
-                if(out.length()<=budget)out.append("Equation weights (input order): [")
+                if(out.length()<=budget)out.append(french?"Poids des équations (ordre d’entrée) : [":"Equation weights (input order): [")
                     .append(join(proof.optJSONArray("row_combination"))).append(']');
             }
-            if(verification.has("original_residuals"))out.append(" Exact residuals: ").append(join(verification.optJSONArray("original_residuals"))).append('.');
-            if(Boolean.TRUE.equals(verification.opt("nullspace_recomputed"))&&basis!=null&&basis.length()>0)out.append(" Every solution direction was independently checked.");
+            if(verification.has("original_residuals"))out.append(french?" Résidus exacts : ":" Exact residuals: ").append(join(verification.optJSONArray("original_residuals"))).append('.');
+            if(Boolean.TRUE.equals(verification.opt("nullspace_recomputed"))&&basis!=null&&basis.length()>0)out.append(french?" Chaque direction de solution a été vérifiée indépendamment.":" Every solution direction was independently checked.");
         }
         return preview(out,budget,complete);
     }

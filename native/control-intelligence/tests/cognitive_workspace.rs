@@ -899,3 +899,48 @@ fn dimensional_arithmetic_preserves_exact_units_and_rejects_incompatible_quantit
     let invalid=finish(request("Calculate 2 m + 3 s","utterance:incompatible"),100000);
     assert_eq!(invalid["objectiveComplete"],false,"incompatible dimensions became a number");
 }
+
+#[test]
+fn exact_linear_systems_use_real_native_certificates_in_ordinary_chat(){
+    for (text,expected) in [
+        ("Solve 2(x+1) = 8",json!(["3"])),
+        ("Solve 2x + y = 11; x - y = 1",json!(["4","3"])),
+        ("0.5x + 1 = 2.25",json!(["5/2"])),
+        ("Solve (x + 2)/3 = 4/5",json!(["2/5"])),
+    ]{
+        let r=finish(request(text,"utterance:linear-equation"),20000);
+        assert_eq!(r["answers"]["status"],"linear-solved","{}",brief(&r));
+        assert_eq!(r["answers"]["result"]["particular"],expected);
+        assert_eq!(r["answers"]["result"]["verification"]["certificate_recomputed"],true);
+        assert_eq!(r["objectiveComplete"],true);
+        assert_eq!(r["grounding"]["worldEffectsExecuted"],false);
+    }
+    let family=finish(request("Solve x+y=3","utterance:linear-family"),20000);
+    assert_eq!(family["answers"]["result"]["status"],"underdetermined");
+    assert_eq!(family["answers"]["result"]["nullspace"],json!([["-1","1"]]));
+    assert!(family["context"]["discourse"]["lastValue"].is_null());
+    let cancelled_var=finish(request("Solve x-x=0","utterance:linear-free"),20000);
+    assert_eq!(cancelled_var["answers"]["result"]["status"],"underdetermined");
+    assert_eq!(cancelled_var["answers"]["result"]["nullspace"],json!([["1"]]));
+    let impossible=finish(request("Solve x=1; x=2","utterance:linear-conflict"),20000);
+    assert_eq!(impossible["answers"]["result"]["status"],"inconsistent");
+    assert_eq!(impossible["answers"]["result"]["certificate"]["zero_left"],json!(["0"]));
+    for text in ["Solve x*x=4","Solve 1/x=2","Solve x=1/0","Solve x+2=3 trailing words"]{
+        let r=finish(request(text,"utterance:linear-reject"),20000);
+        assert_eq!(r["state"],"unresolved","{}",brief(&r));
+        assert_eq!(r["blocker"]["kind"],"linear-equation-syntax");
+        assert_eq!(r["objectiveComplete"],false);
+    }
+    let result=finish(request("Solve 2x=3","utterance:linear-scalar"),20000);
+    let mut follow=request("Double it","utterance:linear-followup");
+    follow["discourse"]=result["context"]["discourse"].clone();
+    let r=finish(follow,20000);
+    assert_eq!(r["answers"]["result"],3,"{}",brief(&r));
+    let mut low=request("Solve 2x+y=11; x-y=1","utterance:linear-budget");
+    low["grant"]=json!({"work":2,"transitions":8,"memoryBytes":268435456u64});
+    let suspended=dispatch(low).unwrap();
+    assert_eq!(suspended["state"],"suspended");assert_eq!(suspended["phase"],"formal");
+    assert!(suspended["blocker"]["requestedWorkspaceWork"].as_u64().unwrap()>2);
+    let completed=finish(json!({"operation":"cognition.interact","checkpoint":suspended["checkpoint"]}),20000);
+    assert_eq!(completed["answers"]["result"]["particular"],json!(["4","3"]));
+}

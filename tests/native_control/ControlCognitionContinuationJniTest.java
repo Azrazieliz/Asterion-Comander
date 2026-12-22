@@ -171,6 +171,17 @@ public final class ControlCognitionContinuationJniTest {
             "The actual translated receipt was not displayed by the production conversation renderer");
         check(translation.getJSONObject("context").getJSONObject("knowledge").getJSONArray("bases").length()==0&&
             !translation.getJSONObject("grounding").getBoolean("worldEffectsExecuted"),"Translation asserted source content or executed an effect");
+        JSONObject system=runtime.converse(request("Solve 2x+y=11; x-y=1","linear-system-chat"),()->false);
+        var systemReply=ControlCognitiveResult.reply("cognition.converse",system);
+        check(system.getBoolean("objectiveComplete")&&"completed".equals(systemReply.state())&&
+            systemReply.text().contains("x = 4")&&systemReply.text().contains("y = 3")&&
+            systemReply.text().contains("certificate"),"Actual Chat exact linear result or certificate was lost");
+        JSONObject family=runtime.converse(request("Solve x+y=3","linear-family-chat"),()->false);
+        check(family.getBoolean("objectiveComplete")&&ControlCognitiveResult.reply("cognition.converse",family).text().contains("solution directions"),"Actual Chat lost exact nullspace");
+        JSONObject impossible=runtime.converse(request("Solve x=1; x=2","linear-conflict-chat"),()->false);
+        check(impossible.getBoolean("objectiveComplete")&&ControlCognitiveResult.reply("cognition.converse",impossible).text().contains("Contradiction: 0 ="),"Actual Chat lost exact inconsistency witness");
+        JSONObject nonlinear=runtime.converse(request("Solve x*x=4","linear-rejected-chat"),()->false);
+        check(!nonlinear.getBoolean("objectiveComplete")&&ControlCognitiveResult.reply("cognition.converse",nonlinear).text().contains("nonlinear"),"Unqualified nonlinear request was misreported");
         JSONObject duration=runtime.converse(request("Convert 2 hours to minutes","dimensional-chat"),()->false);
         check(duration.getBoolean("objectiveComplete")&&"120 min".equals(duration.opt("answer"))&&
             ControlCognitiveResult.reply("cognition.converse",duration).text().equals("120 min"),"Actual Chat dimensional conversion lost unit");
