@@ -18,8 +18,53 @@ fn suspended(state:&Value,blocker:Value)->Result<Value,String>{
 }
 fn completed(state:&Value,phase:&str,detail:Value)->Value{
     json!({"schema":"asterion.control.repository-repair-workflow/1","state":phase,"complete":true,"objectiveComplete":false,
-        "detail":detail,"proposal":state["proposal"],"assessment":state["results"],"referenceDiscovery":state["referenceDiscovery"],"candidateSourceRejections":state.get("candidateSourceRejections").cloned().unwrap_or_else(||json!([])),"publicationAuthorized":false,"externalEffectsAuthorized":false,
+        "detail":detail,"proposal":state["proposal"],"assessment":state["results"],"referenceDiscovery":state["referenceDiscovery"],"candidateSourceRejections":state.get("candidateSourceRejections").cloned().unwrap_or_else(||json!([])),
+        "candidateSelectionRejections":state.get("candidateSelectionRejections").cloned().unwrap_or_else(||json!([])),"selectionAssessment":state["selectionAssessment"],"publicationAuthorized":false,"externalEffectsAuthorized":false,
         "generalRepositoryQualification":false,"progress":{"stage":"complete","quanta":state["quanta"]}})
+}
+// Selection is opt-in. The existing final evaluation/retention rows
+// remain held until a candidate survives disjoint selection. The underlying
+// evaluator sees only the selected partition, using its established case format.
+fn split_checks(q:&Value)->Result<(Option<Value>,Value),String>{
+    let checks=required(q,"checks")?;
+    let rows=checks.as_array().filter(|v|!v.is_empty()).ok_or("E_EVIDENCE: repository assessment checks required")?;
+    if !rows.iter().any(|r|r["cases"].as_array().into_iter().flatten().any(|c|c["partition"]=="selection")){
+        return Ok((None,checks.clone()));
+    }
+    let fit=super::observations(required(q,"observations")?,true)?;
+    let fit_roots=fit.into_iter().map(|r|r.source_root).collect::<BTreeSet<_>>();
+    let mut selection_roots=BTreeSet::new();let mut held_roots=BTreeSet::new();
+    let mut selected=vec![];let mut held=vec![];let mut entries=BTreeSet::new();let mut target_selected=false;
+    for row in rows{
+        let entry=required(row,"entry")?;
+        if !entries.insert(digest("control.engineering.repository-check-entry",entry)?){return Err("E_EVIDENCE: duplicate repository assessment entry".into());}
+        let mut selection=vec![];let mut evaluation=vec![];
+        for case in required(row,"cases")?.as_array().ok_or("E_TYPE: repository assessment cases")?{
+            if case["partition"]=="selection"{
+                let mut normalized=case.clone();normalized["partition"]=json!("evaluation");selection.push(normalized);
+            }else{evaluation.push(case.clone());}
+        }
+        let final_cases=super::observations(&json!(evaluation),false)?;
+        if final_cases.iter().any(|r|r.partition=="fit"){return Err("E_SCOPE: fit observations cannot enter repository assessment".into());}
+        held_roots.extend(final_cases.into_iter().map(|r|r.source_root));
+        if !selection.is_empty(){
+            let cases=super::observations(&json!(selection),false)?;
+            selection_roots.extend(cases.into_iter().map(|r|r.source_root));
+            selected.push(json!({"entry":entry,"cases":selection}));
+            if entry==&q["entry"]{target_selected=true;}
+            if !evaluation.iter().any(|c|c["partition"]=="evaluation"){return Err("E_EVIDENCE: selected entry requires separate final evaluation cases".into());}
+        }
+        held.push(json!({"entry":entry,"cases":evaluation}));
+    }
+    if !target_selected||!selection_roots.is_disjoint(&held_roots)||!selection_roots.is_disjoint(&fit_roots)||!held_roots.is_disjoint(&fit_roots){
+        return Err("E_SCOPE: target selection, fit and final assessment must have disjoint source roots".into());
+    }
+    Ok((Some(json!(selected)),json!(held)))
+}
+fn resume_fit(state:&mut Value)->Result<(),String>{
+    let cursor=state.as_object_mut().unwrap().remove("candidateSearch").ok_or("E_CHECKPOINT: missing unexamined fit frontier")?;
+    for field in ["candidate","proposal","assessmentPurpose","assessmentIndex","assessmentRole"]{state.as_object_mut().unwrap().remove(field);}
+    state["results"]=json!([]);state["inner"]=cursor;state["phase"]=json!("repair");Ok(())
 }
 fn expand_sources(state:&mut Value,cursor:u64,total:u64){
     // Fairly grow the acquisition batch after actual fit work; this is a
@@ -32,17 +77,18 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let input_pin=binding(q)?;
     let mut state=if let Some(cursor)=q.get("checkpoint"){
         let state=required(cursor,"state")?;
-        if cursor["digest"]!=digest("control.engineering.repository-workflow-checkpoint",state)?||state["binding"]!=input_pin||!matches!(state["schema"].as_str(),Some("asterion.control.repository-repair-cursor/1"|"asterion.control.repository-repair-cursor/2")){
+        if cursor["digest"]!=digest("control.engineering.repository-workflow-checkpoint",state)?||state["binding"]!=input_pin||!matches!(state["schema"].as_str(),Some("asterion.control.repository-repair-cursor/1"|"asterion.control.repository-repair-cursor/2"|"asterion.control.repository-repair-cursor/3")){
             return Err("E_REVISION: repository engineering cursor or original input changed".into());
         }state.clone()
     }else{
         super::observations(required(q,"observations")?,true)?;
+        split_checks(q)?;
         if q["snapshot"]["files"].as_array().ok_or("E_SOURCE: repository snapshot")?.iter().any(|row|row.get("syntax").is_some()){
             return Err("E_SCOPE: repository workflow requires native syntax from exact sources".into());
         }
-        json!({"schema":"asterion.control.repository-repair-cursor/2","binding":input_pin,"phase":"link","quanta":0,"results":[]})
+        json!({"schema":"asterion.control.repository-repair-cursor/3","binding":input_pin,"phase":"link","quanta":0,"results":[]})
     };
-    state["schema"]=json!("asterion.control.repository-repair-cursor/2");
+    state["schema"]=json!("asterion.control.repository-repair-cursor/3");
     if cancel.load(Ordering::Acquire){return suspended(&state,json!({"kind":"interrupted"}));}
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
     let reserve=resident_bytes(q)?.saturating_mul(2).saturating_add(resident_bytes(&state)?.saturating_mul(2));
@@ -156,21 +202,31 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 _=>return Err("E_INVARIANT: repository repair search state".into()),
             }
         },
-        "propose"=>{
+        "propose"|"propose-final"=>{
+            let (selection,held)=split_checks(q)?;
+            let selecting=phase=="propose"&&selection.is_some();
+            let checks=if selecting{selection.as_ref().unwrap()}else{&held};
             match repository_revision::propose(&json!({"snapshot":q["snapshot"],"entry":q["entry"],"snapshotDigest":state["snapshotDigest"],
-                "candidate":state["candidate"],"checks":q["checks"],"grant":grant}),cancel){
+                "candidate":state["candidate"],"checks":checks,"grant":grant}),cancel){
                 Ok(proposal)=>{
-                    state["proposal"]=proposal;state.as_object_mut().unwrap().remove("candidate");
-                    // Independent evidence is never used to restart fitting.
-                    state.as_object_mut().unwrap().remove("candidateSearch");state.as_object_mut().unwrap().remove("grammar");
+                    if phase=="propose-final"&&state["selectionAssessment"]["patchDigest"]!=digest("control.engineering.repository-selection-patch",&proposal["patch"])?{
+                        return Err("E_INVARIANT: final assessment source changed after candidate selection".into());
+                    }
+                    state["proposal"]=proposal;
+                    if !selecting{
+                        state.as_object_mut().unwrap().remove("candidate");
+                        // Once final held evaluation is admitted, no later
+                        // outcome can restore the fitting frontier.
+                        state.as_object_mut().unwrap().remove("candidateSearch");state.as_object_mut().unwrap().remove("grammar");
+                    }
+                    state["assessmentPurpose"]=json!(if selecting{"selection"}else{"held"});
                     state["assessmentIndex"]=json!(0);state["assessmentRole"]=json!(0);state["phase"]=json!("assess");
                 },
-                Err(error) if error.starts_with(repository_revision::CANDIDATE_REJECTION)&&state.get("candidateSearch").is_some()=>{
+                Err(error) if phase=="propose"&&error.starts_with(repository_revision::CANDIDATE_REJECTION)&&state.get("candidateSearch").is_some()=>{
                     let rejected=json!({"programDigest":state["candidate"]["programDigest"],"reason":error,"independentChecksExecuted":false});
                     if state["candidateSourceRejections"].is_null(){state["candidateSourceRejections"]=json!([]);}
                     state["candidateSourceRejections"].as_array_mut().ok_or("E_CHECKPOINT: rejected source candidates")?.push(rejected);
-                    let cursor=state.as_object_mut().unwrap().remove("candidateSearch").ok_or("E_CHECKPOINT: missing unexamined fit frontier")?;
-                    state.as_object_mut().unwrap().remove("candidate");state["inner"]=cursor;state["phase"]=json!("repair");
+                    resume_fit(&mut state)?;
                 },
                 Err(error) if error.starts_with("E_CANCELLED:")=>{blocker=json!({"kind":"interrupted"});},
                 Err(error) if error.starts_with("E_RESOURCE:")=>{blocker=json!({"kind":"memory","minimumMemoryBytes":available.saturating_mul(2),"detail":error});},
@@ -185,6 +241,20 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             if index>=jobs.len(){
                 let results=state["results"].as_array().ok_or("E_CHECKPOINT: repository assessment results")?;
                 let passes=results.iter().all(|r|if r["role"]=="originalBehavior"{r["results"].as_array().is_some_and(|rows|rows.iter().filter(|v|v["partition"]=="retention").all(|v|v["passed"]==true))}else{r["passed"]==true});
+                if state["assessmentPurpose"]=="selection"{
+                    let selected=json!({"programDigest":state["candidate"]["programDigest"],"patchDigest":digest("control.engineering.repository-selection-patch",&state["proposal"]["patch"])?,
+                        "passed":passes,"results":results,"finalHeldChecksExecuted":false});
+                    if passes{
+                        state["selectionAssessment"]=selected;
+                        for field in ["candidateSearch","grammar","proposal","assessmentIndex","assessmentRole","assessmentPurpose"]{state.as_object_mut().unwrap().remove(field);}
+                        state["results"]=json!([]);state["phase"]=json!("propose-final");
+                    }else{
+                        if state["candidateSelectionRejections"].is_null(){state["candidateSelectionRejections"]=json!([]);}
+                        state["candidateSelectionRejections"].as_array_mut().ok_or("E_CHECKPOINT: rejected selection candidates")?.push(selected);
+                        resume_fit(&mut state)?;
+                    }
+                    return suspended(&state,Value::Null);
+                }
                 state["proposal"]["assessmentState"]=json!(if passes{"declared independent cases passed"}else{"declared independent cases failed"});
                 return Ok(completed(&state,if passes{"repository-revision-assessed"}else{"repository-revision-rejected"},json!({"declaredCasesPassed":passes,"qualification":"limited exact-source native program execution; no host-language equivalence or publication"})))
             }

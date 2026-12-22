@@ -1861,6 +1861,7 @@ public final class ControlCognitionActivity extends Activity {
         gap(form,12);form.addView(text("What should the same input produce?",14,DesignSystem.TEXT,true));
         EditText expected=editor("Correct JSON result",true);form.addView(expected);
         gap(form,12);form.addView(text("Independent target and downstream checks",14,DesignSystem.TEXT,true));
+        form.addView(text("Optional selection cases compare fitting repairs before final evaluation. Use distinct source roots for fit, selection and final evaluation.",13,DesignSystem.MUTED,false));
         EditText independent=editor("JSON checks: entry and independent cases with inputs, outputs, sourceRoot, partition",true);form.addView(independent);
         try{independent.setText(new JSONArray().put(new JSONObject().put("entry",entry).put("cases",new JSONArray())).toString(2));}catch(Exception ignored){}
         ScrollView scroll=new ScrollView(this);scroll.addView(form);
@@ -1895,6 +1896,7 @@ public final class ControlCognitionActivity extends Activity {
         gap(form,12);form.addView(text("Observed failures / correct outputs",14,DesignSystem.TEXT,true));
         EditText fit=editor("JSON observations: id, sourceRoot, input, output, partition (fit)",true);form.addView(fit);
         gap(form,12);form.addView(text("Independent target and downstream checks",14,DesignSystem.TEXT,true));
+        form.addView(text("Optional selection cases compare fitting repairs before final evaluation. Use distinct source roots for fit, selection and final evaluation.",13,DesignSystem.MUTED,false));
         EditText independent=editor("JSON checks: entry {module, symbol} or Rust {language, path, symbol}; cases [id, sourceRoot, input, output, partition]",true);form.addView(independent);
         android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(form);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Prepare repository repair").setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Run repair",null).create();

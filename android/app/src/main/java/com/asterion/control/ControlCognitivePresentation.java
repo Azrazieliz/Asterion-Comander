@@ -37,7 +37,12 @@ public final class ControlCognitivePresentation {
         JSONArray discovery=result.optJSONArray("referenceDiscovery");int acquired=0,skipped=0;
         for(int i=0;discovery!=null&&i<discovery.length();i++){JSONObject row=discovery.optJSONObject(i);if(row==null||!"discovered".equals(row.opt("role")))continue;
             if("linked".equals(row.opt("state")))acquired++;else if("not-linked".equals(row.opt("state")))skipped++;}
-        String description=lead+(patch==null?"":" Target: "+patch.optString("sourcePath","original module")+".")+
+        JSONArray selectionRejections=result.optJSONArray("candidateSelectionRejections");
+        JSONObject selected=result.optJSONObject("selectionAssessment");
+        String selection=selected!=null&&Boolean.TRUE.equals(selected.opt("passed"))
+            ?" The candidate passed separate selection before final evaluation."
+            :selectionRejections!=null&&selectionRejections.length()>0?" Candidate selection did not identify a qualified repair.":"";
+        String description=lead+selection+(patch==null?"":" Target: "+patch.optString("sourcePath","original module")+".")+
             (acquired+skipped==0?"":" Automatically discovered references: "+acquired+" linked, "+skipped+" not linkable.")+
             " Original files remain unchanged. No publication or general engineering qualification.";
         return description.length()<=budget?description:lead.length()<=budget?lead:budget==0?"":"…";

@@ -457,3 +457,50 @@ fn repository_workflow_resumes_fit_after_unowned_source_candidate(){
     assert!(result["proposal"]["patch"]["replacementSource"].as_str().unwrap().contains("json!(true)"));
     assert_eq!(result["publicationAuthorized"],false);
 }
+
+#[test]
+fn repository_selection_retries_only_on_disjoint_selection_not_final_evaluation(){
+    let source="use serde_json::{json, Value};\nfn build(name: &str) -> Value { json!(\"unknown\") }\nfn constant() -> Value { json!(\"alpha\") }\nfn reference(name: &str) -> Value { json!(name) }\nfn compose(name: &str) -> Value { json!({\"name\": build(name)}) }";
+    let entry=json!({"language":"rust","path":"src/task.rs","symbol":"build"});
+    let caller=json!({"language":"rust","path":"src/task.rs","symbol":"compose"});
+    let request=json!({"operation":"cognition.engineering.repository.repair_workflow",
+        "snapshot":{"repositoryId":"owner/source-selection","revision":"exact","files":[{"path":"src/task.rs","source":source}]},
+        "entry":entry,"referenceEntries":[{"language":"rust","path":"src/task.rs","symbol":"constant"},{"language":"rust","path":"src/task.rs","symbol":"reference"}],
+        "observations":[row("fit-alpha",json!({"name":"alpha"}),json!("alpha"))],
+        "checks":[{"entry":entry,"cases":[{"id":"select-beta","sourceRoot":"selection:target","partition":"selection","input":{"name":"beta"},"output":"beta"},
+            {"id":"held-gamma","sourceRoot":"held:target","partition":"evaluation","input":{"name":"gamma"},"output":"gamma"}]},
+            {"entry":caller,"cases":[{"id":"held-caller","sourceRoot":"held:caller","partition":"evaluation","input":{"name":"delta"},"output":{"name":"delta"}}]}],
+        "grant":{"steps":32,"executionSteps":128,"memoryBytes":256<<20}});
+    let mut overlap=request.clone();overlap["checks"][0]["cases"][1]["sourceRoot"]=json!("selection:target");
+    assert!(execute_cancelable(&overlap,&stop()).unwrap_err().starts_with("E_SCOPE:"));
+    let settle=|mut request:Value|{
+        let mut rounds=0;let mut saw_selection_failure=false;let mut saw_final=false;
+        loop{
+            let r=execute_cancelable(&request,&stop()).unwrap();
+            if r["complete"]==true{assert!(saw_selection_failure&&saw_final);break r;}
+            let state=&r["checkpoint"]["state"];
+            if state["candidateSelectionRejections"].as_array().is_some_and(|rows|!rows.is_empty())&&state["phase"]=="repair"{
+                saw_selection_failure=true;
+                assert_eq!(state["candidateSelectionRejections"][0]["finalHeldChecksExecuted"],false);
+                assert!(state["inner"].is_object());
+            }
+            if state["phase"]=="propose-final"||state["assessmentPurpose"]=="held"{
+                saw_final=true;
+                assert!(state.get("candidateSearch").is_none());
+                assert_eq!(state["selectionAssessment"]["passed"],true);
+            }
+            request["checkpoint"]=r["checkpoint"].clone();rounds+=1;assert!(rounds<2000,"{}",r["progress"]);
+        }
+    };
+    let success=settle(request.clone());
+    assert_eq!(success["state"],"repository-revision-assessed","{}",success["detail"]);
+    assert_eq!(success["assessment"].as_array().unwrap().len(),5);
+    assert_eq!(success["selectionAssessment"]["results"].as_array().unwrap().len(),3);
+    assert_eq!(success["publicationAuthorized"],false);
+    let mut bad_final=request;bad_final["checks"][1]["cases"][0]["output"]=json!({"name":"wrong"});
+    let rejected=settle(bad_final);
+    assert_eq!(rejected["state"],"repository-revision-rejected");
+    assert_eq!(rejected["candidateSelectionRejections"],success["candidateSelectionRejections"]);
+    assert_eq!(rejected["selectionAssessment"],success["selectionAssessment"]);
+    assert_eq!(rejected["assessment"].as_array().unwrap().len(),5);
+}
