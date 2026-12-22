@@ -424,3 +424,36 @@ fn original_repository_computation_is_renewable_and_pinned_to_source_bytes(){
     let mut changed=request.clone();changed["snapshot"]["files"][0]["source"]=json!(source.replace("False","True"));
     assert!(execute_cancelable(&changed,&stop()).unwrap_err().starts_with("E_REVISION:"));
 }
+
+#[test]
+fn repository_workflow_resumes_fit_after_unowned_source_candidate(){
+    let source="use serde_json::{json, Value};\nfn build() -> Value { json!(false) }\nfn foreign() -> Value { json!(true) }\nfn reference() -> Value { foreign() }\nfn compose() -> Value { json!({\"ready\": build()}) }";
+    let entry=json!({"language":"rust","path":"src/task.rs","symbol":"build"});
+    let caller=json!({"language":"rust","path":"src/task.rs","symbol":"compose"});
+    let mut request=json!({"operation":"cognition.engineering.repository.repair_workflow",
+        "snapshot":{"repositoryId":"owner/source-candidate-recovery","revision":"exact","files":[{"path":"src/task.rs","source":source}]},
+        "entry":entry,"referenceEntries":[{"language":"rust","path":"src/task.rs","symbol":"reference"}],
+        "observations":[row("fit-ready",json!({}),json!(true))],
+        "checks":[{"entry":entry,"cases":[{"id":"held-target","sourceRoot":"held:target","partition":"evaluation","input":{},"output":true}]},
+            {"entry":caller,"cases":[{"id":"held-caller","sourceRoot":"held:caller","partition":"evaluation","input":{},"output":{"ready":true}}]}],
+        "grant":{"steps":32,"executionSteps":128,"memoryBytes":256<<20}});
+    let mut rounds=0;let mut rejected_before_assessment=false;
+    let result=loop{
+        let r=execute_cancelable(&request,&stop()).unwrap();
+        if r["complete"]==true{break r;}
+        let state=&r["checkpoint"]["state"];
+        if state["candidateSourceRejections"].as_array().is_some_and(|rows|!rows.is_empty())&&state["phase"]=="repair"{
+            rejected_before_assessment=true;
+            assert_eq!(state["results"],json!([]));
+            assert!(state["inner"].is_object());
+        }
+        request["checkpoint"]=r["checkpoint"].clone();rounds+=1;assert!(rounds<2000,"{}",r["progress"]);
+    };
+    assert!(rejected_before_assessment,"no reconstruction refusal exercised: {}",result["candidateSourceRejections"]);
+    assert_eq!(result["state"],"repository-revision-assessed","{}",result["detail"]);
+    assert_eq!(result["assessment"].as_array().unwrap().len(),5);
+    assert_eq!(result["candidateSourceRejections"][0]["independentChecksExecuted"],false);
+    assert!(result["candidateSourceRejections"][0]["reason"].as_str().unwrap().contains("owned helper"));
+    assert!(result["proposal"]["patch"]["replacementSource"].as_str().unwrap().contains("json!(true)"));
+    assert_eq!(result["publicationAuthorized"],false);
+}

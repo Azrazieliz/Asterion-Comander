@@ -18,7 +18,7 @@ fn suspended(state:&Value,blocker:Value)->Result<Value,String>{
 }
 fn completed(state:&Value,phase:&str,detail:Value)->Value{
     json!({"schema":"asterion.control.repository-repair-workflow/1","state":phase,"complete":true,"objectiveComplete":false,
-        "detail":detail,"proposal":state["proposal"],"assessment":state["results"],"referenceDiscovery":state["referenceDiscovery"],"publicationAuthorized":false,"externalEffectsAuthorized":false,
+        "detail":detail,"proposal":state["proposal"],"assessment":state["results"],"referenceDiscovery":state["referenceDiscovery"],"candidateSourceRejections":state.get("candidateSourceRejections").cloned().unwrap_or_else(||json!([])),"publicationAuthorized":false,"externalEffectsAuthorized":false,
         "generalRepositoryQualification":false,"progress":{"stage":"complete","quanta":state["quanta"]}})
 }
 fn expand_sources(state:&mut Value,cursor:u64,total:u64){
@@ -32,7 +32,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let input_pin=binding(q)?;
     let mut state=if let Some(cursor)=q.get("checkpoint"){
         let state=required(cursor,"state")?;
-        if cursor["digest"]!=digest("control.engineering.repository-workflow-checkpoint",state)?||state["binding"]!=input_pin||state["schema"]!="asterion.control.repository-repair-cursor/1"{
+        if cursor["digest"]!=digest("control.engineering.repository-workflow-checkpoint",state)?||state["binding"]!=input_pin||!matches!(state["schema"].as_str(),Some("asterion.control.repository-repair-cursor/1"|"asterion.control.repository-repair-cursor/2")){
             return Err("E_REVISION: repository engineering cursor or original input changed".into());
         }state.clone()
     }else{
@@ -40,8 +40,9 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if q["snapshot"]["files"].as_array().ok_or("E_SOURCE: repository snapshot")?.iter().any(|row|row.get("syntax").is_some()){
             return Err("E_SCOPE: repository workflow requires native syntax from exact sources".into());
         }
-        json!({"schema":"asterion.control.repository-repair-cursor/1","binding":input_pin,"phase":"link","quanta":0,"results":[]})
+        json!({"schema":"asterion.control.repository-repair-cursor/2","binding":input_pin,"phase":"link","quanta":0,"results":[]})
     };
+    state["schema"]=json!("asterion.control.repository-repair-cursor/2");
     if cancel.load(Ordering::Acquire){return suspended(&state,json!({"kind":"interrupted"}));}
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
     let reserve=resident_bytes(q)?.saturating_mul(2).saturating_add(resident_bytes(&state)?.saturating_mul(2));
@@ -129,7 +130,16 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             if more{fit_grant["steps"]=json!(grant["steps"].as_u64().unwrap_or(4096).min(32));}
             let result=search::resume_search(&cursor,&fit_grant,cancel)?;
             match result["state"].as_str().unwrap_or(""){
-                "candidate"=>{state["candidate"]=result["candidate"].clone();state["phase"]=json!("propose");state.as_object_mut().unwrap().remove("baseProgram");state.as_object_mut().unwrap().remove("corpus");state.as_object_mut().unwrap().remove("grammar");state.as_object_mut().unwrap().remove("inner");},
+                "candidate"=>{
+                    // A fitting native expression is not necessarily a valid
+                    // original-source revision. Preserve its unexamined fit
+                    // frontier until source reconstruction has succeeded.
+                    state["candidateSearch"]=result["checkpoint"].clone();
+                    state["candidate"]=result["candidate"].clone();state["phase"]=json!("propose");
+                    state.as_object_mut().unwrap().remove("baseProgram");state.as_object_mut().unwrap().remove("corpus");
+                    if !more{state.as_object_mut().unwrap().remove("grammar");}
+                    state.as_object_mut().unwrap().remove("inner");
+                },
                 "already-satisfies-evidence"=>return Ok(completed(&state,"original-satisfies-fit",json!({"reason":"no repair supported by fit evidence","receipt":result["receipt"]}))),
                 status if more&&(status=="grammar-exhausted"||
                     status=="blocked"&&result["reason"]["kind"]=="runtime-capability-gap"||
@@ -147,9 +157,25 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             }
         },
         "propose"=>{
-            let proposal=repository_revision::propose(&json!({"snapshot":q["snapshot"],"entry":q["entry"],"snapshotDigest":state["snapshotDigest"],
-                "candidate":state["candidate"],"checks":q["checks"],"grant":grant}),cancel)?;
-            state["proposal"]=proposal;state.as_object_mut().unwrap().remove("candidate");state["assessmentIndex"]=json!(0);state["assessmentRole"]=json!(0);state["phase"]=json!("assess");
+            match repository_revision::propose(&json!({"snapshot":q["snapshot"],"entry":q["entry"],"snapshotDigest":state["snapshotDigest"],
+                "candidate":state["candidate"],"checks":q["checks"],"grant":grant}),cancel){
+                Ok(proposal)=>{
+                    state["proposal"]=proposal;state.as_object_mut().unwrap().remove("candidate");
+                    // Independent evidence is never used to restart fitting.
+                    state.as_object_mut().unwrap().remove("candidateSearch");state.as_object_mut().unwrap().remove("grammar");
+                    state["assessmentIndex"]=json!(0);state["assessmentRole"]=json!(0);state["phase"]=json!("assess");
+                },
+                Err(error) if error.starts_with(repository_revision::CANDIDATE_REJECTION)&&state.get("candidateSearch").is_some()=>{
+                    let rejected=json!({"programDigest":state["candidate"]["programDigest"],"reason":error,"independentChecksExecuted":false});
+                    if state["candidateSourceRejections"].is_null(){state["candidateSourceRejections"]=json!([]);}
+                    state["candidateSourceRejections"].as_array_mut().ok_or("E_CHECKPOINT: rejected source candidates")?.push(rejected);
+                    let cursor=state.as_object_mut().unwrap().remove("candidateSearch").ok_or("E_CHECKPOINT: missing unexamined fit frontier")?;
+                    state.as_object_mut().unwrap().remove("candidate");state["inner"]=cursor;state["phase"]=json!("repair");
+                },
+                Err(error) if error.starts_with("E_CANCELLED:")=>{blocker=json!({"kind":"interrupted"});},
+                Err(error) if error.starts_with("E_RESOURCE:")=>{blocker=json!({"kind":"memory","minimumMemoryBytes":available.saturating_mul(2),"detail":error});},
+                Err(error)=>return Err(error),
+            }
         },
         "assess"=>{
             let index=state["assessmentIndex"].as_u64().ok_or("E_CHECKPOINT: repository assessment index")? as usize;

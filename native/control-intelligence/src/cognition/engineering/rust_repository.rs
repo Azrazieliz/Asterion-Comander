@@ -68,7 +68,7 @@ pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     revised["revision"]=json!(format!("proposed:{revision}"));
     let after=import(&json!({"snapshot":revised,"entry":entry,"grant":{"memoryBytes":memory}}),cancel)?;
     if linked{
-        if after["singleModuleProfile"]==true||!retained_symbols(&original,&after){return Err("E_SCOPE: linked Rust repair removed original owned source routes".into());}
+        if after["singleModuleProfile"]==true||!retained_symbols(&original,&after){return Err(super::repository_revision::candidate_error("E_SCOPE: linked Rust repair removed original owned source routes".into()));}
         patch["relinkedProgramDigest"]=after["programDigest"].clone();patch["nativeReconstructionReparsed"]=json!(true);
     }else if after["programDigest"]!=patch["relinkedProgramDigest"]{return Err("E_INVARIANT: Rust revised repository linkage diverged from reconstructed original module".into());}
     let mut jobs=Vec::new();let mut seen=BTreeSet::new();let roots=required(candidate,"trainingRoots")?;

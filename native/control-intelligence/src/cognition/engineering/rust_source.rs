@@ -277,9 +277,10 @@ pub(crate) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let original=import(q,cancel)?;let native=required(candidate,"program")?;
     if original["binding"]["sourceSha256"]!=json!(nonempty(q,"sourceSha256")?)||proposal["beforeDigest"]!=original["binding"]["programDigest"]||
         proposal["afterDigest"]!=candidate["programDigest"]||candidate["programDigest"]!=digest("control.engineering.source",native)?||proposal["replacementProgram"]!=*native||
-        proposal["nativeAuthoredReplacement"]!=true||proposal["beforeDigest"]==proposal["afterDigest"]||original["program"]["functions"]!=native["functions"]{
-        return Err("E_REVISION: repair candidate changed original Rust ownership, source or helper semantics".into());
+        proposal["nativeAuthoredReplacement"]!=true||proposal["beforeDigest"]==proposal["afterDigest"]{
+        return Err("E_REVISION: repair candidate changed original Rust source identity".into());
     }
+    if original["program"]["functions"]!=native["functions"]{return Err(super::repository_revision::candidate_error("E_SCOPE: Rust candidate changes original owned helper semantics".into()));}
     analysis::pure_closed(native)?;
     let parsed=syn::parse_file(source).map_err(|e|format!("E_SOURCE: Rust original syntax: {e}"))?;
     let mut imports=BTreeMap::new();for item in &parsed.items{if let Item::Use(u)=item{uses(&u.tree,"",&mut imports);}}
@@ -293,7 +294,7 @@ pub(crate) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         }
         functions.insert(name,signature);
     }}
-    let emitter=Emitter{parameters,functions,call_names:BTreeMap::new()};let expression=emitter.value(&native["body"],0)?;
+    let emitter=Emitter{parameters,functions,call_names:BTreeMap::new()};let expression=emitter.value(&native["body"],0).map_err(super::repository_revision::candidate_error)?;
     let binding=&original["binding"];let start=binding["bodyStartByte"].as_u64().ok_or("E_SOURCE: Rust body start")? as usize;let end=binding["bodyEndByte"].as_u64().ok_or("E_SOURCE: Rust body end")? as usize;
     let old=source.get(start..end).ok_or("E_SOURCE: Rust original body outside exact source")?;
     if binding["originalBody"]!=old{return Err("E_REVISION: Rust original body changed".into());}
@@ -335,9 +336,10 @@ pub(super) fn linked_patch(snapshot:&Value,original:&Value,candidate:&Value,canc
     let native=required(candidate,"program")?;let proposal=required(candidate,"sourceProposal")?;
     if proposal["beforeDigest"]!=original["programDigest"]||proposal["afterDigest"]!=candidate["programDigest"]||
         candidate["programDigest"]!=digest("control.engineering.source",native)?||proposal["replacementProgram"]!=*native||
-        proposal["nativeAuthoredReplacement"]!=true||proposal["beforeDigest"]==proposal["afterDigest"]||original["program"]["functions"]!=native["functions"]{
-        return Err("E_REVISION: linked Rust repair changed original source identity or owned helper semantics".into());
+        proposal["nativeAuthoredReplacement"]!=true||proposal["beforeDigest"]==proposal["afterDigest"]{
+        return Err("E_REVISION: linked Rust repair changed original source identity".into());
     }
+    if original["program"]["functions"]!=native["functions"]{return Err(super::repository_revision::candidate_error("E_SCOPE: linked Rust candidate changes original owned helper semantics".into()));}
     analysis::pure_closed(native)?;
     let parameters=original_signature(source,&entry)?.into_iter().collect::<BTreeMap<_,_>>();
     let mut paths:BTreeMap<String,BTreeSet<String>>=BTreeMap::new();
@@ -361,7 +363,7 @@ pub(super) fn linked_patch(snapshot:&Value,original:&Value,candidate:&Value,canc
         let types=original_signature(unit,&nonempty(symbol,"symbol")?)?.into_iter().map(|(_,ty)|ty).collect::<Vec<_>>();
         functions.insert(id.clone(),types);call_names.insert(id,name);
     }
-    let emitter=Emitter{parameters,functions,call_names};let expression=emitter.value(&native["body"],0)?;
+    let emitter=Emitter{parameters,functions,call_names};let expression=emitter.value(&native["body"],0).map_err(super::repository_revision::candidate_error)?;
     let start=binding["bodyStartByte"].as_u64().ok_or("E_SOURCE: original linked Rust body start")? as usize;let end=binding["bodyEndByte"].as_u64().ok_or("E_SOURCE: original linked Rust body end")? as usize;
     let old=source.get(start..end).ok_or("E_SOURCE: original linked Rust body span")?;if binding["originalBody"]!=old{return Err("E_REVISION: original linked Rust body changed".into());}
     let replacement=format!("{{\n    {expression}\n}}");let revised=format!("{}{replacement}{}",&source[..start],&source[end..]);

@@ -16,6 +16,13 @@ fn symbols(link:&Value)->BTreeSet<(String,String)>{
     link["resolvedSymbols"].as_array().into_iter().flatten().filter_map(|row|Some((row["module"].as_str()?.to_owned(),row["symbol"].as_str()?.to_owned()))).collect()
 }
 
+// A candidate-level source refusal is distinct from a stale revision,
+// malformed independent evidence, or relinking invariant failure.
+pub(super) const CANDIDATE_REJECTION:&str="E_UNSUPPORTED: candidate source reconstruction: ";
+pub(super) fn candidate_error(error:String)->String{
+    if error.starts_with("E_UNSUPPORTED:")||error.starts_with("E_SCOPE:"){format!("{CANDIDATE_REJECTION}{error}")}else{error}
+}
+
 pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if q["entry"]["language"]=="rust"{return super::rust_repository::propose(q,cancel);}
     let original=required(q,"snapshot")?;
@@ -45,20 +52,20 @@ pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let files=revised["files"].as_array_mut().ok_or("E_SOURCE: revision source units")?;
     let file=files.iter_mut().find(|row|row["path"]==path&&row["module"]==module).ok_or("E_INVARIANT: original entry module missing")?;
     let source=nonempty(file,"source")?;
-    let emitted=python_source::emit(&json!({"binding":binding,"source":source,"program":program}))?;
+    let emitted=python_source::emit(&json!({"binding":binding,"source":source,"program":program})).map_err(candidate_error)?;
     // The expression backend may inline selected dependencies. Do not silently
     // flatten a cross-file architecture: preserve reached source symbols and
     // modules below, or refuse to make this revision candidate.
-    if emitted["helperInsertion"].is_object(){return Err("E_UNSUPPORTED: repository-level helper insertion requires module namespace and import ownership qualification".into());}
+    if emitted["helperInsertion"].is_object(){return Err(candidate_error("E_UNSUPPORTED: repository-level helper insertion requires module namespace and import ownership qualification".into()));}
     let replacement=nonempty(&emitted,"replacementSource")?;
-    if replacement==source{return Err("E_REVISION: source reconstruction made no change".into());}
+    if replacement==source{return Err(candidate_error("E_UNSUPPORTED: source reconstruction made no change".into()));}
     file["source"]=json!(replacement);file["sha256"]=emitted["afterSha256"].clone();
     let proposed_revision=digest("control.engineering.repository-proposed-revision",&json!({"base":before["snapshotDigest"],"path":path,"after":emitted["afterSha256"]}))?;
     revised["revision"]=json!(format!("proposed:{proposed_revision}"));
     let after=link(&revised,entry,remaining,cancel)?;
     if binding["signature"]!=after["originalEntryBinding"]["signature"]||
         !symbols(&before).is_subset(&symbols(&after)){
-        return Err("E_SCOPE: native emission changed an original signature or removed a reached owned dependency".into());
+        return Err(candidate_error("E_SCOPE: native emission changed an original signature or removed a reached owned dependency".into()));
     }
     let mut jobs=Vec::new();let mut seen=BTreeSet::new();let mut target_evaluated=false;
     for check in checks{
