@@ -103,6 +103,72 @@ def test_uncertain_inflight_action_is_not_replayed_on_next_cycle(tmp_path,monkey
     assert saved["status"]=="uncertain"
 
 
+def test_failed_heartbeat_keeps_last_durable_state(tmp_path, monkeypatch):
+    import errno
+    prepare(tmp_path, monkeypatch)
+    worker.health("processing", inflight_id="owner-fixture")
+    durable = json.loads(worker.HEALTH.read_text("utf8"))
+    replace = worker.os.replace
+    def unavailable(source, dest):
+        if dest == worker.HEALTH:
+            raise OSError(errno.ENOSPC, "private local storage path")
+        return replace(source, dest)
+    monkeypatch.setattr(worker.os, "replace", unavailable)
+    with pytest.raises(OSError):
+        worker.health("syncing", inflight_id=None)
+    assert worker.HEALTH_STATE == durable
+    assert json.loads(worker.HEALTH.read_text("utf8")) == durable
+    assert not worker.HEALTH.with_suffix(".tmp").exists()
+
+
+def test_worker_recovers_after_retry_heartbeat_write_also_fails(tmp_path, monkeypatch, capsys):
+    import errno
+    prepare(tmp_path, monkeypatch)
+    for name in ("setup", "migrate"):
+        monkeypatch.setattr(worker, name, lambda: None)
+    monkeypatch.setattr(worker, "local_token", lambda: "offline")
+    request_path = tmp_path / "commands" / "active" / "fixture-read.json"
+    request_path.write_text(json.dumps({"id":"fixture-read", "op":"pc_status"}), encoding="utf8")
+    writes, syncs, pauses, dispatches, publications = [], [], [], [], []
+    replace = worker.os.replace
+    def unavailable(source, dest):
+        if dest == worker.HEALTH:
+            phase = json.loads(source.read_text())["phase"]
+            writes.append(phase)
+            if phase in ("syncing", "retrying") and not pauses:
+                raise OSError(errno.ENOSPC, "private local storage path")
+        return replace(source, dest)
+    def sync():
+        persisted = json.loads(worker.HEALTH.read_text())
+        assert pauses and pauses[0] == 5, "sync admitted before durable heartbeat recovery"
+        if persisted["phase"] == "publishing":
+            receipt = json.loads((tmp_path / "results" / request_path.name).read_text())
+            assert receipt["status"] == "complete"
+            publications.append(receipt["id"])
+            return False
+        assert persisted["phase"] == "syncing"
+        syncs.append(1)
+        if len(syncs) == 2:
+            raise KeyboardInterrupt
+    def invoke(request, key):
+        dispatches.append(request["id"])
+        return {"ok": True}
+    monkeypatch.setattr(worker.os, "replace", unavailable)
+    monkeypatch.setattr(worker, "sync_remote", sync)
+    monkeypatch.setattr(worker, "run", invoke)
+    monkeypatch.setattr(worker.time, "sleep", pauses.append)
+    worker._run_owned_worker()
+    assert writes[:5] == ["starting", "setup", "syncing", "retrying", "syncing"]
+    assert pauses == [5, 2]
+    assert len(syncs) == 2
+    assert dispatches == publications == ["fixture-read"]
+    receipt = json.loads((tmp_path / "results" / request_path.name).read_text())
+    assert receipt["status"] == "complete"
+    assert json.loads(worker.HEALTH.read_text())["phase"] == "idle"
+    assert not worker.HEALTH.with_suffix(".tmp").exists()
+    assert "private local storage path" not in capsys.readouterr().out
+
+
 def test_watchdog_checks_bridge_before_native_api_failure_short_circuit():
     assert WATCHDOG.index("$bridge=@(")<WATCHDOG.index("$missesFile=")
     assert WATCHDOG.index("$bridge=@(")<WATCHDOG.index("if($misses -lt 3){exit 0}")

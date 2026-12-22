@@ -75,14 +75,20 @@ def compile_sources(root, inputs, javac):
                 jars.append(str(target))
         main = root / 'android/app/src/main'
         java = sorted((main / 'java').rglob('*.java'))
+        native_files = root / 'android/app/src/nativeFiles'
+        files_java = sorted((native_files / 'java').rglob('*.java'))
+        files_manifest = native_files / 'AndroidManifest.xml'
+        main_manifest = main / 'AndroidManifest.xml'
+        if not files_java or not files_manifest.is_file():
+            raise ValueError('Missing native-delivery Files workspace')
         res = sorted(p for p in (main / 'res').rglob('*') if p.is_file())
         sdk = root / 'shared/asterion-files/native/android/src'
         adapters = sorted(sdk.rglob('*.java'))
         if not java or not res or not adapters:
             raise ValueError('Missing actual app inputs')
         before = subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()
-        identity = source_identity(root, java + res + adapters)
-        compiled_sources = list(java)
+        identity = source_identity(root, java + files_java + [main_manifest, files_manifest] + res + adapters)
+        compiled_sources = list(java + files_java)
         # Same loader substitution used by the original Android delivery stage;
         # no native build, qualification fixture, model, or compiled AAR is staged.
         for original in adapters:
@@ -103,16 +109,18 @@ def compile_sources(root, inputs, javac):
             compiled = z.namelist()
             if not compiled or any(not x.endswith('.flat') for x in compiled):
                 raise ValueError('Unexpected resource compiler output')
-        if (source_identity(root, java + res + adapters) != identity or sorted(sdk.rglob('*.java')) != adapters
+        if (source_identity(root, java + files_java + [main_manifest, files_manifest] + res + adapters) != identity
+                or sorted(sdk.rglob('*.java')) != adapters
                 or sorted((main/'java').rglob('*.java')) != java
+                or sorted((native_files/'java').rglob('*.java')) != files_java
                 or sorted(p for p in (main/'res').rglob('*') if p.is_file()) != res):
             raise ValueError('Control sources changed during compilation; no receipt emitted')
         after = subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()
         clean = not subprocess.check_output(['git','-C',str(root),'status','--porcelain=v1','--untracked-files=all',
-                                            '--','android/app/src/main/java','android/app/src/main/res','shared/asterion-files/native/android/src'],text=True).strip()
+                                            '--','android/app/src/main/java','android/app/src/main/res','android/app/src/main/AndroidManifest.xml','android/app/src/nativeFiles','shared/asterion-files/native/android/src'],text=True).strip()
         return {'gitCommit':after if before == after and clean else None,'schema':'asterion.control.android-source-compile/1','javaCompiler':compiler,
                 'androidApi':'37.2','javaRelease':17,'inputSha256':PINS,'sourceTreeSha256':identity,
-                'javaFiles':len(java),'wp09JavaAdapters':len(adapters),'wp09IntegrationManifestSha256':foundation['integrationManifestSha256'],
+                'javaFiles':len(java),'nativeFilesJava':len(files_java),'wp09JavaAdapters':len(adapters),'wp09IntegrationManifestSha256':foundation['integrationManifestSha256'],
                 'compiledClasses':sum(1 for _ in classes.rglob('*.class')),
                 'resourceCompiler':resource_compiler,'resourceFiles':len(res),'compiledFlatMembers':len(compiled),
                 'apkAssembled':False,'signed':False,'installed':False,'androidExecuted':False}

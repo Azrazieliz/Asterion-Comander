@@ -9,9 +9,10 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def build(output: Path):
+def build(output: Path, native_files: bool = False):
     files = sorted(set(list((ROOT / 'native/control-intelligence/src').rglob('*.rs')) +
                        list((ROOT / 'android/app/src/main/java').rglob('*.java')) +
+                       (list((ROOT / 'android/app/src/nativeFiles/java').rglob('*.java')) if native_files else []) +
                        list((ROOT / 'shared/asterion-files/native/src').rglob('*.rs')) +
                        list((ROOT / 'shared/asterion-files/asterion').rglob('*.py')) +
                        [ROOT / 'docs/control-native-intelligence/OWNER_REQUIREMENTS.md',
@@ -42,4 +43,6 @@ def build(output: Path):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
-    print(json.dumps(build(parser.parse_args().output), sort_keys=True))
+    parser.add_argument('--native-files', action='store_true', help='Include the native-delivery Files workspace source')
+    args = parser.parse_args()
+    print(json.dumps(build(args.output, args.native_files), sort_keys=True))

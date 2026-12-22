@@ -550,9 +550,20 @@ public final class ControlCognitionActivity extends Activity {
         body.removeAllViews();memoryQuery=null;memoryResults=null;
         switch(tab){case "Memory":renderMemory();break;case "Presence":renderPresence();break;case "Capabilities":renderCapabilities();break;default:renderWork();}
     }
+    private void openFilesWorkspace(){
+        Intent files=new Intent().setClassName(getPackageName(),"com.asterion.control.ControlFilesActivity");
+        if(!NativeControlKernel.available()||files.resolveActivity(getPackageManager())==null){
+            showNotice("Asterion Files needs the packaged native workspace.");
+            return;
+        }
+        try{startActivity(files);}catch(android.content.ActivityNotFoundException unavailable){
+            showNotice("Asterion Files workspace is unavailable.");
+        }
+    }
     private void renderWork(){
         LinearLayout top=DesignSystem.horizontal(this);top.setPadding(dp(3),dp(8),dp(3),dp(14));top.addView(text("Ongoing work",20,DesignSystem.TEXT,true),new LinearLayout.LayoutParams(0,-2,1));top.addView(button("+ New work",this::newWork));body.addView(top);
-        body.addView(button("Open conversation",()->startActivity(new Intent(this,AssistantActivity.class))),lp(-1,48));gap(body,14);
+        body.addView(button("Open conversation",()->startActivity(new Intent(this,AssistantActivity.class))),lp(-1,48));
+        body.addView(button("Open Asterion Files",this::openFilesWorkspace),lp(-1,48));gap(body,14);
         WorkRows rows=workRows;
         if(rows==null){card(card(runtime==null?"Work status unavailable":"Loading work",null));return;}
         JSONArray tasks=state.optJSONArray("tasks");

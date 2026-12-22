@@ -36,17 +36,22 @@ def health(phase,**fields):
              'pending_count','consecutive_errors','error_kind'}
     if set(fields)-allowed:
         raise ValueError('Unsupported transport health metadata')
-    HEALTH_STATE.update(fields)
-    HEALTH_STATE.update(phase=phase,heartbeat_utc=_utc_now(),
-                        schema=1,transport='private_git',pid=os.getpid())
+    # The in-memory view must remain the last durably published state, even
+    # if a new phase could not be written. In particular, retain its command
+    # identity instead of clearing it on a failed syncing heartbeat.
+    snapshot={**HEALTH_STATE,**fields}
+    snapshot.update(phase=phase,heartbeat_utc=_utc_now(),
+                    schema=1,transport='private_git',pid=os.getpid())
     HEALTH.parent.mkdir(parents=True,exist_ok=True)
     temp=HEALTH.with_suffix('.tmp')
     try:
         with temp.open('w',encoding='utf8') as target:
-            json.dump(HEALTH_STATE,target,sort_keys=True,separators=(',',':'))
+            json.dump(snapshot,target,sort_keys=True,separators=(',',':'))
             target.flush()
             os.fsync(target.fileno())
         os.replace(temp,HEALTH)
+        HEALTH_STATE.clear()
+        HEALTH_STATE.update(snapshot)
     finally:
         if temp.exists():
             temp.unlink()
@@ -906,9 +911,15 @@ def _run_owned_worker():
             failures+=1
             # Preserve the current inflight_id when an operation is uncertain:
             # the watchdog must never restart/replay a side effect blindly.
-            health('retrying',consecutive_errors=failures,
-                   error_kind=type(exc).__name__)
-            print('Bridge retry:',type(exc).__name__,str(exc)[:180],flush=True)
+            try:
+                health('retrying',consecutive_errors=failures,
+                       error_kind=type(exc).__name__)
+            except OSError as journal_error:
+                # A failed retry heartbeat must not exit the worker. The
+                # next cycle still requires a successful durable heartbeat
+                # before syncing and the existing receipt gate before dispatch.
+                print('Bridge health retry deferred:',type(journal_error).__name__,flush=True)
+            print('Bridge retry:',type(exc).__name__,flush=True)
             time.sleep(min(45,failures*5))
 
 def main():

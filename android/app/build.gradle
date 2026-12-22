@@ -95,8 +95,13 @@ android {
       if (nativeDelivery != null) {
         jniLibs.setSrcDirs([new File(nativeDelivery, 'jniLibs')])
         java.srcDir(new File(nativeDelivery, 'java'))
+        java.srcDir('src/nativeFiles/java')
       }
     }
+  }
+  if (nativeDelivery != null) {
+    sourceSets.debug.manifest.srcFile 'src/nativeFiles/AndroidManifest.xml'
+    sourceSets.release.manifest.srcFile 'src/nativeFiles/AndroidManifest.xml'
   }
   androidResources { noCompress += ['gguf'] }
   packaging {
@@ -171,8 +176,13 @@ def generateControlSelfSource = tasks.register('generateControlSelfSource', Exec
     new File(repo, 'docs/control-native-intelligence/OWNER_REQUIREMENTS.md'),
     new File(repo, 'docs/control-native-intelligence/REQUIREMENTS.json'),
     new File(repo, 'native/control-intelligence/wp09-integration.json'))
+  if (nativeDelivery != null) {
+    inputs.files(fileTree(file('src/nativeFiles/java')) { include '**/*.java' })
+  }
+  inputs.property('nativeFilesSourceIncluded', nativeDelivery != null)
   outputs.dir(controlSelfSourceAssets)
-  commandLine aiPackPython, controlSelfSourceTool.absolutePath, controlSelfSourceAssets.get().asFile.absolutePath
+  commandLine([aiPackPython, controlSelfSourceTool.absolutePath, controlSelfSourceAssets.get().asFile.absolutePath] +
+      (nativeDelivery != null ? ['--native-files'] : []))
 }
 tasks.matching { it.name.startsWith('merge') && it.name.endsWith('Assets') }.configureEach {
   dependsOn generateControlSelfSource
