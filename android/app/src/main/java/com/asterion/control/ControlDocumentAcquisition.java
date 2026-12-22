@@ -92,7 +92,7 @@ final class ControlDocumentAcquisition {
             .put("sourceTruthIndependentlyEstablished",false).put("externalEffectsAuthorized",false);
         String id="document-claims:"+rawDigest(root+"\n"+model+"\n"+ControlCognitiveTasks.requestSha256(evidence));
         return new JSONObject().put("id",id).put("project",request.getString("project")).put("subject",root)
-            .put("predicate","native_document_claims").put("epistemic","hypothesis").put("value",evidence)
+            .put("native_origin",ControlProjectKnowledge.SCHEMA).put("predicate",ControlProjectKnowledge.PREDICATE).put("epistemic","hypothesis").put("value",evidence)
             .put("text","Native conditional source claims: "+facts.length()+" assertions, "+rules.length()+" rules, "+
                 progress.getInt("unresolvedSegments")+" unresolved passages. Source truth not independently verified.")
             .put("source_ids",new JSONArray().put(root)).put("importance",.65);

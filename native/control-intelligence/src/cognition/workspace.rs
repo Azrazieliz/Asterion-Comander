@@ -68,7 +68,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     let discourse=q.get("discourse").cloned().unwrap_or(Value::Null);
     let learning=q.get("nativeLearning").map(|v|decode(v,"retained neural state")).transpose()?.unwrap_or_default();
     let context_feedback_parent=context_command(&text).and_then(|action|context_feedback_target(&discourse,action)).map(str::to_owned);
-    let evidence=evidence::Evidence::open(q.get("reviewedSources"),&source)?;
+    let evidence=evidence::Evidence::open(q.get("reviewedSources"),&source,&model)?;
     let mut initial=json!({"text":text,"sourceId":source,"language":language,"objectiveId":id,"time":time,"model":model,"knowledge":knowledge,
         "facts":knowledge.bases,"rules":knowledge.rules,"operators":operators,"selfModel":experiences,"discourse":discourse,"nativeLearning":learning});
     if let Some(sources)=q.get("reviewedSources"){initial["reviewedSources"]=sources.clone();}

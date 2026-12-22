@@ -506,6 +506,19 @@ public final class ControlCognitionRuntime {
     }
     private long resourceReservation(JSONObject request){
         String operation=operation(request);long bytes=request.toString().getBytes(StandardCharsets.UTF_8).length;
+        if(ControlNativeCognition.OPERATION.equals(operation)){
+            try{
+                JSONObject records=cognition.metadataSnapshot().getJSONObject("records");
+                String project=request.optString("project","General");
+                for(java.util.Iterator<String> it=records.keys();it.hasNext();){
+                    JSONObject row=records.optJSONObject(it.next());
+                    if(row==null||!row.optBoolean("active",true)||!ControlProjectKnowledge.PREDICATE.equals(row.opt("predicate"))||
+                        !("project:"+project).equals(row.opt("scope")))continue;
+                    JSONObject value=row.optJSONObject("value");
+                    if(value!=null)bytes=Math.addExact(bytes,value.toString().getBytes(StandardCharsets.UTF_8).length);
+                }
+            }catch(Exception unavailable){/* The exact admission path revalidates the store. */}
+        }
         if(ControlDocumentAcquisition.retained(request)&&!request.has("sourceText")){
             long extent=request.optLong("sourceBytes",-1);
             if(extent<1||extent>Long.MAX_VALUE-bytes)return -1;
@@ -714,13 +727,21 @@ public final class ControlCognitionRuntime {
         if(context==null&&useSavedContext)
             context=nativeCognition.reviewedContext(request.optString("project","General"),request.getString("conversation_id"));
         request.put("memory_bytes",resourceReservation(request));
+        final JSONObject pinnedContext=context;
+        String project=request.optString("project","General"),conversation=request.getString("conversation_id");
         JSONObject answer=transientInteraction(request,context,cancelled,quantum->{
             if(!current.getAsBoolean())throw new SecurityException("reviewed_source_revision_revoked");
+            nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
             JSONObject result=cognitiveQuantum(quantum);
             if(!current.getAsBoolean())throw new SecurityException("reviewed_source_revision_revoked");
+            nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
             return result;
         });
         if(!current.getAsBoolean())throw new SecurityException("reviewed_source_revision_revoked");
+        nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
+        if(pinnedContext!=null&&answer.optJSONObject("context")!=null)
+            for(String field:new String[]{"reviewedCanonicalRecord","reviewedCanonicalDigest"})
+                if(pinnedContext.has(field))answer.getJSONObject("context").put(field,pinnedContext.get(field));
         // Carry the exact previous model only in the transient reviewed
         // context; it is not installed from any source response.
         if(context!=null&&context.optJSONObject("model")!=null&&answer.optJSONObject("context")!=null)
@@ -1156,7 +1177,9 @@ public final class ControlCognitionRuntime {
                 JSONObject context=result.optJSONObject("context");
                 if(context!=null){evidence=new JSONArray(context.getJSONArray("sourceDependencies").toString());nativeContext=result.optString("contextRecordId","");
                     JSONObject discourse=context.optJSONObject("discourse");
-                    if(discourse!=null&&discourse.optJSONArray("record_ids")!=null)recordEvidence=discourse.getJSONArray("record_ids");}
+                    if(discourse!=null&&discourse.optJSONArray("record_ids")!=null)recordEvidence=new JSONArray(discourse.getJSONArray("record_ids").toString());
+                    JSONArray projectRecords=ControlProjectKnowledge.recordIds(context.optJSONArray("projectKnowledgePins"));
+                    for(int i=0;i<projectRecords.length();i++)recordEvidence.put(projectRecords.getString(i));}
                 else{String utterance=ControlNativeCognition.sourceIdentity(request);if(cognition.sourceSnapshot(utterance)!=null)evidence.put(utterance);}
             }else if(operation.startsWith("cognition.")){
                 ControlCognitiveTasks.Execution running=currentExecution.get();

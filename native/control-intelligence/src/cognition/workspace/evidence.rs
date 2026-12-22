@@ -2,12 +2,15 @@
 //! observations. The document interpreter and semantic truth-maintenance
 //! engine are the existing mechanisms; no new truth authority is introduced.
 use super::*;
+fn is_zero(value:&u64)->bool{*value==0}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 struct Source{
     source_root:String,source_revision:String,source_sha256:String,kind:String,text:String,
     #[serde(default,skip_serializing_if="Option::is_none")] language:Option<String>,
     #[serde(default,skip_serializing_if="Option::is_none")] label:Option<String>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] grammar_sources:Vec<String>,
+    #[serde(default,skip_serializing_if="is_zero")] unresolved_spans:u64,
     #[serde(default,skip_serializing_if="Vec::is_empty")] facts:Vec<Fact>,
     #[serde(default,skip_serializing_if="Vec::is_empty")] rules:Vec<Rule>,
 }
@@ -20,18 +23,29 @@ pub(super) struct Evidence{
 impl Evidence{
     pub(super) fn is_empty(&self)->bool{self.sources.is_empty()}
     pub(super) fn roots(&self)->impl Iterator<Item=&str>{self.sources.iter().map(|s|s.source_root.as_str())}
-    pub(super) fn open(value:Option<&Value>,utterance:&str)->Result<Self,String>{
+    pub(super) fn open(value:Option<&Value>,utterance:&str,model:&Value)->Result<Self,String>{
         let Some(value)=value else{return Ok(Self::default());};
         let sources:Vec<Source>=decode(value,"reviewed source evidence")?;
         let mut roots=BTreeSet::new();
+        let model_roots=model["evidence"].as_array().into_iter().flatten().chain(model["sourceWorks"].as_array().into_iter().flatten())
+            .filter_map(Value::as_str).collect::<BTreeSet<_>>();
         for source in &sources{
             if source.source_root.is_empty()||source.source_root==utterance||!roots.insert(&source.source_root)
                 ||source.source_revision.is_empty()||source.kind.is_empty()||source.text.trim().is_empty()
                 ||source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes()){
                 return Err("E_EVIDENCE: exact distinct reviewed source bytes required".into());
             }
-            if source.facts.iter().any(|f|!matches!(f.epistemic,Epistemic::Observed|Epistemic::Hypothesis)
-                ||f.sources.len()!=1||f.sources[0]!=source.source_root)
+            if source.kind=="retained-conditional-document"{
+                let grammar=source.grammar_sources.iter().map(String::as_str).collect::<BTreeSet<_>>();
+                let valid=|roots:&[String]|roots.contains(&source.source_root)&&roots.iter().all(|root|root==&source.source_root||grammar.contains(root.as_str()));
+                if grammar.iter().any(|root|!model_roots.contains(root))||
+                    source.facts.iter().any(|f|f.epistemic!=Epistemic::Hypothesis||!valid(&f.sources))||
+                    source.rules.iter().any(|r|r.epistemic!=Epistemic::Hypothesis||!valid(&r.sources)){
+                    return Err("E_EVIDENCE: retained project claims exceeded conditional source/model evidence".into());
+                }
+            }else if !source.grammar_sources.is_empty()||source.unresolved_spans!=0||
+                source.facts.iter().any(|f|!matches!(f.epistemic,Epistemic::Observed|Epistemic::Hypothesis)
+                    ||f.sources.len()!=1||f.sources[0]!=source.source_root)
                 ||source.rules.iter().any(|r|r.epistemic!=Epistemic::Hypothesis||r.sources.len()!=1||r.sources[0]!=source.source_root){
                 return Err("E_EVIDENCE: typed reviewed observations cannot supply authority or other source roots".into());
             }
@@ -104,11 +118,14 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: reviewed source integration".into());}
     let source=&s.evidence.sources[s.evidence.cursor];
     let (root,revision,sha,kind)=(source.source_root.clone(),source.source_revision.clone(),source.source_sha256.clone(),source.kind.clone());
-    if !source.facts.is_empty()||!source.rules.is_empty(){
+    if kind=="retained-conditional-document"||!source.facts.is_empty()||!source.rules.is_empty(){
         let facts=source.facts.clone();let rules=source.rules.clone();let (nf,nr)=(facts.len(),rules.len());
+        let unresolved=source.unresolved_spans;
         integrate(s,facts,rules)?;
         s.evidence.receipts.push(json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha,"kind":kind,
-            "assertionCount":nf,"ruleCount":nr,"unresolvedSpans":0,"basis":"host-reviewed typed observation","sourceTruthIndependentlyEstablished":false}));
+            "assertionCount":nf,"ruleCount":nr,"unresolvedSpans":unresolved,
+            "basis":if kind=="retained-conditional-document"{"exact retained conditional document claims"}else{"host-reviewed typed observation"},
+            "sourceTruthIndependentlyEstablished":false}));
         s.evidence.cursor+=1;s.total_work=s.total_work.saturating_add(1);s.blocker=Value::Null;return Ok(());
     }
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);

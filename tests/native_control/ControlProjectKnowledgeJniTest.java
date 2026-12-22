@@ -1,0 +1,84 @@
+package com.asterion.control;
+
+import android.content.Context;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.nio.file.Files;
+import java.security.Security;
+import java.util.concurrent.TimeUnit;
+
+/** Original project document claims through actual native acquisition,
+ * ordinary retained conversation, exact scope and record revocation. */
+public final class ControlProjectKnowledgeJniTest{
+    private static int checks;
+    private static void check(boolean value,String reason){checks++;if(!value)throw new AssertionError(reason);}
+    private static ControlCognitiveTasks tasks(ControlCognitionRuntime runtime)throws Exception{
+        var field=ControlCognitionRuntime.class.getDeclaredField("tasks");field.setAccessible(true);return(ControlCognitiveTasks)field.get(runtime);
+    }
+    private static ControlNativeCognition cognition(ControlCognitionRuntime runtime)throws Exception{
+        var field=ControlCognitionRuntime.class.getDeclaredField("nativeCognition");field.setAccessible(true);return(ControlNativeCognition)field.get(runtime);
+    }
+    private static JSONObject terminal(ControlCognitiveTasks work,String id)throws Exception{
+        long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(90);
+        while(System.nanoTime()<until){
+            JSONObject task=work.task(id);String status=task.optString("status");
+            if("completed".equals(status)||"failed".equals(status)||("blocked".equals(status)&&task.has("result")))return task;
+            Thread.sleep(10);
+        }
+        throw new AssertionError("Native document task did not settle");
+    }
+    private static JSONObject question(ControlCognitionRuntime runtime,String project,String conversation)throws Exception{
+        return runtime.converse(new JSONObject().put("objectiveId","knowledge-test:"+java.util.UUID.randomUUID())
+            .put("conversation_id",conversation).put("project",project).put("language","en")
+            .put("text","What does Nexus read?"),()->false);
+    }
+    private static int claims(JSONObject result,String root)throws Exception{
+        JSONArray facts=result.getJSONObject("context").getJSONObject("knowledge").getJSONArray("bases");int count=0;
+        for(int i=0;i<facts.length();i++){
+            JSONObject fact=facts.getJSONObject(i);JSONArray sources=fact.getJSONArray("sources");
+            for(int j=0;j<sources.length();j++)if(root.equals(sources.getString(j))){
+                check("hypothesis".equals(fact.opt("epistemic")),"Project source claim was promoted to observed truth");count++;break;
+            }
+        }
+        return count;
+    }
+    public static void main(String[] args)throws Exception{
+        check(NativeControlKernel.available(),"Actual Rust JNI library unavailable");
+        Security.addProvider(new ControlRuntimeNativeJniTest.TestProvider());
+        Context context=new Context(Files.createTempDirectory("native-project-knowledge-").toFile());
+        ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
+        String project="Native project knowledge";
+        JSONObject imported=runtime.execute(new JSONObject().put("operation","source.acquire").put("project",project)
+            .put("content","Nexus reads source.").put("title","Original specification.txt").put("uri","fixture:specification")
+            .put("retention","project"));
+        String root=imported.getString("source_id"),taskId=imported.getString("analysis_task_id");
+        JSONObject acquired=terminal(tasks(runtime),taskId).getJSONObject("result");
+        check(Boolean.TRUE.equals(acquired.opt("conditionalClaimsRetained")),"Original conditional document claims not retained");
+        String record=acquired.getString("conditionalRecordId");
+        JSONObject first=question(runtime,project,"knowledge-one");
+        check(claims(first,root)>0&&Boolean.FALSE.equals(first.opt("objectiveComplete")),"Ordinary project question failed conditional evidence boundary");
+        check(first.getJSONObject("context").getJSONArray("projectKnowledgePins").length()==1,"Exact project evidence pin not retained");
+        JSONObject second=question(runtime,project,"knowledge-two");
+        check(claims(second,root)==claims(first,root),"A new same-project conversation did not reuse native Knowledge");
+        JSONObject repeated=question(runtime,project,"knowledge-one");
+        check(claims(repeated,root)==claims(first,root),"Repeated same-project query duplicated source claims");
+        JSONObject foreign=question(runtime,"Separate project","knowledge-foreign");
+        check(claims(foreign,root)==0,"Project knowledge crossed scope");
+        JSONObject pinned=cognition(runtime).reviewedContext(project,"knowledge-one");
+        check(pinned!=null&&pinned.has("reviewedCanonicalRecord"),"Reviewed canonical context did not retain an exact lease");
+        boolean refused=false;try{
+            runtime.execute(new JSONObject().put("operation","memory.put").put("payload",new JSONObject()
+                .put("project",project).put("predicate","native_document_claims").put("subject","forged").put("value",new JSONObject())));
+        }catch(SecurityException expected){refused=true;}
+        check(refused,"Public memory put could counterfeit retained native claims");
+        runtime.execute(new JSONObject().put("operation","memory.forget").put("id",record));
+        check(runtime.snapshot().getJSONObject("sources").has(root),"Forgetting inferred claims deleted the original source");
+        refused=false;try{cognition(runtime).validateReviewedContextPin(pinned,project,"knowledge-one");}
+        catch(SecurityException expected){refused=true;}
+        check(refused,"Revocation left a prior reviewed context lease valid");
+        JSONObject after=question(runtime,project,"knowledge-after-forget");
+        check(claims(after,root)==0,"Forgotten conditional claims were silently reacquired from stale context");
+        System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true)
+            .put("androidDeviceExecuted",false).put("generalIntelligenceQualified",false));
+    }
+}
