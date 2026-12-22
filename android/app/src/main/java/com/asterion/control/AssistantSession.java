@@ -190,9 +190,32 @@ final class AssistantSession {
                     });
                     return;
                 }
-                ControlCognitionRuntime runtime=ControlCognitionRuntime.get(app);runtime.recoverPendingDeletions();
                 String exact=admittedPrompt.strip();
                 if(target.researchSelection!=null)throw new IllegalStateException("capture_binding_unavailable");
+                if(!source.sourceId.isEmpty()&&followup==null&&DocumentLookup.requested(exact)){
+                    if(!project.equals(source.sourceProject))throw new SecurityException("selected_document_scope");
+                    DocumentLookup.Answer answer;
+                    try{
+                        String original=ControlAssistantMemory.readProjectSource(app,project,source.sourceId);
+                        answer=DocumentLookup.read(original,exact,request::isCancelled);
+                    }catch(IllegalArgumentException absent){
+                        if(!"source_missing".equals(absent.getMessage()))throw absent;
+                        answer=new DocumentLookup.Answer("The selected revision is no longer available.",false);
+                    }
+                    DocumentLookup.Answer result=answer;
+                    main.post(()->{
+                        if(activeRequest!=request)return;
+                        activeRequest=null;activeNativeInvocation="";
+                        if(conversation!=target||!project.equals(target.project))return;
+                        boolean stopped=request.isCancelled();
+                        if(!target.update(generation,stopped?"Search stopped.":result.text(),
+                                stopped?"cancelled":result.complete()?"completed":"unresolved"))return;
+                        status=stopped?"Search stopped":result.complete()?"Source match":"Source search · review evidence";
+                        save(app);changed();
+                    });
+                    return;
+                }
+                ControlCognitionRuntime runtime=ControlCognitionRuntime.get(app);runtime.recoverPendingDeletions();
                 if(!source.sourceId.isEmpty()){
                     editProject(app,target,generation,source,response,exact,invocation,request,runtime,consumeDraft,followup);
                     return;

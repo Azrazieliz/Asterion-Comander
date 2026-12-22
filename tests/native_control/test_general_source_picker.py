@@ -95,7 +95,14 @@ public class ControlCognitionActivity extends Activity {
         void destroy(){}
     }
     final ElysiumCharacterPicker characters=new ElysiumCharacterPicker();
-    static class ElysiumOverlayService {static String PREFERENCES="synthetic";}
+    final Object configuration=new Object();
+    Object presenceLayout;
+    ControlCognitionActivity getResources(){return this;}
+    Object getConfiguration(){return configuration;}
+    static class ElysiumOverlayService {
+        static String PREFERENCES="synthetic";
+        static Object layoutFor(Object configuration){return configuration;}
+    }
     final ControlCognitionActivity observation=this;
     int MODE_PRIVATE;boolean observing;Object observer,presencePreference;
     ControlCognitionActivity getSharedPreferences(String name,int mode){return this;}
@@ -192,6 +199,7 @@ CASES = r'''
         if(mode.startsWith("rotate")){
             Bundle saved=new Bundle();onSaveInstanceState(saved);
             ControlCognitionActivity next=new ControlCognitionActivity();next.onCreate(saved);
+            require(next.presenceLayout==next.configuration,"Stale activity configuration");
             if(mode.equals("rotate_then_new"))next.importSource();
             next.onActivityResult(old,RESULT_OK,result);next.reads.drain();
             require(next.opened==0&&next.dialogs==0,"A replaced picker was imported");

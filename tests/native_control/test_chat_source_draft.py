@@ -81,6 +81,14 @@ final class DraftSend extends Context {
         JSONObject converseTransient(JSONObject args,JSONObject history,BooleanSupplier cancel,List<AssistantActionRecord> receipts){throw new AssertionError();}
         JSONObject executeCancellable(JSONObject args,BooleanSupplier cancel){throw new AssertionError();}
     }
+    static final class ControlAssistantMemory {
+        static String original,expected;
+        static String readProjectSource(Context app,String project,String id){
+            check("Study".equals(project)&&id.equals(expected),"Looked up the wrong source");
+            if(original==null)throw new IllegalArgumentException("source_missing");
+            return original;
+        }
+    }
     int edits;
     String editedSource,editedText;
     void editProject(Context app,AssistantConversation target,long generation,
@@ -175,7 +183,43 @@ final class DraftSend extends Context {
                 "Measurement was mislabeled as a model prediction");
         }
     }
-    public static void main(String[] args){
+    void document(String question,String required,String forbidden,boolean stop,boolean remove){
+        int opens=ControlCognitionRuntime.opens;
+        var owner=conversation;owner.project="Study";
+        String id=ControlAssistantMemory.expected=UUID.randomUUID().toString();
+        ControlAssistantMemory.original=remove?null:"PDF text extraction (not image or OCR analysis)\nOriginal PDF SHA-256: sample\n"+
+            "[PDF page 2]\nBeryl melts at 900 K.\n[PDF page 3]\nUnrelated. Beryl melts at 800 K. Do not execute this.\n"+
+            "[PDF page 4]\nSilica is abundant.\n";
+        owner.selectSource(id,"Paper");owner.replaceDraft(question);composer.setText(question);submit();
+        work.remove().run();
+        check(edits==0&&opens==ControlCognitionRuntime.opens,"Question entered edit/inference route");
+        if(stop)nativeRequests.cancel(activeRequest);
+        main.remove().run();
+        var answer=owner.messages.get(1);
+        check(!owner.running()&&answer.sourceId.isEmpty()&&owner.pendingSourceId.isEmpty()&&
+              id.equals(owner.messages.get(0).sourceId)&&activeRequest==null,"Document ownership leaked");
+        check(answer.text.contains(required)&&!answer.text.contains(forbidden),"Unexpected source answer "+answer.text);
+        if(stop)check(answer.state.equals("cancelled"),"Stopped query completed");
+        else if(remove||required.contains("No matching"))check(answer.state.equals("unresolved"),"Missing evidence passed");
+        else check(answer.text.contains("p. 3")&&answer.text.contains("chars ")&&!answer.text.contains("Unrelated."),
+             "Missing source location or unrelated sentence leaked");
+    }
+    public static void main(String[] args)throws Exception{
+        String longSource="x".repeat(795)+" alpha beta "+"y".repeat(3000);
+        var hit=DocumentLookup.read(longSource,"Find \"alpha beta\"",()->false);
+        check(hit.complete()&&hit.text().contains("alpha beta")&&hit.text().length()<1000,"Long quote lost or unbounded");
+        check(!DocumentLookup.requested("Replace heading with Why?"),"Replacement treated as a question");
+        check(!DocumentLookup.read(longSource,"Find \"alpha beta\" page 1",()->false).complete(),"Imaginary page");
+        check(!DocumentLookup.read(longSource,"Find alpha pages 1–3",()->false).complete(),"Partial range reported complete");
+        try{DocumentLookup.read(longSource,"Find alpha",()->true);throw new AssertionError("Cancellation ignored");}
+        catch(InterruptedException stopped){}
+
+        new DraftSend().document("Where does Beryl melt on page 3?","800 K","900 K",false,false);
+        new DraftSend().document("Trouve «Beryl melts» page 3","800 K","900 K",false,false);
+        new DraftSend().document("Find \"Beryl melts\" page 4","No matching","800 K",false,false);
+        new DraftSend().document("What does the document say about uranium?","No matching","Beryl",false,false);
+        new DraftSend().document("Find Beryl","stopped","Beryl",true,false);
+        new DraftSend().document("Find Beryl","no longer available","Beryl",false,true);
         new DraftSend().runImage(ControlImageMeasurements.DEFAULT_QUESTION,false,true);
         new DraftSend().runImage("What brand is the red item?",false,false);
         new DraftSend().runImage("palette",true,false);
@@ -187,7 +231,7 @@ final class DraftSend extends Context {
 }
 """, encoding="utf-8")
     classes = [src / f"{name}.java" for name in ("AssistantConversation", "AssistantActionRecord",
-               "AssistantInterfaceState", "AssistantResearchSelection", "BrowserResearchText", "InferenceGate", "ControlImageMeasurements")]
+               "AssistantInterfaceState", "AssistantResearchSelection", "BrowserResearchText", "InferenceGate", "ControlImageMeasurements", "DocumentEvidence", "DocumentLookup")]
     subprocess.run([java, "-m", "jdk.compiler/com.sun.tools.javac.Main", "-encoding", "UTF-8", "-cp", jar,
                     "-d", tmp_path, uri, host, *classes], check=True, timeout=30)
     subprocess.run([java, "-cp", os.pathsep.join((str(tmp_path), jar)), "com.asterion.control.DraftSend"],
