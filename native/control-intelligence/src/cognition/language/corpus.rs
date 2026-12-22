@@ -18,6 +18,7 @@ fn node(index:usize,tokens:&[Token],children:&[Vec<usize>],language:&str,nodes:&
     visiting.remove(&index);Ok((id,meaning,covered))
 }
 const ENGLISH_RELATIONAL_PROFILE:&str="english-relational-attachments-v2";
+const RELATIONAL_ADJACENT_PROFILE:&str="relational-adjacent-attachments-v2";
 
 pub(super) fn construction_profile(document:&Value,english_default:bool)->&str{
     document["constructionProfile"].as_str().unwrap_or_else(||{
@@ -30,7 +31,8 @@ pub(super) fn construction_profile(document:&Value,english_default:bool)->&str{
 /// Keep original input slices, including their line endings. Old renewable
 /// imports keep the delimiter convention their saved offsets were built on.
 pub(super) fn source_block<'a>(remaining:&'a str,document:&Value,english_default:bool)->(&'a str,usize){
-    if english_default&&document["language"]=="en"&&construction_profile(document,true)==ENGLISH_RELATIONAL_PROFILE{
+    if (english_default&&document["language"]=="en"&&construction_profile(document,true)==ENGLISH_RELATIONAL_PROFILE)
+        ||construction_profile(document,english_default)==RELATIONAL_ADJACENT_PROFILE{
         let mut end=0;
         for line in remaining.split_inclusive('\n'){
             if line.trim().is_empty(){return (&remaining[..end],end+line.len());}
@@ -43,7 +45,7 @@ pub(super) fn source_block<'a>(remaining:&'a str,document:&Value,english_default
     (&remaining[..end],end+if delimiter.is_some(){2}else{0})
 }
 
-fn sentence_original(block:&str,document:&Value,ordinal:usize,english_adjacent:bool)->Result<Value,String>{
+fn sentence_original(block:&str,document:&Value,ordinal:usize,basic_tree_only:bool)->Result<Value,String>{
     let language=text(document,"language")?;let mut original=None;let mut identifier=None;let mut rows=Vec::new();
     for line in block.lines(){if let Some(value)=line.strip_prefix("# text = "){original=Some(value);}else if let Some(value)=line.strip_prefix("# sent_id = "){identifier=Some(value);}else if !line.starts_with('#')&&!line.trim().is_empty(){rows.push(line.split('\t').collect::<Vec<_>>());}}
     let original=original.ok_or("missing-exact-original-sentence-text")?;let identifier=identifier.map(str::to_owned).unwrap_or_else(||format!("sentence-{ordinal}"));let mut tokens=Vec::new();let mut byte_cursor=0usize;
@@ -61,7 +63,7 @@ fn sentence_original(block:&str,document:&Value,ordinal:usize,english_adjacent:b
             // Enhanced decimal annotations have no original surface and
             // cannot be fit as grammar nodes. Their valid presence need not
             // invalidate the independently aligned integer-ID basic tree.
-            if english_adjacent&&major.parse::<usize>().ok()==Some(tokens.len())&&
+            if basic_tree_only&&major.parse::<usize>().ok()==Some(tokens.len())&&
                 minor.parse::<usize>().is_ok_and(|value|value>0)&&fields[6]=="_"&&fields[7]=="_"{
                 enhanced_excluded+=1;continue;
             }
@@ -90,10 +92,11 @@ fn sentence_original(block:&str,document:&Value,ordinal:usize,english_adjacent:b
 pub(super) fn sentence(block:&str,document:&Value,ordinal:usize,english_default:bool)->Result<Value,String>{
     let profile=construction_profile(document,english_default);
     let english_adjacent=profile==ENGLISH_RELATIONAL_PROFILE&&document["language"]=="en";
-    let mut row=sentence_original(block,document,ordinal,english_adjacent)?;
+    let mut row=sentence_original(block,document,ordinal,english_adjacent||profile==RELATIONAL_ADJACENT_PROFILE)?;
     match profile{
         "source-tree-v1"=>Ok(row),
         "relational-attachments-v1"=>factorization::factor(&row),
+        RELATIONAL_ADJACENT_PROFILE=>factorization::relational_adjacent(&row),
         ENGLISH_RELATIONAL_PROFILE if english_adjacent=>match factorization::english_adjacent(&row){
             // A default is not an instruction to throw away usable source
             // evidence if the exact basic tree cannot be relationally factored.
@@ -488,6 +491,23 @@ pub(super) fn morphology(request:&Value,cancel:&AtomicBool)->Result<Value,String
 #[cfg(test)]
 mod original_lexical_tests{
     use super::*;
+    #[test]
+    fn language_neutral_relational_adjacency_preserves_unspaced_original_meaning(){
+        let text="# sent_id = fit-ja\n# text = 猫が魚を食べる。\n1\t猫\t猫\tNOUN\t_\t_\t5\tnsubj\t_\tSpaceAfter=No\n2\tが\tが\tADP\t_\t_\t1\tcase\t_\tSpaceAfter=No\n3\t魚\t魚\tNOUN\t_\t_\t5\tobj\t_\tSpaceAfter=No\n4\tを\tを\tADP\t_\t_\t3\tcase\t_\tSpaceAfter=No\n5\t食べる\t食べる\tVERB\t_\t_\t0\troot\t_\tSpaceAfter=No\n6\t。\t。\tPUNCT\t_\t_\t5\tpunct\t_\t_";
+        let hash=asterion_store::persistence::hash(text.as_bytes());
+        let mut document=json!({"id":"fit-original-ja","sourceWork":"fit-ja-work","sourceSha256":hash,
+            "sourceRoots":[hash],"partition":"fit","language":"ja","constructionProfile":"source-tree-v1"});
+        let direct=sentence(text,&document,0,true).unwrap();
+        document["constructionProfile"]=json!(RELATIONAL_ADJACENT_PROFILE);
+        let factored=sentence(text,&document,0,true).unwrap();
+        let before=direct["tree"]["nodes"].as_array().unwrap().last().unwrap();
+        let after=factored["tree"]["nodes"].as_array().unwrap().last().unwrap();
+        assert_eq!(before["meaning"],after["meaning"]);assert_eq!(before["spans"],after["spans"]);
+        assert_eq!(factored["text"],"猫が魚を食べる。");
+        assert_eq!(factored["constructionProfile"],RELATIONAL_ADJACENT_PROFILE);
+        assert!(factored["tree"]["nodes"].as_array().unwrap().iter().all(|node|node["children"].as_array().unwrap().len()<=2));
+        assert_eq!(factored["sourceDependencyMeaningPreserved"],true);
+    }
     #[test]
     fn fused_original_keeps_surrounding_literal_forms_without_inventing_components(){
         let text="# sent_id = fit-1\n# text = Wir warten im Garten.\n1\tWir\twir\tPRON\t_\t_\t2\tnsubj\t_\t_\n2\twarten\twarten\tVERB\t_\t_\t0\troot\t_\t_\n3-4\tim\t_\t_\t_\t_\t_\t_\t_\t_\n3\tin\tin\tADP\t_\t_\t5\tcase\t_\t_\n4\tdem\tder\tDET\t_\tCase=Dat\t5\tdet\t_\t_\n5\tGarten\tGarten\tNOUN\t_\t_\t2\tobl\t_\tSpaceAfter=No\n6\t.\t.\tPUNCT\t_\t_\t2\tpunct\t_\t_\n\n";

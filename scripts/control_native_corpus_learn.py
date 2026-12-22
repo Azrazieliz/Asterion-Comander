@@ -80,7 +80,7 @@ def run_lock(directory: Path):
         yield
 
 
-def source_documents(manifest: Path, language: str, memory: int):
+def source_documents(manifest: Path, language: str, memory: int, construction_profile: str | None = None):
     value = json.loads(manifest.read_text(encoding="utf-8"))
     if value.get("schema") != "asterion.control.native-original-corpus/1":
         raise ValueError("Pinned original corpus manifest required")
@@ -122,6 +122,8 @@ def source_documents(manifest: Path, language: str, memory: int):
         documents.append({"id": row["file"], "sourceWork": row["sourceWork"], "sourceRoots": [pin],
                           "sourceSha256": pin, "partition": row["partition"], "language": language,
                           "text": original.decode("utf-8", errors="strict")})
+        if construction_profile is not None:
+            documents[-1]["constructionProfile"] = construction_profile
     policy = {
         "maximumObservations": max(256, lines), "minimumFitWorks": 2, "minimumSelectionWorks": 1,
         "maximumRules": max(8192, lines * 2), "maximumLexemes": max(8192, lines * 2),
@@ -222,7 +224,7 @@ def fork_candidate(parent: Path, expected: str, provenance, directory: Path):
     if receipt.get("state") != "suspended" or receipt.get("activationAuthorized") is not False:
         raise ValueError("Only a non-activated suspended original acquisition can be forked")
     old = receipt["provenance"]
-    for field in ("manifestSha256", "language", "policySha256"):
+    for field in ("manifestSha256", "language", "policySha256", "constructionProfile"):
         if old.get(field) != provenance.get(field):
             raise ValueError("Fork cannot change original corpus, language or acceptance policy")
     if old.get("kernelSha256") == provenance.get("kernelSha256"):
@@ -241,6 +243,8 @@ def main():
     parser.add_argument("--language", required=True)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--memory-mib", required=True, type=int)
+    parser.add_argument("--construction-profile", choices=("source-tree-v1","relational-attachments-v1","relational-adjacent-attachments-v2"),
+                        help="Explicit new original-source construction profile; omitted keeps the prior default")
     parser.add_argument("--work", type=int, default=4096)
     parser.add_argument("--primitive-work", type=int, default=50_000_000)
     parser.add_argument("--grants", type=int, default=1)
@@ -264,11 +268,13 @@ def main():
         build = invoke(kernel, {"operation": "foundation.inspect"}, args.timeout_seconds, directory)
         if build.get("explicitSourceIdentityPin") is not True or build.get("sourceDirtyAtBuild") != "false":
             raise ValueError("Independently pinned clean native kernel required")
-        documents, policy, extent = source_documents(manifest, args.language, memory)
+        documents, policy, extent = source_documents(manifest, args.language, memory, args.construction_profile)
         provenance = {"manifestSha256": digest(manifest), "language": args.language, "kernelSha256": kernel_pin,
                       "sourceRevision": build["controlSourceRevision"], "sourceTree": build["controlSourceTree"],
                       "nativeInputsSha256": build["controlNativeInputs"]["sha256"],
                       "policySha256": hashlib.sha256(json_bytes(policy)).hexdigest()}
+        if args.construction_profile is not None:
+            provenance["constructionProfile"] = args.construction_profile
         request = {"operation": "cognition.language.learn", "documents": documents, "policy": policy,
                    "limits": {"work": args.primitive_work, "read_bytes": memory, "output_bytes": memory,
                               "memory_bytes": memory, "depth": 256, "branches": args.primitive_work},

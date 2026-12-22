@@ -104,7 +104,7 @@ fn learn_with_checkpoint(request:&Value,checkpoint:Option<Value>,cancel:&AtomicB
                     if text(source,"sourceSha256")?!=actual{return Err("E_LANGUAGE_EVIDENCE: original corpus bytes differ from pinned source digest".into());}
                     if !matches!(text(source,"partition")?,"fit"|"selection"){return Err("E_LANGUAGE_EVIDENCE: original corpus partition".into());}
                     let mut record=json!({"id":source["id"],"sourceSha256":actual,"sourceWork":source["sourceWork"],"partition":source["partition"],"acceptedSentences":0,"rejectedSentences":0});
-                    if state.english_relational_default&&source["language"]=="en"{
+                    if (state.english_relational_default&&source["language"]=="en")||source["constructionProfile"]=="relational-adjacent-attachments-v2"{
                         record["constructionProfile"]=json!(corpus::construction_profile(source,true));
                     }
                     let extra=bytes(&record)?;if resident.saturating_add(extra)>memory{suspension=Some("memory");break;}

@@ -54,10 +54,14 @@ fn gap_cost(head:&Value,children:&[(&Value,&Value)],chars:&[char])->Result<(usiz
     Ok((gaps,width))
 }
 
-pub(super) fn factor(row:&Value)->Result<Value,String>{factor_with_order(row,false)}
-pub(super) fn english_adjacent(row:&Value)->Result<Value,String>{factor_with_order(row,true)}
+pub(super) fn factor(row:&Value)->Result<Value,String>{factor_with_order(row,false,"relational-attachments-v1")}
+pub(super) fn english_adjacent(row:&Value)->Result<Value,String>{factor_with_order(row,true,"english-relational-attachments-v2")}
+/// The outward-order proof depends on exact character spans, not English
+/// word order or language-specific lexical knowledge. New cohorts can opt
+/// into the same compositional representation without changing old cursors.
+pub(super) fn relational_adjacent(row:&Value)->Result<Value,String>{factor_with_order(row,true,"relational-adjacent-attachments-v2")}
 
-fn factor_with_order(row:&Value,adjacent:bool)->Result<Value,String>{
+fn factor_with_order(row:&Value,adjacent:bool,profile:&str)->Result<Value,String>{
     let original=array(&row["tree"],"nodes")?;let chars=text(row,"text")?.chars().collect::<Vec<_>>();
     let mut nodes=Vec::<Value>::new();let mut completed=BTreeMap::<String,Value>::new();
     for node in original{
@@ -101,6 +105,6 @@ fn factor_with_order(row:&Value,adjacent:bool)->Result<Value,String>{
         completed.insert(id.into(),current);
     }
     let mut result=row.clone();result["tree"]["nodes"]=json!(nodes);
-    result["constructionProfile"]=json!(if adjacent{"english-relational-attachments-v2"}else{"relational-attachments-v1"});
+    result["constructionProfile"]=json!(profile);
     result["sourceDependencyMeaningPreserved"]=json!(true);Ok(result)
 }
