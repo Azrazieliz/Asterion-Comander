@@ -2,6 +2,7 @@
 //! resolved by the relevant language compiler and type checker.
 use super::{array, cancelled, text};
 mod java;
+mod rust;
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -543,6 +544,16 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
             file_results.push(json!({"path":path,"language":language,"source_sha256":asterion_store::persistence::hash(source.as_bytes()),
                 "revision_claim":file.get("revision"),"lines":source.lines().count(),"symbols":symbols,
                 "parser":"native RustPython syntax","lexicalOnly":false,"semanticQualification":false}));
+            continue;
+        }
+        if language=="rust"{
+            let memory=request["memory_bytes"].as_u64().unwrap_or(64<<20);
+            let (symbols,mut parsed_calls,mut parsed_imports)=rust::analyze(source,path,memory,cancel)?;
+            calls.append(&mut parsed_calls);dependencies.append(&mut parsed_imports);
+            file_results.push(json!({"path":path,"language":language,"source_sha256":asterion_store::persistence::hash(source.as_bytes()),
+                "revision_claim":file.get("revision"),"lines":source.lines().count(),"symbols":symbols,
+                "parser":"native syn Rust syntax","lexicalOnly":false,"semanticQualification":false,
+                "syntaxScope":"declarations, owned function call syntax, use trees and opaque macros; no compiler or build effects"}));
             continue;
         }
         let ts = tokens(source, &language, cancel)?;

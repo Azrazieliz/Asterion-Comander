@@ -152,6 +152,26 @@ fn source_graph_ignores_literals_comments_and_preserves_exact_spans() {
     assert!(dispatch(json!({"op":"reasoning.analyze_source","files":[{"path":"bad.java","language":"java","source":"class Broken {"}]})).is_err());
 }
 #[test]
+fn native_rust_ast_preserves_owned_methods_import_trees_and_real_control_source(){
+    let source="use crate::{engine::Core as C, support::*};\nmod data;\nstruct Worker;\nimpl Worker { fn café(&self){ helper(); self.step(); emit!(unparsed()); } fn step(&self){} }\nfn helper(){}";
+    let actual=include_str!("../src/cognition/planning/acquisition.rs");
+    let result=run(json!({"op":"reasoning.analyze_source","files":[{"path":"src/lib.rs","language":"rust","source":source},
+        {"path":"native/control-intelligence/src/cognition/planning/acquisition.rs","language":"rust","source":actual}]}));
+    let first=&result["files"][0];assert_eq!(first["parser"],"native syn Rust syntax");
+    let symbols=first["symbols"].as_array().unwrap();let method=symbols.iter().find(|row|row["name"]=="café").unwrap();
+    let start=method["byte_start"].as_u64().unwrap() as usize;let end=method["byte_end"].as_u64().unwrap() as usize;
+    assert!(source[start..end].starts_with("fn café(&self)"));assert!(source[start..end].ends_with('}'));
+    assert!(symbols.iter().any(|row|row["kind"]=="impl"&&row["id"]==method["parent"]));
+    let deps=result["dependencies"].as_array().unwrap();assert!(deps.iter().any(|row|row["target"]=="crate::engine::Core"&&row["alias"]=="C"));
+    assert!(deps.iter().any(|row|row["target"]=="crate::support::*"));assert!(deps.iter().any(|row|row["kind"]=="opaque-macro"&&row["target"]=="emit"));
+    let calls=result["calls"].as_array().unwrap();assert!(calls.iter().any(|row|row["caller"]==method["id"]&&row["target"]=="step"&&row["callKind"]=="method-call"));
+    assert!(!calls.iter().any(|row|row["target"]=="unparsed"));
+    let original=&result["files"][1];assert_eq!(original["parser"],"native syn Rust syntax");
+    assert!(original["symbols"].as_array().unwrap().iter().any(|row|row["name"]=="align"&&row["kind"]=="function"));
+    assert!(calls.iter().any(|row|row["path"]==original["path"]&&row["target"]=="transition_shape"));
+}
+
+#[test]
 fn constructs_unfamiliar_programs_then_executes_real_shared_packages() {
     for seed in [7i64, 19, 31, 43] {
         let a = seed % 9 - 4;
