@@ -9,6 +9,9 @@ crate-type = ["rlib", "cdylib"]
 name = "control-kernel"
 path = "src/bin/control-kernel.rs"
 [[bin]]
+name = "control-voice-prepare"
+path = "src/bin/control-voice-prepare.rs"
+[[bin]]
 name = "control-voice-fit"
 path = "src/bin/control-voice-fit.rs"
 [[bin]]

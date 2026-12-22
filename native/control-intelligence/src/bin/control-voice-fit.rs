@@ -6,6 +6,7 @@ use control_intelligence::voice::{scorer::sha256,temporal::Trainer,temporal_arti
 use serde_json::json;
 use std::{env,fs,path::Path};
 fn run(plan_path:&Path,permission_path:&Path,output:&Path,batches:u64,resume:Option<(&Path,&str)>)->Result<()>{
+    require_clean_native_build()?;
     if batches==0{return Err("E_CTC_PLAN: positive renewable batch grant required".into());}
     let plan_bytes=read_bounded(plan_path,MAX_PLAN)?;let plan_pin=sha256(&plan_bytes);
     let plan:Plan=parse(&plan_bytes)?;

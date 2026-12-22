@@ -104,6 +104,7 @@ fn write_new(path:&Path,value:&Value)->Result<String>{
 }
 fn run(plan_path:&Path,fit_permissions:&Path,checkpoint:&Path,checkpoint_pin:&str,
     manifest_path:&Path,permissions_path:&Path,output:&Path)->Result<()>{
+    require_clean_native_build()?;
     let plan_bytes=read_bounded(plan_path,MAX_PLAN)?;let plan_pin=sha256(&plan_bytes);
     let plan:Plan=parse(&plan_bytes)?;
     let permissions:Permissions=parse(&pinned(fit_permissions,&plan.permission_manifest_sha256,MAX_PLAN)?)?;

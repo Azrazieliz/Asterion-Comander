@@ -70,6 +70,7 @@ fn write_new(path:&Path,bytes:&[u8])->Result<String>{
     file.write_all(bytes).and_then(|_|file.sync_all()).map_err(|e|e.to_string())?;Ok(sha256(bytes))
 }
 fn run(base_path:&Path,base_pin:&str,score_dir:&Path,report_pin:&str,policy_path:&Path,output:&Path)->Result<()>{
+    require_clean_native_build()?;
     let base=pinned(base_path,base_pin,temporal_artifact::MAX_MODEL)?;
     let model=temporal_artifact::decode_model(&base,base_pin)?;
     if model.training_updates==0||model.spec.confidence_gate.is_some(){return Err("E_CTC_CALIBRATION: fitted uncalibrated base required".into());}

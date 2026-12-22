@@ -3,10 +3,19 @@
 use super::{scorer::{self,sha256},temporal::{self,Spec,Trainer},temporal_artifact::read_bounded,
     temporal_evidence::{TemporalEvidence,TemporalRecording},source_profile::Profile,
     wav_stream::{WavPcm16Reader,WavReadLimits}};
-use serde::Deserialize;
+use serde::{Deserialize,Serialize};
 use std::{collections::{BTreeMap,BTreeSet},path::{Path,PathBuf},sync::atomic::AtomicBool};
 pub const MAX_PLAN:usize=64*1024*1024;
 pub type Result<T>=std::result::Result<T,String>;
+/// Expensive acoustic work must bind actual committed native source inputs.
+/// This is separate from the independent evaluator's signed acceptance.
+pub fn require_clean_native_build()->Result<()>{
+    if env!("CONTROL_BUILD_DIRTY")!="false"||env!("CONTROL_BUILD_EXPLICIT_PIN")!="true"{
+        return Err("E_CTC_BUILD: build the committed isolated native source with scripts/with_control_native_identity.py before acoustic work".into());
+    }
+    Ok(())
+}
+
 pub fn hash(value:&str)->bool{value.len()==64&&value.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b))}
 pub fn pinned(path:&Path,pin:&str,max:usize)->Result<Vec<u8>>{
     if !hash(pin){return Err("E_CTC_PLAN: exact artifact pin required".into());}
@@ -16,7 +25,7 @@ pub fn pinned(path:&Path,pin:&str,max:usize)->Result<Vec<u8>>{
 pub fn parse<T:for<'de>Deserialize<'de>>(bytes:&[u8])->Result<T>{
     serde_json::from_slice(bytes).map_err(|e|format!("E_CTC_PLAN: {e}"))
 }
-#[derive(Clone,Deserialize)]
+#[derive(Clone,Serialize,Deserialize)]
 #[serde(deny_unknown_fields,rename_all="camelCase")]
 pub struct FitRow{pub audio_file:PathBuf,pub transcript_file:PathBuf,pub evidence:TemporalEvidence}
 #[derive(Clone,serde::Serialize,Deserialize)]
@@ -31,7 +40,7 @@ pub struct Permission{pub permission_id:String,pub source_root:String,pub source
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields,rename_all="camelCase")]
 pub struct Permissions{pub schema:String,pub authorized_sources:Vec<Permission>}
-#[derive(Deserialize)]
+#[derive(Serialize,Deserialize)]
 #[serde(deny_unknown_fields,rename_all="camelCase")]
 pub struct Plan{
     pub schema:String,pub permission_manifest_sha256:String,pub spec:Spec,pub fit:Vec<FitRow>,pub excluded:Vec<Excluded>,
@@ -159,6 +168,14 @@ impl Plan{
 // parser used by voice. Never trust a submitted decoded PCM vector.
 pub fn load_original(base:&Path,audio_file:&Path,transcript_file:&Path,profile:Profile,
     source_pin:&str,pcm_pin:&str,transcript_pin:&str)->Result<(Vec<i16>,String)>{
+    let (pcm,text)=decode_original(base,audio_file,transcript_file,profile,source_pin,transcript_pin)?;
+    if scorer::pcm_sha256(&pcm)!=pcm_pin{return Err("E_CTC_EVIDENCE: decoded PCM differs from admitted identity".into());}
+    Ok((pcm,text))
+}
+/// Source preparation computes the PCM identity from exact admitted original
+/// WAVE bytes. The fit and score operators then independently recheck that pin.
+pub fn decode_original(base:&Path,audio_file:&Path,transcript_file:&Path,profile:Profile,
+    source_pin:&str,transcript_pin:&str)->Result<(Vec<i16>,String)>{
     let limits=WavReadLimits{maximum_frames:profile.max_source_frames(),
         maximum_chunk_bytes:65_536,maximum_metadata_bytes:1<<20,maximum_chunks:4096};
     let max=profile.max_scalar_samples().checked_mul(2).and_then(|v|v.checked_add(limits.maximum_metadata_bytes as usize))
@@ -173,8 +190,8 @@ pub fn load_original(base:&Path,audio_file:&Path,transcript_file:&Path,profile:P
     }
     let receipt=reader.finish()?;
     if !receipt.complete||receipt.format.sample_rate!=profile.source_rate()||receipt.format.channels!=profile.channels()||
-        receipt.frames!=pcm.len()as u64/profile.channels()as u64||scorer::pcm_sha256(&pcm)!=pcm_pin{
-        return Err("E_CTC_EVIDENCE: original WAVE profile, sample extent or decoded PCM differs".into());
+        receipt.frames!=pcm.len()as u64/profile.channels()as u64{
+        return Err("E_CTC_EVIDENCE: original WAVE profile or sample extent differs".into());
     }
     let transcript_bytes=pinned(&allowed_path(base,transcript_file)?,transcript_pin,temporal::MAX_FRAMES*4)?;
     let transcript=String::from_utf8(transcript_bytes).map_err(|_|"E_CTC_EVIDENCE: reference transcript must be exact UTF-8")?;
