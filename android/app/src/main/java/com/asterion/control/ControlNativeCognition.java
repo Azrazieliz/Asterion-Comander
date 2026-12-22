@@ -100,7 +100,7 @@ final class ControlNativeCognition {
         return model;
     }
     private JSONObject prepare(JSONObject request,Kernel kernel)throws Exception{
-        for(String forbidden:new String[]{"checkpoint","rebaseContext","knowledge","selfModel","sourceId","facts","rules","operators","model","discourse","nativeLearning"})
+        for(String forbidden:new String[]{"checkpoint","rebaseContext","knowledge","selfModel","sourceId","facts","rules","operators","model","discourse","nativeLearning","reviewedSources","reviewedSourcePins"})
             if(request.has(forbidden))throw new SecurityException("conversation_context_is_host_owned:"+forbidden);
         String conversation=required(request,"conversation_id"),project=request.optString("project","General");
         JSONObject snapshot=store.metadataSnapshot(),records=snapshot.getJSONObject("records"),prior=null;String priorId="";
@@ -500,6 +500,10 @@ final class ControlNativeCognition {
     }
     /** A typed operation continuation is protocol dispatch, not text interpretation. */
     static JSONObject runComputation(JSONObject original,ControlCognitiveTasks.Execution execution,Kernel kernel)throws Exception{
+        // Old queued generic computations must also fail closed. Only
+        // ControlReviewedEvidence's host-owned transient lane can attach them.
+        if(original.has("reviewedSources")||original.has("reviewedSourcePins"))
+            throw new SecurityException("reviewed_source_evidence_requires_owner_selection");
         JSONObject envelope=execution.checkpoint(),request=envelope.optJSONObject("nativeComputation");
         // Capture the stable, host-owned request identity before invoking JNI.
         // A late owner pause must not prevent the completed return from sealing.

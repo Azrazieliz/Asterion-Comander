@@ -411,7 +411,10 @@ fn python_graph(source:&str,path:&str,memory:u64,cancel:&AtomicBool)->Result<(Ve
                                 format!("{}{}{}{}", ".".repeat(level),module,if module.is_empty(){""}else{"."},name)
                             }else{name.to_owned()};
                             imports.push(json!({"path":path,"line":node["lineno"],"target":target,
-                                "alias":alias["asname"],"kind":typ,"evidence":"native parsed import declaration"}));
+                                "alias":alias["asname"],"kind":typ,"module":if typ=="ImportFrom"{node["module"].clone()}else{json!(name)},
+                                "relativeLevel":if typ=="ImportFrom"{node["level"].clone()}else{json!(0)},
+                                "importedName":if typ=="ImportFrom"{json!(name)}else{Value::Null},
+                                "evidence":"native parsed import declaration"}));
                         }
                     }
                 }

@@ -954,16 +954,21 @@ fn reviewed_multiple_sources_share_one_native_reasoning_context_without_authorit
     let doc="Nexus reads source.";
     let observation="Owner-reviewed device observation.";
     let code="from .policy import factor\ndef compute(value):\n    return factor(value)\n";
+    let policy="def factor(value):\n    return value * 7\n";
     let mut q=request("What does Control use?","owner/combined-objective");
     q["reviewedSources"]=json!([
         {"sourceRoot":"reviewed/document","sourceRevision":"doc-1","sourceSha256":sha256(doc.as_bytes()),"kind":"document","text":doc},
         {"sourceRoot":"reviewed/measurement","sourceRevision":"frame-1","sourceSha256":sha256(observation.as_bytes()),"kind":"typed-observation","text":observation,
             "facts":[fact("measured-use","use",json!(["control","knowledge"]),false,"reviewed/measurement")]},
-        {"sourceRoot":"reviewed/code","sourceRevision":"code-1","sourceSha256":sha256(code.as_bytes()),"kind":"code-source","text":code,"language":"python","label":"module.py"}
+        {"sourceRoot":"reviewed/code","sourceRevision":"code-1","sourceSha256":sha256(code.as_bytes()),"kind":"code-source","text":code,"language":"python","label":"module.py"},
+        {"sourceRoot":"reviewed/policy","sourceRevision":"code-2","sourceSha256":sha256(policy.as_bytes()),"kind":"code-source","text":policy,"language":"python","label":"policy.py"}
     ]);
     assert!(public_dispatch(q.clone()).unwrap_err().starts_with("E_PERMISSION"));
     let result=finish(q,20000);
-    assert_eq!(result["reviewedEvidence"]["sourcesIntegrated"],3);
+    assert_eq!(result["reviewedEvidence"]["sourcesIntegrated"],4);
+    assert!(result["context"]["knowledge"]["bases"].as_array().unwrap().iter().any(|f|
+        f["epistemic"]=="hypothesis"&&f["sources"]==json!(["reviewed/code","reviewed/policy"])&&
+        f["atom"]["predicate"]=="candidate_source_reference"));
     assert!(result["context"]["knowledge"]["bases"].as_array().unwrap().iter().any(|f|
         f["epistemic"]=="observed"&&f["sources"]==json!(["reviewed/code"])&&f["atom"]["predicate"]=="declares"&&f["atom"]["arguments"]==json!(["reviewed/code","compute","function"])));
     assert!(result["context"]["knowledge"]["bases"].as_array().unwrap().iter().any(|f|

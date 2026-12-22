@@ -15,6 +15,7 @@ struct Source{
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub(super) struct Evidence{
     sources:Vec<Source>,cursor:usize,pending:Option<Value>,receipts:Vec<Value>,
+    #[serde(default)] link_cursor:usize,#[serde(default)] cross_candidates:u64,
 }
 impl Evidence{
     pub(super) fn is_empty(&self)->bool{self.sources.is_empty()}
@@ -35,14 +36,15 @@ impl Evidence{
                 return Err("E_EVIDENCE: typed reviewed observations cannot supply authority or other source roots".into());
             }
         }
-        Ok(Self{sources,cursor:0,pending:None,receipts:vec![]})
+        Ok(Self{sources,cursor:0,pending:None,receipts:vec![],link_cursor:0,cross_candidates:0})
     }
     pub(super) fn valid_cursor(&self)->bool{self.cursor<=self.sources.len()&&self.receipts.len()==self.cursor}
     pub(super) fn progress(&self)->Value{
         json!({"sourcesTotal":self.sources.len(),"sourcesIntegrated":self.cursor,"sourceReceipts":self.receipts,
-            "sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false})
+            "sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false,
+            "crossSourceCallSitesProcessed":self.link_cursor,"crossSourceCandidates":self.cross_candidates})
     }
-    pub(super) fn reset(&mut self){self.cursor=0;self.pending=None;self.receipts.clear();}
+    pub(super) fn reset(&mut self){self.cursor=0;self.pending=None;self.receipts.clear();self.link_cursor=0;self.cross_candidates=0;}
 }
 
 fn integrate(s:&mut Interaction,facts:Vec<Fact>,rules:Vec<Rule>)->Result<(),String>{
@@ -63,8 +65,42 @@ fn integrate(s:&mut Interaction,facts:Vec<Fact>,rules:Vec<Rule>)->Result<(),Stri
     }
     Ok(())
 }
+// Join the actual observed syntax facts across reviewed original code
+// units. Same-name references remain conditional candidates, not runtime
+// dispatch or authority. Each join cursor belongs to the existing objective.
+fn link_reviewed_code(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+    let roots=s.evidence.sources.iter().filter(|source|source.kind=="code-source").map(|source|source.source_root.as_str()).collect::<BTreeSet<_>>();
+    if roots.len()<2{return Ok(true);}
+    if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: reviewed source linkage".into());}
+    let mut calls=s.knowledge.bases.iter().filter(|f|f.epistemic==Epistemic::Observed&&f.atom.predicate=="contains_call_site"
+        &&f.atom.arguments.len()==3&&f.sources.len()==1&&roots.contains(f.sources[0].as_str())).collect::<Vec<_>>();
+    calls.sort_by(|a,b|a.id.cmp(&b.id));
+    if s.evidence.link_cursor>calls.len(){return Err("E_EVIDENCE: reviewed source linkage cursor".into());}
+    let Some(call)=calls.get(s.evidence.link_cursor)else{return Ok(true);};
+    let caller=&call.sources[0];let target=&call.atom.arguments[1];let line=&call.atom.arguments[2];
+    let mut facts=Vec::new();
+    for declaration in &s.knowledge.bases{
+        if declaration.epistemic!=Epistemic::Observed||declaration.atom.predicate!="declares"||declaration.sources.len()!=1
+            ||!roots.contains(declaration.sources[0].as_str())||&declaration.sources[0]==caller
+            ||declaration.atom.arguments.get(1)!=Some(target)||declaration.atom.arguments.get(2)!=Some(&json!("function")){continue;}
+        let sources=vec![caller.clone(),declaration.sources[0].clone()];
+        let atom=Atom{predicate:"candidate_source_reference".into(),arguments:vec![json!(caller),target.clone(),line.clone(),json!(declaration.sources[0])],negative:false};
+        let id=digest("control.reviewed-source-reference",&json!({"atom":atom,"sources":sources}))?;
+        facts.push(Fact{id,atom,epistemic:Epistemic::Hypothesis,sources,valid:Interval::default()});
+    }
+    let count=facts.len();
+    let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+    let parent=serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64*8;
+    let required=parent.saturating_add(crate::cognition::engineering::resident_bytes(&encode(&facts)?)?.saturating_mul(8));
+    if required>memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":required});return Ok(false);}
+    integrate(s,facts,vec![])?;s.evidence.link_cursor+=1;s.evidence.cross_candidates=s.evidence.cross_candidates.saturating_add(count as u64);
+    s.total_work=s.total_work.saturating_add(1);s.blocker=Value::Null;Ok(false)
+}
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
-    if s.evidence.cursor>=s.evidence.sources.len(){s.phase="parse-native".into();s.blocker=Value::Null;return Ok(());}
+    if s.evidence.cursor>=s.evidence.sources.len(){
+        if link_reviewed_code(s,grant,cancel)?{s.phase="parse-native".into();s.blocker=Value::Null;}
+        return Ok(());
+    }
     if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: reviewed source integration".into());}
     let source=&s.evidence.sources[s.evidence.cursor];
     let (root,revision,sha,kind)=(source.source_root.clone(),source.source_revision.clone(),source.source_sha256.clone(),source.kind.clone());

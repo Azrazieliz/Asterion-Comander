@@ -938,3 +938,172 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
         "limitations":["module initialization and external effects are not executed","unavailable or unsupported reached dependencies remain explicit errors","snapshot units outside the reached closure are identity-checked, not semantically interpreted","only reached function bodies and literal original globals receive semantic lowering","snapshot discovery and authorization remain host responsibilities"]}),
     )
 }
+
+/// Resumable structural indexing of the complete *supplied* repository
+/// snapshot. Original source acquisition and repository authorization remain
+/// host-owned. This uses the same native source parser as executable linkage;
+/// the index never runs module initialization or guesses missing dependencies.
+#[derive(Clone,Debug,serde::Serialize,serde::Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+struct RepositoryIndex {
+    schema:String,
+    repository_id:String,
+    revision:String,
+    snapshot_digest:String,
+    manifest:Vec<Value>,
+    cursor:usize,
+    units:Vec<Value>,
+    link_cursor:usize,
+    links:Vec<Value>,
+    work:u64,
+}
+fn source_language(path:&str)->&str{
+    match path.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str(){
+        "py"|"pyw"=>"python","rs"=>"rust","java"=>"java","kt"|"kts"=>"kotlin",
+        "c"|"h"=>"c","cc"|"cpp"|"cxx"|"hpp"|"hh"|"hxx"=>"cpp","cs"=>"csharp",
+        "js"|"mjs"|"cjs"=>"javascript","ts"|"tsx"|"mts"|"cts"=>"typescript",_=>"unresolved",
+    }
+}
+fn index_links(unit:&Value)->impl Iterator<Item=(&'static str,&Value)>{
+    unit["calls"].as_array().into_iter().flatten().map(|r|("call-site",r))
+        .chain(unit["dependencies"].as_array().into_iter().flatten().map(|r|("import",r)))
+}
+fn indexed_import(manifest:&[Value],row:&Value,unit:&Value)->Value{
+    let mut candidates=BTreeSet::new();
+    if unit["language"]=="python"{
+        let current=unit["module"].as_str();let specified=row["module"].as_str().unwrap_or("");
+        let level=row["relativeLevel"].as_u64().unwrap_or(0);
+        let base=if level==0{Some(specified.to_owned())}else{
+            current.and_then(|m|resolve_module(m,unit["path"].as_str().unwrap_or(""),specified,level).ok())
+        };
+        if let Some(base)=base{
+            let child=row["importedName"].as_str().filter(|s|*s!="*").map(|name|if base.is_empty(){name.to_owned()}else{format!("{base}.{name}")});
+            for file in manifest{
+                if file["module"].as_str().is_some_and(|m|m==base||child.as_deref()==Some(m)){
+                    if let Some(path)=file["path"].as_str(){candidates.insert(path.to_owned());}
+                }
+            }
+        }
+    }
+    json!({"kind":"import","path":row["path"],"line":row["line"],"target":row["target"],
+        "candidateSourcePaths":candidates,"resolution":if candidates.is_empty(){"unresolved"}else if candidates.len()==1{"source-candidate"}else{"ambiguous"},
+        "runtimeBindingEstablished":false})
+}
+pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let snapshot=required(request,"snapshot")?;
+    let repository_id=nonempty(snapshot,"repositoryId")?;
+    let revision=nonempty(snapshot,"revision")?;
+    let files=snapshot["files"].as_array().filter(|v|!v.is_empty()).ok_or("E_SOURCE: supplied repository source units required")?;
+    let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
+    let work_grant=request["grant"]["work"].as_u64().unwrap_or(32);
+    if memory==0||work_grant==0{return Err("E_RESOURCE: positive repository index grants required".into());}
+    let snapshot_bytes=super::resident_bytes(snapshot)?.saturating_mul(4);
+    if snapshot_bytes>memory{return Err("E_RESOURCE: repository index input memory admission".into());}
+    let mut ordered=BTreeMap::new();let mut modules=BTreeSet::new();
+    for row in files{
+        if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: repository snapshot admission".into());}
+        let path=nonempty(row,"path")?;
+        if !path_ok(&path)||ordered.insert(path.clone(),row).is_some(){return Err("E_SOURCE: distinct canonical repository paths required".into());}
+        if let Some(module)=row.get("module").filter(|v|!v.is_null()){
+            let name=module.as_str().filter(|m|module_name(m)).ok_or("E_SOURCE: explicit valid repository module identity")?;
+            if !modules.insert(name.to_owned()){return Err("E_SOURCE: duplicate module identity".into());}
+        }
+    }
+    let mut manifest=Vec::new();
+    for (path,row) in &ordered{
+        if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: repository snapshot identity".into());}
+        let source=row["source"].as_str().ok_or("E_TYPE: exact repository text source")?;
+        let sha=python_source::raw_digest(source);
+        if row.get("sha256").is_some_and(|v|v!=&json!(sha)){return Err("E_REVISION: repository source digest mismatch".into());}
+        let language=row["language"].as_str().map(str::to_ascii_lowercase).unwrap_or_else(||source_language(path).to_owned());
+        manifest.push(json!({"path":path,"module":row.get("module"),"language":language,"sourceSha256":sha,"bytes":source.len()}));
+    }
+    let snapshot_digest=digest("control.engineering.repository-index",&json!({"repositoryId":repository_id,"revision":revision,"files":manifest}))?;
+    let mut state=if let Some(cp)=request.get("checkpoint"){
+        if cp["digest"]!=digest("control.engineering.repository-index-checkpoint",&cp["state"])?{return Err("E_INTEGRITY: repository index checkpoint".into());}
+        let state:RepositoryIndex=serde_json::from_value(cp["state"].clone()).map_err(|e|format!("E_CHECKPOINT: repository index: {e}"))?;
+        if state.schema!="asterion.control.repository-index/1"||state.snapshot_digest!=snapshot_digest||state.manifest!=manifest
+            ||state.repository_id!=repository_id||state.revision!=revision||state.cursor>manifest.len()
+            ||state.units.len()!=state.cursor||state.links.len()!=state.link_cursor
+            ||state.work!=state.cursor.saturating_add(state.link_cursor) as u64
+            ||state.units.iter().zip(&state.manifest).any(|(unit,pin)|unit["path"]!=pin["path"]||unit["sourceSha256"]!=pin["sourceSha256"]||unit["language"]!=pin["language"]||unit["module"]!=pin["module"])
+            ||state.link_cursor>state.units.iter().map(|u|index_links(u).count()).sum::<usize>()
+            ||(state.cursor<manifest.len()&&state.link_cursor!=0){
+            return Err("E_REVISION: repository index continuation inputs changed".into());
+        }
+        state
+    }else{RepositoryIndex{schema:"asterion.control.repository-index/1".into(),repository_id,revision,snapshot_digest,manifest,cursor:0,units:vec![],link_cursor:0,links:vec![],work:0}};
+    let start=state.work;let mut blocker=Value::Null;
+    let mut resident=super::resident_bytes(&serde_json::to_value(&state).map_err(|e|e.to_string())?)?.saturating_mul(4).saturating_add(snapshot_bytes);
+    while state.work-start<work_grant&&state.cursor<state.manifest.len(){
+        if cancel.load(Ordering::Acquire){blocker=json!({"kind":"interrupted"});break;}
+        let pin=&state.manifest[state.cursor];let path=pin["path"].as_str().unwrap();let language=pin["language"].as_str().unwrap();
+        let source=ordered[path]["source"].as_str().unwrap();
+        let available=memory.saturating_sub(resident);
+        if (source.len() as u64).saturating_mul(64)>available{blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add((source.len() as u64).saturating_mul(64))});break;}
+        let inspected=crate::reasoning::execute_cancelable(&json!({"operation":"reasoning.analyze_source","files":[{"path":path,"source":source,"language":language,"revision":state.revision}],"memory_bytes":available}),cancel);
+        let unit=match inspected{
+            Ok(result)=>{
+                let file=&result["files"][0];if file["source_sha256"]!=pin["sourceSha256"]||file["path"]!=pin["path"]{return Err("E_INTEGRITY: source index receipt mismatch".into());}
+                json!({"path":path,"module":pin["module"],"language":language,"sourceSha256":pin["sourceSha256"],"status":"indexed","file":file,"calls":result["calls"],"dependencies":result["dependencies"]})
+            },
+            Err(e) if e.starts_with("E_CANCELLED")=>{blocker=json!({"kind":"interrupted"});break;},
+            Err(e) if e.starts_with("E_RESOURCE")=>{blocker=json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":e});break;},
+            Err(e)=>json!({"path":path,"module":pin["module"],"language":language,"sourceSha256":pin["sourceSha256"],"status":"unresolved","detail":e,"calls":[],"dependencies":[]}),
+        };
+        let retained=super::resident_bytes(&unit)?.saturating_mul(4);
+        if retained>available{blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(retained)});break;}
+        resident=resident.saturating_add(retained);state.units.push(unit);state.cursor+=1;state.work=state.work.checked_add(1).ok_or("E_RESOURCE: repository index work counter")?;
+    }
+    let total_links=state.units.iter().map(|unit|index_links(unit).count()).sum::<usize>();
+    let index_bytes=(total_links as u64).saturating_mul(40).saturating_add(state.units.iter()
+        .map(|unit|unit["file"]["symbols"].as_array().map_or(0,Vec::len) as u64)
+        .sum::<u64>().saturating_mul(384));
+    if blocker.is_null()&&state.cursor==state.manifest.len()&&state.link_cursor<total_links&&state.work-start<work_grant
+        &&resident.saturating_add(index_bytes)>memory{
+        blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(index_bytes)});
+    }
+    if blocker.is_null()&&state.cursor==state.manifest.len()&&state.link_cursor<total_links&&state.work-start<work_grant{
+        // Recreated from admitted exact unit graphs, not a mutable checkpoint
+        // cache. A call site's candidate set remains syntactic, not dispatch proof.
+        let mut symbols:BTreeMap<String,Vec<Value>>=BTreeMap::new();
+        for unit in &state.units{
+            for symbol in unit["file"]["symbols"].as_array().into_iter().flatten(){
+                if symbol["kind"]=="function"{
+                    symbols.entry(symbol["name"].as_str().unwrap_or("").into()).or_default().push(json!({"symbol":symbol["id"],"path":symbol["path"]}));
+                }
+            }
+        }
+        let rows=state.units.iter().flat_map(|u|index_links(u).map(move |(kind,row)|(u,kind,row))).collect::<Vec<_>>();
+        while state.work-start<work_grant&&state.link_cursor<total_links{
+            if cancel.load(Ordering::Acquire){blocker=json!({"kind":"interrupted"});break;}
+            let (unit,kind,row)=rows[state.link_cursor];
+            let link=if kind=="import"{indexed_import(&state.manifest,row,unit)}else{
+                let target=row["target"].as_str().unwrap_or("");
+                let candidates=symbols.get(target).map(Vec::as_slice).unwrap_or(&[]);
+                let staged=(candidates.len() as u64).saturating_mul(1536);
+                if resident.saturating_add(index_bytes).saturating_add(staged)>memory{
+                    blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(index_bytes).saturating_add(staged)});
+                    break;
+                }
+                json!({"kind":"call-site","path":row["path"],"line":row["line"],"caller":row["caller"],"target":target,
+                    "qualifier":row["qualifier"],"candidateSymbols":candidates,"resolution":if candidates.is_empty(){"unresolved"}else if candidates.len()==1{"candidate"}else{"ambiguous"},"runtimeBindingEstablished":false})
+            };
+            let retained=super::resident_bytes(&link)?.saturating_mul(4);
+            let required=resident.saturating_add(index_bytes).saturating_add(retained);
+            if required>memory{blocker=json!({"kind":"memory","minimumMemoryBytes":required});break;}
+            resident=resident.saturating_add(retained);state.links.push(link);state.link_cursor+=1;state.work=state.work.checked_add(1).ok_or("E_RESOURCE: repository index work counter")?;
+        }
+    }
+    let complete=state.cursor==state.manifest.len()&&state.link_cursor==total_links;
+    let unresolved=state.units.iter().filter(|u|u["status"]!="indexed").count();
+    let progress=json!({"filesProcessed":state.cursor,"filesTotal":state.manifest.len(),"linksProcessed":state.link_cursor,"linksDiscovered":total_links,
+        "workThisGrant":state.work-start,"workTotal":state.work,"previousWorkReplayed":0,"unresolvedUnits":unresolved});
+    let mut result=json!({"state":if complete{"indexed"}else{"suspended"},"complete":complete,"objectiveComplete":complete&&unresolved==0,
+        "repositoryId":state.repository_id,"revision":state.revision,"snapshotDigest":state.snapshot_digest,"sourceManifest":state.manifest,
+        "progress":progress,"blocker":blocker,"repositoryIdentityAuthenticatedByThisOperation":false,"ambientCodeExecuted":false,
+        "generalRepositoryComprehension":false,"runtimeBindingEstablished":false});
+    if complete{result["units"]=json!(state.units);result["links"]=json!(state.links);}
+    else{let sealed=serde_json::to_value(state).map_err(|e|e.to_string())?;result["checkpoint"]=json!({"digest":digest("control.engineering.repository-index-checkpoint",&sealed)?,"state":sealed});}
+    Ok(result)
+}

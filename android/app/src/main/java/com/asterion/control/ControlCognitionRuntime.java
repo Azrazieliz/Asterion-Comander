@@ -92,6 +92,8 @@ public final class ControlCognitionRuntime {
         String operation=operation(request);
         // Pre-upgrade queued records must not open a capture or persist its response.
         requireDurableOperation(operation);
+        if(request.has("reviewedSources")||request.has("reviewedSourcePins"))
+            throw new SecurityException("reviewed_source_evidence_requires_owner_selection");
         String invocation="work:"+execution.taskId()+":"+execution.attempt();
         long began=android.os.SystemClock.elapsedRealtime();
         request.put("requestId",invocation);nativeCalls.put(execution.taskId(),invocation);currentExecution.set(execution);
@@ -244,6 +246,8 @@ public final class ControlCognitionRuntime {
     }
     private static void validateCognitiveGrants(JSONObject supplied,JSONObject admitted,boolean corpusAuthority)throws Exception{
         if(!operation(admitted).startsWith("cognition."))return;
+        if(supplied.has("reviewedSources")||supplied.has("reviewedSourcePins"))
+            throw new SecurityException("reviewed_source_evidence_requires_owner_selection");
         if(supplied.has("memory_bytes")){long value=physicalInteger(supplied.get("memory_bytes"));
             if(value<=0||value!=physicalInteger(admitted.opt("memory_bytes")))throw new IllegalArgumentException("positive_exact_physical_grant_required:memory_bytes");}
         if(supplied.has("grant")){JSONObject original=supplied.getJSONObject("grant"),copy=admitted.getJSONObject("grant");

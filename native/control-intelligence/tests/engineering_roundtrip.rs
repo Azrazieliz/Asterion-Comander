@@ -429,3 +429,31 @@ fn original_source_only_native_parser_and_repository_semantics() {
     assert_eq!(linked["semanticallyReachedSourceUnits"],2);
     assert_eq!(run(&linked["program"],json!({"values":[2,4,0]})),json!([14,28,0]));
 }
+
+#[test]
+fn repository_index_resumes_actual_source_and_links_import_candidates(){
+    let root=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shared/asterion-files/asterion/owned");
+    let source=|name:&str|std::fs::read_to_string(root.join(name)).unwrap();
+    let mut request=json!({"operation":"cognition.engineering.repository.index","snapshot":{"repositoryId":"asterion-files/original","revision":"exact-source-test","files":[
+        {"path":"asterion/owned/construction_native.py","module":"asterion.owned.construction_native","source":source("construction_native.py")},
+        {"path":"asterion/owned/resolver_native.py","module":"asterion.owned.resolver_native","source":source("resolver_native.py")}
+    ]},"grant":{"work":1,"memoryBytes":512<<20}});
+    let first=engineering::execute_cancelable(&request,&AtomicBool::new(false)).unwrap();
+    assert_eq!(first["progress"]["filesProcessed"],1);
+    assert_eq!(first["complete"],false);
+    assert!(!first["checkpoint"].to_string().contains("Portable typed-native field/edge projection"));
+    let mut changed=request.clone();changed["snapshot"]["files"][1]["source"]=json!("def forged():return 0");
+    changed["checkpoint"]=first["checkpoint"].clone();
+    assert!(engineering::execute_cancelable(&changed,&AtomicBool::new(false)).unwrap_err().starts_with("E_REVISION"));
+    request["checkpoint"]=first["checkpoint"].clone();request["grant"]["work"]=json!(64);
+    let result=loop{
+        let r=engineering::execute_cancelable(&request,&AtomicBool::new(false)).unwrap();
+        if r["complete"]==true{break r;}
+        assert!(r["progress"]["workThisGrant"].as_u64().unwrap()>0,"{}",r["blocker"]);
+        request["checkpoint"]=r["checkpoint"].clone();
+    };
+    assert_eq!(result["progress"]["filesProcessed"],2);
+    assert_eq!(result["generalRepositoryComprehension"],false);
+    assert_eq!(result["ambientCodeExecuted"],false);
+    assert!(result["links"].as_array().unwrap().iter().any(|r|r["kind"]=="import"&&r["target"]==".resolver_native.const"&&r["candidateSourcePaths"]==json!(["asterion/owned/resolver_native.py"])));
+}
