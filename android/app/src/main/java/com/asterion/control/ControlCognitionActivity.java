@@ -1739,8 +1739,69 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void newWork(){
         if(runtime==null){showNotice("The cognitive runtime is unavailable.");return;}
-        String[] choices={"Solve a system of equations","Reason from facts and rules","Understand source structure","Construct a reusable mechanism","Import a text source","Inspect Control's implementation","Learn from annotated language corpora","Acquire Japanese lexeme readings","Advanced typed task"};
-        new AlertDialog.Builder(this).setTitle("Create native work").setItems(choices,(d,item)->{switch(item){case 0:linearTask();break;case 1:deductionTask();break;case 2:sourceTask();break;case 3:constructMechanism();break;case 4:importSource();break;case 5:inspectImplementation(0);break;case 6:corpusTask(false);break;case 7:corpusTask(true);break;default:advancedTask();}}).setNegativeButton("Cancel",null).show();
+        String[] choices={"Index a repository snapshot","Understand source structure","Reason from facts and rules","Construct a reusable mechanism","Import a text source","Inspect Control's implementation","Solve a system of equations","Learn from annotated language corpora","Acquire Japanese lexeme readings","Advanced typed task"};
+        new AlertDialog.Builder(this).setTitle("Create native work").setItems(choices,(d,item)->{switch(item){case 0:repositoryTask();break;case 1:sourceTask();break;case 2:deductionTask();break;case 3:constructMechanism();break;case 4:importSource();break;case 5:inspectImplementation(0);break;case 6:linearTask();break;case 7:corpusTask(false);break;case 8:corpusTask(true);break;default:advancedTask();}}).setNegativeButton("Cancel",null).show();
+    }
+    private record RepositoryChoice(String id,String project,String name,String sha,String revision){}
+    private void repositoryTask(){
+        JSONObject sources=state.optJSONObject("sources");ArrayList<RepositoryChoice> choices=new ArrayList<>();
+        if(sources!=null)for(java.util.Iterator<String> it=sources.keys();it.hasNext();){
+            String id=it.next();JSONObject row=sources.optJSONObject(id);
+            if(row==null||!"project".equals(row.opt("kind"))||!row.optString("conversation_id","").isEmpty())continue;
+            String name=row.optString("uri","");
+            try{String part=Uri.parse(name).getLastPathSegment();if(part!=null)name=part.substring(part.lastIndexOf('/')+1);}catch(RuntimeException invalid){}
+            name=name.replaceAll("[\\p{Cntrl}]"," ").strip();
+            String sha=row.optString("sha256",""),revision=row.optString("revision",""),project=row.optString("project","");
+            if(name.isBlank()||project.isBlank()||revision.isBlank()||!sha.matches("[0-9a-f]{64}"))continue;
+            if(SourceStructureLookup.language(name).isEmpty())continue;
+            choices.add(new RepositoryChoice(id,project,name,sha,revision));
+        }
+        if(choices.isEmpty()){
+            new AlertDialog.Builder(this).setTitle("Repository source files")
+                .setMessage("Import the original code files into Native Work first. Indexing uses their exact retained bytes, and never executes repository code.")
+                .setNegativeButton("Back",null).setPositiveButton("Import source",(d,w)->importSource()).show();return;
+        }
+        String[] labels=choices.stream().map(c->c.project()+" / "+c.name()+" · "+c.sha().substring(0,12)).toArray(String[]::new);
+        boolean[] checked=new boolean[labels.length];
+        AlertDialog select=new AlertDialog.Builder(this).setTitle("Select original repository files")
+            .setMultiChoiceItems(labels,checked,(d,i,on)->checked[i]=on).setNegativeButton("Cancel",null).setPositiveButton("Continue",null).create();
+        select.setOnShowListener(ignored->select.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            ArrayList<RepositoryChoice> chosen=new ArrayList<>();
+            for(int i=0;i<checked.length;i++)if(checked[i])chosen.add(choices.get(i));
+            if(chosen.isEmpty()){showNotice("Select at least one original file.");return;}
+            if(chosen.stream().anyMatch(c->!c.project().equals(chosen.get(0).project()))){showNotice("Select one project snapshot at a time.");return;}
+            select.dismiss();reviewRepository(chosen);
+        }));
+        select.show();
+    }
+    private void reviewRepository(ArrayList<RepositoryChoice> selected){
+        LinearLayout form=DesignSystem.vertical(this);form.setPadding(dp(20),dp(10),dp(20),dp(10));
+        EditText identity=editor("Repository identifier",false),revision=editor("Exact revision or snapshot label",false);
+        form.addView(identity);form.addView(revision);
+        form.addView(text("Confirm canonical repository-relative paths. Python module identity is optional but needed for source-level relative import candidates. Original source revisions and digests stay pinned; this does not authenticate a claimed Git revision.",13,DesignSystem.MUTED,false));
+        ArrayList<EditText> paths=new ArrayList<>(),modules=new ArrayList<>();
+        for(RepositoryChoice choice:selected){
+            gap(form,12);form.addView(text(choice.name()+" · "+choice.sha().substring(0,12),14,DesignSystem.TEXT,true));
+            EditText path=editor("Repository-relative path",false);path.setText(choice.name());paths.add(path);form.addView(path);
+            EditText module=editor("Python module (optional)",false);modules.add(module);form.addView(module);
+            if(!"python".equals(SourceStructureLookup.language(choice.name())))module.setVisibility(View.GONE);
+        }
+        android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Index retained repository snapshot").setView(scroll)
+            .setNegativeButton("Cancel",null).setPositiveButton("Index snapshot",null).create();
+        dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String repo=identity.getText().toString().strip(),rev=revision.getText().toString().strip();
+            if(repo.isBlank()||rev.isBlank()){showNotice("Enter the repository identity and revision label.");return;}
+            ArrayList<ControlRepositoryAcquisition.Selection> refs=new ArrayList<>();
+            for(int i=0;i<selected.size();i++){
+                RepositoryChoice source=selected.get(i);
+                refs.add(new ControlRepositoryAcquisition.Selection(source.id(),source.revision(),source.sha(),paths.get(i).getText().toString().strip(),modules.get(i).getText().toString().strip()));
+            }
+            dialog.dismiss();
+            perform(()->new JSONObject().put("id",runtime.submitRetainedRepository(selected.get(0).project(),repo,rev,java.util.List.copyOf(refs))),
+                r->{select("Work");toast("Repository indexing queued");refresh();});
+        }));
+        dialog.show();
     }
     private record CorpusChoice(String id,String label){}
     private void corpusTask(boolean readings){

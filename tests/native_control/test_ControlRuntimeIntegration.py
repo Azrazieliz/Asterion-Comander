@@ -98,7 +98,7 @@ def test_real_runtime_task_memory_and_cancellation_orchestration(tmp_path):
         sources.append(str(target))
     base = ROOT / "android/app/src/main/java/com/asterion/control"
     sources += [str(base / (name + ".java")) for name in (
-        "ControlCognitionRuntime", "ControlNativeCognition", "AssistantActionRecord", "ControlCognitiveStore", "ControlAffect", "ControlCognitiveTasks", "ControlAttentionPolicy", "ControlCapabilityReadout", "ControlDocumentAcquisition", "ControlCorpusAcquisition", "SourceStructureLookup", "DocumentLookup", "DocumentEvidence",
+        "ControlCognitionRuntime", "ControlNativeCognition", "AssistantActionRecord", "ControlCognitiveStore", "ControlAffect", "ControlCognitiveTasks", "ControlAttentionPolicy", "ControlCapabilityReadout", "ControlDocumentAcquisition", "ControlCorpusAcquisition","ControlRepositoryAcquisition", "SourceStructureLookup", "DocumentLookup", "DocumentEvidence",
         "AssistantPartnerEvidence", "PartnerDispatchPolicy",
     )]
     sources.append(str(Path(__file__).with_name("ControlRuntimeIntegrationTest.java")))

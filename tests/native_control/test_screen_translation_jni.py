@@ -26,7 +26,7 @@ class CaptureService {static final class Frame {long generation=42;}
 }
 """)
     files=[SRC/(name+".java") for name in ("ControlCognitiveTasks","ControlAttentionPolicy",
-        "ControlNativeCognition", "ControlCorpusAcquisition","ControlCognitiveStore","ControlAffect","NativeControlKernel","ControlScreenTranslation")]
+        "ControlNativeCognition", "ControlCorpusAcquisition","ControlRepositoryAcquisition","ControlCognitiveStore","ControlAffect","NativeControlKernel","ControlScreenTranslation")]
     files.extend([fixture,ROOT/"tests/native_control/ControlScreenTranslationJniTest.java"])
     subprocess.run([javac,"--release","17","-encoding","UTF-8","-cp",jar,"-d",str(tmp_path),*map(str,files)],
                    check=True,capture_output=True,text=True,timeout=60)

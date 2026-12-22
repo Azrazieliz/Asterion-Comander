@@ -485,12 +485,12 @@ final class ControlNativeCognition {
     // Avoid reserializing the hydrated original corpus or superseded DOM
     // checkpoint before discarding them from the next durable cursor.
     private static JSONObject typedCursor(JSONObject previous,String field,JSONObject successor,
-                                          boolean retainedCorpus,boolean retainedDocument)throws Exception{
-        if(!retainedCorpus&&!retainedDocument)return copy(previous);
+                                          boolean retainedCorpus,boolean retainedDocument,boolean retainedRepository)throws Exception{
+        if(!retainedCorpus&&!retainedDocument&&!retainedRepository)return copy(previous);
         JSONObject next=new JSONObject();
         for(java.util.Iterator<String> keys=previous.keys();keys.hasNext();){
             String key=keys.next();
-            if((retainedCorpus&&"documents".equals(key))||(retainedDocument&&"sourceText".equals(key))
+            if((retainedCorpus&&"documents".equals(key))||(retainedDocument&&"sourceText".equals(key))||(retainedRepository&&"snapshot".equals(key))
                 ||(successor!=null&&field.equals(key)))continue;
             Object value=previous.get(key);
             next.put(key,value instanceof JSONObject object?copy(object):
@@ -523,13 +523,15 @@ final class ControlNativeCognition {
             // The first retained-corpus quantum is hydrated just like a
             // resumed one. Do not copy the large original documents merely
             // to replace the duplicate with the same host-owned reference.
-            request=ControlCorpusAcquisition.retained(original)?typedCursor(original,"checkpoint",null,true,false):copy(original);}
+            request=(ControlCorpusAcquisition.retained(original)||ControlRepositoryAcquisition.retained(original))?
+                typedCursor(original,"checkpoint",null,ControlCorpusAcquisition.retained(original),false,ControlRepositoryAcquisition.retained(original)):copy(original);}
         request.put("requestId",original.getString("requestId"));
         if(ControlCorpusAcquisition.retained(original)){
             // Resumable corpus cursor carries only the host's immutable
             // references; exact original bytes are hydrated for this grant.
             request.put("documents",original.getJSONArray("documents"));
         }
+        if(ControlRepositoryAcquisition.retained(original))request.put("snapshot",original.getJSONObject("snapshot"));
         long reservation=original.optLong("memory_bytes",32L<<20);
         // The serialized cursor's grant describes the previous quantum, not
         // the authority for this one. Derive defaults from the newly admitted
@@ -548,7 +550,7 @@ final class ControlNativeCognition {
             String field="cognition.language.realize".equals(operation)?"generationCheckpoint":"checkpoint";
             JSONObject checkpoint=result.optJSONObject(field);
             JSONObject next=typedCursor(request,field,checkpoint,ControlCorpusAcquisition.retained(original),
-                checkpoint!=null&&"cognition.language.document.acquire".equals(operation)&&Boolean.TRUE.equals(request.opt("retainedDocument")));
+                checkpoint!=null&&"cognition.language.document.acquire".equals(operation)&&Boolean.TRUE.equals(request.opt("retainedDocument")),ControlRepositoryAcquisition.retained(original));
             if(checkpoint!=null){next.put(field,checkpoint);
                 if(operation.equals("cognition.program.run")||operation.equals("cognition.program.start"))next.put("operation","cognition.program.resume");
                 if(operation.equals("cognition.engineering.construct")||operation.equals("cognition.engineering.repair")||operation.equals("cognition.engineering.refine"))next.put("operation","cognition.engineering.resume");
@@ -565,6 +567,7 @@ final class ControlNativeCognition {
             if(checkpoint!=null&&"cognition.language.document.acquire".equals(operation)&&Boolean.TRUE.equals(request.opt("retainedDocument")))
                 next.remove("sourceText");
             if(ControlCorpusAcquisition.retained(original))next.remove("documents");
+            if(ControlRepositoryAcquisition.retained(original))next.remove("snapshot");
             JSONObject previous=request.optJSONObject(field);
             boolean advanced=unfinished&&!stalled(previous,checkpoint,result);
             boolean interrupted="interrupted".equals(state)||"cancelled".equals(state)||interruptedQuantum(result);

@@ -1,0 +1,109 @@
+package com.asterion.control;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/** Owner-admitted repository indexing over exact retained project source
+ * revisions. The specialist source store owns original bytes. Durable work
+ * retains identities and a native structural cursor, not duplicated files. */
+final class ControlRepositoryAcquisition {
+    static final String OPERATION="cognition.engineering.repository.index";
+    record Selection(String sourceId,String sourceRevision,String sourceSha256,String path,String module){}
+    private ControlRepositoryAcquisition(){}
+    static boolean retained(JSONObject request){return OPERATION.equals(request.opt("operation"))&&Boolean.TRUE.equals(request.opt("retainedRepository"));}
+    private static String hash(String content)throws Exception{
+        StringBuilder out=new StringBuilder(64);
+        for(byte b:MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8)))
+            out.append(String.format(Locale.ROOT,"%02x",b&255));
+        return out.toString();
+    }
+    private static boolean canonicalPath(String path){
+        if(path==null||path.isBlank()||path.startsWith("/")||path.contains("\\")||path.codePoints().anyMatch(Character::isISOControl))return false;
+        for(String part:path.split("/",-1))if(part.isEmpty()||part.equals(".")||part.equals(".."))return false;
+        return true;
+    }
+    private static boolean moduleName(String module){
+        if(module==null||module.isBlank())return false;
+        for(String part:module.split("\\.",-1)){
+            if(part.isEmpty())return false;
+            int first=part.codePointAt(0);
+            if(first!='_'&&!Character.isLetter(first))return false;
+            if(part.codePoints().anyMatch(c->c!='_'&&!Character.isLetterOrDigit(c)))return false;
+        }
+        return true;
+    }
+    private static void validate(JSONObject reference,JSONObject metadata,String project)throws Exception{
+        if(metadata==null||!"project".equals(metadata.opt("kind"))||!project.equals(metadata.opt("project"))||
+            !metadata.optString("conversation_id","").isEmpty()||!reference.getString("sourceId").equals(metadata.opt("id"))||
+            !reference.getString("sourceRevision").equals(metadata.opt("revision"))||
+            !reference.getString("sourceSha256").equals(metadata.opt("sha256")))
+            throw new SecurityException("retained_repository_revision_revoked");
+    }
+    static JSONObject request(ControlCognitiveStore store,String project,String repositoryId,String revision,List<Selection> selected)throws Exception{
+        if(project==null||project.isBlank()||repositoryId==null||repositoryId.isBlank()||revision==null||revision.isBlank()||selected==null||selected.isEmpty())
+            throw new IllegalArgumentException("Select retained project source units and name the repository revision");
+        Set<String> ids=new HashSet<>(),paths=new HashSet<>(),modules=new HashSet<>();
+        JSONArray refs=new JSONArray(),dependencies=new JSONArray();long bytes=0,largest=0;
+        for(Selection choice:selected){
+            if(choice==null||choice.sourceId()==null||choice.sourceId().isBlank()||!ids.add(choice.sourceId())||
+                choice.sourceRevision()==null||choice.sourceRevision().isBlank()||choice.sourceSha256()==null||!choice.sourceSha256().matches("[0-9a-f]{64}")||
+                !canonicalPath(choice.path())||!paths.add(choice.path()))
+                throw new IllegalArgumentException("Select distinct source records and canonical repository-relative paths");
+            JSONObject reference=new JSONObject().put("sourceId",choice.sourceId()).put("sourceRevision",choice.sourceRevision())
+                .put("sourceSha256",choice.sourceSha256()).put("path",choice.path());
+            if(choice.module()!=null&&!choice.module().isBlank()){
+                if(!moduleName(choice.module())||!modules.add(choice.module()))throw new IllegalArgumentException("Explicit Python module identities must be distinct");
+                reference.put("module",choice.module());
+            }
+            JSONObject source=store.sourceSnapshot(choice.sourceId());validate(reference,source,project);
+            String original=source.getString("text");long extent=original.getBytes(StandardCharsets.UTF_8).length;
+            if(!hash(original).equals(choice.sourceSha256()))throw new SecurityException("retained_repository_original_bytes_changed");
+            reference.put("sourceBytes",extent);bytes=Math.addExact(bytes,extent);largest=Math.max(largest,extent);
+            refs.put(reference);dependencies.put(choice.sourceId());
+        }
+        return new JSONObject().put("operation",OPERATION).put("retainedRepository",true)
+            .put("ownerRepositoryPermission",true).put("project",project).put("repositoryId",repositoryId).put("repositoryRevision",revision)
+            .put("repositoryReferences",refs).put("repositoryBytes",bytes).put("largestRepositorySourceBytes",largest)
+            .put("sourceDependencies",dependencies);
+    }
+    static void validateCurrent(ControlCognitiveStore store,JSONObject request)throws Exception{
+        if(!retained(request)||!Boolean.TRUE.equals(request.opt("ownerRepositoryPermission")))
+            throw new SecurityException("Owner-admitted repository source selection required");
+        JSONObject metadata=store.metadataSnapshot().getJSONObject("sources");
+        JSONArray refs=request.getJSONArray("repositoryReferences");
+        if(refs.length()==0)throw new SecurityException("retained_repository_source_selection_empty");
+        String project=request.getString("project");Set<String> ids=new HashSet<>(),paths=new HashSet<>(),modules=new HashSet<>();
+        long bytes=0,largest=0;
+        for(int i=0;i<refs.length();i++){
+            JSONObject row=refs.getJSONObject(i);String id=row.getString("sourceId"),path=row.getString("path");
+            if(!ids.add(id)||!canonicalPath(path)||!paths.add(path))throw new SecurityException("retained_repository_source_identity_changed");
+            if(row.has("module")&&(!moduleName(row.getString("module"))||!modules.add(row.getString("module"))))
+                throw new SecurityException("retained_repository_module_identity_changed");
+            long extent=row.getLong("sourceBytes");if(extent<0)throw new SecurityException("retained_repository_extent_invalid");
+            bytes=Math.addExact(bytes,extent);largest=Math.max(largest,extent);
+            validate(row,metadata.optJSONObject(id),project);
+        }
+        if(bytes!=request.getLong("repositoryBytes")||largest!=request.getLong("largestRepositorySourceBytes"))
+            throw new SecurityException("retained_repository_extent_changed");
+    }
+    static JSONObject hydrate(ControlCognitiveStore store,JSONObject request)throws Exception{
+        validateCurrent(store,request);JSONArray rows=new JSONArray(),refs=request.getJSONArray("repositoryReferences");
+        String project=request.getString("project");
+        for(int i=0;i<refs.length();i++){
+            JSONObject ref=refs.getJSONObject(i),source=store.sourceSnapshot(ref.getString("sourceId"));validate(ref,source,project);
+            String original=source.getString("text");
+            if(original.getBytes(StandardCharsets.UTF_8).length!=ref.getLong("sourceBytes")||!hash(original).equals(ref.getString("sourceSha256")))
+                throw new SecurityException("retained_repository_original_bytes_changed");
+            JSONObject row=new JSONObject().put("path",ref.getString("path")).put("source",original).put("sha256",ref.getString("sourceSha256"));
+            if(ref.has("module"))row.put("module",ref.getString("module"));
+            rows.put(row);
+        }
+        return new JSONObject().put("repositoryId",request.getString("repositoryId")).put("revision",request.getString("repositoryRevision")).put("files",rows);
+    }
+}

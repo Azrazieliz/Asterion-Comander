@@ -106,15 +106,21 @@ public final class ControlCognitionRuntime {
                 if(request.has("documents"))throw new SecurityException("retained_corpus_sources_must_be_host_loaded");
                 request.put("documents",ControlCorpusAcquisition.hydrate(cognition,request));
             }
+            if(ControlRepositoryAcquisition.retained(request)){
+                if(request.has("snapshot"))throw new SecurityException("retained_repository_sources_must_be_host_loaded");
+                request.put("snapshot",ControlRepositoryAcquisition.hydrate(cognition,request));
+            }
             execution.checkpoint(execution.checkpoint().put("operation",operation).put("last_started_at_ms",System.currentTimeMillis()));
             JSONObject result=operation.equals("competence.construct")?constructCompetence(request,execution):
                 operation.equals(ControlNativeCognition.OPERATION)?nativeCognition.run(request,execution,quantum->conversationQuantum(request,quantum,null)):
                 operation.startsWith("cognition.")?ControlNativeCognition.runComputation(request,execution,quantum->{
                     if(ControlDocumentAcquisition.retained(request))ControlDocumentAcquisition.validateCurrent(cognition,request);
                     if(ControlCorpusAcquisition.retained(request))ControlCorpusAcquisition.validateCurrent(cognition,request);
+                    if(ControlRepositoryAcquisition.retained(request))ControlRepositoryAcquisition.validateCurrent(cognition,request);
                     JSONObject returned=cognitiveQuantum(quantum);
                     if(ControlDocumentAcquisition.retained(request))ControlDocumentAcquisition.validateCurrent(cognition,request);
                     if(ControlCorpusAcquisition.retained(request))ControlCorpusAcquisition.validateCurrent(cognition,request);
+                    if(ControlRepositoryAcquisition.retained(request))ControlRepositoryAcquisition.validateCurrent(cognition,request);
                     return returned;
                 }):
                 operation.equals("ecosystem.invoke")?executePartnerTask(request,execution):execute(request);
@@ -327,13 +333,22 @@ public final class ControlCognitionRuntime {
         JSONObject request=requireReadingCandidate(pin);
         ReadingLease lease=new ReadingLease(pin,request);lease.validate();return lease;
     }
-    private String submit(JSONObject specification,boolean corpusAuthority)throws Exception{
+    String submitRetainedRepository(String project,String repositoryId,String revision,java.util.List<ControlRepositoryAcquisition.Selection> sources)throws Exception{
+        JSONObject request=ControlRepositoryAcquisition.request(cognition,project,repositoryId,revision,sources);
+        return submit(new JSONObject().put("objective","Index repository "+repositoryId+" at "+revision).put("request",request),false,true);
+    }
+    private String submit(JSONObject specification,boolean corpusAuthority)throws Exception{return submit(specification,corpusAuthority,false);}
+    private String submit(JSONObject specification,boolean corpusAuthority,boolean repositoryAuthority)throws Exception{
         JSONObject spec=new JSONObject(specification.toString()),request=spec.getJSONObject("request");normalizeConversation(request);
         validateCognitiveGrants(specification.getJSONObject("request"),request,corpusAuthority);
         String operation=operation(request);requireDurableOperation(operation);
         if(ControlCorpusAcquisition.retained(request)){
             if(!corpusAuthority||request.has("documents"))throw new SecurityException("retained_corpus_requires_owner_admission");
             ControlCorpusAcquisition.validateCurrent(cognition,request);
+        }
+        if(ControlRepositoryAcquisition.retained(request)){
+            if(!repositoryAuthority||request.has("snapshot"))throw new SecurityException("retained_repository_requires_owner_admission");
+            ControlRepositoryAcquisition.validateCurrent(cognition,request);
         }
         if(operation.startsWith("cognition."))request.put("operation",operation);
         if(ControlDocumentAcquisition.retained(request)){
@@ -474,6 +489,11 @@ public final class ControlCognitionRuntime {
             if(extent<1||extent>Long.MAX_VALUE-bytes)return -1;
             bytes+=extent;
         }
+        if(ControlRepositoryAcquisition.retained(request)&&!request.has("snapshot")){
+            long extent=request.optLong("repositoryBytes",-1);
+            if(extent<0||extent>Long.MAX_VALUE-bytes)return -1;
+            bytes+=extent;
+        }
         if(ControlCorpusAcquisition.retained(request)&&!request.has("documents")){
             long extent=request.optLong("corpusBytes",-1);
             if(extent<1||extent>Long.MAX_VALUE-bytes)return -1;
@@ -483,6 +503,11 @@ public final class ControlCognitionRuntime {
            operation.equals("experience")||operation.startsWith("source.")||operation.startsWith("architecture.")||operation.startsWith("ecosystem.")||operation.equals("conversation.delete"))return Math.max(8L<<20,bytes*8L);
         if(!(operation.startsWith("cognition.")||operation.startsWith("reasoning.")||operation.startsWith("foundation.")||operation.startsWith("evolution.")||operation.equals("competence.construct")||operation.equals(SCREEN_SAMPLE)))return -1;
         long working=Math.max(32L<<20,Math.min(Long.MAX_VALUE/64,bytes)*64);JSONArray matrix=request.optJSONArray("matrix");
+        if(ControlRepositoryAcquisition.retained(request)){
+            long largest=request.optLong("largestRepositorySourceBytes",-1);
+            if(largest<0||largest>Long.MAX_VALUE/256||working>Long.MAX_VALUE-largest*256)return -1;
+            working+=largest*256;
+        }
         if(operation.startsWith("cognition.")){
             long requested=request.optLong("memory_bytes",0);if(requested>0)working=Math.max(working,requested);
             JSONObject grant=request.optJSONObject("grant");long nativeMemory=grant==null?0:grant.optLong("memoryBytes",0);
@@ -498,6 +523,7 @@ public final class ControlCognitionRuntime {
     public JSONObject execute(JSONObject untrusted)throws Exception{
         JSONObject request=new JSONObject(untrusted.toString());normalizeConversation(request);String operation=operation(request);
         if(ControlCorpusAcquisition.retained(request))throw new SecurityException("retained_corpus_requires_owner_admitted_work");
+        if(ControlRepositoryAcquisition.retained(request))throw new SecurityException("retained_repository_requires_owner_admitted_work");
         java.util.function.BooleanSupplier cancelled=conversationalCancellation.get();
         if(cancelled!=null&&cancelled.getAsBoolean())throw new InterruptedException("conversation_cancelled");
         ControlCognitiveTasks.Execution execution=currentExecution.get();if(execution!=null)execution.checkCancelled();
