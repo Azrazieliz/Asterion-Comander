@@ -481,7 +481,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         long oldMemory=effective.optLong("memoryBytes",reservation/4);
         long wantedMemory=Math.max(resourceHint(blocked,"minimumMemoryBytes"),resourceHint(blocked,"requestedMemoryBytes"));
         long defaultWork=1000000;String operation=cursor==null?"":cursor.optString("operation");
-        if("cognition.language.parse".equals(operation)||"cognition.language.realize".equals(operation)){
+        if("cognition.language.parse".equals(operation)||"cognition.language.realize".equals(operation)||"cognition.language.learn".equals(operation)){
             // These native entry points read Limits.work unless a renewable
             // primitiveWork value overrides it. Compare against what ran.
             JSONObject limits=cursor.optJSONObject("limits");

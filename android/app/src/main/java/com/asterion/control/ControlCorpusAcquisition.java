@@ -79,9 +79,15 @@ final class ControlCorpusAcquisition {
                     }else if(!Character.isWhitespace(ch))nonblank=true;
                 }
                 maxBlock=Math.max(maxBlock,block);
-                references.put(new JSONObject().put("sourceRoot",id).put("sourceRevision",source.getString("revision"))
+                JSONObject reference=new JSONObject().put("sourceRoot",id).put("sourceRevision",source.getString("revision"))
                     .put("sourceSha256",digest).put("sourceBytes",extent).put("partition",partition)
-                    .put("sourceWork","owner-retained-corpus:"+id).put("language",language));
+                    .put("sourceWork","owner-retained-corpus:"+id).put("language",language);
+                // The language-neutral factored representation has exact
+                // source preservation verified on original German/Japanese
+                // fit evidence. Pin it only for new tasks, never old cursors.
+                if("de".equals(language)||"ja".equals(language))
+                    reference.put("constructionProfile","relational-adjacent-attachments-v2");
+                references.put(reference);
                 dependencies.put(id);
             }
         }
@@ -98,7 +104,8 @@ final class ControlCorpusAcquisition {
                 .put("maximumTextBytes",Math.max(65536,maxText)));
         return new JSONObject().put("operation",OPERATION).put("retainedCorpus",true).put("project",project)
             .put("corpusReferences",references).put("corpusBytes",bytes).put("sourceDependencies",dependencies)
-            .put("policy",policy).put("ownerCorpusPermission",true).put("automaticModelActivation",false);
+            .put("policy",policy).put("grant",new JSONObject().put("checkpointAfterSources",true))
+            .put("ownerCorpusPermission",true).put("automaticModelActivation",false);
     }
     private static void validate(JSONObject reference,JSONObject metadata,String project)throws Exception{
         if(metadata==null||!"project".equals(metadata.opt("kind"))||!project.equals(metadata.opt("project"))||
@@ -132,9 +139,15 @@ final class ControlCorpusAcquisition {
             if(extent!=ref.getLong("sourceBytes")||!hash(content).equals(ref.getString("sourceSha256")))
                 throw new SecurityException("retained_corpus_original_bytes_changed");
             total=Math.addExact(total,extent);
-            docs.put(new JSONObject().put("id",root).put("sourceWork",ref.getString("sourceWork"))
+            JSONObject document=new JSONObject().put("id",root).put("sourceWork",ref.getString("sourceWork"))
                 .put("sourceRoots",new JSONArray().put(root)).put("sourceSha256",ref.getString("sourceSha256"))
-                .put("partition",ref.getString("partition")).put("language",ref.getString("language")).put("text",content));
+                .put("partition",ref.getString("partition")).put("language",ref.getString("language")).put("text",content);
+            if(ref.has("constructionProfile")){
+                if(!"relational-adjacent-attachments-v2".equals(ref.opt("constructionProfile")))
+                    throw new SecurityException("retained_corpus_construction_profile_changed");
+                document.put("constructionProfile",ref.getString("constructionProfile"));
+            }
+            docs.put(document);
         }
         if(total!=request.getLong("corpusBytes"))throw new SecurityException("retained_corpus_extent_changed");
         return docs;

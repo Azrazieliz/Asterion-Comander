@@ -170,6 +170,7 @@ public final class ControlCognitionContinuationJniTest {
         JSONObject request=task.getJSONObject("request");
         check(request.getBoolean("retainedCorpus")&&!request.has("documents")&&request.getJSONArray("sourceDependencies").length()==3,
             "Durable corpus task duplicated original text or lost provenance");
+        check(request.getJSONObject("grant").getBoolean("checkpointAfterSources"),"Retained corpus lost its source-stage fence");
         refused=false;try{runtime.submit(new JSONObject().put("id","forged-corpus-task").put("objective","Unauthorized host scope").put("request",request));}
         catch(SecurityException expected){refused=true;}check(refused,"A generic task forged owner corpus admission");
         JSONObject checkpoint=task.getJSONObject("checkpoint").optJSONObject("nativeComputation");

@@ -103,10 +103,29 @@ public final class ControlCognitiveAdaptiveResourcesTest {
             check(calls.get()==before,"Automatic resource recovery resumed source-deleted computation");
         }
     }
+    private static void corpusResourceStops()throws Exception{
+        String operation="cognition.language.learn";
+        JSONObject memory=new JSONObject().put("state","suspended").put("suspension","induction-resource")
+            .put("reason","memory").put("progress",new JSONObject().put("residentEstimateBytes",4000000));
+        ControlNativeCognition.normalizeTypedResourceStop(operation,memory,2000000,50000000);
+        check(memory.getJSONObject("blocker").getLong("minimumMemoryBytes")==4000000,"Native corpus resident minimum not retained");
+        JSONObject exhausted=new JSONObject().put("state","suspended").put("suspension","selection-resource").put("reason","primitive-grant");
+        ControlNativeCognition.normalizeTypedResourceStop(operation,exhausted,2000000,50000000);
+        check(exhausted.getJSONObject("blocker").getLong("requestedPrimitiveWork")==75000000,"Corpus grant not based on actual primitive work");
+        for(String reason:new String[]{"source-checkpoint","cancelled","work"}){
+            JSONObject stop=new JSONObject().put("state","suspended").put("suspension",reason).put("reason",reason);
+            ControlNativeCognition.normalizeTypedResourceStop(operation,stop,2000000,50000000);
+            check(!stop.has("blocker"),"A source fence or cancellation became a resource proposal");
+        }
+        JSONObject fixed=new JSONObject().put("state","suspended").put("suspension","induction-resource").put("reason","primitive-grant")
+            .put("policyBoundary",new JSONObject().put("renewableByPrimitiveGrant",false));
+        ControlNativeCognition.normalizeTypedResourceStop(operation,fixed,2000000,50000000);
+        check(!fixed.has("blocker"),"Fixed native boundary became a renewable grant");
+    }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual native shared library required");
         File directory=Files.createTempDirectory("control-adaptive-resources-").toFile();
-        memoryRecovery(new File(directory,"memory"));primitiveEvidenceAndDeletion(new File(directory,"other"));
+        corpusResourceStops();memoryRecovery(new File(directory,"memory"));primitiveEvidenceAndDeletion(new File(directory,"other"));
         System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true)
             .put("automaticResourceRenewal",true).put("encryptedTaskReconstruction",true).put("androidDeviceExecuted",false));
     }

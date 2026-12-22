@@ -398,8 +398,26 @@ final class ControlNativeCognition {
      * as a string or under a child result. Normalize those exact contracts
      * into the same diagnosis used for durable physical admission. A new
      * grant remains a proposal; only the scheduler can admit it. */
-    private static void normalizeTypedResourceStop(String operation,JSONObject result,long currentMemory)throws Exception{
+    static void normalizeTypedResourceStop(String operation,JSONObject result,long currentMemory,long currentPrimitive)throws Exception{
         if(!"suspended".equals(result.opt("state"))||!result.isNull("blocker")||policyBoundary(result)!=null)return;
+        if("cognition.language.learn".equals(operation)){
+            String reason=result.optString("reason"),stop=result.optString("suspension");
+            if("memory".equals(reason)||"memory".equals(stop)){
+                JSONObject blocker=new JSONObject().put("kind","memory");
+                JSONObject progress=result.optJSONObject("progress");
+                long resident=progress==null?0:progress.optLong("residentEstimateBytes",0);
+                if(resident>currentMemory)blocker.put("minimumMemoryBytes",resident).put("requestBasis","native original corpus resident estimate");
+                else if(currentMemory>0&&currentMemory<=Long.MAX_VALUE-Math.max(1,currentMemory/2))
+                    blocker.put("requestedMemoryBytes",currentMemory+Math.max(1,currentMemory/2)).put("requestBasis","explicit corpus memory refusal");
+                if(blocker.length()>1)result.put("blocker",blocker);
+            }else if("primitive-grant".equals(reason)&&("induction-resource".equals(stop)||"selection-resource".equals(stop))
+                &&currentPrimitive>0&&currentPrimitive<=Long.MAX_VALUE-Math.max(1,currentPrimitive/2)){
+                result.put("blocker",new JSONObject().put("kind","primitive-grant")
+                    .put("requestedPrimitiveWork",currentPrimitive+Math.max(1,currentPrimitive/2))
+                    .put("requestBasis","explicit corpus primitive grant exhaustion"));
+            }
+            return;
+        }
         if("cognition.plan.search".equals(operation)){
             JSONObject parallelism=result.optJSONObject("parallelism");
             JSONObject nested=parallelism==null?null:parallelism.optJSONObject("blocker");
@@ -447,6 +465,22 @@ final class ControlNativeCognition {
         result.remove(field);
         return result.put("continuationInTaskCheckpoint",retained).put("hostSchema",SCHEMA);
     }
+    // Avoid reserializing the hydrated original corpus or superseded DOM
+    // checkpoint before discarding them from the next durable cursor.
+    private static JSONObject typedCursor(JSONObject previous,String field,JSONObject successor,
+                                          boolean retainedCorpus,boolean retainedDocument)throws Exception{
+        if(!retainedCorpus&&!retainedDocument)return copy(previous);
+        JSONObject next=new JSONObject();
+        for(java.util.Iterator<String> keys=previous.keys();keys.hasNext();){
+            String key=keys.next();
+            if((retainedCorpus&&"documents".equals(key))||(retainedDocument&&"sourceText".equals(key))
+                ||(successor!=null&&field.equals(key)))continue;
+            Object value=previous.get(key);
+            next.put(key,value instanceof JSONObject object?copy(object):
+                value instanceof JSONArray rows?new JSONArray(rows.toString()):value);
+        }
+        return next;
+    }
     /** A typed operation continuation is protocol dispatch, not text interpretation. */
     static JSONObject runComputation(JSONObject original,ControlCognitiveTasks.Execution execution,Kernel kernel)throws Exception{
         JSONObject envelope=execution.checkpoint(),request=envelope.optJSONObject("nativeComputation");
@@ -483,10 +517,14 @@ final class ControlNativeCognition {
         while(true){
             execution.checkCancelled();JSONObject result=kernel.call(request);
             String operation=request.getString("operation"),state=result.optString("state","");
-            normalizeTypedResourceStop(operation,result,grant.getLong("memoryBytes"));
+            JSONObject nativeLimits=request.optJSONObject("limits");
+            long currentPrimitive=grant.optLong("primitiveWork",nativeLimits==null?1000000:nativeLimits.optLong("work",1000000));
+            normalizeTypedResourceStop(operation,result,grant.getLong("memoryBytes"),currentPrimitive);
             boolean unfinished="suspended".equals(state)||(!result.optBoolean("complete",true)&&state.isEmpty());
             String field="cognition.language.realize".equals(operation)?"generationCheckpoint":"checkpoint";
-            JSONObject checkpoint=result.optJSONObject(field);JSONObject next=copy(request);
+            JSONObject checkpoint=result.optJSONObject(field);
+            JSONObject next=typedCursor(request,field,checkpoint,ControlCorpusAcquisition.retained(original),
+                checkpoint!=null&&"cognition.language.document.acquire".equals(operation)&&Boolean.TRUE.equals(request.opt("retainedDocument")));
             if(checkpoint!=null){next.put(field,checkpoint);
                 if(operation.equals("cognition.program.run")||operation.equals("cognition.program.start"))next.put("operation","cognition.program.resume");
                 if(operation.equals("cognition.engineering.construct")||operation.equals("cognition.engineering.repair")||operation.equals("cognition.engineering.refine"))next.put("operation","cognition.engineering.resume");

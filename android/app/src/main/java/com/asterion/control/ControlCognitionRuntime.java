@@ -242,12 +242,21 @@ public final class ControlCognitionRuntime {
     private static long physicalInteger(Object value){
         return integralGrant(value);
     }
-    private static void validateCognitiveGrants(JSONObject supplied,JSONObject admitted)throws Exception{
+    private static void validateCognitiveGrants(JSONObject supplied,JSONObject admitted,boolean corpusAuthority)throws Exception{
         if(!operation(admitted).startsWith("cognition."))return;
         if(supplied.has("memory_bytes")){long value=physicalInteger(supplied.get("memory_bytes"));
             if(value<=0||value!=physicalInteger(admitted.opt("memory_bytes")))throw new IllegalArgumentException("positive_exact_physical_grant_required:memory_bytes");}
         if(supplied.has("grant")){JSONObject original=supplied.getJSONObject("grant"),copy=admitted.getJSONObject("grant");
-            for(java.util.Iterator<String> it=original.keys();it.hasNext();){String field=it.next();long value=physicalInteger(original.get(field));
+            for(java.util.Iterator<String> it=original.keys();it.hasNext();){String field=it.next();
+                if("checkpointAfterSources".equals(field)){
+                    // A host-owned orchestration fence, not a physical grant
+                    // or a capability accepted through generic task submission.
+                    if(!corpusAuthority||!ControlCorpusAcquisition.retained(admitted)
+                        ||!Boolean.TRUE.equals(original.opt(field))||!Boolean.TRUE.equals(copy.opt(field)))
+                        throw new SecurityException("retained_corpus_source_fence_requires_owner_admission");
+                    continue;
+                }
+                long value=physicalInteger(original.get(field));
                 if(value<=0||value!=physicalInteger(copy.opt(field)))throw new IllegalArgumentException("positive_exact_physical_grant_required:"+field);}}
     }
     public String submit(JSONObject specification)throws Exception{return submit(specification,false);}
@@ -257,7 +266,7 @@ public final class ControlCognitionRuntime {
     }
     private String submit(JSONObject specification,boolean corpusAuthority)throws Exception{
         JSONObject spec=new JSONObject(specification.toString()),request=spec.getJSONObject("request");normalizeConversation(request);
-        validateCognitiveGrants(specification.getJSONObject("request"),request);
+        validateCognitiveGrants(specification.getJSONObject("request"),request,corpusAuthority);
         String operation=operation(request);requireDurableOperation(operation);
         if(ControlCorpusAcquisition.retained(request)){
             if(!corpusAuthority||request.has("documents"))throw new SecurityException("retained_corpus_requires_owner_admission");
