@@ -81,13 +81,38 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
         context_revisions:BTreeSet::new(),latest_context_revision:String::new(),phase:if evidence.is_empty(){"parse-native"}else{"evidence-acquire"}.into(),pending:None,meaning:Value::Null,interpretations:Value::Null,answers:Value::Null,
         response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences,evidence})
 }
+// Keep reusable source-bound solution hypotheses in the existing durable
+// discourse. Recent success affects order, not admission or qualification.
+fn goal_template_catalog(discourse:&Value)->Vec<&Value>{
+    let mut result=Vec::new();let mut seen=BTreeSet::new();
+    for template in std::iter::once(&discourse["lastGoalTemplate"]).chain(discourse["earlierGoalTemplates"].as_array().into_iter().flatten().rev()){
+        if template["schema"]=="asterion.control.grounded-goal-template/1"{
+            if let Some(pin)=template["digest"].as_str(){if !pin.is_empty()&&seen.insert(pin.to_owned()){result.push(template);}}
+        }
+    }
+    result
+}
+fn same_template_structure(a:&Value,b:&Value)->bool{
+    a["modelRevision"]==b["modelRevision"]&&a["inputCount"]==b["inputCount"]&&a["steps"]==b["steps"]&&a["resultPath"]==b["resultPath"]
+}
+fn retain_goal_template(discourse:&mut Value,template:&Value){
+    if template["schema"]!="asterion.control.grounded-goal-template/1"{return;}
+    let mut earlier=goal_template_catalog(discourse).into_iter().cloned().collect::<Vec<_>>();
+    earlier.retain(|candidate|candidate["digest"]!=template["digest"]&&!same_template_structure(candidate,template));
+    // The catalog helper reads older entries newest-first; persist oldest-first.
+    earlier.reverse();
+    discourse["earlierGoalTemplates"]=json!(earlier);discourse["lastGoalTemplate"]=template.clone();
+}
 fn dependencies(s:&Interaction)->BTreeSet<String>{
     let mut sources=s.knowledge.bases.iter().flat_map(|f|f.sources.iter()).chain(s.knowledge.rules.iter().flat_map(|r|r.sources.iter()))
         .chain(s.operators.iter().flat_map(|o|o.sources.iter())).cloned().collect::<BTreeSet<_>>();
     sources.extend(s.learning.sources());
     sources.extend(s.evidence.roots().map(str::to_owned));
-    for roots in [&s.meaning["operandSources"],&s.discourse["lastValueSources"],&s.discourse["lastGoalTemplate"]["sourceEvidence"]]{
+    for roots in [&s.meaning["operandSources"],&s.discourse["lastValueSources"]]{
         sources.extend(roots.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+    }
+    for template in goal_template_catalog(&s.discourse){
+        sources.extend(template["sourceEvidence"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
     }
     for record in [&s.discourse["clarification"],&s.meaning["clarifiedBy"],&s.discourse["meaning"]["clarifiedBy"]]{
         sources.extend(reference_sources(record).map(str::to_owned));
@@ -1042,14 +1067,39 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             let mut request=json!({"operation":"cognition.language.solve_grounded_goal","model":s.model,"inputs":s.meaning["inputs"],
                 "sourceRoot":s.source,"grant":{"steps":grant["work"].as_u64().unwrap_or(10000),"memoryBytes":limit-parent}});
             for field in ["target","criterion","criteria"]{if let Some(value)=s.meaning.get(field){request[field]=value.clone();}}
-            let reuse=s.pending.as_ref().is_some_and(|p|p["schema"]=="asterion.control.grounded-goal-reuse/1")||
-                s.pending.is_none()&&s.meaning["reuseAttempted"]!=true&&s.discourse["lastGoalTemplate"]["schema"]=="asterion.control.grounded-goal-template/1";
-            if reuse{request["operation"]=json!("cognition.language.reuse_grounded_goal");request["template"]=s.discourse["lastGoalTemplate"].clone();}
+            let catalog=goal_template_catalog(&s.discourse);
+            let reuse_pending=s.pending.as_ref().is_some_and(|p|p["schema"]=="asterion.control.grounded-goal-reuse/1");
+            let active=s.meaning["activeGoalTemplate"].as_str();
+            let tried=s.meaning["attemptedGoalTemplates"].as_array();
+            let template=if reuse_pending{
+                catalog.iter().copied().find(|t|active.is_some_and(|pin|t["digest"]==pin))
+                    .or_else(||if active.is_none(){catalog.first().copied()}else{None})
+            }else if s.pending.is_none()&&s.meaning["reuseAttempted"]!=true{
+                catalog.iter().copied().find(|t|t["modelRevision"]==s.model["revision"]&&
+                    t["inputCount"].as_u64()==s.meaning["inputs"].as_array().map(|v|v.len()as u64)&&
+                    !tried.is_some_and(|pins|pins.contains(&t["digest"])))
+            }else{None};
+            if reuse_pending&&template.is_none(){return Err("E_REVISION: active source template no longer retained".into());}
+            let reuse=template.is_some();
+            if let Some(template)=template{
+                s.meaning["activeGoalTemplate"]=template["digest"].clone();
+                request["operation"]=json!("cognition.language.reuse_grounded_goal");request["template"]=template.clone();
+            }
             if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
             let result=language::execute_cancelable(&request,cancel)?;let complete=result["complete"]==true;
-            experience(s,"language.solve-grounded-goal",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["state"]!="suspended").then_some(complete),Value::Null);
+            let used=result["progress"]["workThisGrant"].as_u64().unwrap_or(0);
+            // An incompatible template can be rejected without executing a
+            // program, but checking its identity and bindings is actual work.
+            // Count that admission step so a renewed grant advances to the
+            // next candidate instead of reporting zero progress.
+            experience(s,"language.solve-grounded-goal",if reuse&&result["state"]=="reuse-not-applicable"{used.max(1)}else{used},
+                (result["state"]!="suspended").then_some(complete),Value::Null);
             if reuse&&result["state"]=="reuse-not-applicable"{
-                s.meaning["reuseAttempted"]=json!(true);s.pending=None;s.blocker=Value::Null;return Ok(());
+                let pin=s.meaning["activeGoalTemplate"].clone();
+                if s.meaning["attemptedGoalTemplates"].is_null(){s.meaning["attemptedGoalTemplates"]=json!([]);}
+                s.meaning["attemptedGoalTemplates"].as_array_mut().ok_or("E_CHECKPOINT: attempted template identities")?.push(pin);
+                s.meaning.as_object_mut().unwrap().remove("activeGoalTemplate");
+                s.pending=None;s.blocker=Value::Null;return Ok(());
             }
             if result["state"]=="suspended"{
                 s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();
@@ -1063,7 +1113,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     "executionObserved":result["discoveredComposition"].as_array().is_some_and(|p|!p.is_empty()),"externalEffectsAuthorized":false});
                 grounded_output(s,value,roots,answers)?;
                 if result["reusableTemplate"]["schema"]=="asterion.control.grounded-goal-template/1"{
-                    s.discourse["lastGoalTemplate"]=result["reusableTemplate"].clone();
+                    retain_goal_template(&mut s.discourse,&result["reusableTemplate"]);
                 }
             }else{s.pending=None;reject(s,"operational-goal-evidence",json!({"state":result["state"],"searchProgress":result["progress"],"externalEffectsAuthorized":false,"moreMechanismsOrEvidenceRequired":true}));}
         },
@@ -1501,6 +1551,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }else{s.discourse.clone()};
     if s.discourse["lastGoalTemplate"]["schema"]=="asterion.control.grounded-goal-template/1"&&discourse.is_object()&&discourse.get("lastGoalTemplate").is_none(){
         discourse["lastGoalTemplate"]=s.discourse["lastGoalTemplate"].clone();
+        if let Some(earlier)=s.discourse.get("earlierGoalTemplates"){discourse["earlierGoalTemplates"]=earlier.clone();}
     }
     if let Some(body)=discourse.as_object_mut(){
         body.remove("contextLearningExample");
