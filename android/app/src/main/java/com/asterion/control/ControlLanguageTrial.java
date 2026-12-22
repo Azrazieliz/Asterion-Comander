@@ -62,4 +62,60 @@ final class ControlLanguageTrial {
         }
         return model;
     }
+    /** Owner-selected transition hypotheses can enter an isolated ordinary
+     * language objective. They never gain execution authority or canonical
+     * conversation memory, including after a successful hypothetical plan. */
+    static final class TransitionTrial{
+        private TransitionTrial(){}
+        static boolean retained(JSONObject request){return "cognition.interact".equals(request.opt("operation"))&&Boolean.TRUE.equals(request.opt("retainedTransitionTrial"));}
+        private static JSONObject candidate(ControlCognitiveTasks tasks,String id,String digest)throws Exception{
+            JSONObject task=tasks.task(id),result=task.optJSONObject("result"),operator=result==null?null:result.optJSONObject("operator");
+            if(!"cognition.plan.learn".equals(task.opt("operation"))||task.optBoolean("workerActive",false)||task.optBoolean("deletionPending",false)||!task.optString("requestedControl","").isEmpty())
+                throw new SecurityException("Retained transition task is not a settled acquisition");
+            if(!("completed".equals(task.opt("status"))||"blocked".equals(task.opt("status")))||"objective_completion_invalid".equals(task.opt("blockKind"))||"reconciliation_required".equals(task.opt("reason")))throw new SecurityException("Retained transition hypothesis is not a settled admissible candidate");
+            if(result==null||operator==null||result.optBoolean("hostRejectedResult",false)||!"generalized-and-validated-on-supplied-evidence".equals(result.opt("state"))||!Boolean.TRUE.equals(result.opt("allMatchingBindingsChecked")))
+                throw new SecurityException("Retained transition did not pass the declared assessment");
+            if(!Boolean.FALSE.equals(result.opt("hostAuthorityGranted"))||!Boolean.FALSE.equals(operator.opt("independently_qualified")))
+                throw new SecurityException("Retained transition candidate authority boundary changed");
+            if(digest==null||!digest.matches("[0-9a-f]{64}")||!digest.equals(ControlCognitiveTasks.requestSha256(operator)))
+                throw new SecurityException("Retained transition candidate digest changed");
+            return task;
+        }
+        static JSONObject request(ControlCognitiveTasks tasks,ControlCognitiveStore store,String taskId,String digest,String text,String language,JSONArray premises)throws Exception{
+            if(text==null||text.isBlank()||language==null||!language.matches("auto|[a-z]{2,3}")||premises==null)
+                throw new IllegalArgumentException("Enter a new objective and explicit hypothetical initial conditions");
+            JSONObject task=candidate(tasks,taskId,digest),operator=task.getJSONObject("result").getJSONObject("operator"),parent=task.getJSONObject("request");
+            String project=parent.optString("project","General"),id="transition-trial:"+UUID.randomUUID();JSONArray facts=new JSONArray();
+            for(int i=0;i<premises.length();i++){
+                JSONObject atom=premises.getJSONObject(i);
+                if(atom.length()!=3||atom.optString("predicate","").isBlank()||atom.optJSONArray("arguments")==null||!(atom.opt("negative") instanceof Boolean))
+                    throw new IllegalArgumentException("Initial conditions require a predicate, arguments and explicit polarity");
+                facts.put(new JSONObject().put("id",id+":"+i).put("atom",atom).put("epistemic","assumption").put("sources",new JSONArray().put(id)));
+            }
+            JSONObject provenance=ControlNativeCognition.evidenceDependencies(store.metadataSnapshot(),parent,operator);
+            return new JSONObject().put("operation","cognition.interact").put("retainedTransitionTrial",true).put("ownerTransitionTrialPermission",true)
+                .put("candidateTaskId",taskId).put("transitionDigest",digest).put("project",project).put("objectiveId",id).put("sourceId",id)
+                .put("text",text).put("language",language).put("facts",facts).put("sourceDependencies",provenance.getJSONArray("source_ids"))
+                .put("record_ids",provenance.getJSONArray("record_ids"));
+        }
+        static JSONObject current(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
+            if(!retained(request)||!Boolean.TRUE.equals(request.opt("ownerTransitionTrialPermission")))throw new SecurityException("Owner-admitted transition hypothesis trial required");
+            JSONObject task=candidate(tasks,request.getString("candidateTaskId"),request.getString("transitionDigest"));
+            if(!request.getString("project").equals(task.getJSONObject("request").optString("project","General")))throw new SecurityException("Transition trial project changed");
+            JSONObject metadata=store.metadataSnapshot();
+            for(String field:new String[]{"sourceDependencies","record_ids"}){
+                JSONArray ids=request.getJSONArray(field);JSONObject current=metadata.getJSONObject(field.equals("sourceDependencies")?"sources":"records");
+                for(int i=0;i<ids.length();i++)if(!current.has(ids.getString(i)))throw new SecurityException("Original transition evidence revoked");
+            }
+            return task.getJSONObject("result").getJSONObject("operator");
+        }
+        static void verifyQuantum(JSONObject quantum,JSONObject current)throws Exception{
+            JSONArray operators=quantum.optJSONArray("operators");String digest=ControlCognitiveTasks.requestSha256(current);
+            if(operators==null||operators.length()!=1||!digest.equals(ControlCognitiveTasks.requestSha256(operators.getJSONObject(0))))
+                throw new SecurityException("Pinned transition changed in native work");
+            JSONObject cursor=quantum.optJSONObject("checkpoint");
+            if(cursor!=null){JSONArray retained=cursor.getJSONObject("value").getJSONArray("operators");
+                if(retained.length()!=1||!digest.equals(ControlCognitiveTasks.requestSha256(retained.getJSONObject(0))))throw new SecurityException("Pinned transition changed in native continuation");}
+        }
+    }
 }

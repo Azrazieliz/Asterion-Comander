@@ -29,6 +29,12 @@ public final class ControlLanguageTrialJniTest{
             .put("title",name).put("uri","fixture:"+name).put("retention","project").put("analyze_source",false)
             .put("content",text)).getString("source_id");
     }
+    private static JSONObject atom(String predicate,String...arguments)throws Exception{return new JSONObject().put("predicate",predicate).put("arguments",new JSONArray(java.util.List.of(arguments))).put("negative",false);}
+    private static JSONObject transition(String id,String source,String object)throws Exception{
+        JSONObject available=atom("available",object);
+        return new JSONObject().put("id",id).put("source",source).put("action",new JSONObject().put("activate",object))
+            .put("before",new JSONArray().put(available)).put("after",new JSONArray().put(available).put(atom("use","control",object)));
+    }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual Rust JNI library is unavailable");
         Security.addProvider(new ControlRuntimeNativeJniTest.TestProvider());
@@ -72,6 +78,28 @@ public final class ControlLanguageTrialJniTest{
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",fit));
         refused=false;try{work.task(trialId);}catch(IllegalArgumentException expected){refused=true;}
         check(refused,"Revocation left a dependent model trial accessible");
+        String one=retain(runtime,"transition-one","Original observed source usage transition."),two=retain(runtime,"transition-two","Original observed knowledge usage transition."),held=retain(runtime,"transition-held","Independent usage transition evidence.");
+        JSONObject learn=new JSONObject().put("operation","cognition.plan.learn").put("project","Native trial")
+            .put("observations",new JSONArray().put(transition("one",one,"source")).put(transition("two",two,"knowledge")))
+            .put("validation",new JSONArray().put(transition("held",held,"new-tool"))).put("sourceDependencies",new JSONArray().put(one).put(two).put(held));
+        String learnedId=runtime.submit(new JSONObject().put("objective","Learn observed project transition").put("request",learn));
+        JSONObject learned=terminal(work,learnedId),learnedResult=learned.getJSONObject("result");
+        check("generalized-and-validated-on-supplied-evidence".equals(learnedResult.opt("state"))&&learnedResult.getBoolean("allMatchingBindingsChecked"),"Native transition learning failed: "+learnedResult);
+        String operatorDigest=ControlCognitiveTasks.requestSha256(learnedResult.getJSONObject("operator"));
+        JSONArray conditions=new JSONArray().put(atom("available","nexus"));
+        refused=false;try{runtime.submitTransitionTrial(learnedId,"0".repeat(64),"Use Nexus.","en",conditions);}catch(SecurityException expected){refused=true;}
+        check(refused,"Changed transition candidate digest was admitted");
+        String planId=runtime.submitTransitionTrial(learnedId,operatorDigest,"Use Nexus.","en",conditions);
+        JSONObject planning=terminal(work,planId),plan=planning.getJSONObject("result");
+        check("awaiting-action".equals(plan.opt("state"))&&plan.getJSONObject("answers").getBoolean("conditional")&&
+            "source-conditional".equals(plan.getJSONObject("answers").opt("planningProjection")),"Retained transition did not produce an ordinary conditional plan: "+plan);
+        check(plan.getJSONObject("plan").getJSONObject("verification").getBoolean("verified")&&!plan.getBoolean("objectiveComplete")&&
+            !plan.getBoolean("externalEffectsAuthorized")&&plan.getBoolean("trialIsolated"),"Hypothetical plan acquired authority or lost isolation");
+        JSONObject planRequest=planning.getJSONObject("request");check(!planRequest.has("operators"),"Original task specification contained untrusted transition bytes");
+        refused=false;try{runtime.submit(new JSONObject().put("objective","Spoof transition selection").put("request",planRequest));}catch(SecurityException expected){refused=true;}
+        check(refused,"Generic submission admitted host-owned retained transition pins");
+        runtime.execute(new JSONObject().put("operation","source.delete").put("id",one));
+        refused=false;try{work.task(planId);}catch(IllegalArgumentException expected){refused=true;}check(refused,"Revoked transition evidence left the derived plan accessible");
         System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true)
             .put("androidDeviceExecuted",false).put("generalIntelligenceQualified",false));
     }

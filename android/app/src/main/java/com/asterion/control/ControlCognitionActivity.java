@@ -748,6 +748,11 @@ public final class ControlCognitionActivity extends Activity {
                 });
             }
         }
+        if("cognition.plan.learn".equals(operation)&&("completed".equals(status)||"blocked".equals(status))&&WorkLinks.published(task)&&result instanceof JSONObject transition&&
+            "generalized-and-validated-on-supplied-evidence".equals(transition.opt("state"))&&Boolean.TRUE.equals(transition.opt("allMatchingBindingsChecked"))&&
+            !task.optBoolean("workerActive",false)&&transition.optJSONObject("operator")!=null){
+            addAction(actions,"Try a goal",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows){try{trialTransition(id,ControlCognitiveTasks.requestSha256(transition.getJSONObject("operator")));}catch(Exception invalid){showNotice("The exact source transition could not be selected.");}}});
+        }
         if(ControlRepositoryAcquisition.OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject report&&
             "indexed".equals(report.opt("state"))&&Boolean.TRUE.equals(report.opt("complete"))&&report.optString("snapshotDigest","").matches("[0-9a-f]{64}")&&!task.optBoolean("workerActive",false)){
             addAction(actions,"Propose repair",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryRepairTask(id,report);});
@@ -1774,6 +1779,19 @@ public final class ControlCognitionActivity extends Activity {
                 r->{select("Work");toast("Isolated native model trial queued");refresh();});
         }));
         dialog.show();
+    }
+    private void trialTransition(String taskId,String digest){
+        LinearLayout form=form();form.addView(text("Try the exact learned transition on a new ordinary-language goal. Initial conditions are assumptions, not established world observations. It will only draft a plan; no application, device or repository action is executed.",14,DesignSystem.MUTED,false));
+        EditText objective=editor("New objective",true),language=editor("Language (auto, en, fr, ja…)",false),premises=editor("Initial assumptions as JSON atoms: predicate, arguments, negative",true);
+        language.setText("auto");premises.setText("[]");form.addView(objective);form.addView(language);form.addView(premises);
+        android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Plan with learned transition").setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Explore goal",null).create();
+        dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            try{String goal=objective.getText().toString().strip(),locale=language.getText().toString().strip().toLowerCase(Locale.ROOT);
+                JSONArray initial=new JSONArray(premises.getText().toString());if(goal.isBlank()||!locale.matches("auto|[a-z]{2,3}")){showNotice("Enter a goal and valid language code.");return;}
+                dialog.dismiss();perform(()->new JSONObject().put("id",runtime.submitTransitionTrial(taskId,digest,goal,locale,initial)),r->{select("Work");toast("Isolated planning objective queued");refresh();});
+            }catch(Exception invalid){showNotice("Provide valid initial assumptions as a JSON array.");}
+        }));dialog.show();
     }
     private void repositoryRepairTask(String indexTaskId,JSONObject index){
         LinearLayout form=form();form.addView(text("Use the exact indexed project sources to acquire mechanisms, find a repair from observed failures, reconstruct the original source and independently assess the revised function and its callers. Nothing is written to the repository.",14,DesignSystem.MUTED,false));

@@ -272,6 +272,16 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         if(running)task.put("requestedControl","cancel").put("reason","dependency_deletion_waiting_worker");
         else task.put("requestedControl","").put("status","blocked").put("reason",uncertain?"reconciliation_required":DELETED_INPUT);
     }
+    // A validated candidate hypothesis is permitted as an input to an
+    // isolated trial without claiming its acquisition objective is completed.
+    // This evidence-only edge still participates in source/conversation
+    // revocation. It never satisfies an executable scheduling dependency.
+    private static boolean candidateEvidenceRemoved(JSONObject task,Set<String> removed){
+        JSONObject request=task.optJSONObject("request");
+        return request!=null&&"cognition.interact".equals(request.opt("operation"))&&
+            (Boolean.TRUE.equals(request.opt("retainedLanguageTrial"))&&Boolean.TRUE.equals(request.opt("ownerLanguageTrialPermission"))||
+             Boolean.TRUE.equals(request.opt("retainedTransitionTrial"))&&Boolean.TRUE.equals(request.opt("ownerTransitionTrialPermission")))&&removed.contains(request.optString("candidateTaskId",""));
+    }
     private Set<String> deletionSet(String conversation,Set<String> retained)throws Exception{
         Set<String> removed=new HashSet<>();
         for(JSONObject task:tasks.values()){
@@ -281,6 +291,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         boolean expanded;
         do{expanded=false;for(JSONObject task:tasks.values()){
             String id=task.getString("id");if(removed.contains(id)||retained.contains(id))continue;
+            if(candidateEvidenceRemoved(task,removed)){removed.add(id);expanded=true;continue;}
             JSONArray dependencies=task.getJSONArray("dependencies");
             for(int i=0;i<dependencies.length();i++)if(removed.contains(dependencies.getString(i))){removed.add(id);expanded=true;break;}
         }}while(expanded);
@@ -623,7 +634,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         JSONObject receipt;synchronized(this){ensureOpen();Set<String> removed=new HashSet<>();
             for(JSONObject task:tasks.values())if(evidenceReference(task,sourceId))removed.add(task.getString("id"));
             boolean expanded;do{expanded=false;for(JSONObject task:tasks.values()){
-                String id=task.getString("id");if(removed.contains(id))continue;JSONArray deps=task.getJSONArray("dependencies");
+                String id=task.getString("id");if(removed.contains(id))continue;if(candidateEvidenceRemoved(task,removed)){removed.add(id);expanded=true;continue;}JSONArray deps=task.getJSONArray("dependencies");
                 for(int i=0;i<deps.length();i++)if(removed.contains(deps.getString(i))){removed.add(id);expanded=true;break;}
             }}while(expanded);
             JSONArray deleted=new JSONArray();Set<String> waiting=new HashSet<>();
