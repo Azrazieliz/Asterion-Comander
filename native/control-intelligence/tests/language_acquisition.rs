@@ -721,4 +721,13 @@ fn terminal_impossibility_proof_preserves_overlapping_surface_occurrences(){
     let result=parse(&model,"ababa","z");assert_eq!(result["state"],"understood","{result}");
     assert_eq!(result["interpretations"][0]["meaning"],json!(["alpha","beta"]));
     assert!(result.get("completionProof").is_none());
+    // The ambiguous original comes first, before the contrasting fit source.
+    // No answer from the protected selection row may disambiguate its roles.
+    let mut repeated=make("unannotated-repeat",("aba","beta"),("aba","beta"),"fit");
+    repeated["tree"]["nodes"][2].as_object_mut().unwrap().remove("semanticAlignment");
+    let inferred=acquire(vec![repeated,make("contrasting-original",("ab","alpha"),("aba","beta"),"fit"),
+        make("held-inference",("aba","beta"),("ab","alpha"),"selection")]);
+    assert_eq!(parse(&inferred,"abaab","z")["interpretations"][0]["meaning"],json!(["beta","alpha"]));
+    assert_eq!(parse(&inferred,"abaaba","z")["interpretations"][0]["meaning"],json!(["beta","beta"]));
+    assert!(inferred["evidence"].as_array().unwrap().iter().any(|root|root=="development-overlap-root:contrasting-original"));
 }

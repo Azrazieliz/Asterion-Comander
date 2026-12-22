@@ -166,7 +166,7 @@ fn learn_with_checkpoint(request:&Value,checkpoint:Option<Value>,cancel:&AtomicB
             "semantics"=>{
                 let meaning=state.meaning_fit.as_ref().ok_or("E_LANGUAGE_LEARNING_CHECKPOINT: semantic fit state")?;
                 let fitted=state.native_fit.as_ref().ok_or("E_LANGUAGE_LEARNING_CHECKPOINT: native grammar")?;
-                if meaning.row_cursor<state.observations.as_array().unwrap().len(){
+                if !meaning.complete(state.observations.as_array().unwrap().len()){
                     let delta=meaning.prepare_step(state.observations.as_array().unwrap(),&fitted["grammar"],cancel)?;
                     let required=resident.saturating_add(delta.growth(meaning)?);
                     if required.saturating_add(delta.staging_bytes()?)>memory{suspension=Some("memory");break;}

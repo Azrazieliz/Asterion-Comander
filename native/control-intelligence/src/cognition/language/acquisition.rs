@@ -131,7 +131,7 @@ pub(super) fn acquire_reserved(request:&Value,cancel:&AtomicBool,retained:u64,me
     // feature domains, cost estimation and held-out surface verification.
     let acquired=native_reserved("text.acquire-grammar",json!({"observations":rows,"policy":policy}),request,cancel,retained,memory)?;
     let mut meanings=MeaningFit::default();
-    while meanings.row_cursor<rows.len(){meanings.step(rows,&acquired["grammar"],cancel)?;}
+    while !meanings.complete(rows.len()){meanings.step(rows,&acquired["grammar"],cancel)?;}
     let model=meanings.finish(rows,acquired["grammar"].clone())?;
     complete_acquisition(request,&acquired,model,cancel)
 }
@@ -180,7 +180,15 @@ pub(super) struct MeaningFit {
     roots:BTreeSet<String>,evidence:BTreeSet<String>,works:BTreeSet<String>,
     #[serde(default,skip_serializing_if="Vec::is_empty")]
     attachment_order:Vec<AttachmentOrder>,
+    // Equal child meanings may not identify their roles in one observation.
+    // Fit unambiguous original witnesses first; ambiguity is resolved only
+    // against their exact reconstructive recipes on this second pass.
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    deferred:Vec<(usize,usize)>,
+    #[serde(default,skip_serializing_if="zero_usize")]
+    deferred_cursor:usize,
 }
+fn zero_usize(value:&usize)->bool{*value==0}
 /// A single semantic-node transaction. Shared recipe/source data stays
 /// staged once; the retained grammar/correspondence corpus is never cloned
 /// just to decide whether this small transition fits the physical grant.
@@ -189,6 +197,7 @@ pub(super) struct MeaningDelta{
     next_row:usize,next_node:usize,matched:Vec<String>,recipe:Option<Value>,
     features:Features,lexical:Option<(String,Value)>,order:Vec<AttachmentOrder>,
     root:Option<String>,sources:Vec<String>,work:Option<String>,
+    defer:Option<(usize,usize)>,next_deferred:Option<usize>,
 }
 fn encoded_len<T:Serialize>(value:&T)->Result<u64,String>{
     Ok(serde_json::to_vec(value).map_err(|e|e.to_string())?.len()as u64)
@@ -225,6 +234,8 @@ impl MeaningDelta{
         // existing recipe and its sources again at every repeated node.
         let mut bytes=encoded_len(&self.next_row)?.saturating_sub(encoded_len(&fit.row_cursor)?)
             .saturating_add(encoded_len(&self.next_node)?.saturating_sub(encoded_len(&fit.node_cursor)?));
+        if let Some(pair)=&self.defer{bytes=bytes.saturating_add(serialized_item(pair)?);if fit.deferred.is_empty(){bytes=bytes.saturating_add(32);}}
+        if let Some(next)=self.next_deferred{bytes=bytes.saturating_add(if fit.deferred_cursor==0{encoded_len(&next)?.saturating_add(32)}else{encoded_len(&next)?.saturating_sub(encoded_len(&fit.deferred_cursor)?)});}
         if let Some(recipe)=&self.recipe{
             for rule in &self.matched{bytes=bytes.saturating_add(correspondence_growth(&fit.rule_meanings,rule,recipe,&self.features,&self.sources)?);}
         }
@@ -248,21 +259,51 @@ impl MeaningDelta{
     }
 }
 impl MeaningFit {
+    pub fn complete(&self,rows:usize)->bool{self.row_cursor>=rows&&self.deferred_cursor==self.deferred.len()}
+    /// A repeated value is not evidence that two grammatical roles are the
+    /// same. Retain the single recipe established by other fit witnesses of
+    /// every matching syntactic rule, if it reconstructs this observation
+    /// exactly and respects explicit alignment. Multiple valid recipes remain
+    /// unresolved rather than selecting whichever source was read first.
+    fn witnessed_recipe(&self,matched:&[String],features:&Features,meaning:&Value,slots:&[(String,Value)],lexical:Option<&Value>,alignment:&Value,cancel:&AtomicBool)->Result<(Value,Vec<String>),String>{
+        let children=slots.iter().cloned().collect::<BTreeMap<_,_>>();
+        let mut candidates:BTreeMap<String,(Value,BTreeSet<String>)>=BTreeMap::new();
+        for rule in matched{
+            let mut found=false;
+            for witness in self.rule_meanings.get(rule).into_iter().flatten().filter(|row|&row.features==features){
+                cancelled(cancel)?;
+                if alignment.as_object().is_some_and(|pointers|pointers.iter().any(|(path,role)|{
+                    let expected=if role=="$lexical"{json!({"$lexical":true})}else{json!({"$child":role})};witness.value.pointer(path)!=Some(&expected)
+                })){continue;}
+                if instantiate(&witness.value,&children,lexical).is_ok_and(|value|value==*meaning){
+                    let key=digest("control-language-semantic-recipe",&witness.value)?;
+                    candidates.entry(key).or_insert_with(||(witness.value.clone(),BTreeSet::new())).1.extend(witness.sources.iter().cloned());found=true;
+                }
+            }
+            if !found{return Err("E_LANGUAGE_ALIGNMENT: no contrasting fit witness resolves the repeated semantic role for this syntactic rule".into());}
+        }
+        if candidates.len()!=1{return Err("E_LANGUAGE_ALIGNMENT: contrasting fit witnesses still permit multiple semantic role alignments".into());}
+        let (_, (recipe,sources))=candidates.into_iter().next().unwrap();Ok((recipe,sources.into_iter().collect()))
+    }
     pub fn prepare_step(&self,rows:&[Value],grammar:&Value,cancel:&AtomicBool)->Result<MeaningDelta,String>{
         cancelled(cancel)?;
         let mut delta=MeaningDelta{next_row:self.row_cursor,next_node:self.node_cursor,..MeaningDelta::default()};
-        let Some(row)=rows.get(self.row_cursor)else{return Ok(delta);};
-        if row["partition"]!="fit"{delta.next_row+=1;delta.next_node=0;return Ok(delta);}
+        let deferred=self.row_cursor>=rows.len();
+        let (row_index,node_index)=if deferred{
+            let Some(&(row,node))=self.deferred.get(self.deferred_cursor)else{return Ok(delta);};
+            delta.next_deferred=Some(self.deferred_cursor.checked_add(1).ok_or("E_LANGUAGE_ACQUISITION: deferred cursor")?);(row,node)
+        }else{(self.row_cursor,self.node_cursor)};
+        let row=rows.get(row_index).ok_or("E_LANGUAGE_ALIGNMENT: deferred fit source missing")?;
+        if row["partition"]!="fit"{if deferred{return Err("E_LANGUAGE_ALIGNMENT: selection evidence in deferred fit".into());}delta.next_row+=1;delta.next_node=0;return Ok(delta);}
         let nodes=array(&row["tree"],"nodes")?;
-        let Some(node)=nodes.get(self.node_cursor)else{delta.next_row+=1;delta.next_node=0;return Ok(delta);};
-        let sources=source_ids(row)?;let chars=text(row,"text")?.chars().collect::<Vec<_>>();
+        let Some(node)=nodes.get(node_index)else{if deferred{return Err("E_LANGUAGE_ALIGNMENT: deferred fit node missing".into());}delta.next_row+=1;delta.next_node=0;return Ok(delta);};
+        let mut sources=source_ids(row)?;let chars=text(row,"text")?.chars().collect::<Vec<_>>();
         let meaning=node.get("meaning").ok_or("E_LANGUAGE_ALIGNMENT: every fit node needs grounded semantic annotation")?;
         let lexical=if node["lexeme"].is_null(){None}else{Some(node.get("lexicalMeaning").ok_or("E_LANGUAGE_ALIGNMENT: lexical meaning evidence")?)};
         let slots=array(node,"children")?.iter().map(|edge|{
             let child=nodes.iter().find(|n|n["id"]==edge["id"]).ok_or("E_LANGUAGE_ALIGNMENT: child meaning")?;
             Ok((text(edge,"role")?.to_owned(),child.get("meaning").cloned().ok_or("E_LANGUAGE_ALIGNMENT: child meaning")?))
         }).collect::<Result<Vec<_>,String>>()?;
-        let recipe=recipe(meaning,&slots,lexical,&node["semanticAlignment"],"")?;
         let mut matched=Vec::new();
         for rule in array(grammar,"rules")?.iter().filter(|rule|rule["category"]==node["category"]){
             cancelled(cancel)?;
@@ -270,6 +311,15 @@ impl MeaningFit {
         }
         if matched.is_empty(){return Err("E_LANGUAGE_ALIGNMENT: annotation has no acquired syntactic correspondence".into());}
         let features=feature_values(&node["features"])?;
+        let recipe=match recipe(meaning,&slots,lexical,&node["semanticAlignment"],""){
+            Ok(recipe)=>recipe,
+            Err(error) if error.starts_with("E_LANGUAGE_ALIGNMENT: repeated meaning")||error.starts_with("E_LANGUAGE_ALIGNMENT: ambiguous relational extension")=>{
+                if !deferred{delta.defer=Some((row_index,node_index));delta.next_node+=1;return Ok(delta);}
+                let (recipe,witnesses)=self.witnessed_recipe(&matched,&features,meaning,&slots,lexical,&node["semanticAlignment"],cancel)?;
+                sources.extend(witnesses);sources.sort();sources.dedup();recipe
+            },
+            Err(error)=>return Err(error),
+        };
         let lexeme=if let Some(value)=lexical{Some((text(node,"lexeme")?.to_owned(),value.clone()))}else{None};
         let relational=row["constructionProfile"]=="relational-attachments-v1"||
             (row["constructionProfile"]=="english-relational-attachments-v2"&&row["language"]=="en"&&row["sourceDependencyMeaningPreserved"]==true);
@@ -277,7 +327,7 @@ impl MeaningFit {
         let root=if node["id"]==row["tree"]["root"]{Some(text(node,"category")?.to_owned())}else{None};
         let work=text(row,"sourceWork")?.to_owned();
         delta.matched=matched;delta.recipe=Some(recipe);delta.features=features;delta.lexical=lexeme;
-        delta.order=order;delta.root=root;delta.sources=sources;delta.work=Some(work);delta.next_node+=1;
+        delta.order=order;delta.root=root;delta.sources=sources;delta.work=Some(work);if !deferred{delta.next_node+=1;}
         Ok(delta)
     }
     pub fn apply_step(&mut self,delta:MeaningDelta){
@@ -291,6 +341,8 @@ impl MeaningFit {
         if let Some(root)=delta.root{self.roots.insert(root);}
         self.evidence.extend(delta.sources);
         if let Some(work)=delta.work{self.works.insert(work);}
+        if let Some(pair)=delta.defer{self.deferred.push(pair);}
+        if let Some(next)=delta.next_deferred{self.deferred_cursor=next;}
         self.row_cursor=delta.next_row;self.node_cursor=delta.next_node;
     }
     pub fn step(&mut self,rows:&[Value],grammar:&Value,cancel:&AtomicBool)->Result<(),String>{
@@ -298,7 +350,7 @@ impl MeaningFit {
         self.apply_step(delta);Ok(())
     }
     pub fn finish(mut self,rows:&[Value],grammar:Value)->Result<LanguageModel,String>{
-        if self.row_cursor<rows.len(){return Err("E_LANGUAGE_ACQUISITION: semantic induction unfinished".into());}
+        if !self.complete(rows.len()){return Err("E_LANGUAGE_ACQUISITION: semantic induction unfinished".into());}
         for source in array(&grammar,"evidence")?{self.evidence.insert(source.as_str().ok_or("E_LANGUAGE_EVIDENCE: grammar source identity")?.into());}
         for row in rows{self.works.insert(text(row,"sourceWork")?.into());}
         seal_model(LanguageModel{schema:"asterion.control.language/1".into(),revision:String::new(),grammar,
@@ -407,7 +459,7 @@ mod meaning_delta_tests{
             lexical:Some(("lexeme".into(),json!("grounded-meaning"))),
             order:vec![AttachmentOrder{category:"thing".into(),language:Some("en".into()),path:"".into(),
                 before:"first".into(),after:"second".into(),sources:vec![source.into()]}],
-            root:Some("thing".into()),sources:vec![source.into()],work:Some("source-work".into())}
+            root:Some("thing".into()),sources:vec![source.into()],work:Some("source-work".into()),..MeaningDelta::default()}
     }
     #[test]
     fn semantic_delta_accounts_only_touched_evidence_and_never_mutates_on_staging(){
