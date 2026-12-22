@@ -251,10 +251,13 @@ public final class NativeVoicePlayback implements AutoCloseable {
                     synchronized (gate) {
                         if (active(token)) { sink = created; created = null; checkedAt = progressAt = System.nanoTime(); }
                     }
-                    if (created != null) { created.pauseAndFlush(); created.close(); }
                 } catch (Exception problem) {
-                    if (created != null) try { created.close(); } catch (Exception ignored) {}
+                    if (created != null) discardLateSink(created);
                     fail(token, problem);
+                    continue;
+                }
+                if (created != null) {
+                    discardLateSink(created);
                     continue;
                 }
             }
@@ -295,6 +298,31 @@ public final class NativeVoicePlayback implements AutoCloseable {
                 if (terminalFailure != null) listener.failed(token, terminalFailure);
             } catch (Exception problem) { fail(token, problem); }
         }
+    }
+
+    /** A retired opening still owns a device until both teardown calls succeed.
+     * A failed teardown is a shared device-ownership failure, not a stale callback.
+     */
+    private void discardLateSink(Sink retired) {
+        String problem = "";
+        try { retired.pauseAndFlush(); }
+        catch (Exception failed) { problem = "late_playback_stop_failed:" + failed.getClass().getSimpleName(); }
+        try { retired.close(); }
+        catch (Exception failed) {
+            String closeFailure = "late_playback_close_failed:" + failed.getClass().getSimpleName();
+            problem = problem.isEmpty() ? closeFailure : problem + ";" + closeFailure;
+        }
+        if (problem.isEmpty()) return;
+        long blocked;
+        boolean notify;
+        synchronized (gate) {
+            blocked = epoch;
+            notify = active(blocked);
+            failure = problem;
+            retire("failed");
+            gate.notifyAll();
+        }
+        if (notify) try { listener.failed(blocked, problem); } catch (RuntimeException ignored) {}
     }
 
     private void fail(long token, Exception problem) {
