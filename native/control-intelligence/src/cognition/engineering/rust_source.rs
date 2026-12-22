@@ -6,8 +6,8 @@ use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 use syn::{spanned::Spanned,parse::{Parse,ParseStream},Expr,FnArg,Item,ItemFn,Pat,Stmt,Type,ReturnType};
 
-fn path(p:&syn::Path)->String{p.segments.iter().map(|s|s.ident.to_string()).collect::<Vec<_>>().join("::")}
-fn uses(tree:&syn::UseTree,prefix:&str,out:&mut BTreeMap<String,BTreeSet<String>>){
+pub(super) fn path(p:&syn::Path)->String{p.segments.iter().map(|s|s.ident.to_string()).collect::<Vec<_>>().join("::")}
+pub(super) fn uses(tree:&syn::UseTree,prefix:&str,out:&mut BTreeMap<String,BTreeSet<String>>){
     match tree{
         syn::UseTree::Path(p)=>uses(&p.tree,&format!("{prefix}{}::",p.ident),out),
         syn::UseTree::Name(n)=>{out.entry(n.ident.to_string()).or_default().insert(format!("{prefix}{}",n.ident));},
@@ -16,7 +16,7 @@ fn uses(tree:&syn::UseTree,prefix:&str,out:&mut BTreeMap<String,BTreeSet<String>
         syn::UseTree::Glob(_)=>{},
     }
 }
-fn exact_import(imports:&BTreeMap<String,BTreeSet<String>>,name:&str,target:&str)->bool{
+pub(super) fn exact_import(imports:&BTreeMap<String,BTreeSet<String>>,name:&str,target:&str)->bool{
     imports.get(name).is_some_and(|v|v.len()==1&&v.contains(target))
 }
 fn constant(v:Value)->Value{json!({"op":"const","value":v})}
@@ -37,6 +37,21 @@ impl Parse for JsonTree{
         if input.peek(syn::Ident){let fork=input.fork();if fork.parse::<syn::Ident>()?.to_string()=="null"{let _:syn::Ident=input.parse()?;return Ok(Self::Null);}}
         Ok(Self::Expression(input.parse()?))
     }
+}
+/// Reconstruct JSON macro token trees only through the admitted structural
+/// constructor grammar. This exposes actual expression positions to the static
+/// repository linker without expanding the macro or executing Rust.
+pub(super) fn rewrite_json_macro(mac:&mut syn::Macro,visitor:&mut impl syn::visit_mut::VisitMut)->Result<(),String>{
+    use quote::{quote,ToTokens};
+    fn walk(tree:JsonTree,visitor:&mut impl syn::visit_mut::VisitMut)->proc_macro2::TokenStream{
+        match tree{
+            JsonTree::Null=>quote!(null),
+            JsonTree::Expression(mut expression)=>{visitor.visit_expr_mut(&mut expression);expression.into_token_stream()},
+            JsonTree::Array(values)=>{let values=values.into_iter().map(|value|walk(value,visitor)).collect::<Vec<_>>();quote!([#(#values),*])},
+            JsonTree::Record(fields)=>{let (keys,values):(Vec<_>,Vec<_>)=fields.into_iter().map(|(key,value)|(syn::LitStr::new(&key,proc_macro2::Span::call_site()),walk(value,visitor))).unzip();quote!({#(#keys : #values),*})},
+        }
+    }
+    mac.tokens=walk(syn::parse2::<JsonTree>(mac.tokens.clone()).map_err(|e|format!("E_UNSUPPORTED: exact Rust JSON constructor syntax: {e}"))?,visitor);Ok(())
 }
 struct Compiler<'a>{
     imports:BTreeMap<String,BTreeSet<String>>,functions:BTreeMap<String,&'a ItemFn>,pending:BTreeSet<String>,ambiguous:BTreeSet<String>,

@@ -35,8 +35,9 @@ fs2 = "0.4"
 ed25519-dalek = "=2.2.0"
 rustpython-parser = { version = "=0.4.0", default-features = false, features = ["num-bigint", "location"] }
 unicode-normalization = "=0.1.26"
-syn = { version = "=2.0.119", default-features = false, features = ["full", "parsing", "printing", "visit"] }
+syn = { version = "=2.0.119", default-features = false, features = ["full", "parsing", "printing", "visit", "visit-mut"] }
 proc-macro2 = { version = "=1.0.107", features = ["span-locations"] }
+quote = "=1.0.47"
 [build-dependencies]
 sha2 = "0.10"
 [profile.dev]

@@ -27,16 +27,22 @@ pub(super) fn import(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if entry["language"]!="rust"||!path.ends_with(".rs")||!repository::path_ok(&path){return Err("E_SCOPE: select an original Rust module and named function".into());}
     let memory=available(snapshot,q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20))?;
     let units=manifest(snapshot,cancel)?;let source=target_source(snapshot,&path)?;
-    let imported=rust_source::import(&json!({"source":source,"sourcePath":path,"entry":symbol,"grant":{"memoryBytes":memory}}),cancel)?;
+    let (imported,linked)=match rust_source::import(&json!({"source":source,"sourcePath":path,"entry":symbol,"grant":{"memoryBytes":memory}}),cancel){
+        Ok(value)=>(value,false),
+        Err(error) if error.starts_with("E_DEPENDENCY: unresolved Rust source callable")||error.starts_with("E_SCOPE: Rust callable is not a direct owned function")=>{
+            (super::rust_linker::import(snapshot,&path,&symbol,memory,cancel)?,true)
+        },
+        Err(error)=>return Err(error),
+    };
     let identity=json!({"repositoryId":repo,"revision":revision,"sourceUnits":units,"entry":entry});
-    let closure=vec![json!({"path":path,"sourceSha256":imported["binding"]["sourceSha256"],"language":"rust"})];
+    let closure=if linked{imported["sourceClosure"].as_array().ok_or("E_INVARIANT: linked Rust source closure")?.clone()}else{vec![json!({"path":path,"sourceSha256":imported["binding"]["sourceSha256"],"language":"rust"})]};
     let closure_identity=json!({"repositoryId":repo,"revision":revision,"sourceClosure":closure,"entry":entry});
     Ok(json!({"state":"linked","schema":"asterion.control.repository-semantics/1","repositoryId":repo,"revision":revision,"entry":entry,
         "snapshotDigest":digest("control.engineering.rust-repository-snapshot",&identity)?,"closureDigest":digest("control.engineering.rust-repository-closure",&closure_identity)?,
-        "sourceUnits":units,"sourceClosure":closure,"providedSourceUnits":units.len(),"semanticallyReachedSourceUnits":1,"identityOnlySourceUnits":units.len()-1,
+        "sourceUnits":units,"sourceClosure":closure,"providedSourceUnits":units.len(),"semanticallyReachedSourceUnits":closure.len(),"identityOnlySourceUnits":units.len().saturating_sub(closure.len()),
         "originalEntryBinding":imported["binding"],"program":imported["program"],"programDigest":imported["binding"]["programDigest"],"semantics":imported["semantics"],
-        "parserAuthority":imported["parserAuthority"],"singleModuleProfile":true,"ambientModuleCodeExecuted":false,"repositoryIdentityAuthenticatedByThisOperation":false,
-        "generalRepositoryComprehension":false,"publicationAuthorized":false,"limitations":["reached owned functions in the exact defining Rust source unit","cross-module Rust dependencies and compiler-only semantics require additional linkage"]}))
+        "parserAuthority":imported["parserAuthority"],"singleModuleProfile":!linked,"resolvedSymbols":imported["resolvedSymbols"],"dependencyRoutes":imported["dependencyRoutes"],"crateRoot":imported["crateRoot"],"ambientModuleCodeExecuted":false,"repositoryIdentityAuthenticatedByThisOperation":false,
+        "generalRepositoryComprehension":false,"publicationAuthorized":false,"limitations":["reached owned pure Rust functions; explicit original external module declarations and import aliases only","compiler-dependent dispatch, inline modules, custom module path attributes and macro expansion require additional qualification"]}))
 }
 pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let snapshot=required(q,"snapshot")?;let entry=required(q,"entry")?;let candidate=required(q,"candidate")?;
@@ -44,6 +50,7 @@ pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let memory=available(q,q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20))?;
     let original=import(&json!({"snapshot":snapshot,"entry":entry,"grant":{"memoryBytes":memory}}),cancel)?;
     if original["snapshotDigest"]!=json!(nonempty(q,"snapshotDigest")?){return Err("E_REVISION: original Rust repository snapshot changed".into());}
+    if original["singleModuleProfile"]!=true{return Err("E_UNSUPPORTED: cross-module Rust repair requires original call-role reconstruction; linked source semantics are retained".into());}
     let checks=q["checks"].as_array().filter(|v|!v.is_empty()).ok_or("E_EVIDENCE: original Rust target and caller assessment cases required")?;
     let target=checks.iter().find(|row|row["entry"]==*entry).ok_or("E_EVIDENCE: independent exact Rust target observations required")?;
     let source=target_source(snapshot,&path)?;

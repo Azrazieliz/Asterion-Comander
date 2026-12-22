@@ -1,0 +1,170 @@
+//! Link admitted pure Rust call closures across exact source module units.
+//! Module declarations and explicit import paths are resolved, never guessed
+//! from a matching filename alone. Unexpanded macros and compiler-dependent
+//! dispatch stay outside this source-only semantic profile.
+use super::{python_source::raw_digest,rust_source,required};
+use serde_json::{json,Value};
+use quote::ToTokens;
+use std::{cell::{Cell,OnceCell,RefCell},collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
+use syn::{spanned::Spanned,visit::{self,Visit},visit_mut::{self,VisitMut},Item,ItemFn,Expr};
+
+#[derive(Default)]
+struct Metadata{
+    imports:BTreeMap<String,BTreeSet<String>>,functions:BTreeMap<String,usize>,ambiguous:BTreeSet<String>,external_modules:BTreeSet<String>,
+    shadow_json:bool,shadow_value:bool,
+}
+struct Unit<'a>{path:String,source:&'a str,file:OnceCell<Result<syn::File,String>>,meta:OnceCell<Result<Metadata,String>>}
+impl<'a> Unit<'a>{
+    fn file(&self,memory:&Cell<u64>,cancel:&AtomicBool)->Result<&syn::File,String>{
+        self.file.get_or_init(||{
+            let charge=crate::reasoning::source::admit_rust_source(self.source,memory.get(),cancel)?;
+            memory.set(memory.get().saturating_sub(charge));syn::parse_file(self.source).map_err(|e|format!("E_SOURCE: Rust module {} syntax: {e}",self.path))
+        }).as_ref().map_err(Clone::clone)
+    }
+    fn meta(&self,memory:&Cell<u64>,cancel:&AtomicBool)->Result<&Metadata,String>{
+        self.meta.get_or_init(||{let file=self.file(memory,cancel)?;let mut result=Metadata::default();
+            for (index,item) in file.items.iter().enumerate(){match item{
+                Item::Use(u)=>rust_source::uses(&u.tree,"",&mut result.imports),
+                Item::Fn(f)=>{let name=f.sig.ident.to_string();if result.functions.insert(name.clone(),index).is_some(){result.ambiguous.insert(name);}},
+                Item::Mod(m) if m.ident=="serde_json"=>return Err("E_SCOPE: local module shadows Rust JSON ownership".into()),
+                Item::Mod(m) if m.content.is_none()&&m.attrs.iter().all(|a|["doc","allow","warn","deny","forbid"].contains(&rust_source::path(a.path()).as_str()))=>{result.external_modules.insert(m.ident.to_string());},
+                Item::Macro(m) if m.ident.as_ref().is_some_and(|id|id=="json")=>result.shadow_json=true,
+                Item::Type(t) if t.ident=="Value"=>result.shadow_value=true,Item::Struct(t) if t.ident=="Value"=>result.shadow_value=true,Item::Enum(t) if t.ident=="Value"=>result.shadow_value=true,
+                _=>{}
+            }}
+            if result.imports.contains_key("serde_json")&&!rust_source::exact_import(&result.imports,"serde_json","serde_json"){return Err("E_SCOPE: Rust JSON module alias unresolved".into());}
+            Ok(result)
+        }).as_ref().map_err(Clone::clone)
+    }
+}
+struct Link<'a>{units:BTreeMap<String,Unit<'a>>,memory:Cell<u64>,cancel:&'a AtomicBool,verified:RefCell<BTreeSet<String>>,
+    pending:BTreeSet<(String,String)>,routes:Vec<Value>}
+fn qualified(module:&str,symbol:&str)->String{format!("_asterion_rust_{}_{}",&raw_digest(module)[..20],symbol.strip_prefix("r#").unwrap_or(symbol))}
+impl<'a> Link<'a>{
+    fn unit(&self,module:&str)->Result<&Unit<'a>,String>{
+        if self.cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native Rust module linkage".into());}
+        let unit=self.units.get(module).ok_or_else(||format!("E_DEPENDENCY: exact Rust source module {module} is unavailable"))?;
+        if !self.verified.borrow().contains(module){
+            if module!="crate"{
+                let (parent,child)=module.rsplit_once("::").ok_or("E_SCOPE: Rust module ancestry")?;
+                let owner=self.unit(parent)?;if !owner.meta(&self.memory,self.cancel)?.external_modules.contains(child){return Err(format!("E_DEPENDENCY: Rust module {module} lacks a source-proven unambiguous external mod declaration"));}
+            }
+            self.verified.borrow_mut().insert(module.into());
+        }Ok(unit)
+    }
+    fn metadata(&self,module:&str)->Result<&Metadata,String>{self.unit(module)?.meta(&self.memory,self.cancel)}
+    fn function(&self,module:&str,symbol:&str)->Result<&ItemFn,String>{
+        let unit=self.unit(module)?;let meta=unit.meta(&self.memory,self.cancel)?;
+        if meta.ambiguous.contains(symbol){return Err("E_SCOPE: Rust conditional or duplicate function definition".into());}
+        let index=*meta.functions.get(symbol).ok_or("E_DEPENDENCY: Rust owned function not declared")?;
+        match &unit.file(&self.memory,self.cancel)?.items[index]{Item::Fn(f)=>Ok(f),_=>Err("E_INVARIANT: Rust declaration identity".into())}
+    }
+    fn resolve(&self,module:&str,segments:Vec<String>,seen:&mut BTreeSet<(String,String)>)->Result<(String,String),String>{
+        if segments.is_empty(){return Err("E_SCOPE: empty Rust callable path".into());}
+        let key=(module.to_owned(),segments.join("::"));if !seen.insert(key){return Err("E_DEPENDENCY: cyclic static Rust import alias".into());}
+        let first=&segments[0];let meta=self.metadata(module)?;
+        if segments.len()==1&&meta.functions.contains_key(first){self.function(module,first)?;return Ok((module.into(),first.clone()));}
+        if let Some(paths)=meta.imports.get(first){
+            if paths.len()!=1{return Err("E_DEPENDENCY: conflicting explicit Rust import aliases".into());}
+            let mut path=paths.iter().next().unwrap().split("::").map(str::to_owned).collect::<Vec<_>>();path.extend(segments.into_iter().skip(1));return self.resolve(module,path,seen);
+        }
+        let mut base=module.to_owned();let mut offset=0;
+        if first=="crate"{base="crate".into();offset=1;}else if first=="self"{offset=1;}else{
+            while segments.get(offset).is_some_and(|x|x=="super"){
+                base=base.rsplit_once("::").ok_or("E_SCOPE: Rust super escapes owned crate")?.0.to_owned();offset+=1;
+            }
+        }
+        let rest=&segments[offset..];if rest.is_empty(){return Err("E_SCOPE: Rust callable symbol missing".into());}
+        if rest.len()==1{return if base==module&&offset==0{Err(format!("E_DEPENDENCY: unresolved static Rust callable {}",rest[0]))}else{self.resolve(&base,rest.to_vec(),seen)};}
+        // Module qualifiers are resolved one declaration at a time; the final
+        // name may be an explicit re-export alias in that original unit.
+        for part in &rest[..rest.len()-1]{base=format!("{base}::{part}");self.unit(&base)?;}
+        self.resolve(&base,vec![rest.last().unwrap().clone()],seen)
+    }
+}
+#[derive(Default)]struct Locals{names:BTreeSet<String>}
+impl<'ast> Visit<'ast> for Locals{fn visit_pat_ident(&mut self,node:&'ast syn::PatIdent){self.names.insert(node.ident.to_string());visit::visit_pat_ident(self,node);}}
+struct Rewrite<'l,'a>{link:&'l mut Link<'a>,module:String,from:String,locals:BTreeSet<String>,error:Option<String>}
+impl Rewrite<'_,'_>{
+    fn normalize_value(&self,id:&str)->bool{self.link.metadata(&self.module).is_ok_and(|m|!m.shadow_value&&rust_source::exact_import(&m.imports,id,"serde_json::Value"))}
+    fn normalize_json(&self,id:&str)->bool{id=="serde_json::json"||self.link.metadata(&self.module).is_ok_and(|m|!m.shadow_json&&rust_source::exact_import(&m.imports,id,"serde_json::json"))}
+}
+impl VisitMut for Rewrite<'_,'_>{
+    fn visit_expr_call_mut(&mut self,node:&mut syn::ExprCall){
+        if self.error.is_some(){return;}
+        let Expr::Path(p)=node.func.as_mut()else{self.error=Some("E_UNSUPPORTED: dynamic Rust invocation in source closure".into());return;};
+        if p.qself.is_some()||p.path.segments.iter().any(|s|!s.arguments.is_empty())||(p.path.segments.len()==1&&self.locals.contains(&p.path.segments[0].ident.to_string())){
+            self.error=Some("E_SCOPE: Rust call requires lexical/type dispatch beyond static source linkage".into());return;}
+        let original=rust_source::path(&p.path);let segments=p.path.segments.iter().map(|s|s.ident.to_string()).collect::<Vec<_>>();
+        match self.link.resolve(&self.module,segments,&mut BTreeSet::new()){
+            Ok((module,symbol))=>{let id=qualified(&module,&symbol);self.link.pending.insert((module.clone(),symbol.clone()));
+                self.link.routes.push(json!({"fromModule":self.module,"fromSymbol":self.from,"originalCall":original,"targetModule":module,"targetSymbol":symbol,"qualifiedSymbol":id}));
+                p.path=syn::parse_str(&id).expect("derived Rust function identity");},
+            Err(error)=>{self.error=Some(error);return;}
+        }
+        visit_mut::visit_expr_call_mut(self,node);
+    }
+    fn visit_type_path_mut(&mut self,node:&mut syn::TypePath){
+        if node.qself.is_none()&&node.path.segments.len()==1&&self.normalize_value(&rust_source::path(&node.path)){node.path=syn::parse_str("::serde_json::Value").unwrap();}
+        visit_mut::visit_type_path_mut(self,node);
+    }
+    fn visit_expr_path_mut(&mut self,node:&mut syn::ExprPath){
+        let path=rust_source::path(&node.path);
+        if let Some(prefix)=path.strip_suffix("::Null"){if self.normalize_value(prefix){node.path=syn::parse_str("::serde_json::Value::Null").unwrap();}}
+        visit_mut::visit_expr_path_mut(self,node);
+    }
+    fn visit_expr_macro_mut(&mut self,node:&mut syn::ExprMacro){
+        if self.error.is_some(){return;}
+        if self.normalize_json(&rust_source::path(&node.mac.path)){
+            node.mac.path=syn::parse_str("::serde_json::json").unwrap();
+            if let Err(error)=rust_source::rewrite_json_macro(&mut node.mac,self){self.error=Some(error);}
+        }
+    }
+}
+
+/// Only standard external-module paths under an original crate root are
+/// admitted. A duplicate lib/main root is not silently selected.
+pub(super) fn import(snapshot:&Value,path:&str,symbol:&str,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
+    let rows=snapshot["files"].as_array().ok_or("E_SOURCE: exact Rust source units")?;
+    let mut roots=rows.iter().filter_map(|row|{let root=row["path"].as_str()?;let (directory,name)=root.rsplit_once('/')?;
+        if ["lib.rs","main.rs"].contains(&name)&&path.starts_with(&format!("{directory}/")){Some((directory.to_owned(),root.to_owned()))}else{None}}).collect::<Vec<_>>();
+    roots.sort_by_key(|(directory,_)|std::cmp::Reverse(directory.len()));
+    let (directory,root)=roots.first().ok_or("E_DEPENDENCY: Rust cross-module linkage needs an exact original crate root")?.clone();
+    if roots.iter().filter(|(dir,_)|dir==&directory).count()!=1{return Err("E_SCOPE: multiple Rust crate roots require explicit root selection".into());}
+    let prefix=format!("{directory}/");let mut units=BTreeMap::new();let mut entry_module=None;
+    for row in rows{
+        let Some(unit_path)=row["path"].as_str()else{continue;};let Some(relative)=unit_path.strip_prefix(&prefix)else{continue;};
+        if !relative.ends_with(".rs"){continue;}
+        let module=if unit_path==root{"crate".into()}else{
+            let stem=relative.strip_suffix(".rs").unwrap();let mut parts=stem.split('/').collect::<Vec<_>>();if parts.last()==Some(&"mod"){parts.pop();}
+            if parts.is_empty()||parts.iter().any(|p|syn::parse_str::<syn::Ident>(p).is_err()){continue;}
+            format!("crate::{}",parts.join("::"))
+        };
+        let source=required(row,"source")?.as_str().ok_or("E_TYPE: exact Rust source bytes")?;
+        if unit_path==path{entry_module=Some(module.clone());}
+        if units.insert(module,Unit{path:unit_path.into(),source,file:OnceCell::new(),meta:OnceCell::new()}).is_some(){return Err("E_SCOPE: duplicate original Rust module file paths".into());}
+    }
+    let module=entry_module.ok_or("E_DEPENDENCY: selected Rust source has no standard module identity")?;
+    let mut link=Link{units,memory:Cell::new(memory),cancel,verified:RefCell::new(BTreeSet::new()),pending:BTreeSet::from([(module.clone(),symbol.into())]),routes:vec![]};
+    let mut reached=BTreeSet::new();let mut symbols=Vec::new();let mut joined=String::new();let mut original_binding=Value::Null;
+    while let Some((owner,name))=link.pending.pop_first(){
+        if !reached.insert((owner.clone(),name.clone())){continue;}
+        let function=link.function(&owner,&name)?;let unit=link.unit(&owner)?;
+        let span=function.span().byte_range();let body=function.block.span().byte_range();
+        let original=unit.source.get(span.clone()).ok_or("E_SOURCE: original Rust function span")?;
+        if owner==module&&name==symbol{original_binding=json!({"sourcePath":unit.path,"sourceSha256":raw_digest(unit.source),"entry":symbol,"module":owner,
+            "bodyStartByte":body.start,"bodyEndByte":body.end,"originalBody":unit.source.get(body).ok_or("E_SOURCE: exact original Rust body")?});}
+        let id=qualified(&owner,&name);symbols.push(json!({"module":owner,"symbol":name,"qualifiedSymbol":id,"path":unit.path,"sourceSha256":raw_digest(unit.source)}));
+        let mut copied=syn::parse_str::<ItemFn>(original).map_err(|e|format!("E_SOURCE: exact reached Rust function syntax: {e}"))?;
+        let mut locals=Locals::default();locals.visit_item_fn(&copied);
+        let mut rewrite=Rewrite{link:&mut link,module:owner,from:name,locals:locals.names,error:None};rewrite.visit_item_fn_mut(&mut copied);
+        if let Some(error)=rewrite.error{return Err(error);}
+        copied.sig.ident=syn::parse_str(&id).expect("derived Rust function identity");joined.push_str(&copied.into_token_stream().to_string());joined.push('\n');
+        if (joined.len()as u64).saturating_mul(96)>link.memory.get(){return Err("E_RESOURCE: native linked Rust semantic closure admission".into());}
+    }
+    let imported=rust_source::import(&json!({"source":joined,"sourcePath":"<exact-rust-linked-closure>","entry":qualified(&module,symbol),"grant":{"memoryBytes":link.memory.get()}}),cancel)?;
+    let mut binding=imported["binding"].clone();for (key,value) in original_binding.as_object().ok_or("E_INVARIANT: original Rust entry mapping")?{binding[key]=value.clone();}
+    let closure=link.units.iter().filter(|(_,unit)|unit.file.get().is_some()).map(|(module,unit)|json!({"module":module,"path":unit.path,"sourceSha256":raw_digest(unit.source)})).collect::<Vec<_>>();
+    Ok(json!({"state":"linked","program":imported["program"],"binding":binding,"semantics":imported["semantics"],"sourceClosure":closure,"resolvedSymbols":symbols,"dependencyRoutes":link.routes,
+        "crateRoot":root,"parserAuthority":"native static Rust module declarations, explicit import linkage and original-source syntax; no Rust compiler or macro expansion"}))
+}

@@ -260,6 +260,7 @@ dependencies = [
  "num-rational",
  "num-traits",
  "proc-macro2",
+ "quote",
  "rustpython-parser",
  "serde",
  "serde_json",

@@ -366,3 +366,21 @@ fn mixed_repository_workflow_repairs_rust_entry_and_assesses_owned_downstream_ca
     assert_eq!(result["proposal"]["unselectedModulesModified"],false);assert_eq!(result["publicationAuthorized"],false);
     assert!(result["proposal"]["patch"]["replacementSource"].as_str().unwrap().contains("pack(name, true)"));
 }
+
+#[test]
+fn native_rust_repository_linker_follows_original_module_declarations_and_alias_calls_inside_json(){
+    let snapshot=json!({"repositoryId":"isolated/static-rust-linkage","revision":"original","files":[
+        {"path":"src/lib.rs","source":"pub mod policy; pub mod caller;"},
+        {"path":"src/policy.rs","source":"use serde_json::{json, Value}; pub fn pack(name: &str, ready: bool) -> Value { json!({\"name\": name, \"ready\": ready}) }"},
+        {"path":"src/caller.rs","source":"use super::policy::pack as build_record; use serde_json::{Value, json}; pub fn compose(name: &str) -> Value { json!({\"task\": build_record(name, true)}) }"},
+        {"path":"docs/README.md","source":"Unchanged source identity."}]});
+    let mut request=json!({"operation":"cognition.engineering.repository.import","snapshot":snapshot,"entry":{"language":"rust","path":"src/caller.rs","symbol":"compose"}});
+    let linked=execute_cancelable(&request,&stop()).unwrap();assert_eq!(linked["state"],"linked");assert_eq!(linked["singleModuleProfile"],false);assert_eq!(linked["semanticallyReachedSourceUnits"],3);
+    assert!(linked["dependencyRoutes"].as_array().unwrap().iter().any(|route|route["originalCall"]=="build_record"&&route["targetModule"]=="crate::policy"&&route["targetSymbol"]=="pack"));
+    assert_eq!(linked["originalEntryBinding"]["sourcePath"],"src/caller.rs");assert_eq!(linked["ambientModuleCodeExecuted"],false);
+    let cursor=crate::cognition::continuation::start(&linked["program"],&json!({"name":"élan"})).unwrap();
+    let result=crate::cognition::continuation::resume(&cursor,&json!({"steps":10000,"memoryBytes":64<<20}),&stop()).unwrap();
+    assert_eq!(result["state"],"completed","{result}");assert_eq!(result["result"],json!({"task":{"name":"élan","ready":true}}));
+    request["snapshot"]["files"][0]["source"]=json!("pub mod caller;");
+    assert!(execute_cancelable(&request,&stop()).unwrap_err().starts_with("E_DEPENDENCY:"));
+}
