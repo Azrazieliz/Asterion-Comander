@@ -58,6 +58,7 @@ public final class ControlCognitionActivity extends Activity {
     private AlertDialog characterTransform;
     private ElysiumPresenceView.Frame presenceFrame=ElysiumPresenceView.project(null);
     private WorkRows workRows;
+    private ElysiumInitiative.Proposal initiative;
     private SeekBar presenceSize;
     // The Activity is recreated on rotation. Late slider callbacks belong
     // to the layout in which that control was created.
@@ -81,7 +82,7 @@ public final class ControlCognitionActivity extends Activity {
     private final SharedPreferences.OnSharedPreferenceChangeListener presencePreference=(prefs,key)->ui.post(()->{
         if(!alive||!started)return;
         if(presenceLayout.scale.equals(key))syncPresenceSize(prefs);
-        if("quiet".equals(key)||"visible".equals(key)||"passive".equals(key)){bindPresence();if("Presence".equals(tab))renderBody();}
+        if("quiet".equals(key)||"visible".equals(key)||"passive".equals(key)){bindPresence();if("Presence".equals(tab))renderBody();if("quiet".equals(key))refresh();}
     });
     private interface RequestWork {JSONObject run() throws Exception;}
     private interface Response {void accept(JSONObject result);}
@@ -161,7 +162,7 @@ public final class ControlCognitionActivity extends Activity {
         if(repositoryProgress!=null){repositoryProgress.dismiss();repositoryProgress=null;}
         pendingForeground=-1;observation.stop();characters.stop();syncCharacterHero();memorySearchPending=false;refreshEpoch.incrementAndGet();rememberMemoryDraft();
         if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();observing=false;}
-        closeDependencies();workRows=null;presenceFrame=ElysiumPresenceView.project(null);subtitle.setText(presenceFrame.headline());
+        closeDependencies();workRows=null;initiative=null;presenceFrame=ElysiumPresenceView.project(null);subtitle.setText(presenceFrame.headline());
         state=new JSONObject();bindNativeStatus();memoryMatches=null;memoryUnavailable=false;for(AlertDialog dialog:new ArrayList<>(evidenceDialogs.keySet()))dialog.dismiss();evidenceDialogs.clear();
         releasePresenceSize();
         if(body!=null)body.removeAllViews();memoryQuery=null;memoryResults=null;super.onStop();
@@ -331,6 +332,8 @@ public final class ControlCognitionActivity extends Activity {
             final ElysiumPresenceView.Frame frame=ElysiumPresenceView.projectWorkspace(captured,(index,status)->{
                 rows.visit(index,status,tasks.optJSONObject(index));
             });
+            SharedPreferences presence=getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE);
+            final ElysiumInitiative.Proposal suggestion=ElysiumInitiative.select(captured,initiativeReviewed(presence),presence.getBoolean("quiet",false));
             final JSONArray capturedMatches=matches;
             final String issue=error;
             final boolean memoryFailed=!issue.isEmpty()||(matches==null&&captured.optJSONArray("memory")==null);
@@ -361,7 +364,7 @@ public final class ControlCognitionActivity extends Activity {
                 if(read.manual()||!issue.isEmpty()||STATE_ERROR.contentEquals(message)||SEARCH_ERROR.contentEquals(message))
                     showNotice(issue);
                 bindNativeStatus();
-                workRows=rows;presenceFrame=frame;subtitle.setText(frame.headline());syncDependencies();
+                workRows=rows;initiative=suggestion;presenceFrame=frame;subtitle.setText(frame.headline());syncDependencies();
                 bindPresence();
                 if(samePage)refreshMemoryPage(previous,binding==MemoryRead.Binding.UNCHANGED);
                 else if(binding==MemoryRead.Binding.WORKSPACE)renderBody();
@@ -416,15 +419,7 @@ public final class ControlCognitionActivity extends Activity {
         }
         private final java.util.HashMap<String,Node> nodes=new java.util.HashMap<>();
         boolean limited;
-        private static boolean published(JSONObject task){
-            return task!=null&&!"revoked".equals(task.opt("operation"))
-                &&(!task.has("deletionPending")||Boolean.FALSE.equals(task.opt("deletionPending")))
-                &&(!task.has("withheld")||Boolean.FALSE.equals(task.opt("withheld")))
-                &&(!task.has("redacted")||Boolean.FALSE.equals(task.opt("redacted")))
-                &&(!task.has("deleted")||Boolean.FALSE.equals(task.opt("deleted")))
-                &&(!task.has("hidden")||Boolean.FALSE.equals(task.opt("hidden")))
-                &&(!task.has("revoked")||Boolean.FALSE.equals(task.opt("revoked")));
-        }
+        private static boolean published(JSONObject task){return ElysiumInitiative.visible(task);}
         private static String key(Object id){
             return id instanceof String value&&value.length()<=200&&ID.matcher(value).matches()?value:null;
         }
@@ -465,9 +460,11 @@ public final class ControlCognitionActivity extends Activity {
     static final class WorkEvidence {
         private final int index;
         private final boolean preview;
-        WorkEvidence(int index){this(index,false);}
-        private WorkEvidence(int index,boolean preview){this.index=index;this.preview=preview;}
-        WorkEvidence resultPreview(){return new WorkEvidence(index,true);}
+        private final ElysiumInitiative.Proposal initiative;
+        WorkEvidence(int index){this(index,false,null);}
+        private WorkEvidence(int index,boolean preview,ElysiumInitiative.Proposal initiative){this.index=index;this.preview=preview;this.initiative=initiative;}
+        WorkEvidence withInitiative(ElysiumInitiative.Proposal proposal){return new WorkEvidence(index,preview,proposal);}
+        WorkEvidence resultPreview(){return new WorkEvidence(index,true,initiative);}
         private JSONObject row(JSONObject state){
             JSONArray tasks=state.optJSONArray("tasks");
             return tasks==null?null:tasks.optJSONObject(index);
@@ -480,7 +477,7 @@ public final class ControlCognitionActivity extends Activity {
                 receipt(task,"createdAt"),task.optString("operation"),task.has("result"));
         }
         boolean current(JSONObject before,JSONObject after){
-            if(index<0||before==null||after==null||after.has("error"))return false;
+            if(index<0||before==null||after==null||after.has("error")||initiative!=null&&!initiative.current(after))return false;
             long loaded=receipt(before.optJSONObject("work"),"revision");
             if(loaded<0||receipt(after.optJSONObject("work"),"revision")<loaded)return false;
             JSONObject a=row(before),b=row(after);
@@ -1691,10 +1688,31 @@ public final class ControlCognitionActivity extends Activity {
             catch(RuntimeException unavailable){showNotice("Open Control Chat to take a reviewed photo.");}
         }));
         gap(sensors,12);sensors.addView(button("Review Android sensor permissions",()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))));card(sensors);
+        ElysiumInitiative.Proposal suggestion=initiative;
+        if(suggestion!=null&&!prefs.getBoolean("quiet",false)&&!suggestion.digest().equals(initiativeReviewed(prefs).opt(suggestion.id()))){
+            LinearLayout initiativeCard=card(suggestion.title(),suggestion.detail());
+            gap(initiativeCard,12);initiativeCard.addView(button("Review",()->reviewInitiative(suggestion,prefs,true)));
+            gap(initiativeCard,8);initiativeCard.addView(button("Dismiss",()->reviewInitiative(suggestion,prefs,false)));card(initiativeCard);
+        }
         JSONObject affect=state.optJSONObject("affect");
         JSONObject personality=affect==null?null:affect.optJSONObject("personality");
         LinearLayout continuity=card("Continuity","Computational affect shapes expression. Task verification, permissions and factual evidence retain their separate authority.");
         if(affect!=null){gap(continuity,12);continuity.addView(button("View current state",()->showEvidence("Shared computational state",affect)));}if(personality!=null&&personality.length()>0){gap(continuity,8);continuity.addView(button("View developing personality",()->showResult("Developing personality",personality)));}card(continuity);
+    }
+    private static JSONObject initiativeReviewed(SharedPreferences prefs){
+        try{return new JSONObject(prefs.getString("initiative_reviewed","{}"));}
+        catch(Exception malformed){return new JSONObject();}
+    }
+    private void reviewInitiative(ElysiumInitiative.Proposal proposal,SharedPreferences prefs,boolean open){
+        if(!alive||!started||!"Presence".equals(tab)||proposal!=initiative||prefs.getBoolean("quiet",false))return;
+        if(!proposal.current(state)){initiative=null;renderBody();refresh();return;}
+        try{
+            JSONObject task=state.getJSONArray("tasks").getJSONObject(proposal.index());
+            prefs.edit().putString("initiative_reviewed",proposal.reviewed(initiativeReviewed(prefs)).toString()).apply();
+            initiative=null;renderBody();
+            if(open)showResult(proposal.title(),task.getJSONObject("result"),new WorkEvidence(proposal.index()).withInitiative(proposal),workResultPreview(task.optString("operation"),task,50000));
+            refresh();
+        }catch(Exception withdrawn){showNotice("The retained result is no longer available.");refresh();}
     }
     private void chooseContextualClip(ElysiumCharacter.Selected selected){
         if(!alive||!started||!"Presence".equals(tab)||!characters.canFloat(selected))return;

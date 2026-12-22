@@ -1,0 +1,95 @@
+package com.asterion.control;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Comparator;
+import java.util.Set;
+
+/** Propose review of a settled, actual cognitive outcome. This is presentation,
+ * not authorization to run an action, accept a model, or publish a revision. */
+final class ElysiumInitiative {
+    private ElysiumInitiative(){}
+    static boolean visible(JSONObject task){
+        if(task==null||"revoked".equals(task.opt("operation")))return false;
+        for(String flag:new String[]{"deletionPending","withheld","redacted","deleted","hidden","revoked"})
+            if(task.has(flag)&&!Boolean.FALSE.equals(task.opt(flag)))return false;
+        return true;
+    }
+    private static boolean settled(JSONObject row){
+        return visible(row)&&Set.of("blocked","completed").contains(row.optString("status"))
+            &&row.optString("requestedControl","").isEmpty()
+            &&!row.optBoolean("continuationPending",false)&&!row.optBoolean("cognitiveContinuationPending",false)
+            &&row.optString("operation","").startsWith("cognition.");
+    }
+    private record Candidate(int index,String id,long created,int priority,long updated,String title,String detail,JSONObject result){}
+    record Proposal(int index,String id,long created,String digest,String title,String detail){
+        boolean current(JSONObject snapshot){
+            if(snapshot==null||snapshot.has("error"))return false;
+            JSONArray rows=snapshot.optJSONArray("tasks");
+            JSONObject row=rows==null?null:rows.optJSONObject(index);
+            if(!settled(row)||!id.equals(row.opt("id"))||created!=row.optLong("createdAt",-1))return false;
+            int matches=0;
+            for(int i=0;i<rows.length();i++){JSONObject other=rows.optJSONObject(i);if(other!=null&&id.equals(other.opt("id")))matches++;}
+            if(matches!=1)return false;
+            Candidate candidate=candidate(index,row);
+            if(candidate==null||!title.equals(candidate.title))return false;
+            try{return digest.equals(ControlCognitiveTasks.requestSha256(candidate.result));}
+            catch(Exception unavailable){return false;}
+        }
+        JSONObject reviewed(JSONObject prior)throws Exception{
+            JSONObject copy=prior==null?new JSONObject():new JSONObject(prior.toString());
+            return copy.put(id,digest);
+        }
+    }
+    private static Candidate candidate(int index,JSONObject row){
+        if(!settled(row)||!(row.opt("id") instanceof String id)||!id.matches("[A-Za-z0-9._:-]{1,200}"))return null;
+        long created=row.optLong("createdAt",-1),updated=row.optLong("updatedAt",-1);
+        if(created<=0||updated<created)return null;
+        JSONObject result=row.optJSONObject("result");
+        if(result==null||!Boolean.TRUE.equals(result.opt("ok"))||
+            result.has("hostRejectedResult")&&!Boolean.FALSE.equals(result.opt("hostRejectedResult")))return null;
+        String operation=row.optString("operation"),state=result.optString("state"),title,detail;
+        JSONObject assessment=result.optJSONObject("detail"),answers=result.optJSONObject("answers"),
+            gap=answers==null?null:answers.optJSONObject("evidenceGap"),plans=result.optJSONObject("capabilityPlans");
+        if("cognition.engineering.repository.repair_workflow".equals(operation)&&"repository-revision-assessed".equals(state)&&
+            assessment!=null&&Boolean.TRUE.equals(assessment.opt("declaredCasesPassed"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))){
+            title="A source repair is ready to review";detail="The retained candidate passed its supplied native checks. It has not been published or fully qualified.";
+        }else if(gap!=null&&"asterion.control.evidence-gap/1".equals(gap.opt("schema"))&&
+            Boolean.FALSE.equals(gap.opt("observationEstablished"))&&Boolean.FALSE.equals(gap.opt("externalEffectsAuthorized"))){
+            title="I found missing evidence";detail="An unresolved objective has a specific observation to investigate. No external search has been started.";
+        }else if(plans!=null&&Boolean.FALSE.equals(plans.opt("contextualMeaningIsAcquired"))&&
+            plans.optJSONArray("contextualMeaningCandidates")!=null&&plans.optJSONArray("contextualMeaningCandidates").length()>0){
+            title="A possible interpretation needs clarification";detail="Context supports possible readings, but their meaning has not been learned or accepted.";
+        }else if("generalized-and-validated-on-supplied-evidence".equals(state)&&
+            Boolean.TRUE.equals(result.opt("allMatchingBindingsChecked"))&&Boolean.FALSE.equals(result.opt("hostAuthorityGranted"))){
+            title="A learned transition is ready to review";detail="The candidate matched its supplied independent evidence. It is not authorized to act.";
+        }else return null;
+        return new Candidate(index,id,created,row.optInt("priority",0),updated,title,detail,result);
+    }
+    static Proposal select(JSONObject snapshot,JSONObject reviewed,boolean quiet){
+        if(quiet||snapshot==null||snapshot.has("error"))return null;
+        JSONArray tasks=snapshot.optJSONArray("tasks");
+        if(tasks==null)return null;
+        HashMap<String,Integer> ids=new HashMap<>();
+        ArrayList<Candidate> candidates=new ArrayList<>();
+        for(int i=0;i<tasks.length();i++){
+            JSONObject row=tasks.optJSONObject(i);
+            if(row!=null&&row.opt("id") instanceof String id)ids.merge(id,1,Integer::sum);
+            Candidate candidate=candidate(i,row);if(candidate!=null)candidates.add(candidate);
+        }
+        candidates.sort(Comparator.comparingInt(Candidate::priority).reversed()
+            .thenComparing(Comparator.comparingLong(Candidate::updated).reversed()).thenComparing(Candidate::id));
+        for(Candidate candidate:candidates){
+            if(ids.getOrDefault(candidate.id,0)!=1)continue;
+            try{
+                String digest=ControlCognitiveTasks.requestSha256(candidate.result);
+                if(reviewed==null||!digest.equals(reviewed.opt(candidate.id)))
+                    return new Proposal(candidate.index,candidate.id,candidate.created,digest,candidate.title,candidate.detail);
+            }catch(Exception invalid){/* A result without a verifiable identity is not a suggestion. */}
+        }
+        return null;
+    }
+}
