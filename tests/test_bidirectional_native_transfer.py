@@ -167,6 +167,12 @@ def test_receive_stops_at_exact_checkpoint_when_owner_cancels_during_route_loss(
     assert row["bytes_sent"]==t.CHUNK and peer.offsets==[0,t.CHUNK]
     assert not dest.exists()
     assert next(tmp_path.glob(".asterion-export-*.part")).read_bytes()==DATA[:t.CHUNK]
+    assert journal.get_transfer_receipt(key)["stop_requested"] is True
+    t._jobs.clear()
+    with pytest.raises(HTTPException) as stopped:
+        receive(dest,expected_id=key)
+    assert stopped.value.status_code==409
+    assert peer.offsets==[0,t.CHUNK]
 
 
 def test_receive_does_not_follow_replaced_pairing_during_recovery(receiver,tmp_path,monkeypatch):

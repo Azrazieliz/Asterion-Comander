@@ -297,7 +297,7 @@ def save_transfer_receipt(row: dict) -> dict:
             "created_at","updated_at","result","error","transport","recovered_bytes",
             "phone_transfer_id","sha256","direction","export_id","destination_key","destination_parent_key","pairing_key",
             "publication_pending","staging_file_key","prefix_sha256","source_key","transfer_protocol","prepared_bundle_sha256",
-            "cancellation_requested",
+            "cancellation_requested","stop_requested","stop_requested_at","remote_cancel_dispatched",
             "expected_export_name","expected_export_size","expected_export_sha256")
     record={k:row[k] for k in fields if k in row}
     if record.get("error"):
@@ -325,6 +325,15 @@ def save_transfer_receipt(row: dict) -> dict:
                                   "expected_export_name","expected_export_size","expected_export_sha256"):
                         if field in previous and previous[field]!=record.get(field):
                             raise ValueError("Transfer receipt identity changed")
+                    # Stop survives stale progress and worker epochs. A queued
+                    # successor cannot regain mutation authority by rewriting it.
+                    for field in ("stop_requested","remote_cancel_dispatched"):
+                        if previous.get(field) is True:record[field]=True
+                    if previous.get("stop_requested_at") is not None:
+                        record["stop_requested_at"]=previous["stop_requested_at"]
+                    if previous.get("stop_requested") is True and record.get("state")=="queued":
+                        db.execute("COMMIT")
+                        return previous
                     # An earlier status read may arrive after a later terminal
                     # observation. Never downgrade verified terminal evidence.
                     if previous["state"] in ("completed","failed","cancelled") or (
@@ -336,10 +345,51 @@ def save_transfer_receipt(row: dict) -> dict:
                          (record.get("bytes_sent",0)==previous.get("bytes_sent",0) and
                           record["prefix_sha256"]!=previous["prefix_sha256"]))):
                         raise ValueError("Verified transfer prefix changed")
+                encoded=json.dumps(record,ensure_ascii=False,separators=(",",":"),allow_nan=False)
+                if len(encoded.encode("utf-8"))>16384:
+                    raise ValueError("Transfer receipt exceeds metadata budget")
                 db.execute("INSERT INTO transfer_receipts VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET worker_epoch=excluded.worker_epoch,receipt=excluded.receipt",
                            (ident,_EPOCH,encoded))
                 db.execute("COMMIT")
                 return record
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+        finally:db.close()
+
+def request_transfer_stop(ident: str, *, claim_remote_cancel: bool=False) -> dict | None:
+    """Atomically withdraw authority using the latest receipt, not a stale snapshot.
+
+    An optional remote claim is returned once; an uncertain dispatch can only
+    be reconciled, never retried under the same transfer identity.
+    """
+    if not isinstance(ident,str) or not _SAFE.fullmatch(ident):
+        return None
+    with _GUARD:
+        db=_connection()
+        try:
+            _transfer_table(db)
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                row=db.execute("SELECT receipt FROM transfer_receipts WHERE id=?",(ident,)).fetchone()
+                if not row:
+                    db.execute("COMMIT")
+                    return None
+                receipt=json.loads(row[0])
+                if receipt["state"] in ("completed","failed","cancelled"):
+                    db.execute("COMMIT")
+                    return None if claim_remote_cancel else receipt
+                if claim_remote_cancel and receipt.get("remote_cancel_dispatched") is True:
+                    db.execute("COMMIT")
+                    return None
+                receipt["stop_requested"]=True
+                receipt.setdefault("stop_requested_at",time.time())
+                if claim_remote_cancel:receipt["remote_cancel_dispatched"]=True
+                encoded=json.dumps(receipt,ensure_ascii=False,separators=(",",":"),allow_nan=False)
+                if len(encoded.encode("utf-8"))>16384:raise ValueError("Transfer receipt exceeds metadata budget")
+                db.execute("UPDATE transfer_receipts SET receipt=? WHERE id=?",(encoded,ident))
+                db.execute("COMMIT")
+                return receipt
             except BaseException:
                 db.execute("ROLLBACK")
                 raise

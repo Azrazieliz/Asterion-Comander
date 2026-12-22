@@ -238,7 +238,12 @@ def test_uncertain_worker_releases_queue_slot(tmp_path,monkeypatch):
     t._run_copy("job",tmp_path/"file","name",{},threading.Event())
     assert t.transfer_status("job")["state"]=="outcome_unknown"
     assert not t.transfer_status("job")["worker_active"]
-    assert t.cancel_transfer("job")=={"ok":False,"state":"outcome_unknown"}
+    import pytest
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as unavailable:
+        t.cancel_transfer("job")
+    assert unavailable.value.status_code==503
+    assert "job" not in t._cancels
 
 
 def test_transfer_falls_back_to_original_wss_on_read_only_probe():
@@ -379,7 +384,9 @@ def test_worker_restart_retains_receipt_without_replay(tmp_path,monkeypatch):
     assert result["bytes_sent"]==2
     assert result["worker_active"] is False
     assert "token" not in result and "source_path" not in result
-    assert t.cancel_transfer(ident)=={"ok":False,"state":"outcome_unknown"}
+    assert t.cancel_transfer(ident)=={"ok":True,"state":"outcome_unknown","stop_requested":True}
+    assert j.get_transfer_receipt(ident)["stop_requested"] is True
+    assert j.get_transfer_receipt(ident)["bytes_sent"]==2
 
 def test_restarted_transfer_can_read_verified_android_completion(tmp_path,monkeypatch):
     from asterion_remote import native_transfer as t, session_journal as j
@@ -1032,3 +1039,37 @@ def test_legacy_fresh_start_can_omit_its_initial_zero(tmp_path, monkeypatch):
     assert saved["state"] == "completed" and saved["phone_transfer_id"] == "legacy-key"
     assert calls == [("GET", "/health"), ("POST", "/transfer/start"), ("PUT", "/transfer/chunk/legacy-key"),
                      ("POST", "/transfer/finish/legacy-key")]
+
+
+def test_durable_stop_survives_stale_progress_and_remote_claim(tmp_path,monkeypatch):
+    from asterion_remote import session_journal as j
+    monkeypatch.setenv("ASTERION_DIAGNOSTIC_ROOT",str(tmp_path))
+    row={"id":"b"*32,"direction":"pc_to_phone","state":"transferring",
+         "size":8,"bytes_sent":4,"updated_at":1}
+    j.save_transfer_receipt(row)
+    stopped=j.request_transfer_stop(row["id"])
+    assert stopped["stop_requested"] is True
+    late=j.save_transfer_receipt(dict(row,bytes_sent=6,updated_at=2))
+    assert late["stop_requested"] is True
+    assert late["stop_requested_at"]==stopped["stop_requested_at"]
+    claimed=j.request_transfer_stop(row["id"],claim_remote_cancel=True)
+    assert claimed["remote_cancel_dispatched"] is True
+    assert j.request_transfer_stop(row["id"],claim_remote_cancel=True) is None
+    monkeypatch.setattr(j,"_EPOCH","new-worker")
+    assert j.get_transfer_receipt(row["id"])["remote_cancel_dispatched"] is True
+    queued=j.save_transfer_receipt(dict(late,state="queued",remote_cancel_dispatched=False))
+    assert queued["state"]!="queued"
+    assert queued["remote_cancel_dispatched"] is True
+
+
+def test_stopped_forward_transfer_cannot_resume_after_restart(tmp_path,monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+    t,j,src,ident,_=_resume_fixture(tmp_path,monkeypatch)
+    assert t.cancel_transfer(ident)["stop_requested"] is True
+    monkeypatch.setattr(j,"_EPOCH","new-worker")
+    monkeypatch.setattr(t.httpx,"Client",lambda **kw:pytest.fail("Stopped transfer must not contact phone"))
+    with pytest.raises(HTTPException) as stopped:
+        t.resume_transfer(ident,t.ResumeTransferRequest(pc_path=str(src)),lambda _:src)
+    assert stopped.value.status_code==409
+    assert j.get_transfer_receipt(ident)["bytes_sent"]==2

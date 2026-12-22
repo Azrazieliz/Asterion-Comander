@@ -116,6 +116,11 @@ def _update(key: str, **values):
             row.update(durable)
             raise RuntimeError("Transfer outcome uncertain: receipt advanced")
         row.update(candidate)
+        # Keep local diagnostic context, but never lose durable Stop authority.
+        for field in ("stop_requested","stop_requested_at","remote_cancel_dispatched"):
+            if field in durable:row[field]=durable[field]
+        if durable.get("stop_requested") is True and key in _cancels:
+            _cancels[key].set()
 
 class _TransferTransport:
     """Use the existing paired LAN and authenticated native WSS, never GitHub bytes.
@@ -696,11 +701,19 @@ def _copy(key: str, path: Path, name: str, paired: dict, cancel: threading.Event
             # hashing must not erase the existing partial Android receipt.
             label="outcome_unknown"
         cancellation_pending=False
+        if aborted:
+            with _guard:
+                durable=session_journal.request_transfer_stop(key)
+                if durable is not None:_jobs[key].update(durable)
         if transfer_id and aborted and not cancelled:
             try:
                 with httpx.Client(timeout=4,trust_env=False,follow_redirects=False) as c:
                     route=_TransferTransport(c,base,paired["token"],phone_pairing)
                     route.get(base+"/health",headers=headers).raise_for_status()
+                    claim=session_journal.request_transfer_stop(key,claim_remote_cancel=True)
+                    if claim is None or claim.get("phone_transfer_id")!=transfer_id or not _paired_receipt(claim,paired):
+                        raise RuntimeError("No exact new cancellation claim")
+                    with _guard:_jobs[key].update(claim)
                     reply=route.post(base+"/transfer/cancel/"+transfer_id,json={},headers=headers)
                     reply.raise_for_status()
                     receipt=reply.json()
@@ -823,6 +836,8 @@ def resume_transfer(key: str,data: ResumeTransferRequest,safe_path):
         if record is None:raise HTTPException(404,"Unknown transfer")
         if not _paired_receipt(record,paired):
             raise HTTPException(409,"Original transfer pairing cannot be verified; no resume dispatched")
+        if record.get("stop_requested") is True:
+            raise HTTPException(409,"Transfer was stopped; only receipt review is allowed")
         identity=record.get("phone_transfer_id")
         digest=record.get("sha256")
         if (record.get("direction")=="phone_to_pc" or record.get("state")!="outcome_unknown" or not isinstance(identity,str)
@@ -846,9 +861,9 @@ def resume_transfer(key: str,data: ResumeTransferRequest,safe_path):
             persisted=session_journal.save_transfer_receipt(candidate)
         except Exception as exc:
             raise HTTPException(503,"Transfer receipt storage unavailable; nothing resumed") from exc
-        if persisted.get("state")!="queued":
+        if persisted.get("state")!="queued" or persisted.get("stop_requested") is True:
             raise HTTPException(409,"Transfer receipt advanced; refresh its status")
-        _jobs[key]=candidate
+        _jobs[key]=persisted
         cancel=threading.Event()
         _cancels[key]=cancel
         _active_sources[key]=(str(source.resolve()),name)
@@ -976,9 +991,23 @@ def cancel_transfer(key: str):
         if job is None:
             job=session_journal.get_transfer_receipt(key)
             if job is None:raise HTTPException(404,"Unknown transfer")
-        if key not in _cancels or job["state"] in ("completed","failed","cancelled"):
+        if job["state"] in ("completed","failed","cancelled"):
             return {"ok":False,"state":job["state"]}
-        _cancels[key].set()
+        active=key in _cancels
+        try:
+            stopped=session_journal.request_transfer_stop(key)
+        except Exception as exc:
+            if active:_cancels[key].set()
+            raise HTTPException(503,"Transfer Stop storage unavailable; local execution withdrawn") from exc
+        if not stopped:
+            if active:_cancels[key].set()
+            raise HTTPException(503,"Transfer Stop receipt unavailable")
+        if key in _jobs:_jobs[key].update(stopped)
+        if active:_cancels[key].set()
+        if stopped["state"] in ("completed","failed","cancelled"):
+            return {"ok":False,"state":stopped["state"]}
+        if not active:
+            return {"ok":True,"state":"outcome_unknown","stop_requested":True}
     return {"ok":True,"state":"cancelling"}
 
 
@@ -1312,6 +1341,10 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
     except Exception as e:
         # Keep committed bytes for an explicit resume. Never replay a
         # publication, delete the original Android file or replace a target.
+        if cancel.is_set():
+            with _guard:
+                durable=session_journal.request_transfer_stop(key)
+                if durable is not None:_jobs[key].update(durable)
         _update(key,state="outcome_unknown",error=type(e).__name__+": "+str(e)[:160])
     finally:
         _release_worker(key)
@@ -1393,6 +1426,8 @@ def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expect
                 # A lost acknowledgement followed by the same Receive request
                 # is a status lookup, never permission to replay the operation.
                 return {"id":key,"status":prior["state"],"direction":"phone_to_pc"}
+            if prior.get("stop_requested") is True:
+                raise HTTPException(409,"Transfer was stopped; only receipt review is allowed")
             if prior.get("state")!="outcome_unknown":
                 raise HTTPException(409,"Retained export cannot resume")
             if prior.get("destination_parent_key",parent_key)!=parent_key:
@@ -1413,7 +1448,7 @@ def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expect
                           expected_export_sha256=expected_export[2])
         try:
             saved=session_journal.save_transfer_receipt(record)
-            if saved.get("state")!="queued":raise RuntimeError("Retained receipt advanced")
+            if saved.get("state")!="queued" or saved.get("stop_requested") is True:raise RuntimeError("Retained receipt advanced")
         except Exception as exc:
             raise HTTPException(503,"Transfer receipt storage unavailable; nothing submitted") from exc
         _jobs[key]=record
