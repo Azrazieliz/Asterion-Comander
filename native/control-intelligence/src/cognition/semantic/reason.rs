@@ -172,6 +172,16 @@ impl ReasonState{
         else{return Ok(false);}
         self.work=next_work;Ok(true)
     }
+    /// Next potentially matching belief in original monotonic slot order.
+    /// Both polarities are considered; the full query unifier still decides.
+    pub(crate) fn next_query_candidate(&self,query:&Atom,at:usize)->Option<usize>{
+        let bindings=Bindings::new();let opposite=query.opposite();
+        let same=candidate_slots(&self.index,&self.scalar_index,self.scalar_join_profile,query,&bindings);
+        let other=candidate_slots(&self.index,&self.scalar_index,self.scalar_join_profile,&opposite,&bindings);
+        let a=same.get(same.partition_point(|slot|*slot<at)).copied();
+        let b=other.get(other.partition_point(|slot|*slot<at)).copied();
+        match(a,b){(Some(a),Some(b))=>Some(a.min(b)),(a,b)=>a.or(b)}
+    }
     pub fn query(&self,query:&Atom,time:Option<i64>)->Result<Value,String>{
         query.validate(false)?;let mut answers=Vec::new();let mut negative=Vec::new();let mut conditional=Vec::new();
         for b in self.beliefs.iter().flatten(){if !b.valid.contains(time){continue;}

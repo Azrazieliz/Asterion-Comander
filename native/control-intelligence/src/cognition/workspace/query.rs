@@ -81,7 +81,8 @@ impl Solution{
 }
 fn false_value(value:&bool)->bool{!*value}
 fn is_zero(value:&u8)->bool{*value==0}
-const SCHEMA:&str="asterion.control.conjunctive-query/3";
+const SCHEMA:&str="asterion.control.conjunctive-query/4";
+const INDEXED_JOIN_SCHEMA:&str="asterion.control.conjunctive-query/3";
 const LEGACY_SCHEME:&str="asterion.control.conjunctive-query/2";
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct State{
@@ -90,11 +91,12 @@ struct State{
     #[serde(default,skip_serializing_if="Option::is_none")] excluded:Option<Value>,
     #[serde(default,skip_serializing_if="false_value")] source_conditional:bool,
     #[serde(default,skip_serializing_if="is_zero")] join_index_profile:u8,
+    #[serde(default,skip_serializing_if="is_zero")] indexed_scan_profile:u8,
     work:u64,
 }
 impl State{
     fn start(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,excluded:Option<&Value>,projection:Projection)->Self{
-        Self{schema:SCHEMA.into(),revision:knowledge.revision.clone(),queries:queries.to_vec(),time,excluded:excluded.cloned(),source_conditional:projection==Projection::SourceConditional,join_index_profile:1,stage:"scan".into(),slot:0,query:0,
+        Self{schema:SCHEMA.into(),revision:knowledge.revision.clone(),queries:queries.to_vec(),time,excluded:excluded.cloned(),source_conditional:projection==Projection::SourceConditional,join_index_profile:1,indexed_scan_profile:1,stage:"scan".into(),slot:0,query:0,
             summaries:vec![Summary::default();queries.len()],solutions:vec![Solution::root()],next:vec![],solution:0,candidate:0,work:0}
     }
     fn migrate(&mut self)->bool{
@@ -127,17 +129,9 @@ impl State{
         }
         false
     }
-    fn step(&mut self,knowledge:&ReasonState,projection:Projection)->Result<(),String>{
-        match self.stage.as_str(){
-            "scan"=>{
-                if self.slot==knowledge.beliefs.len(){
-                    self.stage=if projection==Projection::GroundedAlternatives{"complete"}else{"join"}.into();
-                    self.query=0;
-                }
-                else if self.query==self.queries.len(){self.slot+=1;self.query=0;}
-                else{
-                    let query=&self.queries[self.query];let summary=&mut self.summaries[self.query];
-                    if let Some(b)=&knowledge.beliefs[self.slot]{if b.valid.contains(self.time){
+    fn scan_belief(&mut self,knowledge:&ReasonState,query_index:usize,slot:usize)->Result<(),String>{
+                    let query=&self.queries[query_index];let summary=&mut self.summaries[query_index];
+                    if let Some(b)=&knowledge.beliefs[slot]{if b.valid.contains(self.time){
                         let mut bindings=Bindings::new();let same=semantic::unify_atom(query,&b.atom,&mut bindings)?;
                         let mut opposite_bindings=Bindings::new();let opposite=semantic::unify_atom(&query.opposite(),&b.atom,&mut opposite_bindings)?;
                         // Apply before recording either polarity so a conflict
@@ -158,8 +152,23 @@ impl State{
                             }
                             else{summary.opposites.entry(b.atom.key()).or_default().push(evidence);summary.negative.push(candidate);}
                         }
-                    }}self.query+=1;
-                }
+                    }}
+        Ok(())
+    }
+    fn step(&mut self,knowledge:&ReasonState,projection:Projection)->Result<(),String>{
+        match self.stage.as_str(){
+            "scan"=>{
+                if self.indexed_scan_profile==1{
+                    if self.query==self.queries.len(){
+                        self.stage=if projection==Projection::GroundedAlternatives{"complete"}else{"join"}.into();
+                        self.query=0;self.slot=0;
+                    }else if let Some(slot)=knowledge.next_query_candidate(&self.queries[self.query],self.slot){
+                        self.scan_belief(knowledge,self.query,slot)?;self.slot=slot+1;
+                    }else{self.query+=1;self.slot=0;}
+                }else if self.slot==knowledge.beliefs.len(){
+                    self.stage=if projection==Projection::GroundedAlternatives{"complete"}else{"join"}.into();self.query=0;
+                }else if self.query==self.queries.len(){self.slot+=1;self.query=0;}
+                else{self.scan_belief(knowledge,self.query,self.slot)?;self.query+=1;}
             },
             "join"=>{
                 if self.query==self.queries.len(){self.stage="complete".into();}
@@ -290,17 +299,18 @@ pub(in crate::cognition) fn execute(knowledge:&ReasonState,queries:&[Atom],time:
         return Err("E_TYPE: separate grounded alternatives required".into());
     }
     let (mut s,restarted_join)=if let Some(v)=checkpoint{let mut s:State=decode(v,"conjunctive query checkpoint")?;
-        if !matches!(s.schema.as_str(),SCHEMA|LEGACY_SCHEME|"asterion.control.conjunctive-query/1")||s.revision!=knowledge.revision||s.queries!=queries||s.excluded.as_ref()!=excluded||s.time!=time||s.summaries.len()!=queries.len()||s.slot>knowledge.beliefs.len()||s.query>queries.len()||s.solution>s.solutions.len(){
+        if !matches!(s.schema.as_str(),SCHEMA|INDEXED_JOIN_SCHEMA|LEGACY_SCHEME|"asterion.control.conjunctive-query/1")||s.revision!=knowledge.revision||s.queries!=queries||s.excluded.as_ref()!=excluded||s.time!=time||s.summaries.len()!=queries.len()||s.slot>knowledge.beliefs.len()||s.query>queries.len()||s.solution>s.solutions.len(){
             return Err("E_CONTINUATION: query input identity or cursor".into());
         }
-        if s.join_index_profile>1||(s.schema==SCHEMA&&s.join_index_profile!=1)||
+        if s.join_index_profile>1||s.indexed_scan_profile>1||(s.schema==SCHEMA&&(s.join_index_profile!=1||s.indexed_scan_profile!=1))||
+            (s.schema!=SCHEMA&&s.indexed_scan_profile!=0)||
             (s.schema=="asterion.control.conjunctive-query/1"&&s.join_index_profile!=0){
             return Err("E_CONTINUATION: unsupported conjunctive index profile".into());
         }
         // The intermediate /2 indexed cursor preserves exactly the same new
         // witness offsets. Upgrade its version rather than allowing an older
         // runtime to interpret those offsets as legacy full-scan positions.
-        if s.schema==LEGACY_SCHEME&&s.join_index_profile==1{s.schema=SCHEMA.into();}
+        if s.schema==LEGACY_SCHEME&&s.join_index_profile==1{s.schema=INDEXED_JOIN_SCHEMA.into();}
         if s.schema!=SCHEMA&&!matches!(s.stage.as_str(),"scan"|"join"|"complete"){
             return Err("E_CONTINUATION: legacy query phase".into());
         }
@@ -322,7 +332,7 @@ pub(in crate::cognition) fn execute(knowledge:&ReasonState,queries:&[Atom],time:
         if after>rows{size=size.saturating_add((after-rows)as u64*8192);}
     }
     let complete=s.stage=="complete";let answer=if complete{s.answer(knowledge,projection)?}else{Value::Null};
-    Ok(json!({"complete":complete,"answer":answer,"checkpoint":s,"blocker":blocker,"progress":{"workThisGrant":s.work-start,"workTotal":s.work,"previousCandidatesReplayed":if restarted_join{Value::Null}else{json!(0)},"legacyJoinRestarted":restarted_join,"exactScalarJoinIndex":s.join_index_profile==1}}))
+    Ok(json!({"complete":complete,"answer":answer,"checkpoint":s,"blocker":blocker,"progress":{"workThisGrant":s.work-start,"workTotal":s.work,"previousCandidatesReplayed":if restarted_join{Value::Null}else{json!(0)},"legacyJoinRestarted":restarted_join,"exactScalarJoinIndex":s.join_index_profile==1,"indexedBeliefScan":s.indexed_scan_profile==1}}))
 }
 
 #[cfg(test)]
@@ -362,6 +372,10 @@ mod conditional_join_tests{
                     epistemic:Epistemic::Observed,sources:vec![format!("original:{id}")],valid:Interval::default()});
             }
         }
+        // Unrelated facts in a repository must not be rescanned for each
+        // conjunct. They remain intact and visible to any other relevant query.
+        for index in 0..300{let id=format!("unrelated-{index}");facts.push(Fact{id:id.clone(),atom:Atom{predicate:"unrelated".into(),
+            arguments:vec![json!(index)],negative:false},epistemic:Epistemic::Observed,sources:vec![format!("original:{id}")],valid:Interval::default()});}
         let mut knowledge=ReasonState::new(facts,vec![]).unwrap();while knowledge.step().unwrap(){}
         let query=vec![Atom{predicate:"declares".into(),arguments:vec![json!({"var":"file"}),json!({"var":"symbol"})],negative:false},
             Atom{predicate:"path".into(),arguments:vec![json!({"var":"file"}),json!({"var":"path"})],negative:false}];
@@ -374,7 +388,7 @@ mod conditional_join_tests{
             assert_eq!(row["bindings"]["path"],format!("src/{entity}.rs"));assert_eq!(row["evidence"].as_array().unwrap().len(),2);}
         assert!(result["progress"]["workTotal"].as_u64().unwrap()<2000,"{}",result["progress"]);
         // Legacy full-join cursors still produce the identical proof outcome.
-        let mut legacy=State::start(&knowledge,&query,None,None,Projection::Bindings);legacy.schema=LEGACY_SCHEME.into();legacy.join_index_profile=0;
+        let mut legacy=State::start(&knowledge,&query,None,None,Projection::Bindings);legacy.schema=LEGACY_SCHEME.into();legacy.join_index_profile=0;legacy.indexed_scan_profile=0;
         let old=serde_json::to_value(legacy).unwrap();let grant=json!({"work":50000,"memoryBytes":128<<20});
         let old=execute(&knowledge,&query,None,Some(&old),&grant,Projection::Bindings,None,&stop).unwrap();
         assert_eq!(old["answer"],result["answer"]);assert!(old["progress"]["workTotal"].as_u64().unwrap()>10000);
