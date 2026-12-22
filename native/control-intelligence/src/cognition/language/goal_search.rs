@@ -165,11 +165,13 @@ impl Search{
         let input=self.input(&mode,&tuple)?;let descriptor=&self.catalog[concept];let key=raw_key(&json!({"program":descriptor.program_digest,"evidence":descriptor.evidence_digest,"input":input}))?;
         if self.tested.insert(key){self.trial=Some(Trial{concept,mode,refs:tuple,pending:None});}Ok(true)
     }
-    fn replay_steps(&self,found:usize)->Result<Vec<Value>,String>{
+    fn replay_steps(&self,found:usize)->Result<Vec<Value>,String>{self.template_steps(found,false)}
+    fn template_steps(&self,found:usize,portable:bool)->Result<Vec<Value>,String>{
         let mut needed=BTreeSet::new();let mut pending=vec![self.refs[found].node];
         while let Some(node)=pending.pop(){if !needed.insert(node){continue;}if let Some(d)=&self.nodes[node].derived{for id in &d.refs{pending.push(self.refs[*id].node);}}}
         let reference=|id:usize|->Result<Value,String>{let r=self.refs.get(id).ok_or("E_CHECKPOINT: goal replay reference")?;
-            if self.nodes[r.node].derived.is_some(){Ok(json!({"kind":"prior-concept-result","step":format!("goal-node-{}",r.node),"path":r.path}))}else{Ok(self.at(r)?.clone())}};
+            if self.nodes[r.node].derived.is_some(){Ok(json!({"kind":"prior-concept-result","step":format!("goal-node-{}",r.node),"path":r.path}))}
+            else if portable{Ok(json!({"kind":"goal-input","index":r.node,"path":r.path}))}else{Ok(self.at(r)?.clone())}};
         let mut steps=Vec::new();for node in needed{if let Some(d)=&self.nodes[node].derived{
             let c=&self.catalog[d.concept];let input=match &d.mode{Mode::Whole=>reference(d.refs[0])?,Mode::Constant=>Value::Null,
                 Mode::Fields(fields)=>Value::Object(fields.iter().zip(&d.refs).map(|(k,id)|Ok((k.clone(),reference(*id)?))).collect::<Result<serde_json::Map<_,_>,String>>()?)};
@@ -271,13 +273,141 @@ pub(super) fn solve(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if let Some(needed)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(needed.saturating_add((serde_json::to_vec(&state).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8)));}
     let value=if complete{state.reference(state.found.ok_or("E_INVARIANT: achieved goal reference")?)?.clone()}else{Value::Null};
     let mut sources=state.verified["sourceEvidence"].as_array().cloned().unwrap_or_default();let root=request["sourceRoot"].clone();if !sources.contains(&root){sources.push(root);}
+    let template=if complete&&!plan.is_empty(){
+        let found=state.found.ok_or("E_INVARIANT: achieved goal template")?;
+        let mut template=json!({"schema":"asterion.control.grounded-goal-template/1","modelRevision":model.revision,
+            "inputCount":inputs.len(),"steps":state.template_steps(found,true)?,"resultPath":state.refs[found].path,"sourceEvidence":sources,
+            "activationAuthorized":false});
+        template["digest"]=json!(raw_key(&template)?);template
+    }else{Value::Null};
     state.seal()?;
     Ok(json!({"state":if complete{"goal-achieved"}else if exhausted{"unresolved"}else{"suspended"},"complete":complete,"objectiveComplete":complete,
         "result":value,"discoveredComposition":plan,"independentReplayVerified":complete,"replayEvidence":state.verified,
+        "reusableTemplate":template,"reusedTemplate":false,
         "sourceRoot":request["sourceRoot"],"sourceEvidence":sources,"externalEffectsAuthorized":false,"generalConceptualUnderstandingQualified":false,
         "goalCriteriaIndependentlyReplayed":if complete{goal.criteria().len()}else{0},
         "scope":"exact value or conjunction of independently grounded Boolean criteria over observed pure concept computations; no unrestricted problem-solving claim",
         "goalCriterionIndependentlyReplayed":complete&&!goal.criteria().is_empty(),
         "blocker":blocker,"checkpoint":state,"progress":{"workThisGrant":state.work-start,"workTotal":state.work,"nativeStepsTotal":state.native_steps,
             "conceptTrials":state.trials,"criterionRejectedValues":state.criterion_rejected,"inapplicableTrials":state.rejected,"distinctValueReferences":state.refs.len(),"epochs":state.epochs}}))
+}
+
+/// A prior successful derivation is a reusable hypothesis. Replace only
+/// original input locations, execute with the new inputs, and independently
+/// replay the result and all current goal criteria. A mismatch falls back to
+/// fresh discovery; a prior successful result is never a new proof.
+#[derive(Clone,Debug,Serialize,Deserialize)]
+struct Reuse{
+    schema:String,binding:String,phase:String,first:Value,replay:Value,pending:Option<Value>,
+    first_criteria:Vec<Value>,replay_criteria:Vec<Value>,criterion:usize,work:u64,native_steps:u64,compose_progress:u64,digest:String,
+}
+impl Reuse{
+    fn seal(&mut self)->Result<(),String>{self.digest.clear();self.digest=raw_key(&serde_json::to_value(&*self).map_err(|e|e.to_string())?)?;Ok(())}
+}
+fn bind_template(value:&Value,inputs:&[Value])->Option<Value>{
+    if value["kind"]=="goal-input"{
+        let object=value.as_object()?;if object.len()!=3{return None;}
+        let index=value["index"].as_u64()? as usize;let path=value["path"].as_str()?;
+        return inputs.get(index)?.pointer(path).filter(|v|safe_value(v)).cloned();
+    }
+    if value["kind"]=="prior-concept-result"{return Some(value.clone());}
+    match value{
+        Value::Array(values)=>Some(Value::Array(values.iter().map(|v|bind_template(v,inputs)).collect::<Option<Vec<_>>>()?)),
+        Value::Object(object)=>Some(Value::Object(object.iter().map(|(key,value)|Some((key.clone(),bind_template(value,inputs)?))).collect::<Option<serde_json::Map<_,_>>>()?)),
+        _=>Some(value.clone()),
+    }
+}
+fn reuse_unresolved(reason:&str,work:u64,native:u64)->Value{
+    json!({"state":"reuse-not-applicable","complete":false,"objectiveComplete":false,"reason":reason,
+        "independentReplayVerified":false,"externalEffectsAuthorized":false,
+        "progress":{"workThisGrant":work,"nativeStepsTotal":native}})
+}
+pub(super) fn reuse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let model=read_model(request)?;let inputs=array(request,"inputs")?;let goal=Goal::read(request,&model)?;text(request,"sourceRoot")?;
+    let template=&request["template"];let mut unsigned=template.clone();
+    if let Some(fields)=unsigned.as_object_mut(){fields.remove("digest");}
+    if template["schema"]!="asterion.control.grounded-goal-template/1"||template["modelRevision"]!=model.revision||
+        template["activationAuthorized"]!=false||template["digest"]!=json!(raw_key(&unsigned)?)||
+        template["inputCount"].as_u64()!=Some(inputs.len() as u64)||inputs.iter().any(|v|!safe_value(v)){
+        return Ok(reuse_unresolved("template or input identity not applicable",0,0));
+    }
+    let Some(rows)=template["steps"].as_array().filter(|v|!v.is_empty())else{return Ok(reuse_unresolved("no reusable derivation",0,0));};
+    let Some(path)=template["resultPath"].as_str()else{return Ok(reuse_unresolved("missing output projection",0,0));};
+    let mut steps=Vec::new();
+    for row in rows{
+        if goal.excluded(row["programDigest"].as_str().unwrap_or(""),row["evidenceDigest"].as_str().unwrap_or("")){
+            return Ok(reuse_unresolved("current independent criterion cannot generate a candidate",0,0));
+        }
+        let Some(input)=bind_template(&row["input"],inputs)else{return Ok(reuse_unresolved("new inputs do not supply a prior reference",0,0));};
+        let mut step=row.clone();step["input"]=input;steps.push(step);
+    }
+    let binding=raw_key(&json!({"goal":binding(request,&model)?,"template":template["digest"],"steps":steps}))?;
+    let mut state=if let Some(cursor)=request.get("checkpoint"){
+        let mut state:Reuse=serde_json::from_value(cursor.clone()).map_err(|e|e.to_string())?;let pin=state.digest.clone();state.seal()?;
+        if state.schema!="asterion.control.grounded-goal-reuse/1"||state.binding!=binding||state.digest!=pin||
+            !matches!(state.phase.as_str(),"first-compose"|"first-criteria"|"replay-compose"|"replay-criteria")||state.criterion>goal.criteria().len(){
+            return Err("E_REVISION: changed grounded goal reuse continuation".into());
+        }state
+    }else{Reuse{schema:"asterion.control.grounded-goal-reuse/1".into(),binding,phase:"first-compose".into(),first:Value::Null,replay:Value::Null,
+        pending:None,first_criteria:vec![],replay_criteria:vec![],criterion:0,work:0,native_steps:0,compose_progress:0,digest:String::new()}};
+    let limit=request["grant"]["steps"].as_u64().unwrap_or(4096);
+    let execution=request["grant"]["executionSteps"].as_u64().unwrap_or(512);
+    let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
+    if limit==0||execution==0||memory==0{return Err("E_RESOURCE: positive renewable template replay grant required".into());}
+    let start=state.work;let mut blocker=Value::Null;let mut verified=false;
+    while state.work-start<limit{
+        if cancel.load(Ordering::Acquire){blocker=json!({"kind":"interrupted"});break;}
+        let resident=(serde_json::to_vec(&state).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
+        if resident>=memory{blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(1)});break;}
+        state.work=state.work.checked_add(1).ok_or("E_RESOURCE: template replay work counter")?;
+        if state.phase.ends_with("-compose"){
+            let first=state.phase=="first-compose";
+            let mut q=json!({"model":model,"steps":steps,"grant":{"steps":1,"executionSteps":execution,"memoryBytes":memory-resident}});
+            if let Some(cp)=&state.pending{q["checkpoint"]=cp.clone();}
+            let mut result=super::grounding::compose(&q,cancel)?;
+            let native=result["progress"]["nativeStepsTotal"].as_u64().unwrap_or(state.compose_progress);
+            state.native_steps=state.native_steps.saturating_add(native.checked_sub(state.compose_progress).ok_or("E_INVARIANT: reuse native work regression")?);state.compose_progress=native;
+            if result["state"]=="suspended"{state.pending=Some(result["checkpoint"].clone());blocker=result["blocker"].clone();break;}
+            if result["complete"]!=true||result["externalEffectsAuthorized"]!=false{return Ok(reuse_unresolved("rebound source composition did not complete",state.work-start,state.native_steps));}
+            result.as_object_mut().unwrap().remove("checkpoint");
+            let Some(actual)=result["result"].pointer(path)else{return Ok(reuse_unresolved("rebound output projection absent",state.work-start,state.native_steps));};
+            if !first&&state.first["result"].pointer(path)!=Some(actual){return Err("E_INTEGRITY: independently replayed template result differs".into());}
+            if matches!(goal,Goal::Exact(_))&&!goal.matches_exact(actual){return Ok(reuse_unresolved("rebound composition does not satisfy the new exact goal",state.work-start,state.native_steps));}
+            state.pending=None;state.compose_progress=0;state.criterion=0;
+            if first{state.first=result;state.phase=if goal.criteria().is_empty(){"replay-compose"}else{"first-criteria"}.into();}
+            else{state.replay=result;state.phase="replay-criteria".into();if goal.criteria().is_empty(){verified=true;break;}}
+        }else{
+            let first=state.phase=="first-criteria";let value=if first{&state.first}else{&state.replay};
+            let actual=value["result"].pointer(path).ok_or("E_INVARIANT: reuse criterion output")?;
+            let criterion=goal.criterion(state.criterion)?;
+            let q=criterion.request(&model,actual,json!({"steps":execution,"memoryBytes":memory-resident}),state.pending.as_ref());
+            let result=super::grounding::apply(&q,cancel)?;
+            state.native_steps=state.native_steps.saturating_add(result["receipt"]["stepsThisGrant"].as_u64().unwrap_or(0));
+            if result["state"]=="suspended"{state.pending=Some(result["checkpoint"].clone());blocker=result["blocker"].clone();break;}
+            if !criterion.satisfied(&result){return Ok(reuse_unresolved("rebound composition does not satisfy the new acquired criterion",state.work-start,state.native_steps));}
+            let receipt=criterion_receipt(&result);
+            if first{state.first_criteria.push(receipt);}else{state.replay_criteria.push(receipt);}
+            state.pending=None;state.criterion+=1;
+            if state.criterion==goal.criteria().len(){
+                if first{state.phase="replay-compose".into();state.criterion=0;}
+                else{verified=true;break;}
+            }
+        }
+    }
+    if verified{
+        let value=state.replay["result"].pointer(path).ok_or("E_INVARIANT: replayed output projection")?.clone();
+        let mut roots=state.replay["sourceEvidence"].as_array().cloned().unwrap_or_default();
+        for row in &state.replay_criteria{for root in row["sourceEvidence"].as_array().into_iter().flatten(){if !roots.contains(root){roots.push(root.clone());}}}
+        if !roots.contains(&request["sourceRoot"]){roots.push(request["sourceRoot"].clone());}
+        let mut proof=state.replay;proof["criteriaFirstAssessment"]=json!(state.first_criteria);proof["criteriaIndependentReplay"]=json!(state.replay_criteria);proof["sourceEvidence"]=json!(roots);
+        return Ok(json!({"state":"goal-achieved","complete":true,"objectiveComplete":true,"result":value,"discoveredComposition":steps,
+            "reusedTemplate":true,"reusableTemplate":template,"independentReplayVerified":true,"replayEvidence":proof,"sourceEvidence":roots,
+            "templateOriginEvidence":template["sourceEvidence"],"originEvidenceIsNewProof":false,
+            "goalCriteriaIndependentlyReplayed":goal.criteria().len(),"externalEffectsAuthorized":false,
+            "generalConceptualUnderstandingQualified":false,"progress":{"workThisGrant":state.work-start,"workTotal":state.work,"nativeStepsTotal":state.native_steps}}));
+    }
+    if let Some(needed)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(needed.saturating_add((serde_json::to_vec(&state).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8)));}
+    state.seal()?;
+    Ok(json!({"state":"suspended","complete":false,"objectiveComplete":false,"checkpoint":state,"blocker":blocker,
+        "externalEffectsAuthorized":false,"progress":{"workThisGrant":state.work-start,"workTotal":state.work,"nativeStepsTotal":state.native_steps}}))
 }

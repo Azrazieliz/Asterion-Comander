@@ -1158,9 +1158,21 @@ fn native_goal_search_discovers_a_composition_of_independently_grounded_operatio
     assert_eq!(result["result"],goal_request["target"]);assert_eq!(result["independentReplayVerified"],true);assert_eq!(result["externalEffectsAuthorized"],false);
     let steps=result["discoveredComposition"].as_array().unwrap();assert_eq!(steps.len(),2,"{steps:?}");
     assert_eq!(steps[0]["lexeme"],"goal-fixture:review");assert_eq!(steps[1]["lexeme"],"goal-fixture:archive");assert_eq!(result["replayEvidence"]["receipts"].as_array().unwrap().len(),2);
+    let mut first=request("Archive Alpha.","owner/first-language-goal");first["model"]=acquired.clone();
+    let first=finish(first,20000);assert_eq!(first["answers"]["status"],"grounded-concept-computed");
+    assert_eq!(first["context"]["discourse"]["lastGoalTemplate"]["schema"],"asterion.control.grounded-goal-template/1");
+    assert_eq!(first["answers"]["reusedTemplate"],false);
     let mut ordinary=request("Archive Beta.","owner/unfamiliar-language-goal");ordinary["model"]=acquired.clone();
+    for field in ["knowledge","discourse","selfModel","nativeLearning"]{ordinary[field]=first["context"][field].clone();}
     let ordinary=finish(ordinary,20000);assert_eq!(ordinary["answers"]["status"],"grounded-concept-computed","{}",brief(&ordinary));
     assert_eq!(ordinary["answers"]["result"],json!({"kind":"archive","previousTask":"review","payload":"beta"}));assert_eq!(ordinary["grounding"]["worldEffectsExecuted"],false);
+    assert_eq!(ordinary["answers"]["reusedTemplate"],true);
+    assert_eq!(ordinary["answers"]["independentReplayVerified"],true);
+    let mut rejected=json!({"operation":"cognition.language.reuse_grounded_goal","model":acquired,"inputs":["beta"],
+        "template":first["context"]["discourse"]["lastGoalTemplate"],"target":{"kind":"archive","previousTask":"review","payload":"not-beta"},
+        "sourceRoot":"owner/reuse-not-applicable","grant":{"steps":32,"executionSteps":128,"memoryBytes":256<<20}});
+    let not_applicable=loop{let r=dispatch(rejected.clone()).unwrap();if r["state"]!="suspended"{break r;}rejected["checkpoint"]=r["checkpoint"].clone();};
+    assert_eq!(not_applicable["state"],"reuse-not-applicable");assert_eq!(not_applicable["objectiveComplete"],false);
     let ready=&acquired["lexicalMeanings"]["goal-fixture:ready"][0]["value"];
     let mut predicate=json!({"operation":"cognition.language.solve_grounded_goal","model":acquired,"inputs":["alpha"],
         "criterion":{"lexeme":"goal-fixture:ready","programDigest":ready["programDigest"],"evidenceDigest":ready["evidenceDigest"],"expected":true},
@@ -1185,5 +1197,14 @@ fn native_goal_search_discovers_a_composition_of_independently_grounded_operatio
     assert!(joined["discoveredComposition"].as_array().unwrap().iter().all(|step|!["goal-fixture:ready","goal-fixture:correct-payload"].contains(&step["lexeme"].as_str().unwrap())));
     assert!(joined["sourceEvidence"].as_array().unwrap().contains(&json!("held-operation-correct-payload")));
     assert_eq!(joined["externalEffectsAuthorized"],false);
+    let mut reused_criterion=json!({"operation":"cognition.language.reuse_grounded_goal","model":acquired,"inputs":["alpha"],
+        "template":first["context"]["discourse"]["lastGoalTemplate"],"criteria":conjunction["criteria"],
+        "sourceRoot":"owner/criterion-reuse","grant":{"steps":2,"executionSteps":128,"memoryBytes":256<<20}});
+    let mut slices=0;let replayed=loop{let r=dispatch(reused_criterion.clone()).unwrap();if r["state"]!="suspended"{break r;}
+        reused_criterion["checkpoint"]=r["checkpoint"].clone();slices+=1;assert!(slices<1000);};
+    assert!(slices>1);assert_eq!(replayed["state"],"goal-achieved");
+    assert_eq!(replayed["goalCriteriaIndependentlyReplayed"],2);assert_eq!(replayed["reusedTemplate"],true);
+    assert_eq!(replayed["externalEffectsAuthorized"],false);
+
 
 }

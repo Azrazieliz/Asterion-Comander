@@ -86,7 +86,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
         .chain(s.operators.iter().flat_map(|o|o.sources.iter())).cloned().collect::<BTreeSet<_>>();
     sources.extend(s.learning.sources());
     sources.extend(s.evidence.roots().map(str::to_owned));
-    for roots in [&s.meaning["operandSources"],&s.discourse["lastValueSources"]]{
+    for roots in [&s.meaning["operandSources"],&s.discourse["lastValueSources"],&s.discourse["lastGoalTemplate"]["sourceEvidence"]]{
         sources.extend(roots.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
     }
     for record in [&s.discourse["clarification"],&s.meaning["clarifiedBy"],&s.discourse["meaning"]["clarifiedBy"]]{
@@ -1042,9 +1042,15 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             let mut request=json!({"operation":"cognition.language.solve_grounded_goal","model":s.model,"inputs":s.meaning["inputs"],
                 "sourceRoot":s.source,"grant":{"steps":grant["work"].as_u64().unwrap_or(10000),"memoryBytes":limit-parent}});
             for field in ["target","criterion","criteria"]{if let Some(value)=s.meaning.get(field){request[field]=value.clone();}}
+            let reuse=s.pending.as_ref().is_some_and(|p|p["schema"]=="asterion.control.grounded-goal-reuse/1")||
+                s.pending.is_none()&&s.meaning["reuseAttempted"]!=true&&s.discourse["lastGoalTemplate"]["schema"]=="asterion.control.grounded-goal-template/1";
+            if reuse{request["operation"]=json!("cognition.language.reuse_grounded_goal");request["template"]=s.discourse["lastGoalTemplate"].clone();}
             if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
             let result=language::execute_cancelable(&request,cancel)?;let complete=result["complete"]==true;
             experience(s,"language.solve-grounded-goal",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["state"]!="suspended").then_some(complete),Value::Null);
+            if reuse&&result["state"]=="reuse-not-applicable"{
+                s.meaning["reuseAttempted"]=json!(true);s.pending=None;s.blocker=Value::Null;return Ok(());
+            }
             if result["state"]=="suspended"{
                 s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();
                 if s.blocker.is_null(){s.blocker=json!({"kind":"renewable-work-grant"});}
@@ -1053,8 +1059,12 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 s.pending=None;let value=result["result"].clone();let roots=result["sourceEvidence"].as_array().ok_or("E_EVIDENCE: grounded goal source evidence")?;
                 let answers=json!({"status":"grounded-concept-computed","result":value,"discoveredComposition":result["discoveredComposition"],
                     "replayEvidence":result["replayEvidence"],"sourceEvidence":roots,"resultEstablished":true,"independentReplayVerified":true,
+                    "reusedTemplate":result["reusedTemplate"],"reusableTemplate":result["reusableTemplate"],
                     "executionObserved":result["discoveredComposition"].as_array().is_some_and(|p|!p.is_empty()),"externalEffectsAuthorized":false});
                 grounded_output(s,value,roots,answers)?;
+                if result["reusableTemplate"]["schema"]=="asterion.control.grounded-goal-template/1"{
+                    s.discourse["lastGoalTemplate"]=result["reusableTemplate"].clone();
+                }
             }else{s.pending=None;reject(s,"operational-goal-evidence",json!({"state":result["state"],"searchProgress":result["progress"],"externalEffectsAuthorized":false,"moreMechanismsOrEvidenceRequired":true}));}
         },
         "counterfactual"=>{
@@ -1489,6 +1499,9 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if focus_query["act"]=="count-query"{focus_query["act"]=json!("query");}
         json!({"source":s.source,"meaning":focus_query,"focus":focus,"labels":dialogue::labels(&s)})
     }else{s.discourse.clone()};
+    if s.discourse["lastGoalTemplate"]["schema"]=="asterion.control.grounded-goal-template/1"&&discourse.is_object()&&discourse.get("lastGoalTemplate").is_none(){
+        discourse["lastGoalTemplate"]=s.discourse["lastGoalTemplate"].clone();
+    }
     if let Some(body)=discourse.as_object_mut(){
         body.remove("contextLearningExample");
         body.remove("contextFailedQuestion");body.remove("contextCorrectionExample");
