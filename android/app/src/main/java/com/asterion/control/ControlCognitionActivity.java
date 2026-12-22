@@ -157,7 +157,9 @@ public final class ControlCognitionActivity extends Activity {
         observation.start();bindPresence();if(workRows!=null)refresh();}
     @Override protected void onPause(){if(voiceTurn!=null){voiceTurn.close();voiceTurn=null;}observation.stop();super.onPause();}
     @Override protected void onStop(){
-        started=false;pendingForeground=-1;observation.stop();characters.stop();syncCharacterHero();memorySearchPending=false;refreshEpoch.incrementAndGet();rememberMemoryDraft();
+        started=false;repositoryImporting=false;
+        if(repositoryProgress!=null){repositoryProgress.dismiss();repositoryProgress=null;}
+        pendingForeground=-1;observation.stop();characters.stop();syncCharacterHero();memorySearchPending=false;refreshEpoch.incrementAndGet();rememberMemoryDraft();
         if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();observing=false;}
         closeDependencies();workRows=null;presenceFrame=ElysiumPresenceView.project(null);subtitle.setText(presenceFrame.headline());
         state=new JSONObject();bindNativeStatus();memoryMatches=null;memoryUnavailable=false;for(AlertDialog dialog:new ArrayList<>(evidenceDialogs.keySet()))dialog.dismiss();evidenceDialogs.clear();
@@ -175,7 +177,8 @@ public final class ControlCognitionActivity extends Activity {
         super.onSaveInstanceState(out);
     }
     @Override protected void onDestroy(){
-        readingImport=false;
+        readingImport=false;repositoryImporting=false;
+        if(repositoryProgress!=null){repositoryProgress.dismiss();repositoryProgress=null;}
         alive=false;observation.stop();characters.destroy();if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();}
         getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(presencePreference);
         reads.shutdownNow();ui.removeCallbacksAndMessages(null);pendingExport=null;super.onDestroy();
@@ -1739,8 +1742,8 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void newWork(){
         if(runtime==null){showNotice("The cognitive runtime is unavailable.");return;}
-        String[] choices={"Index a repository snapshot","Understand source structure","Reason from facts and rules","Construct a reusable mechanism","Import a text source","Inspect Control's implementation","Solve a system of equations","Learn from annotated language corpora","Acquire Japanese lexeme readings","Advanced typed task"};
-        new AlertDialog.Builder(this).setTitle("Create native work").setItems(choices,(d,item)->{switch(item){case 0:repositoryTask();break;case 1:sourceTask();break;case 2:deductionTask();break;case 3:constructMechanism();break;case 4:importSource();break;case 5:inspectImplementation(0);break;case 6:linearTask();break;case 7:corpusTask(false);break;case 8:corpusTask(true);break;default:advancedTask();}}).setNegativeButton("Cancel",null).show();
+        String[] choices={"Import and index repository folder","Index retained repository sources","Understand source structure","Reason from facts and rules","Construct a reusable mechanism","Import a text source","Inspect Control's implementation","Solve a system of equations","Learn from annotated language corpora","Acquire Japanese lexeme readings","Advanced typed task"};
+        new AlertDialog.Builder(this).setTitle("Create native work").setItems(choices,(d,item)->{switch(item){case 0:pickRepositoryFolder();break;case 1:repositoryTask();break;case 2:sourceTask();break;case 3:deductionTask();break;case 4:constructMechanism();break;case 5:importSource();break;case 6:inspectImplementation(0);break;case 7:linearTask();break;case 8:corpusTask(false);break;case 9:corpusTask(true);break;default:advancedTask();}}).setNegativeButton("Cancel",null).show();
     }
     private record RepositoryChoice(String id,String project,String name,String sha,String revision){}
     private void repositoryTask(){
@@ -1991,10 +1994,12 @@ public final class ControlCognitionActivity extends Activity {
             .setNegativeButton("Cancel",null).setPositiveButton("Select document",(d,w)->pickSource()).show();
     }
     private int nextImportRequest=IMPORT_SOURCE,pendingImportRequest=-1,restoredImportFloor=IMPORT_SOURCE;
-    private volatile boolean readingImport;
+    private volatile boolean readingImport,repositoryImporting;
+    private int pendingRepositoryRequest=-1;
+    private AlertDialog repositoryProgress;
     private void pickSource(){
         if(!alive||!started)return;
-        if(pendingImportRequest!=-1||readingImport){showNotice("Finish the current text import first.");return;}
+        if(pendingImportRequest!=-1||pendingRepositoryRequest!=-1||readingImport){showNotice("Finish the current source import first.");return;}
         // Android activity results have a 16-bit request code. Never reuse a
         // consumed code in this workspace, including after recreation.
         if(nextImportRequest>0xffff){showNotice("Reopen the workspace to select another document.");return;}
@@ -2003,6 +2008,130 @@ public final class ControlCognitionActivity extends Activity {
         pendingImportRequest=nextImportRequest++;
         try{startActivityForResult(choose,pendingImportRequest);}
         catch(RuntimeException unavailable){pendingImportRequest=-1;showNotice("No document picker is available.");}
+    }
+    private void pickRepositoryFolder(){
+        if(!alive||!started||runtime==null)return;
+        if(pendingImportRequest!=-1||pendingRepositoryRequest!=-1||readingImport){showNotice("Finish the current source import first.");return;}
+        if(nextImportRequest>0xffff){showNotice("Reopen Native Work to select another folder.");return;}
+        new AlertDialog.Builder(this).setTitle("Review repository folder")
+            .setMessage("Select a folder you own or have permission to process. Control first reviews its inventory. No original file will be opened until you approve the text-source snapshot. Credentials, version-control metadata and non-text files are reported as omitted.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Select folder",(d,w)->{
+                if(!alive||!started||readingImport||pendingRepositoryRequest!=-1)return;
+                Intent choose=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                pendingRepositoryRequest=nextImportRequest++;
+                try{startActivityForResult(choose,pendingRepositoryRequest);}
+                catch(RuntimeException unavailable){pendingRepositoryRequest=-1;showNotice("No repository folder picker is available.");}
+            }).show();
+    }
+    private boolean readableRepository(Uri uri){
+        try{return uri!=null&&"content".equals(uri.getScheme())&&android.provider.DocumentsContract.isTreeUri(uri)&&
+            checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),Intent.FLAG_GRANT_READ_URI_PERMISSION)==android.content.pm.PackageManager.PERMISSION_GRANTED;}
+        catch(RuntimeException unavailable){return false;}
+    }
+    private void receiveRepositoryFolder(int code,int result,Intent data){
+        if(code!=pendingRepositoryRequest)return;
+        pendingRepositoryRequest=-1;
+        if(!alive||!started||result!=RESULT_OK)return;
+        Uri uri=data==null?null:data.getData();
+        if(!readableRepository(uri)){showNotice("The selected read-only folder grant is unavailable.");return;}
+        readingImport=true;repositoryImporting=true;showNotice("Reviewing repository file names and metadata locally.");
+        try{reads.execute(()->{
+            RepositoryFolderIntake.Inventory inventory=null;FolderDocuments tree=null;
+            try{
+                tree=new FolderDocuments(this,uri);
+                inventory=RepositoryFolderIntake.inventory(tree,tree.rootId,()->alive&&repositoryImporting&&readableRepository(uri));
+            }catch(Exception unavailable){}
+            final FolderDocuments admitted=tree;final RepositoryFolderIntake.Inventory reviewed=inventory;
+            ui.post(()->{
+                readingImport=false;repositoryImporting=false;
+                if(!alive||!started)return;
+                if(reviewed==null){showNotice("A complete read-only inventory could not be verified. No file was imported.");return;}
+                if(reviewed.files().isEmpty()){showNotice("No recognized textual repository sources were found. No file was imported.");return;}
+                showNotice("");reviewRepositoryFolder(uri,admitted,reviewed);
+            });
+        });}catch(java.util.concurrent.RejectedExecutionException destroyed){readingImport=false;repositoryImporting=false;showNotice("Could not start repository review.");}
+    }
+    private void reviewRepositoryFolder(Uri uri,FolderDocuments tree,RepositoryFolderIntake.Inventory inventory){
+        LinearLayout form=DesignSystem.vertical(this);form.setPadding(dp(20),dp(10),dp(20),dp(10));
+        form.addView(text(inventory.files().size()+" text files · "+inventory.directories().size()+" folders · "+inventory.omissions().size()+" omitted entries",16,DesignSystem.TEXT,true));
+        form.addView(text(inventory.knownBytes()+" known bytes"+(inventory.unknownExtents()>0?" · "+inventory.unknownExtents()+" unknown extents":"")+
+            ". Original bytes will be retained in the private source store. The index is durable and read-only; unsupported text structure remains explicitly unresolved. This does not authenticate a Git revision.",13,DesignSystem.MUTED,false));
+        EditText project=editor("Project",false);project.setText("General");
+        EditText repository=editor("Repository identifier",false),revision=editor("Exact revision or snapshot label",false),
+            moduleRoot=editor("Python import root (optional; . = selected folder)",false);
+        form.addView(project);form.addView(repository);form.addView(revision);form.addView(moduleRoot);
+        android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Import and index reviewed snapshot").setView(scroll)
+            .setNeutralButton("Review inventory",null).setNegativeButton("Cancel",null).setPositiveButton("Import and index",null).create();
+        dialog.setOnShowListener(ignored->{
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+                ArrayList<String> rows=new ArrayList<>();
+                for(var entry:inventory.files())rows.add("Import: "+entry.path());
+                for(var omitted:inventory.omissions())rows.add("Omitted: "+omitted.path()+" · "+omitted.reason());
+                new AlertDialog.Builder(this).setTitle("Reviewed file inventory").setItems(rows.toArray(new String[0]),null)
+                    .setPositiveButton("Close",null).show();
+            });
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+                if(!alive||!started||readingImport||!readableRepository(uri)){showNotice("The reviewed folder grant is no longer available.");return;}
+                String scope=project.getText().toString().strip(),repo=repository.getText().toString().strip(),rev=revision.getText().toString().strip(),root=moduleRoot.getText().toString().strip();
+                if(scope.isBlank()||repo.isBlank()||rev.isBlank()){showNotice("Enter a project, repository and revision label.");return;}
+                try{
+                    java.util.HashSet<String> moduleIds=new java.util.HashSet<>();
+                    for(var entry:inventory.files()){
+                        String module=RepositoryFolderIntake.module(entry.path(),root);
+                        if(!module.isEmpty()&&!moduleIds.add(module))throw new IllegalArgumentException("duplicate module identity");
+                    }
+                    if(!root.isBlank()&&moduleIds.isEmpty()){showNotice("No Python module identities match that import root. Correct it or leave it blank.");return;}
+                    if(inventory.largestKnown()>RepositoryFolderIntake.currentStagingAllowance()||inventory.knownBytes()>getNoBackupFilesDir().getUsableSpace()/2){
+                        showNotice("The reviewed source snapshot exceeds current staging memory or available storage. No file was imported.");return;}
+                }catch(Exception invalid){showNotice("The optional Python import root is invalid or maps duplicate modules.");return;}
+                dialog.dismiss();importRepositoryFolder(uri,tree,inventory,scope,repo,rev,root);
+            });
+        });
+        dialog.show();
+    }
+    private void importRepositoryFolder(Uri uri,FolderDocuments tree,RepositoryFolderIntake.Inventory inventory,String project,String repository,String revision,String moduleRoot){
+        readingImport=true;repositoryImporting=true;
+        repositoryProgress=new AlertDialog.Builder(this).setTitle("Importing repository sources")
+            .setMessage("Reading exact reviewed files into their private project, then queuing durable native indexing.")
+            .setNegativeButton("Cancel",(d,w)->repositoryImporting=false).setCancelable(false).create();repositoryProgress.show();
+        try{reads.execute(()->{
+            ArrayList<ControlRepositoryAcquisition.Selection> sources=new ArrayList<>();
+            String issue="",failedPath="",taskId="";boolean submissionStarted=false;
+            try{
+                java.util.function.BooleanSupplier active=()->alive&&repositoryImporting&&readableRepository(uri);
+                for(var entry:inventory.files()){
+                    failedPath=entry.path();
+                    if(!active.getAsBoolean())throw new InterruptedException("Repository selection ended");
+                    RepositoryFolderIntake.Original original=RepositoryFolderIntake.read(tree,entry,active);
+                    if(!active.getAsBoolean())throw new InterruptedException("Repository selection ended");
+                    if(original.bytes()>getNoBackupFilesDir().getUsableSpace()/2)throw new java.io.IOException("Insufficient source storage");
+                    JSONObject receipt=runtime.retainRepositoryFile(project,repository,revision,entry.path(),original.text(),original.sha256());
+                    JSONObject retained=receipt.optJSONObject("receipt");
+                    if(!original.sha256().equals(receipt.opt("sha256"))||!"project".equals(receipt.opt("retention"))||
+                        retained==null||!Boolean.TRUE.equals(retained.opt("committed")))
+                        throw new java.io.IOException("Original source retention was not confirmed");
+                    sources.add(new ControlRepositoryAcquisition.Selection(receipt.getString("source_id"),revision,original.sha256(),entry.path(),RepositoryFolderIntake.module(entry.path(),moduleRoot)));
+                }
+                failedPath="";
+                if(!inventory.same(RepositoryFolderIntake.inventory(tree,tree.rootId,active)))throw new java.io.IOException("Folder inventory changed during acquisition");
+                if(!active.getAsBoolean())throw new InterruptedException("Repository selection ended");
+                submissionStarted=true;taskId=runtime.submitRetainedRepository(project,repository,revision,java.util.List.copyOf(sources));
+            }catch(InterruptedException stopped){issue="Import stopped. Confirmed individual source copies were retained; no partial snapshot was queued.";}
+            catch(java.nio.charset.CharacterCodingException invalid){issue="A selected source is not valid UTF-8. Confirmed source copies were preserved; no partial snapshot was queued.";}
+            catch(Exception unavailable){issue=submissionStarted?"Index submission was not confirmed. Inspect Native Work before trying again; the confirmed source copies were preserved.":"The complete reviewed snapshot could not be confirmed. Existing and individually confirmed source copies were preserved; no partial snapshot was queued."; }
+            final String resultId=taskId,resultIssue=issue,resultPath=failedPath;final int imported=sources.size();
+            ui.post(()->{
+                readingImport=false;repositoryImporting=false;
+                if(repositoryProgress!=null){repositoryProgress.dismiss();repositoryProgress=null;}
+                if(!alive||!started)return;
+                if(!resultId.isEmpty()){select("Work");showNotice("Exact repository snapshot retained: "+imported+" files. Native indexing queued.");refresh();return;}
+                showNotice(resultIssue+" Confirmed files: "+imported+" of "+inventory.files().size()+(resultPath.isEmpty()?"":". Last reviewed path: "+resultPath));refresh();
+            });
+        });}catch(java.util.concurrent.RejectedExecutionException destroyed){
+            repositoryImporting=false;readingImport=false;if(repositoryProgress!=null){repositoryProgress.dismiss();repositoryProgress=null;}
+            showNotice("Repository import could not start.");
+        }
     }
     private boolean readableSource(Uri uri){
         try{
@@ -2077,6 +2206,7 @@ public final class ControlCognitionActivity extends Activity {
         super.onActivityResult(requestCode,resultCode,data);
         if(requestCode==ElysiumCharacterPicker.REQUEST){characters.receive(resultCode,data);return;}
         if(requestCode==ElysiumCharacterPicker.LIBRARY_REQUEST){characters.receiveLibrary(resultCode,data);return;}
+        if(requestCode==pendingRepositoryRequest){receiveRepositoryFolder(requestCode,resultCode,data);return;}
         if(requestCode>=IMPORT_SOURCE&&requestCode<=0xffff){receiveSource(requestCode,resultCode,data);return;}
         if(requestCode==EXPORT_RESULT)receiveExport(resultCode,data);
     }

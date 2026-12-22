@@ -944,8 +944,17 @@ public final class ControlCognitionRuntime {
             .put("blockKind","conflicting_partner_observations").put("postconditions_independently_verified",false)
             .put("error","The partner returned conflicting reports. Review the original operation before taking another action.");
     }
-    private JSONObject acquireSource(JSONObject request)throws Exception{
-        String content=request.optString("content",request.optString("text",""));if(content.isEmpty())throw new IllegalArgumentException("source_content_required");
+    JSONObject retainRepositoryFile(String project,String repository,String revision,String path,String original,String digest)throws Exception{
+        if(project==null||project.isBlank()||repository==null||repository.isBlank()||revision==null||revision.isBlank()||path==null||path.isBlank()||original==null||digest==null||!digest.matches("[a-f0-9]{64}"))
+            throw new IllegalArgumentException("Exact repository source identity required");
+        String uri="asterion-repository://snapshot/"+java.net.URLEncoder.encode(repository,StandardCharsets.UTF_8.name())+"/"+java.net.URLEncoder.encode(revision,StandardCharsets.UTF_8.name())+"/"+java.net.URLEncoder.encode(path,StandardCharsets.UTF_8.name());
+        return acquireSource(new JSONObject().put("operation","source.acquire").put("project",project).put("retention","project")
+            .put("title",path).put("uri",uri).put("revision",revision).put("sha256",digest)
+            .put("content",original).put("analyze_source",false),true);
+    }
+    private JSONObject acquireSource(JSONObject request)throws Exception{return acquireSource(request,false);}
+    private JSONObject acquireSource(JSONObject request,boolean exactRepositoryFile)throws Exception{
+        String content=request.optString("content",request.optString("text",""));if(content.isEmpty()&&!exactRepositoryFile)throw new IllegalArgumentException("source_content_required");
         String digest=sha256(content),expected=request.optString("sha256","");if(!expected.isEmpty()&&!expected.equals(digest))throw new SecurityException("source_digest_changed");
         String project=request.optString("project","General"),retention=request.optString("retention","conversation");boolean independent=retention.equals("project");
         String conversation=request.optString("conversation_id",request.optString("conversationId","workspace"));
@@ -956,7 +965,7 @@ public final class ControlCognitionRuntime {
         JSONObject source=new JSONObject().put("id",id).put("kind",independent?"project":"conversation").put("project",project).put("conversation_id",independent?"":conversation)
             .put("text",content).put("sha256",digest).put("uri",request.optString("uri","")).put("revision",request.optString("revision",digest));
         JSONObject receipt=cognition.apply("source.put",source,scope);
-        cognition.apply("memory.put",new JSONObject().put("project",project).put("subject",request.optString("title","Imported source")).put("predicate","source_passage")
+        if(!content.isEmpty())cognition.apply("memory.put",new JSONObject().put("project",project).put("subject",request.optString("title","Imported source")).put("predicate","source_passage")
             .put("sourceSpan",new JSONObject().put("source_id",id).put("start",0).put("end",content.length())).put("epistemic","observation")
             .put("source_ids",new JSONArray().put(id)).put("importance",.65),scope);
         JSONObject result=new JSONObject().put("source_id",id).put("sha256",digest).put("retention",retention).put("receipt",receipt)

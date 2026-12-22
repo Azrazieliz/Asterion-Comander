@@ -35,7 +35,10 @@ public final class ControlRepositoryAcquisitionJniTest {
             String.join(",",java.util.Collections.nCopies(80,"factor(value)"))+"]\n";
         var first=source(runtime,"pkg/entry.py","pkg.entry",code);
         var second=source(runtime,"pkg/policy.py","pkg.policy","def factor(value):\n    return value * 7\n");
-        var selected=List.of(first,second);
+        String emptySha="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+        JSONObject empty=runtime.retainRepositoryFile("Repository integration","owner/repo","commit-one","pkg/__init__.py","",emptySha);
+        var packageMarker=new ControlRepositoryAcquisition.Selection(empty.getString("source_id"),"commit-one",emptySha,"pkg/__init__.py","pkg");
+        var selected=List.of(first,second,packageMarker);
         boolean denied=false;
         try{runtime.submitRetainedRepository("Repository integration","owner/repo","commit-one",List.of(
             new ControlRepositoryAcquisition.Selection(first.sourceId(),first.sourceRevision(),"0".repeat(64),first.path(),first.module()),second));}
@@ -53,7 +56,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         JSONObject request=task.getJSONObject("request"),result=task.getJSONObject("result"),cursor=task.getJSONObject("checkpoint").getJSONObject("nativeComputation");
         check(request.getBoolean("retainedRepository")&&!request.has("snapshot")&&!cursor.has("snapshot"),"Original source snapshot was duplicated into durable work");
         check(!task.toString().contains(marker),"Raw original source was retained outside its owner store");
-        check(result.getJSONObject("progress").getLong("workTotal")>32&&result.getJSONObject("progress").getInt("filesProcessed")==2,
+        check(result.getJSONObject("progress").getLong("workTotal")>32&&result.getJSONObject("progress").getInt("filesProcessed")==3,
             "The repository result did not complete across the native grant");
         check(Boolean.FALSE.equals(result.opt("ambientCodeExecuted"))&&Boolean.FALSE.equals(result.opt("generalRepositoryComprehension")),"An index falsely claimed execution or general comprehension");
         boolean matchingImport=false;
