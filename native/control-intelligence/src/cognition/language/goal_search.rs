@@ -365,7 +365,7 @@ pub(super) fn reuse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let model=read_model(request)?;let inputs=array(request,"inputs")?;let goal=Goal::read(request,&model)?;text(request,"sourceRoot")?;
     let template=&request["template"];let mut unsigned=template.clone();
     if let Some(fields)=unsigned.as_object_mut(){fields.remove("digest");}
-    if template["schema"]!="asterion.control.grounded-goal-template/1"||template["modelRevision"]!=model.revision||
+    if template["schema"]!="asterion.control.grounded-goal-template/1"||template["modelRevision"].as_str().is_none_or(|v|v.is_empty())||
         template["activationAuthorized"]!=false||template["digest"]!=json!(raw_key(&unsigned)?)||
         template["inputCount"].as_u64()!=Some(inputs.len() as u64)||inputs.iter().any(|v|!safe_value(v)){
         return Ok(reuse_unresolved("template or input identity not applicable",0,0));
@@ -374,7 +374,24 @@ pub(super) fn reuse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let Some(path)=template["resultPath"].as_str()else{return Ok(reuse_unresolved("missing output projection",0,0));};
     let mut steps=Vec::new();
     for row in rows{
-        if goal.excluded(row["programDigest"].as_str().unwrap_or(""),row["evidenceDigest"].as_str().unwrap_or("")){
+        // Model revision is historical provenance, not a lifetime ceiling.
+        // Every reused mechanism must still be a unique, qualified, exact
+        // program and evidence identity in the currently admitted model.
+        let lexeme=text(row,"lexeme")?;let program=text(row,"programDigest")?;let evidence=text(row,"evidenceDigest")?;
+        let current=model.lexical_meanings.get(lexeme).into_iter().flatten().filter(|candidate|
+            candidate.value["kind"]=="executable-concept"&&candidate.value["qualification"]=="source-disjoint finite observation agreement; unrestricted meaning unqualified"&&
+            candidate.value["programDigest"]==program&&candidate.value["evidenceDigest"]==evidence&&!candidate.sources.is_empty()).collect::<Vec<_>>();
+        if current.len()!=1{return Ok(reuse_unresolved("exact grounded mechanism or evidence is no longer uniquely available",0,0));}
+        if engineering::digest("control.engineering.source",&current[0].value["program"])?!=program{
+            return Err("E_REVISION: retained grounded mechanism program changed".into());
+        }
+        if request.get("checkpoint").is_none(){
+            let semantics=engineering::analyze_program(&current[0].value["program"],None)?;
+            if semantics["pure"]!=true||semantics["lexicallyClosed"]!=true||semantics["callsWellBound"]!=true{
+                return Ok(reuse_unresolved("retained mechanism is no longer an admitted pure computation",0,0));
+            }
+        }
+        if goal.excluded(program,evidence){
             return Ok(reuse_unresolved("current independent criterion cannot generate a candidate",0,0));
         }
         let Some(input)=bind_template(&row["input"],inputs)else{return Ok(reuse_unresolved("new inputs do not supply a prior reference",0,0));};
@@ -439,9 +456,13 @@ pub(super) fn reuse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         for row in &state.replay_criteria{for root in row["sourceEvidence"].as_array().into_iter().flatten(){if !roots.contains(root){roots.push(root.clone());}}}
         if !roots.contains(&request["sourceRoot"]){roots.push(request["sourceRoot"].clone());}
         let mut proof=state.replay;proof["criteriaFirstAssessment"]=json!(state.first_criteria);proof["criteriaIndependentReplay"]=json!(state.replay_criteria);proof["sourceEvidence"]=json!(roots);
+        // Renew the hypothesis only after both exact replays. Old utterance
+        // sources no longer need to sustain a newly verified computation.
+        let mut renewed=unsigned;renewed["modelRevision"]=json!(model.revision);renewed["sourceEvidence"]=json!(roots);
+        renewed["digest"]=json!(raw_key(&renewed)?);
         return Ok(json!({"state":"goal-achieved","complete":true,"objectiveComplete":true,"result":value,"discoveredComposition":steps,
-            "reusedTemplate":true,"reusableTemplate":template,"independentReplayVerified":true,"replayEvidence":proof,"sourceEvidence":roots,
-            "templateOriginEvidence":template["sourceEvidence"],"originEvidenceIsNewProof":false,
+            "reusedTemplate":true,"reusableTemplate":renewed,"independentReplayVerified":true,"replayEvidence":proof,"sourceEvidence":roots,
+            "templateOriginEvidence":template["sourceEvidence"],"templateOriginRevision":template["modelRevision"],"originEvidenceIsNewProof":false,
             "goalCriteriaIndependentlyReplayed":goal.criteria().len(),"externalEffectsAuthorized":false,
             "generalConceptualUnderstandingQualified":false,"progress":{"workThisGrant":state.work-start,"workTotal":state.work,"nativeStepsTotal":state.native_steps}}));
     }

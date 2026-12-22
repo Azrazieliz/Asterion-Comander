@@ -93,7 +93,7 @@ fn goal_template_catalog(discourse:&Value)->Vec<&Value>{
     result
 }
 fn same_template_structure(a:&Value,b:&Value)->bool{
-    a["modelRevision"]==b["modelRevision"]&&a["inputCount"]==b["inputCount"]&&a["steps"]==b["steps"]&&a["resultPath"]==b["resultPath"]
+    a["inputCount"]==b["inputCount"]&&a["steps"]==b["steps"]&&a["resultPath"]==b["resultPath"]
 }
 fn retain_goal_template(discourse:&mut Value,template:&Value){
     if template["schema"]!="asterion.control.grounded-goal-template/1"{return;}
@@ -1075,8 +1075,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 catalog.iter().copied().find(|t|active.is_some_and(|pin|t["digest"]==pin))
                     .or_else(||if active.is_none(){catalog.first().copied()}else{None})
             }else if s.pending.is_none()&&s.meaning["reuseAttempted"]!=true{
-                catalog.iter().copied().find(|t|t["modelRevision"]==s.model["revision"]&&
-                    t["inputCount"].as_u64()==s.meaning["inputs"].as_array().map(|v|v.len()as u64)&&
+                catalog.iter().copied().find(|t|t["inputCount"].as_u64()==s.meaning["inputs"].as_array().map(|v|v.len()as u64)&&
                     !tried.is_some_and(|pins|pins.contains(&t["digest"])))
             }else{None};
             if reuse_pending&&template.is_none(){return Err("E_REVISION: active source template no longer retained".into());}

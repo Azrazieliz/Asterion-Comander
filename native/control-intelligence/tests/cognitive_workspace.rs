@@ -1181,6 +1181,33 @@ fn native_goal_search_discovers_a_composition_of_independently_grounded_operatio
     assert_eq!(ordinary["answers"]["independentReplayVerified"],true);
     assert_eq!(ordinary["meaning"]["attemptedGoalTemplates"],json!([incompatible["reusableTemplate"]["digest"],alternate["reusableTemplate"]["digest"]]));
     assert_eq!(ordinary["context"]["discourse"]["earlierGoalTemplates"].as_array().unwrap().len(),2);
+    // Acquire a separate actual mechanism after solving the original goal.
+    // The earlier proof remains a hypothesis, not a model-wide frozen ceiling.
+    let mut extension=json!({"operation":"cognition.language.ground","model":acquired,
+        "lexicalEvidence":[{"sourceWork":"lexical-unrelated","sourceRoots":["fit-operation-unrelated"],"text":"IdentityMechanism","lexicalSpan":[0,17],"lexeme":"goal-fixture:identity","lemma":"identitymechanism","language":"en","category":"utterance","features":{"language":"en"}}],
+        "candidates":[{"program":{"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","body":{"op":"input","path":""}}}],
+        "observations":[{"id":"fit","sourceRoot":"fit-operation-unrelated","partition":"fit","input":"one","output":"one"}],
+        "evaluation":[{"id":"held","sourceRoot":"held-operation-unrelated","partition":"evaluation","input":"two","output":"two"}],
+        "grant":{"steps":50000,"executionSteps":50000,"memoryBytes":256<<20}});
+    let extended=loop{let r=dispatch(extension.clone()).unwrap();if r["state"]!="suspended"{break r;}extension["checkpoint"]=r["checkpoint"].clone();};
+    assert_eq!(extended["state"],"grounded-within-observations");
+    assert_ne!(extended["model"]["revision"],acquired["revision"]);
+    let mut after_learning=request("Archive Beta.","owner/goal-after-new-acquisition");after_learning["model"]=extended["model"].clone();
+    for field in ["knowledge","discourse","selfModel","nativeLearning"]{after_learning[field]=first["context"][field].clone();}
+    let after_learning=finish(after_learning,20000);
+    assert_eq!(after_learning["answers"]["reusedTemplate"],true,"{}",brief(&after_learning));
+    assert_eq!(after_learning["answers"]["result"],json!({"kind":"archive","previousTask":"review","payload":"beta"}));
+    assert_eq!(after_learning["answers"]["independentReplayVerified"],true);
+    let renewed=&after_learning["context"]["discourse"]["lastGoalTemplate"];
+    assert_eq!(renewed["modelRevision"],extended["model"]["revision"]);
+    assert_ne!(renewed["digest"],first["context"]["discourse"]["lastGoalTemplate"]["digest"]);
+    assert!(renewed["sourceEvidence"].as_array().unwrap().contains(&json!("owner/goal-after-new-acquisition")));
+    assert!(!renewed["sourceEvidence"].as_array().unwrap().contains(&json!("owner/first-language-goal")));
+    let absent=dispatch(json!({"operation":"cognition.language.reuse_grounded_goal","model":language["model"],"inputs":["beta"],
+        "template":first["context"]["discourse"]["lastGoalTemplate"],"target":{"kind":"archive","previousTask":"review","payload":"beta"},
+        "sourceRoot":"owner/removed-mechanisms","grant":{"steps":32,"executionSteps":128,"memoryBytes":256<<20}})).unwrap();
+    assert_eq!(absent["state"],"reuse-not-applicable");
+    assert_eq!(absent["independentReplayVerified"],false);
     let mut rejected=json!({"operation":"cognition.language.reuse_grounded_goal","model":acquired,"inputs":["beta"],
         "template":first["context"]["discourse"]["lastGoalTemplate"],"target":{"kind":"archive","previousTask":"review","payload":"not-beta"},
         "sourceRoot":"owner/reuse-not-applicable","grant":{"steps":32,"executionSteps":128,"memoryBytes":256<<20}});
