@@ -5,7 +5,8 @@ import java.util.*;
 
 /**
  * Bounded network-rule subset for BrowserProtection's existing subscriptions.
- * Does not execute subscription code or regular expressions. Rules whose
+ * Does not execute subscription code or unrestricted regular expressions.
+ * A scoped regular subset uses a bounded linear-space NFA. Rules whose
  * required context WebView cannot establish are not treated as host blocks.
  */
 final class BrowserNetworkRules {
@@ -148,6 +149,7 @@ final class BrowserNetworkRules {
     private static final class Rule {
         String domain="",pattern="",gram="",primaryHost="",nestedNeedle=null;
         boolean exception,caseSensitive,start,end,important;
+        LinearRegex regex;
         int documentPolicy=0;
         int party=0; // 0 any, 1 third-party, -1 first-party
         final Set<String> include=new HashSet<>(),exclude=new HashSet<>(),
@@ -183,6 +185,7 @@ final class BrowserNetworkRules {
             if(!types.isEmpty()&&!types.contains(type)||excludedTypes.contains(type))return false;
             String value=domain.isEmpty()?a.raw:a.tail;
             if(!caseSensitive)value=domain.isEmpty()?a.folded:lower(value);
+            if(regex!=null)return regex.matches(value);
             if(nestedNeedle!=null){
                 // The leading star can step over the port and path segments
                 // of the admitted authority, but never find a nested URL in
@@ -237,6 +240,111 @@ final class BrowserNetworkRules {
             if(literal.length()>best.length())best=literal;
         return best.length()<MIN_GRAM?"":lower(best.substring(Math.max(0,best.length()-GRAM)));
     }
+    /** Restricted concatenation-only regular language. No Java Pattern,
+     * groups, alternatives, backreferences, lookarounds or counted repeats.
+     * Each admitted expression has a mandatory literal index and an explicit
+     * source/destination domain. Quantifiers are handled by a linear NFA. */
+    private static final class LinearRegex {
+        private record Atom(Character literal,BitSet members,boolean negated,boolean any,char repeat){
+            boolean accepts(char c){
+                if(any)return c!='\n'&&c!='\r'&&c!='\u2028'&&c!='\u2029';
+                if(literal!=null)return c==literal;
+                return members!=null&&(members.get(c)!=negated);
+            }
+            boolean optional(){return repeat=='*'||repeat=='?';}
+            boolean loop(){return repeat=='*'||repeat=='+';}
+        }
+        final List<Atom> atoms;
+        final boolean start,end;
+        final String mandatory;
+        LinearRegex(List<Atom> atoms,boolean start,boolean end,String mandatory){
+            this.atoms=List.copyOf(atoms);this.start=start;this.end=end;this.mandatory=mandatory;
+        }
+        private static boolean escapeLiteral(char c){return "\\/.?*+^$[](){}|:-".indexOf(c)>=0;}
+        private static char fold(char c,boolean sensitive){return sensitive?c:Character.toLowerCase(c);}
+        static LinearRegex compile(String raw,boolean sensitive){
+            if(raw.isEmpty()||raw.length()>MAX_PATTERN||raw.chars().anyMatch(c->c<33||c>126))return null;
+            boolean start=raw.startsWith("^"),end=false;
+            int at=start?1:0,limit=raw.length();
+            if(raw.charAt(limit-1)=='$'){
+                int slashes=0;for(int i=limit-2;i>=0&&raw.charAt(i)=='\\';i--)slashes++;
+                if((slashes&1)==0){end=true;limit--;}
+            }
+            List<Atom> atoms=new ArrayList<>();StringBuilder run=new StringBuilder();String longest="";
+            while(at<limit){
+                char c=raw.charAt(at++);Character literal=null;BitSet members=null;boolean negated=false,any=false;
+                if(c=='\\'){
+                    if(at==limit)return null;char e=raw.charAt(at++);
+                    if(e=='d'){members=new BitSet(128);members.set('0','9'+1);}
+                    else if(escapeLiteral(e))literal=fold(e,sensitive);else return null;
+                }else if(c=='.')any=true;
+                else if(c=='['){
+                    members=new BitSet(128);if(at<limit&&raw.charAt(at)=='^'){negated=true;at++;}
+                    boolean closed=false,seen=false;
+                    while(at<limit){
+                        char first=raw.charAt(at++);
+                        if(first==']'){closed=true;break;}
+                        if(first=='\\'){
+                            if(at>=limit)return null;char e=raw.charAt(at++);
+                            if(e=='d'){members.set('0','9'+1);seen=true;continue;}
+                            if(!escapeLiteral(e))return null;first=e;
+                        }else if(first=='['||first=='-')return null;
+                        char last=first;
+                        if(at+1<limit&&raw.charAt(at)=='-'&&raw.charAt(at+1)!=']'){
+                            at++;last=raw.charAt(at++);
+                            if(last=='\\'||last=='['||last=='-'||last<first)return null;
+                        }
+                        for(int value=first;value<=last;value++)members.set(fold((char)value,sensitive));
+                        seen=true;
+                    }
+                    if(!closed||!seen)return null;
+                }else{
+                    if("^$*+?(){}|]".indexOf(c)>=0)return null;
+                    literal=fold(c,sensitive);
+                }
+                char repeat=0;
+                if(at<limit&&"*+?".indexOf(raw.charAt(at))>=0)repeat=raw.charAt(at++);
+                atoms.add(new Atom(literal,members,negated,any,repeat));
+                if(literal!=null&&repeat==0){run.append(literal);if(run.length()>longest.length())longest=run.toString();}
+                else run.setLength(0);
+            }
+            return atoms.isEmpty()||longest.length()<MIN_GRAM?null:new LinearRegex(atoms,start,end,longest);
+        }
+        String gram(){String folded=lower(mandatory);return folded.substring(Math.max(0,folded.length()-GRAM));}
+        boolean matches(String value){
+            if(value.length()>MAX_URL||!value.contains(mandatory))return false;
+            int n=atoms.size();boolean[] state=new boolean[n+1],next=new boolean[n+1];
+            state[0]=true;
+            for(int i=0;i<=value.length();i++){
+                if(!start)state[0]=true;
+                for(int j=0;j<n;j++)if(state[j]&&atoms.get(j).optional())state[j+1]=true;
+                if(state[n]&&(!end||i==value.length()))return true;
+                if(i==value.length())break;
+                Arrays.fill(next,false);char c=value.charAt(i);
+                for(int j=0;j<n;j++)if(state[j]&&atoms.get(j).accepts(c)){
+                    next[j+1]=true;if(atoms.get(j).loop())next[j]=true;
+                }
+                boolean[] swap=state;state=next;next=swap;
+            }
+            return false;
+        }
+    }
+    /** Regex closing delimiter precedes the ABP option suffix. In particular
+     * a dollar end anchor inside /...$/ is not an option separator. */
+    private static int regexClosing(String text){
+        int start=text.startsWith("@@")?2:0;
+        if(start>=text.length()||text.charAt(start)!='/')return -1;
+        for(int i=text.length()-1;i>start;i--){
+            if(text.charAt(i)!='/'||(i+1<text.length()&&text.charAt(i+1)!='$'))continue;
+            int escaped=0;for(int j=i-1;j>start&&text.charAt(j)=='\\';j--)escaped++;
+            if((escaped&1)==0)return i;
+        }
+        return -1;
+    }
+    private static int optionIndex(String text){
+        int closing=regexClosing(text);
+        return closing>=0?(closing+1<text.length()?closing+1:-1):text.indexOf('$');
+    }
     private static Rule parse(String raw){
         if(raw==null)return null;
         String s=raw.trim();
@@ -245,7 +353,7 @@ final class BrowserNetworkRules {
             s.contains("#?#")||s.contains("#$#"))return null;
         Rule r=new Rule();
         if(s.startsWith("@@")){r.exception=true;s=s.substring(2);}
-        int dollar=s.indexOf('$');
+        int closing=regexClosing(s),dollar=optionIndex(s);
         if(dollar>=0){
             String options=s.substring(dollar+1);s=s.substring(0,dollar);
             if(options.isEmpty())return null;
@@ -285,6 +393,16 @@ final class BrowserNetworkRules {
             }
         }
         if(r.documentPolicy!=0&&(!r.types.isEmpty()||!r.excludedTypes.isEmpty()))return null;
+        if(closing>=0){
+            // Preserve explicit scope and mandatory indexing. An unscoped
+            // subscription regex remains unsupported, not a broad deny rule.
+            if(r.include.isEmpty()&&r.targets.isEmpty()||closing!=s.length()-1)return null;
+            String body=s.substring(1,closing);
+            r.regex=LinearRegex.compile(body,r.caseSensitive);
+            if(r.regex==null)return null;
+            r.pattern=r.caseSensitive?body:lower(body);r.gram=r.regex.gram();
+            return r;
+        }
         if(s.startsWith("||")){
             s=s.substring(2);int at=0;
             while(at<s.length()){
@@ -333,12 +451,12 @@ final class BrowserNetworkRules {
         Builder(){this(BrowserSiteBoundary.unavailable());}
         Builder(BrowserSiteBoundary sites){this.sites=Objects.requireNonNull(sites);}
         private static String identity(Rule r){
-            return r.domain+"|"+r.pattern+"|"+r.exception+"|"+r.caseSensitive+"|"+r.start+"|"+r.end+"|"+r.important+"|"+r.party+"|"+r.documentPolicy+
+            return r.domain+"|"+r.pattern+"|"+(r.regex!=null)+"|"+r.exception+"|"+r.caseSensitive+"|"+r.start+"|"+r.end+"|"+r.important+"|"+r.party+"|"+r.documentPolicy+
                 "|"+new TreeSet<>(r.include)+"|"+new TreeSet<>(r.exclude)+"|"+new TreeSet<>(r.targets)+"|"+
                 new TreeSet<>(r.excludedTargets)+"|"+new TreeSet<>(r.types)+"|"+new TreeSet<>(r.excludedTypes);
         }
         private static String removeBadfilter(String line){
-            int dollar=line.indexOf('$');if(dollar<0)return null;
+            int dollar=optionIndex(line);if(dollar<0)return null;
             List<String> options=new ArrayList<>(Arrays.asList(line.substring(dollar+1).split(",",-1)));
             if(!options.remove("badfilter")||options.contains("badfilter"))return null;
             return line.substring(0,dollar)+(options.isEmpty()?"":"$"+String.join(",",options));
