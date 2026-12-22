@@ -1843,19 +1843,20 @@ public final class AssistantActivity extends Activity {
     }
     private void reviewPdfSource(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){
         LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
-        fields.addView(label("Extract searchable text only. Maximum 50 selected pages, 64 MiB input. Scans and diagrams are not analyzed.",14,muted,false));
+        fields.addView(label("Extract searchable text from your selected range or the entire PDF. Up to 64 MiB input and 2 MiB extracted text. Scans and diagrams are not analyzed.",14,muted,false));
         EditText first=new EditText(this),last=new EditText(this);
         first.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);last.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        first.setHint("First page");last.setHint("Last page");first.setText("1");last.setText("20");fields.addView(first);fields.addView(last);
+        first.setHint("First page");last.setHint("Last page (blank = through end)");first.setText("1");fields.addView(first);fields.addView(last);
         AlertDialog review=new AlertDialog.Builder(this).setTitle("Import PDF text into "+attempt.project).setView(fields)
             .setPositiveButton("Extract and save",null).setNegativeButton("Cancel",null).create();
         review.setOnDismissListener(d->sourceIntake.cancel(attempt));
         review.setOnShowListener(d->review.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             int a,z;
             try{
-                a=Integer.parseInt(first.getText().toString());z=Integer.parseInt(last.getText().toString());
-                if(a<1||z<a||z-a>=AssistantPdfExtractionService.MAX_PAGES||z>100000)throw new IllegalArgumentException("page_range");
-            }catch(IllegalArgumentException invalid){last.setError("Choose a valid range of 1–50 pages");return;}
+                a=Integer.parseInt(first.getText().toString());String lastText=last.getText().toString().strip();
+                z=lastText.isEmpty()?0:Integer.parseInt(lastText);
+                if(a<1||(z!=0&&z<a)||(!lastText.isEmpty()&&z==0))throw new IllegalArgumentException("page_range");
+            }catch(IllegalArgumentException invalid){last.setError("Enter a last page at or after the first page, or leave blank.");return;}
             if(admitSource(attempt,uri)&&!session.importPdf(this,attempt,uri,a,z))notice("PDF import was not admitted.");
             review.dismiss();
         }));

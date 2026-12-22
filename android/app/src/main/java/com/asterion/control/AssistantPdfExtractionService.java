@@ -11,12 +11,13 @@ import android.os.IBinder;
 import android.os.Message;
 import android.os.Messenger;
 import android.os.ParcelFileDescriptor;
-import java.nio.charset.StandardCharsets;
+
 
 /** Isolated, nonexported, permissionless process: only the selected read-only
  * document descriptor enters. No Control storage, credentials, or network. */
 public final class AssistantPdfExtractionService extends Service {
-    static final int REQUEST=1,RESULT=2,MAX_PAGES=50,MAX_TEXT_BYTES=180_000;
+    static final int REQUEST=1,RESULT=2,PROGRESS=3;
+    static final int MAX_TEXT_BYTES=AssistantPdfTextStream.MAX_TEXT_BYTES;
     static final long MAX_PDF_BYTES=64L*1024*1024;
     private HandlerThread thread;
     private Messenger messenger;
@@ -28,54 +29,63 @@ public final class AssistantPdfExtractionService extends Service {
     }
     @Override public IBinder onBind(Intent intent){return messenger.getBinder();}
     @Override public void onDestroy(){if(thread!=null)thread.quitSafely();super.onDestroy();}
+    private static void progress(Message request,String id,int page)throws Exception{
+        Message update=Message.obtain(null,PROGRESS);Bundle data=new Bundle();
+        data.putString("id",id);data.putInt("page",page);update.setData(data);
+        request.replyTo.send(update);
+    }
     private boolean extract(Message message){
         if(message.what!=REQUEST||message.replyTo==null)return true;
         Bundle args=message.getData();
-        Bundle out=new Bundle();
-        out.putString("id",args.getString("id",""));
-        ParcelFileDescriptor fd=args.getParcelable("pdf");
+        Bundle out=new Bundle();String id=args.getString("id","");
+        out.putString("id",id);
+        ParcelFileDescriptor fd=args.getParcelable("pdf"),target=args.getParcelable("output");
         try{
             int first=args.getInt("first"),last=args.getInt("last");
             if(Build.VERSION.SDK_INT<35)throw new IllegalArgumentException("pdf_text_api_unavailable");
-            if(fd==null||fd.getStatSize()<5||fd.getStatSize()>MAX_PDF_BYTES||
-               first<1||last<first||last-first>=MAX_PAGES||last>100000)
+            if(fd==null||target==null||fd.getStatSize()<5||fd.getStatSize()>MAX_PDF_BYTES||
+               first<1||(last!=0&&last<first))
                 throw new IllegalArgumentException("invalid_pdf_range_or_size");
-            // PdfRenderer owns the descriptor only after successful creation.
-            PdfRenderer opened=new PdfRenderer(fd);
-            fd=null;
-            try(PdfRenderer pdf=opened){
-                int total=pdf.getPageCount(),end=Math.min(last,total);
+            // PdfRenderer owns the source descriptor after successful creation.
+            PdfRenderer opened=new PdfRenderer(fd);fd=null;
+            try(PdfRenderer pdf=opened;ParcelFileDescriptor.AutoCloseOutputStream stream=new ParcelFileDescriptor.AutoCloseOutputStream(target)){
+                target=null;
+                int total=pdf.getPageCount(),end=last==0?total:Math.min(last,total);
                 if(first>total)throw new IllegalArgumentException("page_range_outside_document");
-                StringBuilder body=new StringBuilder();int bytes=0,blank=0;
-                for(int n=first;n<=end;n++){
+                AssistantPdfTextStream.Writer writer=new AssistantPdfTextStream.Writer(stream,first,id);
+                progress(message,id,first-1);
+                long lastProgress=android.os.SystemClock.elapsedRealtime();
+                for(int n=first;;n++){
                     StringBuilder pageText=new StringBuilder();
                     try(PdfRenderer.Page page=pdf.openPage(n-1)){
                         for(android.graphics.pdf.content.PdfPageTextContent part:page.getTextContents()){
                             String value=part.getText();
                             if(value==null||value.isEmpty())continue;
-                            if(value.length()>MAX_TEXT_BYTES||pageText.length()+value.length()+1>MAX_TEXT_BYTES)
+                            if(value.length()>MAX_TEXT_BYTES||(long)pageText.length()+value.length()+1>MAX_TEXT_BYTES)
                                 throw new IllegalArgumentException("pdf_text_budget");
                             pageText.append(value).append('\n');
                         }
                     }
-                    boolean empty=pageText.toString().isBlank();
-                    if(empty)blank++;
-                    String block="\n[PDF page "+n+"]\n"+(empty?"[No extractable text on this page]\n":pageText.toString());
-                    bytes+=block.getBytes(StandardCharsets.UTF_8).length;
-                    if(bytes>MAX_TEXT_BYTES)throw new IllegalArgumentException("pdf_text_budget");
-                    body.append(block);
+                    writer.page(n,pageText.toString());
+                    long now=android.os.SystemClock.elapsedRealtime();
+                    if(n==end||(n-first)%16==15||now-lastProgress>=5000){progress(message,id,n);lastProgress=now;}
+                    if(n==end)break;
                 }
-                if(blank==end-first+1)throw new IllegalArgumentException("no_extractable_text");
-                out.putBoolean("ok",true);out.putString("text",body.toString());
-                out.putInt("first",first);out.putInt("last",end);out.putInt("pages",total);out.putInt("empty_pages",blank);
+                AssistantPdfTextStream.Receipt receipt=writer.finish(end);
+                out.putBoolean("ok",true);out.putInt("first",receipt.first());out.putInt("last",receipt.last());
+                out.putInt("pages",total);out.putInt("empty_pages",receipt.empty());
+                out.putInt("text_bytes",receipt.bytes());out.putString("text_sha256",receipt.sha256());
             }
         }catch(Exception failure){
             String reason=failure.getMessage();
             if(reason==null||!java.util.Set.of("pdf_text_api_unavailable","invalid_pdf_range_or_size",
-                "page_range_outside_document","pdf_text_budget","no_extractable_text").contains(reason))
+                "page_range_outside_document","pdf_text_budget","no_extractable_text","invalid_pdf_extraction_receipt").contains(reason))
                 reason="pdf_unreadable_or_encrypted";
             out.putBoolean("ok",false);out.putString("reason",reason);
-        }finally{if(fd!=null)try{fd.close();}catch(Exception ignored){}}
+        }finally{
+            if(fd!=null)try{fd.close();}catch(Exception ignored){}
+            if(target!=null)try{target.close();}catch(Exception ignored){}
+        }
         Message result=Message.obtain(null,RESULT);result.setData(out);
         try{message.replyTo.send(result);}catch(Exception disconnected){}
         return true;

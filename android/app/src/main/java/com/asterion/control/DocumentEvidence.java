@@ -13,6 +13,20 @@ import java.util.regex.Pattern;
 final class DocumentEvidence {
     private static final Pattern WORD=Pattern.compile("[\\p{L}\\p{N}]{3,}");
     private static final Pattern PAGE=Pattern.compile("(?m)^\\[PDF page (\\d{1,6})\\]\\r?$");
+    private static final String PDF_HEADER="PDF text extraction (not image or OCR analysis)\nOriginal PDF SHA-256: ";
+    private static final String TOKEN_HEADER="PDF page marker token: ";
+    static Matcher pdfMarkers(String source){
+        if(!source.startsWith(PDF_HEADER))return Pattern.compile("(?!)").matcher(source);
+        int newline=source.indexOf('\n',PDF_HEADER.length());
+        if(newline<0)return Pattern.compile("(?!)").matcher(source);
+        int start=newline+1;
+        if(!source.startsWith(TOKEN_HEADER,start))return PAGE.matcher(source); // existing imported revision
+        int end=source.indexOf('\n',start);
+        if(end<0)return Pattern.compile("(?!)").matcher(source);
+        String token=source.substring(start+TOKEN_HEADER.length(),end);
+        if(!token.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"))return Pattern.compile("(?!)").matcher(source);
+        return Pattern.compile("(?m)^\\[PDF page ([0-9]{1,10}) @"+Pattern.quote(token)+"\\]\\r?$").matcher(source);
+    }
     private static final Set<String> COMMON=Set.of("and","are","can","does","for","from","have","how","please",
         "that","the","this","was","what","with","would","your","document","file","pdf","about","summary",
         "les","des","est","que","dans","sur","cette","fichier","texte","résumé",
@@ -65,10 +79,11 @@ final class DocumentEvidence {
         List<Span> spans=new ArrayList<>();
         int start=0,page=0;
         if(source.startsWith("PDF text extraction (not image or OCR analysis)\nOriginal PDF SHA-256: ")){
-            Matcher marker=PAGE.matcher(source);
+            Matcher marker=pdfMarkers(source);
             while(marker.find()){
                 if(page>0)add(spans,source,start,marker.start(),page,query);
-                start=marker.end();page=Integer.parseInt(marker.group(1));
+                try{page=Integer.parseInt(marker.group(1));start=marker.end();}
+                catch(NumberFormatException invalid){throw new IllegalArgumentException("invalid_pdf_page_marker",invalid);}
             }
         }
         add(spans,source,start,source.length(),page,query);

@@ -24,8 +24,7 @@ final class DocumentLookup {
         "find|locate|search|show|quote|read|extract|explain|describe|summari[sz]e|overview|list|"+
         "tell me|give me|look up|compare|pages?|quel(?:le)?s?|qu['’]est|que|qui|quand|où|comment|"+
         "pourquoi|combien|trouve|cherche|montre|cite|lis|décris|résume|résumé|explique)\\b");
-    private static final Pattern PAGE=Pattern.compile("(?iu)\\b(?:pages?|p\\.)\\s*(\\d{1,6})\\b");
-    private static final Pattern MARK=Pattern.compile("(?m)^\\[PDF page (\\d{1,6})\\]\\r?$");
+    private static final Pattern PAGE=Pattern.compile("(?iu)\\b(?:pages?|p\\.)\\s*(\\d{1,10})\\b");
     private static final Pattern QUOTE=Pattern.compile("\"([^\"\\n]+)\"|«([^»\\n]+)»|“([^”\\n]+)”");
     private static final Pattern TOKEN=Pattern.compile("[\\p{L}\\p{N}]+");
     private static final Pattern END=Pattern.compile("[.!?。！？](?=\\s|$)|[\\r\\n]+");
@@ -154,7 +153,8 @@ final class DocumentLookup {
         Matcher page=PAGE.matcher(unquoted);
         int requestedPage=-1;
         if(page.find()){
-            requestedPage=Integer.parseInt(page.group(1));
+            try{requestedPage=Integer.parseInt(page.group(1));}
+            catch(NumberFormatException invalid){return new Answer("Choose a page number within the imported document.",false);}
             String tail=unquoted.substring(page.end()).stripLeading();
             if(requestedPage<1||page.find()||tail.matches("(?isu)^(?:[-–—,]|to|through|and|à|et)\\s*\\d.*"))
                 return new Answer("Choose a single page for this search.",false);
@@ -174,7 +174,7 @@ final class DocumentLookup {
             return new Answer("Selected passages · "+selected.coverage()+"\n\n"+selected.excerpts(source),false);
         }
         List<DocumentEvidence.Span> hits=new ArrayList<>();
-        Matcher markers=MARK.matcher(source);
+        Matcher markers=DocumentEvidence.pdfMarkers(source);
         int start=0,number=0;
         if(pdf){
             if(!markers.find())return new Answer("PDF page references are missing.",false);
