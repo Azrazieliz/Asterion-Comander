@@ -42,6 +42,11 @@ final class NativeVoiceControl {
         refreshMicrophonePermission(owner,runtime);
         return runtime;
     }
+    static NativeVoiceRuntime acceptedContinuous(Context context,NativeVoiceKernelEngine.ActiveBinding binding,
+            NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener,AssistantConversation expected){
+        if(expected==null)throw new IllegalArgumentException("Continuous voice requires one exact canonical conversation");
+        return accepted(context,binding,capture,listener,new CanonicalDialogue(context.getApplicationContext(),expected));
+    }
     static NativeVoiceRuntime acceptedWake(Context context,NativeVoiceKernelEngine.ActiveBinding binding,
             NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener,NativeWakeGate wake){
         return accepted(context,binding,capture,listener,wake.guard(new CanonicalDialogue(context.getApplicationContext())));
@@ -64,10 +69,13 @@ final class NativeVoiceControl {
     private static final class CanonicalDialogue implements NativeVoiceRuntime.Dialogue {
         private final VoiceNativeAssistant assistant = new VoiceNativeAssistant();
         private final Context context;
+        private final AssistantConversation expected;
         private long currentEpoch;
-        CanonicalDialogue(Context context) { this.context = context; }
+        CanonicalDialogue(Context context) { this(context,null); }
+        CanonicalDialogue(Context context,AssistantConversation expected) { this.context = context;this.expected=expected; }
         @Override public boolean submit(long epoch, String text, String language, Reply reply) {
             if (Looper.myLooper() != Looper.getMainLooper()) throw new IllegalStateException("Dialogue main thread required");
+            if(expected!=null&&AssistantSession.INSTANCE.conversation!=expected){reply.failed("conversation_changed");return true;}
             currentEpoch = epoch;
             return assistant.submit(context, text, language, new VoiceNativeAssistant.Listener() {
                 @Override public void accepted() {}

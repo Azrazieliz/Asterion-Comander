@@ -18,7 +18,7 @@ import java.util.function.BooleanSupplier;
 /** Owner-initiated foreground capture for the already accepted native
  * recognition path. No platform recognizer, background capture, audio file,
  * permission prompt, voice clone or automatic listening is introduced. */
-final class NativeVoiceMicrophone implements NativeVoiceRuntime.Capture,AutoCloseable {
+final class NativeVoiceMicrophone implements AutoCloseable {
     private static final AtomicReference<NativeVoiceMicrophone> DEVICE=new AtomicReference<>();
     private final Context context;
     private final AudioManager audio;
@@ -28,14 +28,28 @@ final class NativeVoiceMicrophone implements NativeVoiceRuntime.Capture,AutoClos
     });
     private Session session;
     private boolean closed,uncertain;
+    /** One runtime may have many strictly increasing utterance epochs. A
+     * different runtime starts at epoch one again; its callbacks must never
+     * acquire or stop a newer runtime's microphone reservation. */
+    final class TurnCapture implements NativeVoiceRuntime.Capture{
+        private long retiredThrough,lastBegun;
+        @Override public void stop(long epoch){
+            synchronized(gate){
+                retiredThrough=Math.max(retiredThrough,epoch);
+                if(session!=null&&session.capture==this&&session.epoch==epoch)stopLocked(session);
+            }
+        }
+        private boolean belongsTo(NativeVoiceMicrophone owner){return NativeVoiceMicrophone.this==owner;}
+    }
+    TurnCapture turnCapture(){return new TurnCapture();}
     private static final class Session{
-        final NativeVoiceRuntime runtime;final long epoch;
+        final NativeVoiceRuntime runtime;final long epoch;final TurnCapture capture;
         final NativeVoiceKernelEngine.ActiveBinding binding;final BooleanSupplier owner;final NativeWakeGate.Endpoint endpoint;
         volatile boolean retired,finish;
         AudioRecord record;int route=-1,bufferFrames;long readFrames,lastDeviceFrame=-1,lastDeviceTime=-1;
-        Session(NativeVoiceRuntime runtime,long epoch,NativeVoiceKernelEngine.ActiveBinding binding,BooleanSupplier owner,boolean detectEnd){
+        Session(TurnCapture capture,NativeVoiceRuntime runtime,long epoch,NativeVoiceKernelEngine.ActiveBinding binding,BooleanSupplier owner,boolean detectEnd){
             endpoint=detectEnd?new NativeWakeGate.Endpoint(binding.rate(),binding.channels()):null;
-            this.runtime=runtime;this.epoch=epoch;this.binding=binding;this.owner=owner;
+            this.capture=capture;this.runtime=runtime;this.epoch=epoch;this.binding=binding;this.owner=owner;
         }
     }
     NativeVoiceMicrophone(Context owner){context=owner.getApplicationContext();audio=context.getSystemService(AudioManager.class);}
@@ -63,12 +77,13 @@ final class NativeVoiceMicrophone implements NativeVoiceRuntime.Capture,AutoClos
         if(s.retired||!s.owner.getAsBoolean()||!available(context))
             throw new SecurityException("Microphone authority or owner voice route ended");
     }
-    void begin(NativeVoiceRuntime runtime,long epoch,NativeVoiceKernelEngine.ActiveBinding binding,BooleanSupplier owner,boolean detectEnd){
-        Session s=new Session(runtime,epoch,binding,owner,detectEnd);
+    void begin(TurnCapture capture,NativeVoiceRuntime runtime,long epoch,NativeVoiceKernelEngine.ActiveBinding binding,BooleanSupplier owner,boolean detectEnd){
+        if(capture==null||!capture.belongsTo(this))throw new SecurityException("Capture runtime identity required");
+        Session s=new Session(capture,runtime,epoch,binding,owner,detectEnd);
         synchronized(gate){
-            if(closed||uncertain||session!=null||!DEVICE.compareAndSet(null,this))
+            if(epoch<=capture.retiredThrough||epoch<=capture.lastBegun||closed||uncertain||session!=null||!DEVICE.compareAndSet(null,this))
                 throw new IllegalStateException("Another microphone generation or an unconfirmed stop is present");
-            session=s;
+            capture.lastBegun=epoch;session=s;
             try{worker.execute(()->run(s));}
             catch(RuntimeException rejected){session=null;DEVICE.compareAndSet(this,null);throw rejected;}
         }
@@ -182,12 +197,13 @@ final class NativeVoiceMicrophone implements NativeVoiceRuntime.Capture,AutoClos
             if(!s.retired)s.runtime.captureAborted(s.epoch,failure instanceof SecurityException?"capture_authority_ended":
                 "capture_device_or_clock_failed");
         }finally{
-            try{stop(s.epoch);}catch(RuntimeException failure){s.runtime.captureAborted(s.epoch,"capture_stop_failed");}
+            try{synchronized(gate){if(session==s)stopLocked(s);}}
+            catch(RuntimeException failure){s.runtime.captureAborted(s.epoch,"capture_stop_failed");}
         }
     }
-    @Override public void stop(long epoch){
-        synchronized(gate){
-            Session s=session;if(s==null||s.epoch!=epoch)return;s.retired=true;
+    private void stopLocked(Session s){
+            if(session!=s)return;s.retired=true;
+            s.capture.retiredThrough=Math.max(s.capture.retiredThrough,s.epoch);
             AudioRecord record=s.record;
             if(record!=null){
                 try{
@@ -202,11 +218,9 @@ final class NativeVoiceMicrophone implements NativeVoiceRuntime.Capture,AutoClos
                 }
             }
             uncertain=false;session=null;DEVICE.compareAndSet(this,null);
-        }
     }
     @Override public void close(){
-        long epoch;
-        synchronized(gate){closed=true;epoch=session==null?0:session.epoch;}
-        try{if(epoch!=0)stop(epoch);}finally{worker.shutdownNow();}
+        try{synchronized(gate){closed=true;if(session!=null)stopLocked(session);}}
+        finally{worker.shutdownNow();}
     }
 }

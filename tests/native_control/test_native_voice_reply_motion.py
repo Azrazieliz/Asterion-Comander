@@ -11,7 +11,8 @@ def test_native_voice_motion_is_single_turn_and_teardown_safe(tmp_path):
         pytest.skip("JDK is required")
     root = Path(__file__).resolve().parents[2] / "android/app/src/main/java/com/asterion/control"
     src = (root / "NativeVoiceTurnPanel.java").read_text(encoding="utf-8")
-    start = src[src.index("    private void start(NativeWakeGate"):src.index("    private void monitor()")]
+    start = src[src.index("    private void start(NativeWakeGate"):src.index("    private boolean ownerVisible()")]
+    continuation = src[src.index("    private void continueAfterPlayback("):src.index("    private void monitor()")]
     owner = src[src.index("    private final class OwnerTurn"):src.index("    private long epoch;")].replace("NativeVoiceTurnPanel.this","NativeVoiceReplyHost.this")
     changed = src[src.index("    private void recognized("):src.index("    @Override public void close()")]
     f = tmp_path / "NativeVoiceReplyHost.java"
@@ -28,19 +29,33 @@ class NativeVoiceReplyHost {
         void setVisibility(int value){visibility=value;}
     }
     final Control state=new Control(),animateReply=new Control(),wakeButton=new Control(),wakeWord=new Control(),
-        start=new Control(),heard=new Control(),finish=new Control(),stop=new Control(),review=new Control();
-    static final class Binding{String language(){return "en";}int rate(){return 16000;}int channels(){return 1;}}
-    final Binding binding=new Binding();
+        start=new Control(),continuousStart=new Control(),heard=new Control(),finish=new Control(),stop=new Control(),review=new Control();
+    static final class NativeVoiceKernelEngine{
+        static final class ActiveBinding{String language(){return "en";}int rate(){return 16000;}int channels(){return 1;}}
+        static ActiveBinding current;
+        static ActiveBinding activeBinding(){return current;}
+    }
+    final NativeVoiceKernelEngine.ActiveBinding binding=new NativeVoiceKernelEngine.ActiveBinding();
+    static final class AssistantConversation{}
+    static final class AssistantSession{
+        static final AssistantSession INSTANCE=new AssistantSession();
+        AssistantConversation conversation=new AssistantConversation();
+    }
     static final class VoiceReplyPolicy{static String language(String value){return "en";}}
     static final class VoiceLanguageSettings{static String locale(Object owner){return "en-US";}}
-    static final class Microphone{
+    static final class NativeVoiceMicrophone{
+        static final class TurnCapture{}
         int opened;boolean canBegin(){return true;}
-        void begin(NativeVoiceRuntime runtime,long epoch,Binding binding,java.util.function.BooleanSupplier owner,boolean wake){opened++;}
+        TurnCapture turnCapture(){return new TurnCapture();}
+        void begin(TurnCapture capture,NativeVoiceRuntime runtime,long epoch,NativeVoiceKernelEngine.ActiveBinding binding,java.util.function.BooleanSupplier owner,boolean wake){opened++;}
     }
-    final Microphone microphone=new Microphone();
+    final NativeVoiceMicrophone microphone=new NativeVoiceMicrophone();
+    NativeVoiceMicrophone.TurnCapture capture;
+    final NativeVoiceContinuity continuity=new NativeVoiceContinuity();
     static final class NativeVoiceControl{
-        static NativeVoiceRuntime accepted(Object owner,Binding b,Microphone mic,NativeVoiceRuntime.Listener listener){return new NativeVoiceRuntime();}
-        static NativeVoiceRuntime acceptedWake(Object owner,Binding b,Microphone mic,NativeVoiceRuntime.Listener listener,NativeWakeGate wake){return new NativeVoiceRuntime();}
+        static NativeVoiceRuntime accepted(Object owner,NativeVoiceKernelEngine.ActiveBinding b,NativeVoiceMicrophone.TurnCapture mic,NativeVoiceRuntime.Listener listener){return new NativeVoiceRuntime();}
+        static NativeVoiceRuntime acceptedWake(Object owner,NativeVoiceKernelEngine.ActiveBinding b,NativeVoiceMicrophone.TurnCapture mic,NativeVoiceRuntime.Listener listener,NativeWakeGate wake){return new NativeVoiceRuntime();}
+        static NativeVoiceRuntime acceptedContinuous(Object owner,NativeVoiceKernelEngine.ActiveBinding b,NativeVoiceMicrophone.TurnCapture mic,NativeVoiceRuntime.Listener listener,AssistantConversation target){return new NativeVoiceRuntime();}
     }
     static final class ElysiumOverlayService{
         static Object current;static int links,unlinks;
@@ -58,14 +73,27 @@ class NativeVoiceReplyHost {
         record Recognition(boolean acquired,boolean finalSegment,String transcript){}
         int closes;long turn;
         void selectVoice(String id,boolean yes){}
-        long beginInput(int rate,int channels,String lang,Input mode){return turn=1;}
+        long beginInput(int rate,int channels,String lang,Input mode){return ++turn;}
         void close(){closes++;}
+        void stop(){}
     }
-    static final class Ui{void post(Runnable monitor){}void removeCallbacks(Runnable monitor){}}
-    final Ui ui=new Ui();final Runnable monitor=()->{};
+    final Runnable monitor=()->{};
+    final class Ui{
+        java.util.ArrayDeque<Runnable> jobs=new java.util.ArrayDeque<>();
+        void post(Runnable task){if(task!=monitor)jobs.add(task);}
+        void removeCallbacks(Runnable task){jobs.remove(task);}
+        void run(){while(!jobs.isEmpty())jobs.remove().run();}
+    }
+    final Ui ui=new Ui();
+    static final class Query{
+        java.util.ArrayDeque<Runnable> jobs=new java.util.ArrayDeque<>();
+        void execute(Runnable task){jobs.add(task);}
+        void run(){while(!jobs.isEmpty())jobs.remove().run();}
+    }
+    final Query query=new Query();
     NativeVoiceRuntime runtime;NativeWakeGate wake;OwnerTurn ownerTurn;long epoch;boolean closed,allowed=true;
-    boolean voiceAllowed(){return allowed;}void refreshBinding(){}
-""" + owner + start + changed + r"""
+    boolean voiceAllowed(){return allowed;}boolean ownerVisible(){return allowed;}void refreshBinding(){}
+""" + owner + start + continuation + changed + r"""
     static void check(boolean yes){if(!yes)throw new AssertionError();}
     void speech(long turn){changed(new NativeVoiceRuntime.Status(turn,NativeVoiceRuntime.State.SPEAKING,"",false,false));}
     void stop(long turn){changed(new NativeVoiceRuntime.Status(turn,NativeVoiceRuntime.State.STOPPED,"owner_stop",false,false));}
@@ -86,7 +114,28 @@ class NativeVoiceReplyHost {
         ElysiumOverlayService.current=new Object();h.speech(h.epoch);check(h.state.text.contains("audio only")&&ElysiumOverlayService.links==1);
         ElysiumOverlayService.current=h.offeredClip;h.speech(h.epoch);check(ElysiumOverlayService.links==1);h.stop(h.epoch);
         check(ElysiumOverlayService.unlinks==1);
+        // Continuous mode cannot use a second runtime, a stale binding or a
+        // different conversation. Only a settled successful turn can rearm.
+        NativeVoiceKernelEngine.current=h.binding;int before=h.microphone.opened;
+        h.start(null,true);var continuous=h.runtime;long first=h.epoch;
+        check(h.continuity.armed()&&h.microphone.opened==before+1);
+        h.changed(new NativeVoiceRuntime.Status(first,NativeVoiceRuntime.State.STOPPED,"completed",false,false));
+        check(h.continuity.waiting()&&h.runtime==continuous&&h.microphone.opened==before+1);
+        h.query.run();check(h.microphone.opened==before+1);h.ui.run();
+        check(h.runtime==continuous&&h.epoch==first+1&&h.microphone.opened==before+2);
+        h.stopRequested();h.stop(h.epoch);check(h.runtime==null&&!h.continuity.armed());
+        h.start(null,true);long next=h.epoch;int reserved=h.microphone.opened;
+        h.changed(new NativeVoiceRuntime.Status(next,NativeVoiceRuntime.State.STOPPED,"completed",false,false));
+        h.stopRequested();h.query.run();h.ui.run();check(h.runtime==null&&h.microphone.opened==reserved);
+        h.start(null,true);reserved=h.microphone.opened;
+        h.changed(new NativeVoiceRuntime.Status(h.epoch,NativeVoiceRuntime.State.STOPPED,"completed",false,false));
+        NativeVoiceKernelEngine.current=new NativeVoiceKernelEngine.ActiveBinding();
+        h.query.run();h.ui.run();check(h.runtime==null&&h.microphone.opened==reserved);
+        NativeVoiceKernelEngine.current=h.binding;h.start(null,true);reserved=h.microphone.opened;
+        h.changed(new NativeVoiceRuntime.Status(h.epoch,NativeVoiceRuntime.State.STOPPED,"completed",false,false));
+        AssistantSession.INSTANCE.conversation=new AssistantConversation();
+        h.query.run();h.ui.run();check(h.runtime==null&&h.microphone.opened==reserved);
     }
 }""", encoding="utf-8")
-    subprocess.run([javac,"-d",str(tmp_path),str(root / "NativeVoiceReplyMotion.java"),str(f)],check=True,timeout=30)
+    subprocess.run([javac,"-d",str(tmp_path),str(root / "NativeVoiceReplyMotion.java"),str(root / "NativeVoiceContinuity.java"),str(f)],check=True,timeout=30)
     subprocess.run([java,"-cp",str(tmp_path),"com.asterion.control.NativeVoiceReplyHost"],check=True,timeout=15)
