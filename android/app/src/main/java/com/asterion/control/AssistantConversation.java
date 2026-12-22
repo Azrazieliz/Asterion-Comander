@@ -10,6 +10,7 @@ final class AssistantConversation {
         final String id,role;
         String text,state;
         String sourceId="",sourceName="",sourceProject="";
+        AssistantProjectSelection reviewedSources;
         String nativeTaskId="";
         int omittedContextMessages=0,omittedReferenceBlocks=0;
         AssistantActionRecord actionRecord;
@@ -33,9 +34,15 @@ final class AssistantConversation {
     Review review(){return new Review(this,revision,draftVersion);}
     String pendingSourceId="",pendingSourceName="";
     AssistantResearchSelection researchSelection;
+    AssistantProjectSelection pendingReviewedSources;
     void selectSource(String id,String name){
         if(running())throw new IllegalStateException("conversation_busy");
-        pendingSourceId=id;pendingSourceName=name;revision++;
+        pendingSourceId=id;pendingSourceName=name;pendingReviewedSources=null;revision++;
+    }
+    void selectReviewedSources(AssistantProjectSelection selected){
+        if(running())throw new IllegalStateException("conversation_busy");
+        if(selected!=null&&!project.equals(selected.project))throw new SecurityException("selected_document_scope");
+        pendingReviewedSources=selected;pendingSourceId="";pendingSourceName="";revision++;
     }
     static final int MAX_DRAFT_CHARS=Integer.MAX_VALUE; // Java string indexing boundary.
     private String draft="";
@@ -44,7 +51,7 @@ final class AssistantConversation {
     String draft(){return draft;}
     long draftVersion(){return draftVersion;}
     boolean unsavedDraftChange(){return draftDirty;}
-    boolean recoverable(){return titleCustomized||!"General".equals(project)||!messages.isEmpty()||!pendingSourceId.isEmpty()||!draft.isEmpty()||researchSelection!=null;}
+    boolean recoverable(){return titleCustomized||!"General".equals(project)||!messages.isEmpty()||!pendingSourceId.isEmpty()||!draft.isEmpty()||researchSelection!=null||pendingReviewedSources!=null;}
     void replaceDraft(String value){
         if(value==null)throw new IllegalArgumentException("draft_size");
         if(!value.equals(draft)){draft=value;draftVersion++;draftDirty=true;}
@@ -56,7 +63,8 @@ final class AssistantConversation {
     }
     private void restoreSource(Message message){
         if(!message.sourceId.isEmpty()&&!project.equals(message.sourceProject))throw new IllegalStateException("selected_document_scope");
-        selectSource(message.sourceId,message.sourceName);
+        if(message.reviewedSources!=null)selectReviewedSources(message.reviewedSources);
+        else selectSource(message.sourceId,message.sourceName);
     }
     final List<Message> messages=new ArrayList<>();
     long revision=0;
@@ -69,7 +77,8 @@ final class AssistantConversation {
         Message question=new Message(UUID.randomUUID().toString(),"user",text,"completed");
         question.sourceId=pendingSourceId;question.sourceName=pendingSourceName;
         question.sourceProject=pendingSourceId.isEmpty()?"":project;
-        pendingSourceId="";pendingSourceName="";
+        question.reviewedSources=pendingReviewedSources;
+        pendingSourceId="";pendingSourceName="";pendingReviewedSources=null;
         messages.add(question);
         messages.add(new Message(UUID.randomUUID().toString(),"assistant","","running"));
         return ++revision;
@@ -82,10 +91,10 @@ final class AssistantConversation {
     }
     AssistantConversation fork(){
         AssistantConversation copy=new AssistantConversation();
-        copy.pendingSourceId=pendingSourceId;copy.pendingSourceName=pendingSourceName;
+        copy.pendingSourceId=pendingSourceId;copy.pendingSourceName=pendingSourceName;copy.pendingReviewedSources=pendingReviewedSources;
         copy.title=title+" · revision";copy.project=project;copy.researchSelection=researchSelection;
         for(Message m:messages){Message cloned=new Message(m.id,m.role,m.text,m.state);
-            cloned.sourceId=m.sourceId;cloned.sourceName=m.sourceName;cloned.sourceProject=m.sourceProject;
+            cloned.sourceId=m.sourceId;cloned.sourceName=m.sourceName;cloned.sourceProject=m.sourceProject;cloned.reviewedSources=m.reviewedSources;
             cloned.omittedContextMessages=m.omittedContextMessages;cloned.omittedReferenceBlocks=m.omittedReferenceBlocks;cloned.actionRecord=m.actionRecord;cloned.interfaceState=m.interfaceState;cloned.captureComparison=m.captureComparison;cloned.reviewedEvidence=m.reviewedEvidence;cloned.visual=m.visual;cloned.visualEvidence=m.visualEvidence;copy.messages.add(cloned);}
         return copy;
     }

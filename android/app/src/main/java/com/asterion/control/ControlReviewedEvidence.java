@@ -58,6 +58,20 @@ final class ControlReviewedEvidence {
         String language=SourceStructureLookup.language(name);
         addProject(project,id,null,language.isEmpty()?"document":"code-source",language,name);
     }
+    void documents(String project,AssistantProjectSelection selected,BooleanSupplier cancelled)throws Exception{
+        if(selected==null)return;
+        if(!project.equals(selected.project))throw new SecurityException("selected_document_scope");
+        Runtime runtime=Runtime.getRuntime();
+        long available=runtime.maxMemory()-(runtime.totalMemory()-runtime.freeMemory());
+        // Multiple transient UTF-8/UTF-16 and JSON representations coexist.
+        // Admission uses current physical process memory, not a document count.
+        if(selected.bytes()>Math.max(0,available)/8)throw new IllegalStateException("reviewed_project_source_memory");
+        for(AssistantProjectSelection.Ref ref:selected.refs){
+            if(cancelled.getAsBoolean())throw new InterruptedException("reviewed_source_cancelled");
+            String language=SourceStructureLookup.language(ref.name());
+            addProject(project,ref.id(),ref.sha256(),language.isEmpty()?"document":"code-source",language,ref.name());
+        }
+    }
     void captures(AssistantResearchSelection selected)throws Exception{
         if(selected==null)return;
         for(int i=0;i<selected.ids.size();i++)

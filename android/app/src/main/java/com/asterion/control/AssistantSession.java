@@ -57,14 +57,15 @@ final class AssistantSession {
         String previousSource=owner.pendingSourceId,previousName=owner.pendingSourceName;
         boolean previousCustomized=owner.titleCustomized;
         AssistantResearchSelection previousSelection=owner.researchSelection;
+        AssistantProjectSelection previousReviewed=owner.pendingReviewedSources;
         if(title!=null){owner.title=title;owner.titleCustomized=true;}
         if(project!=null&&!project.equals(previousProject)){
-            owner.project=project;owner.pendingSourceId="";owner.pendingSourceName="";owner.researchSelection=null;
+            owner.project=project;owner.pendingSourceId="";owner.pendingSourceName="";owner.researchSelection=null;owner.pendingReviewedSources=null;
         }
         try{ControlAssistantMemory.saveConversation(context,owner);}
         catch(Exception failure){
             owner.title=previousTitle;owner.titleCustomized=previousCustomized;owner.project=previousProject;
-            owner.pendingSourceId=previousSource;owner.pendingSourceName=previousName;owner.researchSelection=previousSelection;
+            owner.pendingSourceId=previousSource;owner.pendingSourceName=previousName;owner.researchSelection=previousSelection;owner.pendingReviewedSources=previousReviewed;
             return false;
         }
         if(!previousProject.equals(owner.project))clearReviewedContext(owner);
@@ -164,9 +165,10 @@ final class AssistantSession {
         AssistantConversation.Message response=target.messages.get(target.messages.size()-1);
         response.visual=image!=null;
         AssistantConversation.Message source=target.messages.get(target.messages.size()-2);
-        final boolean mixedEvidence=(image!=null&&(captures!=null||!source.sourceId.isEmpty()))||
+        final AssistantProjectSelection reviewedSources=source.reviewedSources;
+        final boolean mixedEvidence=reviewedSources!=null||(image!=null&&(captures!=null||!source.sourceId.isEmpty()))||
             (captures!=null&&(!source.sourceId.isEmpty()||!captures.prompt().equals(admittedPrompt.strip())));
-        final boolean reviewedFollowup=priorReviewed!=null&&source.sourceId.isEmpty()&&image==null&&captures==null;
+        final boolean reviewedFollowup=priorReviewed!=null&&source.sourceId.isEmpty()&&image==null&&captures==null&&reviewedSources==null;
         final boolean reviewedTurn=mixedEvidence||reviewedFollowup;
         response.captureComparison=captures!=null&&!reviewedTurn;
         response.reviewedEvidence=reviewedTurn;
@@ -195,11 +197,15 @@ final class AssistantSession {
                     boolean priorCurrent=priorReviewed!=null&&priorValidation!=null&&priorValidation.current();
                     if(reviewedFollowup&&!priorCurrent)throw new SecurityException("reviewed_source_revision_revoked");
                     if(priorCurrent)evidence.inherit(priorValidation);
+                    // A browser capture is the specialist source representation.
+                    // If the same original is also in the project selection,
+                    // its exact root is counted once, not as corroboration.
+                    evidence.captures(captures);
                     if(!source.sourceId.isEmpty()){
                         if(!project.equals(source.sourceProject))throw new SecurityException("selected_document_scope");
                         evidence.document(project,source.sourceId,source.sourceName);
                     }
-                    evidence.captures(captures);
+                    evidence.documents(project,reviewedSources,request::isCancelled);
                     if(image!=null){
                         ControlCameraCaptureProvider.freezeIfCaptured(app,image,request::isCancelled);
                         try(OnDeviceVisionImage frame=OnDeviceVisionImage.read(app,image,ControlImageMeasurements.MAX_SIDE,request)){
@@ -379,12 +385,16 @@ final class AssistantSession {
                 final boolean unavailable=missingRetainedTurn(failure);
                 final boolean terminalFailure=terminalNativeFailure(failure);
                 final boolean runtimeMissing=failure instanceof LinkageError||"native_runtime_unavailable".equals(failure.getMessage());
+                final boolean reviewedUnavailable=reviewedTurn&&(failure instanceof SecurityException||"source_missing".equals(failure.getMessage()));
+                final boolean reviewedMemory=reviewedTurn&&"reviewed_project_source_memory".equals(failure.getMessage());
                 main.post(()->{
                     if(activeRequest!=request)return;activeRequest=null;activeNativeInvocation="";
                     boolean stopped=request.isCancelled();
                     boolean recoverable=mayHaveTask&&!unavailable&&!terminalFailure&&!stopped&&ControlAssistantPreferences.saveHistory(app);
                     String state=stopped?"cancelled":recoverable?"interrupted":unavailable?"unresolved":"failed";
-                    String notice=stopped?"Reply stopped.":unavailable?"This request is no longer available.":
+                    String notice=stopped?"Reply stopped.":reviewedUnavailable?"A selected source is no longer current. Review the attachments before trying again.":
+                        reviewedMemory?"The selected sources exceed current phone memory. Close other work or select a smaller set. No source was silently omitted.":
+                        unavailable?"This request is no longer available.":
                         runtimeMissing?"The native runtime could not load.":
                         terminalFailure?"This request ended before a reply was ready.":
                         recoverable?"I couldn’t retrieve the reply. The original request hasn't been sent again.":
@@ -501,7 +511,7 @@ final class AssistantSession {
             if(conversation!=target||!project.equals(target.project)||target.messages.isEmpty()||
                     target.messages.get(target.messages.size()-1)!=response)return;
             boolean saved=!revision.isEmpty(),stopped=request.isCancelled();
-            boolean reattach=!saved&&restore&&target.pendingSourceId.isEmpty()&&target.researchSelection==null;
+            boolean reattach=!saved&&restore&&target.pendingSourceId.isEmpty()&&target.researchSelection==null&&target.pendingReviewedSources==null;
             String detail=report;
             if(saved){
                 if(stopped)detail+="\nStop did not prevent the save.";

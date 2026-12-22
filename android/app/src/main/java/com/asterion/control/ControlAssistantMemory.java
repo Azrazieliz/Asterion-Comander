@@ -140,6 +140,20 @@ final class ControlAssistantMemory {
             return saved;
         }
     }
+    private static JSONObject encodeReviewedSelection(AssistantProjectSelection selected)throws Exception{
+        JSONArray rows=new JSONArray();
+        for(AssistantProjectSelection.Ref ref:selected.refs)
+            rows.put(new JSONObject().put("id",ref.id()).put("name",ref.name()).put("sha256",ref.sha256()).put("bytes",ref.bytes()));
+        return new JSONObject().put("project",selected.project).put("sources",rows);
+    }
+    private static AssistantProjectSelection decodeReviewedSelection(JSONObject value)throws Exception{
+        if(value==null)return null;
+        JSONArray rows=value.getJSONArray("sources");
+        ArrayList<AssistantProjectSelection.Ref> refs=new ArrayList<>();
+        for(int i=0;i<rows.length();i++){JSONObject r=rows.getJSONObject(i);
+            refs.add(new AssistantProjectSelection.Ref(r.getString("id"),r.getString("name"),r.getString("sha256"),r.getLong("bytes")));}
+        return new AssistantProjectSelection(value.getString("project"),refs);
+    }
     static JSONArray projectSources(Context c,String project)throws Exception{
         synchronized(LOCK){
             Database helper=new Database(c.getApplicationContext());JSONArray out=new JSONArray();SecretKey secret=key();
@@ -379,6 +393,7 @@ final class ControlAssistantMemory {
                     .put("capture_comparison",m.captureComparison).put("reviewed_evidence",m.reviewedEvidence).put("visual",m.visual).put("visual_evidence",m.visualEvidence)
                     .put("native_task_id",m.nativeTaskId)
                     .put("source_id",m.sourceId).put("source_name",m.sourceName).put("source_project",m.sourceProject);
+                if(m.reviewedSources!=null)entry.put("reviewed_sources",encodeReviewedSelection(m.reviewedSources));
                 if(m.interfaceState!=null)entry.put("interface_state",AssistantInterface.saveState(m.interfaceState));
                 AssistantActionRecord record=m.actionRecord;
                 if(record!=null)entry.put("action_receipt",new JSONObject().put("id",record.requestId)
@@ -390,6 +405,10 @@ final class ControlAssistantMemory {
             JSONObject record=new JSONObject().put("title",conversation.title).put("title_customized",conversation.titleCustomized).put("project",conversation.project)
                 .put("pending_source",conversation.pendingSourceId).put("pending_source_name",conversation.pendingSourceName)
                 .put("draft",conversation.draft()).put("messages",messages);
+            if(conversation.pendingReviewedSources!=null){
+                if(!conversation.project.equals(conversation.pendingReviewedSources.project))throw new SecurityException("selected_document_scope");
+                record.put("pending_reviewed_sources",encodeReviewedSelection(conversation.pendingReviewedSources));
+            }
             if(conversation.researchSelection!=null&&BrowserResearchText.PROJECT.equals(conversation.project)){
                 AssistantResearchSelection selection=conversation.researchSelection;
                 record.put("research_selection",new JSONObject().put("term",selection.term)
@@ -462,6 +481,9 @@ final class ControlAssistantMemory {
                 out.titleCustomized=saved.optBoolean("title_customized",!"New conversation".equals(out.title)&&saved.getJSONArray("messages").length()==0);
                 out.restoreDraft(saved.optString("draft",""));
                 out.pendingSourceId=saved.optString("pending_source");out.pendingSourceName=saved.optString("pending_source_name");
+                out.pendingReviewedSources=decodeReviewedSelection(saved.optJSONObject("pending_reviewed_sources"));
+                if(out.pendingReviewedSources!=null&&(!out.project.equals(out.pendingReviewedSources.project)||!out.pendingSourceId.isEmpty()))
+                    throw new SecurityException("stored_project_selection_scope");
                 JSONObject selection=saved.optJSONObject("research_selection");
                 if(selection!=null&&BrowserResearchText.PROJECT.equals(out.project)){
                     ArrayList<String> ids=new ArrayList<>(),digests=new ArrayList<>();
@@ -482,6 +504,8 @@ final class ControlAssistantMemory {
                     out.messages.get(out.messages.size()-1).omittedReferenceBlocks=m.optInt("omitted_reference_blocks",0);
                     AssistantConversation.Message loaded=out.messages.get(out.messages.size()-1);
                     loaded.sourceId=m.optString("source_id");loaded.sourceName=m.optString("source_name");loaded.sourceProject=m.optString("source_project");
+                    loaded.reviewedSources=decodeReviewedSelection(m.optJSONObject("reviewed_sources"));
+                    if(loaded.reviewedSources!=null&&!loaded.sourceId.isEmpty())throw new SecurityException("stored_project_selection_conflict");
                     loaded.captureComparison=m.optBoolean("capture_comparison",false);
                     loaded.reviewedEvidence=m.optBoolean("reviewed_evidence",false);
                     loaded.visual=m.optBoolean("visual",false);

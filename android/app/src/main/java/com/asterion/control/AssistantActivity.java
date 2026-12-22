@@ -537,6 +537,7 @@ public final class AssistantActivity extends Activity {
                 if(!user){TextView role=label(m.visual?"Asterion · image":"Asterion",12,muted,true);role.setPadding(0,0,0,dp(6));turn.addView(role);}
                 boolean sourced=m.role.equals("assistant")&&index>0&&!c.messages.get(index-1).sourceId.isEmpty();
                 if(!m.sourceName.isEmpty())turn.addView(label(m.sourceName,13,accent,true));
+                if(m.reviewedSources!=null)turn.addView(label(m.reviewedSources.summary(),13,accent,true));
                 LinearLayout answer=DesignSystem.vertical(this);turn.addView(answer);
                 if(m.state.equals("running")){liveAnswer=answer;liveText=m.text;}
                 if(m.captureComparison){
@@ -552,7 +553,7 @@ public final class AssistantActivity extends Activity {
                     if(!m.text.isBlank())tools.addView(iconControl("copy","Copy message",()->copyMessage(c,m)));
                     if(m.role.equals("user")){
                         if(i+1<c.messages.size()&&c.messages.get(i+1).visual)secondary.add(new TurnAction("New image question",this::chooseImage));
-                        else if(m.sourceId.isEmpty()||m.sourceProject.equals(c.project))tools.addView(iconControl("edit","Edit message",()->edit(index)));
+                        else if((m.sourceId.isEmpty()||m.sourceProject.equals(c.project))&&(m.reviewedSources==null||m.reviewedSources.project.equals(c.project)))tools.addView(iconControl("edit","Edit message",()->edit(index)));
                     }
                     else{
                         if(!m.text.isBlank())tools.addView(answerAudioControl(c,m));
@@ -693,26 +694,29 @@ public final class AssistantActivity extends Activity {
     private void bindDraftSource(AssistantConversation owner){
         AssistantResearchSelection captures=owner.researchSelection;
         String id=owner.pendingSourceId,name=owner.pendingSourceName;
+        AssistantProjectSelection reviewed=owner.pendingReviewedSources;
         long revision=owner.revision;
-        boolean attached=captures!=null||!id.isEmpty();
-        String label=captures==null?name:captures.ids.size()+" browser captures"+(id.isEmpty()?"":" + "+name);
+        boolean documents=!id.isEmpty()||reviewed!=null;
+        boolean attached=captures!=null||documents;
+        String documentLabel=reviewed!=null?reviewed.summary():name;
+        String label=captures==null?documentLabel:captures.ids.size()+" browser captures"+(documents?" + "+documentLabel:"");
         selectedDocument.setVisibility(attached?View.VISIBLE:View.GONE);
         selectedDocument.setText(attached?label+"   ×":"");
-        selectedDocument.setContentDescription(!attached?"":captures==null?"Remove attached document "+name:"Detach "+label);
+        selectedDocument.setContentDescription(!attached?"":captures==null?"Remove "+documentLabel:"Detach "+label);
         selectedDocument.setOnClickListener(!attached?null:v->{
-            if(!alive||session.conversation!=owner||owner.revision!=revision||owner.researchSelection!=captures||
+            if(!alive||session.conversation!=owner||owner.revision!=revision||owner.researchSelection!=captures||owner.pendingReviewedSources!=reviewed||
                 !owner.pendingSourceId.equals(id)||!idle())return;
             // Editing the draft since render is normal. Once a dialog opens,
             // however, its confirmation must still refer to that exact draft.
             AssistantConversation.Review review=owner.review();
             Runnable detach=()->{
-                if(!managementCurrent(review)||owner.researchSelection!=captures||
+                if(!managementCurrent(review)||owner.researchSelection!=captures||owner.pendingReviewedSources!=reviewed||
                     !owner.pendingSourceId.equals(id))return;
                 if(captures!=null)owner.researchSelection=null;
-                else{owner.pendingSourceId="";owner.pendingSourceName="";}
+                else{owner.pendingSourceId="";owner.pendingSourceName="";owner.pendingReviewedSources=null;}
                 session.save(this);
                 if(!session.persistenceIssue.isEmpty()){
-                    owner.researchSelection=captures;owner.pendingSourceId=id;owner.pendingSourceName=name;
+                    owner.researchSelection=captures;owner.pendingSourceId=id;owner.pendingSourceName=name;owner.pendingReviewedSources=reviewed;
                     notice("Could not save this change. Your source and draft were kept.");return;
                 }
                 owner.revision++;session.clearReviewedContext(owner);
@@ -737,7 +741,7 @@ public final class AssistantActivity extends Activity {
                 if(!session.updateConversationMetadata(this,review,null,value))
                     notice("The project could not be saved. The conversation stayed in its original project.");
             };
-            if(owner.pendingSourceId.isEmpty()&&owner.researchSelection==null){move.run();return;}
+            if(owner.pendingSourceId.isEmpty()&&owner.researchSelection==null&&owner.pendingReviewedSources==null){move.run();return;}
             new AlertDialog.Builder(this).setTitle("Move conversation to "+value+"?")
                 .setMessage("Attachments selected for the next answer will be cleared. Imported files and past source references stay in their original project.")
                 .setNegativeButton("Stay here",null).setPositiveButton("Move",(d,w)->move.run()).show();
@@ -1742,9 +1746,10 @@ public final class AssistantActivity extends Activity {
         if(sourceIntake.active()){notice("Finish or close the current source selection first.");return;}
         AssistantConversation original=session.conversation;
         new AlertDialog.Builder(this).setTitle("Attach or manage project sources")
-            .setItems(new String[]{"Attach small text to next message","Import searchable project text (up to 2 MiB)","Manage imported project sources","Import PDF text by page range","Analyze a selected image locally","Take a photo for local analysis"},(dialog,which)->{
+            .setItems(new String[]{"Attach small text to next message","Import searchable project text (up to 2 MiB)","Manage imported project sources","Import PDF text by page range","Analyze a selected image locally","Take a photo for local analysis","Select multiple project sources for analysis"},(dialog,which)->{
                 if(!idle()||original!=session.conversation)return;
                 if(which==2){showProjectSources(session.conversation.project);return;}
+                if(which==6){showReviewedProjectSelection(original.project);return;}
                 if(which==4){chooseImage();return;}
                 if(which==5){chooseCameraImage();return;}
                 if(which==3){
@@ -1766,6 +1771,46 @@ public final class AssistantActivity extends Activity {
                 }
                 openSourcePicker(AssistantSourceIntake.Kind.TEXT,picker);
             }).setNegativeButton("Cancel",null).show();
+    }
+    private void showReviewedProjectSelection(String scope){
+        AssistantConversation owner=session.conversation;AssistantConversation.Review review=owner.review();
+        session.work.execute(()->{
+            try{
+                JSONArray sources=ControlAssistantMemory.projectSources(this,scope);
+                runOnUiThread(()->{
+                    if(!alive||session.busy()||!review.matches(session.conversation)||!scope.equals(owner.project))return;
+                    if(sources.length()==0){notice("No imported sources in this project.");return;}
+                    String[] labels=new String[sources.length()];boolean[] checked=new boolean[sources.length()];
+                    for(int i=0;i<labels.length;i++){
+                        JSONObject row=sources.optJSONObject(i);
+                        labels[i]=row.optString("name")+" · "+row.optLong("bytes")+" bytes";
+                        checked[i]=owner.pendingReviewedSources!=null&&owner.pendingReviewedSources.contains(row.optString("id"));
+                    }
+                    new AlertDialog.Builder(this).setTitle("Sources for one shared objective")
+                        .setMultiChoiceItems(labels,checked,(d,index,selected)->checked[index]=selected)
+                        .setPositiveButton("Use selected",(d,w)->{
+                            if(!managementCurrent(review)||!scope.equals(owner.project))return;
+                            try{
+                                java.util.ArrayList<AssistantProjectSelection.Ref> chosen=new java.util.ArrayList<>();
+                                for(int i=0;i<checked.length;i++)if(checked[i]){
+                                    JSONObject row=sources.getJSONObject(i);
+                                    chosen.add(new AssistantProjectSelection.Ref(row.getString("id"),row.getString("name"),
+                                        row.getString("sha256"),row.getLong("bytes")));
+                                }
+                                if(chosen.isEmpty()){notice("Select at least one source, or cancel.");return;}
+                                AssistantProjectSelection prior=owner.pendingReviewedSources;
+                                String id=owner.pendingSourceId,name=owner.pendingSourceName;
+                                owner.selectReviewedSources(new AssistantProjectSelection(scope,chosen));session.save(this);
+                                if(!session.persistenceIssue.isEmpty()){
+                                    owner.pendingReviewedSources=prior;owner.pendingSourceId=id;owner.pendingSourceName=name;
+                                    notice("Could not save your selection. Previous attachments were kept.");
+                                }else session.clearReviewedContext(owner);
+                                render();composer.requestFocus();
+                            }catch(Exception invalid){notice("Selected source identities could not be saved.");}
+                        }).setNegativeButton("Cancel",null).show();
+                });
+            }catch(Exception unavailable){runOnUiThread(()->{if(alive&&review.matches(session.conversation))notice("Encrypted sources unavailable.");});}
+        });
     }
     private void showProjectSources(String scope){
         AssistantConversation owner=session.conversation;
@@ -1810,10 +1855,16 @@ public final class AssistantActivity extends Activity {
                 runOnUiThread(()->{
                     AssistantConversation current=session.conversation;
                     if(!alive||session.busy()||current!=review.owner()||!scope.equals(current.project))return;
+                    if(removed&&current.pendingReviewedSources!=null&&current.pendingReviewedSources.contains(id)){
+                        session.clearReviewedContext(current);
+                        notice("A selected source was deleted. Review or detach the selection before sending.");
+                    }
                     if(removed&&id.equals(current.pendingSourceId)){
                         current.selectSource("","");session.save(app);render();
                     }
-                    notice(removed?"Imported copy deleted.":"That reviewed copy no longer exists. Nothing else was deleted.");
+                    boolean selectedRemoved=removed&&current.pendingReviewedSources!=null&&current.pendingReviewedSources.contains(id);
+                    notice(selectedRemoved?"Imported copy deleted. Review or detach the stale source selection.":
+                        removed?"Imported copy deleted.":"That reviewed copy no longer exists. Nothing else was deleted.");
                     showProjectSources(scope);
                 });
             }catch(Exception failure){

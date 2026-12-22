@@ -38,6 +38,21 @@ public final class AssistantWorkspaceTest {
         truth(!gate.abortActive(next)); equal(nativeCalls[1],2);
     }
     public static void main(String[] args) throws Exception {
+        AssistantConversation combined=new AssistantConversation();
+        AssistantProjectSelection selection=new AssistantProjectSelection(combined.project,List.of(
+            new AssistantProjectSelection.Ref("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","requirements.txt","a".repeat(64),100),
+            new AssistantProjectSelection.Ref("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb","engine.py","b".repeat(64),200)));
+        combined.selectReviewedSources(selection);truth(combined.recoverable());equal(selection.bytes(),300L);
+        long shared=combined.begin("Compare the original requirements and implementation");
+        truth(combined.pendingReviewedSources==null&&combined.messages.get(0).reviewedSources==selection);
+        truth(combined.messages.get(0).sourceId.isEmpty());
+        combined.messages.get(1).reviewedEvidence=true;
+        truth(combined.update(shared,"Source evidence","completed"));
+        AssistantConversation selectedRetry=combined.fork();equal(selectedRetry.retry(),"Compare the original requirements and implementation");
+        truth(selectedRetry.pendingReviewedSources==selection);
+        selectedRetry.project="Other";
+        try{selectedRetry.selectReviewedSources(selection);throw new AssertionError("cross-project selection accepted");}
+        catch(SecurityException expected){truth(selectedRetry.pendingReviewedSources==selection);}
         AssistantConversation docTurn=new AssistantConversation();
         docTurn.selectSource("one","Workshop notes");
         long requestId=docTurn.begin("Explain this document");

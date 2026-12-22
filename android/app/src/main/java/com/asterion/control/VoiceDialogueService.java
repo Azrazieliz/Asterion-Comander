@@ -1659,7 +1659,7 @@ public final class VoiceDialogueService extends Service {
     // that attachment, and must not steal it from the owner's draft.
     AssistantConversation composer=AssistantSession.INSTANCE.conversation;
     boolean switched=!deferredComposerId.isEmpty()&&!deferredComposerId.equals(composer.id);
-    if(switched||!composer.pendingSourceId.isEmpty()||composer.researchSelection!=null){
+    if(switched||!composer.pendingSourceId.isEmpty()||composer.researchSelection!=null||composer.pendingReviewedSources!=null){
       if(!switched)deferredComposerId=composer.id;
       lastVoiceDispatch=switched?"native_waiting_for_original_chat":"native_waiting_for_chat_source";
       pendingVoiceState("awaiting_device",switched?
