@@ -27,6 +27,76 @@ final class ControlImageMeasurements {
     private static String share(int count,int total){
         return String.format(Locale.ROOT,"%.1f%%",100.0*count/total);
     }
+    private static int colorBin(byte[] rgb,int pixel){
+        int i=pixel*3;return (((rgb[i]&255)>>4)<<8)|(((rgb[i+1]&255)>>4)<<4)|((rgb[i+2]&255)>>4);
+    }
+    private record Region(int first,int count,int minX,int minY,int maxX,int maxY,int perimeter,long red,long green,long blue){}
+    private static final class Frontier implements AutoCloseable{
+        private int[] stack;private int size;private final int maximum;
+        Frontier(int maximum){this.maximum=maximum;stack=new int[Math.min(maximum,4096)];}
+        void push(int value){
+            if(size==stack.length){
+                int[] previous=stack;stack=Arrays.copyOf(previous,Math.min(maximum,previous.length*2));Arrays.fill(previous,0);
+                if(size==stack.length)throw new IllegalStateException("region_frontier_extent");
+            }
+            stack[size++]=value;
+        }
+        int pop(){return stack[--size];}
+        boolean empty(){return size==0;}
+        @Override public void close(){Arrays.fill(stack,0);size=0;}
+    }
+    private static int visitNeighbor(byte[] rgb,int next,int target,java.util.BitSet seen,Frontier frontier){
+        if(colorBin(rgb,next)!=target)return 1;
+        if(!seen.get(next)){seen.set(next);frontier.push(next);}
+        return 0;
+    }
+    /** Exact 4-neighbor connected components on the admitted sample. Similar
+     * color in disconnected places is not a single spatial region. Pixel
+     * positions are never promoted to object or identity recognition. */
+    private static Result regions(String size,String evidence,boolean scaled,int width,int height,
+                                  byte[] rgb,BooleanSupplier cancelled)throws InterruptedException{
+        int total=width*height,components=0,visited=0;
+        java.util.BitSet seen=new java.util.BitSet(total);
+        java.util.ArrayList<Region> largest=new java.util.ArrayList<>(6);
+        try(Frontier frontier=new Frontier(total)){
+            for(int start=0;start<total;start++){
+                if(seen.get(start))continue;
+                int bin=colorBin(rgb,start),count=0,minX=width,minY=height,maxX=-1,maxY=-1,perimeter=0;
+                long red=0,green=0,blue=0;
+                seen.set(start);frontier.push(start);
+                while(!frontier.empty()){
+                    if((visited++&2047)==0&&cancelled.getAsBoolean())throw new InterruptedException("user_cancelled");
+                    int p=frontier.pop(),x=p%width,y=p/width,i=p*3;count++;
+                    minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+                    red+=rgb[i]&255;green+=rgb[i+1]&255;blue+=rgb[i+2]&255;
+                    perimeter+=x==0?1:visitNeighbor(rgb,p-1,bin,seen,frontier);
+                    perimeter+=x==width-1?1:visitNeighbor(rgb,p+1,bin,seen,frontier);
+                    perimeter+=y==0?1:visitNeighbor(rgb,p-width,bin,seen,frontier);
+                    perimeter+=y==height-1?1:visitNeighbor(rgb,p+width,bin,seen,frontier);
+                }
+                components++;
+                if(largest.size()<6||count>largest.get(largest.size()-1).count()){
+                    largest.add(new Region(start,count,minX,minY,maxX,maxY,perimeter,red,green,blue));
+                    largest.sort(java.util.Comparator.comparingInt(Region::count).reversed().thenComparingInt(Region::first));
+                    if(largest.size()>6)largest.remove(6);
+                }
+            }
+            if(cancelled.getAsBoolean())throw new InterruptedException("user_cancelled");
+            StringBuilder answer=new StringBuilder(size).append("\n").append(components)
+                .append(components==1?" connected color region":" connected color regions");
+            answer.append(scaled?" · bounds use sampled image coordinates, not exact original pixels":" · full-resolution pixel bounds");
+            answer.append("\nLargest regions:");
+            for(Region r:largest){
+                int half=r.count()/2;
+                answer.append("\n").append(hex((r.red()+half)/r.count(),(r.green()+half)/r.count(),(r.blue()+half)/r.count()))
+                    .append(" · ").append(share(r.count(),total)).append(" · bounds (").append(r.minX()).append(",").append(r.minY())
+                    .append(") to (").append(r.maxX()).append(",").append(r.maxY()).append("), inclusive · ")
+                    .append(r.perimeter()).append(" sample boundary edges");
+            }
+            answer.append("\nRegions are measured color groups, not recognized objects.");
+            return new Result(answer.toString(),evidence+" · 4-neighbor connected components · 16 levels per channel",true);
+        }finally{seen.clear();largest.clear();}
+    }
     static Result inspect(String prompt,int originalWidth,int originalHeight,int width,int height,
                           byte[] rgb,BooleanSupplier cancelled)throws InterruptedException{
         if(width<1||height<1||width>MAX_SIDE||height>MAX_SIDE||originalWidth<width||originalHeight<height||
@@ -47,6 +117,9 @@ final class ControlImageMeasurements {
         }
         if(question.matches("(?:what are (?:the |its )?)?(?:image )?(?:dimensions|resolution|size)")){
             return new Result(size,evidence,true);
+        }
+        if(question.matches("(?:(?:measure|show|give me) (?:the )?)?(?:connected (?:color|colour) regions|spatial regions|region bounds|image regions)")){
+            return regions(size,evidence,scaled,width,height,rgb,cancelled);
         }
         boolean requested=prompt.strip().equalsIgnoreCase(DEFAULT_QUESTION)||
             question.matches("(?:(?:measure|show|give me) (?:the )?)?(?:palette|dominant colou?rs?|contrast|image statistics)");

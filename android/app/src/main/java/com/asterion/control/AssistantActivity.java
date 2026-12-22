@@ -1888,7 +1888,7 @@ public final class AssistantActivity extends Activity {
         EditText question=new EditText(this);question.setText(attempt.owner.draft().strip());
         if(question.length()==0)question.setText(ControlImageMeasurements.DEFAULT_QUESTION);
         LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
-        fields.addView(label("Control measures size, color groups and contrast locally. For an exact color, enter Pixel (x, y) using zero-based coordinates from the top left. Images over 2048 px per side are sampled. Text and objects are not recognized. History can keep the question and measurements, never the image.",14,muted,false));
+        fields.addView(label("Control measures size, color groups and contrast locally. Ask for connected color regions to measure their spatial bounds. For an exact color, enter Pixel (x, y) using zero-based coordinates from the top left. Images over 2048 px per side are sampled. Text and objects are not recognized. History can keep the question and measurements, never the image.",14,muted,false));
         fields.addView(question);
         AlertDialog review=new AlertDialog.Builder(this).setTitle("Ask about the selected image").setView(fields)
             .setPositiveButton("Analyze locally",null).setNegativeButton("Cancel",null).create();

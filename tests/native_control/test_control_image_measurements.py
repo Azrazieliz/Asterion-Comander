@@ -42,6 +42,21 @@ class PixelHost {
         check(original.complete()&&original.answer().equals("4000 × 4000 px"),"reported sampled size as original");
         var flat=read("contrast",2,1,new byte[]{-1,-1,-1,-1,-1,-1});
         check(flat.answer().contains("contrast 0.0")&&flat.answer().contains("middle center"),"constant field");
+        byte[] columns={-1,0,0, 0,0,-1, -1,0,0, -1,0,0, 0,0,-1, -1,0,0};
+        var regions=read("connected color regions",3,2,columns);
+        check(regions.complete()&&regions.answer().contains("3 connected color regions"),"disconnected same colors merged");
+        check(regions.answer().contains("bounds (0,0) to (0,1)")&&regions.answer().contains("bounds (2,0) to (2,1)"),"wrong spatial bounds");
+        check(regions.answer().contains("not recognized objects")&&regions.evidence().contains("4-neighbor"),"unsupported object inference");
+        byte[] diagonal={-1,0,0, 0,0,-1, 0,0,-1, -1,0,0};
+        var separate=read("image regions",2,2,diagonal);
+        check(separate.complete()&&separate.answer().contains("4 connected color regions"),"diagonal pixels joined");
+        var sampled=ControlImageMeasurements.inspect("region bounds",4000,4000,2,2,diagonal,()->false);
+        check(sampled.answer().contains("sampled image coordinates")&&sampled.answer().contains("not exact original pixels"),"sample bounds misrepresented");
+        AtomicInteger regionPolls=new AtomicInteger();
+        boolean regionStopped=false;
+        try{ControlImageMeasurements.inspect("connected color regions",128,128,128,128,new byte[128*128*3],()->regionPolls.incrementAndGet()==3);}
+        catch(InterruptedException expected){regionStopped=true;}
+        check(regionStopped,"cancellation lost during connected region traversal");
         boolean stopped=false;
         AtomicInteger polls=new AtomicInteger();
         try{ControlImageMeasurements.inspect("palette",2,2,2,2,colors,()->polls.incrementAndGet()==3);}
