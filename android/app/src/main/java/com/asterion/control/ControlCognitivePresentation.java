@@ -356,6 +356,18 @@ public final class ControlCognitivePresentation {
             Boolean.TRUE.equals(answers.opt("hypotheticalComputationComplete"))&&Boolean.FALSE.equals(answers.opt("causalIdentificationEstablished"))&&
             Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))&&result.opt("answer") instanceof String hypothetical&&!hypothetical.isBlank()){
             message=hypothetical;
+        }else if("operational-goal-evidence".equals(kind)&&answers!=null&&answers.optJSONObject("acquisitionObjective")!=null){
+            JSONObject need=answers.optJSONObject("acquisitionObjective"),partial=need.optJSONObject("bestObservedPrefix");
+            message="I exhausted the currently acquired mechanisms without establishing this goal. I need additional source-grounded mechanisms or evidence.";
+            if(partial!=null&&Boolean.FALSE.equals(partial.opt("candidateSatisfiesGoal"))){
+                int prefix=partial.optInt("satisfiedPrefixCount",-1);
+                JSONObject failed=partial.optJSONObject("actualCriterionObservation");
+                if(prefix>=0&&failed!=null){
+                    message+=" The best recorded partial candidate satisfied "+prefix+(prefix==1?" earlier criterion":" earlier criteria")+
+                        (Boolean.TRUE.equals(failed.opt("computed"))?", but failed the next checked criterion.":", but the next criterion could not be computed.");
+                }
+            }
+            message+=" This does not establish that the goal is impossible. No action was performed.";
         }else if("linguistic-acquisition-required".equals(kind)){
             JSONObject plan=result.optJSONObject("capabilityPlans");JSONArray objectives=plan==null?null:plan.optJSONArray("learningObjectives");
             java.util.LinkedHashSet<String> surfaces=new java.util.LinkedHashSet<>();

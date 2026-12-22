@@ -60,6 +60,8 @@ impl Goal{
     fn matches_exact(&self,value:&Value)->bool{matches!(self,Self::Exact(target) if target==value)}
     fn criterion(&self,index:usize)->Result<&Criterion,String>{self.criteria().get(index).ok_or("E_CHECKPOINT: acquired goal criterion index".into())}
 }
+#[derive(Clone,Debug,Serialize,Deserialize)]
+struct PartialGoal{reference:usize,satisfied:Vec<Value>,unmet:usize,observation:Value}
 fn zero_index(value:&usize)->bool{*value==0}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct GoalCheck{reference:usize,pending:Option<Value>,
@@ -79,6 +81,7 @@ struct Search{
     #[serde(default,skip_serializing_if="zero")] replay_native_steps:u64,
     #[serde(default,skip_serializing_if="zero_index")] criterion_replay_index:usize,
     #[serde(default,skip_serializing_if="Vec::is_empty")] criterion_replay_receipts:Vec<Value>,
+    #[serde(default,skip_serializing_if="Option::is_none")] best_partial:Option<PartialGoal>,
 }
 fn raw_key(v:&Value)->Result<String,String>{Ok(asterion_store::persistence::hash(&serde_json::to_vec(v).map_err(|e|e.to_string())?))}
 fn field_pointer(path:&str)->Option<String>{
@@ -189,11 +192,12 @@ pub(super) fn solve(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         let mut state:Search=serde_json::from_value(cursor.clone()).map_err(|e|format!("E_CHECKPOINT: native grounded goal {e}"))?;let pin=state.digest.clone();state.seal()?;
         if state.schema!="asterion.control.grounded-goal/1"||pin!=state.digest||state.binding!=input_pin||state.extent>state.refs.len()||state.old_extent>state.extent||state.concept>state.catalog.len(){return Err("E_REVISION: grounded goal or cursor changed".into());}state.validate()?;
         if state.criterion_replay_index>=goal.criteria().len().max(1)||state.criterion_replay_receipts.len()!=state.criterion_replay_index||
-            state.check.as_ref().is_some_and(|c|c.criterion>=goal.criteria().len()||c.receipts.len()!=c.criterion){
+            state.check.as_ref().is_some_and(|c|c.criterion>=goal.criteria().len()||c.receipts.len()!=c.criterion)||
+            state.best_partial.as_ref().is_some_and(|p|p.reference>=state.refs.len()||p.unmet>=goal.criteria().len()||p.satisfied.len()!=p.unmet){
             return Err("E_CHECKPOINT: native goal criterion progress".into());}
         state
     }else{
-        let mut state=Search{schema:"asterion.control.grounded-goal/1".into(),binding:input_pin,catalog:discover(&model,&goal,cancel)?,nodes:vec![],refs:vec![],value_keys:BTreeMap::new(),projections:vec![],old_extent:0,extent:0,concept:0,mode:0,tuple:None,tested:BTreeSet::new(),trial:None,found:None,replay:None,verified:Value::Null,work:0,native_steps:0,trials:0,rejected:0,epochs:0,digest:String::new(),check:None,criterion_replay:None,criterion_first:Value::Null,replayed:Value::Null,criterion_rejected:0,replay_native_steps:0,criterion_replay_index:0,criterion_replay_receipts:vec![]};
+        let mut state=Search{schema:"asterion.control.grounded-goal/1".into(),binding:input_pin,catalog:discover(&model,&goal,cancel)?,nodes:vec![],refs:vec![],value_keys:BTreeMap::new(),projections:vec![],old_extent:0,extent:0,concept:0,mode:0,tuple:None,tested:BTreeSet::new(),trial:None,found:None,replay:None,verified:Value::Null,work:0,native_steps:0,trials:0,rejected:0,epochs:0,digest:String::new(),check:None,criterion_replay:None,criterion_first:Value::Null,replayed:Value::Null,criterion_rejected:0,replay_native_steps:0,criterion_replay_index:0,criterion_replay_receipts:vec![],best_partial:None};
         for value in inputs{state.add_node(value.clone(),None);}state
     };
     let steps=request["grant"]["steps"].as_u64().unwrap_or(4096);let execution=request["grant"]["executionSteps"].as_u64().unwrap_or(512);let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
@@ -249,7 +253,21 @@ pub(super) fn solve(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 check.receipts.push(criterion_receipt(&result));check.criterion+=1;check.pending=None;
                 if check.criterion==goal.criteria().len(){state.found=Some(check.reference);state.criterion_first=if check.receipts.len()==1{check.receipts.remove(0)}else{json!(check.receipts)};}
                 else{state.check=Some(check);}
-            }else{state.criterion_rejected=state.criterion_rejected.saturating_add(1);}
+            }else{
+                state.criterion_rejected=state.criterion_rejected.saturating_add(1);
+                // Keep one actual discriminating partial result. The failed
+                // criterion stops this trial; later criteria are not presumed
+                // true or false. Prefix support is not objective completion.
+                let computed=result["state"]=="completed"&&result["externalEffectsAuthorized"]==false;
+                let replace=state.best_partial.as_ref().is_none_or(|old|check.criterion>old.unmet||
+                    check.criterion==old.unmet&&computed&&old.observation["computed"]!=true);
+                if replace{
+                    state.best_partial=Some(PartialGoal{reference:check.reference,satisfied:check.receipts,unmet:check.criterion,
+                        observation:json!({"computed":computed,"expected":criterion.expected,"actual":if computed{result["result"].clone()}else{Value::Null},
+                            "state":result["state"],"programDigest":criterion.program,"evidenceDigest":criterion.evidence,
+                            "receipt":result["receipt"],"sourceEvidence":result["sourceEvidence"]})});
+                }
+            }
             continue;
         }
         if !state.projections.is_empty(){state.project(&goal)?;continue;}
@@ -273,6 +291,27 @@ pub(super) fn solve(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if let Some(needed)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(needed.saturating_add((serde_json::to_vec(&state).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8)));}
     let value=if complete{state.reference(state.found.ok_or("E_INVARIANT: achieved goal reference")?)?.clone()}else{Value::Null};
     let mut sources=state.verified["sourceEvidence"].as_array().cloned().unwrap_or_default();let root=request["sourceRoot"].clone();if !sources.contains(&root){sources.push(root);}
+    if exhausted{if let Some(partial)=&state.best_partial{
+        for receipt in partial.satisfied.iter().chain(std::iter::once(&partial.observation)){
+            for source in receipt["sourceEvidence"].as_array().into_iter().flatten(){if !sources.contains(source){sources.push(source.clone());}}
+        }
+    }}
+    let acquisition=if exhausted&&!complete{
+        let partial=if let Some(partial)=&state.best_partial{
+            let criterion=goal.criterion(partial.unmet)?;
+            json!({"candidate":state.reference(partial.reference)?,"satisfiedPrefixCount":partial.satisfied.len(),
+                "satisfiedCriteria":partial.satisfied,"firstUnmetCriterion":{"index":partial.unmet,"lexeme":criterion.lexeme,
+                    "programDigest":criterion.program,"evidenceDigest":criterion.evidence,"expected":criterion.expected},
+                "actualCriterionObservation":partial.observation,"remainingCriteriaNotEvaluated":goal.criteria().len().saturating_sub(partial.unmet+1),
+                "candidateSatisfiesGoal":false})
+        }else{Value::Null};
+        json!({"schema":"asterion.control.grounded-goal-acquisition/1","state":"more-mechanisms-or-evidence-required",
+            "goalMode":if matches!(goal,Goal::Exact(_)){"exact-value"}else{"conjunctive-criteria"},
+            "bestObservedPrefix":partial,"criterionCount":goal.criteria().len(),"catalogMechanismsConsidered":state.catalog.len(),
+            "observedValueReferences":state.refs.len(),"conceptTrials":state.trials,"rejectedCriterionValues":state.criterion_rejected,
+            "exhaustedCurrentAcquiredMechanisms":true,"unrestrictedImpossibilityEstablished":false,"observationEstablished":false,
+            "externalEffectsAuthorized":false,"sourceRoot":request["sourceRoot"]})
+    }else{Value::Null};
     let template=if complete&&!plan.is_empty(){
         let found=state.found.ok_or("E_INVARIANT: achieved goal template")?;
         let mut template=json!({"schema":"asterion.control.grounded-goal-template/1","modelRevision":model.revision,
@@ -283,7 +322,7 @@ pub(super) fn solve(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     state.seal()?;
     Ok(json!({"state":if complete{"goal-achieved"}else if exhausted{"unresolved"}else{"suspended"},"complete":complete,"objectiveComplete":complete,
         "result":value,"discoveredComposition":plan,"independentReplayVerified":complete,"replayEvidence":state.verified,
-        "reusableTemplate":template,"reusedTemplate":false,
+        "reusableTemplate":template,"reusedTemplate":false,"acquisitionObjective":acquisition,
         "sourceRoot":request["sourceRoot"],"sourceEvidence":sources,"externalEffectsAuthorized":false,"generalConceptualUnderstandingQualified":false,
         "goalCriteriaIndependentlyReplayed":if complete{goal.criteria().len()}else{0},
         "scope":"exact value or conjunction of independently grounded Boolean criteria over observed pure concept computations; no unrestricted problem-solving claim",

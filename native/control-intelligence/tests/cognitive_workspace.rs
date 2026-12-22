@@ -1221,3 +1221,26 @@ fn native_goal_search_discovers_a_composition_of_independently_grounded_operatio
 
 
 }
+
+#[test]
+fn exhausted_grounded_goal_returns_actual_unmet_criterion_as_acquisition_objective(){
+    let mut q=json!({"operation":"cognition.language.ground","model":model(),
+        "lexicalEvidence":[{"sourceWork":"original-checker-form","sourceRoots":["fit-checker"],"text":"ReadyCheck","lexicalSpan":[0,10],"lexeme":"only-checker","lemma":"readycheck","language":"en","category":"utterance","features":{"language":"en"}}],
+        "candidates":[{"program":{"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","body":{"op":"input"}}}],
+        "observations":[{"id":"fit","sourceRoot":"fit-checker","partition":"fit","input":true,"output":true}],
+        "evaluation":[{"id":"held","sourceRoot":"held-checker","partition":"evaluation","input":false,"output":false}],
+        "grant":{"steps":50000,"executionSteps":50000,"memoryBytes":256<<20}});
+    let grounded=loop{let r=dispatch(q.clone()).unwrap();if r["state"]!="suspended"{break r;}q["checkpoint"]=r["checkpoint"].clone();};
+    assert_eq!(grounded["state"],"grounded-within-observations");
+    let acquired=grounded["model"].clone();let pin=&acquired["lexicalMeanings"]["only-checker"][0]["value"];
+    let mut objective=json!({"operation":"cognition.language.solve_grounded_goal","model":acquired,"inputs":[false],
+        "criterion":{"lexeme":"only-checker","programDigest":pin["programDigest"],"evidenceDigest":pin["evidenceDigest"],"expected":true},
+        "sourceRoot":"owner/unsatisfied-criterion","grant":{"steps":2,"executionSteps":128,"memoryBytes":256<<20}});
+    let result=loop{let r=dispatch(objective.clone()).unwrap();if r["state"]!="suspended"{break r;}objective["checkpoint"]=r["checkpoint"].clone();};
+    assert_eq!(result["state"],"unresolved");assert_eq!(result["objectiveComplete"],false);
+    let gap=&result["acquisitionObjective"];assert_eq!(gap["schema"],"asterion.control.grounded-goal-acquisition/1");
+    assert_eq!(gap["bestObservedPrefix"]["candidate"],false);assert_eq!(gap["bestObservedPrefix"]["actualCriterionObservation"]["actual"],false);
+    assert_eq!(gap["bestObservedPrefix"]["firstUnmetCriterion"]["expected"],true);
+    assert_eq!(gap["unrestrictedImpossibilityEstablished"],false);assert_eq!(gap["externalEffectsAuthorized"],false);
+    assert!(result["sourceEvidence"].as_array().unwrap().contains(&json!("held-checker")));
+}

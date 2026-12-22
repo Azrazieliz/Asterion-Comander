@@ -53,13 +53,16 @@ final class ElysiumInitiative {
             result.has("hostRejectedResult")&&!Boolean.FALSE.equals(result.opt("hostRejectedResult")))return null;
         String operation=row.optString("operation"),state=result.optString("state"),title,detail;
         JSONObject assessment=result.optJSONObject("detail"),answers=result.optJSONObject("answers"),
-            gap=answers==null?null:answers.optJSONObject("evidenceGap"),plans=result.optJSONObject("capabilityPlans");
+            gap=answers==null?null:answers.optJSONObject("evidenceGap"),acquisition=answers==null?null:answers.optJSONObject("acquisitionObjective"),plans=result.optJSONObject("capabilityPlans");
         if("cognition.engineering.repository.repair_workflow".equals(operation)&&"repository-revision-assessed".equals(state)&&
             assessment!=null&&Boolean.TRUE.equals(assessment.opt("declaredCasesPassed"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))){
             title="A source repair is ready to review";detail="The retained candidate passed its supplied native checks. It has not been published or fully qualified.";
         }else if(gap!=null&&"asterion.control.evidence-gap/1".equals(gap.opt("schema"))&&
             Boolean.FALSE.equals(gap.opt("observationEstablished"))&&Boolean.FALSE.equals(gap.opt("externalEffectsAuthorized"))){
             title="I found missing evidence";detail="An unresolved objective has a specific observation to investigate. No external search has been started.";
+        }else if(acquisition!=null&&"asterion.control.grounded-goal-acquisition/1".equals(acquisition.opt("schema"))&&
+            Boolean.TRUE.equals(acquisition.opt("exhaustedCurrentAcquiredMechanisms"))&&Boolean.FALSE.equals(acquisition.opt("externalEffectsAuthorized"))){
+            title="A goal needs another mechanism";detail="The current acquired mechanisms did not establish the goal. The observed partial result and missing capabilities are available to review.";
         }else if(plans!=null&&Boolean.FALSE.equals(plans.opt("contextualMeaningIsAcquired"))&&
             plans.optJSONArray("contextualMeaningCandidates")!=null&&plans.optJSONArray("contextualMeaningCandidates").length()>0){
             title="A possible interpretation needs clarification";detail="Context supports possible readings, but their meaning has not been learned or accepted.";

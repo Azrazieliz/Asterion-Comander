@@ -1115,7 +1115,16 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 if result["reusableTemplate"]["schema"]=="asterion.control.grounded-goal-template/1"{
                     retain_goal_template(&mut s.discourse,&result["reusableTemplate"]);
                 }
-            }else{s.pending=None;reject(s,"operational-goal-evidence",json!({"state":result["state"],"searchProgress":result["progress"],"externalEffectsAuthorized":false,"moreMechanismsOrEvidenceRequired":true}));}
+            }else{
+                s.pending=None;
+                if result["acquisitionObjective"]["schema"]=="asterion.control.grounded-goal-acquisition/1"{
+                    s.meaning["operandSources"]=result["sourceEvidence"].clone();
+                    s.answers=json!({"status":"operational-goal-evidence-required","acquisitionObjective":result["acquisitionObjective"],"externalEffectsAuthorized":false});
+                    s.capability_plans=json!({"kind":"operational-acquisition","objective":result["acquisitionObjective"]});
+                }
+                reject(s,"operational-goal-evidence",json!({"state":result["state"],"searchProgress":result["progress"],
+                    "acquisitionObjective":result["acquisitionObjective"],"externalEffectsAuthorized":false,"moreMechanismsOrEvidenceRequired":true}));
+            }
         },
         "counterfactual"=>{
             let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
