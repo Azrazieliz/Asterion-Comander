@@ -146,7 +146,32 @@ public final class ControlCognitionContinuationJniTest {
             check(!reopened.snapshot().toString().contains("Nexus reads source."),"Rejected late writers retained revoked private data");
         }
     }
+    private static void scheduledNativeAnswer(ControlCognitionRuntime runtime)throws Exception{
+        String schedule="12345678-1234-1234-1234-123456789abc";
+        String occurrence="schedule-"+schedule+"-1700000000000";
+        String prompt="Calculate 2 + 3";
+        check(occurrence.equals(runtime.submitScheduledText(schedule,occurrence,prompt)),"Schedule did not bind the exact durable task ID");
+        check("completed".equals(terminal(tasks(runtime),occurrence).optString("status")),"Scheduled native computation did not settle");
+        JSONObject result=runtime.scheduledTextStatus(schedule,occurrence,prompt);
+        check("5".equals(result.optString("text"))&&Boolean.FALSE.equals(result.opt("worldEffectsExecuted"))&&
+            result.getString("checkpointSha256").matches("[a-f0-9]{64}"),"Scheduled reply lost actual native receipt");
+        boolean rejected=false;try{runtime.scheduledTextStatus(schedule,occurrence,"Calculate 2 + 4");}
+        catch(SecurityException expected){rejected=true;}check(rejected,"A changed prompt reused another scheduled result");
+        String impostor="schedule-"+schedule+"-1700000000001";
+        runtime.submit(new JSONObject().put("id",impostor).put("objective","Non-schedule source injection fixture")
+            .put("request",new JSONObject().put("operation","cognition.interact").put("text",prompt).put("language","auto")
+                .put("sourceId","scheduled-utterance:"+impostor).put("objectiveId",impostor)
+                .put("conversation_id","native-schedule:"+schedule).put("project","Native scheduled answers")
+                .put("scheduledOccurrence",impostor).put("facts",new JSONArray())));
+        rejected=false;try{runtime.scheduledTextStatus(schedule,impostor,prompt);}catch(SecurityException expected){rejected=true;}
+        check(rejected,"A matching ID with unapproved evidence was admitted as a schedule");
+        terminal(tasks(runtime),impostor);
+        runtime.deleteScheduledText(schedule);
+        rejected=false;try{runtime.scheduledTextStatus(schedule,occurrence,prompt);}catch(IllegalArgumentException expected){rejected=true;}
+        check(rejected,"Deleted schedule retained its private work input");
+    }
     private static void conversation(ControlCognitionRuntime runtime,Context context)throws Exception{
+        scheduledNativeAnswer(runtime);
         JSONObject statement=runtime.converse(request("Control uses Knowledge.","conversation-a"),()->false);
         check(statement.getBoolean("objectiveComplete"),"Source-attributed assertion was not processed");
         check(statement.getString("answer").equals("Control uses Knowledge."),"Assertion realization changed meaning");

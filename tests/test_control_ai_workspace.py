@@ -81,8 +81,9 @@ def test_local_schedule_reserves_before_dispatch_and_reuses_native_queue():
     code=(JAVA/'AssistantSchedules.java').read_text(encoding='utf-8')
     reminder=code.split("private static void claimReminder(",1)[1].split("static void runDueReminders",1)[0]
     assert reminder.index('.put("last_state","reserved")')<reminder.index("commit(c,a);")<reminder.index("notifyReminder(c,r)")
-    inference=code.split("static void tick(Context c)",1)[1]
-    assert inference.index('.put("last_state","reserved")')<inference.index("commit(c,a);")<inference.index("OnDeviceAiJobs.submit(c,")
+    inference=code.split("static void tick(Context c)",1)[1].split('String occurrence="schedule-"+r.getString("id")+"-"+due;',1)[1]
+    assert inference.index('.put("last_state","reserved")')<inference.index("commit(c,a);")<inference.index("runtime.submitScheduledText(")
+    assert '.put("execution_engine",DURABLE_NATIVE)' in inference
     receiver=(JAVA/'ReminderAlarmReceiver.java').read_text(encoding='utf-8')
     assert "AssistantSchedules.runDueReminders(app)" in receiver
     assert "startForegroundService(" not in receiver

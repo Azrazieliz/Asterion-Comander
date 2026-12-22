@@ -41,7 +41,14 @@ final class AssistantScheduleUi {
     private static String cadence(int mins){return mins==0?"Once":"Every "+mins+" minutes";}
     private static String state(JSONObject row){
         long next=row.optLong("next_ms");boolean enabled=row.optBoolean("enabled");
-        if(AssistantSchedules.active(row))return "Occurrence in progress";
+        if(AssistantSchedules.active(row)){
+            return switch(row.optString("native_task_state")){
+                case "blocked"->"Waiting in Native work";
+                case "paused"->"Paused in Native work";
+                case "queued"->"Queued in Native work";
+                default->"Occurrence in progress";
+            };
+        }
         if(next>0&&!enabled)return "Paused";
         if(next>0&&enabled&&AssistantSchedules.local(row)){
             if("alarm_unavailable".equals(ReminderAlarmReceiver.state())||
@@ -123,7 +130,7 @@ final class AssistantScheduleUi {
     }
     private static void chooseTask(Activity a){
         new AlertDialog.Builder(a).setTitle("Create local task")
-            .setItems(new String[]{"Scheduled reminder","Conditional notification","Existing offline inference task"},(d,i)->{
+            .setItems(new String[]{"Scheduled reminder","Conditional notification","Scheduled native AI answer"},(d,i)->{
                 if(i==1)createConditional(a);
                 else create(a,i==2);
             }).setNegativeButton("Cancel",(d,w)->show(a)).show();

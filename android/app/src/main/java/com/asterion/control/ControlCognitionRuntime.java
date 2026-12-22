@@ -282,6 +282,73 @@ public final class ControlCognitionRuntime {
         }else spec.remove("memoryBytes");
         JSONObject task=tasks.submit(spec);changed();return task.getString("id");
     }
+    /** Owner-created schedules use the same persistent native computation
+     * journal, but never the conversation action resolver or a personal chat.
+     * Each occurrence has one exact identity; this method cannot accept an
+     * arbitrary operation, provider, microphone or remote action. */
+    private static String scheduledScope(String scheduleId){
+        if(scheduleId==null||!scheduleId.matches("[a-f0-9-]{36}"))throw new IllegalArgumentException("Invalid schedule identity");
+        return "native-schedule:"+scheduleId;
+    }
+    private static String scheduledSource(String scheduleId,String occurrence){
+        scheduledScope(scheduleId);
+        if(occurrence==null||!occurrence.startsWith("schedule-"+scheduleId+"-")||
+            !occurrence.substring(("schedule-"+scheduleId+"-").length()).matches("[0-9]{1,19}"))
+            throw new IllegalArgumentException("Invalid scheduled occurrence");
+        return "scheduled-utterance:"+occurrence;
+    }
+    String submitScheduledText(String scheduleId,String occurrence,String prompt)throws Exception{
+        String scope=scheduledScope(scheduleId),source=scheduledSource(scheduleId,occurrence);
+        if(prompt==null||prompt.isBlank()||prompt.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>12000)
+            throw new IllegalArgumentException("Invalid scheduled native instructions");
+        JSONObject request=new JSONObject().put("operation","cognition.interact").put("text",prompt)
+            .put("language","auto").put("sourceId",source).put("objectiveId",occurrence)
+            .put("conversation_id",scope).put("project","Native scheduled answers").put("scheduledOccurrence",occurrence);
+        return submit(new JSONObject().put("id",occurrence).put("objective","Scheduled native answer")
+            .put("request",request).put("resources",new JSONArray().put("control:schedule:"+scheduleId)));
+    }
+    JSONObject scheduledTextStatus(String scheduleId,String occurrence,String prompt)throws Exception{
+        String scope=scheduledScope(scheduleId),source=scheduledSource(scheduleId,occurrence);
+        JSONObject task=tasks.task(occurrence),request=task.getJSONObject("request");
+        if(!occurrence.equals(task.opt("id"))||!"cognition.interact".equals(request.opt("operation"))||
+            !scope.equals(request.opt("conversation_id"))||!source.equals(request.opt("sourceId"))||
+            !occurrence.equals(request.opt("scheduledOccurrence"))||!occurrence.equals(request.opt("objectiveId"))||
+            !"auto".equals(request.opt("language"))||!"Native scheduled answers".equals(request.opt("project"))||
+            !prompt.equals(request.opt("text")))
+            throw new SecurityException("scheduled_native_task_binding_changed");
+        // Even a task with the right ID cannot import facts, model weights,
+        // grants over personal context or a caller-authored continuation.
+        Set<String> allowed=Set.of("operation","text","language","sourceId","objectiveId","conversation_id","project",
+            "scheduledOccurrence","hostEvidenceDependencies","memory_bytes","grant");
+        for(java.util.Iterator<String> fields=request.keys();fields.hasNext();)if(!allowed.contains(fields.next()))
+            throw new SecurityException("scheduled_native_task_has_unapproved_input");
+        JSONObject observation=new JSONObject().put("state",task.getString("status")).put("occurrence",occurrence);
+        JSONObject result=task.optJSONObject("result");
+        if(result!=null)observation.put("nativeState",result.optString("state","")).put("blockKind",result.optString("blockKind",""));
+        if("completed".equals(task.opt("status"))){
+            JSONObject grounding=result==null?null:result.optJSONObject("grounding");
+            JSONObject outer=task.optJSONObject("checkpoint"),cursor=outer==null?null:outer.optJSONObject("nativeComputation");
+            JSONObject sealed=cursor==null?null:cursor.optJSONObject("checkpoint");
+            if(result==null||!"asterion.control.interaction-result/1".equals(result.opt("schema"))||
+                !"answered".equals(result.opt("state"))||!Boolean.TRUE.equals(result.opt("objectiveComplete"))||
+                grounding==null||!source.equals(grounding.opt("utteranceSource"))||!Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))||
+                sealed==null||!sealed.optString("digest","").matches("[a-f0-9]{64}"))
+                throw new SecurityException("scheduled_native_answer_unverified");
+            ControlCognitivePresentation.Reply reply=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,result);
+            if(!"completed".equals(reply.state())||reply.text().isBlank())throw new SecurityException("scheduled_native_answer_not_established");
+            observation.put("text",reply.text()).put("answerSha256",sha256(reply.text()))
+                .put("checkpointSha256",sealed.getString("digest")).put("worldEffectsExecuted",false);
+        }
+        return observation;
+    }
+    void cancelScheduledText(String scheduleId,String occurrence,String prompt)throws Exception{
+        scheduledTextStatus(scheduleId,occurrence,prompt);taskAction(occurrence,"cancel");
+    }
+    void deleteScheduledText(String scheduleId)throws Exception{
+        JSONObject receipt=forgetConversation(scheduledScope(scheduleId));
+        JSONObject work=receipt.optJSONObject("task_deletion");
+        if(work==null||!Boolean.TRUE.equals(work.opt("complete")))throw new IllegalStateException("Scheduled native work is still retiring");
+    }
     public void taskAction(String id,String action)throws Exception{
         if("pause".equals(action))tasks.pause(id);else if("resume".equals(action))tasks.resume(id);else if("cancel".equals(action))tasks.cancel(id);
         else throw new IllegalArgumentException("unsupported_work_action");

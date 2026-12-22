@@ -17,6 +17,8 @@ final class AssistantSchedules {
     private static final Object LOCK=new Object();
     private static final int MAX=32;
     private static final String CHANNEL="asterion_local_schedules";
+    private static final String DURABLE_NATIVE="control_native_durable/1";
+    private static boolean durable(JSONObject row){return DURABLE_NATIVE.equals(row.optString("execution_engine"));}
     private static JSONArray copy(Context c)throws Exception{
         JSONArray loaded=ControlAssistantMemory.loadSchedules(c);
         if(loaded.length()>MAX)throw new IllegalStateException("schedule_count_budget");
@@ -77,8 +79,6 @@ final class AssistantSchedules {
                 }
             }
             if(a.length()>=MAX)throw new IllegalStateException("32 local schedules maximum; review old tasks");
-            if(p.kind.equals("inference")&&p.prompt.length()>OnDeviceModelProfile.read(c).inputChars)
-                throw new IllegalArgumentException("Prompt exceeds installed model input budget");
             a.put(new JSONObject().put("id",id).put("kind",p.kind).put("title",p.title).put("prompt",p.prompt)
                 .put("delay_minutes",p.delayMinutes).put("interval_minutes",p.intervalMinutes)
                 .put("enabled",true).put("next_ms",AssistantSchedulePlan.first(System.currentTimeMillis(),p.delayMinutes))
@@ -105,6 +105,12 @@ final class AssistantSchedules {
         synchronized(LOCK){
             JSONArray a=copy(c);JSONObject r=find(a,id);
             if(active(r))throw new IllegalStateException("Wait for the running occurrence or cancel it first");
+            if(r.optBoolean("native_history")){
+                // A failed cleanup must not leave the deleted recurrence able
+                // to publish another answer or strand its private work input.
+                r.put("enabled",false);commit(c,a);
+                ControlCognitionRuntime.get(c).deleteScheduledText(id);
+            }
             for(int i=0;i<a.length();i++)if(a.getJSONObject(i).getString("id").equals(id)){a.remove(i);break;}
             commit(c,a);
             if(local(r)){
@@ -117,8 +123,10 @@ final class AssistantSchedules {
     static void cancel(Context c,String id)throws Exception{
         synchronized(LOCK){
             JSONObject r=find(copy(c),id);
-            if(active(r)&&r.getString("kind").equals("inference"))
-                OnDeviceAiJobs.cancel(c,r.getString("occurrence_id"));
+            if(active(r)&&r.getString("kind").equals("inference")){
+                if(durable(r))ControlCognitionRuntime.get(c).cancelScheduledText(id,r.getString("occurrence_id"),r.getString("prompt"));
+                else OnDeviceAiJobs.cancel(c,r.getString("occurrence_id")); // preserve in-flight legacy receipts
+            }
         }
     }
     private static String notifyResult(Context c,String scheduleId){
@@ -362,6 +370,45 @@ final class AssistantSchedules {
                 if(!active(r))continue;
                 if(local(r))continue;
                 JSONObject observation;
+                if(durable(r)){
+                    ControlCognitionRuntime runtime;
+                    try{runtime=ControlCognitionRuntime.get(c);}catch(Exception unavailable){inferenceActive=true;continue;}
+                    try{observation=runtime.scheduledTextStatus(r.getString("id"),r.getString("occurrence_id"),r.getString("prompt"));}
+                    catch(IllegalArgumentException absent){
+                        if(!"task_not_found".equals(absent.getMessage()))throw absent;
+                        finish(c,a,r,"outcome_unknown","No recoverable native occurrence receipt. No automatic replay.");return;
+                    }catch(SecurityException unverified){
+                        finish(c,a,r,"failed","The native occurrence identity or answer could not be verified.");return;
+                    }catch(Exception unavailable){inferenceActive=true;continue;}
+                    String phase=observation.getString("state");
+                    if(!phase.equals(r.optString("native_task_state"))){
+                        r.put("native_task_state",phase);commit(c,a);
+                    }
+                    if(java.util.Set.of("queued","running","paused").contains(phase)||
+                        ("blocked".equals(phase)&&!java.util.Set.of("unresolved","awaiting-action").contains(observation.optString("nativeState")))){
+                        inferenceActive=true;continue;
+                    }
+                    if("completed".equals(phase)&&Boolean.FALSE.equals(observation.opt("worldEffectsExecuted"))){
+                        String answer=observation.getString("text");
+                        if(answer.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>12000)
+                            finish(c,a,r,"failed","Generated result exceeded the retained output budget.");
+                        else{
+                            r.put("native_answer_sha256",observation.getString("answerSha256"))
+                                .put("native_checkpoint_sha256",observation.getString("checkpointSha256"));
+                            finish(c,a,r,"completed",answer);
+                        }
+                    }else if("blocked".equals(phase)){
+                        // Proposed or unresolved work does not execute an
+                        // action and may not be marked as a completed answer.
+                        runtime.cancelScheduledText(r.getString("id"),r.getString("occurrence_id"),r.getString("prompt"));
+                        finish(c,a,r,"unresolved","Native cognition could not establish a complete read-only answer. No external action was executed.");
+                    }else if("cancelled".equals(phase)||"failed".equals(phase))
+                        finish(c,a,r,phase,"Native occurrence "+phase+". No external action was executed.");
+                    else finish(c,a,r,"outcome_unknown","Result unavailable. No automatic replay.");
+                    return;
+                }
+                // A previously admitted old occurrence keeps its original
+                // receipt route. Never resubmit it as new durable work.
                 try{observation=OnDeviceAiJobs.status(c,r.getString("occurrence_id"));}
                 catch(Exception unknown){
                     finish(c,a,r,"outcome_unknown","No recoverable inference receipt. No automatic replay.");return;
@@ -382,21 +429,26 @@ final class AssistantSchedules {
             for(int i=0;i<a.length();i++){
                 JSONObject r=a.getJSONObject(i);long due=r.getLong("next_ms");
                 if(local(r)||!r.optBoolean("enabled")||due<=0||due>now)continue;
-                if(r.getString("kind").equals("inference")&&(inferenceActive||OnDeviceAiJobs.busy()))continue;
+                if(r.getString("kind").equals("inference")&&(inferenceActive||!NativeControlKernel.available()))continue;
                 if(chosen==null||due<chosen.getLong("next_ms"))chosen=r;
             }
             if(chosen==null)return;
             JSONObject r=chosen;long due=r.getLong("next_ms");
             long next=AssistantSchedulePlan.next(due,now,r.getInt("interval_minutes"));
             String occurrence="schedule-"+r.getString("id")+"-"+due;
+            ControlCognitionRuntime runtime;
+            try{runtime=ControlCognitionRuntime.get(c);}catch(Exception unavailable){return;}
             r.put("occurrence_id",occurrence).put("last_due_ms",due).put("last_state","reserved")
                 .put("last_result","").put("last_finished_ms",0).put("notification","not_attempted")
+                .put("execution_engine",DURABLE_NATIVE).put("native_history",true).put("native_task_state","reserved")
                 .put("next_ms",next).put("enabled",next>0);
+            r.remove("native_answer_sha256");r.remove("native_checkpoint_sha256");
             commit(c,a);
-            try{
-                OnDeviceAiJobs.submit(c,new JSONObject().put("request_id",occurrence).put("prompt",r.getString("prompt")));
-            }catch(Exception failure){
-                finish(c,a,r,"outcome_unknown","Submission could not be confirmed. No automatic replay.");return;
+            try{runtime.submitScheduledText(r.getString("id"),occurrence,r.getString("prompt"));}
+            catch(Exception failure){
+                // If submission committed but its return was lost, reconcile
+                // on the next tick against the exact durable task ID.
+                return;
             }
             JSONArray updated=copy(c);find(updated,r.getString("id")).put("last_state","submitted");commit(c,updated);
         }
