@@ -289,8 +289,11 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
         "voice.pronunciation"=>{
             let text=q["text"].as_str().ok_or("E_TYPE: pronunciation text required")?;
             if text.len()>16384{return Err("E_RESOURCE: pronunciation turn exceeds 16384 UTF-8 bytes".into());}
-            let selected=match language(q)?.as_str(){"en"=>pronunciation::Language::English,"fr"=>pronunciation::Language::French,_=>return Err("E_UNAVAILABLE: explicit pronunciation language required".into())};
-            serde_json::to_value(pronunciation::plan(text,selected)?).map_err(|e|e.to_string())
+            let selected=pronunciation::Language::parse(&language(q)?).map_err(|_|"E_UNAVAILABLE: explicit pronunciation language required")?;
+            let approximate=match q.get("allowApproximatePronunciation"){
+                None=>false,Some(Value::Bool(v))=>*v,_=>return Err("E_TYPE: pronunciation consent must be boolean".into()),
+            };
+            serde_json::to_value(pronunciation::plan_with_policy(text,selected,approximate)?).map_err(|e|e.to_string())
         },
         _=>Err("E_UNSUPPORTED: native voice operation".into())
     }
@@ -315,7 +318,7 @@ fn start_synthesis(q:&Value)->Result<Value,String>{
     let text=q["text"].as_str().ok_or("E_TYPE: synthesis text required")?;
     if text.len()>16384{return Err("E_RESOURCE: synthesis text exceeds the admitted 16384-byte turn".into());}
     let lang=language(q)?;
-    let selected=match lang.as_str(){"en"=>pronunciation::Language::English,"fr"=>pronunciation::Language::French,_=>return Err("E_UNAVAILABLE: synthesis needs explicit en or fr; language detection is not acquired".into())};
+    let selected=pronunciation::Language::parse(&lang).map_err(|_|"E_UNAVAILABLE: synthesis needs explicit en, fr, de or ja; language detection is not acquired")?;
     let rate=bounded(q,"sampleRate",16000,8000,48000)? as u32;
     let approximate=match q.get("allowApproximatePronunciation"){
         None=>false,Some(Value::Bool(v))=>*v,_=>return Err("E_TYPE: pronunciation consent must be boolean".into()),

@@ -1212,7 +1212,7 @@ public final class AssistantActivity extends Activity {
         final String tag=VoiceLanguageSettings.locale(this);
         final String language;
         try{language=VoiceReplyPolicy.language(tag);}catch(IllegalArgumentException invalid){notice("Invalid speech language.");return;}
-        if(!"en".equals(language)&&!"fr".equals(language)){notice("Experimental native speech currently admits English and French only.");return;}
+        if(!java.util.Set.of("en","fr","de","ja").contains(language)){notice("Experimental native speech currently admits English, French, German and Japanese kana.");return;}
         final long revision=owner.revision;
         final String original=message.text;
         // Never speak structured action payloads or code. Keep the actual
@@ -1224,6 +1224,8 @@ public final class AssistantActivity extends Activity {
         Object clip=ElysiumOverlayService.selectedReadbackClip();
         var builder=new AlertDialog.Builder(this).setTitle("Experimental native readback")
             .setMessage("Use the local generic synthesizer for this answer? This is not a Character voice. Unfamiliar words use approximate pronunciation rules and may sound wrong. Intelligibility is not independently qualified. Code and structured action payloads are omitted. No microphone or system speech service is used."+
+                ("ja".equals(language)?" Japanese uses explicit kana pronunciation; unacquired kanji readings are refused, not guessed.":
+                    "de".equals(language)?" German uses unqualified spelling-to-sound approximation.":"")+
                 (clip==null?"":" Read with clip also plays the selected authored motion once against delivered speech frames. It does not infer lip movements."))
             .setNegativeButton("Cancel",null);
         java.util.function.BiConsumer<android.content.DialogInterface,Object> approved=(dialog,chosen)->{

@@ -160,3 +160,28 @@ fn admitted_sample_rates_and_prosody_remain_finite_without_hard_clipping(){
         assert!(count>sample_rate as usize);assert!(maximum>500);assert_eq!(clipped,0);
     }
 }
+
+#[test]
+fn explicit_german_and_japanese_kana_render_without_claiming_intelligibility(){
+    let cancel=AtomicBool::new(false);
+    for (text,language) in [("Guten Tag, 21,5.",Language::German),("きゃっと カタカナ、さんぜん。",Language::Japanese)]{
+        assert!(pronunciation::plan(text,language).is_err(),"unqualified spelling rules require explicit permission");
+        let p=pronunciation::plan_with_policy(text,language,true).unwrap();
+        assert_eq!(p.original_text,text);assert!(!p.approximated_words.is_empty());assert!(!p.intelligibility_verified);
+        assert!(p.units.iter().all(|u|u.language==language&&text.is_char_boundary(u.source_start_byte)&&text.is_char_boundary(u.source_end_byte)));
+        let mut synth=Synthesizer::new(p,16_000).unwrap();
+        let mut audible=false;
+        for _ in 0..10{let audio=synth.next_chunk(320,&cancel).unwrap();
+            assert_eq!(audio.samples.len(),320);audible|=audio.samples.iter().any(|sample|*sample!=0);}
+        assert!(audible);
+    }
+    let jp=pronunciation::plan_with_policy("きゃー",Language::Japanese,true).unwrap();
+    let phones:Vec<_>=jp.units.iter().map(|u|u.phone).collect();
+    assert_eq!(&phones[..4],&[Phone::K,Phone::Y,Phone::AA,Phone::AA]);
+    assert!(pronunciation::plan_with_policy("日本語",Language::Japanese,true).unwrap_err().contains("kana reading required"));
+    assert!(pronunciation::plan_with_policy("っあ",Language::Japanese,true).is_err());
+    let de=pronunciation::normalize("1.234,5",Language::German).unwrap();
+    assert_eq!(de.iter().map(|t|t.text.as_str()).collect::<Vec<_>>(),vec!["eintausendzweihundertvierunddreißig","komma","fünf"]);
+    let ja=pronunciation::normalize("3000",Language::Japanese).unwrap();
+    assert_eq!(ja[0].text,"さんぜん");
+}

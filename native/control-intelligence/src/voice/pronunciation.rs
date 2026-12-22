@@ -1,8 +1,9 @@
-//! Original, inspectable EN/FR pronunciation planning for the experimental
+//! Original, inspectable multilingual pronunciation planning for the experimental
 //! Control source/filter voice. This is not a learned general pronunciation
 //! competence. Unknown words fail closed unless approximate rules are explicitly
 //! requested; the plan records every approximation and the exact source text.
 use serde::{Deserialize, Serialize};
+mod multilingual;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Language {
@@ -10,16 +11,22 @@ pub enum Language {
     English,
     #[serde(rename = "fr")]
     French,
+    #[serde(rename = "de")]
+    German,
+    #[serde(rename = "ja")]
+    Japanese,
 }
 impl Language {
     pub fn parse(tag: &str) -> Result<Self, String> {
         match tag.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase().as_str() {
             "en" => Ok(Self::English),
             "fr" => Ok(Self::French),
-            _ => Err("E_LANGUAGE: explicitly select en or fr; automatic language detection is unacquired".into()),
+            "de" => Ok(Self::German),
+            "ja" => Ok(Self::Japanese),
+            _ => Err("E_LANGUAGE: explicitly select en, fr, de or ja; automatic language detection is unacquired".into()),
         }
     }
-    pub fn tag(self) -> &'static str { match self { Self::English => "en", Self::French => "fr" } }
+    pub fn tag(self) -> &'static str { match self { Self::English => "en", Self::French => "fr", Self::German => "de", Self::Japanese => "ja" } }
 }
 
 /// Symbols describe articulatory targets, never a speaker identity.
@@ -95,8 +102,8 @@ pub fn normalize(text: &str, language: Language) -> Result<Vec<NormalizedToken>,
         let mut j = i + 1;
         let mut expanded = Vec::new();
         let punctuation;
-        if c.is_alphabetic() {
-            while j < chars.len() && (chars[j].1.is_alphabetic() || is_accent(chars[j].1) ||
+        if c.is_alphabetic() || (language==Language::Japanese&&c=='ー') {
+            while j < chars.len() && (chars[j].1.is_alphabetic() || (language==Language::Japanese&&chars[j].1=='ー') || is_accent(chars[j].1) ||
                 (matches!(chars[j].1, '\''|'’') && j+1 < chars.len() && chars[j+1].1.is_alphabetic())) { j += 1; }
             let end = chars.get(j).map(|p|p.0).unwrap_or(text.len());
             expanded.push(canonical_word(&text[start..end])?);
@@ -110,7 +117,7 @@ pub fn normalize(text: &str, language: Language) -> Result<Vec<NormalizedToken>,
             expanded = number_words(&text[start..end], language)?;
             punctuation = false;
         } else {
-            punctuation = matches!(c,'.'|','|'!'|'?'|';'|':'|'…'|'-'|'—'|'–'|'('|')'|'['|']'|'"'|'“'|'”'|'«'|'»'|'\'');
+            punctuation = matches!(c,'.'|','|'!'|'?'|';'|':'|'…'|'-'|'—'|'–'|'('|')'|'['|']'|'"'|'“'|'”'|'«'|'»'|'\''|'。'|'、'|'！'|'？'|'「'|'」'|'『'|'』'|'・');
             if punctuation { expanded.push(c.to_string()); }
             else {
                 let words = match (c,language) {
@@ -119,6 +126,10 @@ pub fn normalize(text: &str, language: Language) -> Result<Vec<NormalizedToken>,
                     ('=',Language::English)=>"equals", ('=',Language::French)=>"égale",
                     ('&',Language::English)=>"and", ('&',Language::French)=>"et",
                     ('/',Language::English)=>"slash", ('/',Language::French)=>"barre",
+                    ('%',Language::German)=>"prozent", ('+',Language::German)=>"plus", ('=',Language::German)=>"gleich",
+                    ('&',Language::German)=>"und", ('/',Language::German)=>"schrägstrich",
+                    ('%',Language::Japanese)=>"ぱーせんと", ('+',Language::Japanese)=>"ぷらす", ('=',Language::Japanese)=>"いこーる",
+                    ('&',Language::Japanese)=>"あんど", ('/',Language::Japanese)=>"すらっしゅ",
                     _=>return Err(format!("E_UNSUPPORTED: speech symbol U+{:04X} at byte {start}",c as u32)),
                 };
                 expanded.extend(words.split_whitespace().map(str::to_owned));
@@ -155,19 +166,19 @@ fn number_words(raw:&str, language:Language)->Result<Vec<String>,String> {
     let (negative,positive,digits) = if let Some(t)=raw.strip_prefix('-').or_else(||raw.strip_prefix('−')) {(true,false,t)}
         else if let Some(t)=raw.strip_prefix('+') {(false,true,t)} else {(false,false,raw)};
     let mut out = Vec::new();
-    if negative { out.push(if language==Language::English {"minus"} else {"moins"}.into()); }
-    if positive { out.push("plus".into()); }
+    if negative { out.push(match language {Language::English|Language::German=>"minus",Language::French=>"moins",Language::Japanese=>"まいなす"}.into()); }
+    if positive { out.push(if language==Language::Japanese{"ぷらす"}else{"plus"}.into()); }
     let (integer,fraction)=numeric_parts(digits,language)?;
     if integer.len()>1 && integer.starts_with('0') || integer.len()>15 {
         // Preserve identifiers/long numbers instead of silently rounding them.
         for c in integer.chars() { out.push(digit(c,language)?.to_owned()); }
     } else {
         let n:u64=integer.parse().map_err(|_|"E_NUMBER: invalid speech integer")?;
-        let phrase=match language {Language::English=>english_integer(n),Language::French=>french_integer(n)};
+        let phrase=match language {Language::English=>english_integer(n),Language::French=>french_integer(n),Language::German=>multilingual::german_integer(n),Language::Japanese=>multilingual::japanese_integer(n)};
         out.extend(phrase.split_whitespace().map(str::to_owned));
     }
     if let Some(fraction)=fraction {
-        out.push(if language==Language::English {"point"} else {"virgule"}.into());
+        out.push(match language{Language::English=>"point",Language::French=>"virgule",Language::German=>"komma",Language::Japanese=>"てん"}.into());
         for c in fraction.chars() { out.push(digit(c,language)?.to_owned()); }
     }
     Ok(out)
@@ -178,6 +189,8 @@ fn numeric_parts(raw:&str,language:Language)->Result<(String,Option<&str>),Strin
     let (decimal,group)=match language {
         Language::English=>('.',Some(',')),
         Language::French=>if raw.contains(','){(',',Some('.'))}else{('.',None)},
+        Language::German=>(',',Some('.')),
+        Language::Japanese=>('.',Some(',')),
     };
     let parts:Vec<_>=raw.split(decimal).collect();
     if parts.len()>2{return Err("E_NUMBER: ambiguous repeated decimal separators".into());}
@@ -202,7 +215,9 @@ fn numeric_parts(raw:&str,language:Language)->Result<(String,Option<&str>),Strin
 fn digit(c:char,language:Language)->Result<&'static str,String>{
     let n=c.to_digit(10).filter(|_|c.is_ascii_digit()).ok_or("E_NUMBER: unsupported digit")? as usize;
     Ok(match language { Language::English=>["zero","one","two","three","four","five","six","seven","eight","nine"][n],
-        Language::French=>["zéro","un","deux","trois","quatre","cinq","six","sept","huit","neuf"][n] })
+        Language::French=>["zéro","un","deux","trois","quatre","cinq","six","sept","huit","neuf"][n],
+        Language::German=>["null","eins","zwei","drei","vier","fünf","sechs","sieben","acht","neun"][n],
+        Language::Japanese=>["ぜろ","いち","に","さん","よん","ご","ろく","なな","はち","きゅう"][n] })
 }
 fn english_integer(n:u64)->String{
     const SMALL:[&str;20]=["zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve","thirteen","fourteen","fifteen","sixteen","seventeen","eighteen","nineteen"];
@@ -248,9 +263,9 @@ fn build_plan(original_text:String,tokens:Vec<NormalizedToken>,allow_approximate
     let mut units:Vec<SpeechUnit>=Vec::new();let mut approximated_words=Vec::new();
     for token in &tokens {
         if token.punctuation {
-            let pause=match token.text.as_str(){"."|"!"|"?"|"…"=>240,","|";"|":"=>120,"—"|"–"=>100,_=>0};
+            let pause=match token.text.as_str(){"."|"!"|"?"|"…"|"。"|"！"|"？"=>240,","|";"|":"|"、"|"・"=>120,"—"|"–"=>100,_=>0};
             if pause>0 {
-                if let Some(last)=units.iter_mut().rev().find(|u|u.phone.vowel()) {last.end_pitch_scale=if token.text=="?"{1.22}else{0.82};}
+                if let Some(last)=units.iter_mut().rev().find(|u|u.phone.vowel()) {last.end_pitch_scale=if matches!(token.text.as_str(),"?"|"？"){1.22}else{0.82};}
                 units.push(unit(Phone::Pause,pause,token));
             }
             continue;
@@ -284,6 +299,7 @@ fn known_pronunciation(word:&str,language:Language)->Option<Vec<Phone>>{
 
 fn lexicon(word:&str,language:Language)->Option<&'static str>{
     Some(match language {
+        Language::German|Language::Japanese=>return None,
         Language::English=>match word {
             "zero"=>"Z IH R OW","one"=>"W AH N","two"=>"T UW","three"=>"TH R IY","four"=>"F AO R","five"=>"F AY V","six"=>"S IH K S","seven"=>"S EH V AX N","eight"=>"EY T","nine"=>"N AY N",
             "ten"=>"T EH N","eleven"=>"IH L EH V AX N","twelve"=>"T W EH L V","thirteen"=>"TH ER T IY N","fourteen"=>"F AO R T IY N","fifteen"=>"F IH F T IY N","sixteen"=>"S IH K S T IY N","seventeen"=>"S EH V AX N T IY N","eighteen"=>"EY T IY N","nineteen"=>"N AY N T IY N",
@@ -310,6 +326,9 @@ fn lexicon(word:&str,language:Language)->Option<&'static str>{
 
 fn approximate(word:&str,language:Language)->Result<Vec<Phone>,String>{
     use Phone::*;
+    if language==Language::German{return multilingual::german(word);}
+    if language==Language::Japanese{return multilingual::japanese(word);}
+
     if word.chars().any(|c|!matches!(c,'a'..='z'|'à'|'â'|'ä'|'é'|'è'|'ê'|'ë'|'î'|'ï'|'ô'|'ö'|'ù'|'û'|'ü'|'ç'|'œ'|'æ'|'\'')){
         return Err(format!("E_UNSUPPORTED: pronunciation script for {word:?}"));
     }
@@ -317,6 +336,7 @@ fn approximate(word:&str,language:Language)->Result<Vec<Phone>,String>{
     while i<chars.len(){
         let rest:String=chars[i..].iter().collect();
         let rule=match language {
+            Language::German|Language::Japanese=>return Err("E_INTERNAL: multilingual pronunciation dispatch".into()),
             Language::English=>[("tion",&[SH,AX,N][..]),("tch",&[CH][..]),("igh",&[AY][..]),("ch",&[CH][..]),("sh",&[SH][..]),("th",&[TH][..]),("ph",&[F][..]),("ng",&[NG][..]),("ee",&[IY][..]),("ea",&[IY][..]),("oo",&[UW][..]),("ai",&[EY][..]),("ay",&[EY][..]),("oy",&[OY][..]),("oi",&[OY][..]),("ou",&[AW][..]),("ow",&[OW][..]),("qu",&[K,W][..]),("ck",&[K][..])].into_iter().find(|(s,_)|rest.starts_with(s)),
             Language::French=>[("eau",&[OW][..]),("oin",&[W,EN][..]),("ch",&[SH][..]),("ph",&[F][..]),("gn",&[NY][..]),("ou",&[UW][..]),("oi",&[W,AA][..]),("au",&[OW][..]),("ai",&[EH][..]),("ei",&[EH][..]),("eu",&[EU][..]),("œu",&[OE][..]),("qu",&[K][..]),("an",&[AN][..]),("en",&[AN][..]),("on",&[ON][..]),("in",&[EN][..]),("un",&[UN][..])].into_iter().find(|(s,_)|rest.starts_with(s)),
         };
