@@ -173,3 +173,124 @@ pub(crate) fn import(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "semantics":analysis::analyze_program(&compiled,None)?,"parserAuthority":"native syn syntax from exact source bytes; Rust compiler/type-checker not invoked",
         "ambientModuleCodeExecuted":false,"generalRustEngineeringQualified":false,"publicationAuthorized":false}))
 }
+
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum Projection{Value,BorrowedValue,Str,String,Bool,I64,U64,I32,U32,Usize}
+fn projection(ty:&Type,imports:&BTreeMap<String,BTreeSet<String>>)->Result<Projection,String>{
+    let (p,borrowed)=match ty{Type::Path(p)=>(p,false),Type::Reference(r) if r.mutability.is_none()=>match r.elem.as_ref(){Type::Path(p)=>(p,true),_=>return Err("E_UNSUPPORTED: Rust borrowed parameter type".into())},_=>return Err("E_UNSUPPORTED: Rust parameter type for source reconstruction".into())};
+    let name=path(&p.path);
+    if name=="serde_json::Value"||exact_import(imports,&name,"serde_json::Value"){return Ok(if borrowed{Projection::BorrowedValue}else{Projection::Value});}
+    Ok(match (name.as_str(),borrowed){("str",true)=>Projection::Str,("String"|"std::string::String",false)=>Projection::String,("bool",false)=>Projection::Bool,
+        ("i64",false)=>Projection::I64,("u64",false)=>Projection::U64,("i32",false)=>Projection::I32,("u32",false)=>Projection::U32,("usize",false)=>Projection::Usize,
+        _=>return Err("E_UNSUPPORTED: Rust signature type has no exact source reconstruction profile".into()),})
+}
+fn rust_literal(value:&Value)->Result<String,String>{
+    Ok(match value{Value::Null=>"null".into(),Value::Bool(b)=>b.to_string(),Value::Number(n) if n.is_i64()||n.is_u64()=>n.to_string(),
+        Value::String(s)=>format!("{s:?}"),Value::Array(a)=>format!("[{}]",a.iter().map(rust_literal).collect::<Result<Vec<_>,_>>()?.join(", ")),
+        Value::Object(o)=>format!("{{{}}}",o.iter().map(|(k,v)|Ok(format!("{k:?}: {}",rust_literal(v)?))).collect::<Result<Vec<_>,String>>()?.join(", ")),
+        _=>return Err("E_UNSUPPORTED: Rust floating-point reconstruction requires an admitted numeric profile".into())})
+}
+struct Emitter{parameters:BTreeMap<String,Projection>,functions:BTreeMap<String,Vec<Projection>>}
+impl Emitter{
+    fn original_input<'a>(&self,node:&'a Value)->Result<(&'a str,Projection),String>{
+        let name=node["path"].as_str().and_then(|v|v.strip_prefix('/')).filter(|v|!v.contains('/')&&!v.contains('~')).ok_or("E_SCOPE: Rust native input must name an exact original parameter")?;
+        let ty=*self.parameters.get(name).ok_or("E_SCOPE: Rust reconstructed input not in original signature")?;Ok((name,ty))
+    }
+    fn value(&self,node:&Value,depth:usize)->Result<String,String>{
+        if depth>256{return Err("E_RESOURCE: Rust reconstruction stack admission".into());}
+        Ok(match node["op"].as_str().unwrap_or(""){
+            "const"=>format!("::serde_json::json!({})",rust_literal(&node["value"]) ?),
+            "input"=>{let (name,_)=self.original_input(node)?;format!("::serde_json::json!({name})")},
+            "record"=>format!("::serde_json::json!({{{}}})",node["fields"].as_object().ok_or("E_TYPE: Rust record reconstruction")?.iter().map(|(k,v)|Ok(format!("{k:?}: {}",self.value(v,depth+1)?))).collect::<Result<Vec<_>,String>>()?.join(", ")),
+            "array"=>format!("::serde_json::json!([{}])",node["items"].as_array().ok_or("E_TYPE: Rust array reconstruction")?.iter().map(|v|self.value(v,depth+1)).collect::<Result<Vec<_>,_>>()?.join(", ")),
+            "if"=>format!("(if {} {{ {} }} else {{ {} }})",self.boolean(&node["condition"],depth+1)?,self.value(&node["then"],depth+1)?,self.value(&node["else"],depth+1)?),
+            "call"=>{
+                let f=nonempty(node,"name")?;let types=self.functions.get(&f).ok_or("E_DEPENDENCY: reconstructed Rust callable not owned by exact original source")?;
+                let args=node["args"].as_array().filter(|v|v.len()==types.len()).ok_or("E_TYPE: Rust reconstruction arity")?;
+                format!("{f}({})",args.iter().zip(types).map(|(arg,ty)|self.argument(arg,*ty,depth+1)).collect::<Result<Vec<_>,_>>()?.join(", "))
+            },
+            "compare"|"and"|"or"=>format!("::serde_json::json!({})",self.boolean(node,depth+1)?),
+            _=>return Err("E_UNSUPPORTED: Rust candidate requires additional type-aware source reconstruction".into()),
+        })
+    }
+    fn boolean(&self,node:&Value,depth:usize)->Result<String,String>{
+        if depth>256{return Err("E_RESOURCE: Rust boolean reconstruction stack admission".into());}
+        Ok(match node["op"].as_str().unwrap_or(""){
+            "const"=>node["value"].as_bool().ok_or("E_TYPE: Rust boolean reconstruction")?.to_string(),
+            "input"=>{let (name,ty)=self.original_input(node)?;if ty!=Projection::Bool{return Err("E_TYPE: Rust condition not original bool parameter".into());}name.into()},
+            "compare" if node["operator"]=="in"=>{
+                let args=node["args"].as_array().filter(|v|v.len()==2).ok_or("E_TYPE: Rust raw equality reconstruction")?;
+                if args[1]["op"]!="array"{return Err("E_UNSUPPORTED: Rust membership is not singleton raw equality".into());}
+                let other=args[1]["items"].as_array().filter(|v|v.len()==1).ok_or("E_UNSUPPORTED: Rust membership is not singleton raw equality")?;
+                format!("({} == {})",self.value(&args[0],depth+1)?,self.value(&other[0],depth+1)?)
+            },
+            "and"|"or"=>{
+                let op=if node["op"]=="and"{" && "}else{" || "};let values=node["items"].as_array().filter(|v|!v.is_empty()).ok_or("E_TYPE: Rust boolean operation")?;
+                format!("({})",values.iter().map(|v|self.boolean(v,depth+1)).collect::<Result<Vec<_>,_>>()?.join(op))
+            },
+            _=>return Err("E_UNSUPPORTED: Rust conditional expression needs independently admitted typed reconstruction".into()),
+        })
+    }
+    fn argument(&self,node:&Value,expected:Projection,depth:usize)->Result<String,String>{
+        match expected{
+            Projection::Value=>self.value(node,depth),Projection::BorrowedValue=>Ok(format!("&({})",self.value(node,depth)?)),Projection::Bool=>self.boolean(node,depth),
+            Projection::Str|Projection::String=>match node["op"].as_str(){
+                Some("const")=>{let v=node["value"].as_str().ok_or("E_TYPE: Rust string argument")?;Ok(if expected==Projection::String{format!("{v:?}.to_owned()")}else{format!("{v:?}")})},
+                Some("input")=>{let (n,ty)=self.original_input(node)?;match (ty,expected){(Projection::Str,Projection::Str)=>Ok(n.into()),(Projection::String,Projection::Str)=>Ok(format!("{n}.as_str()")),(Projection::String,Projection::String)=>Ok(format!("{n}.clone()")),(Projection::Str,Projection::String)=>Ok(format!("{n}.to_owned()")),_=>Err("E_TYPE: Rust dynamic string argument requires typed projection".into())}},
+                _=>Err("E_UNSUPPORTED: Rust dynamic string argument reconstruction".into()),
+            },
+            integer=>{
+                if node["op"]=="input"{let(n,ty)=self.original_input(node)?;if ty!=integer{return Err("E_TYPE: Rust integer argument type changed".into());}return Ok(n.into());}
+                if node["op"]!="const"{return Err("E_UNSUPPORTED: Rust integer expression requires exact overflow semantics".into());}
+                let v=&node["value"];let suffix=match integer{
+                    Projection::I64 if v.as_i64().is_some()=>"i64",Projection::U64 if v.as_u64().is_some()=>"u64",
+                    Projection::I32 if v.as_i64().is_some_and(|n|i32::try_from(n).is_ok())=>"i32",Projection::U32 if v.as_u64().is_some_and(|n|u32::try_from(n).is_ok())=>"u32",
+                    Projection::Usize if v.as_u64().is_some_and(|n|u32::try_from(n).is_ok())=>"usize",
+                    _=>return Err("E_TYPE: Rust literal outside original portable integer parameter".into()),
+                };Ok(format!("{v}{suffix}"))
+            }
+        }
+    }
+}
+
+/// Reconstruct only the original owned entry body from a source-bound native
+/// repair. Keep its signature and every original helper intact, then reparse
+/// the exact revised Rust bytes and prepare source-disjoint execution checks.
+pub(crate) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let source=required(q,"source")?.as_str().ok_or("E_TYPE: exact original Rust source")?;
+    let entry=nonempty(q,"entry")?;let candidate=required(q,"candidate")?;let proposal=required(candidate,"sourceProposal")?;
+    let original=import(q,cancel)?;let native=required(candidate,"program")?;
+    if original["binding"]["sourceSha256"]!=json!(nonempty(q,"sourceSha256")?)||proposal["beforeDigest"]!=original["binding"]["programDigest"]||
+        proposal["afterDigest"]!=candidate["programDigest"]||candidate["programDigest"]!=digest("control.engineering.source",native)?||proposal["replacementProgram"]!=*native||
+        proposal["nativeAuthoredReplacement"]!=true||proposal["beforeDigest"]==proposal["afterDigest"]||original["program"]["functions"]!=native["functions"]{
+        return Err("E_REVISION: repair candidate changed original Rust ownership, source or helper semantics".into());
+    }
+    analysis::pure_closed(native)?;
+    let parsed=syn::parse_file(source).map_err(|e|format!("E_SOURCE: Rust original syntax: {e}"))?;
+    let mut imports=BTreeMap::new();for item in &parsed.items{if let Item::Use(u)=item{uses(&u.tree,"",&mut imports);}}
+    let mut parameters=BTreeMap::new();let mut functions=BTreeMap::new();
+    for item in &parsed.items{if let Item::Fn(f)=item{
+        let name=f.sig.ident.to_string();if name!=entry&&native["functions"].get(&name).is_none(){continue;}
+        let mut signature=Vec::new();for arg in &f.sig.inputs{
+            let FnArg::Typed(arg)=arg else{return Err("E_SCOPE: Rust source reconstruction receiver".into());};
+            let Pat::Ident(id)=arg.pat.as_ref()else{return Err("E_SCOPE: Rust source reconstruction parameter".into());};
+            let ty=projection(&arg.ty,&imports)?;signature.push(ty);if name==entry{parameters.insert(id.ident.to_string(),ty);}
+        }
+        functions.insert(name,signature);
+    }}
+    let emitter=Emitter{parameters,functions};let expression=emitter.value(&native["body"],0)?;
+    let binding=&original["binding"];let start=binding["bodyStartByte"].as_u64().ok_or("E_SOURCE: Rust body start")? as usize;let end=binding["bodyEndByte"].as_u64().ok_or("E_SOURCE: Rust body end")? as usize;
+    let old=source.get(start..end).ok_or("E_SOURCE: Rust original body outside exact source")?;
+    if binding["originalBody"]!=old{return Err("E_REVISION: Rust original body changed".into());}
+    let replacement=format!("{{\n    {expression}\n}}");let revised=format!("{}{replacement}{}",&source[..start],&source[end..]);
+    let relinked=import(&json!({"source":revised,"sourcePath":q["sourcePath"],"entry":entry,"grant":q["grant"]}),cancel)?;
+    let cases=required(q,"cases")?;let roots=required(candidate,"trainingRoots")?;
+    Ok(json!({"schema":"asterion.control.rust-source-repair-proposal/1","state":"source-proposed","sourcePath":q["sourcePath"],"entry":entry,
+        "beforeSha256":raw_digest(source),"afterSha256":raw_digest(&revised),"replacementSource":revised,"patch":{"startByte":start,"endByte":end,"before":old,"after":replacement},
+        "originalEntrySignaturePreserved":true,"originalOwnedHelpersPreserved":true,"nativeReconstructionReparsed":true,
+        "constructedProgramDigest":candidate["programDigest"],"relinkedProgramDigest":relinked["binding"]["programDigest"],
+        "assessmentJobs":{"originalBehavior":super::evaluation::start_evaluation(&json!({"program":original["program"],"cases":cases,"trainingRoots":roots}))?,
+            "constructedBehavior":super::evaluation::start_evaluation(&json!({"program":native,"cases":cases,"trainingRoots":roots}))?,
+            "relinkedBehavior":super::evaluation::start_evaluation(&json!({"program":relinked["program"],"cases":cases,"trainingRoots":roots}))?},
+        "nativeAssessmentPending":true,"hostCompilerQualificationPending":true,"written":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
+}

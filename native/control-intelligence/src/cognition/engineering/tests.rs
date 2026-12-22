@@ -327,3 +327,22 @@ fn repository_workflow_acquires_from_references_repairs_and_assesses_held_caller
     let mut stale=request.clone();stale["snapshot"]["files"][3]["source"]=json!("changed readme");
     assert!(execute_cancelable(&stale,&stop()).unwrap_err().starts_with("E_REVISION:"));
 }
+
+#[test]
+fn native_repair_reconstructs_rust_entry_with_original_owned_helper_signature(){
+    let source="use serde_json::{json, Value};\nfn pack(name: &str, ready: bool) -> Value { json!({\"name\": name, \"ready\": ready}) }\nfn build(name: &str) -> Value { pack(name, false) }\nfn untouched(v: Value) -> Value { v }\n";
+    let imported=execute_cancelable(&json!({"operation":"cognition.engineering.rust.import","source":source,"sourcePath":"src/task.rs","entry":"build"}),&stop()).unwrap();
+    let fit=seek(execute_cancelable(&json!({"operation":"cognition.engineering.repair","program":imported["program"],
+        "grammar":{"schema":"asterion.control.program-productions/1","start":"object","functions":{},"sourceDigests":{},"productions":[production("observed-readiness","boolean",json!({"op":"const","value":true}))]},
+        "observations":[row("repair-ready-a",json!({"name":"delta"}),json!({"name":"delta","ready":true})),row("repair-ready-b",json!({"name":"gamma"}),json!({"name":"gamma","ready":true}))],
+        "grant":{"steps":10000,"executionSteps":128,"memoryBytes":256<<20}}),&stop()).unwrap(),10000);
+    assert_eq!(fit["state"],"candidate","{fit}");
+    let proposal=execute_cancelable(&json!({"operation":"cognition.engineering.rust.propose_repair","source":source,"sourcePath":"src/task.rs","entry":"build","sourceSha256":imported["binding"]["sourceSha256"],"candidate":fit["candidate"],
+        "cases":[{"id":"unseen-rust-case","sourceRoot":"independent:rust-source","partition":"evaluation","input":{"name":"élan"},"output":{"name":"élan","ready":true}}]}),&stop()).unwrap();
+    assert_eq!(proposal["state"],"source-proposed");assert_eq!(proposal["originalOwnedHelpersPreserved"],true);assert_eq!(proposal["hostCompilerQualificationPending"],true);
+    let revised=proposal["replacementSource"].as_str().unwrap();assert!(revised.contains("pack(name, true)"));assert!(revised.contains("fn untouched(v: Value) -> Value { v }"));
+    let jobs=&proposal["assessmentJobs"];for (job,passes) in [("originalBehavior",false),("constructedBehavior",true),("relinkedBehavior",true)]{
+        let evaluated=evaluation::resume_evaluation(&jobs[job],&json!({"steps":100,"executionSteps":1000}),&stop()).unwrap();assert_eq!(evaluated["passed"],passes,"{job}: {evaluated}");
+    }
+    assert_eq!(proposal["publicationAuthorized"],false);assert_eq!(proposal["written"],false);
+}
