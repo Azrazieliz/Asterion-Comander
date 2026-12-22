@@ -1,0 +1,116 @@
+//! One objective can reason over multiple original reviewed sources and typed
+//! observations. The document interpreter and semantic truth-maintenance
+//! engine are the existing mechanisms; no new truth authority is introduced.
+use super::*;
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+struct Source{
+    source_root:String,source_revision:String,source_sha256:String,kind:String,text:String,
+    #[serde(default,skip_serializing_if="Option::is_none")] language:Option<String>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] facts:Vec<Fact>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] rules:Vec<Rule>,
+}
+#[derive(Clone,Debug,Default,Serialize,Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+pub(super) struct Evidence{
+    sources:Vec<Source>,cursor:usize,pending:Option<Value>,receipts:Vec<Value>,
+}
+impl Evidence{
+    pub(super) fn is_empty(&self)->bool{self.sources.is_empty()}
+    pub(super) fn roots(&self)->impl Iterator<Item=&str>{self.sources.iter().map(|s|s.source_root.as_str())}
+    pub(super) fn open(value:Option<&Value>,utterance:&str)->Result<Self,String>{
+        let Some(value)=value else{return Ok(Self::default());};
+        let sources:Vec<Source>=decode(value,"reviewed source evidence")?;
+        let mut roots=BTreeSet::new();
+        for source in &sources{
+            if source.source_root.is_empty()||source.source_root==utterance||!roots.insert(&source.source_root)
+                ||source.source_revision.is_empty()||source.kind.is_empty()||source.text.trim().is_empty()
+                ||source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes()){
+                return Err("E_EVIDENCE: exact distinct reviewed source bytes required".into());
+            }
+            if source.facts.iter().any(|f|!matches!(f.epistemic,Epistemic::Observed|Epistemic::Hypothesis)
+                ||f.sources.len()!=1||f.sources[0]!=source.source_root)
+                ||source.rules.iter().any(|r|r.epistemic!=Epistemic::Hypothesis||r.sources.len()!=1||r.sources[0]!=source.source_root){
+                return Err("E_EVIDENCE: typed reviewed observations cannot supply authority or other source roots".into());
+            }
+        }
+        Ok(Self{sources,cursor:0,pending:None,receipts:vec![]})
+    }
+    pub(super) fn valid_cursor(&self)->bool{self.cursor<=self.sources.len()&&self.receipts.len()==self.cursor}
+    pub(super) fn progress(&self)->Value{
+        json!({"sourcesTotal":self.sources.len(),"sourcesIntegrated":self.cursor,"sourceReceipts":self.receipts,
+            "sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false})
+    }
+    pub(super) fn reset(&mut self){self.cursor=0;self.pending=None;self.receipts.clear();}
+}
+
+fn integrate(s:&mut Interaction,facts:Vec<Fact>,rules:Vec<Rule>)->Result<(),String>{
+    // Exact repeat observations are not a second corroborating source.
+    let mut new_facts=Vec::new();let mut new_rules=Vec::new();
+    for f in facts{
+        if let Some(old)=s.knowledge.bases.iter().find(|old|old.id==f.id){
+            if encode(old)?!=encode(&f)?{return Err("E_EVIDENCE: changed reviewed fact identity".into());}
+        }else{new_facts.push(f);}
+    }
+    for r in rules{
+        if let Some(old)=s.knowledge.rules.iter().find(|old|old.id==r.id){
+            if encode(old)?!=encode(&r)?{return Err("E_EVIDENCE: changed reviewed rule identity".into());}
+        }else{new_rules.push(r);}
+    }
+    if !new_facts.is_empty()||!new_rules.is_empty(){
+        s.knowledge.revise(&BTreeSet::new(),&BTreeSet::new(),new_facts,new_rules)?;
+    }
+    Ok(())
+}
+pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
+    if s.evidence.cursor>=s.evidence.sources.len(){s.phase="parse-native".into();s.blocker=Value::Null;return Ok(());}
+    if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: reviewed source integration".into());}
+    let source=&s.evidence.sources[s.evidence.cursor];
+    let (root,revision,sha,kind)=(source.source_root.clone(),source.source_revision.clone(),source.source_sha256.clone(),source.kind.clone());
+    if !source.facts.is_empty()||!source.rules.is_empty(){
+        let facts=source.facts.clone();let rules=source.rules.clone();let (nf,nr)=(facts.len(),rules.len());
+        integrate(s,facts,rules)?;
+        s.evidence.receipts.push(json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha,"kind":kind,
+            "assertionCount":nf,"ruleCount":nr,"unresolvedSpans":0,"basis":"host-reviewed typed observation","sourceTruthIndependentlyEstablished":false}));
+        s.evidence.cursor+=1;s.total_work=s.total_work.saturating_add(1);s.blocker=Value::Null;return Ok(());
+    }
+    let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+    let parent=serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64*8;
+    let available=memory.saturating_sub(parent);
+    if available==0{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(1)});return Ok(());}
+    let mut q=json!({"operation":"cognition.language.document.acquire","grant":{"work":grant["work"],"memoryBytes":available}});
+    if let Some(pending)=&s.evidence.pending{q["checkpoint"]=pending.clone();}
+    else{
+        q["sourceRoot"]=json!(root);q["sourceRevision"]=json!(revision);q["sourceSha256"]=json!(sha);
+        q["sourceText"]=json!(source.text);q["model"]=s.model.clone();
+        if let Some(language)=&source.language{q["language"]=json!(language);}
+    }
+    let result=language::execute_cancelable(&q,cancel)?;
+    if result["sourceRoot"]!=root||result["sourceRevision"]!=revision||result["sourceSha256"]!=sha||
+        result["sourceTruthIndependentlyEstablished"]!=false||result["externalEffectsAuthorized"]!=false{
+        return Err("E_EVIDENCE: document receipt did not bind reviewed source".into());
+    }
+    let used=result["progress"]["workThisGrant"].as_u64().ok_or("E_EVIDENCE: document work receipt")?;
+    s.total_work=s.total_work.saturating_add(used);
+    if result["complete"]!=true{
+        s.evidence.pending=Some(result["checkpoint"].clone());
+        s.blocker=result["blocker"].clone();
+        if let Some(needed)=s.blocker["minimumMemoryBytes"].as_u64(){s.blocker["minimumMemoryBytes"]=json!(needed.saturating_add(parent));}
+        if !result["policyBoundary"].is_null(){s.blocker["policyBoundary"]=result["policyBoundary"].clone();}
+        return Ok(());
+    }
+    let facts:Vec<Fact>=decode(&result["facts"],"source-attributed facts")?;
+    let rules:Vec<Rule>=decode(&result["rules"],"source-attributed rules")?;
+    if facts.iter().any(|f|f.epistemic!=Epistemic::Hypothesis||!f.sources.contains(&root))
+        ||rules.iter().any(|r|r.epistemic!=Epistemic::Hypothesis||!r.sources.contains(&root)){
+        return Err("E_EVIDENCE: document claims exceeded conditional authority".into());
+    }
+    let (nf,nr)=(facts.len(),rules.len());integrate(s,facts,rules)?;
+    s.evidence.receipts.push(json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha,"kind":kind,
+        "assertionCount":nf,"ruleCount":nr,"unresolvedSpans":result["progress"]["unresolvedSegments"],
+        "segmentsTotal":result["progress"]["segmentsTotal"],"basis":"native conditional document interpretation",
+        "sourceTruthIndependentlyEstablished":false}));
+    s.evidence.pending=None;s.evidence.cursor+=1;s.blocker=Value::Null;
+    if used==0{s.total_work=s.total_work.saturating_add(1);}
+    Ok(())
+}

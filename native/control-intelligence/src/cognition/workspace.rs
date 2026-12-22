@@ -14,6 +14,7 @@ mod context_model;
 mod calls;
 mod calculation;
 mod equations;
+mod evidence;
 
 const SCHEMA:&str="asterion.control.interaction/1";
 const LEARNED_CONTEXT:&str="native-context-model/1";
@@ -33,6 +34,7 @@ struct Interaction{
     plan:Value,#[serde(default)] capability_plans:Value,blocker:Value,turn:u64,total_work:u64,
     experiences:BTreeMap<String,CapabilityExperience>,input_bindings:BTreeMap<String,String>,time:Option<i64>,revision_receipt:Value,
     #[serde(default)] context_revisions:BTreeSet<String>,#[serde(default)] latest_context_revision:String,
+    #[serde(default,skip_serializing_if="evidence::Evidence::is_empty")] evidence:evidence::Evidence,
 }
 fn encode<T:Serialize>(v:&T)->Result<Value,String>{serde_json::to_value(v).map_err(|e|e.to_string())}
 fn decode<T:serde::de::DeserializeOwned>(v:&Value,name:&str)->Result<T,String>{serde_json::from_value(v.clone()).map_err(|e|format!("E_TYPE: {name}: {e}"))}
@@ -44,10 +46,10 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     if let Some(cp)=q.get("checkpoint"){
         if cp["digest"]!=digest("control.interaction.checkpoint",&cp["value"])?{return Err("E_INTEGRITY: interaction checkpoint".into());}
         let s:Interaction=decode(&cp["value"],"interaction checkpoint")?;
-        if s.schema!=SCHEMA||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"parse"|"parse-native"|"adapt"|"context-adapt"|"formal"|"translate"|"interpret"|"reason"|"verify"|"answer"|"formulate"|"explain"|"investigate"|"plan"|"regress"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"formal"|"translate"|"interpret"|"reason"|"verify"|"answer"|"formulate"|"explain"|"investigate"|"plan"|"regress"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
-        for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning"]{
+        for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources"]{
             if let Some(value)=q.get(key){if s.input_bindings.get(key)!=Some(&input_hash(value)?){return Err(format!("E_REVISION: interaction {key} changed while resuming"));}}
         }
         s.knowledge.validate_resume()?;return Ok(s);
@@ -66,18 +68,21 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     let discourse=q.get("discourse").cloned().unwrap_or(Value::Null);
     let learning=q.get("nativeLearning").map(|v|decode(v,"retained neural state")).transpose()?.unwrap_or_default();
     let context_feedback_parent=context_command(&text).and_then(|action|context_feedback_target(&discourse,action)).map(str::to_owned);
-    let initial=json!({"text":text,"sourceId":source,"language":language,"objectiveId":id,"time":time,"model":model,"knowledge":knowledge,
+    let evidence=evidence::Evidence::open(q.get("reviewedSources"),&source)?;
+    let mut initial=json!({"text":text,"sourceId":source,"language":language,"objectiveId":id,"time":time,"model":model,"knowledge":knowledge,
         "facts":knowledge.bases,"rules":knowledge.rules,"operators":operators,"selfModel":experiences,"discourse":discourse,"nativeLearning":learning});
+    if let Some(sources)=q.get("reviewedSources"){initial["reviewedSources"]=sources.clone();}
     let input_bindings=initial.as_object().unwrap().iter().map(|(key,value)|Ok((key.clone(),input_hash(q.get(key).unwrap_or(value))?))).collect::<Result<BTreeMap<_,_>,String>>()?;
     Ok(Interaction{schema:SCHEMA.into(),id,text,language,source,model,knowledge,operators,discourse,learning,input_bindings,time,revision_receipt:Value::Null,
         context_feedback_parent,context_learning_receipt:Value::Null,
-        context_revisions:BTreeSet::new(),latest_context_revision:String::new(),phase:"parse-native".into(),pending:None,meaning:Value::Null,interpretations:Value::Null,answers:Value::Null,
-        response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences})
+        context_revisions:BTreeSet::new(),latest_context_revision:String::new(),phase:if evidence.is_empty(){"parse-native"}else{"evidence-acquire"}.into(),pending:None,meaning:Value::Null,interpretations:Value::Null,answers:Value::Null,
+        response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences,evidence})
 }
 fn dependencies(s:&Interaction)->BTreeSet<String>{
     let mut sources=s.knowledge.bases.iter().flat_map(|f|f.sources.iter()).chain(s.knowledge.rules.iter().flat_map(|r|r.sources.iter()))
         .chain(s.operators.iter().flat_map(|o|o.sources.iter())).cloned().collect::<BTreeSet<_>>();
     sources.extend(s.learning.sources());
+    sources.extend(s.evidence.roots().map(str::to_owned));
     for roots in [&s.meaning["operandSources"],&s.discourse["lastValueSources"]]{
         sources.extend(roots.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
     }
@@ -137,7 +142,10 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     let context_bound=matches!(s.meaning["act"].as_str(),Some("formal-computation"|"translate"))||s.meaning["composition"]==LEARNED_CONTEXT||
         matches!(s.meaning["act"].as_str(),Some("teach-context"|"teach-context-correction"|"rollback-context"|"request-source-edit"|"count-query"|"alternative-query"));
     for key in ["model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning"]{s.input_bindings.remove(key);}
+    let reviewed_revoked=s.evidence.roots().any(|root|removed.contains(root));
+    if reviewed_revoked{s.evidence=evidence::Evidence::default();s.input_bindings.remove("reviewedSources");}
     if removed.contains(&s.source){s.text.clear();s.source.clear();s.meaning=Value::Null;s.input_bindings.clear();s.phase="deleted".into();}
+    else if reviewed_revoked{s.meaning=Value::Null;reject(s,"reviewed-source-deleted",json!({"needsNewRequest":true}));}
     else if reference_revoked||operand_revoked{s.meaning=Value::Null;reject(s,"reference-source-deleted",json!({"needsNewRequest":true}));}
     else if language["invalidated"]==true{s.meaning=Value::Null;reject(s,"linguistic-source-deleted",json!({"needsReacquisition":true}));}
     else if context_bound||s.meaning.is_null(){s.meaning=Value::Null;s.phase="parse-native".into();}else{s.phase="reason".into();}
@@ -183,6 +191,7 @@ fn rebase(s:&mut Interaction,q:&Value)->Result<(),String>{
         // The normal identity check prevents duplicate facts already retained there.
         s.phase=if s.meaning["act"]=="assert"||s.meaning["act"]=="rule"{"interpret"}else{"reason"}.into();
     }
+    if !s.evidence.is_empty(){s.evidence.reset();s.phase="evidence-acquire".into();s.meaning=Value::Null;}
     s.revision_receipt=json!({"kind":"context-rebase","previousKnowledgeRevision":previous,"knowledgeRevision":s.knowledge.revision,"contextRevision":revision,
         "previousPhase":phase,"languageInterpretationPreserved":parsed,"parseCursorPreserved":matches!(s.phase.as_str(),"parse"|"parse-native"),"priorObjectiveWorkPreserved":s.total_work,
         "experienceStatisticsFromLatestContext":true,"previousLanguageWorkReplayed":0});
@@ -678,6 +687,7 @@ fn clarify_source_edit(s:&mut Interaction)->bool{
 
 fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Result<(),String>{
     match s.phase.as_str(){
+        "evidence-acquire"=>evidence::advance(s,grant,cancel)?,
         "adapt"=>adaptation::advance(s,grant,cancel)?,
         "context-adapt"=>{
             let receipt=s.learning.contextual.advance(grant["work"].as_u64().unwrap_or(10000),cancel)?;
@@ -1188,6 +1198,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "blockKind":if zero_progress{"resource-admission"}else if s.phase=="awaiting-action"{"external-observation"}else{"competence-or-evidence"},
         "checkpoint":seal(&s)?,"answer":if answer.is_empty(){Value::Null}else{json!(answer)},"meaning":s.meaning,
         "interpretations":s.interpretations,"answers":s.answers,"plan":s.plan,"capabilityPlans":s.capability_plans,"blocker":s.blocker,"revisionReceipt":s.revision_receipt,
+        "reviewedEvidence":if s.evidence.is_empty(){Value::Null}else{s.evidence.progress()},
         "adaptation":s.learning.receipt,"contextLearning":s.context_learning_receipt,"contextTeachingOffer":teaching_offer,
         "contextCorrectionOffer":correction_offer,
         "contextInterpretation":if s.meaning["composition"]==LEARNED_CONTEXT{

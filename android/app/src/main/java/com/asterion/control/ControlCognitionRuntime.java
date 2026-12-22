@@ -644,6 +644,31 @@ public final class ControlCognitionRuntime {
     JSONObject converseTransient(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled,java.util.List<AssistantActionRecord> live)throws Exception{
         return transientInteraction(original,context,cancelled,quantum->conversationQuantum(original,quantum,live));
     }
+    /** Reviewed document, browser and measured-image evidence join one
+     * native objective. Originals stay in their owning store; the temporary
+     * combined reasoning context is not silently promoted into canonical
+     * memory or routed into the external action resolver. */
+    JSONObject converseReviewedEvidence(JSONObject original,JSONObject context,JSONArray sources,
+                                      java.util.function.BooleanSupplier current,boolean useSavedContext,
+                                      java.util.function.BooleanSupplier cancelled)throws Exception{
+        if(current==null||!current.getAsBoolean())throw new SecurityException("reviewed_source_revision_revoked");
+        JSONObject request=new JSONObject(original.toString()).put("reviewedSources",sources);
+        if(context==null&&useSavedContext)
+            context=nativeCognition.reviewedContext(request.optString("project","General"),request.getString("conversation_id"));
+        request.put("memory_bytes",resourceReservation(request));
+        JSONObject answer=transientInteraction(request,context,cancelled,quantum->{
+            if(!current.getAsBoolean())throw new SecurityException("reviewed_source_revision_revoked");
+            JSONObject result=cognitiveQuantum(quantum);
+            if(!current.getAsBoolean())throw new SecurityException("reviewed_source_revision_revoked");
+            return result;
+        });
+        if(!current.getAsBoolean())throw new SecurityException("reviewed_source_revision_revoked");
+        // Carry the exact previous model only in the transient reviewed
+        // context; it is not installed from any source response.
+        if(context!=null&&context.optJSONObject("model")!=null&&answer.optJSONObject("context")!=null)
+            answer.getJSONObject("context").put("model",context.getJSONObject("model"));
+        return answer.put("retention","reviewed-evidence-turn-scoped").put("externalEffectsAuthorized",false);
+    }
     // Text jobs have no selected conversation or action grant. Use the same
     // local calculation and resource admission, without calling the host's
     // action resolver, looking up personal memory or retaining the prompt.

@@ -184,6 +184,23 @@ final class ControlNativeCognition {
                 if(!SCHEMA.equals(row.optString("native_origin"))||!"memory".equals(row.optString("category")))throw new SecurityException("untrusted_native_context_record");head=row;}}
         return head;
     }
+    /** Reuse already-authenticated conversation knowledge in a reviewed
+     * evidence turn without writing a second canonical context. */
+    JSONObject reviewedContext(String project,String conversation)throws Exception{
+        JSONObject state=new JSONObject().put("project",project).put("conversation",conversation);
+        JSONObject snapshot=store.metadataSnapshot(),head=contextHead(state,snapshot);
+        if(head==null)return null;
+        JSONObject context=copy(head.getJSONObject("value"));
+        String modelRevision=context.getString("modelRevision");
+        state.put("priorRecord",head.getString("id")).put("sourceDependencies",context.getJSONArray("sourceDependencies"))
+            .put("modelRevision",modelRevision).put("deviceSource","control-language:"+modelRevision);
+        for(String key:new String[]{"retainedLanguageModelSource","retainedLanguageModelDigest","retainedLanguageModelTextSha256"})
+            if(context.has(key))state.put(key,context.get(key));
+        validateSources(state,snapshot);
+        if(context.has("retainedLanguageModelSource"))context.put("model",readPinnedModel(
+            context.getString("retainedLanguageModelSource"),modelRevision,context.getString("retainedLanguageModelDigest"),context.getString("retainedLanguageModelTextSha256")));
+        return context;
+    }
     private boolean sameContext(JSONObject state,JSONObject snapshot)throws Exception{
         JSONObject head=contextHead(state,snapshot);String current=head==null?"":head.getString("id");
         return current.equals(state.optString("priorRecord",""))||(!current.isEmpty()&&current.equals(state.optString("contextRecordId","")));
@@ -621,6 +638,8 @@ final class ControlNativeCognition {
             .put("language",original.optString("language","en")).put("requestId",original.getString("requestId"));
         if(context!=null)request.put("knowledge",context.getJSONObject("knowledge")).put("selfModel",context.getJSONObject("selfModel")).put("discourse",context.optJSONObject("discourse"))
                 .put("nativeLearning",context.optJSONObject("nativeLearning"));
+        if(original.has("reviewedSources"))request.put("reviewedSources",original.getJSONArray("reviewedSources"));
+        if(context!=null&&context.optJSONObject("model")!=null)request.put("model",context.getJSONObject("model"));
         long reservation=original.optLong("memory_bytes",32L<<20);
         JSONObject grant=new JSONObject().put("work",20000).put("transitions",8).put("memoryBytes",reservation/4);
         request.put("grant",grant).put("memory_bytes",reservation);
@@ -647,7 +666,7 @@ final class ControlNativeCognition {
                 return result.put("retention","volatile-history-disabled");
             }
             request.put("checkpoint",checkpoint);request.remove("nativeLearning");request.remove("discourse");
-            request.remove("knowledge");request.remove("selfModel");
+            request.remove("knowledge");request.remove("selfModel");request.remove("reviewedSources");request.remove("model");
         }
     }
 }

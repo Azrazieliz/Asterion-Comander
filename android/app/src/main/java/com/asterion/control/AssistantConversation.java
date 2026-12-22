@@ -14,7 +14,7 @@ final class AssistantConversation {
         int omittedContextMessages=0,omittedReferenceBlocks=0;
         AssistantActionRecord actionRecord;
         AssistantInterfaceState interfaceState;
-        boolean visual,captureComparison;
+        boolean visual,captureComparison,reviewedEvidence;
         String visualEvidence="";
         Message(String id,String role,String text,String state){
             if(!role.equals("user")&&!role.equals("assistant"))throw new IllegalArgumentException("invalid_role");
@@ -86,7 +86,7 @@ final class AssistantConversation {
         copy.title=title+" · revision";copy.project=project;copy.researchSelection=researchSelection;
         for(Message m:messages){Message cloned=new Message(m.id,m.role,m.text,m.state);
             cloned.sourceId=m.sourceId;cloned.sourceName=m.sourceName;cloned.sourceProject=m.sourceProject;
-            cloned.omittedContextMessages=m.omittedContextMessages;cloned.omittedReferenceBlocks=m.omittedReferenceBlocks;cloned.actionRecord=m.actionRecord;cloned.interfaceState=m.interfaceState;cloned.captureComparison=m.captureComparison;cloned.visual=m.visual;cloned.visualEvidence=m.visualEvidence;copy.messages.add(cloned);}
+            cloned.omittedContextMessages=m.omittedContextMessages;cloned.omittedReferenceBlocks=m.omittedReferenceBlocks;cloned.actionRecord=m.actionRecord;cloned.interfaceState=m.interfaceState;cloned.captureComparison=m.captureComparison;cloned.reviewedEvidence=m.reviewedEvidence;cloned.visual=m.visual;cloned.visualEvidence=m.visualEvidence;copy.messages.add(cloned);}
         return copy;
     }
     boolean running(){return !messages.isEmpty()&&messages.get(messages.size()-1).state.equals("running");}
@@ -128,7 +128,13 @@ final class AssistantConversation {
                     if(messages.get(i+1).captureComparison){i++;continue;}
                     out.add(m);
                     Message answer=messages.get(++i);
-                    if(answer.visual){
+                    if(answer.reviewedEvidence){
+                        // This historic answer is not a current retrieval or
+                        // authorization; the native reviewed-context lease
+                        // separately checks original sources before reuse.
+                        String observed=answer.text.replace("<","\\u003c").replace(">","\\u003e");
+                        out.add(new Message(answer.id,answer.role,"Historical reviewed-source response (not currently retrieved evidence):\n"+observed,answer.state));
+                    }else if(answer.visual){
                         // This is a historical observation, never pixels,
                         // executable structured data or authorization.
                         String evidence=answer.visualEvidence.replace("<","\\u003c").replace(">","\\u003e");

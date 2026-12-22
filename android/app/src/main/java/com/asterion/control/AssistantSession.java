@@ -36,6 +36,13 @@ final class AssistantSession {
     // Main-thread owned. The worker receives only the last delivered turn's context.
     private JSONObject transientCognition;
     private String transientConversation="";
+    private JSONObject reviewedCognition;
+    private ControlReviewedEvidence.Validation reviewedValidation;
+    private String reviewedScope="";
+    void clearReviewedContext(AssistantConversation owner){
+        if(reviewedScope.startsWith(owner.id+"/")){reviewedCognition=null;reviewedValidation=null;reviewedScope="";}
+    }
+
     private InferenceGate.Request modelImportRequest;
     final AssistantArtifactExport artifactExport=new AssistantArtifactExport();
     final ExecutorService artifactExportWork=Executors.newSingleThreadExecutor();
@@ -60,6 +67,7 @@ final class AssistantSession {
             owner.pendingSourceId=previousSource;owner.pendingSourceName=previousName;owner.researchSelection=previousSelection;
             return false;
         }
+        if(!previousProject.equals(owner.project))clearReviewedContext(owner);
         owner.revision++;persistenceIssue="";status="";changed();
         return true;
     }
@@ -85,6 +93,7 @@ final class AssistantSession {
             if(confirmed){
                 if(pendingSourceEvidence!=null&&pendingSourceEvidence.owner()==owner)pendingSourceEvidence=null;
                 if(transientConversation.startsWith(owner.id+"/")){transientCognition=null;transientConversation="";}
+                clearReviewedContext(owner);
                 conversation=new AssistantConversation();
                 android.content.SharedPreferences prefs=app.getSharedPreferences("control",Context.MODE_PRIVATE);
                 if(owner.id.equals(prefs.getString("assistant_last_conversation","")))
@@ -107,9 +116,8 @@ final class AssistantSession {
     boolean send(Context context,String prompt){return send(context,prompt,"",null,false);}
     boolean sendDraft(Context context,AssistantConversation owner,String exactDraft){
         if(busy()||conversation!=owner||!owner.draft().equals(exactDraft)||exactDraft.trim().isEmpty())return false;
-        if(owner.researchSelection!=null&&(!BrowserResearchText.PROJECT.equals(owner.project)||
-                !owner.pendingSourceId.isEmpty()||!exactDraft.strip().equals(owner.researchSelection.prompt()))){
-            status="Use the reviewed comparison draft or detach the captures for another question. Your draft was kept.";
+        if(owner.researchSelection!=null&&!BrowserResearchText.PROJECT.equals(owner.project)){
+            status="Reviewed captures belong to Browser Research. Your draft was kept.";
             changed();
             return false;
         }
@@ -129,8 +137,7 @@ final class AssistantSession {
     void sendVoice(Context context,String prompt,String locale){send(context,prompt,VoiceReplyPolicy.canonicalLocale(locale),null,false);}
     boolean sendImage(Context context,AssistantSourceIntake.Attempt admitted,String prompt,android.net.Uri uri){
         if(uri==null||!"content".equals(uri.getScheme()))throw new IllegalArgumentException("document_provider_required");
-        if(admitted==null||busy()||conversation.researchSelection!=null||!conversation.pendingSourceId.isEmpty()||
-           !admitted.takeAdmission(AssistantSourceIntake.Kind.IMAGE,conversation))return false;
+        if(admitted==null||busy()||!admitted.takeAdmission(AssistantSourceIntake.Kind.IMAGE,conversation))return false;
         String draft=admitted.owner.draft();
         boolean consume=!draft.isBlank()&&draft.strip().equals(prompt)&&draft.trim().equals(prompt);
         return send(context,consume?draft:prompt,"",uri,consume);
@@ -140,8 +147,11 @@ final class AssistantSession {
         Context app=context.getApplicationContext();
         final AssistantConversation target=conversation;
         final AssistantResearchSelection captures=target.researchSelection;
-        if(captures!=null&&(image!=null||!BrowserResearchText.PROJECT.equals(target.project)||
-                !target.pendingSourceId.isEmpty()||!captures.prompt().equals(prompt.strip())))return false;
+        if(captures!=null&&!BrowserResearchText.PROJECT.equals(target.project))return false;
+        String reviewedTurnScope=target.id+"/"+target.project;
+        if(!reviewedTurnScope.equals(reviewedScope)){reviewedCognition=null;reviewedValidation=null;reviewedScope="";}
+        final JSONObject priorReviewed=reviewedCognition;
+        final ControlReviewedEvidence.Validation priorValidation=reviewedValidation;
         PendingSourceEvidence waiting=pendingSourceEvidence;
         PendingSourceEvidence followup=consumeDraft&&image==null&&waiting!=null&&waiting.matches(target)&&
             validationSection(prompt)?waiting:null;
@@ -154,8 +164,13 @@ final class AssistantSession {
         AssistantConversation.Message response=target.messages.get(target.messages.size()-1);
         response.visual=image!=null;
         AssistantConversation.Message source=target.messages.get(target.messages.size()-2);
-        response.captureComparison=captures!=null;
-        boolean conversationTurn=source.sourceId.isEmpty()&&image==null&&captures==null;
+        final boolean mixedEvidence=(image!=null&&(captures!=null||!source.sourceId.isEmpty()))||
+            (captures!=null&&(!source.sourceId.isEmpty()||!captures.prompt().equals(admittedPrompt.strip())));
+        final boolean reviewedFollowup=priorReviewed!=null&&source.sourceId.isEmpty()&&image==null&&captures==null;
+        final boolean reviewedTurn=mixedEvidence||reviewedFollowup;
+        response.captureComparison=captures!=null&&!reviewedTurn;
+        response.reviewedEvidence=reviewedTurn;
+        boolean conversationTurn=source.sourceId.isEmpty()&&image==null&&captures==null&&!reviewedTurn;
         boolean retain=ControlAssistantPreferences.saveHistory(app);
         java.util.List<AssistantActionRecord> liveReceipts=new java.util.ArrayList<>();
         if(!retain)for(AssistantConversation.Message m:target.messages)if(m.actionRecord!=null)liveReceipts.add(m.actionRecord);
@@ -175,6 +190,58 @@ final class AssistantSession {
             boolean retainedCallStarted=false;
             try{
                 nativeRequests.begin(request);
+                if(reviewedTurn){
+                    ControlReviewedEvidence evidence=new ControlReviewedEvidence(app);
+                    boolean priorCurrent=priorReviewed!=null&&priorValidation!=null&&priorValidation.current();
+                    if(reviewedFollowup&&!priorCurrent)throw new SecurityException("reviewed_source_revision_revoked");
+                    if(priorCurrent)evidence.inherit(priorValidation);
+                    if(!source.sourceId.isEmpty()){
+                        if(!project.equals(source.sourceProject))throw new SecurityException("selected_document_scope");
+                        evidence.document(project,source.sourceId);
+                    }
+                    evidence.captures(captures);
+                    if(image!=null){
+                        ControlCameraCaptureProvider.freezeIfCaptured(app,image,request::isCancelled);
+                        try(OnDeviceVisionImage frame=OnDeviceVisionImage.read(app,image,ControlImageMeasurements.MAX_SIDE,request)){
+                            evidence.image(admittedPrompt,frame,request::isCancelled);
+                        }
+                    }
+                    evidence.requireCurrent();
+                    ControlCognitionRuntime runtime=ControlCognitionRuntime.get(app);
+                    JSONObject computation=new JSONObject().put("operation",ControlNativeCognition.OPERATION)
+                        .put("text",admittedPrompt.strip()).put("objectiveId",invocation)
+                        .put("language",responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0])
+                        .put("project",project).put("conversation_id",target.id).put("requestId",invocation);
+                    JSONObject result=runtime.converseReviewedEvidence(computation,priorCurrent?priorReviewed:previousContext,
+                        evidence.sources(),evidence::current,retain,request::isCancelled);
+                    ControlCognitivePresentation.Reply reply=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,result);
+                    String summary=ControlReviewedEvidence.summary(result,2000);
+                    String measured=evidence.imageSummary(),frameEvidence=evidence.imageEvidence();
+                    JSONObject nextContext=result.optJSONObject("context");
+                    ControlReviewedEvidence.Validation validation=evidence.validation();
+                    main.post(()->{
+                        if(activeRequest!=request)return;activeRequest=null;activeNativeInvocation="";
+                        if(conversation!=target||!project.equals(target.project))return;
+                        boolean stopped=request.isCancelled(),current=validation.current();
+                        if(!current){clearReviewedContext(target);target.update(generation,"A reviewed source changed. No source-grounded result was retained.","unresolved");status="Reviewed source unavailable";save(app);changed();return;}
+                        ControlCognitivePresentation.Reply shown=reply.forDelivery(stopped);
+                        String answer=shown.text();
+                        if(!stopped){
+                            if(!summary.isEmpty())answer+="\n\n"+summary;
+                            if(!measured.isEmpty())answer+="\n\nObserved image measurements (not object recognition):\n"+measured;
+                        }
+                        boolean delivered=target.update(generation,answer,shown.state());
+                        if(delivered&&!stopped){
+                            if(!frameEvidence.isEmpty())response.visualEvidence=frameEvidence;
+                            if(nextContext!=null&&nextContext.optJSONObject("knowledge")!=null&&nextContext.optJSONObject("selfModel")!=null){
+                                reviewedCognition=nextContext;reviewedValidation=validation;reviewedScope=scope;
+                            }
+                        }
+                        status=stopped?"Stopped":"completed".equals(shown.state())?"Reviewed sources reasoned jointly":"Reviewed evidence · objective incomplete";
+                        save(app);changed();
+                    });
+                    return;
+                }
                 if(image!=null){
                     ControlImageMeasurements.Result measurement;
                     String frameIdentity;
@@ -694,7 +761,7 @@ final class AssistantSession {
             main.post(()->{
                 actionBusy=false;
                 if(admitted.belongsTo(conversation)){
-                    if(!id.isEmpty()&&owner.researchSelection==null){owner.selectSource(id,name);save(app);}
+                    if(!id.isEmpty()){owner.selectSource(id,name);save(app);}
                     status=report;
                 }
                 changed();

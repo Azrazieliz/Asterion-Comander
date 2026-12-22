@@ -582,7 +582,7 @@ public final class AssistantActivity extends Activity {
                             if(c.project.equals(before.sourceProject)&&!before.sourceId.equals(m.sourceId))
                                 secondary.add(new TurnAction("Review changes",()->reviewSourceChanges(c,before,m)));
                             secondary.add(new TurnAction("Edit saved revision",()->{
-                                if(!idle()||session.conversation!=c||!c.project.equals(m.sourceProject)||c.researchSelection!=null||!c.pendingSourceId.isEmpty())return;
+                                if(!idle()||session.conversation!=c||!c.project.equals(m.sourceProject)||!c.pendingSourceId.isEmpty())return;
                                 c.selectSource(m.sourceId,m.sourceName);session.save(this);render();composer.requestFocus();
                             }));
                             secondary.add(new TurnAction("Export saved revision",()->exportProjectRevision(c,m)));
@@ -695,7 +695,7 @@ public final class AssistantActivity extends Activity {
         String id=owner.pendingSourceId,name=owner.pendingSourceName;
         long revision=owner.revision;
         boolean attached=captures!=null||!id.isEmpty();
-        String label=captures==null?name:captures.ids.size()+" browser captures";
+        String label=captures==null?name:captures.ids.size()+" browser captures"+(id.isEmpty()?"":" + "+name);
         selectedDocument.setVisibility(attached?View.VISIBLE:View.GONE);
         selectedDocument.setText(attached?label+"   ×":"");
         selectedDocument.setContentDescription(!attached?"":captures==null?"Remove attached document "+name:"Detach "+label);
@@ -715,13 +715,13 @@ public final class AssistantActivity extends Activity {
                     owner.researchSelection=captures;owner.pendingSourceId=id;owner.pendingSourceName=name;
                     notice("Could not save this change. Your source and draft were kept.");return;
                 }
-                owner.revision++;
+                owner.revision++;session.clearReviewedContext(owner);
                 session.status="Detached. Review the draft before sending. Saved sources are unchanged.";
                 session.changed();
             };
             if(captures==null){detach.run();return;}
-            new AlertDialog.Builder(this).setTitle("Detach "+label+"?")
-                .setMessage("Remove these references from this conversation only? The saved captures and draft stay intact. Nothing will be sent.")
+            new AlertDialog.Builder(this).setTitle("Detach browser captures?")
+                .setMessage("Remove the browser references from this conversation only. Any attached document, saved captures and draft stay intact. Nothing will be sent.")
                 .setNegativeButton("Keep attached",null).setPositiveButton("Detach",(d,w)->detach.run()).show();
         });
     }
@@ -1669,19 +1669,14 @@ public final class AssistantActivity extends Activity {
         }catch(Exception missing){notice("No signed visual model profile in this release.");}
     }
     private void chooseImage(){
-        if(!session.conversation.pendingSourceId.isEmpty()){notice("Remove the attached text document before attaching an image.");return;}
         if(!idle())return;
         try{
-            if(session.conversation.researchSelection!=null){
-                notice("Open a new conversation before selecting an image with browser captures attached.");return;
-            }
             openSourcePicker(AssistantSourceIntake.Kind.IMAGE,new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
                 .addCategory(Intent.CATEGORY_OPENABLE));
         }catch(Exception unavailable){notice("Image picker unavailable.");}
     }
     private void chooseCameraImage(){
         if(!idle())return;
-        if(session.conversation.researchSelection!=null){notice("Open a new conversation before taking a photo with browser captures attached.");return;}
         if(sourceIntake.active()){notice("Finish or close the current source selection first.");return;}
         if(checkSelfPermission(android.Manifest.permission.CAMERA)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
             requestPermissions(new String[]{android.Manifest.permission.CAMERA},220);return;
@@ -1795,7 +1790,6 @@ public final class AssistantActivity extends Activity {
                                 "\nSelect this source for one answer or manage its imported copy.")
                             .setNeutralButton("Use for next answer",(x,y)->{
                                 if(!managementCurrent(review)||!scope.equals(owner.project))return;
-                                if(owner.researchSelection!=null){notice("Open a regular conversation to use a project document.");return;}
                                 owner.selectSource(selected.optString("id"),selected.optString("name"));session.save(this);render();
                             })
                             .setPositiveButton("Delete imported source",(x,y)->{

@@ -1,7 +1,7 @@
 //! Host-facing interaction regressions assert independently specified answers and
 //! evidence boundaries. These do not qualify unrestricted language or agency.
 use control_intelligence::{dispatch as public_dispatch,dispatch_host};
-fn dispatch(q:Value)->Result<Value,String>{if ["checkpoint","rebaseContext","discourse","nativeLearning"].iter().any(|k|q.get(*k).is_some()){dispatch_host(q)}else{public_dispatch(q)}}
+fn dispatch(q:Value)->Result<Value,String>{if ["checkpoint","rebaseContext","discourse","nativeLearning","reviewedSources"].iter().any(|k|q.get(*k).is_some()){dispatch_host(q)}else{public_dispatch(q)}}
 use serde_json::{json,Value};
 use std::sync::OnceLock;
 fn model()->Value{static MODEL:OnceLock<Value>=OnceLock::new();MODEL.get_or_init(||dispatch(json!({"operation":"cognition.language.bootstrap"})).unwrap()["model"].clone()).clone()}
@@ -946,4 +946,38 @@ fn exact_linear_systems_use_real_native_certificates_in_ordinary_chat(){
     assert!(suspended["blocker"]["requestedWorkspaceWork"].as_u64().unwrap()>2);
     let completed=finish(json!({"operation":"cognition.interact","checkpoint":suspended["checkpoint"]}),20000);
     assert_eq!(completed["answers"]["result"]["particular"],json!(["4","3"]));
+}
+
+#[test]
+fn reviewed_multiple_sources_share_one_native_reasoning_context_without_authority_transfer(){
+    use control_intelligence::voice::scorer::sha256;
+    let doc="Nexus reads source.";
+    let observation="Owner-reviewed device observation.";
+    let mut q=request("What does Control use?","owner/combined-objective");
+    q["reviewedSources"]=json!([
+        {"sourceRoot":"reviewed/document","sourceRevision":"doc-1","sourceSha256":sha256(doc.as_bytes()),"kind":"document","text":doc},
+        {"sourceRoot":"reviewed/measurement","sourceRevision":"frame-1","sourceSha256":sha256(observation.as_bytes()),"kind":"typed-observation","text":observation,
+            "facts":[fact("measured-use","use",json!(["control","knowledge"]),false,"reviewed/measurement")]}
+    ]);
+    assert!(public_dispatch(q.clone()).unwrap_err().starts_with("E_PERMISSION"));
+    let result=finish(q,20000);
+    assert_eq!(result["reviewedEvidence"]["sourcesIntegrated"],2);
+    assert_eq!(result["reviewedEvidence"]["sourceTruthIndependentlyEstablished"],false);
+    assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
+    assert!(result["context"]["knowledge"]["bases"].as_array().unwrap().iter().any(|f|
+        f["epistemic"]=="hypothesis"&&f["sources"].as_array().unwrap().iter().any(|s|s=="reviewed/document")));
+    assert!(result["context"]["knowledge"]["bases"].as_array().unwrap().iter().any(|f|
+        f["epistemic"]=="observed"&&f["sources"]==json!(["reviewed/measurement"])));
+    assert_eq!(result["answer"],"Control uses Knowledge.");
+}
+#[test]
+fn reviewed_source_revocation_removes_pending_external_text(){
+    use control_intelligence::voice::scorer::sha256;
+    let doc="Nexus reads source. Distinct private fixture delta seventeen.";
+    let mut q=request("What does Nexus read?","owner/combined-revocation");
+    q["reviewedSources"]=json!([{"sourceRoot":"reviewed/revoked","sourceRevision":"1","sourceSha256":sha256(doc.as_bytes()),"kind":"document","text":doc}]);
+    q["grant"]=json!({"work":1,"memoryBytes":268435456u64});
+    let pending=dispatch(q).unwrap();assert_eq!(pending["state"],"suspended");
+    let revoked=dispatch(json!({"operation":"cognition.interact","checkpoint":pending["checkpoint"],"removeSources":["reviewed/revoked"]})).unwrap();
+    assert_eq!(revoked["objectiveComplete"],false);assert!(!revoked.to_string().contains("Distinct private fixture delta seventeen"));
 }
