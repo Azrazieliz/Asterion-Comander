@@ -12,6 +12,18 @@ public final class ControlCognitivePresentation {
     private static final String INVALID_PROOF="reasoning_checkpoint_invalid";
     private ControlCognitivePresentation(){}
     public static String render(Object value){return render(value,50000);}
+    private static String readingCandidatePreview(JSONObject result,int budget){
+        JSONObject candidate=result.optJSONObject("readingModel");
+        if(candidate==null||!"asterion.control.japanese-lexeme-readings/1".equals(candidate.opt("schema")))return null;
+        long observations=result.optLong("readingObservationCount",-1),unique=result.optLong("uniqueReadingSurfaceCount",-1),
+            ambiguous=result.optLong("ambiguousReadingSurfaceCount",-1);
+        String lead="Unaccepted Japanese lexeme reading candidate.";
+        String detail=lead+(observations>=0&&unique>=0&&ambiguous>=0?
+            " "+observations+" exact original fit observations; "+unique+" surfaces with one observed reading and "+ambiguous+" with conflicting readings.":"")+
+            " Base-form readings only; no inferred pronunciation, independent speech qualification or automatic activation.";
+        if(detail.length()<=budget)return detail;
+        return lead.length()<=budget?lead:budget==0?"":"…";
+    }
     /** Returns null when the caller's general structured presentation is needed. */
     public static String render(Object value,int maxChars){
         if(!(value instanceof JSONObject))return null;JSONObject result=(JSONObject)value;
@@ -35,6 +47,9 @@ public final class ControlCognitivePresentation {
             String hint="completed".equals(reply.state())?"Open Exact evidence for the full answer.":"No complete answer.";
             return hint.length()<=budget?hint:budget==0?"":"…";
         }
+        String reading=readingCandidatePreview(result,budget);
+        if(reading==null&&nested!=null)reading=readingCandidatePreview(nested,budget);
+        if(reading!=null)return reading;
         String learning=corpusLearningPreview(result,budget);
         if(learning==null&&nested!=null)learning=corpusLearningPreview(nested,budget);
         if(learning!=null)return learning;

@@ -251,7 +251,7 @@ public final class ControlCognitionRuntime {
                 if("checkpointAfterSources".equals(field)){
                     // A host-owned orchestration fence, not a physical grant
                     // or a capability accepted through generic task submission.
-                    if(!corpusAuthority||!ControlCorpusAcquisition.retained(admitted)
+                    if(!corpusAuthority||!ControlCorpusAcquisition.OPERATION.equals(operation(admitted))||!ControlCorpusAcquisition.retained(admitted)
                         ||!Boolean.TRUE.equals(original.opt(field))||!Boolean.TRUE.equals(copy.opt(field)))
                         throw new SecurityException("retained_corpus_source_fence_requires_owner_admission");
                     continue;
@@ -263,6 +263,10 @@ public final class ControlCognitionRuntime {
     String submitRetainedCorpus(String project,String language,java.util.List<String> fit,java.util.List<String> selection)throws Exception{
         JSONObject request=ControlCorpusAcquisition.request(cognition,project,language,fit,selection);
         return submit(new JSONObject().put("objective","Learn from owner-admitted original language corpora").put("request",request),true);
+    }
+    String submitRetainedReadings(String project,java.util.List<String> fit)throws Exception{
+        JSONObject request=ControlCorpusAcquisition.readingRequest(cognition,project,fit);
+        return submit(new JSONObject().put("objective","Acquire Japanese lexeme reading candidates from original owner-admitted fit evidence").put("request",request),true);
     }
     private String submit(JSONObject specification,boolean corpusAuthority)throws Exception{
         JSONObject spec=new JSONObject(specification.toString()),request=spec.getJSONObject("request");normalizeConversation(request);
@@ -1191,7 +1195,7 @@ public final class ControlCognitionRuntime {
     private JSONArray capabilities(JSONObject state,JSONObject work)throws Exception{
         JSONArray out=new JSONArray();for(String[] row:new String[][]{{"reasoning.solve_linear","Exact linear constraints"},{"reasoning.deduce","Evidence and proof checking"},
             {"cognition.interact","Acquired language and semantic interaction"},{"cognition.program.run","Resumable native programs"},
-            {"cognition.language.learn","Language acquisition from original evidence"},{"cognition.language.translate","Translation within acquired knowledge"},
+            {"cognition.language.learn","Language acquisition from original evidence"},{"cognition.language.acquire_corpus_readings","Documented Japanese lexeme reading candidates"},{"cognition.language.translate","Translation within acquired knowledge"},
             {"cognition.language.document.acquire","Source-attributed document claims"},{"cognition.language.document.question","Question over document evidence"},
             {"cognition.language.investigate","Investigate missing lexical meaning"},{"cognition.language.ground","Ground lexical meaning in executed behavior"},
             {"cognition.induction.start","Construct behavior from original source productions"},{"cognition.acquire.start","Acquire and independently assess operational knowledge"},

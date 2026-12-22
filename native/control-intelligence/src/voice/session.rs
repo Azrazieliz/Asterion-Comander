@@ -293,7 +293,10 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             let approximate=match q.get("allowApproximatePronunciation"){
                 None=>false,Some(Value::Bool(v))=>*v,_=>return Err("E_TYPE: pronunciation consent must be boolean".into()),
             };
-            serde_json::to_value(pronunciation::plan_with_policy(text,selected,approximate)?).map_err(|e|e.to_string())
+            let plan=if let Some(candidate)=q.get("readingCandidate"){
+                pronunciation::plan_with_reading_candidate(text,selected,approximate,candidate)?
+            }else{pronunciation::plan_with_policy(text,selected,approximate)?};
+            serde_json::to_value(plan).map_err(|e|e.to_string())
         },
         _=>Err("E_UNSUPPORTED: native voice operation".into())
     }
@@ -323,7 +326,9 @@ fn start_synthesis(q:&Value)->Result<Value,String>{
     let approximate=match q.get("allowApproximatePronunciation"){
         None=>false,Some(Value::Bool(v))=>*v,_=>return Err("E_TYPE: pronunciation consent must be boolean".into()),
     };
-    let plan=pronunciation::plan_with_policy(text,selected,approximate)?;
+    let plan=if let Some(candidate)=q.get("readingCandidate"){
+        pronunciation::plan_with_reading_candidate(text,selected,approximate,candidate)?
+    }else{pronunciation::plan_with_policy(text,selected,approximate)?};
     let synth=synthesis::Synthesizer::new(plan,rate)?;
     let normalized_plan=serde_json::to_value(synth.plan()).map_err(|e|e.to_string())?;
     let total_samples=synth.total_samples();

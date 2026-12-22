@@ -14,9 +14,10 @@ import java.util.Set;
  * premade model. Fitting and selection inputs cannot overlap. */
 final class ControlCorpusAcquisition {
     static final String OPERATION="cognition.language.learn";
+    static final String READING_OPERATION="cognition.language.acquire_corpus_readings";
     private ControlCorpusAcquisition(){}
     static boolean retained(JSONObject request){
-        return OPERATION.equals(request.opt("operation"))&&Boolean.TRUE.equals(request.opt("retainedCorpus"));
+        return (OPERATION.equals(request.opt("operation"))||READING_OPERATION.equals(request.opt("operation")))&&Boolean.TRUE.equals(request.opt("retainedCorpus"));
     }
     static boolean resemblesCorpus(String content){
         if(content==null||content.isEmpty())return false;
@@ -52,9 +53,15 @@ final class ControlCorpusAcquisition {
         return source;
     }
     static JSONObject request(ControlCognitiveStore store,String project,String language,List<String> fit,List<String> selection)throws Exception{
-        if(project==null||project.isBlank()||language==null||!language.matches("[a-z]{2,3}")||
-            fit==null||selection==null||fit.size()<2||selection.isEmpty())
-            throw new IllegalArgumentException("Select at least two fit sources and one independent selection source");
+        return request(store,project,language,fit,selection,false);
+    }
+    static JSONObject readingRequest(ControlCognitiveStore store,String project,List<String> fit)throws Exception{
+        return request(store,project,"ja",fit,List.of(),true);
+    }
+    private static JSONObject request(ControlCognitiveStore store,String project,String language,List<String> fit,List<String> selection,boolean readings)throws Exception{
+        if(project==null||project.isBlank()||language==null||!language.matches("[a-z]{2,3}")||fit==null||selection==null||
+            (readings?fit.isEmpty()||!selection.isEmpty()||!"ja".equals(language):fit.size()<2||selection.isEmpty()))
+            throw new IllegalArgumentException(readings?"Select original Japanese fit sources only":"Select at least two fit sources and one independent selection source");
         JSONArray references=new JSONArray(),dependencies=new JSONArray();Set<String> ids=new HashSet<>(),hashes=new HashSet<>();
         long bytes=0,lines=0,maxBlock=0,maxText=0;
         for(String partition:new String[]{"fit","selection"}){
@@ -85,12 +92,16 @@ final class ControlCorpusAcquisition {
                 // The language-neutral factored representation has exact
                 // source preservation verified on original German/Japanese
                 // fit evidence. Pin it only for new tasks, never old cursors.
-                if("de".equals(language)||"ja".equals(language))
+                if(!readings&&("de".equals(language)||"ja".equals(language)))
                     reference.put("constructionProfile","relational-adjacent-attachments-v2");
                 references.put(reference);
                 dependencies.put(id);
             }
         }
+        if(readings)return new JSONObject().put("operation",READING_OPERATION).put("retainedCorpus",true).put("project",project)
+            .put("corpusReferences",references).put("corpusBytes",bytes).put("sourceDependencies",dependencies)
+            .put("policy",new JSONObject().put("maximumObservations",Math.max(256,lines)))
+            .put("ownerCorpusPermission",true).put("automaticModelActivation",false);
         // Physical source-derived upper bounds, not a fixed number of
         // sentences or a relaxed held-out acceptance threshold.
         long nodes=Math.max(1024,Math.addExact(Math.multiplyExact(maxBlock,4),16));
@@ -119,15 +130,18 @@ final class ControlCorpusAcquisition {
         JSONObject metadata=store.metadataSnapshot().getJSONObject("sources");
         JSONArray refs=request.getJSONArray("corpusReferences");
         Set<String> ids=new HashSet<>(),hashes=new HashSet<>();int fit=0,selection=0;
+        boolean readings=READING_OPERATION.equals(request.opt("operation"));
         for(int i=0;i<refs.length();i++){
             JSONObject row=refs.getJSONObject(i);
             String root=row.getString("sourceRoot"),digest=row.getString("sourceSha256");
             if(!ids.add(root)||!hashes.add(digest))throw new SecurityException("Duplicate corpus partition evidence");
             if("fit".equals(row.opt("partition")))fit++;else if("selection".equals(row.opt("partition")))selection++;
             else throw new SecurityException("Unknown corpus evidence partition");
+            if(readings&&(!"ja".equals(row.opt("language"))||!"fit".equals(row.opt("partition"))))
+                throw new SecurityException("Japanese reading acquisition permits fitting sources only");
             validate(row,metadata.optJSONObject(root),request.getString("project"));
         }
-        if(fit<2||selection<1)throw new SecurityException("Independent corpus partitions required");
+        if(readings?fit<1||selection!=0:fit<2||selection<1)throw new SecurityException("Invalid corpus evidence partitions");
     }
     static JSONArray hydrate(ControlCognitiveStore store,JSONObject request)throws Exception{
         validateCurrent(store,request);JSONArray docs=new JSONArray(),refs=request.getJSONArray("corpusReferences");long total=0;

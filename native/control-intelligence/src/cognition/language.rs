@@ -100,6 +100,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.language.acquire_morphology" => acquisition::acquire_morphology(request, cancel),
         "cognition.language.import_conllu" => corpus::import(request, cancel),
         "cognition.language.import_corpus_lexical" => corpus::import_lexical(request, cancel),
+        "cognition.language.acquire_corpus_readings" => corpus::acquire_readings(request,cancel),
         "cognition.language.acquire_conllu" => corpus::acquire(request, cancel),
         "cognition.language.acquire_corpus_morphology" => corpus::morphology(request, cancel),
         "cognition.language.verify_tree" => {

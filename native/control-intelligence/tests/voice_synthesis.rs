@@ -185,3 +185,34 @@ fn explicit_german_and_japanese_kana_render_without_claiming_intelligibility(){
     let ja=pronunciation::normalize("3000",Language::Japanese).unwrap();
     assert_eq!(ja[0].text,"さんぜん");
 }
+
+#[test]
+fn original_fit_lexeme_readings_are_learned_and_ambiguity_is_not_guessed(){
+    use serde_json::json;
+    use control_intelligence::dispatch;
+    use control_intelligence::voice::scorer::sha256;
+    let document=|id:&str,entries:&[(&str,&str)]|{
+        let mut source=String::new();
+        for (i,(surface,reading)) in entries.iter().enumerate(){
+            source.push_str(&format!("# sent_id = {id}-{i}\n# text = {surface}\n1\t{surface}\t{surface}\tNOUN\t_\t_\t0\troot\t_\tUnidicInfo={reading},{surface},{surface},{surface},{reading}\n\n"));
+        }
+        let hash=sha256(source.as_bytes());
+        json!({"id":id,"sourceWork":id,"sourceRoots":[hash],"sourceSha256":hash,"partition":"fit","language":"ja","text":source})
+    };
+    let a=document("fit-a",&[("日本語","ニホンゴ"),("生","セイ")]);
+    let b=document("fit-b",&[("生","ナマ"),("漢字","カンジ")]);
+    let input=json!({"operation":"cognition.language.acquire_corpus_readings","documents":[a,b],"policy":{"maximumObservations":100}});
+    let learned=dispatch(input.clone()).unwrap();assert_eq!(learned["readingObservationCount"],4);
+    assert_eq!(learned["generalLanguageQualified"],false);assert_eq!(learned["activationAuthorized"],false);
+    let model=&learned["readingModel"];
+    let result=pronunciation::plan_with_reading_candidate("日本語を",Language::Japanese,true,model).unwrap();
+    assert_eq!(result.acquired_readings[0].kana,"ニホンゴを");
+    assert_eq!(result.original_text,"日本語を");assert!(!result.intelligibility_verified);
+    assert!(pronunciation::plan_with_reading_candidate("生",Language::Japanese,true,model).unwrap_err().contains("AMBIGUOUS"));
+    assert!(pronunciation::plan_with_reading_candidate("未習",Language::Japanese,true,model).is_err());
+    assert!(pronunciation::plan_with_reading_candidate("日本語",Language::Japanese,false,model).is_err());
+    let mut tampered=model.clone();tampered["entries"]["日本語"][0]["reading"]=json!("ナマ");
+    assert!(pronunciation::plan_with_reading_candidate("日本語",Language::Japanese,true,&tampered).is_err());
+    let mut mixed=input;mixed["documents"][1]["partition"]=json!("selection");
+    assert!(dispatch(mixed).is_err());
+}

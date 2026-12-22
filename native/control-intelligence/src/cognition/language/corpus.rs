@@ -165,7 +165,23 @@ fn licensed_token_end(source:&str,end:usize,misc:&str)->bool{
 }
 
 fn original_lexical_observation(output:&mut Vec<Value>,limit:usize,document:&Value,sentence:&str,roots:&[Value],
-                       fields:&[&str],span:(usize,usize))->Result<bool,String>{
+                       fields:&[&str],span:(usize,usize),readings:bool)->Result<bool,String>{
+    // Only the documented first UniDic field (lexeme reading) is used.
+    // The pinned corpus export contains more MISC subfields than its README
+    // describes; never infer a surface-pronunciation column from its spelling.
+    // Admit exact base forms of content words only, so a lexical reading is
+    // not substituted for an inflected or contextual surface pronunciation.
+    let reading=if readings{
+        if fields[1]!=fields[2]||!matches!(fields[3],"NOUN"|"PROPN"|"VERB"|"ADJ")
+            ||!crate::voice::pronunciation::contains_kanji(fields[1]){return Ok(true);}
+        let mut annotations=fields[9].split('|').filter_map(|field|
+            field.strip_prefix("UnidicInfo=").or_else(||field.strip_prefix("UniDicInfo=")));
+        let Some(annotation)=annotations.next()else{return Ok(true);};
+        if annotations.next().is_some(){return Ok(false);}
+        let Some(reading)=annotation.split(',').next().filter(|value|
+            crate::voice::pronunciation::supports_kana_reading(value))else{return Ok(true);};
+        Some(reading)
+    }else{None};
     let observation=(||->Option<Value>{
     if fields[2].is_empty()||fields[2]=="_"||fields[3].is_empty()||fields[3]=="_"{return None;}
     let language=document["language"].as_str()?;
@@ -181,14 +197,18 @@ fn original_lexical_observation(output:&mut Vec<Value>,limit:usize,document:&Val
         "lemma":fields[2],"surface":fields[1],"language":language,"category":fields[3],"features":features,
         "originalSentenceId":sentence,"sourceByteSpan":span,"sourceDocumentSha256":document["sourceSha256"]}))
     })();
-    let Some(observation)=observation else{return Ok(false);};
+    let Some(mut observation)=observation else{return Ok(false);};
+    if let Some(reading)=reading{
+        observation["originalLexemeReading"]=json!(reading);
+        observation["readingAuthority"]=json!("documented-UniDic-lForm-exact-annotated-base-form");
+    }
     if output.len()>=limit{return Err("E_LIMIT: admitted linguistic observation count".into());}
     output.push(observation);
     Ok(true)
 }
 
 fn original_lexical_block(block:&str,document:&Value,ordinal:usize,roots:&[Value],output:&mut Vec<Value>,limit:usize,
-                 cancel:&AtomicBool)->Result<Vec<&'static str>,String>{
+                 cancel:&AtomicBool,readings:bool)->Result<Vec<&'static str>,String>{
     let mut source=None;let mut identifier=None;let mut rows=Vec::new();
     for line in block.lines(){
         cancelled(cancel)?;
@@ -235,7 +255,7 @@ fn original_lexical_block(block:&str,document:&Value,ordinal:usize,roots:&[Value
             }
             if exact&&offset==end{
                 for(row,span)in candidates{
-                    if !original_lexical_observation(output,limit,document,identifier,roots,row,span)?{
+                    if !original_lexical_observation(output,limit,document,identifier,roots,row,span,readings)?{
                         withheld.push("missing-or-invalid-original-lexical-features");
                     }
                 }
@@ -251,7 +271,7 @@ fn original_lexical_block(block:&str,document:&Value,ordinal:usize,roots:&[Value
         if !licensed_token_end(source,span.1,fields[9]){
             withheld.push("unlicensed-original-token-boundary");break;
         }
-        if !original_lexical_observation(output,limit,document,identifier,roots,fields,span)?{
+        if !original_lexical_observation(output,limit,document,identifier,roots,fields,span,readings)?{
             withheld.push("missing-or-invalid-original-lexical-features");
         }
         cursor=span.1;index+=1;expected+=1;
@@ -263,7 +283,7 @@ fn original_lexical_block(block:&str,document:&Value,ordinal:usize,roots:&[Value
     Ok(withheld)
 }
 
-fn original_morphology_sources(documents:&[Value],limit:usize,cancel:&AtomicBool)
+fn original_morphology_sources(documents:&[Value],limit:usize,cancel:&AtomicBool,readings:bool)
     ->Result<(Vec<Value>,Value,Value),String>{
     let mut observations=Vec::new();let mut receipts=Vec::new();let mut issues=Vec::new();
     for document in documents{
@@ -287,7 +307,7 @@ fn original_morphology_sources(documents:&[Value],limit:usize,cancel:&AtomicBool
             let block=original.get(start..end).ok_or("E_LANGUAGE_ALIGNMENT: corpus block boundary")?;
             start=offset;if block.trim().is_empty(){continue;}
             let previous=observations.len();
-            let withheld=original_lexical_block(block,document,ordinal,&roots,&mut observations,limit,cancel)?;
+            let withheld=original_lexical_block(block,document,ordinal,&roots,&mut observations,limit,cancel,readings)?;
             ordinal+=1;
             if observations.len()==previous{rejected+=1;}else{accepted+=1;if !withheld.is_empty(){partial+=1;}}
             if !withheld.is_empty(){
@@ -461,10 +481,38 @@ pub(super) fn import_lexical(request:&Value,cancel:&AtomicBool)->Result<Value,St
     let documents=array(request,"documents")?;
     let limit=request["policy"]["maximumObservations"].as_u64().and_then(|value|usize::try_from(value).ok())
         .ok_or("E_LANGUAGE_INPUT: morphology observation admission")?;
-    let (observations,receipts,issues)=original_morphology_sources(documents,limit,cancel)?;
+    let (observations,receipts,issues)=original_morphology_sources(documents,limit,cancel,false)?;
     Ok(json!({"state":"imported","observations":observations,"corpusDocuments":receipts,"unresolvedAlignments":issues,
         "alignmentScope":"exact-original-token-spans-independent-of-dependency-replay","selectionUsedToFit":false,
         "canonicalWrite":false,"generalLanguageQualified":false,"worldFactsAsserted":false}))
+}
+
+/// Learn an unaccepted reading candidate from explicitly fit-only source
+/// documents. The independent language-selection partition is never opened.
+pub(super) fn acquire_readings(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let documents=array(request,"documents")?;
+    if documents.is_empty()||documents.iter().any(|d|d["partition"]!="fit"||d["language"]!="ja"){
+        return Err("E_LANGUAGE_EVIDENCE: Japanese original fit documents only; selection is not reading evidence".into());
+    }
+    let(mut ids,mut works,mut hashes)=(BTreeSet::new(),BTreeSet::new(),BTreeSet::new());
+    for doc in documents{
+        if !ids.insert(text(doc,"id")?)||!works.insert(text(doc,"sourceWork")?)||!hashes.insert(text(doc,"sourceSha256")?){
+            return Err("E_LANGUAGE_EVIDENCE: duplicate original reading source".into());
+        }
+    }
+    let limit=request["policy"]["maximumObservations"].as_u64().and_then(|v|usize::try_from(v).ok()).filter(|v|*v>0)
+        .ok_or("E_LANGUAGE_INPUT: explicit reading observation admission")?;
+    let (observations,receipts,issues)=original_morphology_sources(documents,limit,cancel,true)?;
+    let count=observations.len();
+    let model=crate::voice::pronunciation::acquire_reading_candidate(observations,receipts.clone(),cancel)?;
+    let entries=model["entries"].as_object().ok_or("E_INTEGRITY: reading candidate entries")?;
+    let unique=entries.values().filter(|v|v.as_array().is_some_and(|a|a.len()==1)).count();
+    let ambiguous=entries.len()-unique;
+    Ok(json!({"state":"fitted_unaccepted","readingModel":model,"readingObservationCount":count,
+        "uniqueReadingSurfaceCount":unique,"ambiguousReadingSurfaceCount":ambiguous,
+        "readingScope":"documented-lexeme-reading-for-original-content-word-base-forms; no inferred surface pronunciation",
+        "corpusDocuments":receipts,"unresolvedAlignments":issues,"selectionUsedToFit":false,
+        "canonicalWrite":false,"generalLanguageQualified":false,"worldFactsAsserted":false,"activationAuthorized":false}))
 }
 
 pub(super) fn morphology(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
@@ -477,7 +525,7 @@ pub(super) fn morphology(request:&Value,cancel:&AtomicBool)->Result<Value,String
     // language-specific segmentation, and partially annotated originals.
     // The existing independently qualified English-only model attachment
     // remains separate; no other language is implicitly installed.
-    let (observations,receipts,issues)=original_morphology_sources(documents,limit,cancel)?;
+    let (observations,receipts,issues)=original_morphology_sources(documents,limit,cancel,false)?;
     let count=observations.len();
     let result=native("text.acquire-morphology",json!({"observations":observations,"policy":request["policy"]}),request,cancel)?;
     let alignment=if english{"exact-english-token-spans-independent-of-dependency-replay"}else{"exact-original-token-spans-independent-of-dependency-replay"};
@@ -513,7 +561,7 @@ mod original_lexical_tests{
         let text="# sent_id = fit-1\n# text = Wir warten im Garten.\n1\tWir\twir\tPRON\t_\t_\t2\tnsubj\t_\t_\n2\twarten\twarten\tVERB\t_\t_\t0\troot\t_\t_\n3-4\tim\t_\t_\t_\t_\t_\t_\t_\t_\n3\tin\tin\tADP\t_\t_\t5\tcase\t_\t_\n4\tdem\tder\tDET\t_\tCase=Dat\t5\tdet\t_\t_\n5\tGarten\tGarten\tNOUN\t_\t_\t2\tobl\t_\tSpaceAfter=No\n6\t.\t.\tPUNCT\t_\t_\t2\tpunct\t_\t_\n\n";
         let hash=asterion_store::persistence::hash(text.as_bytes());
         let source=json!({"id":"fit-original","sourceWork":"fit-work","sourceSha256":hash,"sourceRoots":[hash],"partition":"fit","language":"de","text":text});
-        let (rows,receipts,issues)=original_morphology_sources(&[source],16,&AtomicBool::new(false)).unwrap();
+        let (rows,receipts,issues)=original_morphology_sources(&[source],16,&AtomicBool::new(false),false).unwrap();
         let actual=rows.iter().map(|row|row["surface"].as_str().unwrap()).collect::<Vec<_>>();
         assert_eq!(actual,["Wir","warten","Garten","."]);
         assert!(rows.iter().all(|row|row["language"]=="de"&&row["features"]["language"]=="de"&&row["partition"]=="fit"));

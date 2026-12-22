@@ -183,6 +183,22 @@ public final class ControlCognitionContinuationJniTest {
         refused=false;try{tasks(runtime).task(taskId);}catch(IllegalArgumentException expected){refused=true;}
         check(refused,"Revoked corpus source left its dependent learning cursor accessible");
     }
+    private static void retainedReadings(ControlCognitionRuntime runtime)throws Exception{
+        String raw="# sent_id = reading-fit\n# text = 日本語\n1\t日本語\t日本語\tNOUN\t_\t_\t0\troot\t_\tUnidicInfo=ニホンゴ,日本語,日本語,日本語,ニホンゴ\n\n";
+        String id=retainCorpus(runtime,"japanese-reading-fit",raw);
+        String work=runtime.submitRetainedReadings("General",java.util.List.of(id));
+        JSONObject task=terminal(tasks(runtime),work),result=task.getJSONObject("result"),request=task.getJSONObject("request");
+        check(request.getBoolean("retainedCorpus")&&!request.has("documents")&&request.getJSONArray("corpusReferences").length()==1,
+            "Reading candidate did not bind the exact owner fit source");
+        check(result.getLong("readingObservationCount")==1&&result.getLong("uniqueReadingSurfaceCount")==1&&
+            Boolean.FALSE.equals(result.opt("activationAuthorized")),"Native source candidate was not retained or was promoted");
+        check(ControlCognitivePresentation.render(result).contains("Unaccepted Japanese lexeme reading candidate"),"Reading candidate lost its unqualified presentation");
+        boolean refused=false;try{runtime.submit(new JSONObject().put("id","forged-reading-source").put("objective","Unauthorized source scope").put("request",request));}
+        catch(SecurityException expected){refused=true;}check(refused,"Generic task forged reading source admission");
+        runtime.execute(new JSONObject().put("operation","source.delete").put("id",id));
+        refused=false;try{tasks(runtime).task(work);}catch(IllegalArgumentException expected){refused=true;}
+        check(refused,"Deleted original reading source left a candidate accessible");
+    }
     private static void scheduledNativeAnswer(ControlCognitionRuntime runtime)throws Exception{
         String schedule="12345678-1234-1234-1234-123456789abc";
         String occurrence="schedule-"+schedule+"-1700000000000";
@@ -208,7 +224,7 @@ public final class ControlCognitionContinuationJniTest {
         check(rejected,"Deleted schedule retained its private work input");
     }
     private static void conversation(ControlCognitionRuntime runtime,Context context)throws Exception{
-        retainedCorpusLearning(runtime);scheduledNativeAnswer(runtime);
+        retainedCorpusLearning(runtime);retainedReadings(runtime);scheduledNativeAnswer(runtime);
         JSONObject statement=runtime.converse(request("Control uses Knowledge.","conversation-a"),()->false);
         check(statement.getBoolean("objectiveComplete"),"Source-attributed assertion was not processed");
         check(statement.getString("answer").equals("Control uses Knowledge."),"Assertion realization changed meaning");

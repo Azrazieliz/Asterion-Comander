@@ -1722,11 +1722,11 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void newWork(){
         if(runtime==null){showNotice("The cognitive runtime is unavailable.");return;}
-        String[] choices={"Solve a system of equations","Reason from facts and rules","Understand source structure","Construct a reusable mechanism","Import a text source","Inspect Control's implementation","Learn from annotated language corpora","Advanced typed task"};
-        new AlertDialog.Builder(this).setTitle("Create native work").setItems(choices,(d,item)->{switch(item){case 0:linearTask();break;case 1:deductionTask();break;case 2:sourceTask();break;case 3:constructMechanism();break;case 4:importSource();break;case 5:inspectImplementation(0);break;case 6:corpusTask();break;default:advancedTask();}}).setNegativeButton("Cancel",null).show();
+        String[] choices={"Solve a system of equations","Reason from facts and rules","Understand source structure","Construct a reusable mechanism","Import a text source","Inspect Control's implementation","Learn from annotated language corpora","Acquire Japanese lexeme readings","Advanced typed task"};
+        new AlertDialog.Builder(this).setTitle("Create native work").setItems(choices,(d,item)->{switch(item){case 0:linearTask();break;case 1:deductionTask();break;case 2:sourceTask();break;case 3:constructMechanism();break;case 4:importSource();break;case 5:inspectImplementation(0);break;case 6:corpusTask(false);break;case 7:corpusTask(true);break;default:advancedTask();}}).setNegativeButton("Cancel",null).show();
     }
     private record CorpusChoice(String id,String label){}
-    private void corpusTask(){
+    private void corpusTask(boolean readings){
         JSONObject sources=state.optJSONObject("sources");
         ArrayList<CorpusChoice> choices=new ArrayList<>();
         if(sources!=null)for(java.util.Iterator<String> it=sources.keys();it.hasNext();){
@@ -1739,12 +1739,21 @@ public final class ControlCognitionActivity extends Activity {
             if(name.length()>85)name=name.substring(0,85);
             choices.add(new CorpusChoice(id,(name.isBlank()?"Annotated text":name)+" · "+row.optString("sha256","").substring(0,Math.min(12,row.optString("sha256","").length()))));
         }
-        if(choices.size()<3){
+        if(choices.size()<(readings?1:3)){
             new AlertDialog.Builder(this).setTitle("Original corpus evidence required")
-                .setMessage("First import at least two original CoNLL-U fitting files and one separate selection file into General. Use material you have permission to process. No imported model or external AI is needed.")
+                .setMessage(readings?"First import original Japanese CoNLL-U fitting files containing documented UniDic lexeme readings into General. Select only material you have permission to process; no evaluation files.":
+                    "First import at least two original CoNLL-U fitting files and one separate selection file into General. Use material you have permission to process. No imported model or external AI is needed.")
                 .setNegativeButton("Back",null).setPositiveButton("Import a text source",(d,w)->importSource()).show();return;
         }
         choices.sort(java.util.Comparator.comparing(CorpusChoice::label).thenComparing(CorpusChoice::id));
+        if(readings){
+            chooseCorpusPartition(choices,"Choose original Japanese fitting sources only",1,fit->
+                new AlertDialog.Builder(this).setTitle("Acquire original Japanese lexeme readings")
+                    .setMessage("Process the "+fit.size()+" selected fitting source(s) locally? Only documented UniDic base-form readings with exact original token spans are admitted. Conflicting readings remain ambiguous. Do not select any evaluation file. Results are unaccepted candidates, not an installed voice or evidence of intelligibility.")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Acquire locally",(d,w)->
+                        perform(()->new JSONObject().put("id",runtime.submitRetainedReadings("General",fit)),r->{select("Work");toast("Japanese reading acquisition queued");refresh();})).show());
+            return;
+        }
         chooseCorpusPartition(choices,"Choose fitting sources",2,fit->{
             ArrayList<CorpusChoice> selectionCandidates=new ArrayList<>();
             for(CorpusChoice candidate:choices)if(!fit.contains(candidate.id()))selectionCandidates.add(candidate);

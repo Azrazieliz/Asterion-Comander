@@ -4,6 +4,17 @@
 //! requested; the plan records every approximation and the exact source text.
 use serde::{Deserialize, Serialize};
 mod multilingual;
+mod readings;
+pub(crate) fn contains_kanji(value:&str)->bool{
+    value.chars().any(|c|matches!(c,'々'|'\u{3400}'..='\u{4dbf}'|'\u{4e00}'..='\u{9fff}'|'\u{20000}'..='\u{2fa1f}'))
+}
+fn is_kana_char(c:char)->bool{matches!(c,'\u{3041}'..='\u{3096}'|'\u{30a1}'..='\u{30f6}'|'ー')}
+pub(crate) fn supports_kana_reading(value:&str)->bool{
+    !value.is_empty()&&value.chars().all(is_kana_char)&&multilingual::japanese(value).is_ok()
+}
+pub(crate) fn acquire_reading_candidate(observations:Vec<serde_json::Value>,receipts:serde_json::Value,cancel:&std::sync::atomic::AtomicBool)->Result<serde_json::Value,String>{
+    readings::acquire(observations,receipts,cancel)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Language {
@@ -78,6 +89,8 @@ pub struct NormalizedToken {
     pub language: Language,
     pub punctuation: bool,
 }
+#[derive(Clone,Debug,Serialize,Deserialize)]
+pub struct ReadingUse{pub source_start_byte:usize,pub source_end_byte:usize,pub surface:String,pub kana:String,pub candidate_revision:String}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PronunciationPlan {
     pub original_text: String,
@@ -86,6 +99,8 @@ pub struct PronunciationPlan {
     pub approximated_words: Vec<String>,
     pub language_selection: String,
     pub intelligibility_verified: bool,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    pub acquired_readings:Vec<ReadingUse>,
 }
 
 /// Normalization preserves the original UTF-8 bytes and byte spans. Numeric
@@ -244,7 +259,7 @@ fn french_integer(n:u64)->String{
 
 pub fn plan(text:&str,language:Language)->Result<PronunciationPlan,String>{plan_with_policy(text,language,false)}
 pub fn plan_with_policy(text:&str,language:Language,allow_approximate:bool)->Result<PronunciationPlan,String>{
-    build_plan(text.to_owned(),normalize(text,language)?,allow_approximate,"explicit".into())
+    build_plan(text.to_owned(),normalize(text,language)?,allow_approximate,"explicit".into(),None)
 }
 /// Mixed language is explicit by segment; no unverified automatic detector is
 /// substituted. Spans refer to the exact concatenation (without inserted text).
@@ -257,10 +272,15 @@ pub fn plan_mixed(segments:&[(String,Language)],allow_approximate:bool)->Result<
         for token in &mut next{token.source_start_byte+=offset;token.source_end_byte+=offset;}
         original.push_str(text);tokens.extend(next);
     }
-    build_plan(original,tokens,allow_approximate,"explicit-segments".into())
+    build_plan(original,tokens,allow_approximate,"explicit-segments".into(),None)
 }
-fn build_plan(original_text:String,tokens:Vec<NormalizedToken>,allow_approximate:bool,language_selection:String)->Result<PronunciationPlan,String>{
-    let mut units:Vec<SpeechUnit>=Vec::new();let mut approximated_words=Vec::new();
+pub fn plan_with_reading_candidate(text:&str,language:Language,allow_approximate:bool,candidate:&serde_json::Value)->Result<PronunciationPlan,String>{
+    if language!=Language::Japanese||!allow_approximate{return Err("E_PERMISSION: explicit experimental Japanese pronunciation candidate required".into());}
+    let model=readings::ReadingModel::parse(candidate)?;
+    build_plan(text.to_owned(),normalize(text,language)?,true,"explicit-original-reading-candidate".into(),Some(&model))
+}
+fn build_plan(original_text:String,tokens:Vec<NormalizedToken>,allow_approximate:bool,language_selection:String,reading_model:Option<&readings::ReadingModel>)->Result<PronunciationPlan,String>{
+    let mut units:Vec<SpeechUnit>=Vec::new();let mut approximated_words=Vec::new();let mut acquired_readings=Vec::new();
     for token in &tokens {
         if token.punctuation {
             let pause=match token.text.as_str(){"."|"!"|"?"|"…"|"。"|"！"|"？"=>240,","|";"|":"|"、"|"・"=>120,"—"|"–"=>100,_=>0};
@@ -270,7 +290,13 @@ fn build_plan(original_text:String,tokens:Vec<NormalizedToken>,allow_approximate
             }
             continue;
         }
-        let phones=if let Some(phones)=known_pronunciation(&token.text,token.language){phones}
+        let phones=if let Some(model)=reading_model.filter(|_|token.language==Language::Japanese&&contains_kanji(&token.text)){
+            let kana=model.resolve(&token.text)?;
+            let phones=multilingual::japanese(&kana)?;
+            acquired_readings.push(ReadingUse{source_start_byte:token.source_start_byte,source_end_byte:token.source_end_byte,
+                surface:token.text.clone(),kana,candidate_revision:model.revision().to_owned()});
+            approximated_words.push(token.text.clone());phones
+        }else if let Some(phones)=known_pronunciation(&token.text,token.language){phones}
             else if allow_approximate {let phones=approximate(&token.text,token.language)?;approximated_words.push(token.text.clone());phones}
             else {return Err(format!("E_PRONUNCIATION_UNACQUIRED: {} word {:?}; explicit approximate rules or acquired pronunciation required",token.language.tag(),token.text));};
         for phone in phones {units.push(unit(phone,if phone.vowel(){125}else if matches!(phone,Phone::P|Phone::B|Phone::T|Phone::D|Phone::K|Phone::G){75}else{85},token));}
@@ -278,7 +304,7 @@ fn build_plan(original_text:String,tokens:Vec<NormalizedToken>,allow_approximate
         if units.len()>65_536{return Err("E_LIMIT: pronunciation unit budget".into());}
     }
     if !units.iter().any(|u|u.phone!=Phone::Pause){return Err("E_EMPTY: speech text contains no pronounceable content".into());}
-    Ok(PronunciationPlan{original_text,tokens,units,approximated_words,language_selection,intelligibility_verified:false})
+    Ok(PronunciationPlan{original_text,tokens,units,approximated_words,language_selection,intelligibility_verified:false,acquired_readings})
 }
 fn unit(phone:Phone,duration_ms:u32,token:&NormalizedToken)->SpeechUnit{
     SpeechUnit{phone,duration_ms,pitch_scale:1.0,end_pitch_scale:1.0,source_start_byte:token.source_start_byte,source_end_byte:token.source_end_byte,language:token.language}
