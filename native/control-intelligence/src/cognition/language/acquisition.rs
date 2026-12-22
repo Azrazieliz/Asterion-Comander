@@ -178,13 +178,80 @@ pub(super) struct MeaningFit {
     #[serde(default,skip_serializing_if="Vec::is_empty")]
     attachment_order:Vec<AttachmentOrder>,
 }
+/// A single semantic-node transaction. Shared recipe/source data stays
+/// staged once; the retained grammar/correspondence corpus is never cloned
+/// just to decide whether this small transition fits the physical grant.
+#[derive(Serialize,Default)]
+pub(super) struct MeaningDelta{
+    next_row:usize,next_node:usize,matched:Vec<String>,recipe:Option<Value>,
+    features:Features,lexical:Option<(String,Value)>,order:Vec<AttachmentOrder>,
+    root:Option<String>,sources:Vec<String>,work:Option<String>,
+}
+fn encoded_len<T:Serialize>(value:&T)->Result<u64,String>{
+    Ok(serde_json::to_vec(value).map_err(|e|e.to_string())?.len()as u64)
+}
+fn staged_bytes<T:Serialize>(value:&T)->Result<u64,String>{
+    Ok(encoded_len(value)?.saturating_mul(4).saturating_add(256))
+}
+fn serialized_item<T:Serialize>(value:&T)->Result<u64,String>{
+    // One possible collection separator, even for an initially empty array.
+    Ok(encoded_len(value)?.saturating_add(1))
+}
+fn additional_sources(existing:&[String],sources:&[String])->Result<u64,String>{
+    let mut bytes=0u64;
+    for source in sources.iter().filter(|s|!existing.contains(s)){
+        bytes=bytes.saturating_add(serialized_item(source)?);
+    }Ok(bytes)
+}
+#[derive(Serialize)]
+struct BorrowedCorrespondence<'a>{value:&'a Value,sources:&'a[String],features:&'a Features}
+fn correspondence_growth(map:&BTreeMap<String,Vec<Correspondence>>,key:&str,value:&Value,features:&Features,sources:&[String])->Result<u64,String>{
+    if let Some(old)=map.get(key).and_then(|entries|entries.iter().find(|row|&row.value==value&& &row.features==features)){
+        additional_sources(&old.sources,sources)
+    }else{
+        let record=serialized_item(&BorrowedCorrespondence{value,sources,features})?;
+        // New map key + colon, array brackets, optional outer separator.
+        Ok(if map.contains_key(key){record}else{record.saturating_add(encoded_len(&key)?.saturating_add(4))})
+    }
+}
+impl MeaningDelta{
+    pub fn staging_bytes(&self)->Result<u64,String>{staged_bytes(self)}
+    pub fn growth(&self,fit:&MeaningFit)->Result<u64,String>{
+        // State resident accounting is four times its serialized bytes.
+        // Measure the actual new entries rather than charging the entire
+        // existing recipe and its sources again at every repeated node.
+        let mut bytes=encoded_len(&self.next_row)?.saturating_sub(encoded_len(&fit.row_cursor)?)
+            .saturating_add(encoded_len(&self.next_node)?.saturating_sub(encoded_len(&fit.node_cursor)?));
+        if let Some(recipe)=&self.recipe{
+            for rule in &self.matched{bytes=bytes.saturating_add(correspondence_growth(&fit.rule_meanings,rule,recipe,&self.features,&self.sources)?);}
+        }
+        if let Some((lexeme,meaning))=&self.lexical{
+            bytes=bytes.saturating_add(correspondence_growth(&fit.lexical_meanings,lexeme,meaning,&Features::new(),&self.sources)?);
+        }
+        for order in &self.order{
+            if let Some(old)=fit.attachment_order.iter().find(|old|old.category==order.category&&old.language==order.language&&old.path==order.path&&old.before==order.before&&old.after==order.after){
+                bytes=bytes.saturating_add(additional_sources(&old.sources,&order.sources)?);
+            }else{
+                // The optional attachmentOrder field is absent until the
+                // first record. Include its key and array framing as well.
+                bytes=bytes.saturating_add(serialized_item(order)?);
+                if fit.attachment_order.is_empty(){bytes=bytes.saturating_add(32);}
+            }
+        }
+        if let Some(root)=&self.root{if !fit.roots.contains(root){bytes=bytes.saturating_add(serialized_item(root)?);}}
+        if let Some(work)=&self.work{if !fit.works.contains(work){bytes=bytes.saturating_add(serialized_item(work)?);}}
+        for source in &self.sources{if !fit.evidence.contains(source){bytes=bytes.saturating_add(serialized_item(source)?);}}
+        Ok(bytes.saturating_mul(4))
+    }
+}
 impl MeaningFit {
-    pub fn step(&mut self,rows:&[Value],grammar:&Value,cancel:&AtomicBool)->Result<(),String>{
+    pub fn prepare_step(&self,rows:&[Value],grammar:&Value,cancel:&AtomicBool)->Result<MeaningDelta,String>{
         cancelled(cancel)?;
-        let Some(row)=rows.get(self.row_cursor)else{return Ok(());};
-        if row["partition"]!="fit"{self.row_cursor+=1;self.node_cursor=0;return Ok(());}
+        let mut delta=MeaningDelta{next_row:self.row_cursor,next_node:self.node_cursor,..MeaningDelta::default()};
+        let Some(row)=rows.get(self.row_cursor)else{return Ok(delta);};
+        if row["partition"]!="fit"{delta.next_row+=1;delta.next_node=0;return Ok(delta);}
         let nodes=array(&row["tree"],"nodes")?;
-        let Some(node)=nodes.get(self.node_cursor)else{self.row_cursor+=1;self.node_cursor=0;return Ok(());};
+        let Some(node)=nodes.get(self.node_cursor)else{delta.next_row+=1;delta.next_node=0;return Ok(delta);};
         let sources=source_ids(row)?;let chars=text(row,"text")?.chars().collect::<Vec<_>>();
         let meaning=node.get("meaning").ok_or("E_LANGUAGE_ALIGNMENT: every fit node needs grounded semantic annotation")?;
         let lexical=if node["lexeme"].is_null(){None}else{Some(node.get("lexicalMeaning").ok_or("E_LANGUAGE_ALIGNMENT: lexical meaning evidence")?)};
@@ -195,22 +262,37 @@ impl MeaningFit {
         let recipe=recipe(meaning,&slots,lexical,&node["semanticAlignment"],"")?;
         let mut matched=Vec::new();
         for rule in array(grammar,"rules")?.iter().filter(|rule|rule["category"]==node["category"]){
+            cancelled(cancel)?;
             if matches_rule(rule,node,nodes,&chars)?{matched.push(text(rule,"id")?.to_owned());}
         }
         if matched.is_empty(){return Err("E_LANGUAGE_ALIGNMENT: annotation has no acquired syntactic correspondence".into());}
         let features=feature_values(&node["features"])?;
-        let lexeme=if lexical.is_some(){Some(text(node,"lexeme")?.to_owned())}else{None};
+        let lexeme=if let Some(value)=lexical{Some((text(node,"lexeme")?.to_owned(),value.clone()))}else{None};
         let relational=row["constructionProfile"]=="relational-attachments-v1"||
             (row["constructionProfile"]=="english-relational-attachments-v2"&&row["language"]=="en"&&row["sourceDependencyMeaningPreserved"]==true);
-        let order=if relational{
-            ordering::observe(text(node,"category")?,&features,&recipe,&slots,&sources)
-        }else{Vec::new()};
-        // Every fallible validation precedes the retained semantic delta.
-        for rule in matched{add_conditioned(&mut self.rule_meanings,&rule,recipe.clone(),&sources,features.clone());}
-        if let Some(lexeme)=lexeme{add(&mut self.lexical_meanings,&lexeme,lexical.unwrap().clone(),&sources);}
-        ordering::retain(&mut self.attachment_order,order);
-        if node["id"]==row["tree"]["root"]{self.roots.insert(text(node,"category")?.into());}
-        self.evidence.extend(sources);self.works.insert(text(row,"sourceWork")?.into());self.node_cursor+=1;Ok(())
+        let order=if relational{ordering::observe(text(node,"category")?,&features,&recipe,&slots,&sources)}else{Vec::new()};
+        let root=if node["id"]==row["tree"]["root"]{Some(text(node,"category")?.to_owned())}else{None};
+        let work=text(row,"sourceWork")?.to_owned();
+        delta.matched=matched;delta.recipe=Some(recipe);delta.features=features;delta.lexical=lexeme;
+        delta.order=order;delta.root=root;delta.sources=sources;delta.work=Some(work);delta.next_node+=1;
+        Ok(delta)
+    }
+    pub fn apply_step(&mut self,delta:MeaningDelta){
+        // No fallible work after physical admission. The host can discard
+        // the delta unchanged on memory refusal or cancellation.
+        if let Some(recipe)=delta.recipe{
+            for rule in delta.matched{add_conditioned(&mut self.rule_meanings,&rule,recipe.clone(),&delta.sources,delta.features.clone());}
+        }
+        if let Some((lexeme,meaning))=delta.lexical{add(&mut self.lexical_meanings,&lexeme,meaning,&delta.sources);}
+        ordering::retain(&mut self.attachment_order,delta.order);
+        if let Some(root)=delta.root{self.roots.insert(root);}
+        self.evidence.extend(delta.sources);
+        if let Some(work)=delta.work{self.works.insert(work);}
+        self.row_cursor=delta.next_row;self.node_cursor=delta.next_node;
+    }
+    pub fn step(&mut self,rows:&[Value],grammar:&Value,cancel:&AtomicBool)->Result<(),String>{
+        let delta=self.prepare_step(rows,grammar,cancel)?;
+        self.apply_step(delta);Ok(())
     }
     pub fn finish(mut self,rows:&[Value],grammar:Value)->Result<LanguageModel,String>{
         if self.row_cursor<rows.len(){return Err("E_LANGUAGE_ACQUISITION: semantic induction unfinished".into());}
@@ -311,4 +393,40 @@ pub(super) fn acquire_morphology(request:&Value,cancel:&AtomicBool)->Result<Valu
     let model=seal_model(model)?;
     Ok(json!({"state":acquired["state"],"model":model,"predecessorRevision":predecessor,"selection":acquired["selection"],
         "generalLanguageQualified":false,"canonicalWrite":false}))
+}
+
+#[cfg(test)]
+mod meaning_delta_tests{
+    use super::*;
+    fn delta(node:usize,source:&str)->MeaningDelta{
+        MeaningDelta{next_row:0,next_node:node,matched:vec!["licensed-rule".into()],
+            recipe:Some(json!({"$lexical":true})),features:BTreeMap::from([("language".into(),"en".into())]),
+            lexical:Some(("lexeme".into(),json!("grounded-meaning"))),
+            order:vec![AttachmentOrder{category:"thing".into(),language:Some("en".into()),path:"".into(),
+                before:"first".into(),after:"second".into(),sources:vec![source.into()]}],
+            root:Some("thing".into()),sources:vec![source.into()],work:Some("source-work".into())}
+    }
+    #[test]
+    fn semantic_delta_accounts_only_touched_evidence_and_never_mutates_on_staging(){
+        let mut fit=MeaningFit::default();
+        for i in 0..1000{add(&mut fit.rule_meanings,&format!("unrelated-{i}"),json!(i),&["original".into()]);}
+        let before=serde_json::to_vec(&fit).unwrap();
+        let pending=delta(1,"source-a");
+        let growth=pending.growth(&fit).unwrap();
+        assert_eq!(before,serde_json::to_vec(&fit).unwrap(),"staging must not mutate retained fitting");
+        assert!(pending.staging_bytes().unwrap()<before.len()as u64);
+        fit.apply_step(pending);
+        assert!(growth>=(serde_json::to_vec(&fit).unwrap().len()-before.len())as u64*4);
+        let repeated=delta(2,"source-a");
+        assert_eq!(repeated.growth(&fit).unwrap(),0,"already-retained evidence has no new serialized footprint");
+        fit.apply_step(repeated);
+        let next=delta(3,"source-b");
+        let growth=next.growth(&fit).unwrap();let before=serde_json::to_vec(&fit).unwrap().len();
+        fit.apply_step(next);
+        assert!(growth>=(serde_json::to_vec(&fit).unwrap().len()-before)as u64*4);
+        assert_eq!(fit.rule_meanings["licensed-rule"][0].sources,vec!["source-a","source-b"]);
+        assert_eq!(fit.lexical_meanings["lexeme"][0].sources,vec!["source-a","source-b"]);
+        assert_eq!(fit.attachment_order[0].sources,vec!["source-a","source-b"]);
+        assert_eq!(fit.rule_meanings.len(),1001);
+    }
 }

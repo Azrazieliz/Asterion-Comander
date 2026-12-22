@@ -119,10 +119,12 @@ pub(super) fn learn(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 let meaning=state.meaning_fit.as_ref().ok_or("E_LANGUAGE_LEARNING_CHECKPOINT: semantic fit state")?;
                 let fitted=state.native_fit.as_ref().ok_or("E_LANGUAGE_LEARNING_CHECKPOINT: native grammar")?;
                 if meaning.row_cursor<state.observations.len(){
-                    let mut next=meaning.clone();next.step(&state.observations,&fitted["grammar"],cancel)?;
-                    let required=resident.saturating_sub(bytes(meaning)?).saturating_add(bytes(&next)?);
-                    if required>memory{suspension=Some("memory");break;}
-                    state.meaning_fit=Some(next);resident=required;charge(&mut state,&mut consumed,1)?;continue;
+                    let delta=meaning.prepare_step(&state.observations,&fitted["grammar"],cancel)?;
+                    let required=resident.saturating_add(delta.growth(meaning)?);
+                    if required.saturating_add(delta.staging_bytes()?)>memory{suspension=Some("memory");break;}
+                    if cancel.load(Ordering::Acquire){suspension=Some("cancelled");break;}
+                    state.meaning_fit.as_mut().unwrap().apply_step(delta);
+                    resident=required;charge(&mut state,&mut consumed,1)?;continue;
                 }
                 let model=meaning.clone().finish(&state.observations,fitted["grammar"].clone())?;
                 let mut fit=request.clone();fit.as_object_mut().unwrap().remove("checkpoint");fit["observations"]=json!(state.observations);fit["evaluateSemanticSelection"]=json!(false);
