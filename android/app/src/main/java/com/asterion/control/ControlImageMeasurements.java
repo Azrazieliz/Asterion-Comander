@@ -13,7 +13,14 @@ final class ControlImageMeasurements {
     static final int MAX_SIDE=2048;
     private static final Pattern PIXEL=Pattern.compile(
         "(?:what (?:color|colour) is (?:the )?)?pixel(?: at)? *\\(?(\\d{1,9}) *, *([0-9]{1,9})\\)?");
-    record Result(String answer,String evidence,boolean complete){}
+    /** Numeric and geometric measurements, not inferred object identities. */
+    record Observation(String predicate,java.util.List<Object> values){
+        Observation(String predicate,Object... values){this(predicate,java.util.List.of(values));}
+    }
+    record Result(String answer,String evidence,boolean complete,java.util.List<Observation> observations){
+        Result(String answer,String evidence,boolean complete){this(answer,evidence,complete,java.util.List.of());}
+        Result{observations=java.util.List.copyOf(observations);}
+    }
     private ControlImageMeasurements(){}
 
     // Identity covers the decoded sample dimensions and exact RGB bytes.
@@ -100,15 +107,19 @@ final class ControlImageMeasurements {
                 .append(components==1?" connected color region":" connected color regions");
             answer.append(scaled?" · bounds use sampled image coordinates, not exact original pixels":" · full-resolution pixel bounds");
             answer.append("\nLargest regions:");
+            java.util.ArrayList<Observation> observations=new java.util.ArrayList<>();
+            observations.add(new Observation("sample_connected_color_region_count",components));
             for(Region r:largest){
                 int half=r.count()/2;
+                observations.add(new Observation("sample_connected_color_region",r.first(),r.count(),r.minX(),r.minY(),r.maxX(),r.maxY(),
+                    r.perimeter(),hex((r.red()+half)/r.count(),(r.green()+half)/r.count(),(r.blue()+half)/r.count())));
                 answer.append("\n").append(hex((r.red()+half)/r.count(),(r.green()+half)/r.count(),(r.blue()+half)/r.count()))
                     .append(" · ").append(share(r.count(),total)).append(" · bounds (").append(r.minX()).append(",").append(r.minY())
                     .append(") to (").append(r.maxX()).append(",").append(r.maxY()).append("), inclusive · ")
                     .append(r.perimeter()).append(" sample boundary edges");
             }
             answer.append("\nRegions are measured color groups, not recognized objects.");
-            return new Result(answer.toString(),evidence+" · 4-neighbor connected components · 16 levels per channel",true);
+            return new Result(answer.toString(),evidence+" · 4-neighbor connected components · 16 levels per channel",true,observations);
         }finally{seen.clear();largest.clear();}
     }
     static Result inspect(String prompt,int originalWidth,int originalHeight,int width,int height,
@@ -127,7 +138,7 @@ final class ControlImageMeasurements {
             if(scaled)return new Result("The original is "+size+". The reduced sample cannot verify that exact pixel.",evidence,false);
             int i=(y*width+x)*3;
             return new Result("Pixel ("+x+", "+y+") is "+hex(rgb[i]&255,rgb[i+1]&255,rgb[i+2]&255)+
-                " from the top-left origin.",evidence,true);
+                " from the top-left origin.",evidence,true,java.util.List.of(new Observation("original_pixel_srgb",x,y,rgb[i]&255,rgb[i+1]&255,rgb[i+2]&255)));
         }
         if(question.matches("(?:what are (?:the |its )?)?(?:image )?(?:dimensions|resolution|size)")){
             return new Result(size,evidence,true);
@@ -158,18 +169,23 @@ final class ControlImageMeasurements {
             StringBuilder answer=new StringBuilder(size).append(scaled?" · measurements on the reduced image":"");
             answer.append(String.format(Locale.ROOT,"\nMean luma %.1f / 255 · RMS contrast %.1f / 255",mean,rms));
             answer.append("\nLargest color groups by pixel share and average position");
+            java.util.ArrayList<Observation> observations=new java.util.ArrayList<>();
+            // Integer moments retain exact evidence; consumers can compute the
+            // displayed mean and deviation without inheriting rounded text.
+            observations.add(new Observation("sample_luma_moments",sum,squares,n));
             for(int rank=0;rank<4;rank++){
                 int k=0;
                 for(int i=1;i<bins;i++)if(counts[i]>counts[k])k=i;
                 int count=counts[k];if(count==0)break;
                 int half=count/2;
+                observations.add(new Observation("sample_palette_group",k,count,red[k],green[k],blue[k],xs[k],ys[k]));
                 answer.append("\n").append(hex((red[k]+half)/count,(green[k]+half)/count,(blue[k]+half)/count))
                     .append(" · ").append(share(count,n)).append(" · ")
                     .append(direction(xs[k],ys[k],count,width,height));
                 counts[k]=0;
             }
             if(!requested)answer.insert(0,"I can measure this image, but I couldn’t verify the requested interpretation.\n\n");
-            return new Result(answer.toString(),evidence+" · 16 levels per channel for grouping",requested);
+            return new Result(answer.toString(),evidence+" · 16 levels per channel for grouping",requested,observations);
         }finally{
             Arrays.fill(counts,0);Arrays.fill(red,0);Arrays.fill(green,0);Arrays.fill(blue,0);
             Arrays.fill(xs,0);Arrays.fill(ys,0);

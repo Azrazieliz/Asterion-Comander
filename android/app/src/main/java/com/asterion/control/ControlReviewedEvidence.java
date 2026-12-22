@@ -77,22 +77,11 @@ final class ControlReviewedEvidence {
         for(int i=0;i<selected.ids.size();i++)
             addProject(BrowserResearchText.PROJECT,selected.ids.get(i),selected.digests.get(i),"browser-capture","","");
     }
-    private static JSONObject observed(String root,String name,long value)throws Exception{
-        return new JSONObject().put("id",root+":"+name).put("atom",new JSONObject().put("predicate",name)
-            .put("arguments",new JSONArray().put("image").put(value)).put("negative",false))
-            .put("epistemic","observed").put("sources",new JSONArray().put(root));
-    }
-    void image(String question,OnDeviceVisionImage frame,BooleanSupplier cancelled)throws Exception{
-        ControlImageMeasurements.Result measured=ControlImageMeasurements.inspect(question,
-            frame.originalWidth,frame.originalHeight,frame.width,frame.height,frame.rgb,cancelled);
+    void image(OnDeviceVisionImage frame,ControlImageMeasurements.Result measured)throws Exception{
         imageSummary=measured.answer();imageEvidence=ControlImageMeasurements.bindFrameEvidence(measured.evidence(),frame.sha256);
-        String root="reviewed-image:"+frame.sha256,body=imageEvidence+"\n"+imageSummary;
-        if(!roots.add(root))throw new SecurityException("duplicate_reviewed_image");
-        JSONArray facts=new JSONArray().put(observed(root,"width",frame.originalWidth))
-            .put(observed(root,"height",frame.originalHeight)).put(observed(root,"sample_width",frame.width))
-            .put(observed(root,"sample_height",frame.height));
-        sources.put(new JSONObject().put("sourceRoot",root).put("sourceRevision",frame.sha256)
-            .put("sourceSha256",sha(body)).put("kind","local-image-measurement").put("text",body).put("facts",facts));
+        JSONObject reviewed=ControlImageEvidence.source(frame.sha256,frame.originalWidth,frame.originalHeight,frame.width,frame.height,measured);
+        if(!roots.add(reviewed.getString("sourceRoot")))throw new SecurityException("duplicate_reviewed_image");
+        sources.put(reviewed);
     }
     JSONArray sources(){return sources;}
     String imageSummary(){return imageSummary;}

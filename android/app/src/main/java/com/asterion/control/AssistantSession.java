@@ -166,10 +166,11 @@ final class AssistantSession {
         response.visual=image!=null;
         AssistantConversation.Message source=target.messages.get(target.messages.size()-2);
         final AssistantProjectSelection reviewedSources=source.reviewedSources;
-        final boolean mixedEvidence=reviewedSources!=null||(image!=null&&(captures!=null||!source.sourceId.isEmpty()))||
+        final boolean mixedEvidence=reviewedSources!=null||image!=null||
             (captures!=null&&(!source.sourceId.isEmpty()||!captures.prompt().equals(admittedPrompt.strip())));
         final boolean reviewedFollowup=priorReviewed!=null&&source.sourceId.isEmpty()&&image==null&&captures==null&&reviewedSources==null;
         final boolean reviewedTurn=mixedEvidence||reviewedFollowup;
+        final boolean imageOnly=image!=null&&captures==null&&source.sourceId.isEmpty()&&reviewedSources==null;
         response.captureComparison=captures!=null&&!reviewedTurn;
         response.reviewedEvidence=reviewedTurn;
         boolean conversationTurn=source.sourceId.isEmpty()&&image==null&&captures==null&&!reviewedTurn;
@@ -206,10 +207,13 @@ final class AssistantSession {
                         evidence.document(project,source.sourceId,source.sourceName);
                     }
                     evidence.documents(project,reviewedSources,request::isCancelled);
+                    ControlImageMeasurements.Result measurement=null;
                     if(image!=null){
                         ControlCameraCaptureProvider.freezeIfCaptured(app,image,request::isCancelled);
                         try(OnDeviceVisionImage frame=OnDeviceVisionImage.read(app,image,ControlImageMeasurements.MAX_SIDE,request)){
-                            evidence.image(admittedPrompt,frame,request::isCancelled);
+                            measurement=ControlImageMeasurements.inspect(admittedPrompt,frame.originalWidth,frame.originalHeight,
+                                frame.width,frame.height,frame.rgb,request::isCancelled);
+                            evidence.image(frame,measurement);
                         }
                     }
                     evidence.requireCurrent();
@@ -218,8 +222,18 @@ final class AssistantSession {
                         .put("text",admittedPrompt.strip()).put("objectiveId",invocation)
                         .put("language",responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0])
                         .put("project",project).put("conversation_id",target.id).put("requestId",invocation);
-                    JSONObject result=runtime.converseReviewedEvidence(computation,priorCurrent?priorReviewed:previousContext,
-                        evidence.sources(),evidence::current,retain,request::isCancelled);
+                    JSONObject result;
+                    try{result=runtime.converseReviewedEvidence(computation,priorCurrent?priorReviewed:previousContext,
+                        evidence.sources(),evidence::current,retain,request::isCancelled);}
+                    catch(Exception unavailable){
+                        // Preserve the established local measurement, even when
+                        // the general reasoning engine cannot admit this turn.
+                        if(!imageOnly||measurement==null||request.isCancelled())throw unavailable;
+                        result=null;
+                    }
+                    final boolean nativeReturned=result!=null;
+                    final String measurementState=measurement==null?"unresolved":measurement.complete()?"completed":"unresolved";
+                    if(result==null)result=new JSONObject();
                     ControlCognitivePresentation.Reply reply=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,result);
                     String summary=ControlReviewedEvidence.summary(result,2000);
                     String measured=evidence.imageSummary(),frameEvidence=evidence.imageEvidence();
@@ -236,37 +250,20 @@ final class AssistantSession {
                             if(!summary.isEmpty())answer+="\n\n"+summary;
                             if(!measured.isEmpty())answer+="\n\nObserved image measurements (not object recognition):\n"+measured;
                         }
-                        boolean delivered=target.update(generation,answer,shown.state());
+                        // A direct, explicitly requested pixel measurement is
+                        // itself a specialist result. General reasoning or a
+                        // combined source objective must still establish its own completion.
+                        String deliveryState=!stopped&&imageOnly&&"completed".equals(measurementState)?"completed":shown.state();
+                        if(!stopped&&imageOnly&&"completed".equals(measurementState))answer=measured+
+                            (nativeReturned&&!summary.isEmpty()?"\n\n"+summary:"");
+                        boolean delivered=target.update(generation,answer,deliveryState);
                         if(delivered&&!stopped){
                             if(!frameEvidence.isEmpty())response.visualEvidence=frameEvidence;
                             if(nextContext!=null&&nextContext.optJSONObject("knowledge")!=null&&nextContext.optJSONObject("selfModel")!=null){
                                 reviewedCognition=nextContext;reviewedValidation=validation;reviewedScope=scope;
                             }
                         }
-                        status=stopped?"Stopped":"completed".equals(shown.state())?"Reviewed sources reasoned jointly":"Reviewed evidence · objective incomplete";
-                        save(app);changed();
-                    });
-                    return;
-                }
-                if(image!=null){
-                    ControlImageMeasurements.Result measurement;
-                    String frameIdentity;
-                    ControlCameraCaptureProvider.freezeIfCaptured(app,image,request::isCancelled);
-                    try(OnDeviceVisionImage frame=OnDeviceVisionImage.read(app,image,ControlImageMeasurements.MAX_SIDE,request)){
-                        measurement=ControlImageMeasurements.inspect(admittedPrompt,frame.originalWidth,frame.originalHeight,
-                            frame.width,frame.height,frame.rgb,request::isCancelled);
-                        frameIdentity=frame.sha256;
-                    }
-                    // Release the decoded buffer before queuing the UI callback.
-                    // A pixel measurement carries no action or memory authority.
-                    main.post(()->{
-                        if(activeRequest!=request)return;
-                        activeRequest=null;activeNativeInvocation="";
-                        boolean stopped=request.isCancelled();
-                        String state=stopped?"cancelled":measurement.complete()?"completed":"unresolved";
-                        if(conversation!=target||!target.update(generation,stopped?"Image analysis stopped.":measurement.answer(),state))return;
-                        if(!stopped)response.visualEvidence=ControlImageMeasurements.bindFrameEvidence(measurement.evidence(),frameIdentity);
-                        status=stopped?"Stopped":measurement.complete()?"Image measured locally":"Image question unresolved";
+                        status=stopped?"Stopped":imageOnly&&"completed".equals(measurementState)?"Image measured locally":"completed".equals(shown.state())?"Reviewed sources reasoned jointly":"Reviewed evidence · objective incomplete";
                         save(app);changed();
                     });
                     return;

@@ -78,6 +78,30 @@ public final class ControlProjectKnowledgeJniTest{
         check(refused,"Revocation left a prior reviewed context lease valid");
         JSONObject after=question(runtime,project,"knowledge-after-forget");
         check(claims(after,root)==0,"Forgotten conditional claims were silently reacquired from stale context");
+        // A selected image is translated by its real measurement code into
+        // typed observations in exactly the same native workspace as other sources.
+        byte[] sample={0,0,0,-1,-1,-1,0,0,0,-1,-1,-1};
+        var measured=ControlImageMeasurements.inspect("palette",2,2,2,2,sample,()->false);
+        String imagePin=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(sample));
+        JSONObject image=ControlImageEvidence.source(imagePin,2,2,2,2,measured);
+        JSONObject reviewedRequest=new JSONObject().put("operation",ControlNativeCognition.OPERATION)
+            .put("objectiveId","reviewed-image-test").put("requestId","reviewed-image-test").put("conversation_id","reviewed-image-chat")
+            .put("project",project).put("text","What does Nexus read?").put("language","en");
+        JSONObject visual=runtime.converseReviewedEvidence(reviewedRequest,null,new JSONArray().put(image),()->true,false,()->false);
+        check(visual.getJSONObject("reviewedEvidence").getInt("sourcesIntegrated")==1,"Actual image evidence did not reach native workspace");
+        JSONArray visualFacts=visual.getJSONObject("context").getJSONObject("knowledge").getJSONArray("bases");boolean exact=false;
+        for(int i=0;i<visualFacts.length();i++){JSONObject f=visualFacts.getJSONObject(i),atom=f.getJSONObject("atom");
+            if("sample_luma_moments".equals(atom.opt("predicate"))){
+                JSONArray argsList=atom.getJSONArray("arguments");
+                exact="observed".equals(f.opt("epistemic"))&&image.getString("sourceRoot").equals(argsList.getString(0))
+                    &&argsList.getLong(1)==510&&argsList.getLong(2)==130050&&argsList.getInt(3)==4;
+            }}
+        check(exact,"Exact measured image facts were not available to native reasoning");
+        JSONObject follow=runtime.converseReviewedEvidence(new JSONObject(reviewedRequest.toString()).put("objectiveId","reviewed-image-followup").put("requestId","reviewed-image-followup"),
+            visual.getJSONObject("context"),new JSONArray(),()->true,false,()->false);
+        check(follow.getJSONObject("context").getJSONObject("knowledge").getJSONArray("bases").toString().contains("sample_luma_moments"),
+            "Image observations did not survive the scoped follow-up");
+        check(!follow.getBoolean("externalEffectsAuthorized"),"Measured evidence gained external action authority");
         System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true)
             .put("androidDeviceExecuted",false).put("generalIntelligenceQualified",false));
     }

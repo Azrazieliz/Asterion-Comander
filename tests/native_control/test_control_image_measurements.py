@@ -28,11 +28,16 @@ class PixelHost {
             "independent equal areas of black and white");
         check(a.answer().contains("#000000 · 50.0% · middle left")&&a.answer().contains("#FFFFFF · 50.0% · middle right"),
             "spatial centroids must not round into another region");
+        check(a.observations().stream().anyMatch(o->o.predicate().equals("sample_luma_moments")
+            &&o.values().equals(java.util.List.of(510L,130050L,4))),"exact luma moments lost in structured perception");
+        check(a.observations().stream().anyMatch(o->o.predicate().equals("sample_palette_group")
+            &&o.values().equals(java.util.List.of(4095,2,510L,510L,510L,2L,1L))),"sample palette geometry lost in structured perception");
         byte[] colors={1,2,3, 5,6,7, 9,10,11, -1,0,0};
         var grouped=read("Palette",2,2,colors);
         check(grouped.complete()&&grouped.answer().contains("#050607 · 75.0%"),"bin mean lost precision");
         var point=read("What colour is pixel (0, 1)?",2,2,colors);
         check(point.complete()&&point.answer().contains("#090A0B"),"coordinate is not row-major");
+        check(point.observations().get(0).values().equals(java.util.List.of(0,1,9,10,11)),"original pixel coordinates or channels lost");
         for(String q:new String[]{"Pixel (2,1)","Pixel (0,0","Pixel (-1,0)","Pixel (1,1) then send it","Read all the text"}){
             check(!read(q,2,2,colors).complete(),"unsupported question treated as verified");
         }
@@ -52,6 +57,8 @@ class PixelHost {
         check(separate.complete()&&separate.answer().contains("4 connected color regions"),"diagonal pixels joined");
         var sampled=ControlImageMeasurements.inspect("region bounds",4000,4000,2,2,diagonal,()->false);
         check(sampled.answer().contains("sampled image coordinates")&&sampled.answer().contains("not exact original pixels"),"sample bounds misrepresented");
+        check(sampled.observations().stream().anyMatch(o->o.predicate().equals("sample_connected_color_region_count")&&o.values().equals(java.util.List.of(4))),"component count was not transported as typed evidence");
+        check(down.observations().isEmpty(),"downsampled original pixel invented");
         AtomicInteger regionPolls=new AtomicInteger();
         boolean regionStopped=false;
         try{ControlImageMeasurements.inspect("connected color regions",128,128,128,128,new byte[128*128*3],()->regionPolls.incrementAndGet()==3);}
