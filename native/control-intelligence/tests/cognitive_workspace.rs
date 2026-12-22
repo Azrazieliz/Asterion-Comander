@@ -791,3 +791,44 @@ fn document_open_question_returns_conditional_bindings_not_world_facts(){
     assert_eq!(terms,std::collections::BTreeSet::from(["memory","source"]));
     assert!(rows.iter().all(|r|r["sourceTruthIndependentlyEstablished"]==false));
 }
+
+
+#[test]
+fn document_acquisition_batches_spans_within_quantum_without_changing_evidence(){
+    use sha2::{Digest,Sha256};
+    let text="Nexus uses memory. Astra stores Knowledge. Nexus uses source. Control reads source.";
+    let original=json!({"operation":"cognition.language.document.acquire",
+        "sourceRoot":"source:document-batched","sourceRevision":"1","sourceText":text,
+        "sourceSha256":format!("{:x}",Sha256::digest(text.as_bytes())),"language":"en","model":model(),
+        "grant":{"work":100000,"memoryBytes":268435456u64}});
+    let fast=dispatch(original.clone()).unwrap();
+    assert_eq!(fast["state"],"completed");
+    assert_eq!(fast["progress"]["segmentsCompleted"],4);
+    assert!(fast["progress"]["workThisGrant"].as_u64().unwrap()<=100000);
+    let mut request=original;
+    request["grant"]["work"]=json!(64);
+    let mut slow=dispatch(request.clone()).unwrap();
+    let mut quanta=1;
+    while slow["state"]=="suspended"&&quanta<2048{
+        assert!(slow["progress"]["workThisGrant"].as_u64().unwrap()<=64);
+        request["checkpoint"]=slow["checkpoint"].clone();
+        slow=dispatch(request.clone()).unwrap();
+        quanta+=1;
+    }
+    assert_eq!(slow["state"],"completed","{}",slow["blocker"]);
+    assert!(quanta>1);
+    // Physical admission counters differ by grant; source identity,
+    // interpreted meaning, proof replay, exact span and every fact must agree.
+    let evidence=|value:&Value|{
+        let mut rows=value["records"].clone();
+        for row in rows.as_array_mut().unwrap(){
+            for proof in row["interpretations"].as_array_mut().unwrap(){
+                proof.as_object_mut().unwrap().remove("nativeAdmission");
+            }
+        }
+        rows
+    };
+    assert_eq!(evidence(&slow),evidence(&fast));
+    assert_eq!(slow["facts"],fast["facts"]);
+    assert_eq!(slow["rules"],fast["rules"]);
+}

@@ -555,6 +555,10 @@ final class ControlNativeCognition {
             }
             if(stop||checkpoint==null)return result;
             request.put("checkpoint",checkpoint);
+            // The authenticated continuation retains the original inputs.
+            // The caller independently fences the exact project source
+            // revision around every quantum; avoid a duplicate large payload.
+            request.remove("sourceText");request.remove("model");
         }
     }
     /** History-off conversations retain only the caller's live in-memory context. */

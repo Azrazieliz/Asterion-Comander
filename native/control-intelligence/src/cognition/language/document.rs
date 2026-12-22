@@ -106,23 +106,35 @@ pub(super) fn acquire(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
     let work=q["grant"]["work"].as_u64().unwrap_or(100000);
     let mut s=load(q,cancel)?;
-    let retained=(serde_json::to_vec(&s).map_err(|e|e.to_string())?.len() as u64).saturating_mul(4);
-    let mut blocker=Value::Null;let mut boundary=Value::Null;let mut advanced=false;let mut used=0;
-    if s.cursor<s.spans.len(){
-        if retained>=memory{blocker=json!({"kind":"memory","minimumMemoryBytes":retained.saturating_add(1)});}
-        else if work==0{blocker=json!({"kind":"work-grant"});}
+    let estimate=|state:&Document|->Result<u64,String>{
+        Ok((serde_json::to_vec(state).map_err(|e|e.to_string())?.len() as u64).saturating_mul(4))
+    };
+    let mut retained=estimate(&s)?;
+    let mut blocker=Value::Null;let mut boundary=Value::Null;let mut advanced=false;let mut used=0u64;
+    // Process as many exact spans as the physical quantum permits. Earlier
+    // versions marshalled the entire retained document after every sentence.
+    // Work, cancellation and memory still apply to every child chart.
+    while s.cursor<s.spans.len(){
+        cancelled(cancel)?;
+        let remaining=work.saturating_sub(used);
+        if retained>=memory{blocker=json!({"kind":"memory","minimumMemoryBytes":retained.saturating_add(1)});break;}
+        else if remaining==0{blocker=json!({"kind":"work-grant"});break;}
         else{
             let (a,b)=s.spans[s.cursor];
             let span_id=digest("control-document-span",&json!({"sourceRoot":s.source_root,"revision":s.source_revision,
                 "sha256":s.source_sha256,"start":a,"end":b}))?;
             let mut input=json!({"model":s.model,"text":&s.source_text[a..b],
-                "grant":{"work":work,"memoryBytes":memory-retained}});
+                "grant":{"work":remaining,"memoryBytes":memory-retained}});
             if !s.language.is_null(){input["language"]=s.language.clone();}
             if let Some(p)=&s.pending{input["checkpoint"]=p.clone();}
             let result=parse(&input,cancel)?;
-            used=result["progress"]["grantWork"].as_u64().ok_or("E_DOCUMENT: missing interpretation receipt")?;
-            if used>work{return Err("E_DOCUMENT: interpretation grant exceeded".into());}
-            s.work=s.work.checked_add(used).ok_or("E_DOCUMENT: work overflow")?;
+            let chart_work=result["progress"]["grantWork"].as_u64().ok_or("E_DOCUMENT: missing interpretation receipt")?;
+            if chart_work>remaining{return Err("E_DOCUMENT: interpretation grant exceeded".into());}
+            // A terminal zero-work chart still completed a document span.
+            // Account for that cursor step to prevent unbounded work.
+            let charged=if result["state"]=="suspended"{chart_work}else{chart_work.max(1)};
+            used=used.checked_add(charged).ok_or("E_DOCUMENT: quantum work overflow")?;
+            s.work=s.work.checked_add(charged).ok_or("E_DOCUMENT: work overflow")?;
             if result["state"]=="suspended"{
                 boundary=result["policyBoundary"].clone();
                 blocker=json!({"kind":result["suspension"],"policyBoundary":boundary,
@@ -131,8 +143,10 @@ pub(super) fn acquire(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                     blocker["minimumMemoryBytes"]=json!(retained.saturating_add(needed).saturating_add(1));
                 }
                 let cp=result["checkpoint"].clone();
-                advanced=used>0&&s.pending.as_ref()!=Some(&cp);
+                advanced|=chart_work>0&&s.pending.as_ref()!=Some(&cp);
                 s.pending=Some(cp);
+                retained=estimate(&s)?;
+                break;
             }else{
                 let mut record=json!({"id":span_id,"byteStart":a,"byteEnd":b,"state":result["state"],
                     "interpretations":result["interpretations"],"sourceRoot":s.source_root,
@@ -170,6 +184,7 @@ pub(super) fn acquire(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                     }
                 }
                 s.records.push(record);s.cursor+=1;s.pending=None;advanced=true;
+                retained=estimate(&s)?;
             }
         }
     }

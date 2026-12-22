@@ -34,7 +34,13 @@ fn step(s:&mut Value,work:u64,memory:u64,cancel:&AtomicBool)->Result<u64,String>
                 s["document"]=json!({"sourceRoot":state.source_root,"sourceRevision":state.source_revision,"sourceSha256":state.source_sha256,
                     "records":out["records"],"sourceRoots":out["sourceRoots"],"model":state.model});
                 s["knowledge"]=out["knowledge"].clone();s["source"]=Value::Null;s["pending"]=Value::Null;s["phase"]=json!("interpret");s["blocker"]=Value::Null;
-            }else{s["pending"]=out["checkpoint"].clone();s["blocker"]=out["blocker"].clone();}
+            }else{
+                s["pending"]=out["checkpoint"].clone();s["blocker"]=out["blocker"].clone();
+                // The sealed child already retains the exact source and
+                // acquired model. Keep only the original source coordinates
+                // here; the outer input pins still enforce caller identity.
+                if let Some(source)=s["source"].as_object_mut(){source.remove("sourceText");source.remove("model");}
+            }
             (out,"/progress/workThisGrant")
         },
         "interpret"=>{
