@@ -357,6 +357,18 @@ public final class ControlCognitivePresentation {
                 "I found a possible sentence structure, but I need evidence about what "+String.join(", ",surfaces)+" means here.";
             JSONArray candidates=plan==null?null:plan.optJSONArray("knownReferenceCandidates");
             if(candidates!=null&&candidates.length()>0)message+=" I found possible references in the available knowledge, but haven't established which meaning is intended.";
+            JSONArray contextual=plan==null?null:plan.optJSONArray("contextualMeaningCandidates");
+            java.util.LinkedHashSet<String> readings=new java.util.LinkedHashSet<>();
+            for(int i=0;contextual!=null&&i<contextual.length()&&readings.size()<3;i++){
+                JSONObject row=contextual.optJSONObject(i);if(row==null||!Boolean.TRUE.equals(row.opt("structuralCompatibilityOnly"))||!Boolean.FALSE.equals(row.opt("actualMeaningKnown"))||Boolean.TRUE.equals(row.opt("conflictingContext")))continue;
+                JSONArray refs=row.optJSONArray("referenceCandidates");
+                for(int j=0;refs!=null&&j<refs.length()&&readings.size()<3;j++){
+                    JSONObject reference=refs.optJSONObject(j);if(reference==null||!Boolean.FALSE.equals(reference.opt("actualMeaningKnown")))continue;
+                    String surface=reference.optString("surface","");Object value=reference.opt("candidateMeaning");
+                    if(!surface.isBlank()&&surface.length()<=80&&!surface.contains("```")&&!surface.codePoints().anyMatch(Character::isISOControl)&&value instanceof String label&&label.length()<=80&&!label.contains("```")&&!label.codePoints().anyMatch(Character::isISOControl))readings.add("“"+surface+"” → “"+label+"”");
+                }
+            }
+            if(!readings.isEmpty())message+="\nSource-compatible possibilities (not acquired meanings): "+String.join("; ",readings)+". Which did you mean?";
         }else if("linguistic-evidence".equals(kind)||"linguistic-or-formal-evidence".equals(kind)){
             JSONObject detail=blocker.optJSONObject("detail");
             JSONObject linguistic=detail==null?null:detail.optJSONObject("linguistic");

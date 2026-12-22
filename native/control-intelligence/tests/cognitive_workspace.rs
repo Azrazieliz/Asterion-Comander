@@ -1085,3 +1085,17 @@ fn acquired_compositional_objective_selects_and_executes_a_grounded_concept(){
     assert_eq!(partial["objectiveComplete"],false);
     assert_eq!(partial["capabilityPlans"]["kind"],"linguistic-acquisition","{}",brief(&partial));
 }
+
+#[test]
+fn unfamiliar_lexical_roles_bind_to_contextual_candidate_facts_without_acquiring_meaning(){
+    let mut query=request("Nova repairs Nexus.","context/unknown-roles");
+    query["facts"]=json!([fact("candidate","preserve",json!(["control","nexus"]),false,"project/actual-observation")]);
+    let result=finish(query,20000);
+    assert_eq!(result["state"],"unresolved","{}",brief(&result));
+    let plan=&result["capabilityPlans"];assert_eq!(plan["kind"],"linguistic-acquisition");
+    assert_eq!(plan["contextualMeaningSearchComplete"],true);assert_eq!(plan["contextualMeaningIsAcquired"],false);
+    let candidates=plan["contextualMeaningCandidates"].as_array().unwrap();
+    assert!(candidates.iter().any(|row|row["sourceRoots"]==json!(["project/actual-observation"])&&row["structuralCompatibilityOnly"]==true),"{plan}");
+    assert!(candidates.iter().all(|row|row["actualMeaningKnown"]==false));
+    assert_eq!(result["objectiveComplete"],false);assert_eq!(result["context"]["knowledge"]["bases"].as_array().unwrap().len(),1);
+}

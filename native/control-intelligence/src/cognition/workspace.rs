@@ -15,6 +15,7 @@ mod calls;
 mod calculation;
 mod equations;
 mod evidence;
+mod lexical_context;
 
 const SCHEMA:&str="asterion.control.interaction/1";
 const LEARNED_CONTEXT:&str="native-context-model/1";
@@ -46,7 +47,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     if let Some(cp)=q.get("checkpoint"){
         if cp["digest"]!=digest("control.interaction.checkpoint",&cp["value"])?{return Err("E_INTEGRITY: interaction checkpoint".into());}
         let s:Interaction=decode(&cp["value"],"interaction checkpoint")?;
-        if s.schema!=SCHEMA||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"formal"|"translate"|"linguistic-investigate"|"grounded-concept"|"grounded-composition"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"formulate"|"explain"|"investigate"|"plan"|"regress"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"grounded-concept"|"grounded-composition"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"formulate"|"explain"|"investigate"|"plan"|"regress"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources"]{
@@ -177,7 +178,7 @@ fn rebase(s:&mut Interaction,q:&Value)->Result<(),String>{
     s.context_revisions.insert(revision.clone());s.latest_context_revision=revision.clone();
     // A deictic reading and its correction target are valid for one head.
     if s.meaning["composition"]=="relational-discourse/1"||s.meaning["composition"]==LEARNED_CONTEXT||
-        matches!(s.meaning["act"].as_str(),Some("formal-computation"|"invoke"|"translate"|"apply-concept"|"compose-concepts"|"counterfactual-query"|"causal-query"))||s.phase=="adapt"||
+        matches!(s.meaning["act"].as_str(),Some("formal-computation"|"invoke"|"translate"|"apply-concept"|"compose-concepts"|"counterfactual-query"|"causal-query"))||matches!(s.phase.as_str(),"adapt"|"linguistic-ground"|"linguistic-investigate")||
         matches!(s.meaning["act"].as_str(),Some("teach-relation"|"rollback-learning"|"teach-context"|"teach-context-correction"|"rollback-context"|"request-source-edit")){
         s.context_learning_receipt=Value::Null;
         s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;
@@ -965,9 +966,14 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     "structuralSearchComplete":result["completeStructuralSearch"],"persistentModelChanged":false,"actualMeaningKnown":false,
                     "worldFactsAsserted":false,"externalEffectsAuthorized":false});
                 s.answers=json!({"status":"linguistic-acquisition-required","learningObjectiveCount":counts,"actualMeaningKnown":false});
-                reject(s,"linguistic-acquisition-required",json!({"learningObjectiveCount":counts,"structuralSearchComplete":result["completeStructuralSearch"]}));
+                // The syntactic hypotheses still have no established meaning.
+                // Compare their whole relational pattern to retained evidence
+                // to propose contextual bindings without installing any lexeme.
+                s.pending=Some(lexical_context::start(s,&result["hypotheses"])?);
+                s.phase="linguistic-ground".into();s.blocker=Value::Null;
             }
         },
+        "linguistic-ground"=>lexical_context::advance(s,grant,cancel)?,
         "grounded-concept"=>{
             let (lexeme,program,evidence,input)=concept_reference(&s.model,&s.meaning,false)?;
             let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
