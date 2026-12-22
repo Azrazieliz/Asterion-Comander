@@ -47,7 +47,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     if let Some(cp)=q.get("checkpoint"){
         if cp["digest"]!=digest("control.interaction.checkpoint",&cp["value"])?{return Err("E_INTEGRITY: interaction checkpoint".into());}
         let s:Interaction=decode(&cp["value"],"interaction checkpoint")?;
-        if s.schema!=SCHEMA||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"grounded-concept"|"grounded-composition"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"formulate"|"explain"|"investigate"|"plan"|"regress"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"formulate"|"explain"|"investigate"|"plan"|"regress"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources"]{
@@ -140,7 +140,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     // revoked turn. Reparse only the original text, never the expanded form.
     let operand_revoked=s.meaning["operandSources"].as_array().into_iter().flatten()
         .filter_map(Value::as_str).any(|id|removed.contains(id));
-    let context_bound=matches!(s.meaning["act"].as_str(),Some("formal-computation"|"translate"|"apply-concept"|"compose-concepts"|"counterfactual-query"|"causal-query"))||s.meaning["composition"]==LEARNED_CONTEXT||
+    let context_bound=matches!(s.meaning["act"].as_str(),Some("formal-computation"|"translate"|"apply-concept"|"compose-concepts"|"discover-composition"|"counterfactual-query"|"causal-query"))||s.meaning["composition"]==LEARNED_CONTEXT||
         matches!(s.meaning["act"].as_str(),Some("teach-context"|"teach-context-correction"|"rollback-context"|"request-source-edit"|"count-query"|"alternative-query"));
     for key in ["model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning"]{s.input_bindings.remove(key);}
     let reviewed_revoked=s.evidence.roots().any(|root|removed.contains(root));
@@ -178,7 +178,7 @@ fn rebase(s:&mut Interaction,q:&Value)->Result<(),String>{
     s.context_revisions.insert(revision.clone());s.latest_context_revision=revision.clone();
     // A deictic reading and its correction target are valid for one head.
     if s.meaning["composition"]=="relational-discourse/1"||s.meaning["composition"]==LEARNED_CONTEXT||
-        matches!(s.meaning["act"].as_str(),Some("formal-computation"|"invoke"|"translate"|"apply-concept"|"compose-concepts"|"counterfactual-query"|"causal-query"))||matches!(s.phase.as_str(),"adapt"|"linguistic-ground"|"linguistic-investigate")||
+        matches!(s.meaning["act"].as_str(),Some("formal-computation"|"invoke"|"translate"|"apply-concept"|"compose-concepts"|"discover-composition"|"counterfactual-query"|"causal-query"))||matches!(s.phase.as_str(),"adapt"|"linguistic-ground"|"linguistic-investigate")||
         matches!(s.meaning["act"].as_str(),Some("teach-relation"|"rollback-learning"|"teach-context"|"teach-context-correction"|"rollback-context"|"request-source-edit")){
         s.context_learning_receipt=Value::Null;
         s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;
@@ -1033,6 +1033,27 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             }else{s.pending=None;reject(s,"operational-composition-evidence",json!({"state":result["state"],"blocker":result["blocker"],
                 "completedStepResults":result["stepResults"],"externalEffectsAuthorized":false}));}
         },
+        "grounded-goal"=>{
+            let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+            let parent=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
+            if parent>=limit{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(1)});return Ok(());}
+            let mut request=json!({"operation":"cognition.language.solve_grounded_goal","model":s.model,"inputs":s.meaning["inputs"],"target":s.meaning["target"],
+                "sourceRoot":s.source,"grant":{"steps":grant["work"].as_u64().unwrap_or(10000),"memoryBytes":limit-parent}});
+            if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
+            let result=language::execute_cancelable(&request,cancel)?;let complete=result["complete"]==true;
+            experience(s,"language.solve-grounded-goal",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["state"]!="suspended").then_some(complete),Value::Null);
+            if result["state"]=="suspended"{
+                s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();
+                if s.blocker.is_null(){s.blocker=json!({"kind":"renewable-work-grant"});}
+                if let Some(n)=s.blocker["minimumMemoryBytes"].as_u64(){s.blocker["minimumMemoryBytes"]=json!(n.saturating_add(parent));}
+            }else if complete&&result["independentReplayVerified"]==true&&result["externalEffectsAuthorized"]==false{
+                s.pending=None;let value=result["result"].clone();let roots=result["sourceEvidence"].as_array().ok_or("E_EVIDENCE: grounded goal source evidence")?;
+                let answers=json!({"status":"grounded-concept-computed","result":value,"discoveredComposition":result["discoveredComposition"],
+                    "replayEvidence":result["replayEvidence"],"sourceEvidence":roots,"resultEstablished":true,"independentReplayVerified":true,
+                    "executionObserved":result["discoveredComposition"].as_array().is_some_and(|p|!p.is_empty()),"externalEffectsAuthorized":false});
+                grounded_output(s,value,roots,answers)?;
+            }else{s.pending=None;reject(s,"operational-goal-evidence",json!({"state":result["state"],"searchProgress":result["progress"],"externalEffectsAuthorized":false,"moreMechanismsOrEvidenceRequired":true}));}
+        },
         "counterfactual"=>{
             let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
             let held=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
@@ -1124,6 +1145,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 "query"|"count-query"|"alternative-query"|"goal"=>{atoms(&s.meaning)?;s.phase="reason".into();},
                 "apply-concept"=>{match concept_reference(&s.model,&s.meaning,false){Ok(_)=>s.phase="grounded-concept".into(),Err(e)=>reject(s,"operational-concept-evidence",json!({"detail":e}))}},
                 "compose-concepts"=>s.phase="grounded-composition".into(),
+                "discover-composition"=>s.phase="grounded-goal".into(),
                 "counterfactual-query"=>{atoms(&s.meaning)?;s.phase="counterfactual".into();},
                 "causal-query"=>s.phase="causal-evaluate".into(),
                 _=>reject(s,"semantic-speech-act",s.meaning.clone()),

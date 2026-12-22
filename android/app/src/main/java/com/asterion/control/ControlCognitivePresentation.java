@@ -285,6 +285,11 @@ public final class ControlCognitivePresentation {
                 answers.opt("programDigest") instanceof String program&&!program.isBlank()&&program.equals(meaning.opt("programDigest"))&&
                 answers.opt("evidenceDigest") instanceof String evidence&&!evidence.isBlank()&&evidence.equals(meaning.opt("evidenceDigest")))
                 return new Reply(answer,"completed");
+            if("grounded-concept-computed".equals(status)&&answer!=null&&meaning!=null&&"discover-composition".equals(meaning.opt("act"))&&
+                noEffects&&Boolean.TRUE.equals(answers.opt("resultEstablished"))&&Boolean.TRUE.equals(answers.opt("independentReplayVerified"))&&
+                Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))&&answers.optJSONArray("discoveredComposition")!=null&&
+                answers.optJSONObject("replayEvidence")!=null&&answers.optJSONArray("sourceEvidence")!=null)
+                return new Reply(inertAnswer(answer),"completed");
             if("grounded-concept-computed".equals(status)&&answer!=null&&meaning!=null&&"compose-concepts".equals(meaning.opt("act"))&&
                 noEffects&&Boolean.TRUE.equals(answers.opt("executionObserved"))&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))&&
                 answers.opt("compositionDigest") instanceof String composition&&!composition.isBlank()&&composition.equals(meaning.opt("compositionDigest"))&&

@@ -13,6 +13,7 @@ use std::{collections::BTreeMap, sync::atomic::{AtomicBool, Ordering}};
 #[path="language/diagnostics.rs"] mod diagnostics;
 #[path="language/abstraction.rs"] mod abstraction;
 #[path="language/grounding.rs"] mod grounding;
+mod goal_search;
 #[path="language/factorization.rs"] mod factorization;
 #[path="language/forms.rs"] mod forms;
 #[path="language/ordering.rs"] mod ordering;
@@ -90,6 +91,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.language.investigate" => investigation::investigate(request,cancel),
         "cognition.language.apply_grounded" => grounding::apply(request,cancel),
         "cognition.language.compose_grounded" => grounding::compose(request,cancel),
+        "cognition.language.solve_grounded_goal" => goal_search::solve(request,cancel),
         "cognition.language.learn" => learning::learn(request,cancel),
         "cognition.language.bootstrap" => bootstrap::bootstrap(request, cancel),
         "cognition.language.parse" => parse(request, cancel),

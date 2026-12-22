@@ -1099,3 +1099,29 @@ fn unfamiliar_lexical_roles_bind_to_contextual_candidate_facts_without_acquiring
     assert!(candidates.iter().all(|row|row["actualMeaningKnown"]==false));
     assert_eq!(result["objectiveComplete"],false);assert_eq!(result["context"]["knowledge"]["bases"].as_array().unwrap().len(),1);
 }
+
+#[test]
+fn native_goal_search_discovers_a_composition_of_independently_grounded_operations(){
+    let mut acquired=model();
+    for (name,form,program,first,first_output,held,held_output) in [
+        ("review","ReviewMechanism",json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","body":{"op":"record","fields":{"task":{"op":"const","value":"review"},"item":{"op":"input"}}}}),
+            json!("original"),json!({"task":"review","item":"original"}),json!("independent"),json!({"task":"review","item":"independent"})),
+        ("archive","ArchiveMechanism",json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","body":{"op":"record","fields":{"kind":{"op":"const","value":"archive"},"previousTask":{"op":"input","path":"/task"},"payload":{"op":"input","path":"/item"}}}}),
+            json!({"task":"prepare","item":"one"}),json!({"kind":"archive","previousTask":"prepare","payload":"one"}),json!({"task":"verify","item":"two"}),json!({"kind":"archive","previousTask":"verify","payload":"two"}))
+    ]{
+        let fit_root=format!("fit-operation-{name}");let eval_root=format!("held-operation-{name}");
+        let mut q=json!({"operation":"cognition.language.ground","model":acquired,"lexicalEvidence":[{"sourceWork":format!("lexical-{name}"),"sourceRoots":[fit_root],"text":form,"lexicalSpan":[0,form.chars().count()],"lexeme":format!("goal-fixture:{name}"),"lemma":form.to_lowercase(),"language":"en","category":"utterance","features":{"language":"en"}}],
+            "candidates":[{"program":program}],"observations":[{"id":"fit","sourceRoot":fit_root,"partition":"fit","input":first,"output":first_output}],
+            "evaluation":[{"id":"held","sourceRoot":eval_root,"partition":"evaluation","input":held,"output":held_output}],"grant":{"steps":50000,"executionSteps":50000,"memoryBytes":256<<20}});
+        let result=loop{let r=dispatch(q.clone()).unwrap();if r["state"]!="suspended"{break r;}q["checkpoint"]=r["checkpoint"].clone();};
+        assert_eq!(result["state"],"grounded-within-observations");acquired=result["model"].clone();
+    }
+    let mut request=json!({"operation":"cognition.language.solve_grounded_goal","model":acquired,"inputs":["alpha"],
+        "target":{"kind":"archive","previousTask":"review","payload":"alpha"},"sourceRoot":"owner/grounded-objective","grant":{"steps":3,"executionSteps":128,"memoryBytes":256<<20}});
+    let mut renewals=0;let result=loop{let r=dispatch(request.clone()).unwrap();if r["state"]!="suspended"{break r;}
+        request["checkpoint"]=r["checkpoint"].clone();renewals+=1;assert!(renewals<2000,"{}",r["progress"]);};
+    assert!(renewals>1);assert_eq!(result["state"],"goal-achieved","{result}");
+    assert_eq!(result["result"],request["target"]);assert_eq!(result["independentReplayVerified"],true);assert_eq!(result["externalEffectsAuthorized"],false);
+    let steps=result["discoveredComposition"].as_array().unwrap();assert_eq!(steps.len(),2,"{steps:?}");
+    assert_eq!(steps[0]["lexeme"],"goal-fixture:review");assert_eq!(steps[1]["lexeme"],"goal-fixture:archive");assert_eq!(result["replayEvidence"]["receipts"].as_array().unwrap().len(),2);
+}
