@@ -624,3 +624,47 @@ fn exclusion_is_applied_before_conflict_detection_and_resumable_counting(){
     assert!(conflict["answers"]["aggregate"].is_null());
     assert_eq!(conflict["objectiveComplete"],false);
 }
+
+#[test]
+fn negative_corrections_never_revoke_an_unrelated_object(){
+    let a=finish(request("Lin keeps paper.","utterance:polarity/one"),20000);
+    for (i,text) in ["Actually, Lin doesn't keep blue ink.","No, Lin does not keep clay.",
+        "I meant Lin keeps green ink instead of blue ink."].iter().enumerate(){
+        let r=follow_up(&a,text,&format!("utterance:polarity/no-{i}"));
+        assert_eq!(r["context"]["knowledge"]["bases"],a["context"]["knowledge"]["bases"],"{text}");
+        assert!(r["revisionReceipt"].is_null());
+    }
+    let b=follow_up(&a,"Lin keeps blue ink.","utterance:polarity/two");
+    let c=follow_up(&b,"Actually, Lin doesn't keep paper.","utterance:polarity/neg");
+    let bases=c["context"]["knowledge"]["bases"].as_array().unwrap();
+    assert_eq!(bases.len(),2,"{}",brief(&c));
+    assert!(bases.iter().any(|f|f["atom"]==atom("keep",json!(["lin","paper"]),true)));
+    assert!(bases.iter().any(|f|f["atom"]==atom("keep",json!(["lin","blue ink"]),false)));
+    let d=follow_up(&c,"Lin keeps clay.","utterance:polarity/three");
+    let e=follow_up(&d,"Actually, Lin keeps paper.","utterance:polarity/pos");
+    let facts=e["context"]["knowledge"]["bases"].as_array().unwrap();
+    assert_eq!(facts.len(),3);
+    for name in ["paper","blue ink","clay"]{
+        assert!(facts.iter().any(|f|f["atom"]==atom("keep",json!(["lin",name]),false)),"{facts:?}");
+    }
+}
+
+#[test]
+fn reversed_object_contrasts_preserve_sibling_facts(){
+    let a=finish(request("Lin keeps blue ink and paper.","utterance:reverse/initial"),20000);
+    for (i,text) in ["I meant not blue ink but green ink.","I mean not blue ink, but green ink.",
+        "Actually, Lin keeps not blue ink but green ink."].iter().enumerate(){
+        let r=follow_up(&a,text,&format!("utterance:reverse/{i}"));
+        let facts=r["context"]["knowledge"]["bases"].as_array().unwrap();
+        assert_eq!(facts.len(),2);
+        for name in ["green ink","paper"]{
+            assert!(facts.iter().any(|f|f["atom"]==atom("keep",json!(["lin",name]),false)),"{text} {}",brief(&r));
+        }
+    }
+    for (i,text) in ["I meant not blue ink but.","I meant not wool but green ink.",
+        "I meant not blue ink but paper instead of clay.","I meant not blue ink but not clay.",
+        "Lin keeps pencils instead of blue ink."].iter().enumerate(){
+        let r=follow_up(&a,text,&format!("utterance:reverse/invalid-{i}"));
+        assert_eq!(r["context"]["knowledge"]["bases"],a["context"]["knowledge"]["bases"],"{text}");
+    }
+}

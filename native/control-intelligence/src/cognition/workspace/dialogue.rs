@@ -118,7 +118,7 @@ fn replace(s:&Interaction,rows:&[Atom],old:Option<&Value>)->Result<String,Value>
     let row=&rows[0];
     let chosen=&s.discourse["selectedReference"];
     let old=old.or_else(||(chosen["kind"]=="correction-target").then_some(&chosen["value"]));
-    let candidates=s.knowledge.bases.iter().filter(|f|f.atom.predicate==row.predicate
+    let mut candidates=s.knowledge.bases.iter().filter(|f|f.atom.predicate==row.predicate
         &&f.atom.arguments.len()==2&&f.atom.arguments[0]==row.arguments[0]
         &&f.sources.first().is_some_and(|primary|{
             ["utterance:","transient:"].iter().any(|prefix|s.source.starts_with(*prefix)&&primary.starts_with(*prefix))
@@ -128,6 +128,19 @@ fn replace(s:&Interaction,rows:&[Atom],old:Option<&Value>)->Result<String,Value>
                 &&(f.sources.len()==1||f.epistemic==Epistemic::Trusted&&owner_statement_id(primary,&f.atom).is_ok_and(|id|id==f.id))
         })
         &&old.is_none_or(|o|f.atom.arguments[1]==*o)).collect::<Vec<_>>();
+    if old.is_none(){
+        // A polarity correction singles out its object even when the last
+        // mentioned fact concerned a different object of the same subject.
+        // Never reinterpret a denial as permission to erase that other fact.
+        if row.negative||candidates.iter().any(|f|f.atom.arguments==row.arguments){
+            candidates.retain(|f|f.atom.arguments==row.arguments);
+            if candidates.iter().any(|f|f.atom.negative!=row.negative){
+                candidates.retain(|f|f.atom.negative!=row.negative);
+            }
+        }else{
+            candidates.retain(|f|!f.atom.negative);
+        }
+    }
     let previous=focus(s);
     let preferred=candidates.iter().filter(|f|previous.iter().any(|a|**a==json!(f.atom))).collect::<Vec<_>>();
     if preferred.len()==1{return Ok(preferred[0].id.clone());}
@@ -405,7 +418,23 @@ pub(super) fn verified_alternative_reply(s:&Interaction)->Option<String>{
 // A contrast constrains the old object, even if the speaker restates
 // the whole clause. Keep grammatical negation ("does not keep ...")
 // intact. Reject ambiguous/missing complements before selecting a fact.
-fn split_correction<'a,'b>(words:&'b [&'a str])->Result<(Vec<&'a str>,Option<&'b [&'a str]>),Value>{
+fn split_correction<'a>(words:&[&'a str])->Result<(Vec<&'a str>,Option<Vec<&'a str>>),Value>{
+    // In "not A but B", only the object changes. Do not treat auxiliary
+    // negation or a second finite clause as this kind of correction.
+    if let Some(but)=words.iter().position(|w|*w=="but"){
+        let invalid=||json!({"kind":"correction-target"});
+        let not=words[..but].iter().position(|w|*w=="not").ok_or_else(invalid)?;
+        if (not!=0&&relation(words[not-1]).is_none())||but<=not+1||but+1==words.len()
+            ||words[not+1..].iter().any(|w|relation(w).is_some()||matches!(*w,"not"|"instead"|"rather"|"and"|"or"))
+            ||words[but+1..].contains(&"but"){return Err(invalid());}
+        let mut old=words[not+1..but].to_vec();
+        let last=old.last_mut().ok_or_else(invalid)?;
+        *last=last.trim_end_matches(',');
+        if last.is_empty(){return Err(invalid());}
+        let mut replacement=words[..not].to_vec();
+        replacement.extend_from_slice(&words[but+1..]);
+        return Ok((replacement,Some(old)));
+    }
     let mut boundary=None;
     for (i,w) in words.iter().enumerate(){
         let width=if matches!(words.get(i..i+2),Some(["instead","of"]|["rather","than"])){2}
@@ -423,7 +452,7 @@ fn split_correction<'a,'b>(words:&'b [&'a str])->Result<(Vec<&'a str>,Option<&'b
     let mut replacement=words[..i].to_vec();
     replacement[i-1]=replacement[i-1].trim_end_matches(',');
     if replacement[i-1].is_empty(){return Err(json!({"kind":"correction-target"}));}
-    Ok((replacement,Some(&words[i+width..])))
+    Ok((replacement,Some(words[i+width..].to_vec())))
 }
 
 fn compose(s:&Interaction,source:&str,alternative:usize)->Result<Value,Value>{
@@ -477,7 +506,7 @@ fn compose(s:&Interaction,source:&str,alternative:usize)->Result<Value,Value>{
             // A bare present-tense complement can be an idiom ("I mean
             // well"), not permission to overwrite the previous assertion.
             // A pending reference choice is handled before composition.
-            let contrasted=tail.ends_with(&["instead"])||tail.windows(2).any(|p|p==["instead","of"]||p==["rather","than"])||
+            let contrasted=(tail.first()==Some(&"not")&&tail.contains(&"but"))||tail.ends_with(&["instead"])||tail.windows(2).any(|p|p==["instead","of"]||p==["rather","than"])||
                 tail.iter().skip(1).any(|w|*w=="not");
             if !marked&&*verb=="mean"&&!contrasted&&!tail.iter().any(|w|relation(w).is_some()){
                 return Err(json!({"kind":"correction-target"}));
@@ -485,6 +514,11 @@ fn compose(s:&Interaction,source:&str,alternative:usize)->Result<Value,Value>{
             words=tail;true
         }else{marked}
     }else{marked};
+    // A bare contrast is neither a literal name nor an instruction to
+    // retract a remembered statement. Require an explicit repair cue.
+    if !correction&&words.windows(2).any(|p|p==["instead","of"]||p==["rather","than"]){
+        return Err(json!({"kind":"correction-target"}));
+    }
     if !ask&&!correction{
         if let ["if"|"whenever",tail @ ..]=words{return conditional(s,tail);}
     }
@@ -556,7 +590,7 @@ fn compose(s:&Interaction,source:&str,alternative:usize)->Result<Value,Value>{
         let (replacement,contrast)=split_correction(words)?;
         if let Some(target)=contrast{
             if target.iter().any(|w|relation(w).is_some()){return Err(json!({"kind":"correction-target"}));}
-            old=Some(term(s,target,1,Mention{alternative,clause:0})?);
+            old=Some(term(s,&target,1,Mention{alternative,clause:0})?);
         }
         repaired=replacement;words=&repaired;
     }
