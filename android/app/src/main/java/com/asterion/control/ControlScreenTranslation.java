@@ -67,4 +67,31 @@ final class ControlScreenTranslation {
             grounding==null||!Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted")))return null;
         return result.opt("answer") instanceof String text&&!text.isBlank()?text:null;
     }
+    /** A question about one selected, already sampled region. The sampled
+     * text is separate reviewed evidence, never interpolated into the command. */
+    static JSONObject ask(Region region,String question,Pin pin,BooleanSupplier cancelled,Worker worker)throws Exception{
+        if(region==null||region.text().isBlank()||question==null||question.isBlank()||
+            pin==null||!pin.current()||cancelled.getAsBoolean())throw new InterruptedException("screen_question_retired");
+        BooleanSupplier stop=()->cancelled.getAsBoolean()||!pin.current();
+        String id="screen-question:"+UUID.randomUUID();
+        byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(region.text().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        StringBuilder hex=new StringBuilder(64);for(byte b:digest)hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+        String sha=hex.toString(),root="reviewed-screen:"+sha;
+        JSONObject source=new JSONObject().put("sourceRoot",root).put("sourceRevision",sha).put("sourceSha256",sha)
+            .put("kind","document").put("text",region.text());
+        JSONObject request=new JSONObject().put("text",question.strip()).put("language","auto")
+            .put("objectiveId",id).put("requestId",id).put("conversation_id",id).put("project","Control")
+            .put("reviewedSources",new JSONArray().put(source));
+        JSONObject result=worker.run(request,stop);
+        if(stop.getAsBoolean())throw new InterruptedException("screen_question_retired");
+        if(result==null||!"volatile-history-disabled".equals(result.opt("retention")))return null;
+        JSONObject evidence=result.optJSONObject("reviewedEvidence"),grounding=result.optJSONObject("grounding");
+        JSONArray receipts=evidence==null?null:evidence.optJSONArray("sourceReceipts");
+        JSONObject entry=receipts==null?null:receipts.optJSONObject(0);
+        if(evidence==null||evidence.optInt("sourcesIntegrated")!=1||receipts==null||receipts.length()!=1||
+            entry==null||!root.equals(entry.opt("sourceRoot"))||!sha.equals(entry.opt("sourceSha256"))||
+            !Boolean.FALSE.equals(evidence.opt("externalEffectsAuthorized"))||
+            grounding==null||!Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted")))return null;
+        return result;
+    }
 }

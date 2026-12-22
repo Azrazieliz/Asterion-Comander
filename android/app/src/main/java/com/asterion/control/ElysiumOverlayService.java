@@ -555,17 +555,68 @@ public final class ElysiumOverlayService extends Service {
             String preview=r.text();if(preview.length()>180){int end=180;if(Character.isHighSurrogate(preview.charAt(end-1)))end--;preview=preview.substring(0,end)+"…";}
             labels[i]=r.label()+": "+preview;
         }
-        android.app.AlertDialog dialog=translationDialog().setTitle("Screen observation · select text to translate")
+        android.app.AlertDialog dialog=translationDialog().setTitle("Screen observation · select visible text")
             .setItems(labels,(d,i)->{
                 if(i<0||i>=regions.size())return;
                 ControlScreenTranslation.Region selected=regions.get(i);
-                String[] languages={"English","French","German","Japanese","Spanish","Italian","Portuguese","Chinese","Korean"};
-                String[] codes={"en","fr","de","ja","es","it","pt","zh","ko"};
-                showTranslationDialog(translationDialog().setTitle("Translate sampled "+selected.label().toLowerCase(java.util.Locale.ROOT))
-                    .setItems(languages,(picker,index)->translateScreenRegion(selected,codes[index],ticket,pin))
-                    .setNegativeButton("Cancel",null).create(),ticket,pin);
+                showTranslationDialog(translationDialog().setTitle("Selected "+selected.label().toLowerCase(java.util.Locale.ROOT))
+                    .setItems(new String[]{"Ask about this text","Translate"},(picker,index)->{
+                        if(index==0)questionScreenRegion(selected,ticket,pin);
+                        else if(index==1){
+                            String[] languages={"English","French","German","Japanese","Spanish","Italian","Portuguese","Chinese","Korean"};
+                            String[] codes={"en","fr","de","ja","es","it","pt","zh","ko"};
+                            showTranslationDialog(translationDialog().setTitle("Translate sampled "+selected.label().toLowerCase(java.util.Locale.ROOT))
+                                .setItems(languages,(languagePicker,language)->translateScreenRegion(selected,codes[language],ticket,pin))
+                                .setNegativeButton("Cancel",null).create(),ticket,pin);
+                        }
+                    }).setNegativeButton("Cancel",null).create(),ticket,pin);
             }).setNegativeButton("Close",null).create();
         if(!showTranslationDialog(dialog,ticket,pin))Toast.makeText(this,"Screen observation expired.",Toast.LENGTH_SHORT).show();
+    }
+    private void questionScreenRegion(ControlScreenTranslation.Region selected,long ticket,ControlScreenTranslation.Pin pin){
+        android.widget.EditText question=new android.widget.EditText(new android.view.ContextThemeWrapper(overlayContext,android.R.style.Theme_Material_Dialog_Alert));
+        question.setHint("What would you like to understand?");
+        question.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        showTranslationDialog(translationDialog().setTitle("Ask Elysium about selected text")
+            .setMessage("Only the chosen accessible text is used. It is not saved and cannot authorize actions.")
+            .setView(question).setNegativeButton("Cancel",null).setPositiveButton("Ask",(dialog,which)->{
+                String prompt=question.getText().toString().strip();
+                if(!prompt.isEmpty())reasonScreenRegion(selected,prompt,ticket,pin);
+            }).create(),ticket,pin);
+    }
+    private void reasonScreenRegion(ControlScreenTranslation.Region selected,String prompt,long ticket,ControlScreenTranslation.Pin pin){
+        android.app.AlertDialog progress=translationDialog().setTitle("Elysium")
+            .setMessage("Considering the selected accessible text locally.").setNegativeButton("Stop",null).create();
+        if(!showTranslationDialog(progress,ticket,pin))return;
+        try{screenTranslationFuture=screenTranslationWork.submit(()->{
+            String answer;
+            try{
+                JSONObject result=ControlScreenTranslation.ask(selected,prompt,pin,
+                    ()->screenTranslationEpoch.get()!=ticket||!displayReady()||!Settings.canDrawOverlays(this),runtime::answerTextJob);
+                answer=result==null?null:ControlCognitivePresentation.interaction(result).text();
+            }catch(InterruptedException stopped){return;}
+            catch(Exception unavailable){answer=null;}
+            returnScreenInterpretation(answer,ticket,pin,"About the selected text",
+                "The local reasoning engine could not establish a source-grounded answer.",
+                "Based on the selected accessibility text, not independently verified source truth. No action was performed.");
+        });}catch(java.util.concurrent.RejectedExecutionException destroyed){retireScreenTranslation();}
+    }
+    private void returnScreenInterpretation(String answer,long ticket,ControlScreenTranslation.Pin pin,String title,String unavailable,String note){
+        if(ticket!=screenTranslationEpoch.get()||!pin.current())return;
+        ScreenTranslationResult returned=new ScreenTranslationResult(ticket,answer);
+        screenTranslationReturn.set(returned);
+        if(ticket!=screenTranslationEpoch.get()||!pin.current()){screenTranslationReturn.compareAndSet(returned,null);return;}
+        // Queue only the epoch and grant pin. Retiring the display clears the
+        // actual response even if the UI callback has not run.
+        boolean posted=ui.post(()->{
+            ScreenTranslationResult ready=screenTranslationReturn.get();
+            if(ready==null||ready.ticket()!=ticket||!screenTranslationReturn.compareAndSet(ready,null))return;
+            if(ticket!=screenTranslationEpoch.get()||!pin.current()||!translationVisible())return;
+            String output=ready.text();
+            showTranslationDialog(translationDialog().setTitle(title).setMessage(output==null?unavailable:output+"\n\n"+note)
+                .setPositiveButton("Close",null).create(),ticket,pin);
+        });
+        if(!posted)screenTranslationReturn.compareAndSet(returned,null);
     }
     private void translateScreenRegion(ControlScreenTranslation.Region selected,String language,long ticket,ControlScreenTranslation.Pin pin){
         android.app.AlertDialog progress=translationDialog().setTitle("Native translation")
@@ -577,23 +628,9 @@ public final class ElysiumOverlayService extends Service {
                 ()->screenTranslationEpoch.get()!=ticket||!displayReady()||!Settings.canDrawOverlays(this),runtime::answerTextJob);}
             catch(InterruptedException stopped){return;}
             catch(Exception unavailable){answer=null;}
-            if(ticket!=screenTranslationEpoch.get()||!pin.current())return;
-            ScreenTranslationResult returned=new ScreenTranslationResult(ticket,answer);
-            screenTranslationReturn.set(returned);
-            if(ticket!=screenTranslationEpoch.get()||!pin.current()){screenTranslationReturn.compareAndSet(returned,null);return;}
-            // Queue only the epoch and grant pin. Retiring the display clears
-            // actual text even if the main thread has not processed this callback.
-            boolean posted=ui.post(()->{
-                ScreenTranslationResult ready=screenTranslationReturn.get();
-                if(ready==null||ready.ticket()!=ticket||!screenTranslationReturn.compareAndSet(ready,null))return;
-                if(ticket!=screenTranslationEpoch.get()||!pin.current()||!translationVisible())return;
-                String output=ready.text();
-                showTranslationDialog(translationDialog().setTitle("Sampled accessibility text")
-                    .setMessage(output==null?"The acquired native language knowledge could not verify this translation.":
-                        output+"\n\nTranslation of the selected accessible text, not pixel OCR or the whole page.")
-                    .setPositiveButton("Close",null).create(),ticket,pin);
-            });
-            if(!posted)screenTranslationReturn.compareAndSet(returned,null);
+            returnScreenInterpretation(answer,ticket,pin,"Sampled accessibility text",
+                "The acquired native language knowledge could not verify this translation.",
+                "Translation of the selected accessible text, not pixel OCR or the whole page.");
         });}catch(java.util.concurrent.RejectedExecutionException destroyed){retireScreenTranslation();}
     }
     private void observeScreen(){
