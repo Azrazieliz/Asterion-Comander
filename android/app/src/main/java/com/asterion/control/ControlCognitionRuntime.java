@@ -959,6 +959,7 @@ public final class ControlCognitionRuntime {
         JSONArray out=new JSONArray();for(String[] row:new String[][]{{"reasoning.solve_linear","Exact linear constraints"},{"reasoning.deduce","Evidence and proof checking"},
             {"cognition.interact","Acquired language and semantic interaction"},{"cognition.program.run","Resumable native programs"},
             {"cognition.language.learn","Language acquisition from original evidence"},{"cognition.language.translate","Translation within acquired knowledge"},
+            {"cognition.language.document.acquire","Source-attributed document claims"},{"cognition.language.document.question","Question over document evidence"},
             {"cognition.language.investigate","Investigate missing lexical meaning"},{"cognition.language.ground","Ground lexical meaning in executed behavior"},
             {"cognition.induction.start","Construct behavior from original source productions"},{"cognition.acquire.start","Acquire and independently assess operational knowledge"},
             {"cognition.plan.search","Planning with acquired transitions"},{"cognition.engineering.construct","Source-guided program construction"},

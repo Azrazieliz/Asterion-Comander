@@ -1,0 +1,237 @@
+//! Source-attributed ordinary text acquisition through the existing inverse chart.
+//! Documents are not instructions. An interpreted assertion remains conditional
+//! evidence; no parser result authorizes a tool or establishes an observed fact.
+use super::{bootstrap_model,cancelled,digest,parse,read_model,text};
+use crate::cognition::semantic::{Atom,Epistemic,Fact,Interval,ReasonState,Rule};
+use serde::{Deserialize,Serialize};
+use serde_json::{json,Value};
+use std::collections::BTreeSet;
+use std::sync::atomic::AtomicBool;
+
+#[path="document/question.rs"] pub(super) mod question;
+
+const SCHEMA:&str="asterion.control.language.document/1";
+#[derive(Clone,Serialize,Deserialize)]
+#[serde(rename_all="camelCase")]
+struct Document {
+    schema:String, source_root:String, source_revision:String, source_sha256:String,
+    source_text:String, language:Value, model:Value,
+    spans:Vec<(usize,usize)>, cursor:usize, pending:Option<Value>, records:Vec<Value>,
+    facts:Vec<Fact>, rules:Vec<Rule>, work:u64,
+}
+fn encode(s:&Document)->Result<Value,String>{serde_json::to_value(s).map_err(|e|e.to_string())}
+fn seal(s:&Document)->Result<Value,String>{
+    let state=encode(s)?;
+    Ok(json!({"schema":SCHEMA,"digest":digest("control-document-checkpoint",&state)?,"state":state}))
+}
+fn split(source:&str)->Vec<(usize,usize)>{
+    // Segmentation is not semantic interpretation. Preserve exact byte spans
+    // including punctuation; decimal points and internal punctuation are not
+    // unconditional boundaries. Unrecognized spans remain visible.
+    let mut spans=Vec::new();let mut start=0;
+    let mut chars=source.char_indices().peekable();
+    while let Some((i,c))=chars.next(){
+        let boundary=c=='\n'||(matches!(c,'.'|'?'|'!')&&chars.peek().map_or(true,|(_,n)|n.is_whitespace()));
+        if boundary {
+            let end=i+c.len_utf8();
+            push_span(source,start,end,&mut spans);
+            start=end;
+        }
+    }
+    push_span(source,start,source.len(),&mut spans);spans
+}
+fn push_span(source:&str,start:usize,end:usize,spans:&mut Vec<(usize,usize)>){
+    let raw=&source[start..end];let trimmed=raw.trim();
+    if !trimmed.is_empty(){
+        let a=start+raw.len()-raw.trim_start().len();
+        spans.push((a,a+trimmed.len()));
+    }
+}
+fn load(q:&Value,cancel:&AtomicBool)->Result<Document,String>{
+    if let Some(cp)=q.get("checkpoint"){
+        if cp["schema"]!=SCHEMA||cp["digest"]!=digest("control-document-checkpoint",&cp["state"])?{
+            return Err("E_DOCUMENT_CHECKPOINT: invalid content pin".into());
+        }
+        let s:Document=serde_json::from_value(cp["state"].clone()).map_err(|e|e.to_string())?;
+        if s.schema!=SCHEMA||s.cursor>s.spans.len()||s.records.len()!=s.cursor||
+           s.spans!=split(&s.source_text)||s.source_sha256!=asterion_store::persistence::hash(s.source_text.as_bytes()){
+            return Err("E_DOCUMENT_CHECKPOINT: invalid retained source or cursor".into());
+        }
+        // Every original input is immutable, even if a direct native caller
+        // supplies it alongside a retained authenticated host checkpoint.
+        for (field,expected) in [
+            ("sourceRoot",json!(s.source_root)),("sourceRevision",json!(s.source_revision)),
+            ("sourceSha256",json!(s.source_sha256)),("sourceText",json!(s.source_text)),
+            ("language",s.language.clone()),("model",s.model.clone())]{
+            if q.get(field).is_some_and(|v|v!=&expected){return Err("E_DOCUMENT_CHECKPOINT: input changed".into());}
+        }
+        return Ok(s);
+    }
+    let source_root=text(q,"sourceRoot")?.to_owned();
+    let source_revision=text(q,"sourceRevision")?.to_owned();
+    let source_text=text(q,"sourceText")?.to_owned();
+    let source_sha256=asterion_store::persistence::hash(source_text.as_bytes());
+    if q["sourceSha256"]!=source_sha256{return Err("E_DOCUMENT_SOURCE: original SHA-256 mismatch".into());}
+    let model=match q.get("model"){Some(v)=>v.clone(),None=>bootstrap_model(cancel)?};
+    read_model(&json!({"model":model}))?;
+    let spans=split(&source_text);
+    if spans.is_empty(){return Err("E_DOCUMENT_SOURCE: no nonempty source spans".into());}
+    Ok(Document{schema:SCHEMA.into(),source_root,source_revision,source_sha256,source_text,
+        language:q["language"].clone(),model,spans,cursor:0,pending:None,
+        records:vec![],facts:vec![],rules:vec![],work:0})
+}
+fn typed<T:serde::de::DeserializeOwned>(v:&Value)->Result<T,String>{
+    serde_json::from_value(v.clone()).map_err(|e|format!("E_DOCUMENT_MEANING: {e}"))
+}
+fn claims(meaning:&Value,roots:&[String],span_id:&str)->Result<(Vec<Fact>,Vec<Rule>),String>{
+    let mut facts=Vec::new();let mut rules=Vec::new();
+    match meaning["act"].as_str(){
+        Some("assert")=>{
+            for (i,atom) in typed::<Vec<Atom>>(&meaning["atoms"])?.into_iter().enumerate(){
+                atom.validate(true)?;
+                facts.push(Fact{id:format!("{span_id}:fact:{i}"),atom,epistemic:Epistemic::Hypothesis,
+                    sources:roots.to_vec(),valid:Interval::default()});
+            }
+        },
+        Some("rule")=>rules.push(Rule{id:format!("{span_id}:rule"),premises:typed(&meaning["premises"])?,
+            conclusion:typed(&meaning["conclusion"])?,sources:roots.to_vec(),epistemic:Epistemic::Hypothesis}),
+        _=>{},
+    }
+    // Same production validation as the native reasoner, including variable binding.
+    ReasonState::new(facts.clone(),rules.clone())?;
+    Ok((facts,rules))
+}
+pub(super) fn acquire(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    cancelled(cancel)?;
+    let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
+    let work=q["grant"]["work"].as_u64().unwrap_or(100000);
+    let mut s=load(q,cancel)?;
+    let retained=(serde_json::to_vec(&s).map_err(|e|e.to_string())?.len() as u64).saturating_mul(4);
+    let mut blocker=Value::Null;let mut boundary=Value::Null;let mut advanced=false;let mut used=0;
+    if s.cursor<s.spans.len(){
+        if retained>=memory{blocker=json!({"kind":"memory","minimumMemoryBytes":retained.saturating_add(1)});}
+        else if work==0{blocker=json!({"kind":"work-grant"});}
+        else{
+            let (a,b)=s.spans[s.cursor];
+            let span_id=digest("control-document-span",&json!({"sourceRoot":s.source_root,"revision":s.source_revision,
+                "sha256":s.source_sha256,"start":a,"end":b}))?;
+            let mut input=json!({"model":s.model,"text":&s.source_text[a..b],
+                "grant":{"work":work,"memoryBytes":memory-retained}});
+            if !s.language.is_null(){input["language"]=s.language.clone();}
+            if let Some(p)=&s.pending{input["checkpoint"]=p.clone();}
+            let result=parse(&input,cancel)?;
+            used=result["progress"]["grantWork"].as_u64().ok_or("E_DOCUMENT: missing interpretation receipt")?;
+            if used>work{return Err("E_DOCUMENT: interpretation grant exceeded".into());}
+            s.work=s.work.checked_add(used).ok_or("E_DOCUMENT: work overflow")?;
+            if result["state"]=="suspended"{
+                boundary=result["policyBoundary"].clone();
+                blocker=json!({"kind":result["suspension"],"policyBoundary":boundary,
+                    "detail":result["verificationDiagnostic"]});
+                if let Some(needed)=result["progress"]["residentEstimateBytes"].as_u64().filter(|_|result["suspension"]=="memory"){
+                    blocker["minimumMemoryBytes"]=json!(retained.saturating_add(needed).saturating_add(1));
+                }
+                let cp=result["checkpoint"].clone();
+                advanced=used>0&&s.pending.as_ref()!=Some(&cp);
+                s.pending=Some(cp);
+            }else{
+                let mut record=json!({"id":span_id,"byteStart":a,"byteEnd":b,"state":result["state"],
+                    "interpretations":result["interpretations"],"sourceRoot":s.source_root,
+                    "sourceRevision":s.source_revision,"sourceSha256":s.source_sha256});
+                if result["state"]=="understood"&&result["completeSearch"]==true{
+                    let interpretation=&result["interpretations"][0];
+                    let meaning=&interpretation["meaning"];
+                    // Only exact, independently replayed chart readings of
+                    // the original span can contribute source claims. This is
+                    // not the conversational interpreter: source commands,
+                    // corrections and questions cannot dispatch anything.
+                    let accepted=interpretation["surfaceReplayed"]==true&&
+                        meaning.as_object().is_some_and(|object|match meaning["act"].as_str(){
+                            Some("assert")=>object.keys().all(|k|matches!(k.as_str(),"act"|"atoms")),
+                            Some("rule")=>object.keys().all(|k|matches!(k.as_str(),"act"|"premises"|"conclusion")),
+                            _=>false,
+                        });
+                    if accepted{
+                        let mut roots=BTreeSet::from([s.source_root.clone()]);
+                        if let Some(items)=interpretation["evidence"].as_array(){
+                            roots.extend(items.iter().filter_map(Value::as_str).map(str::to_owned));
+                        }
+                        let roots=roots.into_iter().collect::<Vec<_>>();
+                        match claims(meaning,&roots,&span_id){
+                            Ok((facts,rules)) if !facts.is_empty()||!rules.is_empty()=>{
+                                record["factIds"]=json!(facts.iter().map(|f|&f.id).collect::<Vec<_>>());
+                                record["ruleIds"]=json!(rules.iter().map(|r|&r.id).collect::<Vec<_>>());
+                                s.facts.extend(facts);s.rules.extend(rules);
+                            },
+                            Ok(_)=>record["state"]=json!("unresolved-empty-claim"),
+                            Err(e)=>{record["state"]=json!("unresolved-meaning");record["diagnostic"]=json!(e);}
+                        }
+                    }else{
+                        record["state"]=json!("interpreted-nonclaim-or-unresolved-scope");
+                    }
+                }
+                s.records.push(record);s.cursor+=1;s.pending=None;advanced=true;
+            }
+        }
+    }
+    finish(&s,advanced,used,blocker,boundary,retained)
+}
+fn finish(s:&Document,advanced:bool,used:u64,blocker:Value,boundary:Value,retained:u64)->Result<Value,String>{
+    let complete=s.cursor==s.spans.len();
+    let unresolved=s.records.iter().filter(|r|r["state"]!="understood").count();
+    // Export typed evidence for the existing semantic computation, not a
+    // competing knowledge store. No implicit promotion into live Chat memory.
+    let knowledge=if complete{
+        Some(ReasonState::new(s.facts.clone(),s.rules.clone())?)
+    }else{None};
+    let mut source_roots=BTreeSet::from([s.source_root.clone()]);
+    source_roots.extend(s.facts.iter().flat_map(|f|f.sources.iter().cloned()));
+    source_roots.extend(s.rules.iter().flat_map(|r|r.sources.iter().cloned()));
+    Ok(json!({"state":if complete{"completed"}else{"suspended"},"complete":complete,
+        "objectiveComplete":false,"checkpoint":seal(&s)?,"sourceRoot":s.source_root,
+        "sourceRevision":s.source_revision,"sourceSha256":s.source_sha256,"modelRevision":s.model["revision"],
+        "sourceRoots":source_roots,"records":if complete{json!(s.records)}else{Value::Null},
+        "facts":if complete{json!(s.facts)}else{Value::Null},"rules":if complete{json!(s.rules)}else{Value::Null},
+        "knowledge":knowledge,"policyBoundary":boundary,"blocker":blocker,
+        "progress":{"segmentsCompleted":s.cursor,"segmentsTotal":s.spans.len(),"unresolvedSegments":unresolved,
+            "workThisGrant":used,"workTotal":s.work,"zeroProgress":!advanced&&!complete,"retainedEstimateBytes":retained},
+        "assertionAuthority":"source-attributed conditional evidence, not observation or canonical fact",
+        "sourceTruthIndependentlyEstablished":false,"crossSentenceContextQualified":false,
+        "externalEffectsAuthorized":false,"independentQualification":false}))
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]fn unicode_ranges_and_decimal(){
+        let t="  Valeur 2.5 m.  Question ?\n  Fin";
+        assert_eq!(split(t).iter().map(|&(a,b)|&t[a..b]).collect::<Vec<_>>(),vec!["Valeur 2.5 m.","Question ?","Fin"]);
+    }
+    #[test]fn typed_claims_never_become_authority(){
+        let roots=vec!["original".into()];
+        let (facts,rules)=claims(&json!({"act":"assert","atoms":[{"predicate":"owns","arguments":["a","b"]}]}),&roots,"span").unwrap();
+        assert_eq!(facts[0].epistemic,Epistemic::Hypothesis);assert!(rules.is_empty());
+        let (f,r)=claims(&json!({"act":"goal","atoms":[{"predicate":"delete","arguments":["a"]}]}),&roots,"span").unwrap();
+        assert!(f.is_empty()&&r.is_empty());
+    }
+    #[test]fn actual_document_interpretation_and_resume(){
+        let cancel=AtomicBool::new(false);
+        let source="Nexus uses memory. Astra stores Knowledge. Unrecognized qzx.";
+        let mut q=json!({"sourceRoot":"authored-document-test","sourceRevision":"1","sourceText":source,
+            "sourceSha256":asterion_store::persistence::hash(source.as_bytes()),"language":"en",
+            "grant":{"work":100000,"memoryBytes":268435456u64}});
+        let mut result=acquire(&q,&cancel).unwrap();
+        for _ in 0..64{
+            if result["complete"]==true{break;}
+            q["checkpoint"]=result["checkpoint"].clone();
+            result=acquire(&q,&cancel).unwrap();
+        }
+        assert_eq!(result["complete"],true);
+        assert_eq!(result["progress"]["segmentsCompleted"],3);
+        assert!(result["facts"].as_array().unwrap().iter().all(|f|f["epistemic"]=="hypothesis"));
+        assert!(!result["facts"].as_array().unwrap().is_empty(),"novel chart compositions must produce evidence");
+        assert_eq!(result["externalEffectsAuthorized"],false);
+        assert!(result["progress"]["unresolvedSegments"].as_u64().unwrap()>=1);
+        q["sourceText"]=json!("changed");
+        assert!(acquire(&q,&cancel).is_err());
+    }
+}

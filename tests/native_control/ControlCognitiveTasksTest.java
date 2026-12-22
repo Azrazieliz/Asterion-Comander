@@ -175,6 +175,47 @@ public final class ControlCognitiveTasksTest {
         File state=new File(directory,"cognitive-tasks.sealed");byte[] content=Files.readAllBytes(state.toPath());content[content.length-4]^=1;Files.write(state.toPath(),content);
         boolean rejected=false;try(ControlCognitiveTasks ignored=new ControlCognitiveTasks(directory,(r,e)->success(2),codec())){}catch(Exception expected){rejected=true;}check(rejected,"Tampered task evidence accepted or silently replaced by fresh empty state");
     }
+    private static void liveAuthenticatedRootFence(File directory)throws Exception{
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->success(1),codec())){
+            tasks.submit(specification("retained","reasoning.proof",true));
+            File root=new File(directory,"cognitive-tasks.sealed");
+            byte[] replacement="independently replaced root".getBytes(StandardCharsets.UTF_8);
+            Files.write(root.toPath(),replacement);
+            boolean rejected=false;
+            try{tasks.submit(specification("new-task","reasoning.proof",true));}
+            catch(java.io.IOException expected){rejected=true;}
+            check(rejected,"Live root replacement was treated as a durable commit");
+            check(java.util.Arrays.equals(replacement,Files.readAllBytes(root.toPath())),
+                "Live replaced root was overwritten by a cached transaction");
+            check(tasks.snapshot().getJSONArray("tasks").length()==1,
+                "Non-durable task appeared in active scheduler after root replacement");
+        }
+    }
+    private static void exactSealedCoordinates(File directory)throws Exception{
+        Files.createDirectories(directory.toPath());
+        File state=new File(directory,"cognitive-tasks.sealed");
+        Object[][] malformed={{"revision","2"},{"revision",2.5},{"revision",-1},
+            {"revision",new java.math.BigInteger("9223372036854775808")},
+            {"dispatchTurn","1"},{"dispatchTurn",1.25},{"dispatchTurn",3}};
+        for(Object[] fixture:malformed){
+            JSONObject root=new JSONObject().put("schema","asterion.control.cognitive-tasks/1")
+                .put("revision",2).put("dispatchTurn",1).put("tasks",new JSONArray())
+                .put((String)fixture[0],fixture[1]);
+            String body=root.toString();
+            String sha=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(body.getBytes(StandardCharsets.UTF_8)));
+            byte[] encrypted=codec().seal(new JSONObject().put("sha256",sha).put("content",body)
+                .toString().getBytes(StandardCharsets.UTF_8));
+            Files.write(state.toPath(),encrypted);
+            boolean rejected=false;
+            try(ControlCognitiveTasks ignored=new ControlCognitiveTasks(directory,(r,e)->success(1),codec())){}
+            catch(java.io.IOException expected){rejected=true;}
+            check(rejected,"Coercive authenticated scheduler coordinate accepted: "+fixture[0]);
+            check(java.util.Arrays.equals(encrypted,Files.readAllBytes(state.toPath())),
+                "Rejected authenticated journal replaced or rewritten");
+        }
+        Files.delete(state.toPath());
+    }
     private static void durabilityFailure(File directory)throws Exception{
         java.util.concurrent.atomic.AtomicBoolean fail=new java.util.concurrent.atomic.AtomicBoolean();ControlCognitiveTasks.Codec original=codec();
         ControlCognitiveTasks.Codec failing=new ControlCognitiveTasks.Codec(){public byte[] seal(byte[] value)throws Exception{if(fail.get())throw new java.io.IOException("injected_storage_outage");return original.seal(value);}public byte[] open(byte[] value)throws Exception{return original.open(value);}};
@@ -482,7 +523,7 @@ public final class ControlCognitiveTasksTest {
             pressureDuringWriteOutage(new File(base,"pressure-outage-"+mode),mode);
         for(String mode:new String[]{"pair","memory","aggregate","pause","cancel","memory-drop","idle","thermal","dependency","reopen"})
             fairDrain(new File(base,"fair-drain-"+mode),mode);
-        ordinaryCompletionEvidence(new File(base,"ordinary-completion"));partialReceipt(new File(base,"partial-receipt"));
+        exactSealedCoordinates(new File(base,"exact-coordinates"));liveAuthenticatedRootFence(new File(base,"live-root"));ordinaryCompletionEvidence(new File(base,"ordinary-completion"));partialReceipt(new File(base,"partial-receipt"));
         crashRecovery(new File(base,"crash-safe"),"safe");crashRecovery(new File(base,"crash-effect"),"unsafe");
         System.out.println(checks+" durable worker behavior assertions passed; actual parallel execution and crash recovery tested; no phone/intelligence qualification claimed");
     }

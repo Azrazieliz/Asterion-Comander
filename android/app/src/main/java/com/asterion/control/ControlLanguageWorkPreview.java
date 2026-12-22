@@ -14,6 +14,8 @@ final class ControlLanguageWorkPreview {
     static String label(String op){
         return switch(op){
             case "cognition.language.parse" -> "Interpretation";
+            case "cognition.language.document.acquire" -> "Document evidence";
+            case "cognition.language.document.question" -> "Document question";
             case "cognition.language.realize" -> "Wording";
             case "cognition.language.translate" -> "Translation";
             case "cognition.language.learn","cognition.language.acquire","cognition.language.acquire_conllu" -> "Language learning";
@@ -66,6 +68,8 @@ final class ControlLanguageWorkPreview {
         return switch(op){
             case "cognition.language.translate" -> translation(r);
             case "cognition.language.parse" -> interpretation(r,"");
+            case "cognition.language.document.acquire" -> document(r);
+            case "cognition.language.document.question" -> documentQuestion(r);
             case "cognition.language.realize" -> wording(r,"wording suggestion");
             case "cognition.language.learn","cognition.language.acquire" -> learning(r,op.endsWith(".learn"));
             case "cognition.language.acquire_conllu" -> {
@@ -102,6 +106,32 @@ final class ControlLanguageWorkPreview {
                 &&Boolean.FALSE.equals(r.opt("worldFactVerified"))?"The derivation was checked. Its meaning is not a verified fact.":UNKNOWN;
             default -> UNKNOWN;
         };
+    }
+    private static boolean sourceOnly(JSONObject r){
+        return Boolean.FALSE.equals(r.opt("sourceTruthIndependentlyEstablished"))
+            &&Boolean.FALSE.equals(r.opt("externalEffectsAuthorized"))
+            &&Boolean.FALSE.equals(r.opt("independentQualification"));
+    }
+    private static String document(JSONObject r){
+        if(!sourceOnly(r)||!"completed".equals(r.opt("state"))||!Boolean.TRUE.equals(r.opt("complete")))return UNKNOWN;
+        JSONArray records=r.optJSONArray("records"),facts=r.optJSONArray("facts"),rules=r.optJSONArray("rules");
+        JSONObject progress=r.optJSONObject("progress");
+        if(records==null||facts==null||rules==null||progress==null)return UNKNOWN;
+        Object unknown=progress.opt("unresolvedSegments");
+        if(!(unknown instanceof Integer||unknown instanceof Long))return UNKNOWN;
+        long count=((Number)unknown).longValue();
+        if(count<0||count>records.length())return UNKNOWN;
+        return records.length()+" source passages reviewed; "+facts.length()+" conditional claims, "+
+            rules.length()+" conditional rules, "+count+" unresolved. Source truth is not verified.";
+    }
+    private static String documentQuestion(JSONObject r){
+        if(!sourceOnly(r))return UNKNOWN;
+        if("blocked".equals(r.opt("state")))return "The document question could not be resolved from the acquired language evidence.";
+        if(!"completed".equals(r.opt("state"))||!Boolean.TRUE.equals(r.opt("complete"))||
+            !Boolean.TRUE.equals(r.opt("proofReplayCompleted"))||r.optJSONObject("answer")==null)return UNKNOWN;
+        return "conditional".equals(r.optJSONObject("answer").opt("status"))
+            ?"Conditional document evidence was found and its proof replayed. Source truth is not verified."
+            :"Document evidence was checked. The exact receipt shows any support, gaps or contradictions; source truth is not verified.";
     }
     private static boolean limited(JSONObject r){
         return r!=null&&Boolean.FALSE.equals(r.opt("generalLanguageQualified"))&&Boolean.FALSE.equals(r.opt("worldFactsAsserted"));

@@ -3,7 +3,6 @@ package com.asterion.control;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
@@ -1111,7 +1110,8 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             else if(!waiter.has("readySinceTurn"))waiter.put("readySinceTurn",dispatchTurn);
         }
         selected.remove("readySinceTurn");
-        selected.put("lastServedTurn",++dispatchTurn);
+        dispatchTurn=Math.addExact(dispatchTurn,1L);
+        selected.put("lastServedTurn",dispatchTurn);
     }
     /** Resolve immutable input and memory readiness before selecting the
      * holder of a shared resource. Estimation is not an execution grant:
@@ -1593,12 +1593,25 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             throw failure;
         }
     }
+    private void requireSealUnchanged()throws Exception{
+        if(!sealUnchanged())throw new IOException("task_seal_changed");
+    }
     private void persistLocked()throws Exception{
-        long next=revision+1;JSONObject content=state();content.put("revision",next);byte[] plain=content.toString().getBytes(StandardCharsets.UTF_8);
+        // A live writer lease is not proof that the sealed root is unchanged.
+        // Never install cached work over lost or replaced authenticated data.
+        requireSealUnchanged();
+        long next=Math.addExact(revision,1L);JSONObject content=state();content.put("revision",next);byte[] plain=content.toString().getBytes(StandardCharsets.UTF_8);
         JSONObject envelope=new JSONObject().put("sha256",hex(MessageDigest.getInstance("SHA-256").digest(plain))).put("content",new String(plain,StandardCharsets.UTF_8));
         byte[] sealed=codec.seal(envelope.toString().getBytes(StandardCharsets.UTF_8));if(sealed==null||sealed.length==0)throw new IOException("empty_encrypted_task_transaction");
         byte[] pin=MessageDigest.getInstance("SHA-256").digest(sealed);
-        File pending=new File(directory,"cognitive-tasks.pending");try(FileOutputStream output=new FileOutputStream(pending)){output.write(sealed);output.getFD().sync();}
+        File pending=new File(directory,"cognitive-tasks.pending");
+        try(FileChannel output=FileChannel.open(pending.toPath(),StandardOpenOption.CREATE,StandardOpenOption.WRITE,
+                StandardOpenOption.TRUNCATE_EXISTING,java.nio.file.LinkOption.NOFOLLOW_LINKS)){
+            java.nio.ByteBuffer data=java.nio.ByteBuffer.wrap(sealed);
+            while(data.hasRemaining())output.write(data);
+            output.force(true);
+        }
+        requireSealUnchanged();
         try{Files.move(pending.toPath(),stateFile.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
         catch(AtomicMoveNotSupportedException unavailable){if(!pending.renameTo(stateFile))throw new IOException("atomic_task_installation_unavailable",unavailable);}
         try(FileChannel parent=FileChannel.open(directory.toPath(),StandardOpenOption.READ)){parent.force(true);}catch(IOException unsupportedDirectorySync){}
@@ -1615,19 +1628,33 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         if(!digest.equals(envelope.getString("sha256")))throw new IOException("task_integrity_check_failed");restoreState(new JSONObject(encoded));
         lastSealDigest=MessageDigest.getInstance("SHA-256").digest(ciphertext);
     }
+    /** Encryption authenticity does not make coercive JSON coordinates valid. */
+    private static long stateInteger(Object value,String field)throws IOException{
+        if(value instanceof Byte||value instanceof Short||value instanceof Integer||value instanceof Long)
+            return ((Number)value).longValue();
+        if(value instanceof java.math.BigInteger)try{return ((java.math.BigInteger)value).longValueExact();}
+        catch(ArithmeticException overflow){}
+        throw new IOException("invalid_task_integer:"+field);
+    }
     private void restoreState(JSONObject content)throws Exception{
         if(!SCHEMA.equals(content.optString("schema")))throw new IOException("unsupported_task_schema");
+        long nextRevision=stateInteger(content.get("revision"),"revision");
+        long nextTurn=content.has("dispatchTurn")?stateInteger(content.get("dispatchTurn"),"dispatchTurn"):0;
+        if(nextRevision<0||nextTurn<0||nextTurn>nextRevision)throw new IOException("invalid_persistent_dispatch_turn");
         LinkedHashMap<String,JSONObject> loaded=new LinkedHashMap<>();JSONArray rows=content.getJSONArray("tasks");
         for(int i=0;i<rows.length();i++){
             JSONObject task=copy(rows.getJSONObject(i));String id=task.getString("id");requireIdentifier(id);
             if(loaded.put(id,task)!=null)throw new IOException("duplicate_persistent_task_id");
             if(!Set.of("queued","running","paused","blocked","completed","failed","cancelled").contains(task.getString("status")))throw new IOException("unknown_persistent_task_status");
             task.getJSONObject("request");task.getJSONObject("checkpoint");task.getJSONArray("dependencies");task.getJSONArray("resources");
+            for(String field:new String[]{"readySinceTurn","lastServedTurn"})if(task.has(field)){
+                long turn=stateInteger(task.get(field),field);
+                if(turn<0||turn>nextTurn)throw new IOException("invalid_task_dispatch_coordinate:"+field);
+            }
         }
         Set<String> visited=new HashSet<>(),visiting=new HashSet<>();for(String id:loaded.keySet())checkGraph(id,loaded,visited,visiting);
-        dispatchTurn=content.optLong("dispatchTurn",0);
-        if(dispatchTurn<0||dispatchTurn>content.getLong("revision"))throw new IOException("invalid_persistent_dispatch_turn");
-        tasks.clear();tasks.putAll(loaded);revision=content.getLong("revision");revokedConversations.clear();
+        dispatchTurn=nextTurn;
+        tasks.clear();tasks.putAll(loaded);revision=nextRevision;revokedConversations.clear();
         JSONArray revoked=content.optJSONArray("revokedConversations");if(revoked!=null)for(int i=0;i<revoked.length();i++)revokedConversations.add(revoked.getString(i));
         revokedEvidenceDigests.clear();JSONArray evidence=content.optJSONArray("revokedEvidenceDigests");
         if(evidence!=null)for(int i=0;i<evidence.length();i++)revokedEvidenceDigests.add(evidence.getString(i));

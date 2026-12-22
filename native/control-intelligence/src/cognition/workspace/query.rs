@@ -2,7 +2,7 @@
 //! match is unknown; explicit contradictory witnesses remain visible.
 use super::*;
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
-pub(super) enum Projection{Bindings,DistinctCount,GroundedAlternatives}
+pub(in crate::cognition) enum Projection{Bindings,DistinctCount,GroundedAlternatives}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Candidate{atom:Atom,evidence:Value}
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]
@@ -22,12 +22,12 @@ const SCHEMA:&str="asterion.control.conjunctive-query/2";
 struct State{
     schema:String,revision:String,queries:Vec<Atom>,time:Option<i64>,stage:String,slot:usize,query:usize,
     summaries:Vec<Summary>,solutions:Vec<Solution>,next:Vec<Solution>,solution:usize,candidate:usize,
-    #[serde(default,skip_serializing_if="Option::is_none")] excluded:Option<String>,
+    #[serde(default,skip_serializing_if="Option::is_none")] excluded:Option<Value>,
     work:u64,
 }
 impl State{
-    fn start(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,excluded:Option<&str>)->Self{
-        Self{schema:SCHEMA.into(),revision:knowledge.revision.clone(),queries:queries.to_vec(),time,excluded:excluded.map(str::to_owned),stage:"scan".into(),slot:0,query:0,
+    fn start(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,excluded:Option<&Value>)->Self{
+        Self{schema:SCHEMA.into(),revision:knowledge.revision.clone(),queries:queries.to_vec(),time,excluded:excluded.cloned(),stage:"scan".into(),slot:0,query:0,
             summaries:vec![Summary::default();queries.len()],solutions:vec![Solution::root()],next:vec![],solution:0,candidate:0,work:0}
     }
     fn migrate(&mut self)->bool{
@@ -58,8 +58,8 @@ impl State{
                         // Apply before recording either polarity so a conflict
                         // outside the requested set cannot invalidate the count.
                         let matched=if same{&bindings}else{&opposite_bindings};
-                        let omitted=self.excluded.as_deref().is_some_and(|term|
-                            matched.values().any(|v|v.as_str()==Some(term)));
+                        let omitted=self.excluded.as_ref().is_some_and(|terms|
+                            matched.values().any(|v|v==terms||terms.as_array().is_some_and(|set|set.contains(v))));
                         if (same||opposite)&&!omitted{
                             let evidence=json!({"belief":b.id,"atom":b.atom,"bindings":if same{bindings}else{opposite_bindings},"sources":b.sources,"epistemic":b.epistemic,"valid":b.valid,"supportsRequestedPolarity":same});
                             let candidate=Candidate{atom:b.atom.clone(),evidence:evidence.clone()};
@@ -148,13 +148,21 @@ impl State{
             "closureComplete":closure,"absenceIsFalse":false,"aggregate":aggregate}))
     }
 }
-pub(super) fn execute(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,checkpoint:Option<&Value>,grant:&Value,
-                      projection:Projection,excluded:Option<&str>,cancel:&AtomicBool)->Result<Value,String>{
+pub(in crate::cognition) fn execute(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,checkpoint:Option<&Value>,grant:&Value,
+                      projection:Projection,excluded:Option<&Value>,cancel:&AtomicBool)->Result<Value,String>{
+    if let Some(terms)=excluded{
+        let valid=terms.as_str().is_some_and(|v|!v.is_empty())||
+            terms.as_array().is_some_and(|set|!set.is_empty()&&set.iter().all(|v|v.as_str().is_some_and(|name|!name.is_empty()))
+                &&set.iter().filter_map(Value::as_str).collect::<BTreeSet<_>>().len()==set.len());
+        if !valid||queries.len()!=1||queries[0].arguments.iter().filter(|v|v["var"].is_string()).count()!=1{
+            return Err("E_TYPE: excluded query bindings require one open role and exact named values".into());
+        }
+    }
     if projection==Projection::GroundedAlternatives&&(queries.len()<2||queries.iter().any(|query|query.validate(true).is_err())){
         return Err("E_TYPE: separate grounded alternatives required".into());
     }
     let (mut s,restarted_join)=if let Some(v)=checkpoint{let mut s:State=decode(v,"conjunctive query checkpoint")?;
-        if !matches!(s.schema.as_str(),SCHEMA|"asterion.control.conjunctive-query/1")||s.revision!=knowledge.revision||s.queries!=queries||s.excluded.as_deref()!=excluded||s.time!=time||s.summaries.len()!=queries.len()||s.slot>knowledge.beliefs.len()||s.query>queries.len()||s.solution>s.solutions.len(){
+        if !matches!(s.schema.as_str(),SCHEMA|"asterion.control.conjunctive-query/1")||s.revision!=knowledge.revision||s.queries!=queries||s.excluded.as_ref()!=excluded||s.time!=time||s.summaries.len()!=queries.len()||s.slot>knowledge.beliefs.len()||s.query>queries.len()||s.solution>s.solutions.len(){
             return Err("E_CONTINUATION: query input identity or cursor".into());
         }
         if s.schema!=SCHEMA&&!matches!(s.stage.as_str(),"scan"|"join"|"complete"){

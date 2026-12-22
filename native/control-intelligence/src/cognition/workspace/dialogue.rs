@@ -560,11 +560,28 @@ fn compose(s:&Interaction,source:&str,alternative:usize)->Result<Value,Value>{
         }
         if let Some((i,width))=split{
             let target=&words[i+width..];
-            let named=query_term(s,target,1,Mention{alternative,clause:1})?;
-            if !named.as_str().is_some_and(|id|named_query_candidates(s,target).contains(id)){
+            // Coordinate explicit exclusions into a set over the *same*
+            // open role. Each occurrence resolves separately to evidence;
+            // dropping one unresolved member would broaden the request.
+            let parts=target.split(|word|*word=="and").collect::<Vec<_>>();
+            if parts.iter().any(|part|part.is_empty()){
                 return Err(json!({"kind":"reference-resolution"}));
             }
-            excluded=Some(named);
+            if parts.len()>1&&!named_query_candidates(s,target).is_empty(){
+                // The whole phrase is also a known name: do not guess
+                // whether "A and B" denotes one entity or a list.
+                return Err(json!({"kind":"argument-role-ambiguity"}));
+            }
+            let mut ids=BTreeSet::new();
+            for (position,part) in parts.iter().enumerate(){
+                let named=query_term(s,part,1,Mention{alternative,clause:position+1})?;
+                if !named.as_str().is_some_and(|id|named_query_candidates(s,part).contains(id)){
+                    return Err(json!({"kind":"reference-resolution"}));
+                }
+                ids.insert(named.as_str().unwrap().to_owned());
+            }
+            // Preserve the existing single-value checkpoint protocol.
+            excluded=Some(if ids.len()==1{json!(ids.into_iter().next().unwrap())}else{json!(ids)});
             restricted.push(words[0]);
             let stem=&words[1..i];
             restricted.extend_from_slice(stem.strip_prefix(&["else"]).unwrap_or(stem));

@@ -295,7 +295,8 @@ def _public(record,active):
         "files_verified":completed,"children":children,"size":record["size"],
         "bytes_sent":sum(child.get("bytes_sent",0) for child in children),
         "error":None if state=="completed" else error,"replay_allowed":False,
-        "created_at":record["created_at"],"updated_at":record["updated_at"]}
+        "created_at":record["created_at"],"updated_at":record["updated_at"],
+        **({"stop_requested":True} if record.get("stop_requested") is True else {})}
 
 
 def status(ident):
@@ -309,8 +310,17 @@ def cancel(ident):
         current=journal.read_transfer_batch(ident)
         if current is None:return None
         stop=_active.get(ident)
-        if stop is None:
+        try:
+            retained=journal.request_transfer_batch_stop(ident)
+        except Exception as exc:
+            if stop is not None:
+                stop.requested.set()
+                if stop.current is not None:stop.current.set()
+            raise HTTPException(503,"Batch Stop storage unavailable; local execution withdrawn") from exc
+        if not retained or not retained["accepted"]:
             return {"ok":False,"state":_public(current[1],False)["state"],"kind":"batch"}
+        if stop is None:
+            return {"ok":True,"state":"outcome_unknown","kind":"batch","stop_requested":True}
         stop.requested.set()
         if stop.current is not None:stop.current.set()
         return {"ok":True,"state":"cancelling","kind":"batch"}
@@ -374,8 +384,9 @@ def _run(record,revision,plans,safe_path,max_upload,stop):
         persist(state="transferring")
         for child,plan in zip(record["children"],plans):
             current=child
-            if event.is_set():
-                failure="cancelled";break
+            retained=journal.read_transfer_batch(record["id"])
+            if event.is_set() or retained is None or retained[1].get("stop_requested") is True:
+                event.set();failure="cancelled";break
             if _pair_key()!=pairing or _path(safe_path,plan["raw"])!=plan["path"]:
                 child.update(state="not_submitted",error="source_or_pairing_changed")
                 failure="failed";break
@@ -402,18 +413,20 @@ def _run(record,revision,plans,safe_path,max_upload,stop):
                         name=plan["name"],request_id=plan["id"]),safe_path,
                         expected_signature=plan["signature"],expected_pairing_key=pairing,
                         expected_source_key=plan["source_key"],expected_bundle_sha256=plan["expected_sha256"],
-                        require_new=True,worker_stop=worker_stop)
+                        require_new=True,worker_stop=worker_stop,batch_parent_id=record["id"])
                 else:
                     ack=transfer.start_export_receive(plan["receive"],safe_path,max_upload,
                         expected_pairing_key=pairing,expected_export=plan["export"],
                         expected_destination_key=plan["destination_key"],
                         expected_destination_parent_key=plan["destination_parent_key"],
-                        require_new=True,worker_stop=worker_stop)
+                        require_new=True,worker_stop=worker_stop,batch_parent_id=record["id"])
             except HTTPException as exc:
                 # Read only; even a server error may follow durable admission.
                 if journal.get_transfer_receipt(plan["id"]) is None and exc.status_code in (400,403,404,409,422,429):
-                    child.update(state="not_submitted",error="admission_refused_"+str(exc.status_code))
-                    failure="failed"
+                    latest=journal.read_transfer_batch(record["id"])
+                    stopped=event.is_set() or (latest is not None and latest[1].get("stop_requested") is True)
+                    child.update(state="not_submitted",error="cancelled_before_child_dispatch" if stopped else "admission_refused_"+str(exc.status_code))
+                    failure="cancelled" if stopped else "failed"
                 else:
                     child.update(state="outcome_unknown",error="submission_not_confirmed")
                     failure="outcome_unknown"

@@ -753,7 +753,7 @@ def _run_copy(key,path,name,paired,cancel,signature=None,resume=None):
 
 def start_transfer(data: TransferRequest,safe_path,*,expected_signature=None,expected_pairing_key=None,
                    expected_source_key=None,expected_bundle_sha256=None,require_new=False,
-                   worker_stop: threading.Event | None=None):
+                   worker_stop: threading.Event | None=None,batch_parent_id=None):
     try:
         source=safe_path(data.pc_path)
         signature=_admit_source(source)
@@ -801,10 +801,13 @@ def start_transfer(data: TransferRequest,safe_path,*,expected_signature=None,exp
                     "created_at":time.time(),"updated_at":time.time(),"result":None,"error":None}
         if prepared_digest is not None:
             record["prepared_bundle_sha256"]=prepared_digest
+        if batch_parent_id is not None:record["batch_parent_id"]=batch_parent_id
         try:
             saved=session_journal.save_transfer_receipt(record)
-            if saved.get("state")!="queued" or saved.get("source_key")!=source_key or saved.get("pairing_key")!=pairing_key:
+            if saved.get("state")!="queued" or saved.get("stop_requested") is True or saved.get("source_key")!=source_key or saved.get("pairing_key")!=pairing_key:
                 raise RuntimeError("Transfer receipt already exists")
+        except session_journal.BatchStopConflict as exc:
+            raise HTTPException(409,"Transfer batch was stopped; nothing submitted") from exc
         except Exception as exc:
             raise HTTPException(503,"Transfer receipt storage unavailable; nothing submitted") from exc
         _jobs[key]=record
@@ -1386,7 +1389,7 @@ def lookup_export_receive(data:ExportReceiptRequest,safe_path):
 def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expected_id=None,*,
                          expected_pairing_key=None,expected_export=None,expected_destination_key=None,
                          expected_destination_parent_key=None,require_new=False,
-                         worker_stop: threading.Event | None=None):
+                         worker_stop: threading.Event | None=None,batch_parent_id=None):
     try:
         dest=safe_path(data.pc_path)
     except PermissionError as exc:
@@ -1443,12 +1446,15 @@ def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expect
             "destination_key":destination_key,"pairing_key":pairing_key,"pc_name":dest.name,
             "bytes_sent":0,"size":0,"created_at":time.time(),"result":None},
             destination_parent_key=parent_key,state="queued",error=None,updated_at=time.time())
+        if batch_parent_id is not None:record["batch_parent_id"]=batch_parent_id
         if expected_export is not None:
             record.update(expected_export_name=expected_export[0],expected_export_size=expected_export[1],
                           expected_export_sha256=expected_export[2])
         try:
             saved=session_journal.save_transfer_receipt(record)
             if saved.get("state")!="queued" or saved.get("stop_requested") is True:raise RuntimeError("Retained receipt advanced")
+        except session_journal.BatchStopConflict as exc:
+            raise HTTPException(409,"Transfer batch was stopped; nothing submitted") from exc
         except Exception as exc:
             raise HTTPException(503,"Transfer receipt storage unavailable; nothing submitted") from exc
         _jobs[key]=record

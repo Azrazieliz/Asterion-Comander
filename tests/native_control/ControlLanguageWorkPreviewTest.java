@@ -110,6 +110,18 @@ public final class ControlLanguageWorkPreviewTest {
         preview(task("acquire_corpus_morphology",evidence("fitted").put("selectionUsedToFit",false)
             .put("lexicalObservationCount","2")),"not confirmed");
         preview(task("acquire_morphology",evidence("fitted").put("canonicalWrite",false)),"word form","no permanent");
+        JSONObject doc=new JSONObject().put("state","completed").put("complete",true)
+            .put("sourceTruthIndependentlyEstablished",false).put("externalEffectsAuthorized",false)
+            .put("independentQualification",false).put("records",new JSONArray().put(SECRET).put(SECRET))
+            .put("facts",new JSONArray().put(SECRET)).put("rules",new JSONArray())
+            .put("progress",new JSONObject().put("unresolvedSegments",1));
+        preview(task("document.acquire",doc),"2 source passages","1 conditional claims","1 unresolved","not verified");
+        JSONObject question=new JSONObject().put("state","completed").put("complete",true)
+            .put("sourceTruthIndependentlyEstablished",false).put("externalEffectsAuthorized",false)
+            .put("independentQualification",false).put("proofReplayCompleted",true)
+            .put("answer",new JSONObject().put("status","conditional").put("evidence",SECRET));
+        preview(task("document.question",question),"conditional document evidence","not verified");
+        preview(task("document.question",question.put("sourceTruthIndependentlyEstablished",true)),"not confirmed");
         preview(task("future_operation",evidence("unknown").put("data",SECRET)),"not confirmed");
         preview(task("parse",parse("understood",1)).put("result",SECRET),"not confirmed");
         for(int i=-1;i<110;i++){

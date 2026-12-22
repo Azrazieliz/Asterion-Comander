@@ -724,3 +724,46 @@ fn french_decimal_commas_require_a_french_reading_and_keep_precision(){
         assert_ne!(finish(q,20000)["objectiveComplete"],true,"{text}");
     }
 }
+
+#[test]
+fn explicit_multiple_exclusions_remain_in_the_same_open_role(){
+    let a=finish(request("Lin keeps blue ink and paper and clay and glass.","utterance:multi-exclusion/first"),20000);
+    let b=follow_up(&a,"What does Lin keep except paper and blue ink?","utterance:multi-exclusion/query");
+    assert_eq!(b["objectiveComplete"],true,"{}",brief(&b));
+    let slots=b["answers"]["solutions"].as_array().unwrap().iter()
+        .map(|r|r["bindings"]["object"].as_str().unwrap()).collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(slots,std::collections::BTreeSet::from(["clay","glass"]));
+    let count=follow_up(&b,"How many of them?","utterance:multi-exclusion/count");
+    assert_eq!(count["answers"]["aggregate"]["count"],2,"{}",brief(&count));
+    let missing=follow_up(&a,"What does Lin keep except paper and wax?","utterance:multi-exclusion/unknown");
+    assert_ne!(missing["objectiveComplete"],true,"{}",brief(&missing));
+    assert_eq!(missing["context"]["knowledge"]["bases"],a["context"]["knowledge"]["bases"]);
+}
+
+#[test]
+fn document_question_replays_conditional_sources_through_native_dispatch(){
+    use sha2::{Digest,Sha256};
+    let text="Nexus uses memory. Unknown qzx.";
+    let mut request=json!({"operation":"cognition.language.document.question",
+        "sourceRoot":"source:document-question","sourceRevision":"1","sourceText":text,
+        "sourceSha256":format!("{:x}",Sha256::digest(text.as_bytes())),"language":"en",
+        "model":model(),"question":"Does Nexus use memory?","questionSource":"source:owner-question",
+        "questionLanguage":"en","grant":{"work":100000,"memoryBytes":268435456u64}});
+    let mut result=dispatch(request.clone()).unwrap();
+    for _ in 0..128{
+        if result["state"]!="suspended"{break;}
+        request["checkpoint"]=result["checkpoint"].clone();
+        result=dispatch(request.clone()).unwrap();
+    }
+    assert_eq!(result["state"],"completed","{}",result["blocker"]);
+    assert_eq!(result["answer"]["status"],"conditional");
+    assert_eq!(result["proofReplayCompleted"],true);
+    assert_eq!(result["sourceTruthIndependentlyEstablished"],false);
+    assert_eq!(result["externalEffectsAuthorized"],false);
+    assert_eq!(result["document"]["records"].as_array().unwrap().len(),2);
+    // Retaining the authenticated cursor cannot authorize changing source or
+    // question inputs, including callers which repeat all original fields.
+    request["checkpoint"]=result["checkpoint"].clone();
+    request["sourceText"]=json!("Changed source.");
+    assert!(dispatch(request).is_err());
+}
