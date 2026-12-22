@@ -81,7 +81,8 @@ impl Solution{
 }
 fn false_value(value:&bool)->bool{!*value}
 fn is_zero(value:&u8)->bool{*value==0}
-const SCHEMA:&str="asterion.control.conjunctive-query/2";
+const SCHEMA:&str="asterion.control.conjunctive-query/3";
+const LEGACY_SCHEME:&str="asterion.control.conjunctive-query/2";
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct State{
     schema:String,revision:String,queries:Vec<Atom>,time:Option<i64>,stage:String,slot:usize,query:usize,
@@ -98,7 +99,7 @@ impl State{
     }
     fn migrate(&mut self)->bool{
         if self.schema!="asterion.control.conjunctive-query/1"{return false;}
-        self.schema=SCHEMA.into();
+        self.schema=LEGACY_SCHEME.into();
         if self.stage!="scan"{
             // V1 discarded contradicted rows too early. Keep the durable
             // belief scan results and rebuild only that incomplete join.
@@ -289,10 +290,17 @@ pub(in crate::cognition) fn execute(knowledge:&ReasonState,queries:&[Atom],time:
         return Err("E_TYPE: separate grounded alternatives required".into());
     }
     let (mut s,restarted_join)=if let Some(v)=checkpoint{let mut s:State=decode(v,"conjunctive query checkpoint")?;
-        if !matches!(s.schema.as_str(),SCHEMA|"asterion.control.conjunctive-query/1")||s.revision!=knowledge.revision||s.queries!=queries||s.excluded.as_ref()!=excluded||s.time!=time||s.summaries.len()!=queries.len()||s.slot>knowledge.beliefs.len()||s.query>queries.len()||s.solution>s.solutions.len(){
+        if !matches!(s.schema.as_str(),SCHEMA|LEGACY_SCHEME|"asterion.control.conjunctive-query/1")||s.revision!=knowledge.revision||s.queries!=queries||s.excluded.as_ref()!=excluded||s.time!=time||s.summaries.len()!=queries.len()||s.slot>knowledge.beliefs.len()||s.query>queries.len()||s.solution>s.solutions.len(){
             return Err("E_CONTINUATION: query input identity or cursor".into());
         }
-        if s.join_index_profile>1{return Err("E_CONTINUATION: unsupported conjunctive index profile".into());}
+        if s.join_index_profile>1||(s.schema==SCHEMA&&s.join_index_profile!=1)||
+            (s.schema=="asterion.control.conjunctive-query/1"&&s.join_index_profile!=0){
+            return Err("E_CONTINUATION: unsupported conjunctive index profile".into());
+        }
+        // The intermediate /2 indexed cursor preserves exactly the same new
+        // witness offsets. Upgrade its version rather than allowing an older
+        // runtime to interpret those offsets as legacy full-scan positions.
+        if s.schema==LEGACY_SCHEME&&s.join_index_profile==1{s.schema=SCHEMA.into();}
         if s.schema!=SCHEMA&&!matches!(s.stage.as_str(),"scan"|"join"|"complete"){
             return Err("E_CONTINUATION: legacy query phase".into());
         }
@@ -366,7 +374,7 @@ mod conditional_join_tests{
             assert_eq!(row["bindings"]["path"],format!("src/{entity}.rs"));assert_eq!(row["evidence"].as_array().unwrap().len(),2);}
         assert!(result["progress"]["workTotal"].as_u64().unwrap()<2000,"{}",result["progress"]);
         // Legacy full-join cursors still produce the identical proof outcome.
-        let mut legacy=State::start(&knowledge,&query,None,None,Projection::Bindings);legacy.join_index_profile=0;
+        let mut legacy=State::start(&knowledge,&query,None,None,Projection::Bindings);legacy.schema=LEGACY_SCHEME.into();legacy.join_index_profile=0;
         let old=serde_json::to_value(legacy).unwrap();let grant=json!({"work":50000,"memoryBytes":128<<20});
         let old=execute(&knowledge,&query,None,Some(&old),&grant,Projection::Bindings,None,&stop).unwrap();
         assert_eq!(old["answer"],result["answer"]);assert!(old["progress"]["workTotal"].as_u64().unwrap()>10000);

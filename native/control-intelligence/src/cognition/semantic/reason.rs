@@ -1,6 +1,6 @@
 //! Incremental structural inference with explicit negative evidence and source dependencies.
 //! Every agenda cursor is serialized. Resource suspension never means false or complete.
-use super::terms::{variables, substitute_atom, unify_atom, Atom, Bindings};
+use super::terms::{variable, variables, substitute_atom, unify_atom, Atom, Bindings};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -59,8 +59,33 @@ struct Seed {fact:usize,rule:usize,premise:usize}
 pub struct ReasonState {
     pub schema:String,pub revision:String,pub bases:Vec<Fact>,pub rules:Vec<Rule>,
     pub beliefs:Vec<Option<Belief>>,index:BTreeMap<String,Vec<usize>>,keys:BTreeMap<String,usize>,
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")] scalar_index:BTreeMap<String,Vec<usize>>,
+    #[serde(default,skip_serializing_if="zero_profile")] scalar_join_profile:u8,
     deltas:VecDeque<usize>,seed:Option<Seed>,joins:VecDeque<Join>,
     pub work:u64,pub revision_number:u64,
+}
+fn zero_profile(value:&u8)->bool{*value==0}
+fn scalar_key(atom:&Atom,position:usize,value:&Value)->Option<String>{
+    (value.is_string()||value.is_boolean()).then(||json!([atom.index_key(),position,value]).to_string())
+}
+fn add_scalar_index(index:&mut BTreeMap<String,Vec<usize>>,atom:&Atom,slot:usize){
+    for (position,value) in atom.arguments.iter().enumerate(){if let Some(key)=scalar_key(atom,position,value){index.entry(key).or_default().push(slot);}}
+}
+fn candidate_slots<'a>(index:&'a BTreeMap<String,Vec<usize>>,scalar:&'a BTreeMap<String,Vec<usize>>,profile:u8,pattern:&Atom,bindings:&Bindings)->&'a [usize]{
+    if profile==1{
+        // Prefer shared exact scalar bindings. The selected argument depends
+        // only on the immutable premise and its current bindings, not on
+        // bucket sizes that can change as new beliefs arrive.
+        for (position,term) in pattern.arguments.iter().enumerate(){
+            if let Some(value)=variable(term).and_then(|name|bindings.get(name)){
+                if let Some(key)=scalar_key(pattern,position,value){return scalar.get(&key).map(Vec::as_slice).unwrap_or(&[]);}
+            }
+        }
+        for (position,term) in pattern.arguments.iter().enumerate(){
+            if let Some(key)=scalar_key(pattern,position,term){return scalar.get(&key).map(Vec::as_slice).unwrap_or(&[]);}
+        }
+    }
+    index.get(&pattern.index_key()).map(Vec::as_slice).unwrap_or(&[])
 }
 fn validate_sources(sources:&[String])->Result<(),String>{
     if sources.is_empty()||sources.iter().any(String::is_empty){Err("E_PROVENANCE: explicit nonempty source dependencies required".into())}else{Ok(())}
@@ -82,8 +107,8 @@ impl ReasonState{
         let mut ids=BTreeSet::new();for f in &facts{validate_fact(f)?;if !ids.insert(&f.id){return Err("E_ID: duplicate fact".into());}}
         let mut ids=BTreeSet::new();for r in &rules{validate_rule(r)?;if !ids.insert(&r.id){return Err("E_ID: duplicate rule".into());}}
         let revision=digest("control.semantic.inputs",&json!({"facts":facts,"rules":rules}))?;
-        let mut s=Self{schema:"asterion.control.semantic-continuation/1".into(),revision,bases:facts.clone(),rules,
-            beliefs:vec![],index:BTreeMap::new(),keys:BTreeMap::new(),deltas:VecDeque::new(),seed:None,joins:VecDeque::new(),work:0,revision_number:0};
+        let mut s=Self{schema:"asterion.control.semantic-continuation/2".into(),revision,bases:facts.clone(),rules,
+            beliefs:vec![],index:BTreeMap::new(),keys:BTreeMap::new(),scalar_index:BTreeMap::new(),scalar_join_profile:1,deltas:VecDeque::new(),seed:None,joins:VecDeque::new(),work:0,revision_number:0};
         for f in facts{s.insert(Self::from_fact(&f))?;}
         for (i,r)in s.rules.iter().enumerate(){if r.premises.is_empty(){s.joins.push_back(Join{rule:i,premise:0,candidate:0,anchor:None,bindings:Bindings::new(),support:vec![]});}}
         Ok(s)
@@ -93,6 +118,7 @@ impl ReasonState{
         let key=belief.key()?;if self.keys.contains_key(&key){return Ok(false);}
         if belief.rule.is_some(){belief.id=key.clone();}
         let slot=self.beliefs.len();self.index.entry(belief.atom.index_key()).or_default().push(slot);
+        if self.scalar_join_profile==1{add_scalar_index(&mut self.scalar_index,&belief.atom,slot);}
         self.keys.insert(key,slot);self.beliefs.push(Some(belief));self.deltas.push_back(slot);Ok(true)
     }
     pub fn complete(&self)->bool{self.deltas.is_empty()&&self.seed.is_none()&&self.joins.is_empty()}
@@ -118,7 +144,7 @@ impl ReasonState{
             else if job.anchor==Some(job.premise){job.premise+=1;job.candidate=0;next.push(job);}
             else{
                 let pattern=&rule.premises[job.premise];
-                let candidate=self.index.get(&pattern.index_key()).and_then(|v|v.get(job.candidate)).copied();
+                let candidate=candidate_slots(&self.index,&self.scalar_index,self.scalar_join_profile,pattern,&job.bindings).get(job.candidate).copied();
                 if let Some(slot)=candidate{
                     job.candidate+=1;next.push(job.clone());
                     if let Some(b)=self.beliefs.get(slot).and_then(Option::as_ref){let mut bindings=job.bindings.clone();
@@ -177,14 +203,18 @@ impl ReasonState{
         let old_to_new=old_rules.iter().map(|r|self.rules.iter().position(|v|v.id==r.id)).collect::<Vec<_>>();
         self.joins.retain_mut(|j|{let Some(next)=old_to_new.get(j.rule).copied().flatten()else{return false};
             // Rebase a paused scan after earlier indexed candidates are deleted.
-            if let Some(pattern)=old_rules[j.rule].premises.get(j.premise){if let Some(previous)=self.index.get(&pattern.index_key()){
+            if let Some(pattern)=old_rules[j.rule].premises.get(j.premise){
+                let previous=candidate_slots(&self.index,&self.scalar_index,self.scalar_join_profile,pattern,&j.bindings);
                 j.candidate=previous.iter().take(j.candidate).filter(|&&slot|self.beliefs.get(slot).is_some_and(Option::is_some)).count();
-            }}j.rule=next;
+            }j.rule=next;
             j.support.iter().filter(|&&i|i!=usize::MAX).all(|&i|self.beliefs.get(i).is_some_and(Option::is_some))});
         if let Some(mut seed)=self.seed.take(){if let Some(next)=old_to_new.get(seed.rule).copied().flatten(){seed.rule=next;self.seed=Some(seed);}else if self.beliefs.get(seed.fact).is_some_and(Option::is_some){self.deltas.push_front(seed.fact);}}
         self.deltas.retain(|&i|self.beliefs.get(i).is_some_and(Option::is_some));
-        self.index.clear();self.keys.clear();
-        for (i,b)in self.beliefs.iter().enumerate(){if let Some(b)=b{self.index.entry(b.atom.index_key()).or_default().push(i);self.keys.insert(b.key()?,i);}}
+        self.index.clear();self.keys.clear();self.scalar_index.clear();
+        for (i,b)in self.beliefs.iter().enumerate(){if let Some(b)=b{
+            self.index.entry(b.atom.index_key()).or_default().push(i);self.keys.insert(b.key()?,i);
+            if self.scalar_join_profile==1{add_scalar_index(&mut self.scalar_index,&b.atom,i);}
+        }}
         for f in facts{if self.bases.iter().any(|b|b.id==f.id){return Err("E_ID: replacement fact needs explicit source retraction or a new identity".into());}
             self.insert(Self::from_fact(&f))?;self.bases.push(f);
         }
@@ -204,7 +234,10 @@ impl ReasonState{
         self.revision_number+=1;Ok(json!({"removedBeliefSlots":removals,"remainingBeliefs":self.keys.len(),"revision":self.revision,"previousProofsPreserved":true}))
     }
     pub fn validate_resume(&self)->Result<(),String>{
-        if self.schema!="asterion.control.semantic-continuation/1"{return Err("E_VERSION: semantic continuation".into());}
+        if !matches!((self.schema.as_str(),self.scalar_join_profile),
+            ("asterion.control.semantic-continuation/1",0)|("asterion.control.semantic-continuation/2",1)){
+            return Err("E_VERSION: semantic continuation".into());
+        }
         if self.revision!=digest("control.semantic.inputs",&json!({"facts":self.bases,"rules":self.rules}))?{return Err("E_REVISION: semantic source identity changed".into());}
         let mut ids=BTreeSet::new();for f in &self.bases{validate_fact(f)?;if !ids.insert(&f.id){return Err("E_ID: checkpoint duplicate source fact".into());}}
         let mut ids=BTreeSet::new();for r in &self.rules{validate_rule(r)?;if !ids.insert(&r.id){return Err("E_ID: checkpoint duplicate rule".into());}}
@@ -213,8 +246,22 @@ impl ReasonState{
             if b.sources.is_empty()||b.sources.iter().any(String::is_empty){return Err("E_PROVENANCE: checkpoint belief source dependencies".into());}
             if b.parents.iter().any(|&p|p>=slot||!self.beliefs.get(p).is_some_and(Option::is_some)){return Err("E_CONTINUATION: checkpoint proof dependency".into());}
             if self.keys.get(&b.key()?)!=Some(&slot)||!self.index.get(&b.atom.index_key()).is_some_and(|rows|rows.contains(&slot)){return Err("E_CONTINUATION: checkpoint belief index".into());}
+            if self.scalar_join_profile==1{for(position,value)in b.atom.arguments.iter().enumerate(){
+                if let Some(key)=scalar_key(&b.atom,position,value){if !self.scalar_index.get(&key).is_some_and(|rows|rows.binary_search(&slot).is_ok()){
+                    return Err("E_CONTINUATION: checkpoint missing scalar witness".into());
+                }}
+            }}
         }}
         if self.index.values().flatten().any(|&slot|!self.beliefs.get(slot).is_some_and(Option::is_some)){return Err("E_CONTINUATION: checkpoint stale index".into());}
+        if self.scalar_join_profile==1{for(key,slots)in &self.scalar_index{
+            if slots.windows(2).any(|w|w[0]>=w[1]){return Err("E_CONTINUATION: unordered scalar witness index".into());}
+            for &slot in slots{
+                let b=self.beliefs.get(slot).and_then(Option::as_ref).ok_or("E_CONTINUATION: stale scalar witness")?;
+                if !b.atom.arguments.iter().enumerate().any(|(position,value)|scalar_key(&b.atom,position,value).as_ref()==Some(key)){
+                    return Err("E_CONTINUATION: mismatched scalar witness index".into());
+                }
+            }
+        }}
         if self.seed.as_ref().is_some_and(|s|s.fact>=self.beliefs.len())||self.deltas.iter().any(|&i|i>=self.beliefs.len()){
             return Err("E_CONTINUATION: fact cursor".into());
         }
@@ -327,5 +374,31 @@ pub fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         assert_eq!(s.query(&atom("ready",json!(["device"])),Some(4)).unwrap()["status"],"unknown");
         assert_eq!(s.query(&atom("unrelated",json!(["device"])),None).unwrap()["status"],"unknown");
         assert_eq!(s.query(&atom("imagined",json!(["device"])),None).unwrap()["status"],"conditional");
+    }
+    #[test]fn indexed_rule_closure_preserves_proofs_across_source_retraction(){
+        let mut facts=Vec::new();
+        for i in 0..80{
+            let file=format!("file-{i}");
+            facts.push(observation(&format!("declare-{i}"),"declares",json!([file,format!("symbol-{i}")]),&format!("declaration-source-{i}")));
+            facts.push(observation(&format!("locate-{i}"),"path",json!([file,format!("src/{i}.rs")]),&format!("path-source-{i}")));
+        }
+        let rules=vec![Rule{id:"source-link".into(),premises:vec![atom("declares",json!([{"var":"file"},{"var":"symbol"}])),atom("path",json!([{"var":"file"},{"var":"path"}]))],
+            conclusion:atom("location",json!([{"var":"symbol"},{"var":"path"}])),sources:vec!["original-rule".into()],epistemic:Epistemic::Trusted}];
+        let mut fast=ReasonState::new(facts.clone(),rules.clone()).unwrap();
+        let mut legacy=fast.clone();legacy.schema="asterion.control.semantic-continuation/1".into();legacy.scalar_join_profile=0;legacy.scalar_index.clear();
+        while fast.step().unwrap(){}while legacy.step().unwrap(){}
+        let conclusions=|state:&ReasonState|state.beliefs.iter().flatten().filter(|b|b.rule.is_some()).map(|b|b.atom.key()).collect::<BTreeSet<_>>();
+        assert_eq!(conclusions(&fast),conclusions(&legacy));assert_eq!(conclusions(&fast).len(),80);
+        assert!(fast.work*3<legacy.work,"indexed {}, legacy {}",fast.work,legacy.work);
+        let stop=AtomicBool::new(false);assert_eq!(verify(&facts,&rules,&fast.beliefs,&stop).unwrap()["verified"],true);
+        let mut interrupted=ReasonState::new(facts,rules.clone()).unwrap();
+        for _ in 0..500{if !interrupted.step().unwrap(){break;}}
+        interrupted=serde_json::from_str(&serde_json::to_string(&interrupted).unwrap()).unwrap();
+        interrupted.validate_resume().unwrap();
+        interrupted.revise(&BTreeSet::from(["path-source-0".into()]),&BTreeSet::new(),vec![],vec![]).unwrap();
+        interrupted.validate_resume().unwrap();while interrupted.step().unwrap(){}
+        assert_eq!(conclusions(&interrupted).len(),79);
+        assert_eq!(interrupted.query(&atom("location",json!(["symbol-0","src/0.rs"])),None).unwrap()["status"],"unknown");
+        assert_eq!(verify(&interrupted.bases,&rules,&interrupted.beliefs,&stop).unwrap()["verified"],true);
     }
 }
