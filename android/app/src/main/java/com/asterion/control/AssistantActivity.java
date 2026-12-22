@@ -68,6 +68,7 @@ public final class AssistantActivity extends Activity {
     private LinearLayout liveAnswer;
     private String liveText="";
     private boolean alive=true;
+    static final String FROM_ELYSIUM_CAMERA="com.asterion.control.FROM_ELYSIUM_CAMERA";
     private final AssistantSourceIntake sourceIntake=new AssistantSourceIntake();
     private AssistantSourceIntake.Attempt cameraAttempt;
     private android.net.Uri cameraUri;
@@ -256,12 +257,20 @@ public final class AssistantActivity extends Activity {
             researchDigests=incoming.getStringArrayListExtra("research_digests");
         incoming.removeExtra("research_term");incoming.removeExtra("research_ids");incoming.removeExtra("research_digests");
         incoming.removeExtra("research_draft"); // Discard legacy untrusted pasted source text.
+        boolean cameraObservation=state==null&&incoming.getBooleanExtra(FROM_ELYSIUM_CAMERA,false);
+        incoming.removeExtra(FROM_ELYSIUM_CAMERA); // A restored Activity cannot replay an old camera request.
         if(state==null&&researchTerm!=null){
             try{offerResearchDraft(new AssistantResearchSelection(researchTerm,researchIds,researchDigests));}
             catch(IllegalArgumentException invalid){notice("Invalid reviewed research selection.");}
             return;
         }
         restoreSavedConversation(state);
+        if(cameraObservation)root.post(()->{
+            if(!alive||isFinishing())return;
+            new AlertDialog.Builder(this).setTitle("Observe one photo with Elysium?")
+                .setMessage("Open Android’s camera only if you choose. Review the photo here before local image measurements. The photo is discarded after use; no ongoing camera recording, object recognition or action is authorized.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Open camera",(d,w)->chooseCameraImage()).show();
+        });
     }
     private void addLandingCharacter(){
         LinearLayout row=DesignSystem.horizontal(this);row.setGravity(Gravity.CENTER_VERTICAL);

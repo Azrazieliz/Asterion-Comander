@@ -1646,6 +1646,11 @@ public final class ControlCognitionActivity extends Activity {
         }));
         gap(sensors,12);sensors.addView(button("Observe current screen",()->new AlertDialog.Builder(this).setTitle("Observe the current screen?").setMessage("This reads one sample from an already authorized sharing session and available accessibility controls. It does not start sharing or infer hidden text. For another app, use Observe in Elysium's visible notification while that app is open.")
             .setNegativeButton("Cancel",null).setPositiveButton("Observe",(d,w)->observeScreen()).show()));
+        gap(sensors,12);sensors.addView(button("Observe a photo",()->{
+            if(!alive||!started||!"Presence".equals(tab))return;
+            try{startActivity(new Intent(this,AssistantActivity.class).putExtra(AssistantActivity.FROM_ELYSIUM_CAMERA,true));}
+            catch(RuntimeException unavailable){showNotice("Open Control Chat to take a reviewed photo.");}
+        }));
         gap(sensors,12);sensors.addView(button("Review Android sensor permissions",()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))));card(sensors);
         JSONObject affect=state.optJSONObject("affect");
         JSONObject personality=affect==null?null:affect.optJSONObject("personality");
