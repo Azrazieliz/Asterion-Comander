@@ -144,7 +144,10 @@ final class ControlAssistantMemory {
         JSONArray rows=new JSONArray();
         for(AssistantProjectSelection.Ref ref:selected.refs)
             rows.put(new JSONObject().put("id",ref.id()).put("name",ref.name()).put("sha256",ref.sha256()).put("bytes",ref.bytes()));
-        return new JSONObject().put("project",selected.project).put("sources",rows);
+        JSONArray repositories=new JSONArray();
+        for(AssistantProjectSelection.RepositoryRef ref:selected.repositories)repositories.put(new JSONObject()
+            .put("taskId",ref.taskId()).put("name",ref.name()).put("snapshotDigest",ref.snapshotDigest()));
+        return new JSONObject().put("project",selected.project).put("sources",rows).put("repositories",repositories);
     }
     private static AssistantProjectSelection decodeReviewedSelection(JSONObject value)throws Exception{
         if(value==null)return null;
@@ -152,7 +155,10 @@ final class ControlAssistantMemory {
         ArrayList<AssistantProjectSelection.Ref> refs=new ArrayList<>();
         for(int i=0;i<rows.length();i++){JSONObject r=rows.getJSONObject(i);
             refs.add(new AssistantProjectSelection.Ref(r.getString("id"),r.getString("name"),r.getString("sha256"),r.getLong("bytes")));}
-        return new AssistantProjectSelection(value.getString("project"),refs);
+        JSONArray repoRows=value.optJSONArray("repositories");ArrayList<AssistantProjectSelection.RepositoryRef> repositories=new ArrayList<>();
+        for(int i=0;repoRows!=null&&i<repoRows.length();i++){JSONObject r=repoRows.getJSONObject(i);
+            repositories.add(new AssistantProjectSelection.RepositoryRef(r.getString("taskId"),r.getString("name"),r.getString("snapshotDigest")));}
+        return new AssistantProjectSelection(value.getString("project"),refs,repositories);
     }
     static JSONArray projectSources(Context c,String project)throws Exception{
         synchronized(LOCK){

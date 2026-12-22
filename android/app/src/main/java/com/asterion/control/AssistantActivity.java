@@ -1746,10 +1746,11 @@ public final class AssistantActivity extends Activity {
         if(sourceIntake.active()){notice("Finish or close the current source selection first.");return;}
         AssistantConversation original=session.conversation;
         new AlertDialog.Builder(this).setTitle("Attach or manage project sources")
-            .setItems(new String[]{"Attach small text to next message","Import searchable project text (up to 2 MiB)","Manage imported project sources","Import PDF text by page range","Analyze a selected image locally","Take a photo for local analysis","Select multiple project sources for analysis"},(dialog,which)->{
+            .setItems(new String[]{"Attach small text to next message","Import searchable project text (up to 2 MiB)","Manage imported project sources","Import PDF text by page range","Analyze a selected image locally","Take a photo for local analysis","Select multiple project sources for analysis","Attach indexed repositories"},(dialog,which)->{
                 if(!idle()||original!=session.conversation)return;
                 if(which==2){showProjectSources(session.conversation.project);return;}
                 if(which==6){showReviewedProjectSelection(original.project);return;}
+                if(which==7){showReviewedRepositorySelection(original.project);return;}
                 if(which==4){chooseImage();return;}
                 if(which==5){chooseCameraImage();return;}
                 if(which==3){
@@ -1784,7 +1785,7 @@ public final class AssistantActivity extends Activity {
                     for(int i=0;i<labels.length;i++){
                         JSONObject row=sources.optJSONObject(i);
                         labels[i]=row.optString("name")+" · "+row.optLong("bytes")+" bytes";
-                        checked[i]=owner.pendingReviewedSources!=null&&owner.pendingReviewedSources.contains(row.optString("id"));
+                        checked[i]=owner.pendingSourceId.equals(row.optString("id"))||owner.pendingReviewedSources!=null&&owner.pendingReviewedSources.contains(row.optString("id"));
                     }
                     new AlertDialog.Builder(this).setTitle("Sources for one shared objective")
                         .setMultiChoiceItems(labels,checked,(d,index,selected)->checked[index]=selected)
@@ -1797,10 +1798,11 @@ public final class AssistantActivity extends Activity {
                                     chosen.add(new AssistantProjectSelection.Ref(row.getString("id"),row.getString("name"),
                                         row.getString("sha256"),row.getLong("bytes")));
                                 }
-                                if(chosen.isEmpty()){notice("Select at least one source, or cancel.");return;}
                                 AssistantProjectSelection prior=owner.pendingReviewedSources;
+                                java.util.List<AssistantProjectSelection.RepositoryRef> repos=prior==null?java.util.List.of():prior.repositories;
+                                if(chosen.isEmpty()&&repos.isEmpty()){notice("Select at least one source, or cancel.");return;}
                                 String id=owner.pendingSourceId,name=owner.pendingSourceName;
-                                owner.selectReviewedSources(new AssistantProjectSelection(scope,chosen));session.save(this);
+                                owner.selectReviewedSources(new AssistantProjectSelection(scope,chosen,repos));session.save(this);
                                 if(!session.persistenceIssue.isEmpty()){
                                     owner.pendingReviewedSources=prior;owner.pendingSourceId=id;owner.pendingSourceName=name;
                                     notice("Could not save your selection. Previous attachments were kept.");
@@ -1810,6 +1812,58 @@ public final class AssistantActivity extends Activity {
                         }).setNegativeButton("Cancel",null).show();
                 });
             }catch(Exception unavailable){runOnUiThread(()->{if(alive&&review.matches(session.conversation))notice("Encrypted sources unavailable.");});}
+        });
+    }
+    private void showReviewedRepositorySelection(String scope){
+        AssistantConversation owner=session.conversation;AssistantConversation.Review review=owner.review();String pendingId=owner.pendingSourceId;
+        session.work.execute(()->{
+            try{
+                JSONArray choices=ControlCognitionRuntime.get(this).reviewedRepositoryChoices(scope);
+                AssistantProjectSelection.Ref individual=null;
+                if(!pendingId.isEmpty()){
+                    JSONArray documents=ControlAssistantMemory.projectSources(this,scope);
+                    for(int i=0;i<documents.length();i++){JSONObject row=documents.getJSONObject(i);
+                        if(pendingId.equals(row.opt("id"))){individual=new AssistantProjectSelection.Ref(pendingId,row.getString("name"),row.getString("sha256"),row.getLong("bytes"));break;}
+                    }
+                }
+                final AssistantProjectSelection.Ref existingIndividual=individual;
+                runOnUiThread(()->{
+                    if(!alive||session.busy()||!review.matches(session.conversation)||!scope.equals(owner.project))return;
+                    if(choices.length()==0){notice("No current indexed repositories in this project. Index the original sources in Native work first.");return;}
+                    String[] labels=new String[choices.length()];boolean[] checked=new boolean[choices.length()];
+                    for(int i=0;i<labels.length;i++){
+                        JSONObject row=choices.optJSONObject(i);labels[i]=row.optString("name");
+                        if(owner.pendingReviewedSources!=null)for(AssistantProjectSelection.RepositoryRef ref:owner.pendingReviewedSources.repositories)
+                            if(ref.taskId().equals(row.opt("taskId"))&&ref.snapshotDigest().equals(row.opt("snapshotDigest")))checked[i]=true;
+                    }
+                    new AlertDialog.Builder(this).setTitle("Indexed repositories for this objective")
+                        .setMultiChoiceItems(labels,checked,(d,i,on)->checked[i]=on)
+                        .setPositiveButton("Use selected",(d,w)->{
+                            if(!managementCurrent(review)||!scope.equals(owner.project))return;
+                            try{
+                                java.util.ArrayList<AssistantProjectSelection.RepositoryRef> repos=new java.util.ArrayList<>();
+                                for(int i=0;i<checked.length;i++)if(checked[i]){
+                                    JSONObject row=choices.getJSONObject(i);
+                                    repos.add(new AssistantProjectSelection.RepositoryRef(row.getString("taskId"),row.getString("name"),row.getString("snapshotDigest")));
+                                }
+                                AssistantProjectSelection prior=owner.pendingReviewedSources;
+                                java.util.ArrayList<AssistantProjectSelection.Ref> documents=new java.util.ArrayList<>(prior==null?java.util.List.of():prior.refs);
+                                if(existingIndividual!=null)documents.add(existingIndividual);
+                                if(repos.isEmpty()&&documents.isEmpty()){notice("Select at least one repository, or cancel.");return;}
+                                String id=owner.pendingSourceId,name=owner.pendingSourceName;
+                                // A previously selected individual document remains
+                                // selected as a reviewed exact identity when possible.
+                                if(!id.isEmpty()&&existingIndividual==null){notice("The selected document is no longer available. Review it before changing the attachments.");return;}
+                                owner.selectReviewedSources(new AssistantProjectSelection(scope,documents,repos));session.save(this);
+                                if(!session.persistenceIssue.isEmpty()){
+                                    owner.pendingReviewedSources=prior;owner.pendingSourceId=id;owner.pendingSourceName=name;
+                                    notice("Could not save your selection. Previous attachments were kept.");
+                                }else session.clearReviewedContext(owner);
+                                render();composer.requestFocus();
+                            }catch(Exception invalid){notice("Selected repository identities could not be saved.");}
+                        }).setNegativeButton("Cancel",null).show();
+                });
+            }catch(Exception unavailable){runOnUiThread(()->{if(alive&&review.matches(session.conversation))notice("Native repository indexes unavailable.");});}
         });
     }
     private void showProjectSources(String scope){

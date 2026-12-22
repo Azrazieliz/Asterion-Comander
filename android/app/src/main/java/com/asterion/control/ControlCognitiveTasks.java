@@ -822,6 +822,18 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             .put("health",copy(health)).put("persistenceProblem",persistenceProblem).put("persistenceRetryable",retryableWrite);
     }
     public synchronized JSONObject task(String id)throws Exception{return publicTask(requireTask(id));}
+    /** Exact settled repository index identity, without copying its entire result on every reasoning quantum. */
+    synchronized boolean repositoryIndexCurrent(String id,String digest,String project){
+        try{
+            JSONObject row=requireTask(id),request=row.optJSONObject("request"),result=row.optJSONObject("result");
+            return !active.containsKey(id)&&java.util.Set.of("completed","blocked").contains(row.optString("status"))&&
+                !row.optBoolean("deletionPending",false)&&row.optString("requestedControl","").isEmpty()&&
+                request!=null&&ControlRepositoryAcquisition.OPERATION.equals(request.opt("operation"))&&
+                project.equals(request.opt("project"))&&Boolean.TRUE.equals(request.opt("ownerRepositoryPermission"))&&
+                ControlRepositoryAcquisition.retained(request)&&result!=null&&"indexed".equals(result.opt("state"))&&
+                Boolean.TRUE.equals(result.opt("complete"))&&digest.equals(result.opt("snapshotDigest"));
+        }catch(Exception unavailable){return false;}
+    }
     /** Read only immutable candidate identity at the audio publication fence.
      * Never copy the full acquired lexicon on each delivered PCM chunk. */
     synchronized boolean readingCandidateCurrent(String id,String revision){

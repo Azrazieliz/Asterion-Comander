@@ -7,21 +7,37 @@ import java.util.List;
  * Store only reviewed identities; actual bytes stay in their encrypted owner. */
 final class AssistantProjectSelection {
     record Ref(String id,String name,String sha256,long bytes){}
+    record RepositoryRef(String taskId,String name,String snapshotDigest){}
     final String project;
     final List<Ref> refs;
+    final List<RepositoryRef> repositories;
     AssistantProjectSelection(String project,List<Ref> refs){
-        if(project==null||project.isBlank()||refs==null||refs.isEmpty())throw new IllegalArgumentException("empty_project_selection");
+        this(project,refs,List.of());
+    }
+    AssistantProjectSelection(String project,List<Ref> refs,List<RepositoryRef> repositories){
+        if(project==null||project.isBlank()||refs==null||repositories==null||(refs.isEmpty()&&repositories.isEmpty()))throw new IllegalArgumentException("empty_project_selection");
         HashSet<String> ids=new HashSet<>();
         for(Ref r:refs){
             if(r==null||r.id()==null||!r.id().matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")||
                 r.name()==null||r.name().isBlank()||r.sha256()==null||!r.sha256().matches("[0-9a-f]{64}")||
                 r.bytes()<0||!ids.add(r.id()))throw new IllegalArgumentException("invalid_project_source_selection");
         }
-        this.project=project;this.refs=List.copyOf(refs);
+        HashSet<String> taskIds=new HashSet<>();
+        for(RepositoryRef repository:repositories){
+            if(repository==null||repository.taskId()==null||!repository.taskId().matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")||
+                repository.name()==null||repository.name().isBlank()||repository.snapshotDigest()==null||
+                !repository.snapshotDigest().matches("[0-9a-f]{64}")||!taskIds.add(repository.taskId()))
+                throw new IllegalArgumentException("invalid_repository_selection");
+        }
+        this.project=project;this.refs=List.copyOf(refs);this.repositories=List.copyOf(repositories);
     }
     boolean contains(String id){return refs.stream().anyMatch(r->r.id().equals(id));}
     long bytes(){
         long count=0;for(Ref r:refs)count=Math.addExact(count,r.bytes());return count;
     }
-    String summary(){return refs.size()+" reviewed project source"+(refs.size()==1?"":"s");}
+    String summary(){
+        String documents=refs.isEmpty()?"":refs.size()+" reviewed project source"+(refs.size()==1?"":"s");
+        String repos=repositories.isEmpty()?"":repositories.size()+" indexed repositor"+(repositories.size()==1?"y":"ies");
+        return documents.isEmpty()?repos:repos.isEmpty()?documents:documents+" + "+repos;
+    }
 }

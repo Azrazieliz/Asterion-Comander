@@ -359,6 +359,19 @@ public final class ControlCognitionRuntime {
         JSONObject request=ControlRepositoryAcquisition.request(cognition,project,repositoryId,revision,sources);
         return submit(new JSONObject().put("objective","Index repository "+repositoryId+" at "+revision).put("request",request),false,true);
     }
+    JSONArray reviewedRepositoryChoices(String project)throws Exception{
+        JSONArray result=new JSONArray(),rows=tasks.snapshot().optJSONArray("tasks");
+        for(int i=0;rows!=null&&i<rows.length();i++){
+            JSONObject row=rows.optJSONObject(i),choice=ControlRepositoryEvidence.selection(row,project);
+            if(choice==null)continue;
+            try{ControlRepositoryAcquisition.validateCurrent(cognition,row.getJSONObject("request"));result.put(choice);}
+            catch(Exception unavailable){/* Withdrawn index sources are not selectable. */}
+        }
+        return result;
+    }
+    ControlRepositoryEvidence.Admission reviewedRepository(String project,String taskId,String snapshotDigest)throws Exception{
+        return ControlRepositoryEvidence.open(tasks,cognition,project,taskId,snapshotDigest);
+    }
     String submitRepositoryRepair(String indexTaskId,String indexDigest,JSONObject entry,JSONArray referenceEntries,JSONArray observations,JSONArray checks)throws Exception{
         return submitRepositoryRepair(indexTaskId,indexDigest,entry,referenceEntries,observations,checks,referenceEntries!=null&&referenceEntries.length()==0);
     }

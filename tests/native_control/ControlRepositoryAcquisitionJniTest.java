@@ -124,6 +124,19 @@ public final class ControlRepositoryAcquisitionJniTest {
         String rustIndex=runtime.submitRetainedRepository("Repository integration","owner/mixed-rust","commit-three",List.of(rust,other));
         JSONObject rustIndexed=await(work,rustIndex),rustIndexResult=rustIndexed.getJSONObject("result");
         check("indexed".equals(rustIndexResult.opt("state"))&&rustIndexResult.getBoolean("complete"),"Mixed Rust source index did not finish");
+        JSONArray choices=runtime.reviewedRepositoryChoices("Repository integration");
+        check(choices.toString().contains(rustIndex)&&runtime.reviewedRepositoryChoices("Separate project").length()==0,"Repository evidence crossed project scope");
+        ControlRepositoryEvidence.Admission admitted=runtime.reviewedRepository("Repository integration",rustIndex,rustIndexResult.getString("snapshotDigest"));
+        JSONObject reviewedRequest=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("objectiveId","reviewed-native-repo")
+            .put("requestId","reviewed-native-repo").put("conversation_id","reviewed-native-repo-chat").put("project","Repository integration")
+            .put("language","en").put("text","What does Nexus read?");
+        JSONObject reviewed=runtime.converseReviewedEvidence(reviewedRequest,null,admitted.evidence(),admitted.lease()::current,false,()->false);
+        check(reviewed.getJSONObject("reviewedEvidence").getInt("sourcesIntegrated")==2&&!reviewed.getBoolean("externalEffectsAuthorized"),"Actual retained source index was not integrated within the reviewed native objective");
+        JSONArray evidenceFacts=reviewed.getJSONObject("context").getJSONObject("knowledge").getJSONArray("bases");boolean declaration=false;
+        for(int i=0;i<evidenceFacts.length();i++){JSONObject f=evidenceFacts.getJSONObject(i),atom=f.getJSONObject("atom");
+            if("declares".equals(atom.opt("predicate"))&&"build".equals(atom.getJSONArray("arguments").optString(1))&&"observed".equals(f.opt("epistemic")))declaration=true;}
+        check(declaration,"Actual indexed Rust declaration is not accessible to shared reasoning");
+        check(!admitted.evidence().toString().contains(marker),"Reviewed index copied unrelated original source bytes");
         JSONObject rustEntry=new JSONObject().put("language","rust").put("path","src/task.rs").put("symbol","build"),rustCaller=new JSONObject().put("language","rust").put("path","src/task.rs").put("symbol","compose");
         JSONArray rustRefs=new JSONArray().put(new JSONObject().put("language","rust").put("path","src/task.rs").put("symbol","reference"));
         JSONArray rustCases=new JSONArray().put(new JSONObject().put("entry",rustEntry).put("cases",new JSONArray().put(observation("held-rust-target","evaluation","élan",false))))
@@ -144,6 +157,12 @@ public final class ControlRepositoryAcquisitionJniTest {
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",other.sourceId()));
         removed=false;try{work.task(rustRepair);}catch(IllegalArgumentException expected){removed=true;}check(removed,"Revoked mixed snapshot unit left Rust repair accessible");
         check(!suggestion.current(runtime.snapshot()),"Withdrawn source left an exact Elysium suggestion current");
+        check(!admitted.lease().current(),"Original source revocation left reviewed repository evidence available");
+        boolean revokedReviewDenied=false;
+        try{runtime.converseReviewedEvidence(new JSONObject(reviewedRequest.toString()).put("objectiveId","reviewed-repo-followup").put("requestId","reviewed-repo-followup"),
+            reviewed.getJSONObject("context"),new JSONArray(),admitted.lease()::current,false,()->false);}
+        catch(SecurityException expected){revokedReviewDenied=true;}
+        check(revokedReviewDenied,"Revoked repository context was reused in a later turn");
         check(!runtime.snapshot().getJSONObject("affect").getJSONObject("interests").has("cognition.engineering.repository.repair_workflow"),"Revoked repair source left Elysium's derived interest behind");
         System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true)
             .put("androidDeviceExecuted",false).put("generalIntelligenceQualified",false));

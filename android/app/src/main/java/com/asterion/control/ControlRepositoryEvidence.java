@@ -1,0 +1,104 @@
+package com.asterion.control;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
+
+/** Reviewed native index evidence, without copying original repository bytes
+ * or granting repository execution, mutation or publication authority. */
+final class ControlRepositoryEvidence {
+    private ControlRepositoryEvidence(){}
+    record Lease(ControlCognitiveTasks tasks,ControlCognitiveStore store,String taskId,String digest,String project,JSONObject request){
+        boolean current(){
+            try{
+                if(!tasks.repositoryIndexCurrent(taskId,digest,project))return false;
+                ControlRepositoryAcquisition.validateCurrent(store,request);return tasks.repositoryIndexCurrent(taskId,digest,project);
+            }catch(Exception revoked){return false;}
+        }
+    }
+    record Admission(Lease lease,JSONArray evidence){}
+    static JSONObject selection(JSONObject task,String project)throws Exception{
+        JSONObject request=task==null?null:task.optJSONObject("request"),result=task==null?null:task.optJSONObject("result");
+        if(request==null||result==null||!ControlRepositoryAcquisition.OPERATION.equals(request.opt("operation"))||
+            !ControlRepositoryAcquisition.retained(request)||!Boolean.TRUE.equals(request.opt("ownerRepositoryPermission"))||
+            !project.equals(request.opt("project"))||!Set.of("blocked","completed").contains(task.optString("status"))||
+            !Boolean.TRUE.equals(result.opt("complete"))||!"indexed".equals(result.opt("state"))||
+            task.optBoolean("workerActive",false)||task.optBoolean("deletionPending",false)||!task.optString("requestedControl","").isEmpty()||
+            !result.optString("snapshotDigest").matches("[0-9a-f]{64}"))return null;
+        return new JSONObject().put("taskId",task.getString("id")).put("snapshotDigest",result.getString("snapshotDigest"))
+            .put("name",request.getString("repositoryId")+" @ "+request.getString("repositoryRevision"));
+    }
+    private static void fact(JSONArray facts,Set<String> seen,String root,String predicate,String epistemic,Object... arguments)throws Exception{
+        JSONArray list=new JSONArray().put(root);for(Object argument:arguments)list.put(argument);
+        JSONObject atom=new JSONObject().put("predicate",predicate).put("arguments",list).put("negative",false);
+        String id="repository-observation:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("atom",atom).put("epistemic",epistemic));
+        if(seen.add(id))facts.put(new JSONObject().put("id",id).put("atom",atom).put("epistemic",epistemic).put("sources",new JSONArray().put(root)));
+    }
+    static Admission open(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String id,String digest)throws Exception{
+        JSONObject task=tasks.task(id),choice=selection(task,project);
+        if(choice==null||!digest.equals(choice.opt("snapshotDigest")))throw new SecurityException("reviewed_repository_index_revoked");
+        JSONObject request=task.getJSONObject("request"),result=task.getJSONObject("result");
+        Lease lease=new Lease(tasks,store,id,digest,project,request);
+        if(!lease.current())throw new SecurityException("reviewed_repository_index_revoked");
+        JSONArray references=request.getJSONArray("repositoryReferences"),manifest=result.getJSONArray("sourceManifest"),units=result.getJSONArray("units");
+        if(references.length()!=manifest.length()||references.length()!=units.length())throw new SecurityException("reviewed_repository_index_extent_changed");
+        HashMap<String,JSONObject> byPath=new HashMap<>(),pins=new HashMap<>();
+        for(int i=0;i<references.length();i++){JSONObject ref=references.getJSONObject(i);if(byPath.put(ref.getString("path"),ref)!=null)throw new SecurityException("repository_duplicate_path");}
+        for(int i=0;i<manifest.length();i++){JSONObject pin=manifest.getJSONObject(i);if(pins.put(pin.getString("path"),pin)!=null)throw new SecurityException("repository_duplicate_manifest_path");}
+        JSONArray evidence=new JSONArray();HashSet<String> seenUnits=new HashSet<>();
+        HashMap<String,JSONArray> pathFacts=new HashMap<>();HashMap<String,HashSet<String>> pathSeen=new HashMap<>();HashMap<String,String> roots=new HashMap<>();
+        for(int i=0;i<units.length();i++){
+            JSONObject unit=units.getJSONObject(i);String path=unit.getString("path");JSONObject ref=byPath.get(path),pin=pins.get(path);
+            if(!seenUnits.add(path)||ref==null||pin==null||!ref.getString("sourceSha256").equals(pin.opt("sourceSha256"))||
+                !ref.getString("sourceSha256").equals(unit.opt("sourceSha256"))||
+                !pin.optString("language").equals(unit.optString("language")))throw new SecurityException("reviewed_repository_index_source_identity_changed");
+            String root="reviewed-repository:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("index",digest).put("source",ref.getString("sourceId")).put("path",path));
+            JSONArray facts=new JSONArray();HashSet<String> seen=new HashSet<>();pathFacts.put(path,facts);pathSeen.put(path,seen);roots.put(path,root);
+            fact(facts,seen,root,"repository_source","observed",request.getString("repositoryId"),request.getString("repositoryRevision"),path);
+            fact(facts,seen,root,"source_language","observed",pin.optString("language"));
+            fact(facts,seen,root,"source_index_status","observed",unit.optString("status"));
+            if(!"indexed".equals(unit.opt("status")))continue;
+            JSONObject file=unit.getJSONObject("file");
+            if(!ref.getString("sourceSha256").equals(file.opt("source_sha256"))||!path.equals(file.opt("path")))throw new SecurityException("reviewed_repository_file_receipt_changed");
+            JSONArray symbols=file.optJSONArray("symbols"),dependencies=unit.optJSONArray("dependencies"),calls=unit.optJSONArray("calls");
+            for(int j=0;symbols!=null&&j<symbols.length();j++){
+                JSONObject row=symbols.getJSONObject(j);String name=row.optString("name"),kind=row.optString("kind");
+                if(!name.isBlank()&&!kind.isBlank())fact(facts,seen,root,"declares","observed",name,kind);
+            }
+            for(int j=0;dependencies!=null&&j<dependencies.length();j++){
+                String name=dependencies.getJSONObject(j).optString("target");if(!name.isBlank())fact(facts,seen,root,"imports","observed",name);
+            }
+            for(int j=0;calls!=null&&j<calls.length();j++){
+                JSONObject row=calls.getJSONObject(j);String target=row.optString("target");
+                if(!target.isBlank()&&row.optLong("line",-1)>0)fact(facts,seen,root,"contains_call_site","observed",target,row.getLong("line"));
+            }
+        }
+        JSONArray links=result.optJSONArray("links");
+        for(int i=0;links!=null&&i<links.length();i++){
+            JSONObject link=links.getJSONObject(i);String path=link.optString("path"),target=link.optString("target"),root=roots.get(path);
+            if(root==null||!"call-site".equals(link.opt("kind"))||target.isBlank()||!Boolean.FALSE.equals(link.opt("runtimeBindingEstablished")))continue;
+            JSONArray candidates=link.optJSONArray("candidateSymbols");
+            for(int j=0;candidates!=null&&j<candidates.length();j++){
+                JSONObject candidate=candidates.getJSONObject(j);String other=roots.get(candidate.optString("path"));
+                if(other!=null&&candidate.opt("symbol") instanceof String symbol&&!symbol.isBlank())
+                    fact(pathFacts.get(path),pathSeen.get(path),root,"candidate_source_reference","hypothesis",target,other,symbol);
+            }
+        }
+        for(int i=0;i<units.length();i++){
+            String path=units.getJSONObject(i).getString("path"),root=roots.get(path);JSONObject ref=byPath.get(path);
+            String text="Native source index "+digest+" for "+path+"; exact original source SHA-256 "+ref.getString("sourceSha256")+". Syntax observations only, no runtime binding qualification.";
+            String sha=sha(text);
+            evidence.put(new JSONObject().put("sourceRoot",root).put("sourceRevision",ref.getString("sourceRevision"))
+                .put("sourceSha256",sha).put("kind","typed-observation").put("text",text).put("facts",pathFacts.get(path)));
+        }
+        if(!lease.current())throw new SecurityException("reviewed_repository_index_revoked");
+        return new Admission(lease,evidence);
+    }
+    // Avoid coupling host-only repository evidence to Android view classes.
+    private static String sha(String text)throws Exception{
+            byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder out=new StringBuilder(64);for(byte b:digest)out.append(String.format(java.util.Locale.ROOT,"%02x",b&255));return out.toString();
+    }
+}
