@@ -13,6 +13,7 @@ pub mod temporal_evidence;
 pub mod temporal_confidence;
 pub mod temporal_artifact;
 pub mod temporal_admission;
+pub mod offline_corpus;
 pub mod resample;
 pub mod source_profile;
 pub mod synthesis;

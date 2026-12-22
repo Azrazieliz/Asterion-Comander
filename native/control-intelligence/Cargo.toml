@@ -11,6 +11,12 @@ path = "src/bin/control-kernel.rs"
 [[bin]]
 name = "control-voice-fit"
 path = "src/bin/control-voice-fit.rs"
+[[bin]]
+name = "control-voice-score"
+path = "src/bin/control-voice-score.rs"
+[[bin]]
+name = "control-voice-calibrate"
+path = "src/bin/control-voice-calibrate.rs"
 [dependencies]
 asterion-store = { path = "../../shared/asterion-files/native" }
 serde = { version = "1", features = ["derive"] }
