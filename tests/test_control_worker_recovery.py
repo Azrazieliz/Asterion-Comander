@@ -283,3 +283,30 @@ def test_precommitted_command_rejects_mismatched_fingerprint(tmp_path,monkeypatc
     receipt=json.loads((tmp_path/"results"/"different-receipt.json").read_text())
     assert receipt["status"]=="uncertain" and receipt["ok"] is False
     assert calls==["pc_command","pc_job_status"]
+
+
+def test_saved_script_batch_waits_for_exact_child_receipts(tmp_path,monkeypatch):
+    from asterion_remote.durable_commands import fingerprint
+    active=prepare(tmp_path,monkeypatch)
+    request={"id":"owner-sequential-scripts","op":"pc_script_parallel",
+             "params":{"mode":"sequential","jobs":[{"script_id":"first"},{"script_id":"second"}]}}
+    (active/"owner-sequential-scripts.json").write_text(json.dumps(request),encoding="utf8")
+    binding=control.github_bridge.pc_execution_binding(request)
+    calls=[]
+    def dispatch(item,key):
+        calls.append(item["op"])
+        complete=item["op"]=="pc_script_batch_status"
+        jobs=[{"id":fingerprint({"batch":binding["id"],"ordinal":i})[:32],
+               "durable_contract":1,"phase":"finished" if complete else "waiting",
+               "exit_code":0 if complete else None,"stop_requested":False} for i in range(2)]
+        if complete:assert item["params"]["batch_id"]==binding["id"]
+        return {**binding,"kind":"command_batch","durable_contract":1,
+                "phase":"finished" if complete else "claimed","stop_requested":False,"jobs":jobs}
+    monkeypatch.setattr(control,"run",dispatch)
+    control.cycle("private-key")
+    path=tmp_path/"results"/"owner-sequential-scripts.json"
+    assert json.loads(path.read_text())["status"]=="accepted"
+    control.cycle("private-key")
+    receipt=json.loads(path.read_text())
+    assert receipt["status"]=="complete" and len(receipt["result"]["children"])==2
+    assert calls==["pc_script_parallel","pc_script_batch_status"]
