@@ -23,6 +23,14 @@ fn dispatch_with_authority(mut request: Value, host_continuation:bool) -> Result
     if operation.starts_with("cognition.")&&!host_continuation&&["checkpoint","generationCheckpoint","rebaseContext","nativeLearning","discourse"].iter().any(|key|request.get(*key).is_some()){
         return Err("E_PERMISSION: cognitive continuations require authenticated host storage; request payloads cannot grant that authority".into());
     }
+    // The existing host continuation authorization above is deliberately
+    // unchanged. A learning request uniquely owns its potentially large
+    // checkpoint; transfer it to native fitting instead of cloning it.
+    if operation=="cognition.language.learn"{
+        let mut work=json!({});
+        if let Some(id)=request.get("requestId"){work["requestId"]=id.clone();}
+        return foundation::with_work(&work,|signal|cognition::language::execute_learning_owned(request,signal));
+    }
     match operation.split('.').next().unwrap_or("") {
         "voice" => voice::execute(&request, false),
         "foundation" => foundation::execute(&request),
@@ -82,7 +90,7 @@ fn invoke_with_authority(input: &str, host_continuation:bool) -> String {
         if host_continuation{dispatch_host(value)}else{dispatch(value)}
     }));
     let envelope = match outcome {
-        Ok(Ok(result)) => json!({"ok":true,"result":result}),
+        Ok(Ok(result)) => {let mut envelope=json!({"ok":true});envelope["result"]=result;envelope},
         Ok(Err(error)) => json!({"ok":false,"error":error}),
         Err(_) => json!({"ok":false,"error":"E_INTERNAL: contained native failure"}),
     };

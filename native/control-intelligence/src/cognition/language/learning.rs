@@ -35,10 +35,24 @@ fn bytes<T:Serialize>(value:&T)->Result<u64,String>{
     serde_json::to_writer(&mut counter,value).map_err(|e|e.to_string())?;
     Ok(counter.0.saturating_mul(4).saturating_add(256))
 }
-fn seal(state:&mut State)->Result<Value,String>{
+// Transfer the retained aligned rows into the canonical checkpoint rather
+// than create a second DOM for them. Verification borrows them back after
+// hashing; publication moves them into the response. Both encode the same
+// normalized /1 checkpoint, including the original empty digest field.
+fn seal(state:&mut State,retain_rows:bool)->Result<Value,String>{
     state.state_digest.clear();
-    let mut encoded=serde_json::to_value(&*state).map_err(|e|e.to_string())?;
-    state.state_digest=digest("control-language-learning-checkpoint",&encoded)?;
+    let mut encoded={
+        let rows=std::mem::replace(&mut state.observations,Value::Null);
+        // Keep the large rows out of serialization only while forming the
+        // small checkpoint skeleton. Restore before making the exact digest.
+        let skeleton=serde_json::to_value(&*state).map_err(|e|e.to_string());
+        state.observations=rows;
+        skeleton?
+    };
+    encoded["observations"]=std::mem::replace(&mut state.observations,Value::Null);
+    let sealed=digest("control-language-learning-checkpoint",&encoded);
+    if retain_rows||sealed.is_err(){state.observations=encoded["observations"].take();}
+    state.state_digest=sealed?;
     encoded["stateDigest"]=json!(state.state_digest);
     Ok(encoded)
 }
@@ -46,6 +60,13 @@ fn charge(state:&mut State,consumed:&mut u64,work:u64)->Result<(),String>{state.
 fn physical(error:&str)->bool{["E_RESOURCE","E_BUDGET","E_LIMIT","E_CANCELLED"].iter().any(|prefix|error.starts_with(prefix))}
 
 pub(super) fn learn(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    learn_with_checkpoint(request,request.get("checkpoint").cloned(),cancel)
+}
+pub(super) fn learn_owned(mut request:Value,cancel:&AtomicBool)->Result<Value,String>{
+    let checkpoint=request.as_object_mut().ok_or("E_LANGUAGE_INPUT: corpus learning request")?.remove("checkpoint");
+    learn_with_checkpoint(&request,checkpoint,cancel)
+}
+fn learn_with_checkpoint(request:&Value,checkpoint:Option<Value>,cancel:&AtomicBool)->Result<Value,String>{
     let documents=request.get("documents");let observations=request.get("observations");
     if documents.is_some()==observations.is_some(){return Err("E_LANGUAGE_INPUT: exactly one original documents or aligned observations sequence".into());}
     let sources=documents.or(observations).and_then(Value::as_array).ok_or("E_LANGUAGE_INPUT: source sequence")?;
@@ -55,10 +76,10 @@ pub(super) fn learn(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut criteria=request["policy"].clone();let fields=criteria.as_object_mut().ok_or("E_LANGUAGE_INPUT: acquisition policy")?;
     fields.retain(|key,_|!key.starts_with("maximum")&&key!="grammarLimits");
     let identity=digest("control-language-learning-input",&json!({"documents":documents,"observations":observations,"criteria":criteria}))?;
-    let mut state=if let Some(value)=request.get("checkpoint"){
-        let mut state:State=serde_json::from_value(value.clone()).map_err(|e|format!("E_LANGUAGE_LEARNING_CHECKPOINT: {e}"))?;
+    let mut state=if let Some(value)=checkpoint{
+        let mut state:State=serde_json::from_value(value).map_err(|e|format!("E_LANGUAGE_LEARNING_CHECKPOINT: {e}"))?;
         if !state.observations.is_array()||state.schema!="asterion.control.language.learn/1"||state.input_digest!=identity{return Err("E_LANGUAGE_LEARNING_CHECKPOINT: changed original sources or acceptance criteria".into());}
-        let expected=state.state_digest.clone();seal(&mut state)?;if expected!=state.state_digest{return Err("E_LANGUAGE_LEARNING_CHECKPOINT: corrupted serialized computation".into());}state
+        let expected=state.state_digest.clone();seal(&mut state,true)?;if expected!=state.state_digest{return Err("E_LANGUAGE_LEARNING_CHECKPOINT: corrupted serialized computation".into());}state
     }else{State{schema:"asterion.control.language.learn/1".into(),input_digest:identity,phase:"sources".into(),source_cursor:0,byte_offset:0,sentence_ordinal:0,document_open:false,
         english_relational_default:documents.is_some(),
         observations:Value::Array(Vec::new()),source_documents:Vec::new(),unresolved_alignments:Vec::new(),acquisition:None,selection_cursor:0,selection_checkpoint:None,selection:Vec::new(),
@@ -181,7 +202,7 @@ pub(super) fn learn(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "importedObservations":state.source_observations,"selectionCursor":state.selection_cursor,"inductionAttempts":state.induction_attempts,"committedInductionSteps":state.committed_induction_steps,"grammarPhase":state.grammar_fit.as_ref().map(|fit|fit.phase.clone()),"residentEstimateBytes":resident});
     let model=if complete{acquired.map(|v|v["model"].clone()).unwrap_or(Value::Null)}else{Value::Null};
     let surface=if complete{acquired.map(|v|v["surfaceSelection"].clone()).unwrap_or(Value::Null)}else{Value::Null};
-    let checkpoint=if complete{Value::Null}else{seal(&mut state)?};
+    let checkpoint=if complete{Value::Null}else{seal(&mut state,false)?};
     let admission_reason=match suspension{Some("induction-resource"|"selection-resource")=>Some(if diagnostic.as_deref().is_some_and(|error|error.contains("memory")){"memory"}else if diagnostic.as_deref().is_some_and(|error|error.starts_with("E_CANCELLED")){"cancelled"}else{"primitive-grant"}),_=>suspension};
     let mut result=json!({"state":status,"phase":state.phase,"model":model,"progress":progress,"suspension":suspension,"reason":admission_reason,"diagnostic":diagnostic,"policyBoundary":policy_boundary(diagnostic.as_deref()),
         "surfaceSelectionState":surface_state,"surfaceSelection":surface,"semanticSelection":state.selection,"semanticSelectionExact":semantic_exact,

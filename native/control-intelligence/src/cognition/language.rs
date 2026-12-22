@@ -74,6 +74,12 @@ fn cancelled(cancel: &AtomicBool) -> Result<(), String> {
     if cancel.load(Ordering::Acquire) { Err("E_CANCELLED: native language computation".into()) } else { Ok(()) }
 }
 
+// Only the already-authorized dispatch boundary hands over an owned request.
+pub(crate) fn execute_learning_owned(request:Value,cancel:&AtomicBool)->Result<Value,String>{
+    cancelled(cancel)?;
+    learning::learn_owned(request,cancel)
+}
+
 pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     cancelled(cancel)?;
     match text(request, "operation")? {
