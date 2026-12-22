@@ -20,6 +20,7 @@ final class ControlLanguageWorkPreview {
             case "cognition.language.translate" -> "Translation";
             case "cognition.language.learn","cognition.language.acquire","cognition.language.acquire_conllu" -> "Language learning";
             case "cognition.language.import_conllu" -> "Language data import";
+            case "cognition.language.import_corpus_lexical" -> "Original word-form evidence";
             case "cognition.language.verify_tree" -> "Meaning check";
             case "cognition.language.bootstrap" -> "Starter vocabulary";
             case "cognition.language.extend_lexicon" -> "Vocabulary update";
@@ -38,7 +39,9 @@ final class ControlLanguageWorkPreview {
         return limit<=0?"":text.length()<=limit?text:UNKNOWN.length()<=limit?UNKNOWN:"…";
     }
     private static String describe(String op,JSONObject task){
-        if(!"blocked".equals(task.opt("status"))&&!"completed".equals(task.opt("status")))
+        boolean pausedLearning="cognition.language.learn".equals(op)&&"paused".equals(task.opt("status"))
+            &&"checkpoint_paused".equals(task.opt("reason"));
+        if(!pausedLearning&&!"blocked".equals(task.opt("status"))&&!"completed".equals(task.opt("status")))
             return "No current language result to show.";
         JSONObject r=task.optJSONObject("result");
         if(r==null||r.has("hostRejectedResult"))return UNKNOWN;
@@ -64,7 +67,11 @@ final class ControlLanguageWorkPreview {
         JSONObject boundary=r.optJSONObject("policyBoundary");
         if("native-profile".equals(r.opt("blockKind"))||boundary!=null&&Boolean.FALSE.equals(boundary.opt("renewableByPrimitiveGrant"))
             ||"incomplete-profile".equals(r.opt("state")))return "The current language rules don’t support this request yet.";
-        if("suspended".equals(r.opt("state")))return "Unfinished: "+label(op)+".";
+        if("suspended".equals(r.opt("state"))){
+            if("cognition.language.learn".equals(op))return retainedLearningProgress(r,pausedLearning);
+            return "Unfinished: "+label(op)+".";
+        }
+        if(pausedLearning)return UNKNOWN;
         return switch(op){
             case "cognition.language.translate" -> translation(r);
             case "cognition.language.parse" -> interpretation(r,"");
@@ -102,6 +109,7 @@ final class ControlLanguageWorkPreview {
                 &&Boolean.FALSE.equals(r.opt("generalLanguageQualified"))&&r.optJSONObject("model")!=null
                 ?"A word form update was proposed. No permanent change was confirmed.":UNKNOWN;
             case "cognition.language.import_conllu" -> imported(r);
+            case "cognition.language.import_corpus_lexical" -> importedLexical(r);
             case "cognition.language.verify_tree" -> "verified-semantic-derivation".equals(r.opt("state"))
                 &&Boolean.FALSE.equals(r.opt("worldFactVerified"))?"The derivation was checked. Its meaning is not a verified fact.":UNKNOWN;
             default -> UNKNOWN;
@@ -179,6 +187,38 @@ final class ControlLanguageWorkPreview {
             ||!Boolean.TRUE.equals(r.opt("semanticSelectionExact"))||!Boolean.FALSE.equals(r.opt("selectionParametersUpdated"))
             ||examples==null||examples.length()==0)return UNKNOWN;
         return "A fit was reported for the supplied examples. General language ability is not verified.";
+    }
+    private static Long progressCount(JSONObject progress,String key){
+        Object value=progress.opt(key);
+        if(!(value instanceof Long||value instanceof Integer))return null;
+        long count=((Number)value).longValue();return count<0?null:count;
+    }
+    private static String retainedLearningProgress(JSONObject r,boolean paused){
+        if(!limited(r)||!Boolean.FALSE.equals(r.opt("selectionParametersUpdated"))
+            ||!Boolean.TRUE.equals(r.opt("continuationInTaskCheckpoint"))
+            ||!"resource-admission".equals(r.opt("blockKind"))||!r.isNull("model"))return "Unfinished: Language learning.";
+        JSONObject p=r.optJSONObject("progress");
+        if(p==null)return UNKNOWN;
+        Long rows=progressCount(p,"importedObservations"),fit=progressCount(p,"committedInductionSteps");
+        Long checked=progressCount(p,"selectionCursor"),work=progressCount(p,"totalWork");
+        if(rows==null||fit==null||checked==null||work==null||rows>work||fit>work||checked>rows)return UNKNOWN;
+        String stage=switch(r.optString("phase")){
+            case "sources" -> "Source alignment";
+            case "induction" -> "Grammar fitting";
+            case "semantics" -> "Semantic fitting";
+            case "selection" -> "Independent comparison";
+            default -> null;
+        };
+        if(stage==null)return UNKNOWN;
+        return (paused?"Paused with saved progress. ":"Unfinished. ")+stage+": "+rows+" aligned observations, "
+            +fit+" grammar steps, "+checked+" selection examples checked. General language ability is not verified.";
+    }
+    private static String importedLexical(JSONObject r){
+        JSONArray rows=r.optJSONArray("observations"),issues=r.optJSONArray("unresolvedAlignments");
+        if(!limited(r)||!"imported".equals(r.opt("state"))||!Boolean.FALSE.equals(r.opt("selectionUsedToFit"))
+            ||!Boolean.FALSE.equals(r.opt("canonicalWrite"))||rows==null||issues==null)return UNKNOWN;
+        return rows.length()+" exact original word-form observations imported; "+issues.length()
+            +(issues.length()==1?" source sentence has":" source sentences have")+" unresolved alignments. This does not establish text understanding.";
     }
     private static String imported(JSONObject r){
         JSONArray rows=r.optJSONArray("observations");

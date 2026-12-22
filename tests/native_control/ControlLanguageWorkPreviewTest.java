@@ -110,6 +110,20 @@ public final class ControlLanguageWorkPreviewTest {
         preview(task("acquire_corpus_morphology",evidence("fitted").put("selectionUsedToFit",false)
             .put("lexicalObservationCount","2")),"not confirmed");
         preview(task("acquire_morphology",evidence("fitted").put("canonicalWrite",false)),"word form","no permanent");
+        JSONObject learningProgress=task("learn",evidence("suspended").put("phase","induction")
+            .put("selectionParametersUpdated",false).put("continuationInTaskCheckpoint",true)
+            .put("progress",new JSONObject().put("importedObservations",22).put("committedInductionSteps",7)
+                .put("selectionCursor",0).put("totalWork",32)));
+        learningProgress.getJSONObject("result").put("blockKind","resource-admission").put("model",JSONObject.NULL);
+        preview(learningProgress,"grammar fitting","22 aligned observations","7 grammar steps","not verified");
+        preview(learningProgress.put("status","paused").put("reason","checkpoint_paused"),"paused with saved progress","22 aligned observations");
+        learningProgress.getJSONObject("result").getJSONObject("progress").put("selectionCursor",23);
+        preview(learningProgress,"not confirmed");
+        JSONObject lexical=task("import_corpus_lexical",evidence("imported").put("canonicalWrite",false)
+            .put("selectionUsedToFit",false).put("observations",new JSONArray().put(SECRET).put(SECRET))
+            .put("unresolvedAlignments",new JSONArray().put(SECRET)));
+        preview(lexical,"2 exact original word-form observations","1 source sentence","does not establish");
+        lexical.getJSONObject("result").put("canonicalWrite",true);preview(lexical,"not confirmed");
         JSONObject doc=new JSONObject().put("state","completed").put("complete",true)
             .put("sourceTruthIndependentlyEstablished",false).put("externalEffectsAuthorized",false)
             .put("independentQualification",false).put("records",new JSONArray().put(SECRET).put(SECRET))
