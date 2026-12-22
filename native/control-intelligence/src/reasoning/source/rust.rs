@@ -104,14 +104,7 @@ impl<'ast> Visit<'ast> for Graph<'_>{
     fn visit_macro(&mut self,node:&'ast syn::Macro){self.dependency(path_name(&node.path),None,node.span(),"opaque-macro");}
 }
 pub(super) fn analyze(source:&str,path:&str,memory:u64,cancel:&AtomicBool)->Result<(Vec<Value>,Vec<Value>,Vec<Value>),String>{
-    let estimate=(source.len()as u64).saturating_mul(96).saturating_add(65536);
-    if estimate>memory{return Err("E_RESOURCE: native Rust syntax graph memory admission".into());}
-    if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native Rust source syntax".into());}
-    // Avoid handing a deeply nested untrusted file to a recursive parser on
-    // the phone's finite native stack. The original source remains retained.
-    let tokens=super::tokens(source,"rust",cancel)?;let mut nesting=0usize;
-    for token in &tokens{match token.word.as_str(){"("|"["|"{"=>{nesting+=1;if nesting>512{return Err("E_RESOURCE: native Rust parser stack admission".into());}},")"|"]"|"}"=>nesting=nesting.saturating_sub(1),_=>{}}}
-    drop(tokens);
+    let estimate=super::admit_rust_source(source,memory,cancel)?;
     let parsed=syn::parse_file(source).map_err(|error|format!("E_SOURCE: native Rust syntax: {error}"))?;
     let mut graph=Graph{path,source,cancel,symbols:vec![],calls:vec![],imports:vec![],parents:vec![],caller:None,error:None,memory,resident:estimate};graph.visit_file(&parsed);
     if let Some(error)=graph.error{return Err(error);}

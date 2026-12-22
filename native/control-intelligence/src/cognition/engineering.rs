@@ -10,6 +10,7 @@ mod grammar;
 mod search;
 mod evaluation;
 mod python_source;
+mod rust_source;
 pub(crate) mod python_syntax;
 mod python_frontend;
 mod repository;
@@ -144,6 +145,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.acquire" => acquire_grammar(request, cancel),
         "cognition.engineering.python.parse" => python_syntax::parse(request),
         "cognition.engineering.python.import" => python_source::import(request),
+        "cognition.engineering.rust.import" => rust_source::import(request,cancel),
         "cognition.engineering.python.arguments" => python_frontend::arguments(request),
         "cognition.engineering.repository.import" => repository::import(request,cancel),
         "cognition.engineering.repository.index" => repository::index(request,cancel),

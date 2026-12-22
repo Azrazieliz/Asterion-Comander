@@ -1659,3 +1659,25 @@ pub(crate) fn arguments(request: &Value) -> Result<Value, String> {
         json!({"state":"bound","input":values,"bindingDigest":digest("control.engineering.python-binding",binding)?,"ellipsisIsDistinctFromEveryJsonValue":true}),
     )
 }
+
+#[cfg(test)]
+mod rust_self_source_projection_tests{
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+    #[test]
+    fn rust_projection_matches_original_control_compiler_constructor(){
+        let source=include_str!("python_frontend.rs");let cancel=AtomicBool::new(false);
+        let imported=super::super::rust_source::import(&json!({"source":source,"sourcePath":"native/control-intelligence/src/cognition/engineering/python_frontend.rs","entry":"raw_equal"}),&cancel).unwrap();
+        assert_eq!(imported["state"],"imported");assert_eq!(imported["ambientModuleCodeExecuted"],false);
+        assert!(imported["program"]["functions"].get("compare").is_some());
+        let binding=&imported["binding"];let start=binding["bodyStartByte"].as_u64().unwrap() as usize;let end=binding["bodyEndByte"].as_u64().unwrap() as usize;
+        assert_eq!(binding["originalBody"],source[start..end]);
+        for (a,b) in [(json!({"op":"input","path":"/résumé"}),json!({"op":"const","value":["e\u{301}",1]})),(json!([{"owner":"project"},false]),json!({"value":null}))]{
+            let expected=raw_equal(a.clone(),b.clone());
+            let cursor=crate::cognition::continuation::start(&imported["program"],&json!({"a":a,"b":b})).unwrap();
+            let result=crate::cognition::continuation::resume(&cursor,&json!({"steps":10000,"memoryBytes":64<<20}),&cancel).unwrap();
+            assert_eq!(result["state"],"completed","{result}");assert_eq!(result["result"],expected);
+        }
+        assert!(super::super::rust_source::import(&json!({"source":"use serde_json::{json, Value}; fn effect() -> Value { std::fs::read_to_string(\"private\").unwrap(); json!(true) }","entry":"effect"}),&cancel).is_err());
+    }
+}

@@ -435,6 +435,16 @@ fn python_graph(source:&str,path:&str,memory:u64,cancel:&AtomicBool)->Result<(Ve
     imports.sort_by_key(|row|row["line"].as_u64().unwrap_or(0));
     Ok((symbols,calls,imports))
 }
+/// Admit the finite native Rust parser stack and approximate resident syntax
+/// footprint before passing exact source into a recursive AST parser.
+pub(crate) fn admit_rust_source(source:&str,memory:u64,cancel:&AtomicBool)->Result<u64,String>{
+    let estimate=(source.len()as u64).saturating_mul(96).saturating_add(65536);
+    if estimate>memory{return Err("E_RESOURCE: native Rust source syntax memory admission".into());}
+    cancelled(cancel)?;
+    let tokens=tokens(source,"rust",cancel)?;let mut nesting=0usize;
+    for token in &tokens{match token.word.as_str(){"("|"["|"{"=>{nesting+=1;if nesting>512{return Err("E_RESOURCE: native Rust parser stack admission".into());}},")"|"]"|"}"=>nesting=nesting.saturating_sub(1),_=>{}}}
+    Ok(estimate)
+}
 pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     let files = array(request, "files")?;
     let target = request

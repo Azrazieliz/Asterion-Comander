@@ -9,7 +9,7 @@ mod experiments;
 mod guarded;
 mod logic;
 mod refinement;
-mod source;
+pub(crate) mod source;
 mod synthesis;
 
 pub fn execute(request: &Value) -> Result<Value, String> {
