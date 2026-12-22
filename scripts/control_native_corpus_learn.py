@@ -246,6 +246,8 @@ def main():
     parser.add_argument("--construction-profile", choices=("source-tree-v1","relational-attachments-v1","relational-adjacent-attachments-v2"),
                         help="Explicit new original-source construction profile; omitted keeps the prior default")
     parser.add_argument("--work", type=int, default=4096)
+    parser.add_argument("--checkpoint-after-sources", action="store_true",
+                        help="Durably checkpoint original alignment before first grammar allocation")
     parser.add_argument("--primitive-work", type=int, default=50_000_000)
     parser.add_argument("--grants", type=int, default=1)
     parser.add_argument("--timeout-seconds", type=int, default=300)
@@ -279,6 +281,8 @@ def main():
                    "limits": {"work": args.primitive_work, "read_bytes": memory, "output_bytes": memory,
                               "memory_bytes": memory, "depth": 256, "branches": args.primitive_work},
                    "grant": {"work": args.work, "primitiveWork": args.primitive_work, "memoryBytes": memory}}
+        if args.checkpoint_after_sources:
+            request["grant"]["checkpointAfterSources"] = True
         latest = directory / "latest.json"
         previous = None
         generation = 0

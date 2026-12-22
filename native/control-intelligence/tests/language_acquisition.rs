@@ -465,6 +465,24 @@ fn translation_owns_one_resumable_source_to_target_computation_without_parse_rep
 }
 
 #[test]
+fn explicit_source_checkpoint_preserves_originals_before_grammar_allocation(){
+    let mut request=json!({"operation":"cognition.language.learn","observations":fixture(),"policy":policy(10),
+        "grant":{"work":100000,"memoryBytes":67108864,"checkpointAfterSources":true}});
+    let aligned=dispatch(request.clone()).unwrap();
+    assert_eq!(aligned["state"],"suspended");assert_eq!(aligned["phase"],"induction");
+    assert_eq!(aligned["suspension"],"source-checkpoint");
+    assert_eq!(aligned["progress"]["importedObservations"],10);
+    assert_eq!(aligned["progress"]["committedInductionSteps"],0);
+    assert!(aligned["checkpoint"]["grammarFit"].is_null());
+    request["checkpoint"]=aligned["checkpoint"].clone();
+    request["grant"].as_object_mut().unwrap().remove("checkpointAfterSources");
+    let completed=dispatch(request).unwrap();
+    assert_eq!(completed["state"],"fitted","{completed}");
+    assert_eq!(completed["model"]["revision"],acquire(fixture())["revision"]);
+    assert_eq!(completed["selectionParametersUpdated"],false);
+}
+
+#[test]
 fn renewable_learning_preserves_grammar_and_semantic_induction_across_process_serialization(){
     let mut request=json!({"operation":"cognition.language.learn","observations":fixture(),"policy":policy(10),"grant":{"work":3,"memoryBytes":67108864},
         "limits":{"work":1,"read_bytes":67108864,"output_bytes":16777216,"memory_bytes":268435456,"depth":128,"branches":100000}});

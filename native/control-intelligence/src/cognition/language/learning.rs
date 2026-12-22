@@ -84,6 +84,7 @@ fn learn_with_checkpoint(request:&Value,checkpoint:Option<Value>,cancel:&AtomicB
         english_relational_default:documents.is_some(),
         observations:Value::Array(Vec::new()),source_documents:Vec::new(),unresolved_alignments:Vec::new(),acquisition:None,selection_cursor:0,selection_checkpoint:None,selection:Vec::new(),
         source_observations:0,induction_attempts:0,total_work:0,state_digest:String::new(),grammar_fit:None,meaning_fit:None,native_fit:None,native_work:0,committed_induction_steps:0,native_admission:Value::Null}};
+    let checkpoint_after_sources=request["grant"].get("checkpointAfterSources").map(|v|v.as_bool().ok_or("E_LANGUAGE_INPUT: checkpointAfterSources must be boolean")).transpose()?.unwrap_or(false);
     let work=request["grant"]["work"].as_u64().unwrap_or(100000);let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
     let mut resident=bytes(&state)?.saturating_add(bytes(sources)?).saturating_add(65536);let mut consumed=0u64;let mut suspension=None;let mut diagnostic=None;
     if resident>memory{suspension=Some("memory");}
@@ -92,7 +93,14 @@ fn learn_with_checkpoint(request:&Value,checkpoint:Option<Value>,cancel:&AtomicB
         if consumed>=work{suspension=Some("work");break;}
         match state.phase.as_str(){
             "sources"=>{
-                if state.source_cursor>=sources.len(){state.phase="induction".into();continue;}
+                if state.source_cursor>=sources.len(){
+                    state.phase="induction".into();
+                    // A host may persist all aligned originals before the
+                    // first large grammar allocation. Renewal continues
+                    // from this exact phase; no fit or selection is skipped.
+                    if checkpoint_after_sources{suspension=Some("source-checkpoint");break;}
+                    continue;
+                }
                 let source=&sources[state.source_cursor];
                 if documents.is_none(){
                     let extra=bytes(source)?;if resident.saturating_add(extra)>memory{suspension=Some("memory");break;}
