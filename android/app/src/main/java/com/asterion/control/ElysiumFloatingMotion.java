@@ -120,6 +120,7 @@ final class ElysiumFloatingMotion implements ElysiumFloatingCharacter.Motion {
     }
     private static void discard(Bitmap unpresented){if(unpresented!=null)unpresented.recycle();}
     private void schedule(){if(!ui.postDelayed(next,80))fail.run();}
+    @Override public boolean finished(){return stopped;}
     @Override public void stop(){
         if(stopped)return;
         stopped=true;signal.cancel();ui.removeCallbacks(next);

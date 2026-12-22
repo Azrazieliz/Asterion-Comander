@@ -81,13 +81,27 @@ public final class ElysiumOverlayService extends Service {
             &&service.settings.getBoolean("visible",false)&&service.displayReady()&&Settings.canDrawOverlays(service);
     }
     static boolean moveCharacter(ElysiumCharacterPicker picker,ElysiumCharacter.Selected selected,boolean play){
+        return moveCharacter(picker,selected,play,null);
+    }
+    static boolean moveCharacter(ElysiumCharacterPicker picker,ElysiumCharacter.Selected selected,boolean play,ElysiumFloatingCharacter.Cue cue){
         if(!canReceiveCharacter())return false;
         ElysiumOverlayService service=current.get();
-        if(play&&service.settings.getBoolean("quiet",false))return false;
+        if((play||cue!=null)&&service.settings.getBoolean("quiet",false))return false;
+        if(cue!=null&&(service.passive||selected==null||selected.mode()!=ElysiumCharacter.MODEL||selected.timeline().selected()==null))return false;
         ElysiumCharacterPicker.FloatingFrame frame=picker.moveToFloating(selected);
         if(frame==null)return false;
-        service.floating.show(frame,play);
+        service.floating.show(frame,play,cue);
+        if(cue!=null)service.refresh();
         return true;
+    }
+    static String contextualMotionLabel(){
+        if(!canReceiveCharacter())return null;
+        ElysiumOverlayService service=current.get();
+        return service.passive||service.settings.getBoolean("quiet",false)?null:service.floating.contextCueLabel();
+    }
+    static void stopContextualMotion(){
+        if(Looper.myLooper()!=Looper.getMainLooper()||!isRunning())return;
+        current.get().floating.disarmContext();
     }
     static Object selectedReadbackClip(){
         try{
@@ -420,7 +434,7 @@ public final class ElysiumOverlayService extends Service {
                 if(alpha<=0)return false; // no visible pass-through when the OS permits none
             }
         }catch(RuntimeException unavailable){return false;}
-        if(requested)retireScreenTranslation();
+        if(requested){retireScreenTranslation();if(floating!=null)floating.disarmContext();}
         cancelGesture(true);if(retiring)return false;
         layout.flags=requested?layout.flags|WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE:
             layout.flags&~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
@@ -719,7 +733,16 @@ public final class ElysiumOverlayService extends Service {
                 if(!screenOn)return;
                 if(!displayReady()){setScreenAvailable(false);return;}
                 if(!frames.current(ticket)){refresh();return;}
-                presence.bindFrame(captured,settings.getBoolean("quiet",false));
+                if(captured==null)return;
+                boolean quiet=settings.getBoolean("quiet",false);
+                presence.bindFrame(captured,quiet);
+                if(floating!=null){
+                    if(quiet||passive)floating.disarmContext();
+                    else{
+                        ElysiumPresenceView.Work work=captured.work();
+                        floating.observeWork(work.running(),work.queued(),work.blocked(),work.paused(),work.unknown());
+                    }
+                }
             }))frames.release();
         });}catch(java.util.concurrent.RejectedExecutionException destroyed){frames.release();}
     }

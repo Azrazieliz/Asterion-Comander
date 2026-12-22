@@ -16,7 +16,26 @@ final class ElysiumFloatingCharacter {
     private final Executor reads;
     private final BooleanSupplier eligible;
     private final BiConsumer<Bitmap,String> draw;
-    interface Motion {void stop();}
+    interface Motion {void stop();default boolean finished(){return false;}}
+    // A user gives one exact signed clip a contextual role for the lifetime
+    // of this visible lease. Never infer a clip's semantics from its index.
+    enum Cue {
+        WORK_STARTED("Native work starts"),
+        ATTENTION_NEEDED("Native work becomes blocked"),
+        WORK_IDLE("Native work becomes idle");
+        final String label;
+        Cue(String label){this.label=label;}
+        boolean condition(int running,int queued,int blocked,int paused){
+            return switch(this){
+                case WORK_STARTED->running>0;
+                case ATTENTION_NEEDED->blocked>0;
+                case WORK_IDLE->running==0&&queued==0&&blocked==0&&paused==0;
+            };
+        }
+    }
+    private Cue cue;
+    private Boolean priorCondition;
+    private Object contextOwner,speechOwner;
     interface StartMotion {Motion start(ElysiumCharacterPicker.FloatingFrame frame,java.util.function.Consumer<Bitmap> draw,Runnable fail);}
     private StartMotion startMotion;
     private Motion motion;
@@ -32,6 +51,7 @@ final class ElysiumFloatingCharacter {
         if(token==null||clipToken()!=token)return null;
         Object owner=beginMotion(start);
         if(owner==null)return null;
+        speechOwner=owner;
         // A dismissed Chat must not retain an old provider, bitmap, or window.
         var target=new java.lang.ref.WeakReference<>(this);
         return ()->{var view=target.get();if(view!=null)view.unlink(owner);};
@@ -40,7 +60,7 @@ final class ElysiumFloatingCharacter {
     // Invalidate queued callbacks when playback stops even if the same
     // approved Character remains visible.
     private Object beginMotion(StartMotion start){
-        pauseMotion();
+        stopMotion();
         var selected=frame;
         final Object owner=new Object();motionOwner=owner;
         final Motion linked;
@@ -51,15 +71,15 @@ final class ElysiumFloatingCharacter {
                 draw.accept(pixels,selected.selected().displayName());
             },()->{if(frame==selected&&motionOwner==owner)ended();});
         }catch(RuntimeException|LinkageError unavailable){
-            if(motionOwner==owner)pauseMotion();return null;
+            if(motionOwner==owner)stopMotion();return null;
         }
-        if(linked==null){if(motionOwner==owner)pauseMotion();return null;}
+        if(linked==null){if(motionOwner==owner)stopMotion();return null;}
         if(motionOwner!=owner||frame!=selected){linked.stop();return null;}
         motion=linked;return owner;
     }
     private void unlink(Object owner){
         if(motionOwner!=owner)return;
-        pauseMotion();
+        stopMotion();
         if(frame==null)return;
         if(!eligible.getAsBoolean()||!frame.authority().current()){ended();return;}
         draw.accept(frame.pixels(),frame.selected().displayName());
@@ -76,11 +96,44 @@ final class ElysiumFloatingCharacter {
         show(next,false);
     }
     void show(ElysiumCharacterPicker.FloatingFrame next,boolean playOnce){
-        clear();frame=next;appearance=new Object();play=playOnce;draw.accept(null,"Checking");confirm();
+        show(next,playOnce,null);
     }
-    void pauseMotion(){
-        play=false;motionOwner=null;if(motion!=null){motion.stop();motion=null;}
+    void show(ElysiumCharacterPicker.FloatingFrame next,boolean playOnce,Cue selectedCue){
+        if(selectedCue!=null&&(playOnce||next.selected().mode()!=ElysiumCharacter.MODEL||next.selected().timeline().selected()==null))
+            throw new IllegalArgumentException("Select one authored contextual clip");
+        clear();frame=next;appearance=new Object();play=playOnce;cue=selectedCue;draw.accept(null,"Checking");confirm();
     }
+    void observeWork(int running,int queued,int blocked,int paused,boolean unknown){
+        if(cue==null)return;
+        if(!eligible.getAsBoolean()||frame==null||!frame.authority().current()){clear();return;}
+        if(unknown){priorCondition=null;return;}
+        boolean condition=cue.condition(running,queued,blocked,paused);
+        Boolean old=priorCondition;priorCondition=condition;
+        // A first or unknown observation is a baseline, not a transition.
+        // Never start from a stale or unpresented permission, interrupt
+        // spoken playback, or queue a gesture for a later cognitive state.
+        if(old==null||old||!condition||!presented||startMotion==null||
+                (speechOwner!=null&&motionOwner==speechOwner)||(motion!=null&&!motion.finished()))return;
+        Object owner=beginMotion(startMotion);
+        if(owner!=null)contextOwner=owner;
+    }
+    String contextCueLabel(){
+        return cue!=null&&frame!=null&&frame.authority().current()&&eligible.getAsBoolean()?cue.label:null;
+    }
+    void disarmContext(){
+        cue=null;priorCondition=null;
+        if(contextOwner!=null&&motionOwner==contextOwner){
+            stopMotion();
+            if(frame!=null&&presented&&eligible.getAsBoolean()&&frame.authority().current())
+                draw.accept(frame.pixels(),frame.selected().displayName());
+        }
+        contextOwner=null;
+    }
+    private void stopMotion(){
+        play=false;motionOwner=null;contextOwner=null;speechOwner=null;
+        if(motion!=null){motion.stop();motion=null;}
+    }
+    void pauseMotion(){cue=null;priorCondition=null;stopMotion();}
     void clear(){
         ui.removeCallbacks(check);ui.removeCallbacks(timeout);
         pauseMotion();presented=false;appearance=null;

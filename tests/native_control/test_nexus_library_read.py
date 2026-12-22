@@ -223,7 +223,7 @@ def scenario(tmp_path_factory):
     "cancelled", "expired", "extra-data", "modified-bytes", "mutated-after-verification", "truncated-file",
     "other-revision", "out-of-scope", "revoked-before-project", "revoked-after-project",
     "late-revocation", "idle-revocation", "app-replaced", "background", "rotation",
-    "float-linked", "float-revoke", "float-timeout", "float-lock", "float-dismiss",
+    "float-linked", "float-contextual", "float-revoke", "float-timeout", "float-lock", "float-dismiss",
 ])
 def test_owner_scoped_nexus_read(scenario,case):
     subprocess.run([*scenario,case],check=True,timeout=7)

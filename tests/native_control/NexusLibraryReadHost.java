@@ -68,7 +68,7 @@ public final class NexusLibraryReadHost {
             require(screen.launches==0&&screen.resolver.opens==0&&notice.contains("unavailable"));return;
         }
 
-        model=name.equals("float-linked");
+        model=name.equals("float-linked")||name.equals("float-contextual");
         choose();
         // Consent pauses Control. Do not fetch Library data before Control returns.
         picker.stop();
@@ -170,6 +170,44 @@ public final class NexusLibraryReadHost {
                 require(b.stops==0&&image[0]==frame.pixels()&&overlay.clipToken()==selection);
                 eligible[0]=false;require(overlay.clipToken()==null);
                 unlinkB.run();unlinkB.run();require(b.stops==1&&image[0]==null&&overlay.clipToken()==null);
+            }
+            case "float-contextual"->{
+                visible();picker.sample(picker.selected(),0,500);settle();visible();
+                var frame=picker.moveToFloating(picker.selected());picker.stop();blank();
+                var jobs=new java.util.ArrayDeque<Runnable>();var h=new android.os.Handler();
+                android.graphics.Bitmap[] image={null};boolean[] eligible={true};
+                var overlay=new ElysiumFloatingCharacter(h,jobs::add,()->eligible[0],(pixels,text)->image[0]=pixels);
+                class Motion implements ElysiumFloatingCharacter.StartMotion,ElysiumFloatingCharacter.Motion{
+                    int starts,stops;boolean done;
+                    public void stop(){stops++;done=true;}
+                    public boolean finished(){return done;}
+                    public ElysiumFloatingCharacter.Motion start(ElysiumCharacterPicker.FloatingFrame f,
+                            java.util.function.Consumer<android.graphics.Bitmap> draw,Runnable fail){
+                        require(f==frame);starts++;done=false;return this;
+                    }
+                }
+                Motion context=new Motion(),speech=new Motion();overlay.enableClips(context);
+                overlay.show(frame,false,ElysiumFloatingCharacter.Cue.WORK_STARTED);
+                overlay.observeWork(0,0,0,0,false);
+                require(context.starts==0);
+                jobs.remove().run();h.posted.remove().run();
+                require(image[0]==frame.pixels()&&context.starts==0);
+                overlay.observeWork(1,0,0,0,false);require(context.starts==1);
+                overlay.observeWork(2,0,0,0,false);require(context.starts==1);
+                context.done=true;overlay.observeWork(0,0,0,0,true);
+                overlay.observeWork(1,0,0,0,false);require(context.starts==1);
+                overlay.observeWork(0,0,0,0,false);
+                overlay.observeWork(1,0,0,0,false);require(context.starts==2);
+                var unlink=overlay.linkClip(overlay.clipToken(),speech);
+                require(unlink!=null&&speech.starts==1);
+                speech.done=true; // a completed visual clip can still belong to active speech
+                overlay.observeWork(0,0,0,0,false);
+                overlay.observeWork(1,0,0,0,false);require(context.starts==2&&speech.stops==0);
+                overlay.disarmContext();require(speech.stops==0);
+                unlink.run();require(speech.stops==1&&image[0]==frame.pixels());
+                overlay.observeWork(0,0,0,0,false);
+                overlay.observeWork(1,0,0,0,false);require(context.starts==2);
+                overlay.clear();require(overlay.clipToken()==null);
             }
             case "float-revoke","float-timeout","float-lock","float-dismiss"->{
                 visible();var selected=picker.selected();var exact=picker.image();

@@ -1598,6 +1598,7 @@ public final class ControlCognitionActivity extends Activity {
                 gap(panel,8);panel.addView(button("Use this view over other apps",()->floatCharacter(selected,false)));
                 if(selected.mode()==ElysiumCharacter.MODEL&&selected.timeline().selected()!=null){
                     gap(panel,8);panel.addView(button("Play this clip over other apps",()->floatCharacter(selected,true)));
+                    gap(panel,8);panel.addView(button("Use this clip for contextual movement",()->chooseContextualClip(selected)));
                 }
             }
         }
@@ -1629,6 +1630,11 @@ public final class ControlCognitionActivity extends Activity {
                     showNotice("Viewing-only mode requires Elysium’s visible notification and Android touch support.");
             }));
             if(passive){gap(presenceCard,8);presenceCard.addView(text("Elysium doesn't take taps. Use Enable touch in its notification or here to move it. Android and other apps may hide the overlay or reject obscured touches.",13,DesignSystem.MUTED,false));}
+            String cue=ElysiumOverlayService.contextualMotionLabel();
+            if(cue!=null){
+                gap(presenceCard,8);presenceCard.addView(text("Contextual cue: "+cue,13,DesignSystem.TEAL,true));
+                presenceCard.addView(button("Stop contextual movement",()->{ElysiumOverlayService.stopContextualMotion();renderBody();}));
+            }
         }
         gap(presenceCard,10);presenceCard.addView(text("With Elysium touch enabled, drag to reposition. Pinch to change size. Long-press for quiet mode. Tap to return here. Dismissing Elysium leaves cognitive work intact.",13,DesignSystem.MUTED,false));
         gap(presenceCard,14);presenceCard.addView(text("Presence size",14,DesignSystem.TEXT,true));
@@ -1646,9 +1652,17 @@ public final class ControlCognitionActivity extends Activity {
         LinearLayout continuity=card("Continuity","Computational affect shapes expression. Task verification, permissions and factual evidence retain their separate authority.");
         if(affect!=null){gap(continuity,12);continuity.addView(button("View current state",()->showEvidence("Shared computational state",affect)));}if(personality!=null&&personality.length()>0){gap(continuity,8);continuity.addView(button("View developing personality",()->showResult("Developing personality",personality)));}card(continuity);
     }
-    private void floatCharacter(ElysiumCharacter.Selected selected,boolean play){
+    private void chooseContextualClip(ElysiumCharacter.Selected selected){
         if(!alive||!started||!"Presence".equals(tab)||!characters.canFloat(selected))return;
-        if(play&&getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).getBoolean("quiet",false)){
+        ElysiumFloatingCharacter.Cue[] cues=ElysiumFloatingCharacter.Cue.values();
+        String[] labels=java.util.Arrays.stream(cues).map(value->value.label).toArray(String[]::new);
+        new AlertDialog.Builder(this).setTitle("Play the authored clip when…")
+            .setItems(labels,(d,which)->floatCharacter(selected,false,cues[which])).setNegativeButton("Cancel",null).show();
+    }
+    private void floatCharacter(ElysiumCharacter.Selected selected,boolean play){floatCharacter(selected,play,null);}
+    private void floatCharacter(ElysiumCharacter.Selected selected,boolean play,ElysiumFloatingCharacter.Cue cue){
+        if(!alive||!started||!"Presence".equals(tab)||!characters.canFloat(selected))return;
+        if((play||cue!=null)&&getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).getBoolean("quiet",false)){
             showNotice("Leave quiet mode before playing a Character clip.");return;
         }
         if(!ElysiumOverlayService.canReceiveCharacter()){
@@ -1656,12 +1670,12 @@ public final class ControlCognitionActivity extends Activity {
             return;
         }
         new AlertDialog.Builder(this).setTitle("Move this Character view to Elysium?")
-            .setMessage((play?"Play the selected authored clip once, from its start. ":"")+"Show this exact Nexus view over other apps while its read permission is valid. Locking the phone, hiding Elysium or ending access clears it. No microphone or screen recording starts.")
+            .setMessage((cue!=null?"Play this exact authored clip once on each new transition: "+cue.label+". No playback on the initial observation, no looping, and no interruption of speech. Quiet or viewing-only mode ends contextual motion. ":play?"Play the selected authored clip once, from its start. ":"")+"Show this exact Nexus view over other apps while its read permission is valid. Locking the phone, hiding Elysium or ending access clears it. No microphone or screen recording starts.")
             .setNegativeButton("Cancel",null).setPositiveButton("Use over other apps",(d,w)->{
                 if(!alive||!started||!"Presence".equals(tab)||characters.selected()!=selected)return;
-                if(!ElysiumOverlayService.moveCharacter(characters,selected,play))
+                if(!ElysiumOverlayService.moveCharacter(characters,selected,play,cue))
                     showNotice("The floating presence or Character permission is no longer available.");
-                else showNotice("Elysium is checking the selected view with Nexus.");
+                else{showNotice("Elysium is checking the selected view with Nexus.");if(cue!=null)renderBody();}
             }).show();
     }
     private void observeScreen(){

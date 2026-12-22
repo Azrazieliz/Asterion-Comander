@@ -36,7 +36,7 @@ class ElysiumCharacterPicker{
  interface LibrarySource{boolean current();ParcelFileDescriptor open(CancellationSignal stop)throws Exception;}
  record FloatingFrame(Bitmap pixels,ElysiumCharacter.Selected selected,LibrarySource authority){}
 }
-class ElysiumFloatingCharacter{interface Motion{void stop();}}
+class ElysiumFloatingCharacter{interface Motion{void stop();default boolean finished(){return false;}}}
 public class ClipHost{
  static final String rev="a".repeat(64);
  static final ElysiumCharacter.Clip clip=new ElysiumCharacter.Clip(0,0,.001,4);
