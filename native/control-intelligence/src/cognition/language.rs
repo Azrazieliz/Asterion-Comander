@@ -101,6 +101,13 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.language.import_conllu" => corpus::import(request, cancel),
         "cognition.language.import_corpus_lexical" => corpus::import_lexical(request, cancel),
         "cognition.language.acquire_corpus_readings" => corpus::acquire_readings(request,cancel),
+        "cognition.language.project_readings" => {
+            let text=text(request,"text")?;
+            let candidate=request.get("readingModel").ok_or("E_PRONUNCIATION_EVIDENCE: original reading candidate required")?;
+            let projection=crate::voice::pronunciation::project_reading_candidate(text,candidate)?;
+            Ok(json!({"state":"projected_unaccepted","readingCandidate":projection,
+                "selectionUsedToFit":false,"canonicalWrite":false,"activationAuthorized":false,"generalLanguageQualified":false}))
+        },
         "cognition.language.acquire_conllu" => corpus::acquire(request, cancel),
         "cognition.language.acquire_corpus_morphology" => corpus::morphology(request, cancel),
         "cognition.language.verify_tree" => {

@@ -90,7 +90,8 @@ pub struct NormalizedToken {
     pub punctuation: bool,
 }
 #[derive(Clone,Debug,Serialize,Deserialize)]
-pub struct ReadingUse{pub source_start_byte:usize,pub source_end_byte:usize,pub surface:String,pub kana:String,pub candidate_revision:String}
+pub struct ReadingUse{pub source_start_byte:usize,pub source_end_byte:usize,pub surface:String,pub kana:String,pub candidate_revision:String,
+    #[serde(default,skip_serializing_if="Option::is_none")]pub parent_revision:Option<String>}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PronunciationPlan {
     pub original_text: String,
@@ -274,9 +275,13 @@ pub fn plan_mixed(segments:&[(String,Language)],allow_approximate:bool)->Result<
     }
     build_plan(original,tokens,allow_approximate,"explicit-segments".into(),None)
 }
+pub(crate) fn project_reading_candidate(text:&str,candidate:&serde_json::Value)->Result<serde_json::Value,String>{
+    serde_json::to_value(readings::ReadingModel::parse(candidate)?.project(text)?).map_err(|e|e.to_string())
+}
 pub fn plan_with_reading_candidate(text:&str,language:Language,allow_approximate:bool,candidate:&serde_json::Value)->Result<PronunciationPlan,String>{
     if language!=Language::Japanese||!allow_approximate{return Err("E_PERMISSION: explicit experimental Japanese pronunciation candidate required".into());}
     let model=readings::ReadingModel::parse(candidate)?;
+    model.require_text(text)?;
     build_plan(text.to_owned(),normalize(text,language)?,true,"explicit-original-reading-candidate".into(),Some(&model))
 }
 fn build_plan(original_text:String,tokens:Vec<NormalizedToken>,allow_approximate:bool,language_selection:String,reading_model:Option<&readings::ReadingModel>)->Result<PronunciationPlan,String>{
@@ -294,7 +299,8 @@ fn build_plan(original_text:String,tokens:Vec<NormalizedToken>,allow_approximate
             let kana=model.resolve(&token.text)?;
             let phones=multilingual::japanese(&kana)?;
             acquired_readings.push(ReadingUse{source_start_byte:token.source_start_byte,source_end_byte:token.source_end_byte,
-                surface:token.text.clone(),kana,candidate_revision:model.revision().to_owned()});
+                surface:token.text.clone(),kana,candidate_revision:model.revision().to_owned(),
+                parent_revision:model.parent_revision().map(str::to_owned)});
             approximated_words.push(token.text.clone());phones
         }else if let Some(phones)=known_pronunciation(&token.text,token.language){phones}
             else if allow_approximate {let phones=approximate(&token.text,token.language)?;approximated_words.push(token.text.clone());phones}

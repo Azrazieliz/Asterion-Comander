@@ -1222,12 +1222,19 @@ public final class AssistantActivity extends Activity {
         if(content.getBytes(StandardCharsets.UTF_8).length>16384){notice("This answer exceeds the experimental native speech turn extent. Nothing was truncated.");return;}
         stopAnswerSpeech();
         Object clip=ElysiumOverlayService.selectedReadbackClip();
+        ControlCognitionRuntime.ReadingPin readingPin="ja".equals(language)?ControlCognitionRuntime.selectedReadingPin(this):null;
+        android.widget.CheckBox readingChoice=readingPin==null?null:new android.widget.CheckBox(this);
+        if(readingChoice!=null){
+            readingChoice.setText("Use selected source-bound lexeme readings (unaccepted)");
+            readingChoice.setChecked(false);
+        }
         var builder=new AlertDialog.Builder(this).setTitle("Experimental native readback")
             .setMessage("Use the local generic synthesizer for this answer? This is not a Character voice. Unfamiliar words use approximate pronunciation rules and may sound wrong. Intelligibility is not independently qualified. Code and structured action payloads are omitted. No microphone or system speech service is used."+
                 ("ja".equals(language)?" Japanese uses explicit kana pronunciation; unacquired kanji readings are refused, not guessed.":
                     "de".equals(language)?" German uses unqualified spelling-to-sound approximation.":"")+
                 (clip==null?"":" Read with clip also plays the selected authored motion once against delivered speech frames. It does not infer lip movements."))
             .setNegativeButton("Cancel",null);
+        if(readingChoice!=null)builder.setView(readingChoice);
         java.util.function.BiConsumer<android.content.DialogInterface,Object> approved=(dialog,chosen)->{
             if(nativeReadbackConsent!=dialog)return;
             nativeReadbackConsent=null;
@@ -1237,7 +1244,8 @@ public final class AssistantActivity extends Activity {
             if(chosen!=null&&ElysiumOverlayService.selectedReadbackClip()!=chosen){
                 notice("Selected clip changed or became unavailable. Nothing was played.");return;
             }
-            beginNativeReadback(owner,message,button,revision,content,language,chosen);
+            beginNativeReadback(owner,message,button,revision,content,language,chosen,
+                readingChoice!=null&&readingChoice.isChecked()?readingPin:null);
         };
         builder.setPositiveButton("Read aloud",(d,w)->approved.accept(d,null));
         if(clip!=null)builder.setNeutralButton("Read with clip",(d,w)->approved.accept(d,clip));
@@ -1247,10 +1255,10 @@ public final class AssistantActivity extends Activity {
         prompt.show();
     }
     private void beginNativeReadback(AssistantConversation owner,AssistantConversation.Message message,TextView button,
-            long revision,String content,String language,Object clip){
+            long revision,String content,String language,Object clip,ControlCognitionRuntime.ReadingPin readingPin){
         String token=answerSpeech.begin(owner,message,revision);
         try{
-            NativeVoiceRuntime created=NativeVoiceControl.readback(new NativeVoiceRuntime.Listener(){
+            NativeVoiceRuntime created=NativeVoiceControl.readback(this,readingPin,new NativeVoiceRuntime.Listener(){
                 @Override public void recognized(long epoch,NativeVoiceRuntime.Recognition result){/* No input path. */}
                 @Override public void changed(NativeVoiceRuntime.Status status){
                     if(!alive||!answerSpeech.current(token)||!answerSpeech.belongsTo(session.conversation,session.conversation.revision))return;

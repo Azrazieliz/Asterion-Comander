@@ -718,6 +718,23 @@ public final class ControlCognitionActivity extends Activity {
         if(result!=null&&result!=JSONObject.NULL)addAction(actions,"Open result",()->{
             if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)showResult(objective,result,new WorkEvidence(index),workResultPreview(operation,task,50000));
         });
+        if(ControlCorpusAcquisition.READING_OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject report){
+            JSONObject model=report.optJSONObject("readingModel");
+            if(model!=null&&"asterion.control.japanese-lexeme-readings/1".equals(model.opt("schema"))&&
+                model.optString("revision","").matches("[a-f0-9]{64}")){
+                String revision=model.optString("revision");
+                ControlCognitionRuntime.ReadingPin pin=new ControlCognitionRuntime.ReadingPin(id,revision);
+                boolean selected=pin.equals(ControlCognitionRuntime.selectedReadingPin(this));
+                addAction(actions,selected?"Clear reading selection":"Select for explicit readback",()->{
+                    if(!alive||!started||snapshot!=workRows)return;
+                    if(selected)perform(()->{runtime.clearReadbackReadingCandidate(pin);return new JSONObject();},r->{toast("Reading selection cleared");refresh();});
+                    else new AlertDialog.Builder(this).setTitle("Select unaccepted reading evidence?")
+                        .setMessage("This selects the exact retained source-bound candidate for a separate, optional Japanese readback consent. It does not install or activate a voice, start audio, or establish intelligibility. Revoked sources disable its use.")
+                        .setNegativeButton("Cancel",null).setPositiveButton("Select",(d,w)->
+                            perform(()->{runtime.selectReadbackReadingCandidate(id,revision);return new JSONObject();},r->{toast("Reading candidate selected for explicit readback");refresh();})).show();
+                });
+            }
+        }
         addAction(actions,"Evidence",()->{
             if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)showEvidence(objective,task,new WorkEvidence(index));
         });

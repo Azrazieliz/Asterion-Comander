@@ -193,11 +193,22 @@ public final class ControlCognitionContinuationJniTest {
         check(result.getLong("readingObservationCount")==1&&result.getLong("uniqueReadingSurfaceCount")==1&&
             Boolean.FALSE.equals(result.opt("activationAuthorized")),"Native source candidate was not retained or was promoted");
         check(ControlCognitivePresentation.render(result).contains("Unaccepted Japanese lexeme reading candidate"),"Reading candidate lost its unqualified presentation");
+        String revision=result.getJSONObject("readingModel").getString("revision");
+        ControlCognitionRuntime.ReadingPin pin=runtime.selectReadbackReadingCandidate(work,revision);
+        ControlCognitionRuntime.ReadingLease lease=runtime.readingLease(pin);
+        JSONObject projection=lease.project("日本語");
+        check(revision.equals(projection.opt("parentRevision"))&&projection.getJSONObject("entries").length()==1,
+            "Reading readback did not bind the exact bounded utterance projection");
+        lease.validate();
+
         boolean refused=false;try{runtime.submit(new JSONObject().put("id","forged-reading-source").put("objective","Unauthorized source scope").put("request",request));}
         catch(SecurityException expected){refused=true;}check(refused,"Generic task forged reading source admission");
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",id));
         refused=false;try{tasks(runtime).task(work);}catch(IllegalArgumentException expected){refused=true;}
         check(refused,"Deleted original reading source left a candidate accessible");
+        refused=false;try{lease.validate();}catch(SecurityException expected){refused=true;}
+        check(refused,"Reading playback lease survives original-source deletion");
+
     }
     private static void scheduledNativeAnswer(ControlCognitionRuntime runtime)throws Exception{
         String schedule="12345678-1234-1234-1234-123456789abc";

@@ -268,6 +268,61 @@ public final class ControlCognitionRuntime {
         JSONObject request=ControlCorpusAcquisition.readingRequest(cognition,project,fit);
         return submit(new JSONObject().put("objective","Acquire Japanese lexeme reading candidates from original owner-admitted fit evidence").put("request",request),true);
     }
+    // Selection persists only the exact owner-chosen work/digest identity, not
+    // raw text, a voice installation or permission to play automatically.
+    record ReadingPin(String taskId,String revision){}
+    private static final String READING_PREFS="native_reading_candidate";
+    static ReadingPin selectedReadingPin(Context context){
+        try{
+            var prefs=context.getSharedPreferences(READING_PREFS,Context.MODE_PRIVATE);
+            String id=prefs.getString("task",""),revision=prefs.getString("revision","");
+            return !id.isBlank()&&id.length()<=200&&revision.matches("[a-f0-9]{64}")?new ReadingPin(id,revision):null;
+        }catch(RuntimeException invalid){return null;}
+    }
+    private JSONObject requireReadingCandidate(ReadingPin pin)throws Exception{
+        if(pin==null||!tasks.readingCandidateCurrent(pin.taskId(),pin.revision()))throw new SecurityException("reading_candidate_unavailable");
+        JSONObject request=tasks.readingCandidateRequest(pin.taskId(),pin.revision());
+        ControlCorpusAcquisition.validateCurrent(cognition,request);
+        if(!tasks.readingCandidateCurrent(pin.taskId(),pin.revision()))throw new SecurityException("reading_candidate_revoked");
+        return request;
+    }
+    ReadingPin selectReadbackReadingCandidate(String id,String revision)throws Exception{
+        ReadingPin pin=new ReadingPin(id,revision);requireReadingCandidate(pin);
+        if(!app.getSharedPreferences(READING_PREFS,Context.MODE_PRIVATE).edit().putString("task",id).putString("revision",revision).commit())
+            throw new java.io.IOException("reading_candidate_selection_not_saved");
+        return pin;
+    }
+    void clearReadbackReadingCandidate(ReadingPin expected)throws Exception{
+        if(!expected.equals(selectedReadingPin(app)))throw new SecurityException("reading_candidate_selection_changed");
+        if(!app.getSharedPreferences(READING_PREFS,Context.MODE_PRIVATE).edit().remove("task").remove("revision").commit())
+            throw new java.io.IOException("reading_candidate_selection_not_saved");
+    }
+    final class ReadingLease{
+        private final ReadingPin pin;
+        private final JSONObject request;
+        private ReadingLease(ReadingPin pin,JSONObject request){this.pin=pin;this.request=request;}
+        void validate()throws Exception{
+            if(!pin.equals(selectedReadingPin(app))||!tasks.readingCandidateCurrent(pin.taskId(),pin.revision()))
+                throw new SecurityException("reading_candidate_revoked");
+            ControlCorpusAcquisition.validateCurrent(cognition,request);
+        }
+        JSONObject project(String text)throws Exception{
+            validate();
+            JSONObject candidate=tasks.readingCandidateModel(pin.taskId(),pin.revision());
+            JSONObject result=NativeControlKernel.call(new JSONObject().put("operation","cognition.language.project_readings")
+                .put("text",text).put("readingModel",candidate));
+            JSONObject projected=result.getJSONObject("readingCandidate");
+            if(!"projected_unaccepted".equals(result.opt("state"))||!Boolean.FALSE.equals(result.opt("activationAuthorized"))
+                ||!pin.revision().equals(projected.opt("parentRevision"))||!Boolean.FALSE.equals(projected.opt("activationAuthorized")))
+                throw new SecurityException("reading_projection_binding_changed");
+            validate();return projected;
+        }
+    }
+    ReadingLease readingLease(ReadingPin pin)throws Exception{
+        if(pin==null||!pin.equals(selectedReadingPin(app)))throw new SecurityException("reading_candidate_selection_changed");
+        JSONObject request=requireReadingCandidate(pin);
+        ReadingLease lease=new ReadingLease(pin,request);lease.validate();return lease;
+    }
     private String submit(JSONObject specification,boolean corpusAuthority)throws Exception{
         JSONObject spec=new JSONObject(specification.toString()),request=spec.getJSONObject("request");normalizeConversation(request);
         validateCognitiveGrants(specification.getJSONObject("request"),request,corpusAuthority);

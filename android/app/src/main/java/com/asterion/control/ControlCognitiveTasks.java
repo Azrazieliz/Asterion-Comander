@@ -811,6 +811,32 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             .put("health",copy(health)).put("persistenceProblem",persistenceProblem).put("persistenceRetryable",retryableWrite);
     }
     public synchronized JSONObject task(String id)throws Exception{return publicTask(requireTask(id));}
+    /** Read only immutable candidate identity at the audio publication fence.
+     * Never copy the full acquired lexicon on each delivered PCM chunk. */
+    synchronized boolean readingCandidateCurrent(String id,String revision){
+        try{
+            JSONObject row=requireTask(id),request=row.optJSONObject("request"),result=row.optJSONObject("result");
+            JSONObject model=result==null?null:result.optJSONObject("readingModel");
+            return !active.containsKey(id)&&java.util.Set.of("blocked","completed").contains(row.optString("status"))
+                &&request!=null&&"cognition.language.acquire_corpus_readings".equals(request.opt("operation"))
+                &&Boolean.TRUE.equals(request.opt("retainedCorpus"))&&Boolean.TRUE.equals(request.opt("ownerCorpusPermission"))
+                &&Boolean.FALSE.equals(request.opt("automaticModelActivation"))&&result!=null&&"fitted_unaccepted".equals(result.opt("state"))
+                &&Boolean.FALSE.equals(result.opt("activationAuthorized"))&&model!=null
+                &&"asterion.control.japanese-lexeme-readings/1".equals(model.opt("schema"))
+                &&revision.equals(model.opt("revision"))&&Boolean.FALSE.equals(model.opt("activationAuthorized"))
+                &&Boolean.FALSE.equals(model.opt("pronunciationQualified"))
+                &&(!result.has("hostRejectedResult")||Boolean.FALSE.equals(result.opt("hostRejectedResult")))
+                &&!"objective_completion_invalid".equals(row.opt("blockKind"));
+        }catch(Exception unavailable){return false;}
+    }
+    synchronized JSONObject readingCandidateRequest(String id,String revision)throws Exception{
+        if(!readingCandidateCurrent(id,revision))throw new SecurityException("reading_candidate_revoked");
+        return copy(requireTask(id).getJSONObject("request"));
+    }
+    synchronized JSONObject readingCandidateModel(String id,String revision)throws Exception{
+        if(!readingCandidateCurrent(id,revision))throw new SecurityException("reading_candidate_revoked");
+        return copy(requireTask(id).getJSONObject("result").getJSONObject("readingModel"));
+    }
     public void retryPersistence()throws Exception{
         synchronized(this){
             if(closed)throw new IllegalStateException("task_scheduler_closed");

@@ -211,6 +211,30 @@ fn original_fit_lexeme_readings_are_learned_and_ambiguity_is_not_guessed(){
     assert!(pronunciation::plan_with_reading_candidate("生",Language::Japanese,true,model).unwrap_err().contains("AMBIGUOUS"));
     assert!(pronunciation::plan_with_reading_candidate("未習",Language::Japanese,true,model).is_err());
     assert!(pronunciation::plan_with_reading_candidate("日本語",Language::Japanese,false,model).is_err());
+    let projected=dispatch(json!({"operation":"cognition.language.project_readings","text":"日本語を","readingModel":model})).unwrap();
+    let slice=&projected["readingCandidate"];
+    assert_eq!(slice["parentRevision"],model["revision"]);
+    assert_eq!(slice["entries"].as_object().unwrap().len(),1);
+    assert!(pronunciation::plan_with_reading_candidate("漢字",Language::Japanese,true,slice).is_err());
+    let p=pronunciation::plan_with_reading_candidate("日本語を",Language::Japanese,true,slice).unwrap();
+    assert_eq!(p.acquired_readings[0].kana,"ニホンゴを");
+    assert_eq!(p.acquired_readings[0].parent_revision.as_deref(),model["revision"].as_str());
+    // Actual dedicated audio-host dispatch with the bounded projection;
+    // no microphone or accepted recognition binding is opened.
+    let host=|q:serde_json::Value|->serde_json::Value{
+        let r:serde_json::Value=serde_json::from_str(&control_intelligence::invoke_voice_host_json(&q.to_string())).unwrap();
+        assert_eq!(r["ok"],true,"{r}");r["result"].clone()
+    };
+    let opened=host(json!({"operation":"voice.open","language":"ja"}));
+    let handle=&opened["handle"];let epoch=&opened["epoch"];
+    let speech=host(json!({"operation":"voice.synthesis.start","handle":handle,"epoch":epoch,"language":"ja",
+        "text":"日本語を","voiceId":"asterion.experimental.formant","allowExperimental":true,
+        "allowApproximatePronunciation":true,"readingCandidate":slice}));
+    assert_eq!(speech["recognitionAcquired"],false);
+    let pcm=host(json!({"operation":"voice.synthesis.read","handle":handle,"epoch":epoch,"maxSamples":320}));
+    assert_eq!(pcm["pcm"].as_array().unwrap().len(),320);
+    host(json!({"operation":"voice.close","handle":handle,"epoch":epoch}));
+
     let mut tampered=model.clone();tampered["entries"]["日本語"][0]["reading"]=json!("ナマ");
     assert!(pronunciation::plan_with_reading_candidate("日本語",Language::Japanese,true,&tampered).is_err());
     let mut mixed=input;mixed["documents"][1]["partition"]=json!("selection");

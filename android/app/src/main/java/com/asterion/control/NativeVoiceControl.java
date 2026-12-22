@@ -53,9 +53,26 @@ final class NativeVoiceControl {
     }
     /** Separate synthesis-only host. It cannot admit recording, microphone
      * access or a canonical dialogue; it does not request audio focus. */
-    static NativeVoiceRuntime readback(NativeVoiceRuntime.Listener listener){
+    static NativeVoiceRuntime readback(NativeVoiceRuntime.Listener listener){return readback(null,null,listener);}
+    static NativeVoiceRuntime readback(Context context,ControlCognitionRuntime.ReadingPin pin,NativeVoiceRuntime.Listener listener){
         Handler main=new Handler(Looper.getMainLooper());
-        return new NativeVoiceRuntime(new NativeVoiceKernelEngine().withForegroundPronunciationConsent(),new NativeVoiceRuntime.Dialogue(){
+        NativeVoiceKernelEngine engine=new NativeVoiceKernelEngine().withForegroundPronunciationConsent();
+        if(pin!=null){
+            Context owner=java.util.Objects.requireNonNull(context).getApplicationContext();
+            engine.withExplicitReadbackReadings(new NativeVoiceKernelEngine.ReadingSource(){
+                private volatile ControlCognitionRuntime.ReadingLease lease;
+                public org.json.JSONObject project(String text)throws Exception{
+                    ControlCognitionRuntime.ReadingLease active=ControlCognitionRuntime.get(owner).readingLease(pin);
+                    org.json.JSONObject projection=active.project(text);lease=active;return projection;
+                }
+                public void validate()throws Exception{
+                    ControlCognitionRuntime.ReadingLease active=lease;
+                    if(active!=null)active.validate();
+                    else if(!pin.equals(ControlCognitionRuntime.selectedReadingPin(owner)))throw new SecurityException("reading_candidate_revoked");
+                }
+            });
+        }
+        return new NativeVoiceRuntime(engine,new NativeVoiceRuntime.Dialogue(){
             @Override public boolean submit(long epoch,String text,String language,Reply reply){return false;}
             @Override public void cancel(long epoch){}
         },epoch->{},(rate,channels,frames)->new NativeVoiceAudioTrack(rate,channels,frames,null),

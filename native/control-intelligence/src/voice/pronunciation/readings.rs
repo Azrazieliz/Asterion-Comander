@@ -17,10 +17,21 @@ pub(super) struct ReadingModel{
     schema:String,language:String,revision:String,
     corpus_documents:Value,entries:BTreeMap<String,Vec<Alternative>>,
     pronunciation_qualified:bool,activation_authorized:bool,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    parent_revision:Option<String>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    projected_text_sha256:Option<String>,
 }
 fn hash(value:&str)->bool{value.len()==64&&value.bytes().all(|c|c.is_ascii_digit()||(b'a'..=b'f').contains(&c))}
 impl ReadingModel{
     pub(super) fn revision(&self)->&str{&self.revision}
+    pub(super) fn parent_revision(&self)->Option<&str>{self.parent_revision.as_deref()}
+    pub(super) fn require_text(&self,text:&str)->Result<(),String>{
+        if self.projected_text_sha256.as_ref().is_some_and(|pin|pin!=&crate::voice::scorer::sha256(text.as_bytes())){
+            return Err("E_PRONUNCIATION_EVIDENCE: reading projection belongs to a different utterance".into());
+        }
+        Ok(())
+    }
     fn computed_revision(&self)->Result<String,String>{
         let mut content=serde_json::to_value(self).map_err(|e|e.to_string())?;
         content["revision"]=json!("");
@@ -29,6 +40,11 @@ impl ReadingModel{
     fn validate(&self)->Result<(),String>{
         if self.schema!=SCHEMA||self.language!="ja"||self.pronunciation_qualified||self.activation_authorized||self.entries.is_empty()||
             !hash(&self.revision)||self.computed_revision()?!=self.revision{return Err("E_PRONUNCIATION_EVIDENCE: exact unaccepted reading candidate required".into());}
+        match (&self.parent_revision,&self.projected_text_sha256){
+            (None,None)=>{},
+            (Some(parent),Some(text))if hash(parent)&&hash(text)&&parent!=&self.revision=>{},
+            _=>return Err("E_PRONUNCIATION_EVIDENCE: reading projection identity required".into()),
+        }
         let mut sources=BTreeSet::new();
         for row in self.corpus_documents.as_array().ok_or("E_PRONUNCIATION_EVIDENCE: original corpus receipts required")?{
             let source=row["sourceSha256"].as_str().filter(|v|hash(v)).ok_or("E_PRONUNCIATION_EVIDENCE: source digest")?;
@@ -53,6 +69,25 @@ impl ReadingModel{
     pub(super) fn parse(value:&Value)->Result<Self,String>{
         let model:Self=serde_json::from_value(value.clone()).map_err(|e|e.to_string())?;
         model.validate()?;Ok(model)
+    }
+    /// Keep every original alternative for every surface present in this
+    /// exact utterance. This is a deterministic evidence projection, not a
+    /// second fit, and cannot change ambiguity by dropping alternatives.
+    pub(super) fn project(mut self,text:&str)->Result<Self,String>{
+        if self.parent_revision.is_some()||text.is_empty()||text.len()>16_384{
+            return Err("E_PRONUNCIATION_EVIDENCE: full original candidate and bounded utterance required".into());
+        }
+        self.entries.retain(|surface,_|text.contains(surface));
+        if self.entries.is_empty(){return Err("E_PRONUNCIATION_UNACQUIRED: no original reading evidence in this utterance".into());}
+        self.parent_revision=Some(self.revision.clone());
+        self.projected_text_sha256=Some(crate::voice::scorer::sha256(text.as_bytes()));
+        self.revision=self.computed_revision()?;self.validate()?;
+        // The live audio boundary admits at most one MiB, including the
+        // text/handle envelope. Never silently omit a relevant alternative.
+        if serde_json::to_vec(&self).map_err(|e|e.to_string())?.len()>900_000{
+            return Err("E_RESOURCE: this complete reading projection exceeds the live voice request extent".into());
+        }
+        Ok(self)
     }
     /// Exact lexical lookup plus a bounded unique covering path. No longest
     /// spelling heuristic can silently choose between two plausible readings.
@@ -102,7 +137,7 @@ pub(super) fn acquire(observations:Vec<Value>,receipts:Value,cancel:&AtomicBool)
     }
     let entries=groups.into_iter().map(|(surface,group)|(surface,group.into_values().collect())).collect();
     let mut model=ReadingModel{schema:SCHEMA.into(),language:"ja".into(),revision:String::new(),corpus_documents:receipts,entries,
-        pronunciation_qualified:false,activation_authorized:false};
+        pronunciation_qualified:false,activation_authorized:false,parent_revision:None,projected_text_sha256:None};
     model.revision=model.computed_revision()?;model.validate()?;
     serde_json::to_value(model).map_err(|e|e.to_string())
 }

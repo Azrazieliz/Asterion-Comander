@@ -9,6 +9,12 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
     private boolean allowApproximate;
     // Only the two foreground consent surfaces enable this on their own engine.
     NativeVoiceKernelEngine withForegroundPronunciationConsent(){allowApproximate=true;return this;}
+    interface ReadingSource { JSONObject project(String text)throws Exception;void validate()throws Exception; }
+    private ReadingSource readingSource;
+    NativeVoiceKernelEngine withExplicitReadbackReadings(ReadingSource source){
+        if(candidateJson!=null||acceptedBinding!=null||source==null)throw new IllegalArgumentException("Unbound synthesis-only reading source required");
+        readingSource=source;return this;
+    }
 
     private record AcceptedBinding(String id, String artifact, String language, String audioProfile, int rate, int channels, Long generation) {}
     record ActiveBinding(String id,String artifact,String language,String profile,int rate,int channels,long maximumSeconds,long generation,long validUntil) {}
@@ -219,19 +225,28 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
         // A synthesis transition retires diagnostic recognition publication as
         // well as the native input pipeline. A failed transition does not revive it.
         synchronized (this) { candidates.remove(id); acceptedSessions.remove(id); }
-        JSONObject result = call(request("voice.synthesis.start", id).put("text", text)
+        JSONObject speech=request("voice.synthesis.start", id).put("text", text)
             .put("language", language).put("voiceId", voiceId).put("allowExperimental", allowed)
-            .put("allowApproximatePronunciation", allowed && allowApproximate));
+            .put("allowApproximatePronunciation", allowed && allowApproximate);
+        if(readingSource!=null){
+            if(!allowed||!allowApproximate||!"ja".equals(language))throw new SecurityException("Explicit experimental Japanese readback required");
+            readingSource.validate();speech.put("readingCandidate",readingSource.project(text));readingSource.validate();
+            if(speech.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length>1_048_576)
+                throw new IllegalArgumentException("Complete reading projection exceeds native voice request extent");
+        }
+        JSONObject result=call(speech);
         return new NativeVoiceRuntime.Format(Math.toIntExact(unsignedInteger(result, "sampleRate")),
             Math.toIntExact(unsignedInteger(result, "channels")));
     }
     @Override public void validatePlayback(NativeVoiceRuntime.NativeId id) throws Exception {
+        if(readingSource!=null)readingSource.validate();
         JSONObject result = call(request("voice.synthesis.validatePlayback", id));
         if (unsignedInteger(result, "handle") != id.handle() || unsignedInteger(result, "epoch") != id.epoch()
                 || !exactBoolean(result, "speechCurrent"))
             throw new IllegalStateException("E_ACCEPTANCE_STALE: playback lease changed");
     }
     @Override public NativeVoiceRuntime.Chunk readSpeech(NativeVoiceRuntime.NativeId id, int maximumSamples) throws Exception {
+        if(readingSource!=null)readingSource.validate();
         JSONObject result = call(request("voice.synthesis.read", id).put("maxSamples", maximumSamples));
         long firstSample = unsignedInteger(result, "firstSample");
         int sampleRate = Math.toIntExact(unsignedInteger(result, "sampleRate"));
