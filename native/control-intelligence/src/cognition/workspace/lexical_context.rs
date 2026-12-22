@@ -4,7 +4,9 @@
 use super::*;
 
 #[derive(Clone,Debug,Serialize,Deserialize)]
-struct Template {patterns:Vec<Value>,references:BTreeMap<String,Value>}
+struct Template {patterns:Vec<Value>,references:BTreeMap<String,Value>,
+    #[serde(default,skip_serializing_if="is_false")] read_only:bool}
+fn is_false(value:&bool)->bool{!*value}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Frame {pattern:usize,next_fact:usize,bindings:Bindings,supports:Vec<usize>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -37,7 +39,8 @@ impl Search{
             let Some(atoms)=meaning["atoms"].as_array().filter(|v|!v.is_empty())else{continue;};
             let mut refs=BTreeMap::new();let mut names=BTreeMap::new();let mut occupied=semantic::variables(meaning);
             let patterns=atoms.iter().map(|atom|abstract_reference(&json!({"predicate":atom["predicate"],"arguments":atom.get("arguments").or_else(||atom.get("args")).cloned().unwrap_or(json!([])),"negative":atom["negative"].as_bool().unwrap_or(false)}),&mut occupied,&mut names,&mut refs)).collect::<Result<Vec<_>,_>>()?;
-            if !refs.is_empty()&&unique.insert(digest("control.interaction.lexical-context-template",&json!({"patterns":patterns,"references":refs}))?){templates.push(Template{patterns,references:refs});}
+            let read_only=meaning["act"]=="query"&&atoms.iter().all(|atom|atom["predicate"].is_string());
+            if !refs.is_empty()&&unique.insert(digest("control.interaction.lexical-context-template",&json!({"patterns":patterns,"references":refs,"readOnly":read_only}))?){templates.push(Template{patterns,references:refs,read_only});}
         }
         Ok(Self{schema:"asterion.control.lexical-context/1".into(),knowledge_revision:s.knowledge.revision.clone(),templates,current:0,stack:vec![],candidates:vec![],seen:BTreeSet::new(),work:0,digest:String::new()})
     }
@@ -67,8 +70,19 @@ impl Search{
                     let sources=facts.iter().flat_map(|f|f.sources.iter().cloned()).collect::<BTreeSet<_>>();
                     let conditional=facts.iter().any(|f|f.epistemic.conditional());
                     let conflicting=facts.iter().any(|f|s.knowledge.bases.iter().any(|other|other.valid.contains(s.time)&&other.atom==f.atom.opposite()&&!other.epistemic.conditional()));
-                    let output=json!({"referenceCandidates":references,"sourceRoots":sources,"matchedFacts":facts.iter().map(|f|f.id.clone()).collect::<Vec<_>>(),
+                    let mut output=json!({"referenceCandidates":references,"sourceRoots":sources,"matchedFacts":facts.iter().map(|f|f.id.clone()).collect::<Vec<_>>(),
                         "conditionalContext":conditional,"conflictingContext":conflicting,"structuralCompatibilityOnly":true,"actualMeaningKnown":false});
+                    // Exact, case-sensitive equality of a source identifier
+                    // and the unfamiliar written reference can justify a
+                    // separate conditional query. It never learns a lexeme
+                    // or authorizes an assertion, goal, or external action.
+                    if template.read_only&&!conditional&&!conflicting&&references.len()==template.references.len()&&
+                        references.iter().all(|r|r["surface"].as_str().is_some_and(|surface|r["candidateMeaning"].as_str()==Some(surface))){
+                        let mut exact=Bindings::new();
+                        for (name,original) in &template.references{exact.insert(name.clone(),original["surface"].clone());}
+                        let query=template.patterns.iter().map(|atom|semantic::substitute(atom,&exact)).collect::<Result<Vec<_>,_>>()?;
+                        output["exactReferenceQuery"]=json!(query);
+                    }
                     if self.seen.insert(digest("control.interaction.lexical-context-candidate",&output)?){self.candidates.push(output);}
                 }
             }else if let Some(fact)=s.knowledge.bases.get(frame.next_fact){
@@ -99,6 +113,21 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     if complete{
         s.capability_plans["contextualMeaningCandidates"]=json!(state.candidates);s.capability_plans["contextualMeaningSearchComplete"]=json!(true);
         s.capability_plans["contextualMeaningIsAcquired"]=json!(false);s.pending=None;
+        let mut exact=BTreeMap::<String,(Value,BTreeSet<String>)>::new();
+        for candidate in &state.candidates{
+            if let Some(query)=candidate.get("exactReferenceQuery"){
+                let entry=exact.entry(digest("control.interaction.exact-reference-query",query)?).or_insert((query.clone(),BTreeSet::new()));
+                entry.1.extend(candidate["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+            }
+        }
+        if exact.len()==1{
+            let (_, (query,roots))=exact.into_iter().next().unwrap();
+            if !roots.is_empty(){
+                s.meaning=json!({"act":"query","atoms":query,"composition":SOURCE_REFERENCE,"operandSources":roots});
+                s.capability_plans["contextualExactReferenceInterpretation"]=json!({"state":"conditional-read-only","sourceRoots":roots,"lexicalMeaningAcquired":false,"actualMeaningKnown":false});
+                s.phase="reason".into();s.blocker=Value::Null;return Ok(());
+            }
+        }
         reject(s,"linguistic-acquisition-required",json!({"learningObjectiveCount":s.answers["learningObjectiveCount"],"contextualCandidateCount":state.candidates.len(),"actualMeaningKnown":false}));
     }else{
         state.seal()?;s.pending=Some(serde_json::to_value(state).map_err(|e|e.to_string())?);s.blocker=if blocker.is_null(){json!({"kind":"renewable-work-grant"})}else{blocker};

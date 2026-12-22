@@ -102,6 +102,24 @@ public final class ControlProjectKnowledgeJniTest{
         check(follow.getJSONObject("context").getJSONObject("knowledge").getJSONArray("bases").toString().contains("sample_luma_moments"),
             "Image observations did not survive the scoped follow-up");
         check(!follow.getBoolean("externalEffectsAuthorized"),"Measured evidence gained external action authority");
+        String identifierText="Original observed identifier Nova.";
+        String identifierDigest=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(identifierText.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        String identifierRoot="reviewed/actual-nova";
+        JSONObject identifier=new JSONObject().put("sourceRoot",identifierRoot).put("sourceRevision","1").put("sourceSha256",identifierDigest)
+            .put("kind","typed-observation").put("text",identifierText)
+            .put("facts",new JSONArray().put(new JSONObject().put("id","nova-original-observation").put("epistemic","observed")
+                .put("sources",new JSONArray().put(identifierRoot)).put("atom",new JSONObject().put("predicate","read")
+                    .put("arguments",new JSONArray().put("Nova").put("source")).put("negative",false))));
+        JSONObject exactRequest=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("objectiveId","exact-reference-test")
+            .put("requestId","exact-reference-test").put("conversation_id","exact-reference-chat")
+            .put("project",project).put("text","Quels objets lit Nova ?").put("language","fr");
+        JSONObject exactReference=runtime.converseReviewedEvidence(exactRequest,null,new JSONArray().put(identifier),()->true,false,()->false);
+        check("exact-source-reference".equals(exactReference.getJSONObject("contextInterpretation").opt("basis"))&&
+            exactReference.getJSONObject("contextInterpretation").getBoolean("symbolicallyVerified")&&!exactReference.getBoolean("objectiveComplete"),
+            "Native exact source referent did not remain a conditional interpretation");
+        ControlCognitivePresentation.Reply shown=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,exactReference);
+        check(shown.text().contains("actual source evidence")&&shown.text().contains("source")&&"unresolved".equals(shown.state()),
+            "Actual source-bound conditional answer did not reach the conservative presentation");
         System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true)
             .put("androidDeviceExecuted",false).put("generalIntelligenceQualified",false));
     }

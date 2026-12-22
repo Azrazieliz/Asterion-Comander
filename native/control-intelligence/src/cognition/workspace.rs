@@ -19,6 +19,8 @@ mod lexical_context;
 
 const SCHEMA:&str="asterion.control.interaction/1";
 const LEARNED_CONTEXT:&str="native-context-model/1";
+const SOURCE_REFERENCE:&str="exact-source-reference/1";
+fn read_only_context(meaning:&Value)->bool{matches!(meaning["composition"].as_str(),Some(LEARNED_CONTEXT|SOURCE_REFERENCE))}
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]
 struct CapabilityExperience{invocations:u64,work:u64,resolved:u64,unresolved:u64,last_gap:Value,#[serde(default)] dependencies:BTreeSet<String>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -140,7 +142,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     // revoked turn. Reparse only the original text, never the expanded form.
     let operand_revoked=s.meaning["operandSources"].as_array().into_iter().flatten()
         .filter_map(Value::as_str).any(|id|removed.contains(id));
-    let context_bound=matches!(s.meaning["act"].as_str(),Some("formal-computation"|"translate"|"apply-concept"|"compose-concepts"|"discover-composition"|"counterfactual-query"|"causal-query"))||s.meaning["composition"]==LEARNED_CONTEXT||
+    let context_bound=matches!(s.meaning["act"].as_str(),Some("formal-computation"|"translate"|"apply-concept"|"compose-concepts"|"discover-composition"|"counterfactual-query"|"causal-query"))||read_only_context(&s.meaning)||
         matches!(s.meaning["act"].as_str(),Some("teach-context"|"teach-context-correction"|"rollback-context"|"request-source-edit"|"count-query"|"alternative-query"));
     for key in ["model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning"]{s.input_bindings.remove(key);}
     let reviewed_revoked=s.evidence.roots().any(|root|removed.contains(root));
@@ -177,7 +179,7 @@ fn rebase(s:&mut Interaction,q:&Value)->Result<(),String>{
     s.learning=context.get("nativeLearning").map(|v|decode(v,"rebased parameters")).transpose()?.unwrap_or_default();
     s.context_revisions.insert(revision.clone());s.latest_context_revision=revision.clone();
     // A deictic reading and its correction target are valid for one head.
-    if s.meaning["composition"]=="relational-discourse/1"||s.meaning["composition"]==LEARNED_CONTEXT||
+    if s.meaning["composition"]=="relational-discourse/1"||read_only_context(&s.meaning)||
         matches!(s.meaning["act"].as_str(),Some("formal-computation"|"invoke"|"translate"|"apply-concept"|"compose-concepts"|"discover-composition"|"counterfactual-query"|"causal-query"))||matches!(s.phase.as_str(),"adapt"|"linguistic-ground"|"linguistic-investigate")||
         matches!(s.meaning["act"].as_str(),Some("teach-relation"|"rollback-learning"|"teach-context"|"teach-context-correction"|"rollback-context"|"request-source-edit")){
         s.context_learning_receipt=Value::Null;
@@ -450,7 +452,7 @@ const CORRECTION_OFFER:&str="owner-confirmable-phrasing-correction";
 const CORRECTION_LABEL:&str="owner-confirmed-phrasing-correction";
 fn context_learning_example(s:&Interaction)->Option<Value>{
     if !registered_utterance(&s.source)||!qualified_query_answers(s)||s.phase!="done"||
-        s.meaning["composition"]==LEARNED_CONTEXT||s.language!="en"||!s.text.trim_end().ends_with('?'){return None;}
+        read_only_context(&s.meaning)||s.language!="en"||!s.text.trim_end().ends_with('?'){return None;}
     let [reading]=s.interpretations.as_array()?.as_slice() else{return None;};
     if reading["meaning"]!=s.meaning||
         s.meaning.as_object()?.keys().any(|key|!matches!(key.as_str(),"act"|"atoms"|"composition")){return None;}
@@ -1281,13 +1283,17 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                         }else{"I couldn’t verify a count. No verified matches does not mean there are none."};
                         reject(s,"invocation",json!(detail));
                     }
-                }else if s.meaning["composition"]==LEARNED_CONTEXT&&!qualified_query_answers(s){
+                }else if read_only_context(&s.meaning)&&!qualified_query_answers(s){
                     // The hypothesis earned a read-only query, not an
                     // answer. Preserve the checked outcome without running
                     // abduction or generating text from an unproved premise.
                     let blocker=json!({"proofStatus":s.answers["status"],"closureComplete":s.answers["closureComplete"],
                         "needsIndependentEvidence":true,"worldFactsAsserted":false});
                     reject(s,"contextual-query-no-provable-answer",blocker);
+                }else if s.meaning["composition"]==SOURCE_REFERENCE{
+                    // The query was independently verified under a written
+                    // source-reference interpretation, not a learned meaning.
+                    s.phase="done".into();s.blocker=Value::Null;
                 }else{s.phase="formulate".into();s.blocker=Value::Null;}
             }else{s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();}
         },
@@ -1370,7 +1376,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
         },
         "realize"=>{
             if s.response_index==s.response_meanings.len(){
-                if s.meaning["composition"]==LEARNED_CONTEXT{s.phase="done".into();return Ok(());}
+                if read_only_context(&s.meaning){s.phase="done".into();return Ok(());}
                 return adaptation::observe(s);
             }
             if matches!(s.meaning["composition"].as_str(),Some("relational-discourse/1"|LEARNED_CONTEXT)){
@@ -1458,12 +1464,12 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }
     s.turn=s.turn.checked_add(1).ok_or("E_RESOURCE: exact cognitive continuation counter")?;
     let answer=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
-    let completed=s.phase=="done"&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"|"linear-solved"|"learning-updated"|"translated"|"grounded-concept-computed"));
+    let completed=s.phase=="done"&&s.meaning["composition"]!=SOURCE_REFERENCE&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"|"linear-solved"|"learning-updated"|"translated"|"grounded-concept-computed"));
     let status=match s.phase.as_str(){"done"=>"answered","blocked"=>"unresolved","awaiting-action"=>"awaiting-action","deleted"=>"deleted",_=>"suspended"};
     let sources=dependencies(&s);
     // A verified answer to a proposed query establishes the answer, not the
     // proposed interpretation. Future references keep the independent focus.
-    let updates_discourse=s.phase=="done"&&s.meaning["composition"]!=LEARNED_CONTEXT&&
+    let updates_discourse=s.phase=="done"&&!read_only_context(&s.meaning)&&
         matches!(s.meaning["act"].as_str(),Some("assert"|"query"|"count-query"));
     let mut discourse=if updates_discourse{
         let mut focus=Vec::new();let mut seen=BTreeSet::new();
@@ -1544,9 +1550,10 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "reviewedEvidence":if s.evidence.is_empty(){Value::Null}else{s.evidence.progress()},
         "adaptation":s.learning.receipt,"contextLearning":s.context_learning_receipt,"contextTeachingOffer":teaching_offer,
         "contextCorrectionOffer":correction_offer,
-        "contextInterpretation":if s.meaning["composition"]==LEARNED_CONTEXT{
+        "contextInterpretation":if read_only_context(&s.meaning){
             json!({"schema":"asterion.control.context-interpretation/1","state":"inferred-read-only",
                 "utteranceSource":s.source,"symbolicallyVerified":qualified_query_answers(&s),
+                "basis":if s.meaning["composition"]==SOURCE_REFERENCE{"exact-source-reference"}else{"native-context-model"},
                 "joinedAtoms":s.meaning["contextModel"]["joinedAtoms"],
                 "coordinatedNegation":s.meaning["contextModel"]["coordinatedNegation"]==true,
                 "twoAnswerRoles":s.meaning["contextModel"]["twoAnswerRoles"]==true,

@@ -1101,6 +1101,27 @@ fn unfamiliar_lexical_roles_bind_to_contextual_candidate_facts_without_acquiring
 }
 
 #[test]
+fn written_unfamiliar_identifier_can_support_read_only_source_reference_reasoning(){
+    // The English relational-discourse compatibility path already
+    // resolves this name. Exercise the acquired grammar, not that shortcut.
+    let mut query=request("Quels objets lit Nova ?","context/exact-source-reference");query["language"]=json!("fr");
+    query["facts"]=json!([fact("actual-nova","read",json!(["Nova","source"]),false,"project/original-identifier")]);
+    let result=finish(query,20000);
+    assert_eq!(result["meaning"]["composition"],"exact-source-reference/1","{}",brief(&result));
+    assert_eq!(result["contextInterpretation"]["basis"],"exact-source-reference");
+    assert_eq!(result["contextInterpretation"]["symbolicallyVerified"],true);
+    assert_eq!(result["answers"]["status"],"supported");
+    assert_eq!(result["objectiveComplete"],false,"Conditional interpretation must not masquerade as established understanding");
+    assert_eq!(result["capabilityPlans"]["contextualMeaningIsAcquired"],false);
+    assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
+    let mut wrong=request("Quels objets lit Nova ?","context/no-exact-source-reference");wrong["language"]=json!("fr");
+    wrong["facts"]=json!([fact("actual-other","read",json!(["Other","source"]),false,"project/other-reference")]);
+    let wrong=finish(wrong,20000);
+    assert_ne!(wrong["meaning"]["composition"],"exact-source-reference/1");
+    assert_eq!(wrong["objectiveComplete"],false);
+}
+
+#[test]
 fn native_goal_search_discovers_a_composition_of_independently_grounded_operations(){
     let annotated=|id:&str,verb:&str,item:&str,partition:&str|{
         let source=format!("{verb} {item}.");let entity=item.to_ascii_lowercase();let end=source.chars().count();let ve=verb.chars().count();let features=json!({"language":"en","number":"singular"});

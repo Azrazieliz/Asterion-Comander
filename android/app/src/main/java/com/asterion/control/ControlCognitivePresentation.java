@@ -545,7 +545,9 @@ public final class ControlCognitivePresentation {
                 ||!(marker.opt("utteranceSource") instanceof String source)||source.isBlank()
                 ||!source.equals(grounding.opt("utteranceSource"))||!"query".equals(meaning.opt("act")))
             return "I couldn’t establish an interpretation of this request.";
-        StringBuilder text=new StringBuilder("I’m not certain I understood the question.");
+        StringBuilder text=new StringBuilder("exact-source-reference".equals(marker.opt("basis"))?
+            "I matched the unfamiliar written reference to actual source evidence, but the interpretation is still conditional.":
+            "I’m not certain I understood the question.");
         InterpretedQuestion interpreted=interpretedQuestion(meaning);
         if(interpreted!=null)text.append("\n").append(interpreted.text());
         String outcome=interpreted!=null&&Boolean.TRUE.equals(marker.opt("symbolicallyVerified"))?
