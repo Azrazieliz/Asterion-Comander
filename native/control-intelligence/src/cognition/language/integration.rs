@@ -107,10 +107,46 @@ fn validate_sources(q:&Value,base:&LanguageModel)->Result<(),String>{
         }
     }Ok(())
 }
+// Keep the child parser's actual physical refusal actionable through the
+// outer durable objective. A model/profile boundary is not a work grant.
+fn query_budget(diagnostic:&str)->Option<((u64,u64),(u64,u64))>{
+    let detail=diagnostic.strip_prefix("E_RESOURCE_EXHAUSTED: native query budget (work: used ")?.strip_suffix(')')?;
+    let (work,read)=detail.split_once("; read bytes: used ")?;
+    let triple=|text:&str|->Option<(u64,u64)>{
+        let (used,rest)=text.split_once(", requested ")?;let (requested,limit)=rest.split_once(", limit ")?;
+        Some((used.parse::<u64>().ok()?.checked_add(requested.parse::<u64>().ok()?)?,limit.parse().ok()?))
+    };
+    Some((triple(work)?,triple(read)?))
+}
+fn child_blocker(result:&Value,available:u64,reserve:u64,grant:&Value)->Value{
+    let suspension=result["reason"].as_str().or_else(||result["suspension"].as_str()).unwrap_or("renewable-work-grant");
+    let detail=result["verificationDiagnostic"].as_str().or_else(||result["diagnostic"].as_str()).unwrap_or("");
+    let mut blocker=json!({"kind":suspension,"detail":detail,"policyBoundary":result["policyBoundary"]});
+    if !result["policyBoundary"].is_null(){return blocker;}
+    if let Some(((work,work_limit),(read,read_limit)))=query_budget(detail){
+        if work>work_limit||read>read_limit{
+            blocker["kind"]=json!(if work>work_limit{"primitive-grant"}else{"memory"});
+            if work>work_limit{blocker["requestedPrimitiveWork"]=json!(work);}
+            if read>read_limit{blocker["minimumMemoryBytes"]=json!(reserve.saturating_add(available).saturating_add(read-read_limit));}
+            blocker["requestBasis"]=json!("exact retained child native replay work/read shortfall");
+            return blocker;
+        }
+    }
+    if suspension=="memory"||detail=="E_RESOURCE_EXHAUSTED: retained language state leaves no native workspace"{
+        let resident=result["progress"]["residentEstimateBytes"].as_u64().unwrap_or(available);
+        let requested=result["blocker"]["minimumMemoryBytes"].as_u64().unwrap_or(resident);
+        blocker["kind"]=json!("memory");
+        blocker["minimumMemoryBytes"]=json!(reserve.saturating_add(requested.max(available.saturating_add((available/2).max(1)))));
+    }else if suspension=="primitive-grant"{
+        let primitive=grant["primitiveWork"].as_u64().unwrap_or(1_000_000);
+        blocker["requestedPrimitiveWork"]=json!(primitive.saturating_add((primitive/2).max(1)));
+    }
+    blocker
+}
 fn suspended(state:&Value,blocker:Value)->Result<Value,String>{
     Ok(json!({"state":"suspended","complete":false,"objectiveComplete":false,"blocker":blocker,
         "checkpoint":{"state":state,"digest":digest("control-language-integration-cursor",state)?},
-        "progress":{"stage":state["phase"],"index":state["index"],"quanta":state["quanta"],"fragmentProgress":state["fragmentProgress"]},
+        "progress":{"stage":state["phase"],"index":state["index"],"quanta":state["quanta"],"fragmentProgress":state["fragmentProgress"],"childProgress":state["childProgress"]},
         "activationAuthorized":false,"externalEffectsAuthorized":false}))
 }
 fn result(base:&LanguageModel,state:&Value,passed:bool,reason:&str)->Value{
@@ -144,8 +180,7 @@ pub(super) fn integrate(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         let acquired=super::learning::learn(&request,cancel)?;
         if acquired["state"]=="suspended"{
             state["inner"]=acquired["checkpoint"].clone();state["fragmentProgress"]=acquired["progress"].clone();
-            let blocker=if acquired["reason"]=="memory"{json!({"kind":"memory","minimumMemoryBytes":acquired["progress"]["residentEstimateBytes"].as_u64().unwrap_or(available).saturating_add(reserve).saturating_add(1)})}
-                else{json!({"kind":acquired["reason"],"policyBoundary":acquired["policyBoundary"]})};
+            let blocker=child_blocker(&acquired,available,reserve,&grant);
             return suspended(&state,blocker);
         }
         state["fragmentSelection"]=acquired["semanticSelection"].clone();
@@ -176,9 +211,8 @@ pub(super) fn integrate(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let checked=super::parse(&request,cancel)?;
     if checked["state"]=="suspended"{
         state["inner"]=checked["checkpoint"].clone();
-        let mut blocker=json!({"kind":checked["suspension"],"policyBoundary":checked["policyBoundary"]});
-        if let Some(bytes)=checked["blocker"]["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(bytes.saturating_add(reserve));}
-        return suspended(&state,blocker);
+        state["childProgress"]=checked["progress"].clone();
+        return suspended(&state,child_blocker(&checked,available,reserve,&grant));
     }
     let exact=checked["state"]=="understood"&&checked["interpretations"][0]["meaning"]==*expected;
     state[output].as_array_mut().ok_or("E_CHECKPOINT: language integration assessment results")?.push(json!({

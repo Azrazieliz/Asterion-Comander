@@ -12,6 +12,7 @@ final class ControlWorkEvidence {
         boolean current(){
             try{
                 if(!tasks.reviewedResultCurrent(id,digest,project,conversation))return false;
+                if(ControlLanguageTrial.Integration.retained(request))ControlLanguageTrial.validateModelLineage(tasks,store,request);
                 if(ControlRepositoryAcquisition.retained(request)){
                     ControlRepositoryAcquisition.validateCurrent(store,request);
                     ControlRepositoryAcquisition.validateGroundingCurrent(tasks,store,request);

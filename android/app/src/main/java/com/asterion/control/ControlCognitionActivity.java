@@ -743,6 +743,8 @@ public final class ControlCognitionActivity extends Activity {
                 addAction(actions,"Evaluate native model",()->{
                     if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)trialLanguageModel(id,revision);
                 });
+                if(ControlLanguageTrial.supportedModelResult(report))
+                    addAction(actions,"Extend language",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)integrateLanguageModel(id,revision,report);});
             }
         }
         if("cognition.plan.learn".equals(operation)&&("completed".equals(status)||"blocked".equals(status))&&WorkLinks.published(task)&&result instanceof JSONObject transition&&
@@ -1804,6 +1806,32 @@ public final class ControlCognitionActivity extends Activity {
                 r->{select("Work");toast("Isolated native model trial queued");refresh();});
         }));
         dialog.show();
+    }
+    private void integrateLanguageModel(String taskId,String revision,JSONObject report){
+        LinearLayout form=form();
+        form.addView(text("Preserve the exact acquired model while adding independently evidenced language. The new structure must pass both new instructions and separate retention cases for previous competence.",14,DesignSystem.MUTED,false));
+        EditText observations=editor("Original annotated fit and selection observations (JSON array)",true);
+        EditText retention=editor("Independent retention: id, sourceRoot, text, language, meaning",true);
+        form.addView(observations);gap(form,12);form.addView(retention);
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Extend retained native language").setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Integrate",null).create();
+        dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            try{
+                JSONArray rows=new JSONArray(observations.getText().toString()),held=new JSONArray(retention.getText().toString());
+                if(rows.length()==0||held.length()==0){showNotice("Provide original fit and selection evidence plus independent retention cases.");return;}
+                long nodes=0,maxNodes=1,maxText=1;
+                for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);long count=row.getJSONObject("tree").getJSONArray("nodes").length();nodes=Math.addExact(nodes,count);maxNodes=Math.max(maxNodes,count);
+                    maxText=Math.max(maxText,row.getString("text").getBytes(java.nio.charset.StandardCharsets.UTF_8).length);}
+                JSONObject profile=new JSONObject(report.getJSONObject("model").getJSONObject("grammar").getJSONObject("limits").toString());
+                profile.put("maximumNodes",Math.max(profile.optLong("maximumNodes",1),maxNodes)).put("maximumTextBytes",Math.max(profile.optLong("maximumTextBytes",1),maxText));
+                JSONObject policy=new JSONObject().put("maximumObservations",rows.length()).put("minimumFitWorks",2).put("minimumSelectionWorks",1)
+                    .put("maximumRules",Math.max(1,nodes)).put("maximumLexemes",Math.max(1,nodes)).put("costScale",1000).put("minimumSelectionExactFraction",1.0)
+                    .put("grammarLimits",profile);
+                String digest=ControlCognitiveTasks.requestSha256(report);
+                dialog.dismiss();perform(()->new JSONObject().put("id",runtime.submitLanguageIntegration(taskId,revision,digest,rows,held,policy)),
+                    r->{select("Work");toast("Native language integration queued");refresh();});
+            }catch(Exception invalid){showNotice("Enter valid original aligned observations and exact independent retention cases.");}
+        }));dialog.show();
     }
     private void trialTransition(String taskId,String digest){
         LinearLayout form=form();form.addView(text("Try the exact learned transition on a new ordinary-language goal. Initial conditions are assumptions, not established world observations. It will only draft a plan; no application, device or repository action is executed.",14,DesignSystem.MUTED,false));

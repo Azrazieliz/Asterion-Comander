@@ -64,6 +64,95 @@ final class ControlLanguageTrial {
         }
         return model;
     }
+    static boolean supportedModelResult(JSONObject result){
+        if(result==null)return false;
+        if("grounded-within-observations".equals(result.opt("state")))return Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"));
+        return "asterion.control.language-integration/1".equals(result.opt("schema"))&&"integrated-within-observations".equals(result.opt("state"))&&
+            Boolean.TRUE.equals(result.opt("independentRetentionPassed"))&&Boolean.TRUE.equals(result.opt("independentSelectionPassed"))&&
+            Boolean.FALSE.equals(result.opt("activationAuthorized"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"));
+    }
+    static void validateModelLineage(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
+        java.util.HashSet<String> visited=new java.util.HashSet<>();
+        while(true){
+            if(ControlRepositoryAcquisition.GROUND_OPERATION.equals(request.opt("operation"))){
+                String base=request.optString("baseModelTaskId","");
+                if(!base.isEmpty()&&!visited.add(base))throw new SecurityException("cyclic_native_model_dependency");
+                JSONObject prior=ControlRepositoryAcquisition.predecessorGroundingStep(tasks,store,request);
+                if(prior==null)return;request=prior;
+            }else if(Integration.retained(request)){
+                String base=request.getString("candidateTaskId");
+                if(!visited.add(base))throw new SecurityException("cyclic_native_model_dependency");
+                request=Integration.predecessor(tasks,store,request).getJSONObject("request");
+            }else return;
+        }
+    }
+    static final class Integration{
+        static final String OPERATION="cognition.language.integrate";
+        static boolean retained(JSONObject request){return OPERATION.equals(request.opt("operation"))&&Boolean.TRUE.equals(request.opt("retainedLanguageIntegration"));}
+        static JSONObject request(ControlCognitiveTasks tasks,ControlCognitiveStore store,String id,String revision,String resultDigest,JSONArray observations,JSONArray retention,JSONObject policy)throws Exception{
+            if(observations==null||observations.length()==0||retention==null||retention.length()==0||policy==null)
+                throw new IllegalArgumentException("New original fit and selection observations and independent retention cases are required");
+            JSONObject task=candidate(tasks,id,revision),result=task.getJSONObject("result"),parent=task.getJSONObject("request"),model=result.getJSONObject("model");
+            if(!supportedModelResult(result)||!resultDigest.equals(ControlCognitiveTasks.requestSha256(result)))
+                throw new SecurityException("Exact independently supported predecessor model unavailable");
+            validateModelLineage(tasks,store,parent);
+            JSONObject metadata=store.metadataSnapshot(),prior=ControlNativeCognition.evidenceDependencies(metadata,parent,model);
+            JSONObject incoming=ControlNativeCognition.evidenceDependencies(metadata,observations,retention);
+            String project=parent.optString("project","General");
+            for(String field:new String[]{"source_ids","record_ids"}){
+                JSONArray ids=incoming.getJSONArray(field);JSONObject current=metadata.getJSONObject(field.equals("source_ids")?"sources":"records");
+                for(int i=0;i<ids.length();i++){
+                    JSONObject row=current.getJSONObject(ids.getString(i));
+                    if(!project.equals(row.optString("project"))||!row.optString("conversation_id","").isEmpty()||
+                        field.equals("record_ids")&&!("project:"+project).equals(row.optString("scope")))
+                        throw new SecurityException("New language evidence is outside the owner-reviewed project");
+                }
+            }
+            java.util.TreeSet<String> sources=new java.util.TreeSet<>(),records=new java.util.TreeSet<>();
+            for(JSONObject closure:new JSONObject[]{prior,incoming}){
+                JSONArray s=closure.getJSONArray("source_ids"),r=closure.getJSONArray("record_ids");
+                for(int i=0;i<s.length();i++)sources.add(s.getString(i));for(int i=0;i<r.length();i++)records.add(r.getString(i));
+            }
+            JSONArray sourcePins=new JSONArray(),recordPins=new JSONArray();
+            for(String source:sources){JSONObject row=metadata.getJSONObject("sources").getJSONObject(source);
+                sourcePins.put(new JSONObject().put("id",source).put("revision",row.optString("revision","")).put("sha256",row.optString("sha256","")));}
+            for(String record:records){JSONObject row=metadata.getJSONObject("records").getJSONObject(record);
+                recordPins.put(new JSONObject().put("id",record).put("digest",ControlCognitiveTasks.requestSha256(row)));}
+            long modelBytes=model.toString().getBytes(StandardCharsets.UTF_8).length;
+            long sourceBytes=Math.addExact((long)observations.toString().getBytes(StandardCharsets.UTF_8).length,retention.toString().getBytes(StandardCharsets.UTF_8).length);
+            long nativeGrant=Math.max(16L<<20,Math.multiplyExact(Math.addExact(modelBytes,sourceBytes),64L));
+            return new JSONObject().put("operation",OPERATION).put("retainedLanguageIntegration",true).put("ownerLanguageIntegrationPermission",true)
+                .put("grant",new JSONObject().put("memoryBytes",nativeGrant))
+                .put("project",project).put("candidateTaskId",id).put("candidateRevision",revision).put("candidateResultDigest",resultDigest)
+                .put("candidateDigest",ControlCognitiveTasks.requestSha256(model)).put("candidateBytes",model.toString().getBytes(StandardCharsets.UTF_8).length)
+                .put("observations",new JSONArray(observations.toString())).put("retention",new JSONArray(retention.toString())).put("policy",new JSONObject(policy.toString()))
+                .put("sourceDependencies",new JSONArray(sources)).put("record_ids",new JSONArray(records))
+                .put("integrationSourcePins",sourcePins).put("integrationRecordPins",recordPins);
+        }
+        static JSONObject predecessor(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
+            if(!retained(request)||!Boolean.TRUE.equals(request.opt("ownerLanguageIntegrationPermission")))throw new SecurityException("Owner-admitted native integration required");
+            JSONObject task=candidate(tasks,request.getString("candidateTaskId"),request.getString("candidateRevision"));
+            JSONObject result=task.getJSONObject("result"),model=result.getJSONObject("model"),parent=task.getJSONObject("request");
+            if(!supportedModelResult(result)||!request.getString("candidateResultDigest").equals(ControlCognitiveTasks.requestSha256(result))||
+                !request.getString("candidateDigest").equals(ControlCognitiveTasks.requestSha256(model))||
+                request.getLong("candidateBytes")!=model.toString().getBytes(StandardCharsets.UTF_8).length||
+                !request.getString("project").equals(parent.optString("project","General")))throw new SecurityException("Retained language integration predecessor changed");
+            JSONObject metadata=store.metadataSnapshot();
+            for(String field:new String[]{"sourceDependencies","record_ids"}){
+                JSONArray ids=request.getJSONArray(field);JSONObject current=metadata.getJSONObject(field.equals("sourceDependencies")?"sources":"records");
+                for(int i=0;i<ids.length();i++)if(!current.has(ids.getString(i)))throw new SecurityException("Original model or integration evidence revoked");
+            }
+            JSONArray sources=request.getJSONArray("integrationSourcePins"),records=request.getJSONArray("integrationRecordPins");
+            for(int i=0;i<sources.length();i++){JSONObject pin=sources.getJSONObject(i),row=metadata.getJSONObject("sources").optJSONObject(pin.getString("id"));
+                if(row==null||!pin.getString("revision").equals(row.optString("revision",""))||!pin.getString("sha256").equals(row.optString("sha256","")))throw new SecurityException("Original language integration source revision changed");}
+            for(int i=0;i<records.length();i++){JSONObject pin=records.getJSONObject(i),row=metadata.getJSONObject("records").optJSONObject(pin.getString("id"));
+                if(row==null||!pin.getString("digest").equals(ControlCognitiveTasks.requestSha256(row)))throw new SecurityException("Original language integration record changed");}
+            return task;
+        }
+        static JSONObject hydrate(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
+            validateModelLineage(tasks,store,request);return predecessor(tasks,store,request).getJSONObject("result").getJSONObject("model");
+        }
+    }
     /** An owner-selected candidate may contribute to a real, transient Chat
      * objective. The exact Work lease remains the authority, never the model
      * bytes alone. It does not activate a canonical model or any action. */
@@ -76,7 +165,7 @@ final class ControlLanguageTrial {
     static ReviewedModel reviewedModel(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String conversation,String id,String resultDigest,String revision)throws Exception{
         ControlWorkEvidence.Admission admission=ControlWorkEvidence.open(tasks,store,project,conversation,id,resultDigest);
         JSONObject task=candidate(tasks,id,revision),result=task.getJSONObject("result"),model=result.getJSONObject("model");
-        if(!"grounded-within-observations".equals(result.opt("state"))||!resultDigest.equals(ControlCognitiveTasks.requestSha256(result)))
+        if(!supportedModelResult(result)||!resultDigest.equals(ControlCognitiveTasks.requestSha256(result)))
             throw new SecurityException("Reviewed acquired model unavailable");
         ControlRepositoryAcquisition.validateGroundingCurrent(tasks,store,task.getJSONObject("request"));
         ReviewedModel selected=new ReviewedModel(admission.lease(),model,revision,ControlCognitiveTasks.requestSha256(model));

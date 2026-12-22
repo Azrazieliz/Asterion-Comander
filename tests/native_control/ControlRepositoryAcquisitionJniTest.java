@@ -28,7 +28,11 @@ public final class ControlRepositoryAcquisitionJniTest {
     private static JSONObject await(ControlCognitiveTasks work,String id)throws Exception{
         long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(90);JSONObject task=null;
         while(System.nanoTime()<until){task=work.task(id);String status=task.optString("status");
-            if("completed".equals(status)||"failed".equals(status)||("blocked".equals(status)&&task.has("result")))return task;
+            JSONObject result=task.optJSONObject("result");
+            boolean integrationRenewal="cognition.language.integrate".equals(task.opt("operation"))&&"blocked".equals(status)&&result!=null&&"suspended".equals(result.opt("state"))&&
+                "resource-admission".equals(result.opt("blockKind"))&&result.optJSONObject("blocker")!=null&&
+                (result.getJSONObject("blocker").has("minimumMemoryBytes")||result.getJSONObject("blocker").has("requestedPrimitiveWork"));
+            if("completed".equals(status)||"failed".equals(status)||("blocked".equals(status)&&task.has("result")&&!integrationRenewal))return task;
             Thread.sleep(10);}
         throw new AssertionError("Retained native work did not settle: "+task);
     }
@@ -36,6 +40,25 @@ public final class ControlRepositoryAcquisitionJniTest {
         JSONObject output=new JSONObject().put("name",name).put("ready",true);
         return new JSONObject().put("id",id).put("sourceRoot","original-evidence:"+id).put("partition",partition)
             .put("input",new JSONObject().put("name",name)).put("output",caller?new JSONObject().put("task",output):output);
+    }
+    private static JSONObject alignedOperation(String id,String verb,String item,String lexeme,JSONObject concept,String partition)throws Exception{
+        String literal=verb+" "+item+".",value=item.toLowerCase(java.util.Locale.ROOT);
+        int verbEnd=verb.codePointCount(0,verb.length()),end=literal.codePointCount(0,literal.length());
+        JSONObject rootFeatures=new JSONObject().put("language","en").put("number","singular").put("operationalInput","name"),
+            entityFeatures=new JSONObject().put("language","en").put("number","singular");
+        JSONObject entity=new JSONObject().put("id","object").put("category","entity").put("features",entityFeatures).put("children",new JSONArray())
+            .put("lexeme","integration-entity:"+value).put("lemma",item).put("language","en").put("lexicalFeatures",entityFeatures)
+            .put("lexicalSpan",new JSONArray().put(verbEnd+1).put(end-1)).put("spans",new JSONArray().put(new JSONArray().put(verbEnd+1).put(end-1)))
+            .put("meaning",value).put("lexicalMeaning",value);
+        JSONObject root=new JSONObject().put("id","objective").put("category","utterance").put("features",rootFeatures)
+            .put("children",new JSONArray().put(new JSONObject().put("role","object").put("id","object")))
+            .put("lexeme",lexeme).put("lemma",verb.toLowerCase(java.util.Locale.ROOT)).put("language","en").put("lexicalFeatures",rootFeatures)
+            .put("lexicalSpan",new JSONArray().put(0).put(verbEnd)).put("spans",new JSONArray().put(new JSONArray().put(0).put(end)))
+            .put("meaning",new JSONObject().put("act","apply-concept").put("concept",concept).put("input",new JSONObject().put("name",value)))
+            .put("lexicalMeaning",concept).put("semanticAlignment",new JSONObject().put("/concept","$lexical").put("/input/name","object"));
+        return new JSONObject().put("id",id).put("sourceWork","owner-integration-work:"+id).put("sourceRoots",new JSONArray().put("owner-integration-root:"+id))
+            .put("partition",partition).put("language","en").put("text",literal).put("events",new JSONArray())
+            .put("tree",new JSONObject().put("root","objective").put("nodes",new JSONArray().put(entity).put(root)));
     }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual Rust JNI library is unavailable");
@@ -221,6 +244,39 @@ public final class ControlRepositoryAcquisitionJniTest {
             modelChat.getJSONObject("context"),new JSONArray(),()->admitted.lease().current()&&selectedModel.current(),false,()->false);
         check(chainedRevision.equals(modelFollowup.getJSONObject("context").opt("modelRevision"))&&!modelFollowup.getBoolean("externalEffectsAuthorized"),
             "Ordinary reviewed follow-up lost the exact acquired native model");
+        String buildLexeme="",composeLexeme="";
+        for(java.util.Iterator<String> keys=newMeanings.keys();keys.hasNext();){String key=keys.next();if(!key.startsWith("repository-concept:"))continue;
+            if(oldMeanings.has(key))buildLexeme=key;else composeLexeme=key;}
+        check(!buildLexeme.isEmpty()&&!composeLexeme.isEmpty(),"Retained acquisitions lack original operational lexeme identities");
+        JSONObject buildConcept=newMeanings.getJSONArray(buildLexeme).getJSONObject(0).getJSONObject("value"),
+            composeConcept=newMeanings.getJSONArray(composeLexeme).getJSONObject(0).getJSONObject("value");
+        JSONArray aligned=new JSONArray().put(alignedOperation("fit-a","BuildRecord","Alpha",buildLexeme,buildConcept,"fit"))
+            .put(alignedOperation("fit-b","ComposeRecord","Beta",composeLexeme,composeConcept,"fit"))
+            .put(alignedOperation("held","BuildRecord","Beta",buildLexeme,buildConcept,"selection"));
+        JSONArray retention=new JSONArray().put(new JSONObject().put("id","baseline-retained").put("sourceRoot","independent:retention-language")
+            .put("text","Control uses Knowledge.").put("language","en").put("meaning",new JSONObject().put("act","assert")
+                .put("atoms",new JSONArray().put(new JSONObject().put("predicate","use").put("arguments",new JSONArray().put("control").put("knowledge")).put("negative",false)))));
+        JSONObject grammarLimits=new JSONObject().put("maximumNodes",512).put("maximumStatesPerNode",1000).put("maximumCombinations",1000000)
+            .put("maximumSegments",8).put("maximumTextBytes",65536);
+        JSONObject policy=new JSONObject().put("maximumObservations",20).put("minimumFitWorks",2).put("minimumSelectionWorks",1)
+            .put("maximumRules",100).put("maximumLexemes",100).put("costScale",1000).put("minimumSelectionExactFraction",1.0).put("grammarLimits",grammarLimits);
+        String integratedId=runtime.submitLanguageIntegration(chainedId,chainedRevision,chainedDigest,aligned,retention,policy);
+        JSONObject integratedTask=await(work,integratedId);
+        if(!integratedTask.has("result"))throw new AssertionError("Native language integration failed: "+integratedTask.opt("status")+" / "+integratedTask.opt("reason")+" / "+integratedTask.opt("error"));
+        JSONObject integrated=integratedTask.getJSONObject("result");
+        check("integrated-within-observations".equals(integrated.opt("state"))&&integrated.getBoolean("independentRetentionPassed")&&integrated.getBoolean("independentSelectionPassed"),
+             "New source-bound syntax did not integrate with retained language: "+integrated.opt("state")+" / "+integrated.opt("reason")+" / "+integrated.opt("blocker")+" / "+integrated.opt("progress")+" / task:"+integratedTask.opt("reason"));
+        check(!integrated.getBoolean("activationAuthorized")&&chainedRevision.equals(integrated.opt("predecessorRevision"))&&!integratedTask.getJSONObject("request").has("model")&&
+            !integratedTask.getJSONObject("checkpoint").getJSONObject("nativeComputation").has("model"),"Integrated language altered predecessor or leaked model bytes");
+        ControlLanguageTrial.ReviewedModel integratedModel=runtime.reviewedNativeModel("Repository integration","reviewed-native-repo-chat",integratedId,
+            ControlCognitiveTasks.requestSha256(integrated),integrated.getJSONObject("model").getString("revision"));
+        JSONObject ordinaryMechanism=runtime.converseReviewedEvidence(new JSONObject(reviewedRequest.toString()).put("text","BuildRecord Beta.")
+            .put("objectiveId","reviewed-integrated-mechanism").put("requestId","reviewed-integrated-mechanism"),modelFollowup.getJSONObject("context"),
+            admitted.evidence(),()->admitted.lease().current()&&integratedModel.current(),false,()->false,integratedModel);
+        check("grounded-concept-computed".equals(ordinaryMechanism.getJSONObject("answers").opt("status"))&&
+            "beta".equals(ordinaryMechanism.getJSONObject("answers").getJSONObject("result").opt("name"))&&
+            !ordinaryMechanism.getJSONObject("answers").getJSONObject("result").getBoolean("ready")&&!ordinaryMechanism.getBoolean("externalEffectsAuthorized"),
+            "Ordinary natural instruction did not invoke the actually acquired repository mechanism");
         boolean unchangedRejected=false;
         try{runtime.submitRepositoryCorrection(sourceRun,sourceRunDigest,sourceRunResult.get("result"),rustCases);}
         catch(IllegalArgumentException expected){unchangedRejected=true;}
@@ -250,6 +306,8 @@ public final class ControlRepositoryAcquisitionJniTest {
         boolean chainedRevoked=false;try{work.task(chainedId);}catch(IllegalArgumentException expected){chainedRevoked=true;}
         check(chainedRevoked,"Revoked source left an exact successor acquired model available");
         check(!selectedModel.current(),"Withdrawn original source left the reviewed acquired model current");
+        check(!integratedModel.current(),"Revoked original source left integrated syntax/competence available");
+
         boolean modelRevoked=false;try{runtime.converseReviewedEvidence(new JSONObject(reviewedRequest.toString()).put("objectiveId","model-revoked-followup").put("requestId","model-revoked-followup"),
             modelFollowup.getJSONObject("context"),new JSONArray(),selectedModel::current,false,()->false);}
         catch(SecurityException expected){modelRevoked=true;}

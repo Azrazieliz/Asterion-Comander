@@ -557,8 +557,8 @@ final class ControlNativeCognition {
             // The first retained-corpus quantum is hydrated just like a
             // resumed one. Do not copy the large original documents merely
             // to replace the duplicate with the same host-owned reference.
-            request=(ControlCorpusAcquisition.retained(original)||ControlRepositoryAcquisition.retained(original)||ControlLanguageTrial.retained(original))?
-                typedCursor(original,"checkpoint",null,ControlCorpusAcquisition.retained(original),false,ControlRepositoryAcquisition.retained(original),ControlLanguageTrial.retained(original)||ControlRepositoryAcquisition.hasGroundingBase(original)):copy(original);}
+            request=(ControlCorpusAcquisition.retained(original)||ControlRepositoryAcquisition.retained(original)||ControlLanguageTrial.retained(original)||ControlLanguageTrial.Integration.retained(original))?
+                typedCursor(original,"checkpoint",null,ControlCorpusAcquisition.retained(original),false,ControlRepositoryAcquisition.retained(original),ControlLanguageTrial.retained(original)||ControlRepositoryAcquisition.hasGroundingBase(original)||ControlLanguageTrial.Integration.retained(original)):copy(original);}
         request.put("requestId",original.getString("requestId"));
         if(ControlCorpusAcquisition.retained(original)){
             // Resumable corpus cursor carries only the host's immutable
@@ -566,7 +566,7 @@ final class ControlNativeCognition {
             request.put("documents",original.getJSONArray("documents"));
         }
         if(ControlRepositoryAcquisition.retained(original))request.put("snapshot",original.getJSONObject("snapshot"));
-        if(ControlRepositoryAcquisition.hasGroundingBase(original))request.put("model",original.getJSONObject("model"));
+        if(ControlRepositoryAcquisition.hasGroundingBase(original)||ControlLanguageTrial.Integration.retained(original))request.put("model",original.getJSONObject("model"));
         if(ControlLanguageTrial.retained(original)){
             JSONObject model=original.getJSONObject("model"),cursor=request.optJSONObject("checkpoint");
             if(cursor!=null){
@@ -600,7 +600,7 @@ final class ControlNativeCognition {
                     throw new SecurityException("retained_language_trial_revision_changed");
             }
             JSONObject next=typedCursor(request,field,checkpoint,ControlCorpusAcquisition.retained(original),
-                checkpoint!=null&&"cognition.language.document.acquire".equals(operation)&&Boolean.TRUE.equals(request.opt("retainedDocument")),ControlRepositoryAcquisition.retained(original),ControlLanguageTrial.retained(original)||ControlRepositoryAcquisition.hasGroundingBase(original));
+                checkpoint!=null&&"cognition.language.document.acquire".equals(operation)&&Boolean.TRUE.equals(request.opt("retainedDocument")),ControlRepositoryAcquisition.retained(original),ControlLanguageTrial.retained(original)||ControlRepositoryAcquisition.hasGroundingBase(original)||ControlLanguageTrial.Integration.retained(original));
             if(checkpoint!=null){
                 if(ControlLanguageTrial.retained(original)){
                     JSONObject checkpointState=checkpoint.getJSONObject("value"),model=checkpointState.getJSONObject("model");
@@ -628,7 +628,7 @@ final class ControlNativeCognition {
                 next.remove("sourceText");
             if(ControlCorpusAcquisition.retained(original))next.remove("documents");
             if(ControlRepositoryAcquisition.retained(original))next.remove("snapshot");
-            if(ControlLanguageTrial.retained(original)||ControlRepositoryAcquisition.hasGroundingBase(original))next.remove("model");
+            if(ControlLanguageTrial.retained(original)||ControlRepositoryAcquisition.hasGroundingBase(original)||ControlLanguageTrial.Integration.retained(original))next.remove("model");
             JSONObject previous=request.optJSONObject(field);
             boolean advanced=unfinished&&!stalled(previous,checkpoint,result);
             boolean interrupted="interrupted".equals(state)||"cancelled".equals(state)||interruptedQuantum(result);
