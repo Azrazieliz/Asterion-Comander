@@ -146,6 +146,42 @@ public final class ControlCognitionContinuationJniTest {
             check(!reopened.snapshot().toString().contains("Nexus reads source."),"Rejected late writers retained revoked private data");
         }
     }
+    private static String smallCorpus(String id,String subject,String lemma,String verb,String verbLemma){
+        return "# sent_id = "+id+"\n# text = "+subject+" "+verb+".\n"+
+            "1\t"+subject+"\t"+lemma+"\tNOUN\t_\tNumber=Plur\t2\tnsubj\t_\t_\n"+
+            "2\t"+verb+"\t"+verbLemma+"\tVERB\t_\tVerbForm=Fin\t0\troot\t_\tSpaceAfter=No\n"+
+            "3\t.\t.\tPUNCT\t_\t_\t2\tpunct\t_\t_\n\n";
+    }
+    private static String retainCorpus(ControlCognitionRuntime runtime,String name,String text)throws Exception{
+        JSONObject receipt=runtime.execute(new JSONObject().put("operation","source.acquire").put("content",text)
+            .put("title",name+".conllu").put("uri","owner-fixture:"+name+".conllu").put("retention","project"));
+        check("owner_corpus_retained".equals(receipt.opt("analysis_status"))&&!receipt.has("analysis_task_id"),"Annotated corpus was mistaken for ordinary prose");
+        return receipt.getString("source_id");
+    }
+    private static void retainedCorpusLearning(ControlCognitionRuntime runtime)throws Exception{
+        // Host mechanism fixtures; not a licensed multilingual competence cohort.
+        String fitA=retainCorpus(runtime,"fit-a",smallCorpus("fit-a","Cats","cat","sleep","sleep"));
+        String fitB=retainCorpus(runtime,"fit-b",smallCorpus("fit-b","Dogs","dog","nap","nap"));
+        String evaluation=retainCorpus(runtime,"selection",smallCorpus("selection","Cats","cat","nap","nap"));
+        boolean refused=false;try{runtime.submitRetainedCorpus("General","en",java.util.List.of(fitA,fitB),java.util.List.of(fitA));}
+        catch(SecurityException expected){refused=true;}check(refused,"Corpus selection reused fitting source");
+        String taskId=runtime.submitRetainedCorpus("General","en",java.util.List.of(fitA,fitB),java.util.List.of(evaluation));
+        JSONObject task=terminal(tasks(runtime),taskId);
+        JSONObject request=task.getJSONObject("request");
+        check(request.getBoolean("retainedCorpus")&&!request.has("documents")&&request.getJSONArray("sourceDependencies").length()==3,
+            "Durable corpus task duplicated original text or lost provenance");
+        refused=false;try{runtime.submit(new JSONObject().put("id","forged-corpus-task").put("objective","Unauthorized host scope").put("request",request));}
+        catch(SecurityException expected){refused=true;}check(refused,"A generic task forged owner corpus admission");
+        JSONObject checkpoint=task.getJSONObject("checkpoint").optJSONObject("nativeComputation");
+        JSONObject result=task.optJSONObject("result");
+        check(checkpoint!=null&&!checkpoint.has("documents"),"Durable corpus cursor retained raw document copies");
+        check(result!=null&&Boolean.FALSE.equals(result.opt("generalLanguageQualified"))&&Boolean.FALSE.equals(result.opt("worldFactsAsserted")),
+            "Native corpus result promoted unqualified source evidence");
+        check(ControlCognitivePresentation.render(result).contains("No general-language qualification"),"Corpus presentation claimed an unrestricted language model");
+        runtime.execute(new JSONObject().put("operation","source.delete").put("id",fitA));
+        refused=false;try{tasks(runtime).task(taskId);}catch(IllegalArgumentException expected){refused=true;}
+        check(refused,"Revoked corpus source left its dependent learning cursor accessible");
+    }
     private static void scheduledNativeAnswer(ControlCognitionRuntime runtime)throws Exception{
         String schedule="12345678-1234-1234-1234-123456789abc";
         String occurrence="schedule-"+schedule+"-1700000000000";
@@ -171,7 +207,7 @@ public final class ControlCognitionContinuationJniTest {
         check(rejected,"Deleted schedule retained its private work input");
     }
     private static void conversation(ControlCognitionRuntime runtime,Context context)throws Exception{
-        scheduledNativeAnswer(runtime);
+        retainedCorpusLearning(runtime);scheduledNativeAnswer(runtime);
         JSONObject statement=runtime.converse(request("Control uses Knowledge.","conversation-a"),()->false);
         check(statement.getBoolean("objectiveComplete"),"Source-attributed assertion was not processed");
         check(statement.getString("answer").equals("Control uses Knowledge."),"Assertion realization changed meaning");

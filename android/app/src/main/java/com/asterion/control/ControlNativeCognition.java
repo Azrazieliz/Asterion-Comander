@@ -467,6 +467,11 @@ final class ControlNativeCognition {
             if(original.has("checkpoint")||original.has("generationCheckpoint")||original.has("rebaseContext")||original.has("nativeLearning")||original.has("discourse"))throw new SecurityException("caller_cannot_supply_authenticated_continuation");
             request=copy(original);}
         request.put("requestId",original.getString("requestId"));
+        if(ControlCorpusAcquisition.retained(original)){
+            // Resumable corpus cursor carries only the host's immutable
+            // references; exact original bytes are hydrated for this grant.
+            request.put("documents",original.getJSONArray("documents"));
+        }
         long reservation=original.optLong("memory_bytes",32L<<20);
         // The serialized cursor's grant describes the previous quantum, not
         // the authority for this one. Derive defaults from the newly admitted
@@ -497,6 +502,7 @@ final class ControlNativeCognition {
             // not a second plaintext copy in the encrypted checkpoint.
             if(checkpoint!=null&&"cognition.language.document.acquire".equals(operation)&&Boolean.TRUE.equals(request.opt("retainedDocument")))
                 next.remove("sourceText");
+            if(ControlCorpusAcquisition.retained(original))next.remove("documents");
             JSONObject previous=request.optJSONObject(field);
             boolean advanced=unfinished&&!stalled(previous,checkpoint,result);
             boolean interrupted="interrupted".equals(state)||"cancelled".equals(state)||interruptedQuantum(result);

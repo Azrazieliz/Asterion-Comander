@@ -1717,8 +1717,62 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void newWork(){
         if(runtime==null){showNotice("The cognitive runtime is unavailable.");return;}
-        String[] choices={"Solve a system of equations","Reason from facts and rules","Understand source structure","Construct a reusable mechanism","Import a text source","Inspect Control's implementation","Advanced typed task"};
-        new AlertDialog.Builder(this).setTitle("Create native work").setItems(choices,(d,item)->{switch(item){case 0:linearTask();break;case 1:deductionTask();break;case 2:sourceTask();break;case 3:constructMechanism();break;case 4:importSource();break;case 5:inspectImplementation(0);break;default:advancedTask();}}).setNegativeButton("Cancel",null).show();
+        String[] choices={"Solve a system of equations","Reason from facts and rules","Understand source structure","Construct a reusable mechanism","Import a text source","Inspect Control's implementation","Learn from annotated language corpora","Advanced typed task"};
+        new AlertDialog.Builder(this).setTitle("Create native work").setItems(choices,(d,item)->{switch(item){case 0:linearTask();break;case 1:deductionTask();break;case 2:sourceTask();break;case 3:constructMechanism();break;case 4:importSource();break;case 5:inspectImplementation(0);break;case 6:corpusTask();break;default:advancedTask();}}).setNegativeButton("Cancel",null).show();
+    }
+    private record CorpusChoice(String id,String label){}
+    private void corpusTask(){
+        JSONObject sources=state.optJSONObject("sources");
+        ArrayList<CorpusChoice> choices=new ArrayList<>();
+        if(sources!=null)for(java.util.Iterator<String> it=sources.keys();it.hasNext();){
+            String id=it.next();JSONObject row=sources.optJSONObject(id);
+            if(row==null||!"project".equals(row.opt("kind"))||!"General".equals(row.opt("project")))continue;
+            String name=row.optString("uri","");
+            try{String part=Uri.parse(name).getLastPathSegment();if(part!=null)name=part.substring(part.lastIndexOf('/')+1);}catch(RuntimeException invalid){}
+            if(!name.toLowerCase(Locale.ROOT).endsWith(".conllu")&&!ControlCorpusAcquisition.resemblesCorpus(row.optString("text","")))continue;
+            name=name.replaceAll("[\\p{Cntrl}]"," ").strip();
+            if(name.length()>85)name=name.substring(0,85);
+            choices.add(new CorpusChoice(id,(name.isBlank()?"Annotated text":name)+" · "+row.optString("sha256","").substring(0,Math.min(12,row.optString("sha256","").length()))));
+        }
+        if(choices.size()<3){
+            new AlertDialog.Builder(this).setTitle("Original corpus evidence required")
+                .setMessage("First import at least two original CoNLL-U fitting files and one separate selection file into General. Use material you have permission to process. No imported model or external AI is needed.")
+                .setNegativeButton("Back",null).setPositiveButton("Import a text source",(d,w)->importSource()).show();return;
+        }
+        choices.sort(java.util.Comparator.comparing(CorpusChoice::label).thenComparing(CorpusChoice::id));
+        chooseCorpusPartition(choices,"Choose fitting sources",2,fit->{
+            ArrayList<CorpusChoice> selectionCandidates=new ArrayList<>();
+            for(CorpusChoice candidate:choices)if(!fit.contains(candidate.id()))selectionCandidates.add(candidate);
+            if(selectionCandidates.isEmpty()){showNotice("Keep at least one separate source for selection.");return;}
+            chooseCorpusPartition(selectionCandidates,"Choose untouched selection sources",1,selection->reviewCorpus(fit,selection));
+        });
+    }
+    private void chooseCorpusPartition(ArrayList<CorpusChoice> choices,String title,int minimum,java.util.function.Consumer<java.util.List<String>> next){
+        String[] labels=choices.stream().map(CorpusChoice::label).toArray(String[]::new);
+        boolean[] checked=new boolean[labels.length];
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(title).setMultiChoiceItems(labels,checked,(d,i,on)->checked[i]=on)
+            .setNegativeButton("Cancel",null).setPositiveButton("Continue",null).create();
+        dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            ArrayList<String> selected=new ArrayList<>();
+            for(int i=0;i<checked.length;i++)if(checked[i])selected.add(choices.get(i).id());
+            if(selected.size()<minimum){showNotice("Select at least "+minimum+" distinct "+(minimum==1?"source.":"sources."));return;}
+            dialog.dismiss();next.accept(java.util.List.copyOf(selected));
+        }));
+        dialog.show();
+    }
+    private void reviewCorpus(java.util.List<String> fit,java.util.List<String> selection){
+        LinearLayout form=form();
+        form.addView(text("Native acquisition uses exact retained original CoNLL-U annotations. The "+selection.size()+" selection source(s) remain separate from the "+fit.size()+" fitting sources. Results are evaluated as evidence-bound candidates; they do not activate a model, establish world facts, or authorize actions.",14,DesignSystem.MUTED,false));
+        EditText language=editor("Corpus language code (en, fr, de, ja…)",false);language.setText("en");form.addView(language);
+        form.addView(text("Only proceed if you have permission to process these original texts and annotations. General language competence is not established by corpus replay.",13,DesignSystem.MUTED,false));
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Acquire original language evidence").setView(form)
+            .setNegativeButton("Cancel",null).setPositiveButton("Acquire locally",null).create();
+        dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String code=language.getText().toString().strip().toLowerCase(Locale.ROOT);
+            if(!code.matches("[a-z]{2,3}")){language.setError("Enter a two- or three-letter language code");return;}
+            dialog.dismiss();perform(()->new JSONObject().put("id",runtime.submitRetainedCorpus("General",code,fit,selection)),r->{select("Work");toast("Native corpus learning queued");refresh();});
+        }));
+        dialog.show();
     }
     private void inspectImplementation(int start){
         perform(()->runtime.execute(new JSONObject().put("operation","architecture.sources").put("start",start).put("limit",40)),page->{

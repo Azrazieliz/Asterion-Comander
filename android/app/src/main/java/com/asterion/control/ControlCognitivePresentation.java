@@ -35,6 +35,9 @@ public final class ControlCognitivePresentation {
             String hint="completed".equals(reply.state())?"Open Exact evidence for the full answer.":"No complete answer.";
             return hint.length()<=budget?hint:budget==0?"":"…";
         }
+        String learning=corpusLearningPreview(result,budget);
+        if(learning==null&&nested!=null)learning=corpusLearningPreview(nested,budget);
+        if(learning!=null)return learning;
         if(nested!=null&&GROUNDED.equals(nested.opt("schema"))&&
             (incomplete||Boolean.TRUE.equals(result.opt("ok"))&&"checkpointed".equals(nested.opt("status")))){
             // The outer task outcome can stay unfinished even when the last
@@ -79,6 +82,46 @@ public final class ControlCognitivePresentation {
     private static boolean fixedProfile(JSONObject value){
         JSONObject boundary=value==null?null:value.optJSONObject("policyBoundary");
         return boundary!=null&&Boolean.FALSE.equals(boundary.opt("renewableByPrimitiveGrant"));
+    }
+    /** Display the exact observed fit/selection outcome without treating a
+     * lexical or dependency model as acquired general conversational AI. */
+    private static String corpusLearningPreview(JSONObject result,int budget){
+        JSONArray documents=result.optJSONArray("sourceDocuments"),selection=result.optJSONArray("semanticSelection");
+        if(documents==null||selection==null||result.optJSONObject("inductionBoundary")==null||
+            !Boolean.FALSE.equals(result.opt("generalLanguageQualified"))||
+            !Boolean.FALSE.equals(result.opt("worldFactsAsserted"))||
+            !Boolean.FALSE.equals(result.opt("selectionParametersUpdated")))return null;
+        long fit=0,held=0,rejected=0;int fitFiles=0,heldFiles=0,exact=0;
+        for(int i=0;i<documents.length();i++){
+            JSONObject row=documents.optJSONObject(i);
+            if(row==null||row.optLong("acceptedSentences",-1)<0||row.optLong("rejectedSentences",-1)<0)
+                return "Corpus source accounting unavailable. Open Exact evidence.";
+            long accepted=row.optLong("acceptedSentences"),gaps=row.optLong("rejectedSentences");
+            if("fit".equals(row.opt("partition"))){fit+=accepted;fitFiles++;}
+            else if("selection".equals(row.opt("partition"))){held+=accepted;heldFiles++;}
+            else return "Corpus partition accounting unavailable. Open Exact evidence.";
+            rejected+=gaps;
+        }
+        for(int i=0;i<selection.length();i++){
+            JSONObject row=selection.optJSONObject(i);if(row!=null&&Boolean.TRUE.equals(row.opt("exact")))exact++;
+        }
+        String title=switch(result.optString("state")){
+            case "fitted"->"Candidate fitted to the evaluated source evidence.";
+            case "suspended"->"Native acquisition has not finished.";
+            case "unresolved"->"Candidate did not establish all required selection outcomes.";
+            default->"Native language acquisition evidence.";
+        };
+        StringBuilder text=new StringBuilder(title).append("\n\nFitting: ").append(fit).append(" aligned sentences from ").append(fitFiles)
+            .append(" source(s).\nSelection: ").append(held).append(" aligned sentences from ").append(heldFiles)
+            .append(" separate source(s).\nOriginal alignment gaps: ").append(rejected)
+            .append(".\nExact independently evaluated selection: ").append(exact).append(" / ").append(selection.length()).append('.');
+        JSONObject progress=result.optJSONObject("progress");
+        if(progress!=null&&progress.opt("committedInductionSteps") instanceof Number work)
+            text.append("\nCommitted native induction steps: ").append(work).append('.');
+        text.append("\n\nNo general-language qualification, world-fact assertion or automatic model activation.");
+        if(text.length()<=budget)return text.toString();
+        String shortResult=title+" Open Exact evidence for details.";
+        return shortResult.length()<=budget?shortResult:budget==0?"":"…";
     }
     private static boolean saveAllowed(JSONObject value){
         return (!value.has("continuationSaved")||Boolean.TRUE.equals(value.opt("continuationSaved")))

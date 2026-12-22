@@ -100,13 +100,19 @@ public final class ControlCognitionRuntime {
                 if(request.has("sourceText"))throw new SecurityException("retained_document_source_must_be_host_loaded");
                 request.put("sourceText",ControlDocumentAcquisition.hydrate(cognition,request));
             }
+            if(ControlCorpusAcquisition.retained(request)){
+                if(request.has("documents"))throw new SecurityException("retained_corpus_sources_must_be_host_loaded");
+                request.put("documents",ControlCorpusAcquisition.hydrate(cognition,request));
+            }
             execution.checkpoint(execution.checkpoint().put("operation",operation).put("last_started_at_ms",System.currentTimeMillis()));
             JSONObject result=operation.equals("competence.construct")?constructCompetence(request,execution):
                 operation.equals(ControlNativeCognition.OPERATION)?nativeCognition.run(request,execution,quantum->conversationQuantum(request,quantum,null)):
                 operation.startsWith("cognition.")?ControlNativeCognition.runComputation(request,execution,quantum->{
                     if(ControlDocumentAcquisition.retained(request))ControlDocumentAcquisition.validateCurrent(cognition,request);
+                    if(ControlCorpusAcquisition.retained(request))ControlCorpusAcquisition.validateCurrent(cognition,request);
                     JSONObject returned=cognitiveQuantum(quantum);
                     if(ControlDocumentAcquisition.retained(request))ControlDocumentAcquisition.validateCurrent(cognition,request);
+                    if(ControlCorpusAcquisition.retained(request))ControlCorpusAcquisition.validateCurrent(cognition,request);
                     return returned;
                 }):
                 operation.equals("ecosystem.invoke")?executePartnerTask(request,execution):execute(request);
@@ -244,10 +250,19 @@ public final class ControlCognitionRuntime {
             for(java.util.Iterator<String> it=original.keys();it.hasNext();){String field=it.next();long value=physicalInteger(original.get(field));
                 if(value<=0||value!=physicalInteger(copy.opt(field)))throw new IllegalArgumentException("positive_exact_physical_grant_required:"+field);}}
     }
-    public String submit(JSONObject specification)throws Exception{
+    public String submit(JSONObject specification)throws Exception{return submit(specification,false);}
+    String submitRetainedCorpus(String project,String language,java.util.List<String> fit,java.util.List<String> selection)throws Exception{
+        JSONObject request=ControlCorpusAcquisition.request(cognition,project,language,fit,selection);
+        return submit(new JSONObject().put("objective","Learn from owner-admitted original language corpora").put("request",request),true);
+    }
+    private String submit(JSONObject specification,boolean corpusAuthority)throws Exception{
         JSONObject spec=new JSONObject(specification.toString()),request=spec.getJSONObject("request");normalizeConversation(request);
         validateCognitiveGrants(specification.getJSONObject("request"),request);
         String operation=operation(request);requireDurableOperation(operation);
+        if(ControlCorpusAcquisition.retained(request)){
+            if(!corpusAuthority||request.has("documents"))throw new SecurityException("retained_corpus_requires_owner_admission");
+            ControlCorpusAcquisition.validateCurrent(cognition,request);
+        }
         if(operation.startsWith("cognition."))request.put("operation",operation);
         if(ControlDocumentAcquisition.retained(request)){
             if(request.has("sourceText"))throw new SecurityException("retained_document_source_must_be_host_loaded");
@@ -387,6 +402,11 @@ public final class ControlCognitionRuntime {
             if(extent<1||extent>Long.MAX_VALUE-bytes)return -1;
             bytes+=extent;
         }
+        if(ControlCorpusAcquisition.retained(request)&&!request.has("documents")){
+            long extent=request.optLong("corpusBytes",-1);
+            if(extent<1||extent>Long.MAX_VALUE-bytes)return -1;
+            bytes+=extent;
+        }
         if(operation.startsWith("memory.")||operation.startsWith("world.")||operation.startsWith("presence.")||operation.equals("preferences")||
            operation.equals("experience")||operation.startsWith("source.")||operation.startsWith("architecture.")||operation.startsWith("ecosystem.")||operation.equals("conversation.delete"))return Math.max(8L<<20,bytes*8L);
         if(!(operation.startsWith("cognition.")||operation.startsWith("reasoning.")||operation.startsWith("foundation.")||operation.startsWith("evolution.")||operation.equals("competence.construct")||operation.equals(SCREEN_SAMPLE)))return -1;
@@ -405,6 +425,7 @@ public final class ControlCognitionRuntime {
     }
     public JSONObject execute(JSONObject untrusted)throws Exception{
         JSONObject request=new JSONObject(untrusted.toString());normalizeConversation(request);String operation=operation(request);
+        if(ControlCorpusAcquisition.retained(request))throw new SecurityException("retained_corpus_requires_owner_admitted_work");
         java.util.function.BooleanSupplier cancelled=conversationalCancellation.get();
         if(cancelled!=null&&cancelled.getAsBoolean())throw new InterruptedException("conversation_cancelled");
         ControlCognitiveTasks.Execution execution=currentExecution.get();if(execution!=null)execution.checkCancelled();
@@ -822,7 +843,9 @@ public final class ControlCognitionRuntime {
             String detected=SourceStructureLookup.language(request.optString("title",""));
             if(!detected.isEmpty())language=detected;
         }
-        if(NativeControlKernel.available()&&request.optBoolean("analyze_source",true)&&
+        if(ControlCorpusAcquisition.resemblesCorpus(content)){
+            result.put("analysis_status","owner_corpus_retained").put("understanding","Exact annotated corpus retained; select fit and independent selection sources explicitly in Native work.");
+        }else if(NativeControlKernel.available()&&request.optBoolean("analyze_source",true)&&
             ("text".equals(language)||"auto".equals(language)||language.matches("[a-z]{2,3}"))&&
             !java.util.Set.of("cpp","c").contains(language)){
             try{
