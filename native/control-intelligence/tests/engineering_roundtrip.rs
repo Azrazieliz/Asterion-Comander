@@ -405,3 +405,25 @@ fn lexical_continuation_lifting_keeps_live_old_values_and_unused_failures() {
     assert_eq!(result["state"], "blocked");
     assert_eq!(result["blocker"]["kind"], "program");
 }
+
+#[test]
+fn original_source_only_native_parser_and_repository_semantics() {
+    let source = "def résultat(valeur, /, *, facteur=3):\n    return valeur * facteur\n";
+    let host = import(source, "résultat").unwrap();
+    let native = engineering::execute_cancelable(
+        &json!({"operation":"cognition.engineering.python.import","source":source,"entry":"résultat"}),
+        &AtomicBool::new(false)).unwrap();
+    assert_eq!(native["binding"]["sourceAstDerivedFromOriginalBytes"],true);
+    assert_eq!(native["binding"]["originalExpression"],host["binding"]["originalExpression"]);
+    assert_eq!(native["program"],host["program"]);
+    let files = [
+        ("pkg/entry.py","pkg.entry","from .support import convert\ndef entry(values):\n    return [convert(v) for v in values]\n"),
+        ("pkg/support.py","pkg.support","FACTOR=7\ndef convert(x):\n    return x * FACTOR\n"),
+        ("pkg/unreached.py","pkg.unreached","not even valid Python ("),
+    ];
+    let request=json!({"operation":"cognition.engineering.repository.import","snapshot":{"repositoryId":"isolated/native-parser","revision":"exact-source","files":files.iter().map(|(p,m,s)|json!({"path":p,"module":m,"source":s})).collect::<Vec<_>>()},"entry":{"module":"pkg.entry","symbol":"entry"},"grant":{"memoryBytes":256<<20}});
+    let linked=engineering::execute_cancelable(&request,&AtomicBool::new(false)).unwrap();
+    assert_eq!(linked["nativeParsedSourceUnits"],2);
+    assert_eq!(linked["semanticallyReachedSourceUnits"],2);
+    assert_eq!(run(&linked["program"],json!({"values":[2,4,0]})),json!([14,28,0]));
+}

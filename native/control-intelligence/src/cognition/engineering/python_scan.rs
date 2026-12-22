@@ -99,7 +99,7 @@ pub(crate) fn scan(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if checkpoint["digest"]!=digest("control.engineering.python-scan",&checkpoint["state"])?{return Err("E_INTEGRITY: original source scan checkpoint".into());}
         serde_json::from_value(checkpoint["state"].clone()).map_err(|e|format!("E_CHECKPOINT: source scan: {e}"))?
     }else{
-        let definitions=required(request,"definitions")?.clone();let entries=definitions.as_object().ok_or("E_TYPE: original Python definitions")?.keys().cloned().collect();
+        let definitions=match request.get("definitions"){Some(v)=>v.clone(),None=>super::python_syntax::definitions(required(request,"source")?.as_str().ok_or("E_TYPE: original Python source")?,request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20))?};let entries=definitions.as_object().ok_or("E_TYPE: original Python definitions")?.keys().cloned().collect();
         Scan{schema:"asterion.control.python-source-scan/1".into(),source:required(request,"source")?.as_str().ok_or("E_TYPE: original Python source")?.into(),
             source_path:request["sourcePath"].clone(),definitions,entries,next:0,admitted:vec![],unresolved:vec![]}
     };

@@ -10,6 +10,7 @@ mod grammar;
 mod search;
 mod evaluation;
 mod python_source;
+mod python_syntax;
 mod python_frontend;
 mod repository;
 mod python_backend;
@@ -139,6 +140,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.analyze" => analyze_program(required(request, "program")?, request.get("inputTypes")),
         "cognition.engineering.edit" => edit::edit(request,cancel),
         "cognition.engineering.acquire" => acquire_grammar(request, cancel),
+        "cognition.engineering.python.parse" => python_syntax::parse(request),
         "cognition.engineering.python.import" => python_source::import(request),
         "cognition.engineering.python.arguments" => python_frontend::arguments(request),
         "cognition.engineering.repository.import" => repository::import(request,cancel),

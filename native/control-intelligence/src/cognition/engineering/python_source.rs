@@ -25,7 +25,17 @@ pub(super) fn offset(source:&str,line:&Value,column:&Value)->Result<usize,String
     }Err("E_SOURCE: Python span outside original bytes".into())
 }
 pub(crate) fn import(request:&Value)->Result<Value,String>{
-    super::python_frontend::import(request)
+    if request.get("definitions").is_some() {
+        return super::python_frontend::import(request);
+    }
+    let source=required(request,"source")?.as_str().ok_or("E_TYPE: exact original Python source")?;
+    let definitions=super::python_syntax::definitions(source,request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20))?;
+    let mut native=request.clone();
+    native["definitions"]=definitions;
+    let mut imported=super::python_frontend::import(&native)?;
+    imported["binding"]["parserAuthority"]=json!("native RustPython syntax from exact supplied bytes; native semantic lowering");
+    imported["binding"]["sourceAstDerivedFromOriginalBytes"]=json!(true);
+    Ok(imported)
 }
 
 pub(crate) fn literal(value:&Value)->Result<String,String>{

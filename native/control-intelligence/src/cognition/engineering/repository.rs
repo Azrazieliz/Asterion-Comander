@@ -3,13 +3,15 @@
 //! bindings, relative imports, original constants and the reached call closure.
 use super::{analysis, digest, nonempty, python_source, required};
 use serde_json::{json, Value};
-use std::cell::OnceCell;
+use std::cell::{Cell,OnceCell};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 struct Unit<'source> {
     path: String,
     source: &'source str,
     syntax: Option<&'source Value>,
+    native_syntax: &'source OnceCell<Result<Value,String>>,
+    syntax_memory: &'source Cell<u64>,
     sha256: String,
     is_package: bool,
     linked: OnceCell<Result<UnitBindings<'source>, String>>,
@@ -214,7 +216,7 @@ fn module_bindings(node: &Value, names: &mut Vec<String>) {
         }
     }
 }
-fn admit_unit(row: &Value) -> Result<(String, Unit<'_>), String> {
+fn admit_unit<'source>(row: &'source Value, native_syntax: &'source OnceCell<Result<Value,String>>, syntax_memory: &'source Cell<u64>) -> Result<(String, Unit<'source>), String> {
     let path = nonempty(row, "path")?;
     if !path_ok(&path) {
         return Err("E_SCOPE: repository source path must be relative and canonical".into());
@@ -231,13 +233,22 @@ fn admit_unit(row: &Value) -> Result<(String, Unit<'_>), String> {
         return Err("E_REVISION: repository source digest mismatch".into());
     }
     let is_package = path.ends_with("/__init__.py") || path == "__init__.py";
-    Ok((module, Unit { path, source, syntax: row.get("syntax"), sha256, is_package, linked: OnceCell::new() }))
+    Ok((module, Unit { path, source, syntax: row.get("syntax"), native_syntax, syntax_memory, sha256, is_package, linked: OnceCell::new() }))
 }
 
 /// Semantic admission is separate from snapshot identity. An unrelated unit
 /// can contribute exact source bytes without entering the executable closure.
 fn parse_bindings<'source>(unit: &Unit<'source>, module: &str, cancel: &AtomicBool) -> Result<UnitBindings<'source>, String> {
-    let syntax = unit.syntax.ok_or("E_SOURCE: reached unit needs original CPython syntax")?;
+    let syntax = match unit.syntax {
+        Some(syntax) => syntax,
+        None => unit.native_syntax.get_or_init(|| {
+            let memory = unit.syntax_memory.get();
+            let syntax = super::python_syntax::module(unit.source,memory)?;
+            let retained = super::resident_bytes(&syntax)?.saturating_mul(4);
+            unit.syntax_memory.set(memory.checked_sub(retained).ok_or("E_RESOURCE: repository syntax memory grant")?);
+            Ok(syntax)
+        }).as_ref().map_err(Clone::clone)?,
+    };
     if kind(syntax) != "Module" {
         return Err("E_TYPE: original CPython module syntax required".into());
     }
@@ -807,11 +818,13 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
     }
     let mut units = BTreeMap::new();
     let mut paths = BTreeSet::new();
-    for row in files {
+    let native_syntax: Vec<OnceCell<Result<Value,String>>> = (0..files.len()).map(|_| OnceCell::new()).collect();
+    let syntax_memory = Cell::new(memory.saturating_sub(super::resident_bytes(snapshot)?.saturating_mul(8)));
+    for (row,parsed) in files.iter().zip(&native_syntax) {
         if cancel.load(Ordering::Acquire) {
             return Err("E_CANCELLED: repository source admission".into());
         }
-        let (module, unit) = admit_unit(row)?;
+        let (module, unit) = admit_unit(row,parsed,&syntax_memory)?;
         if !paths.insert(unit.path.clone()) || units.insert(module, unit).is_some() {
             return Err("E_SOURCE: duplicate original repository unit identity".into());
         }
@@ -920,7 +933,8 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
         "snapshotDigest":digest("control.engineering.repository-snapshot",&identity)?,"closureDigest":digest("control.engineering.repository-closure",&closure_identity)?,"sourceUnits":supplied,"entry":entry,"sourceClosure":closure,"resolvedSymbols":source_symbols,"dependencyRoutes":dependency_routes,"binding":linked["binding"],
         "providedSourceUnits":files.len(),"semanticallyReachedSourceUnits":linker.used_modules.len(),
         "semanticallyBoundSourceUnits":units.values().filter(|unit|unit.linked.get().is_some()).count(),"program":linked["program"],"programDigest":linked["binding"]["programDigest"],"semantics":semantics,
-        "parserAuthority":"host compiler syntax only; relative import resolution, lexical linkage and semantic lowering are native",
+        "parserAuthority":if linker.used_modules.iter().all(|module|units[module].syntax.is_none()) {"native RustPython syntax from exact reached source bytes; native lexical linkage and lowering"} else {"native or supplied host syntax; native lexical linkage and lowering"},
+        "nativeParsedSourceUnits":units.values().filter(|u|matches!(u.native_syntax.get(),Some(Ok(_)))).count(),
         "repositoryIdentityAuthenticatedByThisOperation":false,"ambientModuleCodeExecuted":false,"publicationAuthorized":false,"generalRepositoryComprehension":false,
         "qualificationScope":"executable semantics of the admitted pure function closure across exact source units",
         "limitations":["module initialization and external effects are not executed","unavailable or unsupported reached dependencies remain explicit errors","snapshot units outside the reached closure are identity-checked, not semantically interpreted","only reached function bodies and literal original globals receive semantic lowering","snapshot discovery and authorization remain host responsibilities"]}),
