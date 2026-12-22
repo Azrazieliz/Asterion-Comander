@@ -567,3 +567,60 @@ fn arithmetic_does_not_resurrect_stale_values_after_failure_or_partner_status(){
     let status=finish(q,20000);
     assert_ne!(status["objectiveComplete"],true,"{}",brief(&status));
 }
+
+#[test]
+fn exclusion_is_a_question_constraint_and_survives_count_and_subject_followups(){
+    let a=finish(request("Lin keeps blue ink and paper and clay.","utterance:exclude/first"),20000);
+    let b=follow_up(&a,"Mira keeps blue ink and glass.","utterance:exclude/second");
+    for (i,text) in ["What else does Lin keep besides blue ink?",
+        "What does Lin keep other than blue ink?","Tell me what Lin keeps except blue ink."].iter().enumerate(){
+        let q=follow_up(&b,text,&format!("utterance:exclude/q{i}"));
+        assert_eq!(q["objectiveComplete"],true,"{text} {}",brief(&q));
+        let slots=q["answers"]["solutions"].as_array().unwrap().iter()
+            .map(|r|r["bindings"]["object"].as_str().unwrap()).collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(slots,std::collections::BTreeSet::from(["paper","clay"]));
+        assert_eq!(q["context"]["knowledge"]["bases"],b["context"]["knowledge"]["bases"]);
+        assert_eq!(q["context"]["discourse"]["focus"].as_array().unwrap().len(),2);
+        let count=follow_up(&q,"How many of them?",&format!("utterance:exclude/count{i}"));
+        assert_eq!(count["answers"]["aggregate"]["count"],2,"{}",brief(&count));
+        let next=follow_up(&q,"And Mira?",&format!("utterance:exclude/next{i}"));
+        assert_eq!(next["answers"]["solutions"].as_array().unwrap().len(),1);
+        assert_eq!(next["answers"]["solutions"][0]["bindings"]["object"],"glass");
+    }
+    let who=follow_up(&b,"Who keeps blue ink other than Lin?","utterance:exclude/subj");
+    assert_eq!(who["answers"]["solutions"].as_array().unwrap().len(),1,"{}",brief(&who));
+    assert_eq!(who["answers"]["solutions"][0]["bindings"]["subject"],"mira");
+}
+
+#[test]
+fn exclusion_respects_unresolved_identity_and_open_world_evidence(){
+    let a=finish(request("Kai uses charcoal.","utterance:except/first"),20000);
+    for (i,text) in ["What does Kai use except charcoal?","What does Kai use except?",
+        "What does Kai use besides wax?","What else does Kai use besides charcoal except wax?",
+        "How many things does Kai use besides charcoal?"].iter().enumerate(){
+        let r=follow_up(&a,text,&format!("utterance:except/q{i}"));
+        assert_ne!(r["objectiveComplete"],true,"{text} {}",brief(&r));
+        assert_ne!(r["answers"]["status"],"refuted");
+        assert!(r["answers"]["aggregate"]["count"].is_null());
+        assert_eq!(r["context"]["knowledge"]["bases"],a["context"]["knowledge"]["bases"]);
+    }
+}
+
+#[test]
+fn exclusion_is_applied_before_conflict_detection_and_resumable_counting(){
+    let mut q=request("How many things does Ina store other than clay?","utterance:except/count");
+    q["facts"]=json!([
+        fact("a","store",json!(["ina","clay"]),false,"one"),
+        fact("b","store",json!(["ina","clay"]),true,"two"),
+        fact("c","store",json!(["ina","steel"]),false,"three"),
+        fact("d","store",json!(["ina","steel"]),false,"four"),
+        fact("e","store",json!(["ina","paper"]),false,"five")]);
+    let counted=finish(q.clone(),16);
+    assert_eq!(counted["answers"]["aggregate"]["count"],2,"{}",brief(&counted));
+    assert_eq!(counted["answers"]["conflicts"],json!([]));
+    q["text"]=json!("How many things does Ina store besides steel?");
+    let conflict=finish(q,16);
+    assert_eq!(conflict["answers"]["status"],"inconsistent","{}",brief(&conflict));
+    assert!(conflict["answers"]["aggregate"].is_null());
+    assert_eq!(conflict["objectiveComplete"],false);
+}

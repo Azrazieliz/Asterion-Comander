@@ -22,11 +22,12 @@ const SCHEMA:&str="asterion.control.conjunctive-query/2";
 struct State{
     schema:String,revision:String,queries:Vec<Atom>,time:Option<i64>,stage:String,slot:usize,query:usize,
     summaries:Vec<Summary>,solutions:Vec<Solution>,next:Vec<Solution>,solution:usize,candidate:usize,
+    #[serde(default,skip_serializing_if="Option::is_none")] excluded:Option<String>,
     work:u64,
 }
 impl State{
-    fn start(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>)->Self{
-        Self{schema:SCHEMA.into(),revision:knowledge.revision.clone(),queries:queries.to_vec(),time,stage:"scan".into(),slot:0,query:0,
+    fn start(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,excluded:Option<&str>)->Self{
+        Self{schema:SCHEMA.into(),revision:knowledge.revision.clone(),queries:queries.to_vec(),time,excluded:excluded.map(str::to_owned),stage:"scan".into(),slot:0,query:0,
             summaries:vec![Summary::default();queries.len()],solutions:vec![Solution::root()],next:vec![],solution:0,candidate:0,work:0}
     }
     fn migrate(&mut self)->bool{
@@ -54,7 +55,12 @@ impl State{
                     if let Some(b)=&knowledge.beliefs[self.slot]{if b.valid.contains(self.time){
                         let mut bindings=Bindings::new();let same=semantic::unify_atom(query,&b.atom,&mut bindings)?;
                         let mut opposite_bindings=Bindings::new();let opposite=semantic::unify_atom(&query.opposite(),&b.atom,&mut opposite_bindings)?;
-                        if same||opposite{
+                        // Apply before recording either polarity so a conflict
+                        // outside the requested set cannot invalidate the count.
+                        let matched=if same{&bindings}else{&opposite_bindings};
+                        let omitted=self.excluded.as_deref().is_some_and(|term|
+                            matched.values().any(|v|v.as_str()==Some(term)));
+                        if (same||opposite)&&!omitted{
                             let evidence=json!({"belief":b.id,"atom":b.atom,"bindings":if same{bindings}else{opposite_bindings},"sources":b.sources,"epistemic":b.epistemic,"valid":b.valid,"supportsRequestedPolarity":same});
                             let candidate=Candidate{atom:b.atom.clone(),evidence:evidence.clone()};
                             if b.epistemic.conditional(){summary.conditional.push(candidate);}
@@ -143,12 +149,12 @@ impl State{
     }
 }
 pub(super) fn execute(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,checkpoint:Option<&Value>,grant:&Value,
-                      projection:Projection,cancel:&AtomicBool)->Result<Value,String>{
+                      projection:Projection,excluded:Option<&str>,cancel:&AtomicBool)->Result<Value,String>{
     if projection==Projection::GroundedAlternatives&&(queries.len()<2||queries.iter().any(|query|query.validate(true).is_err())){
         return Err("E_TYPE: separate grounded alternatives required".into());
     }
     let (mut s,restarted_join)=if let Some(v)=checkpoint{let mut s:State=decode(v,"conjunctive query checkpoint")?;
-        if !matches!(s.schema.as_str(),SCHEMA|"asterion.control.conjunctive-query/1")||s.revision!=knowledge.revision||s.queries!=queries||s.time!=time||s.summaries.len()!=queries.len()||s.slot>knowledge.beliefs.len()||s.query>queries.len()||s.solution>s.solutions.len(){
+        if !matches!(s.schema.as_str(),SCHEMA|"asterion.control.conjunctive-query/1")||s.revision!=knowledge.revision||s.queries!=queries||s.excluded.as_deref()!=excluded||s.time!=time||s.summaries.len()!=queries.len()||s.slot>knowledge.beliefs.len()||s.query>queries.len()||s.solution>s.solutions.len(){
             return Err("E_CONTINUATION: query input identity or cursor".into());
         }
         if s.schema!=SCHEMA&&!matches!(s.stage.as_str(),"scan"|"join"|"complete"){
@@ -159,7 +165,7 @@ pub(super) fn execute(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,ch
             return Err("E_CONTINUATION: alternative query has a conjunctive cursor".into());
         }
         (s,restarted)
-    }else{(State::start(knowledge,queries,time),false)};
+    }else{(State::start(knowledge,queries,time,excluded),false)};
     let limit=grant["work"].as_u64().unwrap_or(10000);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let start=s.work;
     let mut size=serde_json::to_vec(&s).map_err(|e|e.to_string())?.len()as u64*8;let mut blocker=Value::Null;
     while s.stage!="complete"&&s.work-start<limit{

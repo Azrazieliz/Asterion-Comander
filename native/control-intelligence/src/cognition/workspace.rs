@@ -818,7 +818,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                 Some("alternative-query")=>query::Projection::GroundedAlternatives,
                 _=>query::Projection::Bindings,
             };
-            let result=query::execute(&s.knowledge,&queries,time,s.pending.as_ref(),grant,projection,cancel)?;
+            let result=query::execute(&s.knowledge,&queries,time,s.pending.as_ref(),grant,projection,s.meaning["excludedBinding"].as_str(),cancel)?;
             experience(s,"semantic.query",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["complete"]==true).then_some(result["answer"]["status"]=="supported"||result["answer"]["status"]=="refuted"),result["answer"].clone());
             if result["complete"]==true{
                 s.answers=result["answer"].clone();s.pending=None;

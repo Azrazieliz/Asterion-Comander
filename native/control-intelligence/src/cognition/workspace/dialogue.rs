@@ -345,12 +345,14 @@ fn count_english(s:&Interaction,source:&str)->Option<Result<Value,Value>>{
         match compose(s,&open,0){Ok(meaning)=>meaning,Err(gap)=>return Some(Err(gap))}
     };
     if reading["act"]!="query"||reading.as_object().is_none_or(|object|object.keys().any(|key|
-        !matches!(key.as_str(),"act"|"atoms"|"composition"))){return Some(Err(Value::Null));}
+        !matches!(key.as_str(),"act"|"atoms"|"composition"|"excludedBinding"))){return Some(Err(Value::Null));}
     let rows=match atoms(&reading){Ok(rows)=>rows,Err(_)=>return Some(Err(Value::Null))};
     if !rows.iter().flat_map(|atom|atom.arguments.iter()).any(|term|!semantic::variables(term).is_empty()){
         return Some(Err(Value::Null));
     }
-    Some(Ok(json!({"act":"count-query","atoms":rows,"composition":"relational-discourse/1"})))
+    let mut counted=reading;
+    counted["act"]=json!("count-query");
+    Some(Ok(counted))
 }
 fn alternative_english(s:&Interaction,source:&str)->Option<Result<Value,Value>>{
     let body=source.trim().strip_suffix('?')?.trim_end();
@@ -510,6 +512,31 @@ fn compose(s:&Interaction,source:&str,alternative:usize)->Result<Value,Value>{
         ["is","it","true","that",tail @ ..]=>{words=tail;ask=true;},
         _=>{}
     }
+    // Exclusions constrain the open argument, never the truth of a fact.
+    // Bind only a grounded name. A missing or ambiguous object cannot safely
+    // be treated as an empty exclusion and broaden a request.
+    let mut excluded=None;
+    let mut restricted=Vec::new();
+    if !correction&&matches!(words.first(),Some(&"what"|&"who")){
+        let mut split=None;
+        for (i,w) in words.iter().enumerate(){
+            let width=if matches!(*w,"except"|"besides"){1}
+                else if words.get(i..i+2)==Some(&["other","than"][..]){2}else{continue};
+            if split.replace((i,width)).is_some(){return Err(json!({"kind":"argument-role-ambiguity"}));}
+        }
+        if let Some((i,width))=split{
+            let target=&words[i+width..];
+            let named=query_term(s,target,1,Mention{alternative,clause:1})?;
+            if !named.as_str().is_some_and(|id|named_query_candidates(s,target).contains(id)){
+                return Err(json!({"kind":"reference-resolution"}));
+            }
+            excluded=Some(named);
+            restricted.push(words[0]);
+            let stem=&words[1..i];
+            restricted.extend_from_slice(stem.strip_prefix(&["else"]).unwrap_or(stem));
+            words=&restricted;
+        }
+    }
     // Embedded object questions omit the auxiliary. Expand only if
     // there is a subject and an unambiguous final predicate slot.
     let mut expanded=Vec::new();
@@ -541,6 +568,9 @@ fn compose(s:&Interaction,source:&str,alternative:usize)->Result<Value,Value>{
             let slot=if first.arguments[0].is_object(){1}else{0};
             let replacement=query_term(s,tail,slot,Mention{alternative,clause:0})?;
             for row in &mut last{row.arguments[slot]=replacement.clone();}
+            // Ellipsis substitutes the named entity, preserving the filter
+            // already applied to the open role of the original question.
+            excluded=s.discourse["meaning"].get("excludedBinding").cloned();
             rows=last;ask=true;
         },
         _ if correction&&!words.iter().any(|w|relation(w).is_some())=>{
@@ -569,6 +599,12 @@ fn compose(s:&Interaction,source:&str,alternative:usize)->Result<Value,Value>{
     if rows.is_empty()||correction&&ask{return Err(Value::Null);}
     for a in &rows{a.validate(!ask).map_err(|_|Value::Null)?;}
     let mut meaning=json!({"act":if ask{"query"}else{"assert"},"atoms":rows,"composition":"relational-discourse/1"});
+    if let Some(value)=excluded{
+        if !ask||rows.len()!=1||rows[0].arguments.iter().filter(|arg|arg["var"].is_string()).count()!=1{
+            return Err(json!({"kind":"argument-role-ambiguity"}));
+        }
+        meaning["excludedBinding"]=value;
+    }
     let predictions=input.iter().filter(|w|relation(w).is_none()).filter_map(|word|{
         let (p,margin)=s.learning.predict(word)?;
         rows.iter().any(|a|a.predicate==p).then(||json!({"form":word,"predicate":p,"margin8192":margin}))
