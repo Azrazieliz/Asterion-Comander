@@ -23,6 +23,7 @@ mod goal_search;
 #[path="language/generation.rs"] mod generation;
 #[path="language/parser.rs"] mod parser;
 #[path="language/compound.rs"] mod compound;
+#[path="language/paraphrase.rs"] mod paraphrase;
 #[path="language/translation.rs"] mod translation;
 #[path="language/learning.rs"] mod learning;
 #[path="language/integration.rs"] mod integration;
@@ -113,7 +114,9 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.language.solve_grounded_goal" => goal_search::solve(request,cancel),
         "cognition.language.reuse_grounded_goal" => goal_search::reuse(request,cancel),
         "cognition.language.learn" => learning::learn(request,cancel),
+        "cognition.language.integrate" if request.get("paraphrasePairs").is_some() => paraphrase::integrate_pairs(request,cancel),
         "cognition.language.integrate" => integration::integrate(request,cancel),
+        "cognition.language.derive_paraphrase_observations" => paraphrase::derive(request,cancel),
         "cognition.language.bootstrap" => bootstrap::bootstrap(request, cancel),
         "cognition.language.parse" => parse(request, cancel),
         "cognition.language.document.acquire" => document::acquire(request,cancel),

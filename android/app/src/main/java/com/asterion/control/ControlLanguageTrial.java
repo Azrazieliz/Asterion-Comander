@@ -133,6 +133,76 @@ final class ControlLanguageTrial {
                 .put("sourceDependencies",new JSONArray(sources)).put("record_ids",new JSONArray(records))
                 .put("integrationSourcePins",sourcePins).put("integrationRecordPins",recordPins);
         }
+        /** Owner-entered ordinary wording pairs retain actual project source
+         * identities. The native parser derives meaning and tree alignment;
+         * this path never fabricates an independent retention label. */
+        static JSONObject paraphrases(ControlCognitiveTasks tasks,ControlCognitiveStore store,String id,String revision,String resultDigest,JSONArray examples)throws Exception{
+            if(examples==null||examples.length()<3)throw new IllegalArgumentException("Confirm at least two learning pairs and one separate assessment pair.");
+            JSONObject task=candidate(tasks,id,revision),result=task.getJSONObject("result"),parent=task.getJSONObject("request"),model=result.getJSONObject("model");
+            if(!supportedModelResult(result)||!resultDigest.equals(ControlCognitiveTasks.requestSha256(result)))throw new SecurityException("Exact retained language model unavailable");
+            validateModelLineage(tasks,store,parent);
+            String project=parent.optString("project","General");JSONObject metadata=store.evidenceMetadata();
+            java.util.Set<String> fitted=new java.util.HashSet<>();
+            for(String key:new String[]{"evidence","sourceWorks"}){JSONArray rows=model.optJSONArray(key);for(int i=0;rows!=null&&i<rows.length();i++)fitted.add(rows.getString(i));}
+            JSONArray retention=new JSONArray();java.util.Set<String> retained=new java.util.HashSet<>();
+            JSONArray prior=parent.optJSONArray("retention");
+            for(int i=0;prior!=null&&i<prior.length();i++){
+                JSONObject row=prior.getJSONObject(i);String root=row.optString("sourceRoot");
+                if(independentProjectSource(metadata,project,root,fitted)&&retained.add(root)&&!row.isNull("meaning"))retention.put(new JSONObject(row.toString()));
+            }
+            JSONArray original=parent.optJSONArray("observations");
+            for(int i=0;original!=null&&i<original.length();i++){
+                JSONObject row=original.getJSONObject(i);if(!"selection".equals(row.opt("partition")))continue;
+                JSONObject tree=row.optJSONObject("tree");if(tree==null)continue;JSONArray nodes=tree.optJSONArray("nodes");JSONObject rootNode=null;
+                for(int j=0;nodes!=null&&j<nodes.length();j++)if(tree.opt("root").equals(nodes.getJSONObject(j).opt("id")))rootNode=nodes.getJSONObject(j);
+                if(rootNode==null||rootNode.isNull("meaning"))continue;
+                JSONArray roots=row.optJSONArray("sourceRoots");String root="";
+                for(int j=0;roots!=null&&j<roots.length();j++){String candidate=roots.getString(j);if(independentProjectSource(metadata,project,candidate,fitted)&&!retained.contains(candidate)){root=candidate;break;}}
+                if(!root.isBlank()&&retained.add(root))retention.put(new JSONObject().put("id","retained:"+row.getString("id")).put("sourceRoot",root).put("text",row.getString("text")).put("language",row.getString("language")).put("meaning",rootNode.get("meaning")));
+            }
+            JSONArray priorPairs=parent.optJSONArray("paraphrasePairs"),receipts=result.optJSONArray("paraphraseDerivationReceipts");
+            for(int i=0;priorPairs!=null&&i<priorPairs.length();i++){
+                JSONObject pair=priorPairs.getJSONObject(i);if(!"selection".equals(pair.opt("partition")))continue;String root=pair.optString("outerSource");
+                if(!independentProjectSource(metadata,project,root,fitted)||retained.contains(root))continue;
+                for(int j=0;receipts!=null&&j<receipts.length();j++){JSONObject receipt=receipts.getJSONObject(j);if(pair.opt("id").equals(receipt.opt("id"))&&!receipt.isNull("verifiedMeaning")){
+                    retained.add(root);retention.put(new JSONObject().put("id","retained:"+pair.getString("id")).put("sourceRoot",root).put("text",pair.getString("outerText")).put("language",pair.getString("language")).put("meaning",receipt.get("verifiedMeaning")));break;
+                }}
+            }
+            if(retention.length()==0)throw new IllegalStateException("This model has no retained independent original assessment cases for safe language extension.");
+            int fit=0,held=0;long characters=0,maxText=1;java.util.Set<String> distinct=new java.util.HashSet<>();
+            for(int i=0;i<examples.length();i++){
+                JSONObject row=examples.getJSONObject(i);String inner=row.getString("innerText"),outer=row.getString("outerText"),language=row.getString("language"),partition=row.getString("partition");
+                if(inner.isBlank()||outer.isBlank()||language.isBlank()||!distinct.add(outer)||!Boolean.TRUE.equals(row.opt("confirmedEquivalent")))throw new IllegalArgumentException("Original independently confirmed equivalent wording is required.");
+                if("fit".equals(partition))fit++;else if("selection".equals(partition))held++;else throw new IllegalArgumentException("Unknown evidence partition.");
+                characters=Math.addExact(characters,Math.addExact(inner.codePointCount(0,inner.length()),outer.codePointCount(0,outer.length())));
+                maxText=Math.max(maxText,outer.getBytes(StandardCharsets.UTF_8).length);
+            }
+            if(fit<2||held<1)throw new IllegalArgumentException("Use separate learning and assessment examples.");
+            JSONArray pairs=new JSONArray();
+            for(int i=0;i<examples.length();i++){
+                JSONObject row=examples.getJSONObject(i);String inner=row.getString("innerText"),outer=row.getString("outerText"),language=row.getString("language");
+                String prefix="owner-paraphrase:"+java.util.UUID.randomUUID(),innerId=prefix+":original",outerId=prefix+":new",confirmation=prefix+":confirmation";
+                for(String[] input:new String[][]{{innerId,inner},{outerId,outer}})store.apply("source.put",new JSONObject().put("id",input[0]).put("kind","project").put("project",project)
+                    .put("title","Owner language example").put("revision",input[0]).put("text",input[1]).put("retention","project").put("language",language),"project:"+project);
+                JSONObject decision=new JSONObject().put("innerSource",innerId).put("outerSource",outerId).put("confirmedEquivalent",true);
+                store.apply("source.put",new JSONObject().put("id",confirmation).put("kind","owner_decision").put("project",project).put("title","Owner confirmed equivalent wording")
+                    .put("revision",confirmation).put("text",decision.toString()).put("retention","project").put("sourceRoots",new JSONArray().put(innerId).put(outerId)),"project:"+project);
+                pairs.put(new JSONObject().put("id",prefix).put("sourceWork",prefix+":work").put("innerSource",innerId).put("outerSource",outerId).put("confirmationSource",confirmation)
+                    .put("sourceRoots",new JSONArray().put(innerId).put(outerId).put(confirmation)).put("innerText",inner).put("outerText",outer).put("language",language)
+                    .put("partition",row.getString("partition")).put("confirmedEquivalent",true));
+            }
+            JSONObject limits=new JSONObject(model.getJSONObject("grammar").getJSONObject("limits").toString());
+            limits.put("maximumNodes",Math.max(limits.optLong("maximumNodes",1),characters)).put("maximumTextBytes",Math.max(limits.optLong("maximumTextBytes",1),maxText));
+            JSONObject policy=new JSONObject().put("maximumObservations",pairs.length()).put("minimumFitWorks",2).put("minimumSelectionWorks",1)
+                .put("maximumRules",Math.max(1,characters)).put("maximumLexemes",Math.max(1,characters)).put("costScale",1000).put("minimumSelectionExactFraction",1.0).put("grammarLimits",limits);
+            JSONObject request=request(tasks,store,id,revision,resultDigest,pairs,retention,policy);
+            request.remove("observations");return request.put("paraphrasePairs",pairs);
+        }
+        private static boolean independentProjectSource(JSONObject metadata,String project,String id,java.util.Set<String> fitted){
+            if(id==null||id.isBlank()||fitted.contains(id))return false;
+            JSONObject sources=metadata.optJSONObject("sources"),source=sources==null?null:sources.optJSONObject(id);
+            return source!=null&&project.equals(source.optString("project"))&&source.optString("conversation_id","").isEmpty();
+        }
         static JSONObject predecessor(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
             if(!retained(request)||!Boolean.TRUE.equals(request.opt("ownerLanguageIntegrationPermission")))throw new SecurityException("Owner-admitted native integration required");
             JSONObject task=candidate(tasks,request.getString("candidateTaskId"),request.getString("candidateRevision"));

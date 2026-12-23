@@ -770,6 +770,7 @@ public final class ControlCognitionActivity extends Activity {
                 });
                 if(ControlLanguageTrial.supportedModelResult(report)){
                     addAction(actions,"Extend language",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)integrateLanguageModel(id,revision,report);});
+                    addAction(actions,"Learn phrasing",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)learnParaphraseModel(id,revision,report);});
                     addAction(actions,"Refresh project Knowledge",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)
                         new AlertDialog.Builder(this).setTitle("Interpret retained project documents with this model")
                             .setMessage("Re-read original project documents under this exact retained native model. New claims remain source-attributed hypotheses; other model revisions and original sources are unchanged.")
@@ -1857,6 +1858,30 @@ public final class ControlCognitionActivity extends Activity {
                 r->{select("Work");toast("Isolated native model trial queued");refresh();});
         }));
         dialog.show();
+    }
+    private record ParaphraseEditor(EditText inner,EditText outer,android.widget.CheckBox assessment){}
+    private void learnParaphraseModel(String taskId,String revision,JSONObject report){
+        LinearLayout form=form();form.addView(text("Give Control equivalent ways of saying a request. Separate examples check whether the new phrasing transfers. Earlier independently assessed language must still work; no model is activated automatically.",14,DesignSystem.MUTED,false));
+        EditText language=editor("Language",false);language.setText("en");form.addView(language);
+        LinearLayout rows=DesignSystem.vertical(this);form.addView(rows);ArrayList<ParaphraseEditor> examples=new ArrayList<>();
+        java.util.function.Consumer<Boolean> append=assessment->{
+            LinearLayout row=DesignSystem.vertical(this);row.addView(text("Equivalent wording",14,DesignSystem.TEXT,true));
+            EditText inner=editor("Previously understood request",true),outer=editor("New way to say the same thing",true);
+            row.addView(inner);row.addView(outer);android.widget.CheckBox held=new android.widget.CheckBox(this);held.setText("Keep separate for assessment");held.setTextColor(DesignSystem.TEXT);held.setChecked(assessment);row.addView(held);
+            ParaphraseEditor pair=new ParaphraseEditor(inner,outer,held);examples.add(pair);row.addView(button("Remove example",()->{examples.remove(pair);rows.removeView(row);}));rows.addView(row);gap(rows,10);
+        };
+        append.accept(false);append.accept(false);append.accept(true);
+        form.addView(button("Add example",()->append.accept(false)));ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Learn equivalent request phrasing").setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Confirm meanings and learn",null).create();
+        dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            try{
+                JSONArray entered=new JSONArray();String locale=language.getText().toString().strip();
+                for(ParaphraseEditor pair:examples)entered.put(new JSONObject().put("innerText",pair.inner().getText().toString()).put("outerText",pair.outer().getText().toString()).put("language",locale)
+                    .put("partition",pair.assessment().isChecked()?"selection":"fit").put("confirmedEquivalent",true));
+                String digest=ControlCognitiveTasks.requestSha256(report);dialog.dismiss();
+                perform(()->new JSONObject().put("id",runtime.submitParaphraseIntegration(taskId,revision,digest,entered)),r->{select("Work");toast("Native phrasing acquisition queued");refresh();});
+            }catch(Exception invalid){showNotice("Provide independently confirmed equivalent wording and separate assessment examples.");}
+        }));dialog.show();
     }
     private void integrateLanguageModel(String taskId,String revision,JSONObject report){
         LinearLayout form=form();

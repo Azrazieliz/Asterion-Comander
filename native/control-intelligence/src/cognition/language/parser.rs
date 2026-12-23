@@ -16,6 +16,7 @@ struct Item {
     lexeme: Option<String>,
     form: Option<String>,
     lexical_meaning: Option<Value>,
+    #[serde(default,skip_serializing_if="Option::is_none")] lexical_span:Option<(usize,usize)>,
     evidence: Vec<String>,
     cost: u64,
     #[serde(default,skip_serializing_if="Vec::is_empty")]
@@ -47,6 +48,7 @@ struct Node {
     lexeme: Option<String>,
     form: Option<String>,
     lexical_meaning: Option<Value>,
+    #[serde(default,skip_serializing_if="Option::is_none")] lexical_span:Option<(usize,usize)>,
     evidence: Vec<String>,
     cost: u64,
     #[serde(default,skip_serializing_if="Vec::is_empty")]
@@ -175,6 +177,7 @@ struct Chart<'a> {
     lexical_index:BTreeMap<(String,u8),Vec<usize>>,
     indexed_scans:bool,
     indexed_join:bool,
+    capture_alignment:bool,
     completions:JoinIndex,
     waiting:JoinIndex,
 }
@@ -480,7 +483,7 @@ fn seed_rule(chart:&Chart<'_>,state:&Checkpoint,out:&mut Effects,category:&str,p
                 chart.model.rule_meanings.get(text(rule,"id")?).is_none_or(|recipes|recipes.is_empty()){return Ok(());}
             let Some(bindings)=seed_bindings(rule,&chart.requested_features)else{return Ok(());};
             enqueue(out,state,Item{rule:index,origin:position,position,dot:0,bindings,children:BTreeMap::new(),segments:Vec::new(),segment_origin:None,
-                lexeme:None,form:None,lexical_meaning:None,evidence:Vec::new(),cost:rule["cost"].as_u64().ok_or("E_LANGUAGE_MODEL: grammar cost")?})
+                lexeme:None,form:None,lexical_meaning:None,lexical_span:None,evidence:Vec::new(),cost:rule["cost"].as_u64().ok_or("E_LANGUAGE_MODEL: grammar cost")?})
 }
 
 // Return (viable next segment start, next absolute gap cursor). Skip only
@@ -603,6 +606,7 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
                 !chart.input.get(item.position..).is_some_and(|s|s.starts_with(&choice.text)){return Ok(out);}
             let mut next=item.clone();
             if !unify_features(&rule["lexicalFeatures"],&choice.features,&mut next.bindings)?{return Ok(out);}
+            if chart.capture_alignment{next.lexical_span=Some((item.position,item.position+choice.text.len()));}
             next.position+=choice.text.len();next.dot+=1;next.lexeme=Some(choice.lexeme.clone());next.form=Some(choice.form.clone());
             next.lexical_meaning=Some(choice.meaning.clone());next.evidence.extend(choice.evidence.iter().cloned());
             next.cost=next.cost.checked_add(choice.cost).ok_or("E_LANGUAGE_RESOURCE: lexical derivation cost overflow")?;
@@ -703,13 +707,14 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
                     "form":item.form,"lexicalMeaning":item.lexical_meaning,"evidence":evidence,"cost":item.cost,
                 });
                 if !replay_requirements.is_empty(){identity["requires"]=json!(replay_requirements);}
+                if let Some(span)=item.lexical_span{identity["lexicalSpan"]=json!(span);}
                 let witness=digest("control-language-chart-root-witness",&identity)?;
                 if state.node_keys.contains(&witness){return Ok(out);}
                 Some(witness)
             }else{None};
             let node=Node{category:text(rule,"category")?.into(),start:item.origin,end:item.position,features,replay_requirements,local_proof_pin,meaning,rule:item.rule,recipe:*cursor,
                 root_witness_only:represented,children:item.children.clone(),lexeme:item.lexeme.clone(),form:item.form.clone(),
-                lexical_meaning:item.lexical_meaning.clone(),evidence,cost:item.cost,segments};
+                lexical_meaning:item.lexical_meaning.clone(),lexical_span:item.lexical_span,evidence,cost:item.cost,segments};
             if !represented{out.tasks.push(Task::Wake{node:state.nodes.len(),cursor:0,extent:state.waiters.len()});}
             out.node=Some((key,witness,node));
         },
@@ -874,7 +879,8 @@ fn checkpoint(request:&Value,prior:Option<&Value>,input_digest:&str,model:&Langu
         distinct_root_witnesses:true,propagate_local_proofs:true,verified:BTreeMap::new(),prepared_forms:BTreeMap::new(),preparation_evicted_at:None,state_digest:String::new()})
 }
 
-fn reconstruct(model:&LanguageModel,lexicon:&[LexicalChoice],nodes:&[Node],index:usize,out:&mut Vec<Value>,visiting:&mut BTreeSet<usize>)->Result<(String,Value),String>{
+fn reconstruct(model:&LanguageModel,lexicon:&[LexicalChoice],nodes:&[Node],index:usize,out:&mut Vec<Value>,visiting:&mut BTreeSet<usize>,
+               alignment:&mut Vec<Value>,source:Option<(&str,&[usize])>)->Result<(String,Value),String>{
     if !visiting.insert(index){return Err("E_LANGUAGE_CHECKPOINT: cyclic parse derivation".into());}
     let node=nodes.get(index).ok_or("E_LANGUAGE_CHECKPOINT: parse identity")?;
     let rule=array(&model.grammar,"rules")?.get(node.rule).ok_or("E_LANGUAGE_CHECKPOINT: parse rule")?;
@@ -882,7 +888,7 @@ fn reconstruct(model:&LanguageModel,lexicon:&[LexicalChoice],nodes:&[Node],index
     let mut edges=Vec::new();let mut meanings=BTreeMap::new();
     for(role,child)in &node.children{
         if *child>=index{return Err("E_LANGUAGE_CHECKPOINT: parse dependency must precede its parent".into());}
-        let(id,meaning)=reconstruct(model,lexicon,nodes,*child,out,visiting)?;edges.push(json!({"role":role,"id":id}));meanings.insert(role.clone(),meaning);
+        let(id,meaning)=reconstruct(model,lexicon,nodes,*child,out,visiting,alignment,source)?;edges.push(json!({"role":role,"id":id}));meanings.insert(role.clone(),meaning);
     }
     if let Some(lexeme)=&node.lexeme{
         if !model.lexical_meanings.get(lexeme).is_some_and(|rows|rows.iter().any(|r|Some(&r.value)==node.lexical_meaning.as_ref())){
@@ -912,6 +918,20 @@ fn reconstruct(model:&LanguageModel,lexicon:&[LexicalChoice],nodes:&[Node],index
     features.insert(SEMANTIC_CORRESPONDENCE.into(),text(rule,"id")?.into());
     out.push(json!({"id":id,"category":node.category,"features":features,"children":edges,"lexeme":node.lexeme,"event":null,
         "controlRecipe":node.recipe,"controlLexicalMeaning":node.lexical_meaning,"controlLexicalForm":selected_form}));
+    if let Some((source,offsets))=source{
+        let spans=if node.segments.is_empty(){vec![(node.start,node.end)]}else{node.segments.clone()};
+        let chars=|span:(usize,usize)|->Result<[usize;2],String>{
+            let (start,end)=span;if start>=end||source.get(start..end).is_none(){return Err("E_LANGUAGE_INVARIANT: invalid original source span".into());}
+            Ok([offsets.binary_search(&start).map_err(|_|"E_LANGUAGE_INVARIANT: source-character start")?,offsets.binary_search(&end).map_err(|_|"E_LANGUAGE_INVARIANT: source-character end")?])
+        };
+        let character_spans=spans.iter().copied().map(|span|chars(span)).collect::<Result<Vec<_>,_>>()?;
+        let lexical=if node.lexeme.is_some(){
+            let span=node.lexical_span.ok_or("E_LANGUAGE_INVARIANT: acquisition lexical witness absent")?;
+            if !spans.iter().any(|(start,end)|*start<=span.0&&span.1<=*end)||source.get(span.0..span.1)!=selected_form["text"].as_str(){return Err("E_LANGUAGE_INVARIANT: acquired lexical surface witness changed".into());}
+            json!({"byteSpan":span,"characterSpan":chars(span)?,"surface":selected_form["text"],"lexeme":node.lexeme,"meaning":node.lexical_meaning})
+        }else{Value::Null};
+        alignment.push(json!({"node":id,"category":node.category,"rule":rule["id"],"byteSpans":spans,"characterSpans":character_spans,"lexical":lexical,"meaning":meaning,"semanticRecipe":correspondence.value,"evidence":node.evidence}));
+    }
     visiting.remove(&index);Ok((id,meaning))
 }
 
@@ -1107,6 +1127,7 @@ fn parse_chart(request:&Value,prior:Option<&Value>,work:u64,editorial:Option<(&E
         if model.grammar["featureDomains"].get("language").is_some(){requested_features.insert("language".into(),language.into());}
     }
     let mut identity=json!({"model":model.revision,"text":input,"language":language,"roots":roots,"features":requested_features});
+    let capture_alignment=request["retainAcquisitionAlignment"]==true;if capture_alignment{identity["retainAcquisitionAlignment"]=json!(true);}
     if let Some((_,stage))=editorial{
         identity["editorialOriginal"]=json!(original);
         identity["editorialStage"]=json!(stage);
@@ -1123,7 +1144,7 @@ fn parse_chart(request:&Value,prior:Option<&Value>,work:u64,editorial:Option<(&E
     let mut cache_bytes=if state.prepared_forms.is_empty(){0}else{bytes(&state.prepared_forms)?.saturating_sub(bytes(&json!({}))?)};
     let mut verification_index_bytes=state.verification_roots.as_ref().map(bytes).transpose()?.unwrap_or(0)
         .saturating_sub(bytes(&Vec::<usize>::new())?);
-    let editorial_bytes=editorial.map_or(0,|(plan,_)|plan.memory_estimate());
+    let editorial_bytes=editorial.map_or(0,|(plan,_)|plan.memory_estimate()).saturating_add(if capture_alignment{(input.len()as u64).saturating_mul(8).saturating_add(4096)}else{0});
     let mut resident=bytes(&state)?.checked_add(model_resident)
         .and_then(|v|v.checked_add(input.len()as u64*4+65536+scope_bytes)).and_then(|v|v.checked_add(editorial_bytes))
         .ok_or("E_LANGUAGE_RESOURCE: resident extent")?;
@@ -1167,7 +1188,7 @@ fn parse_chart(request:&Value,prior:Option<&Value>,work:u64,editorial:Option<(&E
     discard_preparation_if_needed(&mut state,&mut resident,&mut cache_bytes,memory);
     if resident>memory{drop_verification_index(&mut state,&mut resident,&mut verification_index_bytes);}
     if pending&&suspension.is_none()&&resident>memory{suspension=Some("memory");}
-    let mut chart=Chart{model:&model,rules,input,language,requested_features,roots,lexicon,unsupported,active_rules,lexical_categories,rule_index,lexical_index,
+    let mut chart=Chart{model:&model,rules,input,language,requested_features,roots,lexicon,unsupported,active_rules,lexical_categories,rule_index,lexical_index,capture_alignment,
         indexed_scans:request["referenceLinearScans"]!=true,indexed_join:false,completions:JoinIndex::default(),waiting:JoinIndex::default()};
     // The acquired model and input digest are pinned across resumes. Once
     // chart work has started, repeating this necessary check cannot help it.
@@ -1285,7 +1306,9 @@ fn parse_chart(request:&Value,prior:Option<&Value>,work:u64,editorial:Option<(&E
             if !replay_root(node,input.len(),&chart.roots){
                 state.verification_cursor+=1;consumed+=1;state.total_work+=1;continue;
             }
-            let mut tree_nodes=Vec::new();let(root,meaning)=reconstruct(&model,&chart.lexicon,&state.nodes,index,&mut tree_nodes,&mut BTreeSet::new())?;
+            let mut tree_nodes=Vec::new();let mut alignment=vec![];
+            let offsets=if capture_alignment{input.char_indices().map(|(at,_)|at).chain(std::iter::once(input.len())).collect::<Vec<_>>()}else{vec![]};
+            let(root,meaning)=reconstruct(&model,&chart.lexicon,&state.nodes,index,&mut tree_nodes,&mut BTreeSet::new(),&mut alignment,capture_alignment.then_some((input,offsets.as_slice())))?;
             // Reconstruction above independently checks the exact resolved
             // meaning against this derivation. An already replayed equal or
             // cheaper proof of that very meaning cannot be improved by this
@@ -1310,8 +1333,12 @@ fn parse_chart(request:&Value,prior:Option<&Value>,work:u64,editorial:Option<(&E
             if replay["state"]!="realized"||replay["text"]!=input||replay["meaning"]!=meaning{
                 state.verification_cursor+=1;consumed+=1;state.total_work+=1;continue;
             }
-            let result=json!({"meaning":meaning,"tree":tree,"evidence":node.evidence,"cost":node.cost,
+            let mut result=json!({"meaning":meaning,"tree":tree,"evidence":node.evidence,"cost":node.cost,
                 "surfaceReplayed":true,"grammarRevision":model.grammar["revision"],"lexicalFormReplay":replay["lexicalFormReplay"],"proofGrammarView":replay["proofGrammarView"],"nativeAdmission":replay["controlPhysicalAdmission"],"epistemic":"interpreted-source-assertion-not-world-fact"});
+            if capture_alignment{
+                let body=json!({"schema":"asterion.control.acquired-source-alignment/1","surfaceSha256":asterion_store::persistence::hash(input.as_bytes()),"surfaceScope":if editorial.is_some(){"canonical-editorial-surface"}else{"exact-original-surface"},"modelRevision":model.revision,"root":tree["root"],"nodes":alignment,"complete":true,"surfaceReplayed":true});
+                result["sourceAlignment"]=body.clone();result["sourceAlignment"]["digest"]=json!(digest("control.acquired-source-alignment",&body)?);
+            }
             if state.verified.get(&key).is_none_or(|old|old["cost"].as_u64().unwrap_or(u64::MAX)>node.cost){
                 let replacement=bytes(&result)?;let previous=state.verified.get(&key).map(bytes).transpose()?.unwrap_or(0);
                 if resident.saturating_sub(previous).saturating_add(replacement)>memory{

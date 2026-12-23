@@ -352,7 +352,8 @@ public final class ControlRepositoryAcquisitionJniTest {
                 .put("semanticAlignment",new JSONObject().put("/inputs/0","object").put("/target","$lexical"));
             aligned.put(annotated);
         }
-        JSONArray retention=new JSONArray().put(new JSONObject().put("id","typed-baseline").put("sourceRoot","independent:typed-retention")
+        var retainedPhrase=source(runtime,"language/typed-retention.txt","","Control uses Knowledge.");
+        JSONArray retention=new JSONArray().put(new JSONObject().put("id","typed-baseline").put("sourceRoot",retainedPhrase.sourceId())
             .put("text","Control uses Knowledge.").put("language","en").put("meaning",new JSONObject().put("act","assert")
                 .put("atoms",new JSONArray().put(new JSONObject().put("predicate","use").put("arguments",new JSONArray().put("control").put("knowledge")).put("negative",false)))));
         JSONObject limits=new JSONObject().put("maximumNodes",512).put("maximumStatesPerNode",1000).put("maximumCombinations",1000000).put("maximumSegments",8).put("maximumTextBytes",65536);
@@ -360,6 +361,19 @@ public final class ControlRepositoryAcquisitionJniTest {
         String integration=runtime.submitLanguageIntegration(grounding,learnedModel.getString("revision"),ControlCognitiveTasks.requestSha256(learned),aligned,retention,policy);
         JSONObject integrated=await(work,integration).getJSONObject("result");
         check("integrated-within-observations".equals(integrated.opt("state")),"Native typed objective syntax integration failed: "+integrated.opt("state")+" / "+integrated.opt("blocker"));
+        if("1".equals(System.getenv("CONTROL_JNI_PARAPHRASE_WORK_ONLY"))){
+            JSONArray examples=new JSONArray();
+            for(String[] pair:new String[][]{{"Use Nexus.","Please use Nexus.","fit"},{"Preserve source.","Please preserve source.","fit"},{"Read Knowledge.","Please read Knowledge.","fit"},{"Use Knowledge.","Please use Knowledge.","selection"}})
+                examples.put(new JSONObject().put("innerText",pair[0]).put("outerText",pair[1]).put("language","en").put("partition",pair[2]).put("confirmedEquivalent",true));
+            String learnedPhrase=runtime.submitParaphraseIntegration(integration,integrated.getJSONObject("model").getString("revision"),ControlCognitiveTasks.requestSha256(integrated),examples);
+            JSONObject phraseTask=await(work,learnedPhrase),phrase=phraseTask.getJSONObject("result"),phraseRequest=phraseTask.getJSONObject("request");
+            check("integrated-within-observations".equals(phrase.opt("state"))&&phrase.getBoolean("automaticallyDerivedAnnotations")&&phrase.getBoolean("independentRetentionPassed")&&phrase.getBoolean("independentSelectionPassed"),"Actual retained Work could not learn the original owner-confirmed natural wording pairs: "+phrase.opt("reason")+" / "+phrase.opt("blocker"));
+            check(phraseRequest.getJSONArray("paraphrasePairs").length()==4&&phraseRequest.getJSONArray("sourceDependencies").length()>=12&&!phraseRequest.has("observations")&&!phraseRequest.has("model")&&!phrase.getBoolean("activationAuthorized"),"Native acquisition lost original owner-source pins or exceeded model activation authority");
+            var phraseModel=runtime.reviewedNativeModel("Repository integration","typed-goal-chat",learnedPhrase,ControlCognitiveTasks.requestSha256(phrase),phrase.getJSONObject("model").getString("revision"));
+            var sourceAdmission=runtime.reviewedRepository("Repository integration",index,snapshotDigest);
+            JSONObject answer=runtime.converseReviewedEvidence(new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project","Repository integration").put("conversation_id","typed-goal-chat").put("language","en").put("objectiveId","new-phrasing").put("requestId","new-phrasing").put("text","Please use Knowledge."),null,sourceAdmission.evidence(),()->sourceAdmission.lease().current()&&phraseModel.current(),false,()->false,phraseModel);
+            check("goal".equals(answer.getJSONObject("meaning").opt("act"))&&!answer.getBoolean("externalEffectsAuthorized"),"Ordinary Chat did not understand independently evaluated new phrasing through the reviewed native candidate");return;
+        }
         var model=runtime.reviewedNativeModel("Repository integration","typed-goal-chat",integration,ControlCognitiveTasks.requestSha256(integrated),integrated.getJSONObject("model").getString("revision"));
         var admission=runtime.reviewedRepository("Repository integration",index,snapshotDigest);
         JSONObject req=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project","Repository integration").put("conversation_id","typed-goal-chat")
@@ -532,6 +546,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         Security.addProvider(new ControlRuntimeNativeJniTest.TestProvider());
         Context context=new Context(Files.createTempDirectory("native-repository-index-").toFile());
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
+        if("1".equals(System.getenv("CONTROL_JNI_PARAPHRASE_WORK_ONLY"))){retainedTypedGoalContinuation(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","owner confirmed ordinary wording pairs through retained native Work candidate qualification and reviewed Chat"));return;}
         retainedKotlinSource(runtime);retainedKotlinRepair(runtime);retainedKotlinAndroidStructure(runtime);retainedKotlinRecords(runtime);
         if("1".equals(System.getenv("CONTROL_JNI_KOTLIN_REPOSITORY_ONLY"))){System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("scope","retained Kotlin original source execution and acquisition").put("androidDeviceExecuted",false).put("generalRepositoryQualified",false));return;}
         retainedJavaNamespace(runtime);

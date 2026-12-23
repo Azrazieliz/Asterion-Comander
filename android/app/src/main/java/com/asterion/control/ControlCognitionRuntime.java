@@ -1006,6 +1006,10 @@ public final class ControlCognitionRuntime {
         JSONObject request=ControlLanguageTrial.Integration.request(tasks,cognition,id,revision,digest,observations,retention,policy);
         return submit(new JSONObject().put("objective","Integrate new independently evidenced language competence").put("request",request),false,false,true);
     }
+    String submitParaphraseIntegration(String id,String revision,String digest,JSONArray examples)throws Exception{
+        JSONObject request=ControlLanguageTrial.Integration.paraphrases(tasks,cognition,id,revision,digest,examples);
+        return submit(new JSONObject().put("objective","Learn independently confirmed new request phrasing").put("request",request),false,false,true);
+    }
     String submitTransitionTrial(String taskId,String digest,String objective,String language,JSONArray premises)throws Exception{
         JSONObject request=ControlLanguageTrial.TransitionTrial.request(tasks,cognition,taskId,digest,objective,language,premises);
         return submit(new JSONObject().put("objective","Plan with retained transition: "+objective).put("request",request),false,false,true);
