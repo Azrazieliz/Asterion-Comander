@@ -53,6 +53,20 @@ final class ProjectSourceText {
         // This is a conservative structural maximum, not a document quota.
         return (int)(1L+(chars-1L)/(CHUNK-OVERLAP-2L));
     }
+    /** Storage chunks are character-exact, not sentence-exact. Never pass
+     * artificial leading/trailing sentence fragments to native interpretation
+     * as if they were complete source assertions. A long unbroken sentence
+     * remains unavailable from this bounded passage; explicit full-source
+     * review remains a separate path. */
+    static int[] completeSentenceSpan(String text,boolean originalStart,boolean originalEnd){
+        if(originalStart&&originalEnd)return text.isBlank()?null:new int[]{0,text.length()};
+        java.text.BreakIterator sentences=java.text.BreakIterator.getSentenceInstance(Locale.ROOT);
+        sentences.setText(text);
+        int start=originalStart?0:sentences.following(0);
+        int end=originalEnd?text.length():sentences.preceding(text.length());
+        if(start==java.text.BreakIterator.DONE||end==java.text.BreakIterator.DONE||start>=end||text.substring(start,end).isBlank())return null;
+        return new int[]{start,end};
+    }
     private static final int CHUNK=8000,OVERLAP=256;
     final String name,text,digest;
     final int bytes;

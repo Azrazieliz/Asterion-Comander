@@ -120,14 +120,22 @@ final class AssistantMemorySearch {
             if(best.size()>20)best.remove(best.size()-1);
         }
     }
-    String render(){
-        StringBuilder out=new StringBuilder();int count=0;
+    /** The same relevance selection feeds legacy excerpts and native evidence.
+     * The selected identities are immutable; the source owner reopens the exact
+     * encrypted passages, never treating a generated excerpt as a source. */
+    java.util.List<Hit> selectedHits(){
+        ArrayList<Hit> selected=new ArrayList<>();int used=0;
         for(Hit hit:best){
-            if(count>=5)break;
-            String value=hit.render();
-            if(out.length()+value.length()>LIMIT)continue;
-            out.append(value);count++;
+            if(selected.size()>=5)break;
+            int size=hit.render().length();
+            if(used+size>LIMIT)continue;
+            selected.add(hit);used+=size;
         }
+        return java.util.List.copyOf(selected);
+    }
+    String render(){
+        StringBuilder out=new StringBuilder();
+        for(Hit hit:selectedHits())out.append(hit.render());
         return out.toString();
     }
 }

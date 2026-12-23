@@ -87,7 +87,7 @@ final class ControlReviewedContinuation {
             JSONArray rows=pins.getJSONArray(field);
             for(int i=0;i<rows.length();i++){
                 JSONObject row=rows.getJSONObject(i);
-                for(String key:new String[]{"taskId","sourceRoot"}){String id=row.optString(key,"");if(!id.isBlank())ids.add(id);}
+                for(String key:new String[]{"taskId","sourceRoot","originalRoot"}){String id=row.optString(key,"");if(!id.isBlank())ids.add(id);}
                 JSONArray roots=row.optJSONArray("sourceRoots");for(int j=0;roots!=null&&j<roots.length();j++)ids.add(roots.getString(j));
             }
         }

@@ -28,6 +28,18 @@ public final class AssistantMemorySearchTest {
         ranked.add("recent","General","note","database",100,false);
         ranked.add("specific","Project","note","database encryption",1,true);
         require(ranked.render().indexOf("specific")<ranked.render().indexOf("recent"),"relevance before recency");
+        var selected=ranked.selectedHits();
+        require(selected.size()==2&&selected.get(0).id.equals("specific")&&selected.get(0).excerpt.equals("database encryption"),
+            "native passage selection and existing exact ranked excerpts agree");
+        String fragmented="A leading fragment. Nexus reads source. A trailing fragment";
+        int[] interior=ProjectSourceText.completeSentenceSpan(fragmented,false,false);
+        require(interior!=null&&fragmented.substring(interior[0],interior[1]).strip().equals("Nexus reads source."),
+            "only complete interior source assertions admitted");
+        require(ProjectSourceText.completeSentenceSpan("no complete interior sentence",false,false)==null,
+            "arbitrary partial sentence never admitted");
+        int[] whole=ProjectSourceText.completeSentenceSpan("Whole original without punctuation",true,true);
+        require(whole!=null&&whole[0]==0&&whole[1]=="Whole original without punctuation".length(),"whole original without punctuation is still exact");
+
         AssistantMemorySearch japanese=new AssistantMemorySearch("木曜に利用できる倉庫を教えて");
         japanese.add("unrelated","Logistics","資料","火曜日の貨物便の予定",200,true);
         String original="木曜は倉庫Ｂが休館。木曜は倉庫Ａを利用できます。";

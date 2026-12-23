@@ -396,9 +396,12 @@ final class AssistantSession {
         if(captures!=null&&!BrowserResearchText.PROJECT.equals(target.project))return false;
         String reviewedTurnScope=target.id+"/"+target.project;
         if(!reviewedTurnScope.equals(reviewedScope)){reviewedCognition=null;reviewedValidation=null;reviewedScope="";reviewedResearchMessageId="";reviewedAcquisition=null;reviewedAction=null;}
+        final boolean retain=ControlAssistantPreferences.saveHistory(app);
+        final boolean automaticRetrieval=ControlAssistantPreferences.reuseHistory(app);
+        if(!automaticRetrieval&&((reviewedValidation!=null&&reviewedValidation.automatic())||
+            ControlReviewedEvidence.hasAutomaticPins(target.reviewedContinuation())))clearReviewedContext(target);
         final JSONObject priorReviewed=reviewedCognition;
         final ControlReviewedEvidence.Validation priorValidation=reviewedValidation;
-        final boolean retain=ControlAssistantPreferences.saveHistory(app);
         final JSONObject savedReviewed=retain&&priorReviewed==null?target.reviewedContinuation():null;
         if(!retain)target.savedReviewedContinuation=null;
         PendingSourceEvidence waiting=pendingSourceEvidence;
@@ -420,6 +423,9 @@ final class AssistantSession {
             (captures!=null&&(!source.sourceId.isEmpty()||!captures.prompt().equals(admittedPrompt.strip())));
         final boolean reviewedFollowup=(priorReviewed!=null||savedReviewed!=null)&&source.sourceId.isEmpty()&&image==null&&captures==null&&reviewedSources==null;
         final boolean reviewedTurn=mixedEvidence||reviewedFollowup;
+        final boolean automaticLookup=automaticRetrieval&&!mixedEvidence&&source.sourceId.isEmpty()&&image==null&&captures==null&&
+            !BrowserResearchText.PROJECT.equals(target.project)&&
+            (!reviewedFollowup||(priorValidation!=null&&priorValidation.automatic())||ControlReviewedEvidence.hasAutomaticPins(savedReviewed));
         final boolean imageOnly=image!=null&&captures==null&&source.sourceId.isEmpty()&&reviewedSources==null;
         response.captureComparison=captures!=null&&!reviewedTurn;
         response.reviewedEvidence=reviewedTurn;
@@ -439,10 +445,21 @@ final class AssistantSession {
         String invocation="chat:"+UUID.randomUUID();activeNativeInvocation=invocation;
         status="Running native computation";save(app);changed();
         work.execute(()->{
-            boolean retainedCallStarted=false;
+            boolean retainedCallStarted=false,reviewedPath=reviewedTurn;
             try{
                 nativeRequests.begin(request);
-                if(reviewedTurn){
+                ControlAssistantMemory.ProjectSearch retrieved=null;
+                if(automaticLookup){
+                    try{retrieved=ControlAssistantMemory.projectSourceEvidence(app,project,admittedPrompt,request);}
+                    catch(InterruptedException stopped){throw stopped;}
+                    catch(Exception unavailable){retrieved=new ControlAssistantMemory.ProjectSearch("","unavailable",java.util.List.of());}
+                }
+                final ControlAssistantMemory.ProjectSearch automaticSources=retrieved;
+                final boolean hasAutomaticSources=automaticSources!=null&&!automaticSources.passages().isEmpty();
+                final String searchCoverage=automaticSources==null?"":automaticSources.coverage();
+                final boolean incompleteRetrieval=java.util.Set.of("bounded/partial","incomplete/damaged","unavailable").contains(searchCoverage);
+                reviewedPath=reviewedTurn||hasAutomaticSources;
+                if(reviewedPath){
                     ControlReviewedEvidence evidence=new ControlReviewedEvidence(app);
                     ControlCognitionRuntime runtime=ControlCognitionRuntime.get(app);
                     JSONObject admittedPrior=priorReviewed;
@@ -476,6 +493,7 @@ final class AssistantSession {
                         evidence.document(project,source.sourceId,source.sourceName);
                     }
                     evidence.documents(project,target.id,reviewedSources,request::isCancelled);
+                    if(hasAutomaticSources)evidence.projectPassages(project,automaticSources,request::isCancelled);
                     ControlImageMeasurements.Result measurement=null;
                     if(image!=null){
                         ControlCameraCaptureProvider.freezeIfCaptured(app,image,request::isCancelled);
@@ -506,11 +524,12 @@ final class AssistantSession {
                     ControlCognitivePresentation.Reply reply=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,result);
                     final String nativeSearch=ControlCognitivePresentation.nativeResearchQuery(result);
                     final String nativeQuestionSha=ControlCognitivePresentation.nativeResearchQuestionSha256(result);
-                    final JSONObject nativeAction=ControlCognitivePresentation.reviewedOwnerAction(result);
+                    final boolean referenceOnly=evidence.validation().automatic();
+                    final JSONObject nativeAction=referenceOnly?null:ControlCognitivePresentation.reviewedOwnerAction(result);
                     final String actionDigest=nativeAction==null?"":ControlCognitiveTasks.requestSha256(nativeAction);
-                    final JSONObject localWorkGoal=ControlCognitivePresentation.nativeLocalWorkGoal(result);
+                    final JSONObject localWorkGoal=referenceOnly?null:ControlCognitivePresentation.nativeLocalWorkGoal(result);
                     final JSONObject localWorkPlan=localWorkGoal==null?null:localWorkGoal.optJSONObject("plan");
-                    final boolean needsAcquisition=localWorkPlan!=null||ControlCognitivePresentation.nativeMechanismAcquisitionGoal(result)!=null;
+                    final boolean needsAcquisition=!referenceOnly&&(localWorkPlan!=null||ControlCognitivePresentation.nativeMechanismAcquisitionGoal(result)!=null);
                     String summary=ControlReviewedEvidence.summary(result,2000);
                     String measured=evidence.imageSummary(),frameEvidence=evidence.imageEvidence();
                     JSONObject nextContext=result.optJSONObject("context");
@@ -524,17 +543,23 @@ final class AssistantSession {
                         catch(Exception invalid){retainedCandidate=null;}
                     }
                     final JSONObject savedCandidate=retainedCandidate;
-                    final JSONObject exactObservedResult=ControlCognitivePresentation.verifiedObservedSelectedGoal(result)?result:null;
+                    final JSONObject exactObservedResult=!referenceOnly&&ControlCognitivePresentation.verifiedObservedSelectedGoal(result)?result:null;
                     final long reviewedElapsed=android.os.SystemClock.elapsedRealtime()-reviewedBegan;
                     main.post(()->{
                         if(activeRequest!=request)return;activeRequest=null;activeNativeInvocation="";
                         if(conversation!=target||!project.equals(target.project))return;
+                        response.reviewedEvidence=true;response.nativeTaskId="";
                         boolean stopped=request.isCancelled(),current=validation.current();
                         if(!current){clearReviewedContext(target);target.update(generation,"A reviewed source changed. No source-grounded result was retained.","unresolved");status="Reviewed source unavailable";save(app);changed();return;}
                         ControlCognitivePresentation.Reply shown=reply.forDelivery(stopped);
                         String answer=shown.text();
                         if(!stopped){
                             if(!summary.isEmpty())answer+="\n\n"+summary;
+                            if(hasAutomaticSources){
+                                answer+="\n\nProject memory: "+automaticSources.passages().size()+" relevant original passage(s) retrieved; "+searchCoverage+" (lexical selection, not complete understanding).";
+                                for(ControlAssistantMemory.ProjectPassage part:automaticSources.passages())
+                                    answer+="\n• "+part.name()+" · UTF-16 ["+part.start()+","+part.end()+") · "+part.digest().substring(0,12);
+                            }else if(incompleteRetrieval)answer+="\n\nProject memory retrieval was incomplete this turn.";
                             if(!measured.isEmpty())answer+="\n\nObserved image measurements (not object recognition):\n"+measured;
                         }
                         // A direct, explicitly requested pixel measurement is
@@ -670,7 +695,8 @@ final class AssistantSession {
                 main.post(()->{
                     if(activeRequest!=request)return;activeRequest=null;activeNativeInvocation="";
                     ControlCognitivePresentation.Reply shown=reply.forDelivery(request.isCancelled());
-                    boolean delivered=target.update(generation,shown.text(),shown.state());
+                    boolean delivered=target.update(generation,shown.text()+
+                        (incompleteRetrieval&&!request.isCancelled()?"\n\nProject memory retrieval was incomplete this turn.":""),shown.state());
                     // Stop can win after native return but before this callback. Do not remember
                     // a turn that the owner never received, or discard history on a contextless reply.
                     if(delivered&&conversation==target&&project.equals(target.project)&&scope.equals(transientConversation)
@@ -686,8 +712,9 @@ final class AssistantSession {
                 final boolean unavailable=missingRetainedTurn(failure);
                 final boolean terminalFailure=terminalNativeFailure(failure);
                 final boolean runtimeMissing=failure instanceof LinkageError||"native_runtime_unavailable".equals(failure.getMessage());
-                final boolean reviewedUnavailable=reviewedTurn&&(failure instanceof SecurityException||"source_missing".equals(failure.getMessage()));
-                final boolean reviewedMemory=reviewedTurn&&"reviewed_project_source_memory".equals(failure.getMessage());
+                final boolean usedReviewedPath=reviewedPath;
+                final boolean reviewedUnavailable=usedReviewedPath&&(failure instanceof SecurityException||"source_missing".equals(failure.getMessage()));
+                final boolean reviewedMemory=usedReviewedPath&&"reviewed_project_source_memory".equals(failure.getMessage());
                 main.post(()->{
                     if(activeRequest!=request)return;activeRequest=null;activeNativeInvocation="";
                     boolean stopped=request.isCancelled();
@@ -700,7 +727,9 @@ final class AssistantSession {
                         terminalFailure?"This request ended before a reply was ready.":
                         recoverable?"I couldn’t retrieve the reply. The original request hasn't been sent again.":
                         image!=null?"I couldn’t interpret the image.":"I couldn’t finish this request.";
-                    if(conversation!=target||!target.update(generation,notice,state))return;
+                    if(conversation!=target)return;
+                    if(usedReviewedPath){response.reviewedEvidence=true;response.nativeTaskId="";}
+                    if(!target.update(generation,notice,state))return;
                     if(reviewedUnavailable)clearReviewedContext(target);
                     status=notice;save(app);
                     // Reattach once by exact ID and conversation. This path never

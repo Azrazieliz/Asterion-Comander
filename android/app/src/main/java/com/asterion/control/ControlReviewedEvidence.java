@@ -14,7 +14,29 @@ import java.util.function.BooleanSupplier;
  * encrypted project store owns originals. The native workspace receives
  * exact temporary evidence; a browser page or document cannot issue commands. */
 final class ControlReviewedEvidence {
-    private record Pin(String project,String id,String sha256){}
+    private record Pin(String project,String id,String sha256,int ordinal,int start,int end,String passageDigest){
+        Pin(String project,String id,String sha256){this(project,id,sha256,-1,-1,-1,"");}
+        boolean automatic(){return ordinal>=0;}
+        String originalRoot()throws Exception{return "reviewed-project:"+sha(project+"\n"+id+"\n"+sha256);}
+        String root()throws Exception{return automatic()?"reviewed-project:"+sha(project+"\n"+id+"\n"+sha256+"\n"+ordinal+"\n"+start+"\n"+end+"\n"+passageDigest):originalRoot();}
+        JSONObject receipt()throws Exception{
+            JSONObject row=new JSONObject().put("project",project).put("id",id).put("sha256",sha256).put("sourceRoot",root());
+            if(automatic())row.put("ordinal",ordinal).put("start",start).put("end",end).put("passageDigest",passageDigest).put("originalRoot",originalRoot());
+            return row;
+        }
+        boolean current(Context app)throws Exception{
+            if(automatic())return ControlAssistantPreferences.reuseHistory(app)&&ControlAssistantMemory.projectPassageCurrent(app,project,id,sha256,ordinal,start,end,passageDigest);
+            return ControlAssistantMemory.projectSourceRevisionCurrent(app,project,id,sha256);
+        }
+    }
+    static boolean hasAutomaticPins(JSONObject saved){
+        JSONObject body=saved==null?null:saved.optJSONObject("body"),receipt=body==null?null:body.optJSONObject("pins");
+        JSONArray project=receipt==null?null:receipt.optJSONArray("project");
+        for(int i=0;project!=null&&i<project.length();i++){
+            JSONObject row=project.optJSONObject(i);if(row!=null&&row.has("ordinal"))return true;
+        }
+        return false;
+    }
     /** Only source identities survive a delivered turn. No original text or
      * pixels are held by this lease. The specialist project store revalidates
      * each exact source before the shared context may be reused. */
@@ -27,8 +49,7 @@ final class ControlReviewedEvidence {
         }
         JSONArray durableProjectPins()throws Exception{
             JSONArray out=new JSONArray();
-            for(Pin pin:pins)out.put(new JSONObject().put("project",pin.project()).put("id",pin.id()).put("sha256",pin.sha256())
-                .put("sourceRoot","reviewed-project:"+sha(pin.project()+"\n"+pin.id()+"\n"+pin.sha256())));
+            for(Pin pin:pins)out.put(pin.receipt());
             return out;
         }
         JSONArray durableWorkPins()throws Exception{
@@ -74,8 +95,9 @@ final class ControlReviewedEvidence {
             }
             return new JSONObject().put("project",durableProjectPins()).put("work",durableWorkPins()).put("repositories",repo).put("backing",new JSONArray(backing));
         }
+        boolean automatic(){return pins.stream().anyMatch(Pin::automatic);}
         boolean current(){
-            try{for(Pin pin:pins)if(!ControlAssistantMemory.projectSourceRevisionCurrent(app,pin.project(),pin.id(),pin.sha256()))return false;
+            try{for(Pin pin:pins)if(!pin.current(app))return false;
                 for(ControlRepositoryEvidence.Lease repository:repositories)if(!repository.current())return false;
                 for(ControlWorkEvidence.Lease item:work)if(!item.current())return false;return true;}
             catch(Exception unavailable){return false;}
@@ -99,10 +121,21 @@ final class ControlReviewedEvidence {
         for(int i=0;i<projects.length();i++){
             JSONObject row=projects.getJSONObject(i);
             String scope=row.getString("project"),id=row.getString("id"),digest=row.getString("sha256");
-            if(row.length()!=4||(!project.equals(scope)&&!BrowserResearchText.PROJECT.equals(scope))||
-                !("reviewed-project:"+sha(scope+"\n"+id+"\n"+digest)).equals(row.opt("sourceRoot"))||
-                !ControlAssistantMemory.projectSourceRevisionCurrent(app,scope,id,digest))throw new SecurityException("reviewed_project_source_revoked");
-            pins.add(new Pin(scope,id,digest));
+            Pin pin;
+            if(row.has("ordinal")){
+                if(row.length()!=9||!project.equals(scope)||BrowserResearchText.PROJECT.equals(scope)||row.getInt("ordinal")<0||
+                    row.getInt("start")<0||row.getInt("end")<=row.getInt("start")||
+                    !row.getString("passageDigest").matches("[0-9a-f]{64}"))
+                    throw new SecurityException("reviewed_project_passage_scope");
+                pin=new Pin(scope,id,digest,row.getInt("ordinal"),row.getInt("start"),row.getInt("end"),row.getString("passageDigest"));
+            }else{
+                if(row.length()!=4||(!project.equals(scope)&&!BrowserResearchText.PROJECT.equals(scope)))
+                    throw new SecurityException("reviewed_project_source_scope");
+                pin=new Pin(scope,id,digest);
+            }
+            if(!ControlCognitiveTasks.requestSha256(row).equals(ControlCognitiveTasks.requestSha256(pin.receipt()))||!pin.current(app))
+                throw new SecurityException("reviewed_project_source_revoked");
+            pins.add(pin);
         }
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(app);
         for(int i=0;i<repo.length();i++){
@@ -157,6 +190,27 @@ final class ControlReviewedEvidence {
         if(!language.isEmpty())evidence.put("language",language);
         if(!label.isEmpty())evidence.put("label",label);
         sources.put(evidence);
+    }
+    /** Automatic history retrieval supplies a conditional document passage,
+     * never another source owner, capability, or authority. Keep the original
+     * complete revision alongside the exact passage identity. */
+    void projectPassages(String project,ControlAssistantMemory.ProjectSearch search,BooleanSupplier cancelled)throws Exception{
+        if(search==null||search.passages().isEmpty())return;
+        if(!ControlAssistantPreferences.reuseHistory(app)||BrowserResearchText.PROJECT.equals(project))
+            throw new SecurityException("automatic_project_retrieval_disabled");
+        for(ControlAssistantMemory.ProjectPassage part:search.passages()){
+            if(cancelled.getAsBoolean())throw new InterruptedException("reviewed_source_cancelled");
+            if(!project.equals(part.project())||!ControlAssistantMemory.projectPassageCurrent(app,part))
+                throw new SecurityException("reviewed_project_passage_changed");
+            Pin pin=new Pin(project,part.id(),part.digest(),part.ordinal(),part.start(),part.end(),part.passageDigest());
+            if(!roots.add(pin.root()))continue;
+            if(!pins.contains(pin))pins.add(pin);
+            // A partial code file is ordinary document evidence, not a
+            // complete source unit that a specialist may claim to analyze.
+            sources.put(new JSONObject().put("sourceRoot",pin.root()).put("sourceRevision",part.digest())
+                .put("sourceSha256",pin.passageDigest()).put("kind","document").put("text",part.text())
+                .put("label",part.name()+" | source UTF-16 ["+part.start()+","+part.end()+")"));
+        }
     }
     void document(String project,String id,String name)throws Exception{
         if(id.isEmpty())return;

@@ -80,6 +80,36 @@ public final class ControlProjectKnowledgeJniTest{
         check("unresolved".equals(conditionalReply.state())&&conditionalReply.text().contains("reviewed source")&&
             conditionalReply.text().contains("source")&&conditionalReply.text().contains("not independently verified"),
             "Conditional actual JNI findings were lost or promoted in Chat: "+conditionalReply);
+        // An exact independently retrieved passage has its own source root
+        // and body digest, while the full original revision remains the
+        // revocation owner. The kernel must not promote it to observed truth.
+        String passageProject="Automatic document scope",passageChat="ordinary-project-passage",passageId="selected-original";
+        String excerpt="Nexus reads source.",full="Original introduction. "+excerpt+" Original ending.";
+        java.util.function.Function<String,String> shaText=value->{
+            try{return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));}
+            catch(Exception unavailable){throw new IllegalStateException(unavailable);}
+        };
+        String originalDigest=shaText.apply(full),excerptDigest=shaText.apply(excerpt);
+        int start=full.indexOf(excerpt),end=start+excerpt.length();
+        String originalRoot="reviewed-project:"+shaText.apply(passageProject+"\n"+passageId+"\n"+originalDigest);
+        String passageRoot="reviewed-project:"+shaText.apply(passageProject+"\n"+passageId+"\n"+originalDigest+"\n1\n"+start+"\n"+end+"\n"+excerptDigest);
+        JSONObject passageSource=new JSONObject().put("sourceRoot",passageRoot).put("sourceRevision",originalDigest)
+            .put("sourceSha256",excerptDigest).put("kind","document").put("text",excerpt).put("label","exact original passage");
+        JSONObject passageRequest=new JSONObject(mixedRequest.toString()).put("project",passageProject).put("conversation_id",passageChat)
+            .put("objectiveId",passageChat).put("requestId",passageChat);
+        JSONObject passageResult=runtime.converseReviewedEvidence(passageRequest,null,new JSONArray().put(passageSource),()->true,true,()->false);
+        check(claims(passageResult,passageRoot)>0&&"conditional".equals(passageResult.getJSONObject("answers").opt("status"))&&
+            !passageResult.getBoolean("externalEffectsAuthorized")&&!passageResult.getBoolean("objectiveComplete"),
+            "The exact retrieved original passage did not remain conditional in the native ordinary question");
+        JSONObject passagePin=new JSONObject().put("project",passageProject).put("id",passageId).put("sha256",originalDigest)
+            .put("sourceRoot",passageRoot).put("ordinal",1).put("start",start).put("end",end).put("passageDigest",excerptDigest).put("originalRoot",originalRoot);
+        JSONObject passagePins=new JSONObject().put("project",new JSONArray().put(passagePin)).put("work",new JSONArray())
+            .put("repositories",new JSONArray()).put("backing",new JSONArray());
+        JSONObject passageHistory=ControlReviewedContinuation.create(passageProject,passageChat,"delivered-passage",passageResult.getJSONObject("context"),passagePins,passageResult);
+        check(passageHistory!=null&&ControlReviewedContinuation.dependencies(passageHistory).contains(passageRoot)&&
+            ControlReviewedContinuation.dependencies(passageHistory).contains(originalRoot)&&
+            ControlReviewedContinuation.validate(passageHistory,passageProject,passageChat,"delivered-passage")!=null,
+            "The exact original document withdrawal would not invalidate retained passage evidence");
         JSONObject mixedPrior=mixed.getJSONObject("context");
         JSONObject mixedAgain=runtime.converseReviewedEvidence(new JSONObject(mixedRequest.toString()).put("objectiveId","reviewed-project-next")
             .put("requestId","reviewed-project-next"),mixedPrior,new JSONArray(),()->true,true,()->false);
