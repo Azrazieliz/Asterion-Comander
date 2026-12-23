@@ -865,7 +865,63 @@ public final class ControlCognitivePresentation {
         if(!seen.equals(roots))return null;
         return inertAnswer(text.append("\nNo new Work was queued, no source publication was authorized, and overall project completion remains unestablished.").toString());
     }
+    /** Reuse one independently replayed native transition only as a review
+     * proposal. Its selected repository and acquired Work witness stay fixed;
+     * conditional source premises and empty plans cannot authorize Work. */
+    static JSONObject plannedLocalWorkGoal(JSONObject result){
+        if(result==null||!"awaiting-action".equals(result.opt("state"))||
+            !Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))return null;
+        JSONObject answers=result.optJSONObject("answers"),meaning=result.optJSONObject("meaning"),
+            grounding=result.optJSONObject("grounding"),context=result.optJSONObject("context");
+        if(verifiedPlanProposal(result,answers)==null||!"observed".equals(answers.opt("planningProjection"))||
+            meaning==null||!"goal".equals(meaning.opt("act"))||grounding==null||context==null||
+            !(grounding.opt("utteranceSource") instanceof String source)||!source.equals(meaning.opt("utteranceSource"))||
+            !Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))||
+            !(context.opt("modelRevision") instanceof String revision)||revision.isBlank())return null;
+        try{
+            JSONObject nativePlan=result.getJSONObject("plan");
+            JSONArray steps=nativePlan.getJSONArray("plan");if(steps.length()==0)return null;
+            JSONObject step=steps.getJSONObject(0),action=step.optJSONObject("action");
+            if(action==null||action.length()!=4||!"local-work".equals(action.opt("kind"))||
+                !(action.opt("snapshotDigest") instanceof String snapshot)||!snapshot.matches("[0-9a-f]{64}")||
+                !(action.opt("typedInputsJson") instanceof String encoded)||!(action.opt("capability") instanceof String capability))return null;
+            JSONObject localPlan=new JSONObject().put("kind","local-work").put("capability",capability).put("inputs",new JSONObject(encoded));
+            if(ControlReviewedLocalWork.capability(localPlan)==null)return null;
+            java.util.HashSet<String> stepRoots=new java.util.HashSet<>(),dependencies=new java.util.HashSet<>();
+            JSONArray roots=step.getJSONArray("sources"),contextRoots=context.getJSONArray("sourceDependencies"),pins=context.optJSONArray("reviewedTransitionPins");
+            for(int i=0;i<roots.length();i++)stepRoots.add(roots.getString(i));
+            for(int i=0;i<contextRoots.length();i++)dependencies.add(contextRoots.getString(i));
+            boolean learned=false;for(int i=0;pins!=null&&i<pins.length();i++){
+                String root=pins.getJSONObject(i).getString("sourceRoot");
+                learned|=root.startsWith("reviewed-work:")&&stepRoots.contains(root)&&dependencies.contains(root);
+            }
+            if(!learned)return null;
+            JSONArray premises=answers.getJSONObject("initialEvidence").getJSONArray("premisesConsidered");
+            java.util.TreeSet<String> admissionRoots=new java.util.TreeSet<>();
+            for(int i=0;i<premises.length();i++){
+                JSONObject premise=premises.getJSONObject(i),atom=premise.getJSONObject("atom");
+                JSONArray args=atom.getJSONArray("arguments");
+                if(!Boolean.FALSE.equals(premise.opt("conditional"))||!Boolean.FALSE.equals(atom.opt("negative"))||
+                    !"local_work_capability_admitted".equals(atom.opt("predicate"))||args.length()!=3||
+                    !snapshot.equals(args.opt(0))||!capability.equals(args.opt(1))||!encoded.equals(args.opt(2)))continue;
+                JSONArray sources=premise.getJSONArray("sources");for(int j=0;j<sources.length();j++){
+                    String root=sources.getString(j);if(root.startsWith("reviewed-repository:")&&dependencies.contains(root))admissionRoots.add(root);
+                }
+            }
+            if(admissionRoots.isEmpty())return null;
+            return new JSONObject().put("schema","asterion.control.reviewed-local-work/1").put("plan",localPlan)
+                .put("sourceRoot",source).put("modelRevision",revision).put("externalEffectsAuthorized",false)
+                .put("snapshotDigest",snapshot).put("admissionRoots",new JSONArray(admissionRoots))
+                .put("originalGoalAtoms",new JSONArray(meaning.getJSONArray("atoms").toString()))
+                .put("nativePlanDigest",ControlCognitiveTasks.requestSha256(nativePlan));
+        }catch(Exception invalid){return null;}
+    }
     static JSONObject nativeLocalWorkGoal(JSONObject result){
+        if(result!=null&&result.optJSONObject("reviewedPlannedLocalWork")!=null){
+            JSONObject exact=plannedLocalWorkGoal(result);
+            try{return exact!=null&&ControlCognitiveTasks.requestSha256(exact).equals(
+                ControlCognitiveTasks.requestSha256(result.getJSONObject("reviewedPlannedLocalWork")))?exact:null;}catch(Exception invalid){return null;}
+        }
         if(result==null||!INTERACTION.equals(result.opt("schema"))||!"awaiting-action".equals(result.opt("state"))||
             !Boolean.FALSE.equals(result.opt("objectiveComplete"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||
             !Boolean.TRUE.equals(result.opt("reviewedOwnerWorkProposal")))return null;

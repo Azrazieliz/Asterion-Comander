@@ -528,7 +528,17 @@ public final class ControlCognitionRuntime {
             JSONObject pin=workPins.getJSONObject(i);String root=verifiedGoalWorkRoot(pin,project,conversation);
             if(!expectedWorkRoots.contains(root)||!pinnedWorkRoots.add(root))throw new SecurityException("reviewed_goal_work_scope_changed");
         }
-        if(!expectedWorkRoots.equals(pinnedWorkRoots))throw new SecurityException("reviewed_goal_original_work_receipts_required");
+        // A reviewed learned candidate already pins its original Work
+        // observations. Native plans preserve those transitive source roots;
+        // requiring the owner to select every original receipt again would
+        // prevent the candidate being reused on an unfamiliar objective.
+        Set<String> coveredWorkRoots=new java.util.HashSet<>(pinnedWorkRoots);
+        for(int i=0;i<workPins.length();i++){
+            JSONObject pin=workPins.getJSONObject(i);
+            ControlWorkEvidence.Admission admitted=reviewedWork(project,conversation,pin.getString("taskId"),pin.getString("resultDigest"));
+            coveredWorkRoots.addAll(ControlWorkEvidence.dependencyIdentities(admitted.lease()));
+        }
+        if(!coveredWorkRoots.containsAll(expectedWorkRoots))throw new SecurityException("reviewed_goal_original_work_receipts_required");
         JSONObject workBacking=reviewedGoalWorkBacking(project,conversation,workPins);
         java.util.ArrayList<ControlRepositoryEvidence.Lease> leases=new java.util.ArrayList<>();
         for(int i=0;i<choices.length();i++){
@@ -603,6 +613,13 @@ public final class ControlCognitionRuntime {
             throw new SecurityException("reviewed_local_work_arguments_changed");
         ControlReviewedLocalWork.Capability capability=ControlReviewedLocalWork.capability(plan);
         if(capability==null)throw new SecurityException("unregistered_reviewed_local_work");
+        // A planned step is bound to the exact snapshot the native proof
+        // selected. The owner may accept or cancel, not substitute a different
+        // repository under the existing plan receipt.
+        String plannedSnapshot=offer.objective().optString("snapshotDigest","");
+        if(!plannedSnapshot.isEmpty()&&(choices==null||choices.length()!=1||
+            !plannedSnapshot.equals(choices.getJSONObject(0).opt("snapshotDigest"))))
+            throw new SecurityException("planned_local_work_snapshot_changed");
         ReviewedRepositoryScope admission=reviewedRepositoryScope(project,conversation,choices,context,projectPins,workPins);
         java.util.ArrayList<JSONObject> prepared=new java.util.ArrayList<>();
         JSONArray failures=new JSONArray(),queued=new JSONArray(),approved=admission.approved();
@@ -1432,6 +1449,11 @@ public final class ControlCognitionRuntime {
             if(nextContext!=null)nextContext.put("reviewedNativeModelTaskId",modelTaskId).put("reviewedNativeModelResultDigest",modelResultDigest);
         }
         answer.put("retention","reviewed-evidence-turn-scoped").put("externalEffectsAuthorized",false);
+        JSONObject planned=ControlCognitivePresentation.plannedLocalWorkGoal(answer);
+        if(planned!=null&&ControlNativeCognition.transientSourceIdentity(request).equals(planned.opt("sourceRoot"))&&
+            reviewedPlannedRepositoryCurrent(project,answer.getJSONObject("context"),planned)&&
+            current.getAsBoolean()&&transitionAdmission.current()&&(selectedModel==null||selectedModel.current()))
+            answer.put("reviewedPlannedLocalWork",planned);
         JSONObject goal=ControlCognitivePresentation.nativeMechanismAcquisitionGoal(answer);
         if(goal==null)goal=ControlCognitivePresentation.nativeLocalWorkGoal(answer);
         if(answer.optJSONObject("context")!=null&&goal!=null)
@@ -1439,6 +1461,33 @@ public final class ControlCognitionRuntime {
                 ControlCognitiveTasks.requestSha256(answer.getJSONObject("context")),goal));
         else reviewedGoalOffers.remove(goalScope,pendingGoal);
         return answer;
+    }
+    private boolean reviewedPlannedRepositoryCurrent(String project,JSONObject context,JSONObject objective)throws Exception{
+        String snapshot=objective.getString("snapshotDigest");JSONObject plan=objective.getJSONObject("plan");
+        java.util.HashSet<String> dependencies=new java.util.HashSet<>(),admissionRoots=new java.util.HashSet<>();
+        JSONArray roots=context.getJSONArray("sourceDependencies"),expected=objective.getJSONArray("admissionRoots");
+        for(int i=0;i<roots.length();i++)dependencies.add(roots.getString(i));
+        for(int i=0;i<expected.length();i++)admissionRoots.add(expected.getString(i));
+        JSONArray choices=reviewedRepositoryChoices(project);
+        for(int i=0;i<choices.length();i++){
+            JSONObject choice=choices.getJSONObject(i);if(!snapshot.equals(choice.opt("snapshotDigest")))continue;
+            try{
+                var reviewed=reviewedRepository(project,choice.getString("taskId"),snapshot);
+                boolean full=true,proof=false;JSONArray rows=reviewed.evidence();
+                for(int j=0;j<rows.length();j++){
+                    JSONObject evidence=rows.getJSONObject(j);String root=evidence.getString("sourceRoot");
+                    full&=dependencies.contains(root);if(!admissionRoots.contains(root))continue;
+                    JSONArray facts=evidence.getJSONArray("facts");for(int k=0;k<facts.length();k++){
+                        JSONObject fact=facts.getJSONObject(k),atom=fact.getJSONObject("atom");JSONArray args=atom.getJSONArray("arguments");
+                        proof|="observed".equals(fact.opt("epistemic"))&&"local_work_capability_admitted".equals(atom.opt("predicate"))&&
+                            Boolean.FALSE.equals(atom.opt("negative"))&&args.length()==3&&snapshot.equals(args.opt(0))&&
+                            plan.getString("capability").equals(args.opt(1))&&plan.getJSONObject("inputs").toString().equals(args.opt(2));
+                    }
+                }
+                if(full&&proof&&reviewed.lease().current())return true;
+            }catch(IllegalArgumentException|SecurityException unavailable){/* No stale snapshot is adopted. */}
+        }
+        return false;
     }
     boolean reviewedResearchContextCurrent(String project,String conversation,JSONObject context)throws Exception{
         if(context==null)return false;

@@ -1,0 +1,81 @@
+//! Ground acquired references to selected objects in current reviewed
+//! observations, before planning. Selection supplies typed bindings, not
+//! authority or predicted outcomes. No repository-specific language required.
+use super::*;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Selector {
+    quantifier:String,
+    pattern:Atom,
+}
+
+pub(super) fn ground_goal(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Result<bool,String>{
+    let Some(raw)=s.meaning.get("selectionBinding")else{return Ok(true);};
+    let selector:Selector=match decode(raw,"reviewed goal selector"){
+        Ok(value)=>value,Err(e)=>{reject(s,"reference-resolution",json!({"detail":e}));return Ok(false);}
+    };
+    let template=atoms(&s.meaning)?;
+    let names=semantic::variables(&json!(selector.pattern.arguments));
+    let needed=semantic::variables(&json!(template));
+    if selector.pattern.negative||names.is_empty()||needed.is_empty()||!needed.is_subset(&names)||
+        !matches!(selector.quantifier.as_str(),"unique"|"all")||selector.pattern.validate(false).is_err(){
+        reject(s,"reference-resolution",json!({"detail":"Selection must bind every goal variable using a positive typed observation."}));return Ok(false);
+    }
+    let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+    let held=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
+    let roots=s.evidence.roots().collect::<BTreeSet<_>>();
+    // A selector never chooses from unselected historical beliefs, asserted
+    // hypotheses, or contradictory actual bases.
+    let mut actual=BTreeSet::new();
+    let mut cost=held;
+    for fact in &s.knowledge.bases{
+        if cancel.load(Ordering::Acquire){s.blocker=json!({"kind":"interrupted"});return Ok(false);}
+        if fact.epistemic.conditional()||!fact.valid.contains(time)||!fact.atom.negative||fact.atom.predicate!=selector.pattern.predicate{continue;}
+        let key=fact.atom.key();
+        if !actual.contains(&key){
+            cost=cost.saturating_add((key.len()as u64+64).saturating_mul(4));
+            if cost>limit{s.blocker=json!({"kind":"memory","minimumMemoryBytes":cost});return Ok(false);}
+            actual.insert(key);
+        }
+    }
+    let mut selected:BTreeMap<String,(Bindings,BTreeSet<String>)>=BTreeMap::new();
+    for fact in &s.knowledge.bases{
+        if cancel.load(Ordering::Acquire){s.blocker=json!({"kind":"interrupted"});return Ok(false);}
+        if fact.epistemic!=Epistemic::Observed||!fact.valid.contains(time)||fact.atom.negative||fact.sources.len()!=1||
+            !roots.contains(fact.sources[0].as_str())||actual.contains(&fact.atom.opposite().key()){continue;}
+        let mut bindings=Bindings::new();
+        if !semantic::unify_atom(&selector.pattern,&fact.atom,&mut bindings)?{continue;}
+        bindings.retain(|name,_|needed.contains(name));
+        if !needed.iter().all(|name|bindings.get(name).is_some_and(|v|semantic::variables(v).is_empty())){continue;}
+        let key=serde_json::to_string(&bindings).map_err(|e|e.to_string())?;
+        if !selected.contains_key(&key){cost=cost.saturating_add((key.len()as u64+128).saturating_mul(8));}
+        cost=cost.saturating_add((fact.sources[0].len()as u64+32).saturating_mul(4));
+        if cost>limit{s.blocker=json!({"kind":"memory","minimumMemoryBytes":cost});return Ok(false);}
+        selected.entry(key).or_insert_with(||(bindings,BTreeSet::new())).1.insert(fact.sources[0].clone());
+    }
+    if selected.is_empty()||selector.quantifier=="unique"&&selected.len()!=1{
+        reject(s,"reference-resolution",json!({"detail":if selected.is_empty(){"No current reviewed observation supplies the selected goal reference."}else{"More than one reviewed reference matches. Select one or request all."},
+            "matchingBindings":selected.len(),"observedSelectionRequired":true}));return Ok(false);
+    }
+    let mut goals=BTreeMap::new();let mut proofs=Vec::new();let mut sources=BTreeSet::new();
+    for (_, (bindings,roots)) in selected{
+        for atom in &template{
+            let grounded=semantic::substitute_atom(atom,&bindings)?;grounded.validate(true)?;
+            let key=grounded.key();
+            if !goals.contains_key(&key){cost=cost.saturating_add((key.len()as u64+128).saturating_mul(8));}
+            if cost>limit{s.blocker=json!({"kind":"memory","minimumMemoryBytes":cost});return Ok(false);}
+            goals.insert(key,grounded);
+        }
+        sources.extend(roots.iter().cloned());
+        proofs.push(json!({"bindings":bindings,"sources":roots}));
+    }
+    s.meaning["atoms"]=json!(goals.into_values().collect::<Vec<_>>());
+    let mut operands=s.meaning["operandSources"].as_array().cloned().unwrap_or_default();
+    for source in sources{let source=json!(source);if !operands.contains(&source){operands.push(source);}}
+    s.meaning["operandSources"]=json!(operands);
+    s.meaning["selectionReceipt"]=json!({"quantifier":selector.quantifier,"pattern":selector.pattern,
+        "bindings":proofs,"observationRequired":true,"externalEffectsAuthorized":false});
+    s.blocker=Value::Null;
+    Ok(true)
+}

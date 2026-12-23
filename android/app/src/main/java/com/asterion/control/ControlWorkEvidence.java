@@ -29,6 +29,38 @@ final class ControlWorkEvidence {
         }
     }
     record Admission(Lease lease,JSONObject evidence){}
+    /** Exact transitively witnessed Work identities carried by a selected
+     * learned transition. Its original observations were already reviewed;
+     * they are dependency evidence, not newly selected execution targets. */
+    static java.util.Set<String> dependencyIdentities(Lease lease)throws Exception{
+        java.util.TreeSet<String> identities=new java.util.TreeSet<>();
+        collectDependencyIdentities(lease,identities,new java.util.HashMap<>(),new java.util.HashSet<>());
+        return identities;
+    }
+    private static void collectDependencyIdentities(Lease lease,java.util.Set<String> identities,
+            java.util.Map<String,String> seen,java.util.Set<String> active)throws Exception{
+        if(!active.add(lease.id()))throw new SecurityException("cyclic_reviewed_work_lineage");
+        try{
+            String prior=seen.putIfAbsent(lease.id(),lease.digest());
+            if(prior!=null){if(!prior.equals(lease.digest()))throw new SecurityException("reviewed_work_lineage_revision_changed");return;}
+            if(!lease.current())throw new SecurityException("reviewed_work_lineage_revoked");
+            String root="reviewed-work:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("id",lease.id()).put("digest",lease.digest()));
+            identities.add(lease.id());identities.add(root);
+            JSONObject request=lease.request();
+            for(String field:new String[]{"reviewedWorkflowWorkPins","reviewedGoalWorkPins"}){
+                if("reviewedWorkflowWorkPins".equals(field)&&!ControlReviewedWorkflowLearning.retained(request))continue;
+                JSONArray pins=request.optJSONArray(field);
+                for(int i=0;pins!=null&&i<pins.length();i++){
+                    JSONObject pin=pins.getJSONObject(i);
+                    Admission original=open(lease.tasks(),lease.store(),lease.project(),lease.conversation(),pin.getString("taskId"),pin.getString("resultDigest"));
+                    if(!pin.getString("sourceRoot").equals(original.evidence().opt("sourceRoot")))
+                        throw new SecurityException("reviewed_work_lineage_pin_changed");
+                    collectDependencyIdentities(original.lease(),identities,seen,active);
+                }
+            }
+            if(!lease.current())throw new SecurityException("reviewed_work_lineage_revoked");
+        }finally{active.remove(lease.id());}
+    }
     /** A validated relational hypothesis is still not an executed action.
      * Unlike ordinary computation receipts, this operation declares its
      * boundary as hostAuthorityGranted rather than externalEffectsAuthorized. */
@@ -165,6 +197,10 @@ final class ControlWorkEvidence {
             String snapshot=request.getString("retainedIndexDigest");
             observedArguments(facts,root,"work_local_goal",new JSONArray().put(root).put(goal.getString("sourceRoot")).put(goal.getJSONObject("plan").toString()).put(snapshot));
             observedArguments(facts,root,"work_repository_snapshot",new JSONArray().put(root).put(request.getString("repositoryId")).put(request.getString("repositoryRevision")).put(snapshot));
+            // This derived relation is about the actually returned Work state,
+            // not a claim that the repository or owner objective is complete.
+            if(Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))&&result.opt("state") instanceof String state&&!state.isBlank())
+                observedArguments(facts,root,"local_work_reported_state",new JSONArray().put(snapshot).put(goal.getJSONObject("plan").getString("capability")).put(goal.getJSONObject("plan").getJSONObject("inputs").toString()).put(state));
             descriptor=new JSONObject().put("schema","asterion.control.reviewed-local-work-result/1").put("taskId",id).put("resultDigest",digest)
                 .put("sourceRoot",root).put("objective",goal).put("snapshotDigest",snapshot).put("externalEffectsAuthorized",false).toString();
         }else if(transition){

@@ -24,6 +24,13 @@ final class ControlReviewedContinuation {
                 }else if(row.opt("sourceRoot") instanceof String root)roots.add(root);else return false;
             }
         }
+        // These backing roots are recomputed by the original selected Work
+        // owner on restore, never interpreted as extra selected source content.
+        JSONArray backing=pins.optJSONArray("backing");
+        for(int i=0;i<backing.length();i++){
+            if(!(backing.opt(i) instanceof String root)||root.isBlank())return false;
+            if(root.startsWith("reviewed-work:")&&pins.optJSONArray("work").length()>0)roots.add(root);
+        }
         for(int i=0;i<dependencies.length();i++){
             if(!(dependencies.opt(i) instanceof String source)||source.isBlank())return false;
             // Captured image facts remain live only for the existing volatile

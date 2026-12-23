@@ -85,6 +85,17 @@ public final class ControlRepositoryAcquisitionJniTest {
         root.put("semanticAlignment",new JSONObject().put("/arguments/kind","$lexical").put("/arguments/capability","object"));
         return row;
     }
+    private static JSONObject alignedSelectedGoal(String id,String verb,String item,String partition,JSONObject concept)throws Exception{
+        JSONObject row=alignedLocalWork(id,verb,item,"repository.maintain",partition,concept);
+        JSONObject root=row.getJSONObject("tree").getJSONArray("nodes").getJSONObject(1);
+        JSONObject variable=new JSONObject().put("var","selectedSnapshot");
+        JSONObject desired=new JSONObject().put("predicate","local_work_reported_state").put("arguments",new JSONArray().put(variable).put("repository.maintain").put("{}").put("maintenance-assessment-completed")).put("negative",false);
+        JSONObject pattern=new JSONObject().put("predicate","reviewed_repository_indexed").put("arguments",new JSONArray().put(variable)).put("negative",false);
+        root.put("lexicalMeaning","unique").put("meaning",new JSONObject().put("act","goal").put("atoms",new JSONArray().put(desired))
+            .put("selectionBinding",new JSONObject().put("quantifier","unique").put("pattern",pattern)));
+        root.put("semanticAlignment",new JSONObject().put("/selectionBinding/quantifier","$lexical").put("/atoms/0/arguments/1","object"));
+        return row;
+    }
     private static JSONObject alignedGoal(String id,String item,String partition,JSONObject concept)throws Exception{
         return alignedGoal(id,"Achieve",item,"ready","unavailable",partition,concept);
     }
@@ -592,7 +603,10 @@ public final class ControlRepositoryAcquisitionJniTest {
             .put(alignedCatalog("catalog-held","InventoryView","QualifiedSkills","skills","selection",buildConcept))
             .put(alignedLocalWork("work-fit-a","ScheduleWork","Maintenance","repository.maintain","fit",buildConcept))
             .put(alignedLocalWork("work-fit-b","StartWork","RepairAssessment","repository.maintain","fit",buildConcept))
-            .put(alignedLocalWork("work-held","ScheduleWork","RepairAssessment","repository.maintain","selection",buildConcept));
+            .put(alignedLocalWork("work-held","ScheduleWork","RepairAssessment","repository.maintain","selection",buildConcept))
+            .put(alignedSelectedGoal("selection-fit-a","ResolveSelected","Maintenance","fit",buildConcept))
+            .put(alignedSelectedGoal("selection-fit-b","AssessSelected","RepairAssessment","fit",buildConcept))
+            .put(alignedSelectedGoal("selection-held","ResolveSelected","RepairAssessment","selection",buildConcept));
         JSONArray retention=new JSONArray().put(new JSONObject().put("id","baseline-retained").put("sourceRoot","independent:retention-language")
             .put("text","Control uses Knowledge.").put("language","en").put("meaning",new JSONObject().put("act","assert")
                 .put("atoms",new JSONArray().put(new JSONObject().put("predicate","use").put("arguments",new JSONArray().put("control").put("knowledge")).put("negative",false)))));
@@ -712,6 +726,98 @@ public final class ControlRepositoryAcquisitionJniTest {
         check(learningForgery,"Generic Work submission bypassed the reviewed operational learning gate");
         var workflowAdmission=runtime.reviewedWork("Repository integration","reviewed-native-repo-chat",workflowLearning,ControlCognitiveTasks.requestSha256(workflow));
         check("reviewed-transition-work".equals(workflowAdmission.evidence().opt("kind"))&&workflowAdmission.lease().current(),"Assessed actual-work transition was not usable in the existing reviewed planning mechanism");
+        check(workflowRequest.getInt("workflowProjection")==2&&workflowRequest.getJSONArray("observations").getJSONObject(0)
+            .getJSONArray("before").getJSONObject(1).getString("predicate").equals("local_work_capability_admitted"),
+            "Learned operational transition depended on already granting the new operation permission");
+        // Previously retained v1 learning evidence remains independently
+        // reproducible under its original interpretation after upgrading.
+        JSONObject legacy=new JSONObject(workflowRequest.toString());legacy.remove("workflowProjection");
+        for(String field:new String[]{"observations","validation"}){
+            JSONArray samples=legacy.getJSONArray(field);
+            for(int i=0;i<samples.length();i++){
+                JSONObject sample=samples.getJSONObject(i);
+                for(String part:new String[]{"before","after"})
+                    sample.getJSONArray(part).getJSONObject(1).put("predicate","owner_selected_local_work");
+                sample.getJSONArray("after").getJSONObject(2).getJSONArray("arguments").remove(2);
+            }
+        }
+        var cognitionField=ControlCognitionRuntime.class.getDeclaredField("cognition");cognitionField.setAccessible(true);
+        ControlReviewedWorkflowLearning.validateCurrent(work,(ControlCognitiveStore)cognitionField.get(runtime),legacy);
+        // A fourth, previously unseen source is indexed but no maintenance
+        // Work was selected or started. Its specialist admission supplies the
+        // actual prerequisite facts for reusing the learned transition.
+        var novelSource=source(runtime,"novelwork/value.py","novelwork.value","def total(value):\n    return value * 7\n");
+        var novelFit=source(runtime,"novelwork/test_fit.py","novelwork.test_fit","from novelwork.value import total\ndef test_fit():\n    assert total(3) == 21\n");
+        var novelHeld=source(runtime,"novelwork/test_held.py","novelwork.test_held","from novelwork.value import total as measure\ndef test_held():\n    assert measure(4) == 28\n");
+        String novelIndex=runtime.submitRetainedRepository("Repository integration","owner/novel-work","novel-work-original",List.of(novelSource,novelFit,novelHeld));
+        JSONObject novelResult=await(work,novelIndex).getJSONObject("result");String novelDigest=novelResult.getString("snapshotDigest");
+        var novel=runtime.reviewedRepository("Repository integration",novelIndex,novelDigest);
+        JSONArray initial=new JSONArray();
+        for(int i=0;i<novel.evidence().length();i++){
+            JSONArray originalFacts=novel.evidence().getJSONObject(i).getJSONArray("facts");
+            for(int j=0;j<originalFacts.length();j++){
+                JSONObject original=originalFacts.getJSONObject(j),atom=original.getJSONObject("atom");
+                if("observed".equals(original.opt("epistemic"))&&java.util.Set.of("local_work_capability_admitted","reviewed_repository_indexed").contains(atom.optString("predicate")))initial.put(atom);
+            }
+        }
+        check(initial.length()==2&&novel.lease().current(),"True specialist capability admission for the new source was not exposed to reasoning");
+        JSONObject desired=new JSONObject().put("predicate","local_work_reported_state").put("arguments",new JSONArray().put(novelDigest).put("repository.maintain").put("{}").put("maintenance-assessment-completed")).put("negative",false);
+        JSONObject requestNewPlan=new JSONObject().put("operation","cognition.plan.search").put("initial",initial).put("goal",new JSONArray().put(desired))
+            .put("operators",new JSONArray().put(workflow.getJSONObject("operator"))).put("workGrant",100000).put("memoryBytes",64L<<20);
+        JSONObject novelPlan=finishNativeGoal(requestNewPlan);
+        JSONObject novelAction="plan_found".equals(novelPlan.opt("state"))?novelPlan.getJSONArray("plan").getJSONObject(0).getJSONObject("action"):new JSONObject();
+        check("plan_found".equals(novelPlan.opt("state"))&&novelPlan.getJSONObject("verification").getBoolean("verified")&&
+            novelDigest.equals(novelAction.opt("snapshotDigest"))&&"repository.maintain".equals(novelAction.opt("capability"))&&
+            !novelPlan.getBoolean("hostAuthorityGranted")&&!novelPlan.getBoolean("objectiveComplete"),
+            "Actual acquired operational transition could not plan on a previously unseen retained repository: "+novelPlan.opt("state")+" / "+novelPlan.opt("blocker"));
+        // The acquired selection syntax composes a typed goal with the actual
+        // new source and learned transition. Neither a digest typed by the
+        // owner nor prior permission for this new snapshot is required.
+        JSONArray novelEvidence=new JSONArray(novel.evidence().toString()).put(workflowAdmission.evidence());
+        JSONObject selectedGoalRequest=new JSONObject(reviewedRequest.toString()).put("text","AssessSelected Maintenance.")
+            .put("objectiveId","novel-learned-engineering-goal").put("requestId","novel-learned-engineering-goal");
+        JSONObject selectedProposal=runtime.converseReviewedEvidence(selectedGoalRequest,null,novelEvidence,
+            ()->novel.lease().current()&&workflowAdmission.lease().current()&&integratedModel.current(),false,()->false,integratedModel);
+        JSONObject plannedGoal=ControlCognitivePresentation.nativeLocalWorkGoal(selectedProposal);
+        check(plannedGoal!=null&&novelDigest.equals(plannedGoal.opt("snapshotDigest"))&&selectedProposal.has("reviewedPlannedLocalWork")&&
+            novelDigest.equals(selectedProposal.getJSONObject("meaning").getJSONArray("atoms").getJSONObject(0).getJSONArray("arguments").getString(0))&&
+            !selectedProposal.getBoolean("objectiveComplete")&&!selectedProposal.getBoolean("externalEffectsAuthorized"),
+            "Actual acquired Chat selection and learned workflow did not produce an exact reviewable new repository operation: "+selectedProposal.opt("state")+" / "+selectedProposal.opt("blocker")+" / "+selectedProposal.opt("answers")+" / "+selectedProposal.opt("meaning"));
+        JSONObject transitionPin=new JSONObject().put("taskId",workflowLearning).put("resultDigest",ControlCognitiveTasks.requestSha256(workflow))
+            .put("project","Repository integration").put("conversation","reviewed-native-repo-chat").put("sourceRoot",workflowAdmission.evidence().getString("sourceRoot"));
+        JSONArray exactTransitionPins=new JSONArray().put(transitionPin);
+        // Original Work evidence carried by the selected transition is a
+        // transitive lease, not an instruction to reselect or execute it.
+        java.util.Set<String> lineage=ControlWorkEvidence.dependencyIdentities(workflowAdmission.lease());
+        for(int i=0;i<progress.length();i++)check(lineage.contains(progress.getJSONObject(i).getString("taskId")),
+            "Original assessed Work identity missing from selected transition lineage");
+        JSONArray novelRoots=new JSONArray();for(int i=0;i<novel.evidence().length();i++)novelRoots.put(novel.evidence().getJSONObject(i).getString("sourceRoot"));
+        JSONObject selectedHistoryPins=new JSONObject().put("project",new JSONArray()).put("work",exactTransitionPins)
+            .put("repositories",new JSONArray().put(new JSONObject().put("project","Repository integration").put("taskId",novelIndex)
+                .put("snapshotDigest",novelDigest).put("sourceRoots",novelRoots))).put("backing",new JSONArray());
+        check(ControlReviewedContinuation.create("Repository integration","reviewed-native-repo-chat","selected-goal",selectedProposal.getJSONObject("context"),selectedHistoryPins)==null,
+            "A learned-plan history without original transitive witnesses was admitted");
+        selectedHistoryPins.put("backing",new JSONArray(lineage));
+        JSONObject selectedHistory=ControlReviewedContinuation.create("Repository integration","reviewed-native-repo-chat","selected-goal",selectedProposal.getJSONObject("context"),selectedHistoryPins);
+        check(selectedHistory!=null&&ControlReviewedContinuation.dependencies(selectedHistory).contains(anchorId),
+            "Exact transitive Work witnesses did not support durable learned-plan context or revocation indexing");
+        boolean substitutionRefused=false;try{
+            runtime.submitReviewedLocalWork("Repository integration","reviewed-native-repo-chat",
+                new JSONArray().put(new JSONObject().put("taskId",thirdIndex).put("snapshotDigest",thirdIndexed.getString("snapshotDigest"))),
+                selectedProposal.getJSONObject("context"),new JSONArray(),exactTransitionPins,plannedGoal.getJSONObject("plan"));
+        }catch(SecurityException expected){substitutionRefused=true;}
+        check(substitutionRefused,"A learned plan review could silently substitute another repository");
+        JSONObject novelQueue=runtime.submitReviewedLocalWork("Repository integration","reviewed-native-repo-chat",
+            new JSONArray().put(new JSONObject().put("taskId",novelIndex).put("snapshotDigest",novelDigest)),
+            selectedProposal.getJSONObject("context"),new JSONArray(),exactTransitionPins,plannedGoal.getJSONObject("plan"));
+        check(novelQueue.getJSONArray("queued").length()==1&&!novelQueue.getBoolean("externalEffectsAuthorized"),
+            "The exact reviewed learned-plan step did not queue the genuine owning repository Work");
+        JSONObject novelWork=await(work,novelQueue.getJSONArray("queued").getJSONObject(0).getString("taskId"));
+        check("maintenance-assessment-completed".equals(novelWork.getJSONObject("result").opt("state"))&&
+            !novelWork.getJSONObject("result").getBoolean("publicationAuthorized"),
+            "Reviewed learned plan did not produce an actual original-source Work assessment");
+
+
         JSONObject forgedLocalResult=new JSONObject(observedWork.getJSONObject(0).toString());
         JSONObject forgedLocalDescriptor=new JSONObject(forgedLocalResult.getString("text"));forgedLocalDescriptor.put("snapshotDigest","0".repeat(64));
         forgedLocalResult.put("text",forgedLocalDescriptor.toString());

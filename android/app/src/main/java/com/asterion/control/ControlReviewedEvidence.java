@@ -48,7 +48,8 @@ final class ControlReviewedEvidence {
             }
             return java.util.List.copyOf(out);
         }
-        JSONObject durableContinuationPins()throws Exception{
+        JSONObject durableContinuationPins()throws Exception{return durableContinuationPins(true);}
+        private JSONObject durableContinuationPins(boolean transitiveWork)throws Exception{
             JSONArray repo=new JSONArray();java.util.TreeSet<String> backing=new java.util.TreeSet<>();
             for(ControlRepositoryEvidence.Lease lease:repositories){
                 repo.put(repositoryPin(lease));
@@ -57,6 +58,13 @@ final class ControlReviewedEvidence {
             }
             for(ControlWorkEvidence.Lease lease:work){
                 if(!lease.current())throw new SecurityException("reviewed_work_context_revoked");
+                if(transitiveWork){
+                    java.util.Set<String> lineage=ControlWorkEvidence.dependencyIdentities(lease);
+                    // The direct pin still owns the original selection. Index
+                    // only its transitive Work witnesses as backing identities.
+                    lineage.remove(lease.id());lineage.remove("reviewed-work:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("id",lease.id()).put("digest",lease.digest())));
+                    backing.addAll(lineage);
+                }
                 JSONObject task=lease.tasks().task(lease.id()),dependencies=ControlNativeCognition.evidenceDependencies(lease.store().metadataSnapshot(),
                     task.getJSONObject("request"),task.getJSONObject("result"));
                 for(String field:new String[]{"source_ids","record_ids"}){
@@ -112,7 +120,9 @@ final class ControlReviewedEvidence {
             work.add(admission.lease());
         }
         Validation validation=new Validation(app,pins,repositories,work);
-        if(!validation.current()||!ControlCognitiveTasks.requestSha256(receipt).equals(ControlCognitiveTasks.requestSha256(validation.durableContinuationPins())))
+        String exact=ControlCognitiveTasks.requestSha256(receipt);
+        if(!validation.current()||(!exact.equals(ControlCognitiveTasks.requestSha256(validation.durableContinuationPins()))&&
+            !exact.equals(ControlCognitiveTasks.requestSha256(validation.durableContinuationPins(false)))))
             throw new SecurityException("reviewed_source_revision_revoked");
         return validation;
     }

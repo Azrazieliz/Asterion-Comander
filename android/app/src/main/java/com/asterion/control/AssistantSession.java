@@ -400,7 +400,9 @@ final class AssistantSession {
                     String measured=evidence.imageSummary(),frameEvidence=evidence.imageEvidence();
                     JSONObject nextContext=result.optJSONObject("context");
                     ControlReviewedEvidence.Validation validation=evidence.validation();
-                    final java.util.List<AssistantProjectSelection.RepositoryRef> acquisitionRepositories=validation.repositoryChoices();
+                    final String plannedSnapshot=localWorkGoal==null?"":localWorkGoal.optString("snapshotDigest","");
+                    final java.util.List<AssistantProjectSelection.RepositoryRef> acquisitionRepositories=validation.repositoryChoices().stream()
+                        .filter(repository->plannedSnapshot.isEmpty()||plannedSnapshot.equals(repository.snapshotDigest())).collect(java.util.stream.Collectors.toList());
                     JSONObject retainedCandidate=null;
                     if(retain&&nativeReturned&&!request.isCancelled()&&nextContext!=null&&!"suspended".equals(result.opt("state"))&&validation.current()){
                         try{retainedCandidate=ControlReviewedContinuation.create(project,target.id,response.id,nextContext,validation.durableContinuationPins());}

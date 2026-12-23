@@ -32,6 +32,9 @@ final class ControlRepositoryEvidence {
     }
     private static void fact(JSONArray facts,Set<String> seen,String root,String predicate,String epistemic,Object... arguments)throws Exception{
         JSONArray list=new JSONArray().put(root);for(Object argument:arguments)list.put(argument);
+        factArguments(facts,seen,root,predicate,epistemic,list);
+    }
+    private static void factArguments(JSONArray facts,Set<String> seen,String root,String predicate,String epistemic,JSONArray list)throws Exception{
         JSONObject atom=new JSONObject().put("predicate",predicate).put("arguments",list).put("negative",false);
         String id="repository-observation:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("atom",atom).put("epistemic",epistemic));
         if(seen.add(id))facts.put(new JSONObject().put("id",id).put("atom",atom).put("epistemic",epistemic).put("sources",new JSONArray().put(root)));
@@ -106,6 +109,22 @@ final class ControlRepositoryEvidence {
                     JSONObject candidate=scoped.getJSONObject(j);String other=roots.get(candidate.optString("path")),owner=candidate.optString("declaringType"),symbol=candidate.optString("symbol");
                     if(other!=null&&!owner.isBlank()&&!symbol.isBlank())fact(pathFacts.get(path),pathSeen.get(path),root,"lexical_source_candidate","hypothesis",target,owner,other,symbol);
                 }
+            }
+        }
+        // A selected exact repository index is a source-backed planner input.
+        // Admission establishes that the specialist can prepare the pure Work
+        // request; it is not owner's approval to run it or publish any code.
+        if(units.length()>0){
+            String path=units.getJSONObject(0).getString("path"),root=roots.get(path);
+            JSONArray facts=pathFacts.get(path);Set<String> seen=pathSeen.get(path);
+            factArguments(facts,seen,root,"reviewed_repository_indexed","observed",new JSONArray().put(digest));
+            JSONObject plan=new JSONObject().put("kind","local-work").put("capability","repository.maintain").put("inputs",new JSONObject());
+            try{
+                JSONObject admitted=ControlReviewedLocalWork.request(plan,tasks,store,id,digest);
+                if(digest.equals(admitted.opt("retainedIndexDigest")))
+                    factArguments(facts,seen,root,"local_work_capability_admitted","observed",new JSONArray().put(digest).put(plan.getString("capability")).put("{}"));
+            }catch(IllegalArgumentException notApplicable){
+                // An indexed repository can legitimately have no mapped entries.
             }
         }
         for(int i=0;i<units.length();i++){
