@@ -68,3 +68,68 @@ pub(crate) fn rust(profile:&Value)->Result<Value,String>{
         _=>return Err("E_TYPE: original Rust value projection".into())};fields.insert(name.clone(),shape);}
     let projection=json!({"schema":"asterion.control.source-input-projection/1","sourceLanguage":"rust","shape":{"kind":"record","fields":fields,"additional":true}});validate(&projection)?;Ok(projection)
 }
+/// Bind a pool of owner-supplied values to an exact source projection.
+/// Every value is consumed once. An alternating-path matching finds a
+/// complete assignment; a distinct alternative is explicitly ambiguous.
+/// Identical repeated values do not create spurious ambiguity.
+pub(crate) enum ValueBinding { Unique(Value), Ambiguous, Incompatible, Memory(u64) }
+pub(crate) fn bind_value_pool(projection:&Value,values:&[Value],memory:u64,cancel:&std::sync::atomic::AtomicBool)->Result<ValueBinding,String>{
+    use std::{collections::VecDeque,sync::atomic::Ordering};
+    validate(projection)?;
+    let check=||if cancel.load(Ordering::Acquire){Err("E_CANCELLED: source argument matching".to_owned())}else{Ok(())};
+    let n=values.len();let bytes=(n as u64).saturating_mul(n as u64).saturating_mul(16).saturating_add(super::resident_bytes(&json!(values))?.saturating_mul(8)).saturating_add(super::resident_bytes(projection)?.saturating_mul(8)).saturating_add((n as u64).saturating_mul(1024));
+    if bytes>memory{return Ok(ValueBinding::Memory(bytes));}
+    fn leaves<'a>(shape:&'a Value,out:&mut Vec<&'a Value>){if shape["kind"]=="record"{for field in shape["fields"].as_object().unwrap().values(){leaves(field,out);}}else{out.push(shape);}}
+    fn materialize(shape:&Value,slots:&mut impl Iterator<Item=Value>)->Result<Value,String>{if shape["kind"]=="record"{let mut fields=serde_json::Map::new();for(key,field)in shape["fields"].as_object().unwrap(){fields.insert(key.clone(),materialize(field,slots)?);}Ok(Value::Object(fields))}else{slots.next().ok_or("E_INTEGRITY: source argument matching exhausted".into())}}
+    // Nothing outside the admitted domain is executed during matching.
+    fn matching(domains:&[Vec<usize>],fixed:Option<(usize,usize)>,cancel:&std::sync::atomic::AtomicBool)->Result<Option<Vec<usize>>,String>{
+        use std::{collections::VecDeque,sync::atomic::Ordering};
+        let n=domains.len();let mut forward=vec![None;n];let mut reverse=vec![None;n];
+        if let Some((slot,value))=fixed{forward[slot]=Some(value);reverse[value]=Some(slot);}
+        for root in 0..n{if forward[root].is_some(){continue;}
+            if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: source argument matching".into());}
+            let mut queue=VecDeque::from([root]);let mut seen=vec![false;n];let mut prev=vec![None;n];seen[root]=true;let mut free=None;
+            while let Some(slot)=queue.pop_front(){if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: source argument matching".into());}
+                for &value in &domains[slot]{if prev[value].is_some()||fixed.is_some_and(|(_,v)|v==value){continue;}prev[value]=Some(slot);
+                    if let Some(other)=reverse[value]{if !seen[other]{seen[other]=true;queue.push_back(other);}}else{free=Some(value);break;}}
+                if free.is_some(){break;}
+            }
+            let Some(mut value)=free else{return Ok(None);};loop{let slot=prev[value].ok_or("E_INTEGRITY: missing source argument matching predecessor")?;let old=forward[slot];forward[slot]=Some(value);reverse[value]=Some(slot);if let Some(previous)=old{value=previous;}else{break;}}
+        }Ok(Some(forward.into_iter().collect::<Option<Vec<_>>>().ok_or("E_INTEGRITY: incomplete source argument matching")?))
+    }
+    let mut alternatives=VecDeque::from([&projection["shape"]]);let mut chosen=None;
+    while let Some(shape)=alternatives.pop_front(){check()?;
+        if shape["kind"]=="union"{alternatives.extend(shape["options"].as_array().unwrap());continue;}
+        let mut slots=vec![];leaves(shape,&mut slots);if slots.len()!=n{continue;}
+        let mut domains=Vec::with_capacity(n);
+        for slot in slots{check()?;let mut allowed=vec![];for(i,value)in values.iter().enumerate(){check()?;if matches_value_shape(slot,value)?{allowed.push(i);}}domains.push(allowed);}
+        let Some(first)=matching(&domains,None,cancel)?else{continue;};
+        let build=|assignment:&[usize]|materialize(shape,&mut assignment.iter().map(|&i|values[i].clone()));
+        let input=build(&first)?;if !matches(projection,&input)?{return Err("E_INTEGRITY: matched source projection changed".into());}
+        if chosen.as_ref().is_some_and(|other|other!=&input){return Ok(ValueBinding::Ambiguous);}
+        for(slot,allowed)in domains.iter().enumerate(){for &value in allowed{check()?;if values[value]==values[first[slot]]{continue;}
+            if let Some(other)=matching(&domains,Some((slot,value)),cancel)?{let alternate=build(&other)?;if alternate!=input&&matches(projection,&alternate)?{return Ok(ValueBinding::Ambiguous);}}
+        }}
+        chosen=Some(input);
+    }Ok(chosen.map_or(ValueBinding::Incompatible,ValueBinding::Unique))
+}
+
+#[cfg(test)]
+mod value_pool_tests{
+    use super::*;
+    #[test]
+    fn exact_source_arguments_consume_all_values_and_reject_true_ambiguity(){
+        let cancel=std::sync::atomic::AtomicBool::new(false);
+        let projection=json!({"schema":"asterion.control.source-input-projection/1","sourceLanguage":"kotlin","shape":{"kind":"record","additional":false,"fields":{"name":{"kind":"string"},"nested":{"kind":"record","additional":false,"fields":{"enabled":{"kind":"boolean"},"count":{"kind":"integer"}}}}}});
+        let values=vec![json!(true),json!("sample"),json!(13)];
+        match bind_value_pool(&projection,&values,1<<20,&cancel).unwrap(){ValueBinding::Unique(input)=>assert_eq!(input,json!({"name":"sample","nested":{"enabled":true,"count":13}})),_=>panic!("unique assignment not found")}
+        let mut excess=values.clone();excess.push(json!("extra"));assert!(matches!(bind_value_pool(&projection,&excess,1<<20,&cancel).unwrap(),ValueBinding::Incompatible));
+        let pair=json!({"schema":"asterion.control.source-input-projection/1","sourceLanguage":"java","shape":{"kind":"record","additional":false,"fields":{"left":{"kind":"string"},"right":{"kind":"string"}}}});
+        assert!(matches!(bind_value_pool(&pair,&[json!("x"),json!("y")],1<<20,&cancel).unwrap(),ValueBinding::Ambiguous));
+        assert!(matches!(bind_value_pool(&pair,&[json!("x"),json!("x")],1<<20,&cancel).unwrap(),ValueBinding::Unique(_)));
+        assert!(matches!(bind_value_pool(&projection,&values,1,&cancel).unwrap(),ValueBinding::Memory(_)));
+        // A broad field must not greedily consume the only Boolean value.
+        let overlap=json!({"schema":"asterion.control.source-input-projection/1","sourceLanguage":"rust","shape":{"kind":"record","additional":false,"fields":{"a":{"kind":"any"},"b":{"kind":"boolean"}}}});
+        match bind_value_pool(&overlap,&[json!(false),json!("data")],1<<20,&cancel).unwrap(){ValueBinding::Unique(v)=>assert_eq!(v,json!({"a":"data","b":false})),_=>panic!("augmenting path did not find actual assignment")}
+    }
+}

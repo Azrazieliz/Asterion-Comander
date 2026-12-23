@@ -406,6 +406,15 @@ public final class ControlRepositoryAcquisitionJniTest {
             .put("text","apply concept KotlinTag with "+new JSONObject().put("ready",false).put("name","NoWorld"));
         JSONObject answer=runtime.converseReviewedEvidence(chat,null,source.evidence(),()->source.lease().current()&&model.current(),false,()->false,model);
         check("Wait: NoWorld".equals(answer.getJSONObject("answers").opt("result"))&&!answer.getBoolean("externalEffectsAuthorized"),"Native acquired Kotlin source competency was not accessible from ordinary Chat");
+        JSONObject plain=new JSONObject(chat.toString()).put("text","apply concept KotlinTag with true and Asterion Nexus").put("requestId","kotlin-plain-input").put("objectiveId","kotlin-plain-input");
+        JSONObject plainAnswer=runtime.converseReviewedEvidence(plain,null,source.evidence(),()->source.lease().current()&&model.current(),false,()->false,model);
+        check("Ready: Asterion Nexus".equals(plainAnswer.getJSONObject("answers").opt("result"))&&!plainAnswer.getBoolean("externalEffectsAuthorized"),"Acquired Kotlin typed source could not bind ordinary owner data without JSON");
+        JSONObject excess=new JSONObject(plain.toString()).put("text","apply concept KotlinTag with true, Asterion Nexus, surplus").put("requestId","kotlin-extra-input").put("objectiveId","kotlin-extra-input");
+        JSONObject rejected=runtime.converseReviewedEvidence(excess,null,source.evidence(),()->source.lease().current()&&model.current(),false,()->false,model);
+        check(!rejected.getBoolean("objectiveComplete")&&"typed-concept-input".equals(rejected.getJSONObject("blocker").opt("kind"))&&!rejected.getBoolean("externalEffectsAuthorized"),"Extra owner argument was silently discarded");
+        String correction=ControlCognitivePresentation.interaction(rejected).text();
+        check(correction.contains("name")&&correction.contains("ready")&&correction.contains("Nothing was run"),"Chat did not expose actual required parameter names and safe rejection");
+
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",core.sourceId()));
         check(!reviewed.lease().current()&&!source.lease().current(),"Revoked original Kotlin source retained executable evidence");
     }

@@ -6,21 +6,47 @@ use super::*;
 const SCHEMA:&str="asterion.control.prior-grounded-value/1";
 const FIELD:&str="lastGroundedValue";
 
-pub(super) fn explicit(s:&mut Interaction,grant:&Value)->Result<bool,String>{
+
+/// A deliberately data-only convenience syntax. A quoted JSON string, typed
+/// scalar, or unquoted text can be supplied; connectors inside quotes are
+/// literal. Unquoted whole-text and split interpretations are checked for ambiguity.
+fn owner_values(text:&str)->Result<Vec<Value>,String>{
+    let mut fields=Vec::new();let mut quote=false;let mut escape=false;let mut start=0usize;let mut cursor=0usize;
+    while cursor<text.len(){
+        let c=text[cursor..].chars().next().unwrap();
+        if quote{if escape{escape=false;}else if c=='\\'{escape=true;}else if c=='"'{quote=false;}}
+        else if c=='"'{quote=true;}else if c==','||text[cursor..].get(..5).is_some_and(|s|s.eq_ignore_ascii_case(" and ")){
+            let field=text[start..cursor].trim();if field.is_empty(){return Err("E_INPUT: empty owner argument".into());}fields.push(field);
+            cursor+=if c==','{1}else{5};start=cursor;continue;
+        }
+        cursor+=c.len_utf8();
+    }
+    if quote||escape{return Err("E_INPUT: incomplete quoted owner argument".into());}
+    let end=text[start..].trim();if end.is_empty(){return Err("E_INPUT: empty owner argument".into());}fields.push(end);
+    fields.into_iter().map(|field|{
+        if let Ok(value)=serde_json::from_str::<Value>(field){if !value.is_array()&&!value.is_object(){return Ok(value);}}
+        if field.starts_with('"')||field.ends_with('"'){return Err("E_INPUT: invalid quoted owner argument".into());}
+        Ok(Value::String(field.to_owned()))
+    }).collect()
+}
+fn exact_projection<'a>(model:&'a Value,lexeme:&Value,concept:&Value)->Option<&'a Value>{
+    let mut rows=model["lexicalMeanings"].as_object()?.iter().filter(|(id,_)|lexeme.as_str().is_none_or(|pin|pin==id.as_str())).flat_map(|(_,rows)|rows.as_array().into_iter().flatten()).filter(|row|row["value"]["kind"]=="executable-concept"&&row["value"]["programDigest"]==concept["programDigest"]&&row["value"]["evidenceDigest"]==concept["evidenceDigest"]);
+    let first=rows.next()?;if rows.next().is_some(){return None;}first["value"].get("inputProjection")
+}
+
+pub(super) fn explicit(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
     let original=s.text.trim();
     if ["list concepts","show native concepts","list acquired concepts"].into_iter().any(|name|original.eq_ignore_ascii_case(name)){
         s.meaning=json!({"act":"concept-catalog"});s.phase="concept-catalog".into();s.pending=None;s.blocker=Value::Null;return Ok(true);
     }
     let Some(prefix)=["apply concept ","run concept "].into_iter().find(|p|original.get(..p.len()).is_some_and(|head|head.eq_ignore_ascii_case(p)))else{return Ok(false);};
     let Some((label,data))=original[prefix.len()..].split_once(" with ")else{
-        reject(s,"typed-concept-input",json!({"detail":"Name one acquired concept and supply its JSON input after 'with'."}));return Ok(true);
+        reject(s,"typed-concept-input",json!({"detail":"Name one acquired concept and provide its values after 'with'."}));return Ok(true);
     };
     let required=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(8)
         .saturating_add((data.len() as u64).saturating_mul(32));
     if required>grant["memoryBytes"].as_u64().unwrap_or(64<<20){s.blocker=json!({"kind":"memory","minimumMemoryBytes":required});return Ok(true);}
-    let label=label.trim();let Ok(input)=serde_json::from_str::<Value>(data.trim())else{
-        reject(s,"typed-concept-input",json!({"detail":"Supply complete JSON data; no program was run."}));return Ok(true);
-    };
+    let label=label.trim();let data=data.trim();let direct=serde_json::from_str::<Value>(data).ok();
     let mut identities=BTreeSet::new();
     if s.model["lexicalMeanings"].get(label).is_some(){identities.insert(label.to_owned());}
     else{for lexeme in s.model["grammar"]["lexemes"].as_array().into_iter().flatten(){
@@ -39,9 +65,37 @@ pub(super) fn explicit(s:&mut Interaction,grant:&Value)->Result<bool,String>{
         reject(s,"exact-operational-concept",json!({"detail":"Select one exact available acquired concept; absent or ambiguous concepts are not executed.","matchingConcepts":candidates.iter().map(|row|&row["lexeme"]).collect::<Vec<_>>(),"externalEffectsAuthorized":false}));return Ok(true);
     }
     let choice=&candidates[0];
+    let projection=exact_projection(&s.model,&choice["lexeme"],&choice["concept"]);
+    let input=if let Some(value)=direct.as_ref().filter(|value|value.is_object()||value.is_array()||projection.is_none()){value.clone()}
+    else if let Some(projection)=projection{
+        use crate::cognition::engineering::source_projection::{bind_value_pool,matches,ValueBinding};
+        let direct_matches=if let Some(value)=direct.as_ref(){matches(projection,value)?}else{false};
+        if direct_matches{direct.unwrap()}
+        else{
+            let unquoted=direct.is_none()&&!data.contains('"');
+            let values=if let Some(value)=direct{vec![value]}else{match owner_values(data){Ok(values)=>values,Err(message)=>{reject(s,"typed-concept-input",json!({"detail":message}));return Ok(true);}}};
+            let available=grant["memoryBytes"].as_u64().unwrap_or(64<<20).saturating_sub(required);
+            let mut result=bind_value_pool(projection,&values,available,cancel)?;
+            if unquoted&&values.len()>1{
+                let whole=bind_value_pool(projection,&[Value::String(data.to_owned())],available,cancel)?;
+                result=match(result,whole){
+                    (ValueBinding::Memory(bytes),_)|(_,ValueBinding::Memory(bytes))=>ValueBinding::Memory(bytes),
+                    (ValueBinding::Ambiguous,_)|(_,ValueBinding::Ambiguous)=>ValueBinding::Ambiguous,
+                    (ValueBinding::Unique(a),ValueBinding::Unique(b)) if a!=b=>ValueBinding::Ambiguous,
+                    (ValueBinding::Incompatible,b)=>b,(a,_)=>a,
+                };
+            }
+            match result{
+                ValueBinding::Unique(input)=>input,
+                ValueBinding::Memory(bytes)=>{s.blocker=json!({"kind":"memory","minimumMemoryBytes":required.saturating_add(bytes)});return Ok(true);},
+                ValueBinding::Ambiguous=>{reject(s,"typed-concept-input-ambiguous",json!({"detail":"These values fit more than one argument assignment. Specify which value belongs to which named field.","sourceInputShape":projection["shape"],"externalEffectsAuthorized":false}));return Ok(true);},
+                ValueBinding::Incompatible=>{reject(s,"typed-concept-input",json!({"detail":"The supplied values do not match every original argument. Provide the missing or corrected values.","sourceInputShape":projection["shape"],"externalEffectsAuthorized":false}));return Ok(true);}
+            }
+        }
+    }else{reject(s,"typed-concept-input",json!({"detail":"This concept has no exact source argument projection. Supply its explicit structured input."}));return Ok(true);};
     let literal_pin=digest("control.owner-concept-literal",&json!({"source":s.source,"text":s.text,"input":input}))?;
     s.meaning=json!({"act":"apply-concept","lexeme":choice["lexeme"],"concept":choice["concept"],"input":input,"composition":"explicit-typed-concept/1","ownerLiteralInputDigest":literal_pin});
-    s.interpretations=json!([{"meaning":s.meaning,"interpretationAuthority":"exact current acquired operational identity and owner-supplied JSON"}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;
+    s.interpretations=json!([{"meaning":s.meaning,"interpretationAuthority":"exact acquired operational identity and owner-supplied typed data"}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;
     Ok(true)
 }
 /// A usable inventory of actual executable concept entries in the current
@@ -80,7 +134,7 @@ pub(super) fn catalog(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         entries.push(term);
     }}
     let text=if lines.is_empty(){"No acquired native executable concepts in this model.".to_owned()}else{
-        format!("Available acquired native concepts:\n{}\nUse: apply concept <name or ID> with <JSON input>. These are source-grounded procedures, not unrestricted capabilities.",lines.join("\n"))
+        format!("Available acquired native concepts:\n{}\nUse: apply concept <name or ID> with values (or explicit JSON). These are source-grounded procedures, not unrestricted capabilities.",lines.join("\n"))
     };
     s.meaning=json!({"act":"concept-catalog","modelRevision":s.model["revision"]});
     s.answers=json!({"status":"catalog","resource":"acquired-native-concepts","modelRevision":s.model["revision"],"concepts":entries,"generalQualification":false,"externalEffectsAuthorized":false});
@@ -125,6 +179,11 @@ pub(super) fn prepare(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     // meanings still have to bind every semantic operand before execution.
     let owner_literal=s.meaning["composition"]=="explicit-typed-concept/1"&&
         s.meaning["ownerLiteralInputDigest"]==digest("control.owner-concept-literal",&json!({"source":s.source,"text":s.text,"input":input}))?;
+    // A native acquired semantic value-pool act explicitly requests source
+    // argument assembly. An owner literal or a returned data record is never
+    // reinterpreted as this semantic operation.
+    let pool=!owner_literal&&input["kind"]=="source-argument-values";
+    if pool&&(input.as_object().is_none_or(|row|row.len()!=2)||input["values"].as_array().is_none()){return Err("E_SEMANTIC_GAP: exact acquired argument value pool required".into());}
     let mut pending=vec![input];let mut paths=BTreeSet::new();let mut projections=BTreeMap::<String,u64>::new();let mut has_literals=false;
     while let Some(value)=pending.pop(){
         if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: grounded input composition".into());}
@@ -134,7 +193,7 @@ pub(super) fn prepare(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
             matches!(value["kind"].as_str(),Some("unresolved-lexical-reference"|"prior-concept-result"))){return Err("E_SEMANTIC_GAP: unresolved acquired concept operand".into());}
         match value{Value::Array(items)=>pending.extend(items),Value::Object(fields)=>pending.extend(fields.values()),_=>{}}
     }
-    if paths.is_empty()&&!has_literals{
+    if paths.is_empty()&&!has_literals&&!pool{
         let pin=digest("control.bound-concept-input",input)?;s.meaning["boundConceptInputDigest"]=json!(pin);return Ok(true);
     }
     let prior=if paths.is_empty(){None}else{Some(prior(s)?)};let mut required=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(8);
@@ -142,7 +201,18 @@ pub(super) fn prepare(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     for(path,count)in &projections{let value=previous.and_then(|value|value.pointer(path)).ok_or("E_EVIDENCE: previous grounded result projection unavailable")?;
         required=required.saturating_add(crate::cognition::engineering::resident_bytes(value)?.saturating_mul(*count).saturating_mul(8));}
     if required>grant["memoryBytes"].as_u64().unwrap_or(64<<20){s.blocker=json!({"kind":"memory","minimumMemoryBytes":required});return Ok(false);}
-    let resolved=resolve(input,previous,cancel)?;let pin=digest("control.bound-concept-input",&resolved)?;
+    let mut resolved=resolve(input,previous,cancel)?;
+    if pool{
+        use crate::cognition::engineering::source_projection::{bind_value_pool,ValueBinding};
+        let projection=exact_projection(&s.model,&s.meaning["lexeme"],&s.meaning["concept"]).ok_or("E_EVIDENCE: exact source projection unavailable for acquired argument values")?;
+        match bind_value_pool(projection,resolved["values"].as_array().ok_or("E_INTEGRITY: acquired argument pool changed")?,grant["memoryBytes"].as_u64().unwrap_or(64<<20).saturating_sub(required),cancel)?{
+            ValueBinding::Unique(input)=>resolved=input,
+            ValueBinding::Memory(bytes)=>{s.blocker=json!({"kind":"memory","minimumMemoryBytes":required.saturating_add(bytes)});return Ok(false);},
+            ValueBinding::Ambiguous=>return Err("E_SEMANTIC_GAP: source argument values have multiple assignments; identify named operands".into()),
+            ValueBinding::Incompatible=>return Err("E_SEMANTIC_GAP: source argument values do not fill all required operands".into()),
+        }
+    }
+    let pin=digest("control.bound-concept-input",&resolved)?;
     let receipt=prior.map(|(record,_)|json!({"originalResultSource":record["body"]["source"],"sourceDependencies":record["body"]["sourceDependencies"],
         "valueDigest":record["body"]["valueDigest"],"priorReceiptDigest":record["digest"],"paths":paths,"externalEffectsAuthorized":false}));
     s.meaning["input"]=resolved;s.meaning["boundConceptInputDigest"]=json!(pin);if let Some(row)=receipt{s.meaning["priorGroundedInput"]=row;}Ok(true)

@@ -807,7 +807,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&lexical_context::interpret_pending(s,grant)?{return Ok(());}
             if s.pending.is_none()&&contextual_instruction(s)?{goal_input::clear(s);lexical_context::clear_pending(s);return Ok(());}
             if s.pending.is_none()&&goal_input::interpret(s,grant)?{lexical_context::clear_pending(s);return Ok(());}
-            if s.pending.is_none()&&concept_input::explicit(s,grant)?{goal_input::clear(s);lexical_context::clear_pending(s);return Ok(());}
+            if s.pending.is_none()&&concept_input::explicit(s,grant,cancel)?{goal_input::clear(s);lexical_context::clear_pending(s);return Ok(());}
             if s.pending.is_none(){
                 if let Some((source,french,explicit))=equations::surface(&s.text,&s.language){
                     // Explicit solve requests are interpreted as formal math.

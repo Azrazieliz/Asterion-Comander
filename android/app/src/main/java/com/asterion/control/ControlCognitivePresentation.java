@@ -485,6 +485,13 @@ public final class ControlCognitivePresentation {
             message="I could not establish a valid route to the goal. "+("state-change-or-reconciliation".equals(requirement)?"The current evidence conflicts with this required condition: ":"The next condition to investigate is ")+missing+
                 ". This is a requirement, not an observed fact.";
             if(verifiedResearchGap(result,answers)!=null)message+=" I can research it with your review, then revisit the original goal.";
+        }else if("typed-concept-input".equals(kind)||"typed-concept-input-ambiguous".equals(kind)){
+            JSONObject detail=blocker.optJSONObject("detail"),shape=detail==null?null:detail.optJSONObject("sourceInputShape");
+            message="typed-concept-input-ambiguous".equals(kind)?
+                "Those values fit more than one argument assignment. Tell me which value belongs to which field.":
+                "Those values do not match all required inputs. Nothing was run.";
+            JSONObject fields=shape==null?null:shape.optJSONObject("fields");
+            if(fields!=null&&fields.length()>0){java.util.ArrayList<String> names=new java.util.ArrayList<>();java.util.Iterator<String> keys=fields.keys();while(keys.hasNext())names.add(term(keys.next()));message+=" Inputs: "+String.join(", ",names)+".";}
         }else if("goal-input-model-changed".equals(kind)||"goal-input-no-pending".equals(kind)){
             message="I no longer have an applicable original objective for that value. Please state the goal again.";
         }else if("operational-goal-evidence".equals(kind)&&answers!=null&&answers.optJSONObject("acquisitionObjective")!=null){
