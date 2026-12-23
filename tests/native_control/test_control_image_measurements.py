@@ -32,6 +32,18 @@ class PixelHost {
             &&o.values().equals(java.util.List.of(510L,130050L,4))),"exact luma moments lost in structured perception");
         check(a.observations().stream().anyMatch(o->o.predicate().equals("sample_palette_group")
             &&o.values().equals(java.util.List.of(4095,2,510L,510L,510L,2L,1L))),"sample palette geometry lost in structured perception");
+        check(a.observations().stream().anyMatch(o->o.predicate().equals("sample_region_graph_scope")&&o.values().equals(java.util.List.of(2,2,true,true))),
+            "A normal image prompt did not admit its actual full small region graph");
+        check(a.observations().stream().anyMatch(o->o.predicate().equals("sample_region_boundary_adjacency")&&o.values().equals(java.util.List.of(0,1,2))),
+            "Shared boundary edges of actual adjacent regions were not measured");
+        check(a.observations().stream().anyMatch(o->o.predicate().equals("sample_region_strictly_left_of")&&o.values().equals(java.util.List.of(0,1))),
+            "Separated spatial bounds were not expressed as a measured relation");
+        check(a.observations().stream().anyMatch(o->o.predicate().equals("sample_region_moments")&&o.values().equals(java.util.List.of(1,2L,1L,2L,1L,1L,2))),
+            "Exact visual region moments were lost");
+        var unfamiliar=read("How should I interpret this scene?",2,2,stripe);
+        check(!unfamiliar.complete()&&unfamiliar.observations().stream().anyMatch(o->o.predicate().equals("sample_region_boundary_adjacency")),
+            "An unfamiliar image question lost the general measured spatial graph or fabricated understanding");
+
         byte[] colors={1,2,3, 5,6,7, 9,10,11, -1,0,0};
         var grouped=read("Palette",2,2,colors);
         check(grouped.complete()&&grouped.answer().contains("#050607 · 75.0%"),"bin mean lost precision");
@@ -52,6 +64,10 @@ class PixelHost {
         check(regions.complete()&&regions.answer().contains("3 connected color regions"),"disconnected same colors merged");
         check(regions.answer().contains("bounds (0,0) to (0,1)")&&regions.answer().contains("bounds (2,0) to (2,1)"),"wrong spatial bounds");
         check(regions.answer().contains("not recognized objects")&&regions.evidence().contains("4-neighbor"),"unsupported object inference");
+        check(regions.observations().stream().filter(o->o.predicate().equals("sample_region_boundary_adjacency")).count()==2&&
+            regions.observations().stream().noneMatch(o->o.predicate().equals("sample_region_boundary_adjacency")&&o.values().equals(java.util.List.of(0,2,2))),
+            "Disconnected same-color regions were incorrectly made adjacent");
+
         byte[] diagonal={-1,0,0, 0,0,-1, 0,0,-1, -1,0,0};
         var separate=read("image regions",2,2,diagonal);
         check(separate.complete()&&separate.answer().contains("4 connected color regions"),"diagonal pixels joined");

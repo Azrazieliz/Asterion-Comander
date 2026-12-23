@@ -180,6 +180,15 @@ public final class ControlProjectKnowledgeJniTest{
                     &&argsList.getLong(1)==510&&argsList.getLong(2)==130050&&argsList.getInt(3)==4;
             }}
         check(exact,"Exact measured image facts were not available to native reasoning");
+        boolean actualSpatial=false,actualBoundary=false;
+        for(int i=0;i<visualFacts.length();i++){
+            JSONObject row=visualFacts.getJSONObject(i),atom=row.getJSONObject("atom");JSONArray values=atom.getJSONArray("arguments");
+            if(!"observed".equals(row.opt("epistemic"))||!image.getString("sourceRoot").equals(values.optString(0)))continue;
+            if("sample_region_strictly_left_of".equals(atom.opt("predicate"))&&values.optInt(1)==0&&values.optInt(2)==1)actualSpatial=true;
+            if("sample_region_boundary_adjacency".equals(atom.opt("predicate"))&&values.optInt(1)==0&&values.optInt(2)==1&&values.optInt(3)==2)actualBoundary=true;
+        }
+        check(actualSpatial&&actualBoundary,"Actual image geometry and adjacency did not reach the shared native workspace as exact observed source facts");
+
         JSONObject follow=runtime.converseReviewedEvidence(new JSONObject(reviewedRequest.toString()).put("objectiveId","reviewed-image-followup").put("requestId","reviewed-image-followup"),
             visual.getJSONObject("context"),new JSONArray(),()->true,false,()->false);
         check(follow.getJSONObject("context").getJSONObject("knowledge").getJSONArray("bases").toString().contains("sample_luma_moments"),
