@@ -62,28 +62,50 @@ final class ControlRepositoryEvidence {
             if(!"indexed".equals(unit.opt("status")))continue;
             JSONObject file=unit.getJSONObject("file");
             if(!ref.getString("sourceSha256").equals(file.opt("source_sha256"))||!path.equals(file.opt("path")))throw new SecurityException("reviewed_repository_file_receipt_changed");
+            JSONObject namespace=file.optJSONObject("javaNamespace");
+            boolean unresolvedJava=namespace!=null&&!"lexical".equals(namespace.opt("state"));
+            if(namespace!=null&&"lexical".equals(namespace.opt("state"))&&Boolean.FALSE.equals(namespace.opt("compilerBindingEstablished"))){
+                String pkg=namespace.optString("package");if(!pkg.isBlank())fact(facts,seen,root,"declares_package","observed",pkg);
+                JSONArray types=namespace.optJSONArray("types");for(int j=0;types!=null&&j<types.length();j++){
+                    String qualified=types.getJSONObject(j).optString("name");if(!qualified.isBlank())fact(facts,seen,root,"declares_qualified_type","observed",qualified);
+                }
+            }
             JSONArray symbols=file.optJSONArray("symbols"),dependencies=unit.optJSONArray("dependencies"),calls=unit.optJSONArray("calls");
             for(int j=0;symbols!=null&&j<symbols.length();j++){
                 JSONObject row=symbols.getJSONObject(j);String name=row.optString("name"),kind=row.optString("kind");
-                if(!name.isBlank()&&!kind.isBlank())fact(facts,seen,root,"declares","observed",name,kind);
+                if(!name.isBlank()&&!kind.isBlank())fact(facts,seen,root,unresolvedJava?"raw_candidate_declaration":"declares",unresolvedJava?"hypothesis":"observed",name,kind);
+                String owner=row.optString("javaOwner");if(!name.isBlank()&&!owner.isBlank())fact(facts,seen,root,"declares_owned_method","observed",owner,name);
             }
             for(int j=0;dependencies!=null&&j<dependencies.length();j++){
                 String name=dependencies.getJSONObject(j).optString("target");if(!name.isBlank())fact(facts,seen,root,"imports","observed",name);
             }
             for(int j=0;calls!=null&&j<calls.length();j++){
                 JSONObject row=calls.getJSONObject(j);String target=row.optString("target");
-                if(!target.isBlank()&&row.optLong("line",-1)>0)fact(facts,seen,root,"contains_call_site","observed",target,row.getLong("line"));
+                if(!target.isBlank()&&row.optLong("line",-1)>0)fact(facts,seen,root,unresolvedJava?"raw_candidate_call_site":"contains_call_site",unresolvedJava?"hypothesis":"observed",target,row.getLong("line"));
             }
         }
         JSONArray links=result.optJSONArray("links");
         for(int i=0;links!=null&&i<links.length();i++){
             JSONObject link=links.getJSONObject(i);String path=link.optString("path"),target=link.optString("target"),root=roots.get(path);
-            if(root==null||!"call-site".equals(link.opt("kind"))||target.isBlank()||!Boolean.FALSE.equals(link.opt("runtimeBindingEstablished")))continue;
+            if(root==null||target.isBlank()||!Boolean.FALSE.equals(link.opt("runtimeBindingEstablished")))continue;
+            if("import".equals(link.opt("kind"))){
+                JSONArray candidates=link.optJSONArray("candidateSourcePaths");for(int j=0;candidates!=null&&j<candidates.length();j++){
+                    String candidate=candidates.optString(j),other=roots.get(candidate);if(other!=null)fact(pathFacts.get(path),pathSeen.get(path),root,"candidate_import_source","hypothesis",target,other);
+                }continue;
+            }
+            if(!"call-site".equals(link.opt("kind")))continue;
             JSONArray candidates=link.optJSONArray("candidateSymbols");
             for(int j=0;candidates!=null&&j<candidates.length();j++){
                 JSONObject candidate=candidates.getJSONObject(j);String other=roots.get(candidate.optString("path"));
                 if(other!=null&&candidate.opt("symbol") instanceof String symbol&&!symbol.isBlank())
                     fact(pathFacts.get(path),pathSeen.get(path),root,"candidate_source_reference","hypothesis",target,other,symbol);
+            }
+            JSONObject scope=link.optJSONObject("javaLexicalScope");
+            if(scope!=null&&Boolean.FALSE.equals(scope.opt("runtimeBindingEstablished"))){
+                JSONArray scoped=scope.optJSONArray("candidateSymbols");for(int j=0;scoped!=null&&j<scoped.length();j++){
+                    JSONObject candidate=scoped.getJSONObject(j);String other=roots.get(candidate.optString("path")),owner=candidate.optString("declaringType"),symbol=candidate.optString("symbol");
+                    if(other!=null&&!owner.isBlank()&&!symbol.isBlank())fact(pathFacts.get(path),pathSeen.get(path),root,"lexical_source_candidate","hypothesis",target,owner,other,symbol);
+                }
             }
         }
         for(int i=0;i<units.length();i++){

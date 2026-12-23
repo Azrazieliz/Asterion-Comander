@@ -237,7 +237,7 @@ fn symbol(
         body,
         path: path.into(),
         id: asterion_store::persistence::hash(
-            format!("{path}:{}:{}:{kind}", name.line, name.word).as_bytes(),
+            format!("{path}:{}:{}:{}:{kind}", name.line, name.byte, name.word).as_bytes(),
         ),
     }
 }
@@ -251,6 +251,7 @@ fn symbols(
     let mut out = Vec::new();
     let mut declared = BTreeSet::new();
     for i in 0..t.len() {
+        if language=="java"&&i>0&&t[i].word=="class"&&t[i-1].word=="."{continue;} // class literal, not a declaration
         let kind = match t[i].word.as_str() {
             "fn" | "def" => "function",
             "class" => "class",
@@ -258,6 +259,7 @@ fn symbols(
             "struct" => "struct",
             "enum" => "enum",
             "trait" => "trait",
+            "record" if language=="java"&&t.get(i+2).is_some_and(|tok|tok.word=="(")=>"record",
             _ => continue,
         };
         let Some(name) = t.get(i + 1).filter(|x| x.identifier) else {
@@ -353,6 +355,152 @@ fn symbols(
     out.sort_by_key(|s| s.index);
     out
 }
+fn java_type(kind:&str)->bool{matches!(kind,"class"|"interface"|"enum"|"record")}
+fn java_path(tokens:&[Token],wildcard:bool)->Option<String>{
+    if tokens.is_empty(){return None;}
+    for (i,t) in tokens.iter().enumerate(){
+        if i%2==0{if !t.identifier&&!(wildcard&&i+1==tokens.len()&&t.word=="*"){return None;}}
+        else if t.word!="."{return None;}
+    }
+    if tokens.len()%2==0{return None;}
+    Some(tokens.iter().map(|t|t.word.as_str()).collect())
+}
+// Java performs Unicode translation before lexing. Preserve exact original
+// offsets only when every eligible Unicode escape is structurally inert inside
+// an already delimited literal. An escaped backslash in a string is not an
+// eligible Unicode introducer. Anything that can change tokens remains unknown.
+fn java_namespace_escapes_safe(source:&str,tokens:&[Token])->bool{
+    let bytes=source.as_bytes();let mut i=0;
+    while i<bytes.len(){
+        if bytes[i]!=b'\\'{i+=1;continue;}
+        let start=i;while i<bytes.len()&&bytes[i]==b'\\'{i+=1;}
+        if (i-start)%2==0||bytes.get(i)!=Some(&b'u'){continue;}
+        let slash=i-1;while bytes.get(i)==Some(&b'u'){i+=1;}
+        let Some(end)=i.checked_add(4).filter(|&n|n<=bytes.len())else{return false;};
+        let Some(hex)=std::str::from_utf8(&bytes[i..end]).ok().filter(|s|s.bytes().all(|b|b.is_ascii_hexdigit()))else{return false;};
+        let Ok(value)=u16::from_str_radix(hex,16)else{return false;};
+        if matches!(value,0x22|0x27|0x5c|0x0d|0x0a){return false;}
+        let at=tokens.partition_point(|t|t.byte<slash);
+        if at==0||tokens[at-1].word!="<literal>"||end>=tokens[at-1].end{return false;}
+        i=end;
+    }true
+}
+/// Exact source namespace declarations, without pretending to perform Java
+/// type checking. Import targets and class qualifiers are lexical candidates.
+fn java_namespace(source:&str,tokens:&[Token],symbols:&[Symbol],path:&str)->(Value,Vec<Value>,BTreeMap<String,String>){
+    if !java_namespace_escapes_safe(source,tokens){
+        return (json!({"state":"unresolved","reason":"Java pre-lexical Unicode transformation not established"}),vec![],BTreeMap::new());
+    }
+    let mut package=String::new();let mut declared_package=false;let mut imports=vec![];
+    let bound=symbols.iter().filter(|s|java_type(s.kind)).map(|s|s.start).min().unwrap_or(tokens.len());
+    let mut i=0;
+    while i<bound{
+        if !matches!(tokens[i].word.as_str(),"package"|"import"){i+=1;continue;}
+        let kind=tokens[i].word.as_str();let start=i;let Some(end)=(i+1..bound).find(|&j|tokens[j].word==";")else{
+            return (json!({"state":"unresolved","reason":"incomplete namespace declaration"}),vec![],BTreeMap::new());};
+        let is_static=kind=="import"&&tokens.get(i+1).is_some_and(|t|t.word=="static");
+        let first=i+1+usize::from(is_static);
+        let Some(target)=java_path(&tokens[first..end],kind=="import")else{
+            return (json!({"state":"unresolved","reason":"unadmitted Java namespace declaration"}),vec![],BTreeMap::new());};
+        if kind=="package"{
+            if declared_package||!imports.is_empty(){return (json!({"state":"unresolved","reason":"ambiguous package declaration"}),vec![],BTreeMap::new());}
+            package=target;declared_package=true;
+        }else{
+            let wildcard=target.ends_with(".*");
+            let (owner,member)=if is_static{match target.rsplit_once('.') {Some((owner,member))=>(Some(owner.to_owned()),Some(member.to_owned())),None=>(None,None)}}else{(None,None)};
+            if is_static&&owner.is_none(){return (json!({"state":"unresolved","reason":"unqualified static import"}),vec![],BTreeMap::new());}
+            imports.push(json!({"path":path,"line":tokens[start].line,"target":target,"kind":"import","evidence":"exact Java lexical declaration",
+                "javaImport":true,"static":is_static,"wildcard":wildcard,"declaringType":owner,"member":member}));
+        }
+        i=end+1;
+    }
+    let mut names=BTreeMap::<String,String>::new();let mut types=vec![];
+    for s in symbols.iter().filter(|s|java_type(s.kind)){
+        if symbols.iter().any(|parent|parent.kind=="function"&&parent.start<s.start&&s.end<=parent.end){continue;}
+        let enclosing=symbols.iter().filter(|p|java_type(p.kind)&&p.start<s.start&&s.end<=p.end).min_by_key(|p|p.end-p.start);
+        let outer=enclosing.and_then(|p|names.get(&p.id)).map(String::as_str).unwrap_or(&package);
+        let name=if outer.is_empty(){s.name.clone()}else{format!("{outer}.{}",s.name)};
+        names.insert(s.id.clone(),name.clone());types.push(json!({"name":name,"simpleName":s.name,"symbol":s.id,"topLevel":enclosing.is_none()}));
+    }
+    let mut owners=BTreeMap::new();
+    for s in symbols.iter().filter(|s|s.kind=="function"){
+        if let Some(owner)=symbols.iter().filter(|p|java_type(p.kind)&&p.start<s.start&&s.end<=p.end).min_by_key(|p|p.end-p.start).and_then(|p|names.get(&p.id)){
+            owners.insert(s.id.clone(),owner.clone());
+        }
+    }
+    (json!({"state":"lexical","package":package,"types":types,"imports":imports,"compilerBindingEstablished":false}),imports,owners)
+}
+#[derive(Default)]
+pub(crate) struct JavaSourceIndex{
+    types:BTreeMap<String,BTreeSet<String>>,
+    packages:BTreeMap<String,BTreeSet<String>>,
+    files:BTreeMap<String,Value>,
+    owners:BTreeMap<String,String>,
+    methods:BTreeMap<(String,String),Vec<Value>>,
+}
+impl JavaSourceIndex{
+    pub(crate) fn new<'a>(files:impl Iterator<Item=&'a Value>)->Self{
+        let mut s=Self::default();
+        for f in files{
+            let ns=&f["javaNamespace"];if ns["state"]!="lexical"{continue;}
+            let Some(path)=f["path"].as_str()else{continue};let package=ns["package"].as_str().unwrap_or("");
+            s.files.insert(path.into(),ns.clone());
+            for row in ns["types"].as_array().into_iter().flatten(){if let Some(name)=row["name"].as_str(){
+                s.types.entry(name.into()).or_default().insert(path.into());
+                if row["topLevel"]==true{s.packages.entry(package.into()).or_default().insert(name.into());}
+            }}
+            for row in f["symbols"].as_array().into_iter().flatten(){
+                if let (Some(owner),Some(symbol),Some(name))=(row["javaOwner"].as_str(),row["id"].as_str(),row["name"].as_str()){
+                    s.owners.insert(symbol.into(),owner.into());
+                    s.methods.entry((owner.into(),name.into())).or_default().push(json!({"symbol":symbol,"path":path,"declaringType":owner}));
+                }
+            }
+        }s
+    }
+    pub(crate) fn import_paths(&self,row:&Value)->BTreeSet<String>{
+        let mut paths=BTreeSet::new();if row["javaImport"]!=true{return paths;}
+        let target=row["target"].as_str().unwrap_or("");
+        if row["static"]==true{if let Some(owner)=row["declaringType"].as_str(){if let Some(p)=self.types.get(owner){paths.extend(p.iter().cloned());}}}
+        else if let Some(package)=target.strip_suffix(".*"){
+            // Java on-demand imports may name a package or a declaring type.
+            if let Some(names)=self.packages.get(package){for name in names{if let Some(p)=self.types.get(name){paths.extend(p.iter().cloned());}}}
+            let prefix=format!("{package}.");for (name,p) in self.types.range(prefix.clone()..){if !name.starts_with(&prefix){break;}if !name[prefix.len()..].contains('.') {paths.extend(p.iter().cloned());}}
+        }else if let Some(p)=self.types.get(target){paths.extend(p.iter().cloned());}
+        paths
+    }
+    pub(crate) fn call_scope(&self,path:&str,row:&Value)->Value{
+        let Some(ns)=self.files.get(path)else{return Value::Null};let Some(target)=row["target"].as_str()else{return Value::Null};
+        let owner=row["caller"].as_str().and_then(|id|self.owners.get(id));
+        let package=ns["package"].as_str().unwrap_or("");let imports=ns["imports"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        let mut candidates=BTreeMap::<String,BTreeSet<&str>>::new();
+        let mut add=|name:&str,reason:&'static str|{if self.types.contains_key(name){candidates.entry(name.into()).or_default().insert(reason);}};
+        match row["qualifier"].as_str(){
+            None|Some("this")=>{
+                if let Some(owner)=owner{add(owner,"lexical owner");}
+                if row["qualifier"].is_null(){for import in imports.iter().filter(|v|v["static"]==true&&v["member"].as_str().is_some_and(|m|m==target||m=="*")){
+                    if let Some(t)=import["declaringType"].as_str(){add(t,"explicit static import");}
+                }}
+            },
+            Some("super")=>{}, // inheritance needs actual type information
+            Some(q)=>{
+                add(q,"qualified type syntax");
+                if !q.contains('.'){
+                    let same=if package.is_empty(){q.to_owned()}else{format!("{package}.{q}")};add(&same,"same declared package");
+                    if let Some(owner)=owner{add(&format!("{owner}.{q}"),"lexically nested type");}
+                    for import in imports.iter().filter(|v|v["static"]==false){if let Some(full)=import["target"].as_str(){
+                        if let Some(prefix)=full.strip_suffix(".*"){add(&format!("{prefix}.{q}"),"on-demand lexical import");}
+                        else if full.rsplit('.').next()==Some(q){add(full,"explicit lexical import");}
+                    }}
+                }else{ // e.g. ImportedOuter.Inner.method() is a type candidate.
+                    let (first,rest)=q.split_once('.').unwrap();for import in imports.iter().filter(|v|v["static"]==false&&v["wildcard"]==false){if let Some(full)=import["target"].as_str(){if full.rsplit('.').next()==Some(first){add(&format!("{full}.{rest}"),"imported enclosing type syntax");}}}
+                }
+            }
+        }
+        let mut methods=vec![];for (name,reasons) in &candidates{if let Some(rows)=self.methods.get(&(name.clone(),target.into())){for row in rows{let mut row=row.clone();row["scopeEvidence"]=json!(reasons);methods.push(row);}}}
+        json!({"candidateTypes":candidates,"candidateSymbols":methods,"runtimeBindingEstablished":false,"scope":"lexical Java namespace only; receiver binding, inheritance, overload selection and dispatch unresolved"})
+    }
+}
+
 // Python's exact native syntax is shared with the repository semantic linker.
 // Keep scope/call/import identities, not an entire duplicated AST, in the public graph.
 fn python_graph(source:&str,path:&str,memory:u64,cancel:&AtomicBool)->Result<(Vec<Value>,Vec<Value>,Vec<Value>),String>{
@@ -589,9 +737,11 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
                 java::Assessment::Rejected(report) => range_rejection = Some(report),
             }
         }
+        let (namespace,mut java_imports,java_owners)=if language=="java"{java_namespace(source,&ts,&ss,path)}else{(Value::Null,vec![],BTreeMap::new())};
+        dependencies.append(&mut java_imports);
         let declarations = ss.iter().map(|s| s.index).collect::<BTreeSet<_>>();
         for i in 0..ts.len() {
-            if matches!(ts[i].word.as_str(), "use" | "import" | "include") {
+            if language!="java"&&matches!(ts[i].word.as_str(), "use" | "import" | "include") {
                 let end = (i + 1..ts.len())
                     .find(|&j| ts[j].word == ";" || ts[j].line > ts[i].line)
                     .unwrap_or(ts.len());
@@ -624,7 +774,10 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
                     .min_by_key(|s| s.end - s.start);
                 if let Some(owner) = owner {
                     let qualifier = if i >= 2 && matches!(ts[i - 1].word.as_str(), "." | ":") {
-                        Some(ts[i - 2].word.clone())
+                        if language=="java"&&ts[i-1].word=="."&&ts[i-2].identifier{
+                            let mut start=i-2;while start>=2&&ts[start-1].word=="."&&ts[start-2].identifier{start-=2;}
+                            Some(ts[start..i-1].iter().map(|t|t.word.as_str()).collect::<String>())
+                        }else{Some(ts[i - 2].word.clone())}
                     } else {
                         None
                     };
@@ -633,10 +786,14 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
             }
         }
         let encoded=ss.iter().map(|s|{let parent=ss.iter().filter(|p|p.id!=s.id&&p.start<s.start&&s.end<=p.end).min_by_key(|p|p.end-p.start);
-            json!({"id":s.id,"name":s.name,"kind":s.kind,"path":path,"line":ts[s.start].line,"end_line":ts[s.end].line,"byte_start":ts[s.start].byte,"byte_end":ts[s.end].end,"parent":parent.map(|p|p.id.clone()),"has_body":s.body.is_some()||language=="python"})}).collect::<Vec<_>>();
+            let mut row=json!({"id":s.id,"name":s.name,"kind":s.kind,"path":path,"line":ts[s.start].line,"end_line":ts[s.end].line,"byte_start":ts[s.start].byte,"byte_end":ts[s.end].end,"parent":parent.map(|p|p.id.clone()),"has_body":s.body.is_some()||language=="python"});
+            if let Some(owner)=java_owners.get(&s.id){row["javaOwner"]=json!(owner);}row}).collect::<Vec<_>>();
         let digest = asterion_store::persistence::hash(source.as_bytes());
-        file_results.push(json!({"path":path,"language":language,"source_sha256":digest,"revision_claim":file.get("revision"),"lines":source.lines().count(),"tokens":ts.len(),"symbols":encoded}));
+        let mut file=json!({"path":path,"language":language,"source_sha256":digest,"revision_claim":file.get("revision"),"lines":source.lines().count(),"tokens":ts.len(),"symbols":encoded,"lexicalOnly":true,"semanticQualification":false});
+        if language=="java"{file["javaNamespace"]=namespace;}file_results.push(file);
     }
+    let java_index=JavaSourceIndex::new(file_results.iter());
+    for dep in &mut dependencies{if dep["javaImport"]==true{dep["candidateSourcePaths"]=json!(java_index.import_paths(dep));dep["runtimeBindingEstablished"]=json!(false);}}
     for c in &mut calls {
         let target = c["target"].as_str().unwrap_or("");
         let options = file_results.iter().flat_map(|f| f["symbols"].as_array().into_iter().flatten())
@@ -651,6 +808,8 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
             "ambiguous"
         });
         c["candidates"] = json!(options);
+        let scope=java_index.call_scope(c["path"].as_str().unwrap_or(""),c);
+        if !scope.is_null(){c["javaLexicalScope"]=scope;}
     }
     let mut result = json!({"schema":"asterion.control.source-structure/1","files":file_results,"calls":calls,"dependencies":dependencies,"observed":{"source_digests":true,"lexical_spans":true},
         "limitations":["Call targets are candidates until resolved by a language compiler/type checker.","Preprocessor expansion, dynamic dispatch, reflection, macros and generated sources are not resolved.","Source structure is a bootstrap mechanism, not independently qualified software-engineering intelligence."],"external_intelligence_used":false});

@@ -457,3 +457,38 @@ fn repository_index_resumes_actual_source_and_links_import_candidates(){
     assert_eq!(result["ambientCodeExecuted"],false);
     assert!(result["links"].as_array().unwrap().iter().any(|r|r["kind"]=="import"&&r["target"]==".resolver_native.const"&&r["candidateSourcePaths"]==json!(["asterion/owned/resolver_native.py"])));
 }
+#[test]
+fn repository_index_recovers_exact_java_namespaces_and_distinguishes_overloads_without_dispatch_claims(){
+    let files=json!([
+        {"path":"app/Main.java","source":"package app;\nimport actual.pkg.\n Service;\nimport static actual.pkg.Service.resolve;\nclass Main { int run(){ return Service.resolve(2)+resolve(3)+other.pkg.Service.resolve(4); } }"},
+        {"path":"source/One.java","source":"package actual.pkg; class Service { static int resolve(int n){return n;} static long resolve(long n){return n;} }"},
+        {"path":"source/Two.java","source":"package other.pkg; class Service { static int resolve(int n){return n;} }"}
+    ]);
+    let mut request=json!({"operation":"cognition.engineering.repository.index","snapshot":{"repositoryId":"owner/java-namespace","revision":"original","files":files},"grant":{"work":1,"memoryBytes":256<<20}});
+    let cancel=AtomicBool::new(false);
+    let first=engineering::execute_cancelable(&request,&cancel).unwrap();
+    let mut legacy=first["checkpoint"]["state"].clone();legacy.as_object_mut().unwrap().remove("structuralProfile");legacy.as_object_mut().unwrap().remove("priorLegacyWork");
+    legacy["units"][0]["file"].as_object_mut().unwrap().remove("javaNamespace");
+    let legacy_digest=asterion_store::operative::digest("control.engineering.repository-index-checkpoint",&legacy).unwrap();
+    request["checkpoint"]=json!({"state":legacy,"digest":legacy_digest});
+    let migrated=engineering::execute_cancelable(&request,&cancel).unwrap();assert_eq!(migrated["progress"]["priorLegacyIndexWorkDiscarded"],1);
+    request["checkpoint"]=migrated["checkpoint"].clone();
+    let result=loop{let r=engineering::execute_cancelable(&request,&cancel).unwrap();if r["complete"]==true{break r;}
+        assert_eq!(r["progress"]["workThisGrant"],1);request["checkpoint"]=r["checkpoint"].clone();};
+    let links=result["links"].as_array().unwrap();
+    for target in ["actual.pkg.Service","actual.pkg.Service.resolve"]{let r=links.iter().find(|r|r["kind"]=="import"&&r["target"]==target).unwrap();
+        assert_eq!(r["candidateSourcePaths"],json!(["source/One.java"]));assert_eq!(r["runtimeBindingEstablished"],false);}
+    let r=links.iter().find(|r|r["kind"]=="call-site"&&r["target"]=="resolve"&&r["qualifier"]=="Service").unwrap();
+    assert_eq!(r["candidateSymbols"].as_array().unwrap().len(),3);
+    let scoped=r["javaLexicalScope"]["candidateSymbols"].as_array().unwrap();assert_eq!(scoped.len(),2);
+    assert_ne!(scoped[0]["symbol"],scoped[1]["symbol"]);assert!(scoped.iter().all(|row|row["path"]=="source/One.java"));
+    let static_call=links.iter().find(|r|r["kind"]=="call-site"&&r["target"]=="resolve"&&r["qualifier"].is_null()).unwrap();assert_eq!(static_call["javaLexicalScope"]["candidateSymbols"].as_array().unwrap().len(),2);
+    let qualified=links.iter().find(|r|r["kind"]=="call-site"&&r["qualifier"]=="other.pkg.Service").unwrap();assert_eq!(qualified["javaLexicalScope"]["candidateSymbols"][0]["path"],"source/Two.java");
+    assert_eq!(r["javaLexicalScope"]["runtimeBindingEstablished"],false);assert_eq!(result["generalRepositoryComprehension"],false);
+    // Real original Android source: the repository index resolves the
+    // declared package rather than guessing ownership from the file path.
+    let root=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../android/app/src/main/java/com/asterion/control");
+    let sources=["ControlCognitivePresentation.java","AssistantResearchPlan.java"].map(|name|json!({"path":name,"language":"java","source":std::fs::read_to_string(root.join(name)).unwrap()}));
+    let actual=control_intelligence::dispatch(json!({"operation":"reasoning.analyze_source","files":sources,"memory_bytes":256<<20})).unwrap();
+    assert!(actual["calls"].as_array().unwrap().iter().any(|r|r["qualifier"]=="AssistantResearchPlan"&&r["target"]=="query"&&r["javaLexicalScope"]["candidateSymbols"].as_array().is_some_and(|rows|rows.iter().any(|v|v["path"]=="AssistantResearchPlan.java"))));
+}

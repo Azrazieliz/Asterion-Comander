@@ -991,6 +991,8 @@ struct RepositoryIndex {
     link_cursor:usize,
     links:Vec<Value>,
     work:u64,
+    #[serde(default)] structural_profile:u8,
+    #[serde(default)] prior_legacy_work:u64,
 }
 fn source_language(path:&str)->&str{
     match path.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str(){
@@ -1003,7 +1005,7 @@ fn index_links(unit:&Value)->impl Iterator<Item=(&'static str,&Value)>{
     unit["calls"].as_array().into_iter().flatten().map(|r|("call-site",r))
         .chain(unit["dependencies"].as_array().into_iter().flatten().map(|r|("import",r)))
 }
-fn indexed_import(manifest:&[Value],row:&Value,unit:&Value)->Value{
+fn indexed_import(manifest:&[Value],row:&Value,unit:&Value,java:&crate::reasoning::source::JavaSourceIndex)->Value{
     let mut candidates=BTreeSet::new();
     if unit["language"]=="python"{
         let current=unit["module"].as_str();let specified=row["module"].as_str().unwrap_or("");
@@ -1019,7 +1021,7 @@ fn indexed_import(manifest:&[Value],row:&Value,unit:&Value)->Value{
                 }
             }
         }
-    }
+    }else if unit["language"]=="java"{candidates=java.import_paths(row);}
     json!({"kind":"import","path":row["path"],"line":row["line"],"target":row["target"],
         "candidateSourcePaths":candidates,"resolution":if candidates.is_empty(){"unresolved"}else if candidates.len()==1{"source-candidate"}else{"ambiguous"},
         "runtimeBindingEstablished":false})
@@ -1056,7 +1058,7 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let snapshot_digest=digest("control.engineering.repository-index",&json!({"repositoryId":repository_id,"revision":revision,"files":manifest}))?;
     let mut state=if let Some(cp)=request.get("checkpoint"){
         if cp["digest"]!=digest("control.engineering.repository-index-checkpoint",&cp["state"])?{return Err("E_INTEGRITY: repository index checkpoint".into());}
-        let state:RepositoryIndex=serde_json::from_value(cp["state"].clone()).map_err(|e|format!("E_CHECKPOINT: repository index: {e}"))?;
+        let mut state:RepositoryIndex=serde_json::from_value(cp["state"].clone()).map_err(|e|format!("E_CHECKPOINT: repository index: {e}"))?;
         if state.schema!="asterion.control.repository-index/1"||state.snapshot_digest!=snapshot_digest||state.manifest!=manifest
             ||state.repository_id!=repository_id||state.revision!=revision||state.cursor>manifest.len()
             ||state.units.len()!=state.cursor||state.links.len()!=state.link_cursor
@@ -1066,8 +1068,17 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             ||(state.cursor<manifest.len()&&state.link_cursor!=0){
             return Err("E_REVISION: repository index continuation inputs changed".into());
         }
+        if state.structural_profile==0{
+            // Old Java/other lexical indexes used line/name symbol IDs and
+            // omitted namespaces. Retain the exact source pin; explicitly
+            // rebuild incompatible graph work rather than join two profiles.
+            if state.units.iter().any(|unit|!matches!(unit["language"].as_str(),Some("python"|"rust"))){
+                state.prior_legacy_work=state.prior_legacy_work.saturating_add(state.work);state.cursor=0;state.link_cursor=0;state.units.clear();state.links.clear();state.work=0;
+            }
+            state.structural_profile=2;
+        }else if state.structural_profile!=2{return Err("E_REVISION: unsupported repository structural index profile".into());}
         state
-    }else{RepositoryIndex{schema:"asterion.control.repository-index/1".into(),repository_id,revision,snapshot_digest,manifest,cursor:0,units:vec![],link_cursor:0,links:vec![],work:0}};
+    }else{RepositoryIndex{schema:"asterion.control.repository-index/1".into(),repository_id,revision,snapshot_digest,manifest,cursor:0,units:vec![],link_cursor:0,links:vec![],work:0,structural_profile:2,prior_legacy_work:0}};
     let start=state.work;let mut blocker=Value::Null;
     let mut resident=super::resident_bytes(&serde_json::to_value(&state).map_err(|e|e.to_string())?)?.saturating_mul(4).saturating_add(snapshot_bytes);
     while state.work-start<work_grant&&state.cursor<state.manifest.len(){
@@ -1091,9 +1102,10 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         resident=resident.saturating_add(retained);state.units.push(unit);state.cursor+=1;state.work=state.work.checked_add(1).ok_or("E_RESOURCE: repository index work counter")?;
     }
     let total_links=state.units.iter().map(|unit|index_links(unit).count()).sum::<usize>();
+    let java_bytes=state.units.iter().filter(|u|u["language"]=="java").try_fold(0u64,|sum,u|Ok::<u64,String>(sum.saturating_add(super::resident_bytes(&u["file"]["javaNamespace"])?.saturating_mul(4)).saturating_add((u["file"]["symbols"].as_array().map_or(0,Vec::len)as u64).saturating_mul(768))))?;
     let index_bytes=(total_links as u64).saturating_mul(40).saturating_add(state.units.iter()
         .map(|unit|unit["file"]["symbols"].as_array().map_or(0,Vec::len) as u64)
-        .sum::<u64>().saturating_mul(384));
+        .sum::<u64>().saturating_mul(384)).saturating_add(java_bytes);
     if blocker.is_null()&&state.cursor==state.manifest.len()&&state.link_cursor<total_links&&state.work-start<work_grant
         &&resident.saturating_add(index_bytes)>memory{
         blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(index_bytes)});
@@ -1109,11 +1121,12 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 }
             }
         }
+        let java=crate::reasoning::source::JavaSourceIndex::new(state.units.iter().map(|u|&u["file"]));
         let rows=state.units.iter().flat_map(|u|index_links(u).map(move |(kind,row)|(u,kind,row))).collect::<Vec<_>>();
         while state.work-start<work_grant&&state.link_cursor<total_links{
             if cancel.load(Ordering::Acquire){blocker=json!({"kind":"interrupted"});break;}
             let (unit,kind,row)=rows[state.link_cursor];
-            let link=if kind=="import"{indexed_import(&state.manifest,row,unit)}else{
+            let link=if kind=="import"{indexed_import(&state.manifest,row,unit,&java)}else{
                 let target=row["target"].as_str().unwrap_or("");
                 let candidates=symbols.get(target).map(Vec::as_slice).unwrap_or(&[]);
                 let staged=(candidates.len() as u64).saturating_mul(1536);
@@ -1121,8 +1134,9 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
                     blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(index_bytes).saturating_add(staged)});
                     break;
                 }
-                json!({"kind":"call-site","path":row["path"],"line":row["line"],"caller":row["caller"],"target":target,
-                    "qualifier":row["qualifier"],"candidateSymbols":candidates,"resolution":if candidates.is_empty(){"unresolved"}else if candidates.len()==1{"candidate"}else{"ambiguous"},"runtimeBindingEstablished":false})
+                let mut link=json!({"kind":"call-site","path":row["path"],"line":row["line"],"caller":row["caller"],"target":target,
+                    "qualifier":row["qualifier"],"candidateSymbols":candidates,"resolution":if candidates.is_empty(){"unresolved"}else if candidates.len()==1{"candidate"}else{"ambiguous"},"runtimeBindingEstablished":false});
+                let scope=java.call_scope(unit["path"].as_str().unwrap_or(""),row);if !scope.is_null(){link["javaLexicalScope"]=scope;}link
             };
             let retained=super::resident_bytes(&link)?.saturating_mul(4);
             let required=resident.saturating_add(index_bytes).saturating_add(retained);
@@ -1133,7 +1147,7 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let complete=state.cursor==state.manifest.len()&&state.link_cursor==total_links;
     let unresolved=state.units.iter().filter(|u|u["status"]!="indexed").count();
     let progress=json!({"filesProcessed":state.cursor,"filesTotal":state.manifest.len(),"linksProcessed":state.link_cursor,"linksDiscovered":total_links,
-        "workThisGrant":state.work-start,"workTotal":state.work,"previousWorkReplayed":0,"unresolvedUnits":unresolved});
+        "workThisGrant":state.work-start,"workTotal":state.work,"previousWorkReplayed":0,"priorLegacyIndexWorkDiscarded":state.prior_legacy_work,"structuralProfile":state.structural_profile,"unresolvedUnits":unresolved});
     let mut result=json!({"state":if complete{"indexed"}else{"suspended"},"complete":complete,"objectiveComplete":complete&&unresolved==0,
         "repositoryId":state.repository_id,"revision":state.revision,"snapshotDigest":state.snapshot_digest,"sourceManifest":state.manifest,
         "progress":progress,"blocker":blocker,"repositoryIdentityAuthenticatedByThisOperation":false,"ambientCodeExecuted":false,

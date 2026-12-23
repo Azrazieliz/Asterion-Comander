@@ -60,11 +60,30 @@ public final class ControlRepositoryAcquisitionJniTest {
             .put("partition",partition).put("language","en").put("text",literal).put("events",new JSONArray())
             .put("tree",new JSONObject().put("root","objective").put("nodes",new JSONArray().put(entity).put(root)));
     }
+    private static void retainedJavaNamespace(ControlCognitionRuntime runtime)throws Exception{
+        var main=source(runtime,"java/app/Main.java",null,"package app;\nimport actual.pkg.\n Service;\nclass Main { int run(){ return Service.resolve(2); } }");
+        var service=source(runtime,"java/source/Service.java",null,"package actual.pkg; class Service { static int resolve(int n){return n;} static long resolve(long n){return n;} }");
+        var other=source(runtime,"java/other/Service.java",null,"package other.pkg; class Service { static int resolve(int n){return n;} }");
+        String id=runtime.submitRetainedRepository("Repository integration","owner/java-native","java-original",List.of(main,service,other));
+        JSONObject result=await(tasks(runtime),id).getJSONObject("result");
+        JSONArray links=result.getJSONArray("links");boolean imported=false,scoped=false;
+        for(int i=0;i<links.length();i++){JSONObject row=links.getJSONObject(i);
+            if("import".equals(row.optString("kind"))&&"actual.pkg.Service".equals(row.optString("target")))imported=row.getJSONArray("candidateSourcePaths").getString(0).equals(service.path());
+            if("call-site".equals(row.optString("kind"))&&"resolve".equals(row.optString("target"))){JSONObject scope=row.getJSONObject("javaLexicalScope");
+                scoped=scope.getJSONArray("candidateSymbols").length()==2&&!scope.getBoolean("runtimeBindingEstablished");}
+        }
+        check(imported&&scoped&&result.getBoolean("complete"),"Actual JNI source index did not preserve Java namespace and overload candidates");
+        ControlRepositoryEvidence.Admission admission=runtime.reviewedRepository("Repository integration",id,result.getString("snapshotDigest"));
+        String observations=admission.evidence().toString();
+        check(observations.contains("declares_qualified_type")&&observations.contains("candidate_import_source")&&observations.contains("lexical_source_candidate"),"Reviewed project Knowledge omitted actual Java namespace evidence");
+        runtime.execute(new JSONObject().put("operation","source.delete").put("id",service.sourceId()));
+        check(!admission.lease().current(),"Revoking a Java source retained its reviewed namespace lease");
+    }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual Rust JNI library is unavailable");
         Security.addProvider(new ControlRuntimeNativeJniTest.TestProvider());
         Context context=new Context(Files.createTempDirectory("native-repository-index-").toFile());
-        ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
+        ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();retainedJavaNamespace(runtime);
         String marker="PRIVATE_REPOSITORY_TEXT_SENTINEL";
         String code="# "+marker+"\nfrom .policy import factor\ndef compute(value):\n    return ["+
             String.join(",",java.util.Collections.nCopies(80,"factor(value)"))+"]\n";
