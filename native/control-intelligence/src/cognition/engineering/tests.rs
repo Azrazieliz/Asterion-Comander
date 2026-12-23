@@ -766,4 +766,34 @@ fn repository_learning_acquires_original_mechanisms_with_one_prospective_source_
     let applied=crate::cognition::language::execute_cancelable(&json!({"operation":"cognition.language.apply_grounded","model":result["model"],"lexeme":lexeme,
         "input":{"name":"novel-source-value"},"grant":{"executionSteps":1000,"memoryBytes":64<<20}}),&stop()).unwrap();
     assert_eq!(applied["result"],json!({"name":"novel-source-value","valid":false}));
+    let mut goal=json!({"operation":"cognition.language.solve_grounded_goal","model":result["model"],"inputs":["unfamiliar-objective"],
+        "target":{"name":"unfamiliar-objective","valid":false},"sourceRoot":"owner/new-repository-goal","grant":{"steps":32,"executionSteps":128,"memoryBytes":256<<20}});
+    let mut rounds=0;let solved=loop{let r=crate::cognition::language::execute_cancelable(&goal,&stop()).unwrap();
+        if r["state"]!="suspended"{break r;}
+        goal["checkpoint"]=r["checkpoint"].clone();rounds+=1;assert!(rounds<2000,"{}",r["progress"]);
+    };
+    assert_eq!(solved["state"],"goal-achieved");
+    assert_eq!(solved["result"],goal["target"]);assert_eq!(solved["independentReplayVerified"],true);
+    assert_eq!(solved["discoveredComposition"][0]["lexeme"],lexeme);
+}
+
+#[test]
+fn original_contract_discovery_batches_exact_ascii_exclusions_without_losing_alias_or_unicode_routes(){
+    let entry=json!({"module":"pkg.policy","symbol":"build"});
+    let mut files=vec![json!({"path":"pkg/policy.py","module":"pkg.policy","source":"def build(name):\n    return {\"name\": name, \"ready\": True}\n"})];
+    for i in 0..96{files.push(json!({"path":format!("pkg/unrelated_{i}.py"),"module":format!("pkg.unrelated_{i}"),"source":format!("def unrelated_{i}():\n    return 17\n")}));}
+    files.push(json!({"path":"tests/a_fit.py","module":"tests.a_fit","source":"from pkg.policy import build as make\ndef test_values():\n    assert make('alpha') == {'name':'alpha','ready':True}\n"}));
+    files.push(json!({"path":"tests/b_held.py","module":"tests.b_held","source":"# Unicode évidence\nfrom pkg.policy import build\ndef test_values():\n    assert build('beta') == {'name':'beta','ready':True}\n"}));
+    files.push(json!({"path":"tests/c_unicode.py","module":"tests.c_unicode","source":"# Unicode symbol normalization not assumed: é\ndef unrelated():\n    return 17\n"}));
+    let mut request=json!({"operation":"cognition.engineering.repository.contracts","snapshot":{"repositoryId":"owner/large-index","revision":"exact","files":files},
+        "entry":entry,"grant":{"steps":128,"memoryBytes":256<<20}});
+    let mut quanta=0;let result=loop{let r=execute_cancelable(&request,&stop()).unwrap();
+        if r["complete"]==true{break r;}
+        request["checkpoint"]=r["checkpoint"].clone();quanta+=1;assert!(quanta<10,"Exact exclusions did not batch: {}",r["progress"]);
+    };
+    assert_eq!(result["contracts"].as_array().unwrap().len(),2);
+    let units=result["sourceUnits"].as_array().unwrap();
+    assert_eq!(units.iter().filter(|row|row["state"]=="original-ascii-symbol-absent").count(),96);
+    assert!(units.iter().any(|row|row["path"]=="tests/c_unicode.py"&&row["state"]=="scanned-static-assertions"));
+    assert!(result["contracts"].as_array().unwrap().iter().any(|row|row["sourcePath"]=="tests/a_fit.py"));
 }

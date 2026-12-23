@@ -3,24 +3,29 @@
 //! cross JSON/JNI so a resumed checkpoint has exactly the same parameters.
 use super::*;
 
-const WIDTH:usize=32;
+const INITIAL_WIDTH:usize=32;
+fn initial_width()->usize{INITIAL_WIDTH}
+fn is_initial_width(width:&usize)->bool{*width==INITIAL_WIDTH}
 const SCALE:f64=8192.;
 const MIN_SCORE:f64=0.62;
 const MIN_MARGIN:f64=0.28;
 // Bump when update, replay, or assessment semantics change. A terminal fit
 // memo is valid only for the identical native algorithm and evidence.
-const FIT_PROTOCOL:u16=5;
-type Row=[i32;WIDTH];
+const FIT_PROTOCOL:u16=6;
+type Row=Vec<i32>;
 fn disabled(value:&bool)->bool{!*value}
 #[derive(Clone,Copy)]
 enum Projection{Learn,Legacy,Acquired}
-#[derive(Clone,Default,Serialize,Deserialize,Debug)]
+#[derive(Clone,Serialize,Deserialize,Debug)]
 struct Network{
+    #[serde(default="initial_width",skip_serializing_if="is_initial_width")]
+    width:usize,
     embeddings:BTreeMap<String,Row>,
     output:BTreeMap<String,Row>,
     #[serde(default,skip_serializing_if="disabled")]
     evidence_only:bool,
 }
+impl Default for Network{fn default()->Self{Self{width:INITIAL_WIDTH,embeddings:BTreeMap::new(),output:BTreeMap::new(),evidence_only:false}}}
 fn feature_id(bytes:&[u8])->u32{
     bytes.iter().fold(2166136261u32,|h,b|(h^u32::from(*b)).wrapping_mul(16777619))
 }
@@ -50,12 +55,12 @@ fn features(word:&str)->Vec<String>{
     }
     keys.push(feature_id(word.as_bytes()).to_string());keys
 }
-fn init(id:&str)->Row{
+fn init(id:&str,width:usize)->Row{
     let mut seed=feature_id(id.as_bytes());
-    std::array::from_fn(|_|{
+    (0..width).map(|_|{
         seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;
         (seed%8193)as i32-4096
-    })
+    }).collect()
 }
 fn scalar(n:i32)->f64{n as f64/SCALE}
 fn quantize(n:f64)->i32{(n*SCALE).round()as i32}
@@ -65,35 +70,57 @@ fn restore_rows(rows:&mut BTreeMap<String,Row>,before:BTreeMap<String,Option<Row
     }
 }
 impl Network{
+    fn valid_width(&self)->bool{
+        self.width>0&&self.embeddings.values().chain(self.output.values()).all(|row|row.len()==self.width)
+    }
+    // Preserve every old parameter and prediction before fitting. New
+    // hidden dimensions have deterministic initialization; new output
+    // coordinates start at exactly zero and carry no evidence of their own.
+    fn grown(&self,width:usize,cancel:&AtomicBool)->Result<Self,String>{
+        if width<=self.width||!self.valid_width(){return Err("E_STATE: invalid native predicate capacity transition".into());}
+        if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: predicate capacity growth".into());}
+        let mut next=self.clone();
+        for (key,row) in &mut next.embeddings{
+            if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: predicate capacity growth".into());}
+            let initialized=init(key,width);row.extend_from_slice(&initialized[self.width..]);
+        }
+        for row in next.output.values_mut(){
+            if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: predicate capacity growth".into());}
+            row.resize(width,0);
+        }
+        next.width=width;Ok(next)
+    }
     fn projection(&self)->Projection{
         if self.evidence_only{Projection::Acquired}else{Projection::Legacy}
     }
-    fn encode(&self,keys:&[String],projection:Projection)->Option<[f64;WIDTH]>{
+    fn encode(&self,keys:&[String],projection:Projection)->Option<Vec<f64>>{
         self.encode_extent(keys,projection,keys.len())
     }
-    fn encode_extent(&self,keys:&[String],projection:Projection,extent:usize)->Option<[f64;WIDTH]>{
-        let mut h=[0.;WIDTH];let mut acquired=false;
+    fn encode_extent(&self,keys:&[String],projection:Projection,extent:usize)->Option<Vec<f64>>{
+        if self.width==0||extent==0{return None;}
+        let mut h=vec![0.;self.width];let mut acquired=false;
         for key in keys{
+            let initialized;
             let row=if let Some(row)=self.embeddings.get(key){
-                acquired=true;*row
+                if row.len()!=self.width{return None;}acquired=true;row
             }else if matches!(projection,Projection::Acquired){continue;}
-            else{init(key)};
-            for (dst,x) in h.iter_mut().zip(row){*dst+=scalar(x);}
+            else{initialized=init(key,self.width);&initialized};
+            for (dst,&x) in h.iter_mut().zip(row){*dst+=scalar(x);}
         }
         // Even old revisions must abstain if none of their fitted features
         // support this surface. Initial rows are not observations.
         if !acquired&&!matches!(projection,Projection::Learn){return None;}
         let norm=(extent as f64).sqrt();
-        Some(h.map(|x|(x/norm).tanh()))
+        for x in &mut h{*x=(*x/norm).tanh();}Some(h)
     }
-    fn score(row:&Row,h:&[f64;WIDTH])->f64{
+    fn score(row:&Row,h:&[f64])->f64{
         row.iter().zip(h).map(|(&w,&x)|scalar(w)*x).sum()
     }
     fn predict(&self,word:&str)->Option<(&str,i32)>{
         self.predict_with(word,self.projection())
     }
     fn predict_with(&self,word:&str,projection:Projection)->Option<(&str,i32)>{
-        if self.output.is_empty(){return None;}
+        if self.output.is_empty()||self.output.values().any(|row|row.len()!=self.width){return None;}
         let h=self.encode(&features(word),projection)?;let mut best=("",0.);let mut second=0.0_f64;
         for (name,row) in &self.output{
             let score=Self::score(row,&h);
@@ -135,7 +162,7 @@ impl Network{
             // remains wrong, return the touched rows to their exact pre-fit
             // state before later attempting exact-form fitting.
             let shared=&keys[..extent-1];
-            let before_hidden=shared.iter().map(|key|(key.clone(),self.embeddings.get(key).copied()))
+            let before_hidden=shared.iter().map(|key|(key.clone(),self.embeddings.get(key).cloned()))
                 .collect::<BTreeMap<_,_>>();
             let mut before_output=BTreeMap::new();
             self.update_features(shared,target,local_first,extent,Some(&mut before_output));
@@ -155,10 +182,10 @@ impl Network{
         // not treat that initialization as evidence for unrelated inputs.
         let Some(h)=self.encode_extent(keys,Projection::Learn,extent)else{return;};
         let norm=h.iter().map(|x|x*x).sum::<f64>()+0.001;
-        let mut back=[0.;WIDTH];
+        let mut back=vec![0.;self.width];
         if !self.output.contains_key(target){
             if let Some(before)=before_output.as_deref_mut(){before.insert(target.to_owned(),None);}
-            self.output.insert(target.to_owned(),[0;WIDTH]);
+            self.output.insert(target.to_owned(),vec![0;self.width]);
         }
         // Project current scores onto the target floor and the classifier's
         // separation constraints. A rival that is already separated does not
@@ -188,8 +215,8 @@ impl Network{
         for ((label,row),score) in self.output.iter_mut().zip(scores){
             let residual=if label==target{projected-score}else{(rival_ceiling-score).min(0.0)};
             if residual==0.0{continue;}
-            if let Some(before)=before_output.as_deref_mut(){before.entry(label.clone()).or_insert(Some(*row));}
-            for j in 0..WIDTH{
+            if let Some(before)=before_output.as_deref_mut(){before.entry(label.clone()).or_insert_with(||Some(row.clone()));}
+            for j in 0..self.width{
                 // Both derivatives must refer to the network that produced score.
                 let weight=scalar(row[j]);
                 back[j]+=residual*weight*(1.-h[j]*h[j]);
@@ -201,7 +228,7 @@ impl Network{
             // acquired coordinates, even if no hidden derivative is needed.
             for key in keys{
                 if !self.embeddings.contains_key(key){
-                    let row=init(key);self.embeddings.insert(key.clone(),row);
+                    let row=init(key,self.width);self.embeddings.insert(key.clone(),row);
                 }
             }
             return;
@@ -216,7 +243,7 @@ impl Network{
                 if local_first{protected.push((key,step));}
                 else{Self::move_embedding(row,&back,step);}
             }else{
-                let mut row=init(key);
+                let mut row=init(key,self.width);
                 Self::move_embedding(&mut row,&back,step);
                 self.embeddings.insert(key.to_owned(),row);
             }
@@ -230,7 +257,7 @@ impl Network{
             }
         }
     }
-    fn move_embedding(row:&mut Row,back:&[f64;WIDTH],rate:f64){
+    fn move_embedding(row:&mut Row,back:&[f64],rate:f64){
         // Repeated subwords contribute multiplicity to the derivative, not
         // multiple separately rounded parameter writes.
         for (weight,&gradient) in row.iter_mut().zip(back){
@@ -386,7 +413,14 @@ struct Trial{
     // are not memoized as if freshly run under the current optimizer.
     #[serde(default,skip_serializing_if="disabled")]
     may_memoize_fit:bool,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    capacity_baseline:Option<(usize,u64)>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pending_width:Option<usize>,
+    #[serde(default,skip_serializing_if="is_zero")]
+    capacity_growths:usize,
 }
+fn is_zero(v:&usize)->bool{*v==0}
 impl Learning{
     pub(super) fn predict(&self,word:&str)->Option<(&str,i32)>{
         let prediction=self.active.prediction(word)?;
@@ -541,7 +575,7 @@ fn begin(s:&mut Interaction,form:&str,label:&str,explicit:bool)->Result<(),Strin
                 row.attested_revision.is_none()&&!genuine_holdouts.contains(&i)&&row.label!=label&&
                     features(&row.form).split_last().is_some_and(|(_,features)|features==stem_features))
     };
-    s.pending=Some(encode(&Trial{candidate,explicit,cursor:0,assessing:false,passed:true,errors:0,preceding_errors:None,rehearsals:0,fit_deficit:Some(0),preceding_deficit:None,probes,deferred_forms,evidence_only_passed,fit_protocol:FIT_PROTOCOL,genuine_holdouts,control_failures:0,transfer_control_baseline,shared_first,shared_fit_attempted:false,shared_fit_reverted:false,may_memoize_fit:true})?);
+    s.pending=Some(encode(&Trial{candidate,explicit,cursor:0,assessing:false,passed:true,errors:0,preceding_errors:None,rehearsals:0,fit_deficit:Some(0),preceding_deficit:None,probes,deferred_forms,evidence_only_passed,fit_protocol:FIT_PROTOCOL,genuine_holdouts,control_failures:0,transfer_control_baseline,shared_first,shared_fit_attempted:false,shared_fit_reverted:false,may_memoize_fit:true,capacity_baseline:None,pending_width:None,capacity_growths:0})?);
     s.phase="adapt".into();s.blocker=Value::Null;
     Ok(())
 }
@@ -668,6 +702,38 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         trial.fit_deficit=Some(0);trial.preceding_deficit=None;
         trial.fit_protocol=FIT_PROTOCOL;
     }
+    if !trial.candidate.net.valid_width()||!s.learning.active.net.valid_width(){return Err("E_STATE: inconsistent stored predicate parameter dimensions".into());}
+    let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+    let retained=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len() as u64).saturating_mul(8);
+    if let Some(width)=trial.pending_width{
+        let rows=trial.candidate.net.embeddings.len().saturating_add(trial.candidate.net.output.len()) as u64;
+        let need=retained.saturating_add(rows.saturating_add(8).saturating_mul(width as u64).saturating_mul(16));
+        if need>memory{
+            s.blocker=json!({"kind":"memory","minimumMemoryBytes":need,"reason":"predicate-capacity-growth"});
+            s.pending=Some(encode(&trial)?);return Ok(());
+        }
+        match trial.candidate.net.grown(width,cancel){
+            Ok(net)=>trial.candidate.net=net,
+            Err(e) if e.starts_with("E_CANCELLED:")=>{s.blocker=json!({"kind":"interrupted"});s.pending=Some(encode(&trial)?);return Ok(());},
+            Err(e)=>return Err(e),
+        }
+        trial.pending_width=None;trial.capacity_growths+=1;
+        trial.cursor=0;trial.assessing=false;trial.passed=true;
+        trial.errors=0;trial.control_failures=0;trial.fit_deficit=Some(0);
+        trial.preceding_errors=None;trial.preceding_deficit=None;trial.rehearsals+=1;
+        if trial.evidence_only_passed.is_some(){trial.evidence_only_passed=Some(true);}
+        // Capacity growth owns its own renewable quantum. Resume fitting
+        // only after the expanded candidate has been checkpointed.
+        s.blocker=Value::Null;
+        experience(s,"learning.capacity-growth",1,None,json!({"candidateWidth":width}));
+        s.pending=Some(encode(&trial)?);return Ok(());
+    }
+    let working=retained.saturating_add((trial.candidate.net.width as u64).saturating_mul(64));
+    if working>memory{
+        s.blocker=json!({"kind":"memory","minimumMemoryBytes":working,"reason":"predicate-parameter-workspace"});
+        s.pending=Some(encode(&trial)?);return Ok(());
+    }
+    s.blocker=Value::Null;
     let count=trial.candidate.replay.len();
     let probes=trial.probes.as_ref().ok_or("E_STATE: missing learning qualification schedule")?;
     if count==0||trial.cursor>=count||probes.len()!=count||trial.transfer_control_baseline.keys()
@@ -728,7 +794,19 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
                     trial.errors>prior||(trial.errors==prior&&trial.fit_deficit.zip(trial.preceding_deficit)
                         .is_some_and(|(now,before)|now>=before))
                 });
-                if trial.evidence_only_passed==Some(true)||trial.errors==0||stalled{break;}
+                if trial.evidence_only_passed==Some(true)||trial.errors==0{break;}
+                if stalled{
+                    // Expand only from an actual fitting plateau, not
+                    // independent or synthetic transfer failures. Another
+                    // expansion is warranted only if the previous larger
+                    // representation genuinely improved fitting evidence.
+                    let fit=(trial.errors,trial.fit_deficit.unwrap_or(u64::MAX));
+                    if trial.capacity_baseline.is_none_or(|prior|fit<prior){
+                        let width=trial.candidate.net.width.checked_mul(2).ok_or("E_RESOURCE: native predicate width address space")?;
+                        trial.capacity_baseline=Some(fit);trial.pending_width=Some(width);
+                    }
+                    break;
+                }
                 trial.preceding_errors=Some(trial.errors);trial.preceding_deficit=trial.fit_deficit;
                 trial.errors=0;trial.control_failures=0;trial.fit_deficit=Some(0);trial.rehearsals+=1;
                 trial.passed=true;trial.cursor=0;trial.assessing=false;
@@ -737,7 +815,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         }
     }
     experience(s,"learning.adaptation",used,None,Value::Null);
-    if trial.cursor!=count{s.pending=Some(encode(&trial)?);return Ok(());}
+    if trial.pending_width.is_some()||trial.cursor!=count{s.pending=Some(encode(&trial)?);return Ok(());}
     let sample=trial.candidate.replay.last().unwrap().clone();
     if trial.evidence_only_passed==Some(true){
         // Upgrade only after every retained form and compatible transfer
@@ -771,7 +849,8 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         else{s.learning.deferred.remove(&sample.form);}
     }
     s.learning.receipt=json!({"state":if trial.passed{"activated"}else{"retained-prior"},
-        "candidateRevision":pin,"rehearsals":trial.rehearsals,"checkedForms":count,"inflectionProbes":probes.iter().flatten().count(),"source":s.source,
+        "candidateRevision":pin,"rehearsals":trial.rehearsals,"checkedForms":count,
+        "servingWidthBefore":s.learning.active.net.width,"candidateWidth":trial.candidate.net.width,"fitDrivenCapacityGrowths":trial.capacity_growths,"inflectionProbes":probes.iter().flatten().count(),"source":s.source,
         "fitErrors":trial.errors,"fitDeficit8192":trial.fit_deficit,
         "distinctSourceHeldOutForms":trial.genuine_holdouts.len(),
         "attestedControlFailures":trial.control_failures,
@@ -822,4 +901,68 @@ fn conclude_explicit(s:&mut Interaction,sample:&Observation,pin:&str)->Result<()
     s.answers=json!({"status":"learning-updated","revision":pin});
     s.responses.push(json!({"text":format!("{} → {}",sample.form,sample.label)}));
     s.phase="done".into();Ok(())
+}
+
+#[cfg(test)]
+mod capacity_tests{
+    use super::*;
+    #[test]
+    fn exact_legacy_parameters_expand_without_changing_serving_predictions(){
+        let mut network=Network::default();network.evidence_only=true;
+        network.update("archive","retain",false,false);
+        network.update("inspect","review",false,false);
+        let before=network.predict("archive").map(|(label,margin)|(label.to_owned(),margin));
+        let other=network.predict("inspect").map(|(label,margin)|(label.to_owned(),margin));
+        let legacy=serde_json::to_value(&network).unwrap();
+        assert!(legacy.get("width").is_none(),"default legacy digest must not change");
+        let restored:Network=serde_json::from_value(legacy.clone()).unwrap();
+        assert!(restored.valid_width());assert_eq!(serde_json::to_value(&restored).unwrap(),legacy);
+        let expanded=restored.grown(96,&AtomicBool::new(false)).unwrap();
+        assert_eq!(expanded.width,96);
+        assert!(expanded.valid_width());
+        assert_eq!(expanded.predict("archive").map(|(label,margin)|(label.to_owned(),margin)),before);
+        assert_eq!(expanded.predict("inspect").map(|(label,margin)|(label.to_owned(),margin)),other);
+        assert_eq!(expanded.output["retain"][..INITIAL_WIDTH],restored.output["retain"]);
+        assert!(expanded.output["retain"][INITIAL_WIDTH..].iter().all(|v|*v==0));
+        assert!(restored.grown(96,&AtomicBool::new(true)).is_err());
+        let mut learned=expanded.clone();learned.update("organize","arrange",false,false);
+        assert_eq!(learned.width,96);assert!(learned.valid_width());
+        assert!(learned.output["arrange"][INITIAL_WIDTH..].iter().any(|v|*v!=0),"new capacity must participate in actual learning");
+    }
+    #[test]
+    fn actual_fit_plateau_requests_capacity_and_preserves_prior_until_assessment(){
+        let cancel=AtomicBool::new(false);
+        let mut s=open(&json!({"text":"test source-authored relation correction","sourceId":"utterance:capacity-observation","language":"en"}),&cancel).unwrap();
+        // One-dimensional positive-margin scoring can distinguish at most
+        // two directional classes. A third separately observed relation
+        // therefore provides a genuine representational fit obstacle.
+        s.learning.active.net.width=1;s.learning.active.net.evidence_only=true;
+        for (form,label,source) in [("archive","retain","owner/earlier-a"),("inspect","review","owner/earlier-b")]{
+            s.learning.active.net.update(form,label,false,false);
+            s.learning.active.record(Observation{form:form.into(),label:label.into(),source:source.into(),attested_revision:None});
+        }
+        let prior=serde_json::to_value(&s.learning.active.net).unwrap();
+        begin(&mut s,"organize","arrange",true).unwrap();
+        let grant=json!({"work":32,"memoryBytes":64<<20});
+        let mut suspended_for_growth=false;let mut rounds=0;
+        while s.phase=="adapt"{
+            let trial:Trial=decode(s.pending.as_ref().unwrap(),"capacity regression cursor").unwrap();
+            if trial.pending_width.is_some()&&!suspended_for_growth{
+                let pin=serde_json::to_value(&trial.candidate.net).unwrap();
+                let retained=(serde_json::to_vec(&s).unwrap().len() as u64)*8;
+                advance(&mut s,&json!({"work":32,"memoryBytes":retained+1}),&cancel).unwrap();
+                assert_eq!(s.blocker["kind"],"memory");
+                let pending:Trial=decode(s.pending.as_ref().unwrap(),"renewable growth cursor").unwrap();
+                assert_eq!(serde_json::to_value(&pending.candidate.net).unwrap(),pin);
+                assert_eq!(serde_json::to_value(&s.learning.active.net).unwrap(),prior);
+                suspended_for_growth=true;
+            }
+            advance(&mut s,&grant,&cancel).unwrap();rounds+=1;
+            assert!(rounds<2000,"The finite fit-driven capacity experiment did not settle");
+        }
+        assert!(suspended_for_growth,"Actual observed fit plateau did not request new capacity");
+        assert!(s.learning.receipt["candidateWidth"].as_u64().unwrap()>1&&s.learning.receipt["fitDrivenCapacityGrowths"].as_u64().unwrap()>0);
+        if s.learning.receipt["state"]!="activated"{assert_eq!(serde_json::to_value(&s.learning.active.net).unwrap(),prior);}
+        assert_eq!(s.learning.receipt["independentGeneralizationQualified"],false);
+    }
 }

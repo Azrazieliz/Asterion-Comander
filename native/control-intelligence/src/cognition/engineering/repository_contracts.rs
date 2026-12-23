@@ -238,7 +238,30 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if paths.iter().any(|path|!files.iter().any(|row|row["path"]==*path)){return Err("E_SCOPE: selected contract path outside exact repository snapshot".into());}
     }
     let source_units=files.iter().filter(|row|chosen.is_none_or(|paths|paths.contains(&row["path"]))).collect::<Vec<_>>();
-    let index=state["index"].as_u64().ok_or("E_CHECKPOINT: original contract source index")? as usize;
+    let mut index=state["index"].as_u64().ok_or("E_CHECKPOINT: original contract source index")? as usize;
+    // Every admitted direct static route must spell the original symbol in
+    // an import or call. On ASCII source only, exact substring absence is
+    // therefore a conservative exclusion proof (Unicode normalization is
+    // deliberately not guessed). Batch inexpensive exclusions under a
+    // renewable scan grant instead of rehydrating the snapshot per file.
+    let symbol=nonempty(&q["entry"],"symbol")?;
+    let rust=q["entry"]["language"]=="rust";
+    let scan_grant=q["grant"]["steps"].as_u64().unwrap_or(4096);
+    let mut skipped=0u64;let mut staged=0u64;
+    while index<source_units.len()&&skipped<scan_grant{
+        if cancel.load(Ordering::Acquire){return suspended(&state,json!({"kind":"interrupted"}));}
+        let row=source_units[index];let path=nonempty(row,"path")?;
+        let source=row["source"].as_str().ok_or("E_SOURCE: original contract source bytes")?;
+        let matching_language=if rust{path.ends_with(".rs")}else{path.ends_with(".py")&&row["module"].is_string()};
+        let status=if !matching_language||state["targetBinding"]["sourcePath"]==path{"outside-admitted-static-contract-profile"}
+            else if symbol.is_ascii()&&source.is_ascii()&&!source.contains(&symbol){"original-ascii-symbol-absent"}
+            else{break;};
+        let receipt=json!({"path":path,"state":status,"contracts":0});
+        staged=staged.saturating_add(resident_bytes(&receipt)?.saturating_mul(2));
+        if staged>available{return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":reserve.saturating_add(staged)}));}
+        state["sourceUnits"].as_array_mut().ok_or("E_CHECKPOINT: contract sources")?.push(receipt);
+        index+=1;skipped+=1;state["index"]=json!(index);
+    }
     if index>=source_units.len(){
         return Ok(json!({"schema":"asterion.control.repository-contracts/1","state":"contracts-discovered","complete":true,"objectiveComplete":false,
             "entry":q["entry"],"snapshotDigest":state["snapshotDigest"],"programDigest":state["programDigest"],"contracts":state["contracts"],"sourceUnits":state["sourceUnits"],
@@ -246,6 +269,8 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             "scope":"admitted direct static expected-value assertions; no host test runner or general repository test qualification",
             "contractDiscoveryCompleteForUnrestrictedSource":false,"externalEffectsAuthorized":false,"publicationAuthorized":false}));
     }
+    if skipped>=scan_grant&&skipped>0{return suspended(&state,Value::Null);}
+    let available=available.saturating_sub(staged);
     let row=source_units[index];let path=nonempty(row,"path")?;
     let mut found=vec![];let mut status="outside-admitted-static-contract-profile".to_string();
     if q["entry"]["language"]!="rust"&&path.ends_with(".py")&&state["targetBinding"]["sourcePath"]!=path{
