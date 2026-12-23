@@ -215,6 +215,22 @@ public final class ControlProjectKnowledgeJniTest{
         changedObservation.getJSONObject("answers").getJSONObject("evidenceGap").getJSONObject("candidateObservation").put("predicate","read");
         check(ControlCognitivePresentation.nativeResearchQuery(changedObservation)==null,
             "The proposed observation could diverge from the original question");
+        String returnedDoc="Knowledge preserves source.";
+        String returnedPin=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(returnedDoc.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        JSONObject returnedSource=new JSONObject().put("sourceRoot","reviewed/returned-context-research").put("sourceRevision","1")
+            .put("sourceSha256",returnedPin).put("kind","document").put("text",returnedDoc);
+        JSONObject returnedAnswer=runtime.converseReviewedEvidence(new JSONObject(referenceRequest.toString()).put("objectiveId","returned-contextual-research")
+            .put("requestId","returned-contextual-research").put("language","fr").put("text","Quels objets observe Knowledge ?"),
+            unavailableAnswer.getJSONObject("context"),new JSONArray().put(returnedSource),()->true,false,()->false);
+        check("owner-confirmed-contextual-alias".equals(returnedAnswer.getJSONObject("contextInterpretation").opt("basis"))&&
+            "conditional".equals(returnedAnswer.getJSONObject("answers").opt("status"))&&
+            !returnedAnswer.getJSONObject("contextInterpretation").getBoolean("symbolicallyVerified")&&!returnedAnswer.getBoolean("objectiveComplete")&&
+            !returnedAnswer.getJSONObject("answers").getJSONObject("reviewedSourceQuery").getBoolean("sourceTruthIndependentlyEstablished"),
+            "The original confirmed question did not integrate newly returned reviewed claims without asserting them");
+        String returnedReply=ControlCognitivePresentation.interaction(returnedAnswer).text();
+        check(returnedReply.contains("reused the reference")&&returnedReply.contains("reviewed sources suggest")&&
+            returnedReply.toLowerCase(java.util.Locale.ROOT).contains("source")&&returnedReply.contains("not independently verified"),
+            "Ordinary Chat did not render the actual conditional answer under the established reading");
         // A selected image is translated by its real measurement code into
         // typed observations in exactly the same native workspace as other sources.
         byte[] sample={0,0,0,-1,-1,-1,0,0,0,-1,-1,-1};

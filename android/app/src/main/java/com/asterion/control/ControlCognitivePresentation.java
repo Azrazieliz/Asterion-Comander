@@ -727,6 +727,11 @@ public final class ControlCognitivePresentation {
         String outcome=interpreted!=null&&Boolean.TRUE.equals(marker.opt("symbolicallyVerified"))?
             groundedOutcome(envelope,result,answers,false,interpreted):null;
         if(outcome!=null)text.append(ownerSelected?"\n\nUnder your selected reference, ":"\n\nIf that’s what you meant, ").append(outcome);
+        else if(ownerSelected&&answers!=null&&"conditional".equals(answers.opt("status"))){
+            String claims=reviewedConditionalQuery(envelope,result,answers);
+            if(claims!=null)text.append("\n\nUnder your selected reading, ").append(claims);
+            else text.append("\nI don’t have a verified source-based answer to show for that reading.");
+        }
         else if(continuing)text.append("\nI haven’t verified an answer yet.");
         else if(answers!=null&&"inconsistent".equals(answers.opt("status")))
             text.append("\nThe evidence conflicts under that reading.");

@@ -1304,6 +1304,25 @@ fn unknown_relation_is_clarified_from_observed_source_relations_and_reused_for_a
     assert_eq!(gap["externalSearchProposal"]["requiresOwnerReview"],true);
     assert_eq!(gap["externalSearchProposal"]["externalFetchPerformed"],false);
     assert_eq!(unanswered["grounding"]["worldEffectsExecuted"],false);
+    let doc="Nexus preserves source.";
+    let mut returned=request("Quels objets observe Nexus ?","context/returned-research-evidence");returned["language"]=json!("fr");
+    returned["knowledge"]=unanswered["context"]["knowledge"].clone();returned["discourse"]=unanswered["context"]["discourse"].clone();
+    returned["reviewedSources"]=json!([{"sourceRoot":"reviewed/returned-research","sourceRevision":"1",
+        "sourceSha256":control_intelligence::voice::scorer::sha256(doc.as_bytes()),"kind":"document","text":doc}]);
+    let resolved=finish(returned,20000);
+    assert_eq!(resolved["contextInterpretation"]["basis"],"owner-confirmed-contextual-alias","{}",brief(&resolved));
+    assert_eq!(resolved["answers"]["status"],"conditional","{}",brief(&resolved));
+    assert_eq!(resolved["answers"]["reviewedSourceQuery"]["sourceTruthIndependentlyEstablished"],false);
+    let actual=resolved["answers"]["conditionalSolutions"].as_array().unwrap().iter()
+        .flat_map(|row|row["evidence"].as_array().into_iter().flatten()).any(|w|{
+        let roots=w["sources"].as_array().unwrap();
+        w["atom"]["arguments"]==json!(["nexus","source"])&&w["epistemic"]=="hypothesis"&&
+            roots.contains(&json!("reviewed/returned-research"))&&
+            roots.iter().filter_map(Value::as_str).all(|root|!root.starts_with("reviewed/")||root=="reviewed/returned-research")
+    });
+    assert!(actual,"Actual returned document and its original acquired linguistic provenance must be retained: {}",resolved["answers"]["conditionalSolutions"]);
+    assert_eq!(resolved["objectiveComplete"],false);assert_eq!(resolved["contextInterpretation"]["symbolicallyVerified"],false);
+    assert_eq!(resolved["grounding"]["worldEffectsExecuted"],false);
     next["removeSources"]=json!(["project/observed-preserve"]);
     let revoked=finish(next,20000);
     assert_ne!(revoked["contextInterpretation"]["basis"],"owner-confirmed-contextual-alias");
