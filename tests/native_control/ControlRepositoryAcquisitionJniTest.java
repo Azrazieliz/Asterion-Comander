@@ -434,13 +434,14 @@ public final class ControlRepositoryAcquisitionJniTest {
         var coreBuild=source(runtime,"core/build.gradle.kts","","plugins { id(\"org.jetbrains.kotlin.jvm\") }\n");
         var work=tasks(runtime);String index=runtime.submitRetainedRepository("Repository integration","owner/android-kotlin-app","declared-original",List.of(settings,build,main,core,coreBuild,model,bundle));
         JSONObject indexed=await(work,index).getJSONObject("result");
-        check(indexed.getBoolean("complete")&&indexed.getJSONObject("progress").getInt("structuralProfile")==7,"Native Android structure did not finish exact source indexing");
+        check(indexed.getBoolean("complete")&&indexed.getJSONObject("progress").getInt("structuralProfile")==8,"Native Android structure did not finish exact source indexing");
         var reviewed=runtime.reviewedRepository("Repository integration",index,indexed.getString("snapshotDigest"));
         String evidence=reviewed.evidence().toString();
         check(evidence.contains("gradle_android_setting")&&evidence.contains("gradle_project_dependency")&&evidence.contains("gradle_includes_module"),"Original Gradle module and Android declarations did not reach reviewed Work evidence");
         check(evidence.contains("candidate_gradle_project_build")&&evidence.contains("gradle_project_settings_source"),"Original declared Gradle project dependency did not link to retained build source");
         JSONArray links=indexed.getJSONArray("links");boolean exactModule=false;for(int i=0;i<links.length();i++){JSONObject link=links.getJSONObject(i);if("gradle-project-link".equals(link.opt("kind"))&&"app/build.gradle.kts".equals(link.opt("path"))&&":core".equals(link.opt("target"))&&link.getJSONArray("candidateSourcePaths").toString().contains("core/build.gradle.kts")&&!link.getBoolean("dependencyResolutionObserved"))exactModule=true;}
         check(exactModule,"Exact Gradle project source candidate missing or runtime resolution was manufactured");
+        check(evidence.contains("candidate_gradle_source_module")&&evidence.contains("candidate_gradle_source_build"),"Reviewed Work did not recover actual declared source-module candidates");
         check(evidence.contains("kotlin_declared_annotation")&&evidence.contains("androidx.compose.runtime.Composable")&&evidence.contains("kotlin_declared_supertype")&&evidence.contains("ComponentActivity"),"Kotlin original UI and activity declaration relationships did not reach Work evidence");
         check(evidence.contains("kotlin_declared_invocation")&&evidence.contains("formatTitle")&&evidence.contains("setContent"),"Actual Kotlin calls did not reach Work evidence");
         check(evidence.contains("kotlin_declared_parameter_type")&&evidence.contains("candidate_kotlin_type_source")&&evidence.contains("android.os.Bundle")&&evidence.contains("app.core.State"),"Exact Kotlin generic and cross-language type candidates did not reach shared Work evidence");
@@ -464,6 +465,13 @@ public final class ControlRepositoryAcquisitionJniTest {
         JSONObject entry=new JSONObject().put("language","kotlin").put("path",badge.path()).put("symbol","badge").put("parameterTypes",new JSONArray().put("Boolean"));
         String contracts=runtime.submitRepositoryContracts(index,digest,entry);JSONObject contractResult=await(work,contracts).getJSONObject("result");
         check("contracts-discovered".equals(contractResult.opt("state"))&&contractResult.getJSONArray("contracts").length()==3,"Actual Kotlin original source assertions did not enter the contract engine: "+contractResult.opt("state"));
+        var admission=runtime.reviewedRepository("Repository integration",index,digest);
+        JSONObject draftPlan=new JSONObject().put("kind","local-work").put("capability","repository.prepare_draft").put("inputs",new JSONObject());
+        JSONObject assessPlan=new JSONObject(draftPlan.toString()).put("capability","repository.maintain");
+        var lease=admission.lease();
+        JSONObject draftRequest=ControlReviewedLocalWork.request(draftPlan,lease.tasks(),lease.store(),lease.taskId(),lease.digest());
+        JSONObject assessmentRequest=ControlReviewedLocalWork.request(assessPlan,lease.tasks(),lease.store(),lease.taskId(),lease.digest());
+        check(draftRequest.getBoolean("reviewedDraftContinuationAuthorized")&&!assessmentRequest.has("reviewedDraftContinuationAuthorized")&&ControlRepositoryEvidence.capabilityObservation(admission,draftPlan,"{}")!=null,"Explicit isolated correction capability was not admitted or ordinary assessment acquired extra authority");
         String workId=runtime.submitRepositoryMaintenance(index,digest,true);JSONObject result=await(work,workId).getJSONObject("result");
         check("maintenance-assessment-completed".equals(result.opt("state"))&&!result.getBoolean("publicationAuthorized"),"Actual Kotlin maintenance did not settle without publication");
         JSONObject target=null;JSONArray rows=result.getJSONArray("entries");for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);if("badge".equals(row.getJSONObject("entry").opt("symbol")))target=row;}

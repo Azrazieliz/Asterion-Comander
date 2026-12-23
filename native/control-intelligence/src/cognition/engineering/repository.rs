@@ -1005,12 +1005,13 @@ fn source_language(path:&str)->&str{
         "js"|"mjs"|"cjs"=>"javascript","ts"|"tsx"|"mts"|"cts"=>"typescript",_=>"unresolved",
     }
 }
-fn index_links(unit:&Value)->impl Iterator<Item=(&'static str,&Value)>{
+fn index_links(unit:&Value,gradle_available:bool)->impl Iterator<Item=(&'static str,&Value)>{
     unit["calls"].as_array().into_iter().flatten().map(|r|("call-site",r))
         .chain(unit["dependencies"].as_array().into_iter().flatten().map(|r|("import",r)))
         .chain(unit["file"]["gradleStructure"]["declarations"].as_array().into_iter().flatten()
             .filter(|r|r["kind"]=="included-project"||r["kind"]=="dependency"&&r["dependency"]["kind"]=="project").map(|r|("gradle-project-link",r)))
         .chain(unit["file"]["kotlinTypeReferences"].as_array().into_iter().flatten().map(|r|("kotlin-type-reference",r)))
+        .chain((gradle_available&&unit["status"]=="indexed"&&matches!(unit["language"].as_str(),Some("kotlin"|"java"|"c"|"cpp"))&&!unit["file"]["gradleStructure"].is_object()).then_some(("gradle-source-owner",&unit["file"])).into_iter())
 }
 fn indexed_import(manifest:&[Value],row:&Value,unit:&Value,java:&crate::reasoning::source::JavaSourceIndex,kotlin:&crate::reasoning::source::kotlin::KotlinSourceIndex)->Value{
     let mut candidates=BTreeSet::new();
@@ -1072,7 +1073,7 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             ||state.work!=(state.cursor.saturating_add(state.link_cursor) as u64).saturating_add(state.reindexed_units)
             ||state.kotlin_reindex.windows(2).any(|pair|pair[0]>=pair[1])||state.kotlin_reindex.iter().any(|&i|i>=state.cursor)
             ||state.units.iter().zip(&state.manifest).any(|(unit,pin)|unit["path"]!=pin["path"]||unit["sourceSha256"]!=pin["sourceSha256"]||unit["language"]!=pin["language"]||unit["module"]!=pin["module"])
-            ||state.link_cursor>state.units.iter().map(|u|index_links(u).count()).sum::<usize>()
+            ||state.link_cursor>state.units.iter().map(|u|index_links(u,state.units.iter().any(|unit|unit["file"]["gradleStructure"]["kind"]=="settings")).count()).sum::<usize>()
             ||(state.cursor<manifest.len()&&state.link_cursor!=0){
             return Err("E_REVISION: repository index continuation inputs changed".into());
         }
@@ -1114,9 +1115,14 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             state.kotlin_reindex.extend(stale);state.kotlin_reindex.sort_unstable();state.kotlin_reindex.dedup();
             if !state.kotlin_reindex.is_empty(){state.prior_legacy_work=state.prior_legacy_work.saturating_add(state.link_cursor as u64);state.work=state.work.saturating_sub(state.link_cursor as u64);state.link_cursor=0;state.links.clear();}
             state.structural_profile=7;
-        }else if state.structural_profile!=7{return Err("E_REVISION: unsupported repository structural index profile".into());}
+        }
+        if state.structural_profile==7{
+            if state.units.iter().any(|u|u["file"]["gradleStructure"]["kind"]=="settings"){
+                state.prior_legacy_work=state.prior_legacy_work.saturating_add(state.link_cursor as u64);state.work=state.work.saturating_sub(state.link_cursor as u64);state.link_cursor=0;state.links.clear();
+            }state.structural_profile=8;
+        }else if state.structural_profile!=8{return Err("E_REVISION: unsupported repository structural index profile".into());}
         state
-    }else{RepositoryIndex{schema:"asterion.control.repository-index/1".into(),repository_id,revision,snapshot_digest,manifest,cursor:0,units:vec![],link_cursor:0,links:vec![],work:0,structural_profile:7,prior_legacy_work:0,kotlin_reindex:vec![],reindexed_units:0}};
+    }else{RepositoryIndex{schema:"asterion.control.repository-index/1".into(),repository_id,revision,snapshot_digest,manifest,cursor:0,units:vec![],link_cursor:0,links:vec![],work:0,structural_profile:8,prior_legacy_work:0,kotlin_reindex:vec![],reindexed_units:0}};
     let start=state.work;let reindexed_before=state.reindexed_units;let mut blocker=Value::Null;
     let mut resident=super::resident_bytes(&serde_json::to_value(&state).map_err(|e|e.to_string())?)?.saturating_mul(4).saturating_add(snapshot_bytes);
     // Only the incompatible Kotlin units are reacquired; previously
@@ -1153,7 +1159,8 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if retained>available{blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(retained)});break;}
         resident=resident.saturating_add(retained);state.units.push(unit);state.cursor+=1;state.work=state.work.checked_add(1).ok_or("E_RESOURCE: repository index work counter")?;
     }
-    let total_links=state.units.iter().map(|unit|index_links(unit).count()).sum::<usize>();
+    let gradle_available=state.units.iter().any(|unit|unit["file"]["gradleStructure"]["kind"]=="settings");
+    let total_links=state.units.iter().map(|unit|index_links(unit,gradle_available).count()).sum::<usize>();
     let java_bytes=state.units.iter().filter(|u|u["language"]=="java"||u["language"]=="kotlin").try_fold(0u64,|sum,u|Ok::<u64,String>(sum.saturating_add(super::resident_bytes(&u["file"][if u["language"]=="java"{"javaNamespace"}else{"kotlinNamespace"}])?.saturating_mul(4)).saturating_add((u["file"]["symbols"].as_array().map_or(0,Vec::len)as u64).saturating_mul(768))))?;
     let gradle_bytes=state.units.iter().filter(|u|u["file"]["gradleStructure"].is_object()).try_fold(0u64,|sum,u|Ok::<u64,String>(sum.saturating_add(super::resident_bytes(&u["file"]["gradleStructure"])?.saturating_mul(4))))?;
     let index_bytes=(total_links as u64).saturating_mul(40).saturating_add(gradle_bytes).saturating_add(state.units.iter()
@@ -1177,11 +1184,11 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         let java=crate::reasoning::source::JavaSourceIndex::new(state.units.iter().map(|u|&u["file"]));
         let kotlin=crate::reasoning::source::kotlin::KotlinSourceIndex::new(state.units.iter().map(|u|&u["file"]));
         let gradle=crate::reasoning::source::gradle_kotlin::ProjectIndex::new(state.units.iter());
-        let rows=state.units.iter().flat_map(|u|index_links(u).map(move |(kind,row)|(u,kind,row))).collect::<Vec<_>>();
+        let rows=state.units.iter().flat_map(|u|index_links(u,gradle_available).map(move |(kind,row)|(u,kind,row))).collect::<Vec<_>>();
         while state.work-start<work_grant&&state.link_cursor<total_links{
             if cancel.load(Ordering::Acquire){blocker=json!({"kind":"interrupted"});break;}
             let (unit,kind,row)=rows[state.link_cursor];
-            let link=if kind=="import"{indexed_import(&state.manifest,row,unit,&java,&kotlin)}else if kind=="gradle-project-link"{gradle.link(unit,row)}else if kind=="kotlin-type-reference"{
+            let link=if kind=="import"{indexed_import(&state.manifest,row,unit,&java,&kotlin)}else if kind=="gradle-project-link"{gradle.link(unit,row)}else if kind=="gradle-source-owner"{gradle.owner(unit)}else if kind=="kotlin-type-reference"{
                 let scope=kotlin.type_scope(unit["path"].as_str().unwrap_or(""),row);json!({"kind":"kotlin-type-reference","path":row["path"],"line":row["line"],"owner":row["owner"],"role":row["role"],"target":row["writtenName"],"qualifiedName":row["qualifiedName"],"nullable":row["nullable"],"candidateSymbols":scope["candidateSymbols"],"resolution":scope["state"],"runtimeBindingEstablished":false})
             }else{
                 let target=row["target"].as_str().unwrap_or("");

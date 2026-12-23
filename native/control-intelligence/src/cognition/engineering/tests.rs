@@ -979,6 +979,11 @@ fun Screen() { Text(formatTitle("example")) }
     let other=links.iter().find(|r|r["kind"]=="gradle-project-link"&&r["path"]=="app/build.gradle.kts"&&r["target"]==":other").unwrap();
     assert_eq!(other["candidateSourcePaths"],json!(["vendor/other/build.gradle.kts"]));
     assert!(settings.iter().any(|r|r["module"]==":other"&&r["value"]["path"]=="vendor/other"&&r["staticLiteralBindings"]["module"]=="other"));
+    let app_owner=links.iter().find(|r|r["kind"]=="gradle-source-owner"&&r["path"]=="app/src/Main.kt").unwrap();
+    assert_eq!(app_owner["ownerCandidates"][0]["module"],":app");assert_eq!(app_owner["ownerCandidates"][0]["candidateBuildPaths"],json!(["app/build.gradle.kts"]));
+    let core_owner=links.iter().find(|r|r["kind"]=="gradle-source-owner"&&r["path"]=="modules/core/Format.kt").unwrap();
+    assert_eq!(core_owner["ownerCandidates"][0]["module"],":core");assert_eq!(core_owner["ownerCandidates"][0]["candidateBuildPaths"],json!(["modules/core/build.gradle.kts"]));
+    assert_eq!(core_owner["dependencyResolutionObserved"],false);
     assert!(links.iter().any(|r|r["kind"]=="gradle-project-link"&&r["path"]=="settings.gradle.kts"&&r["target"]==":app"&&r["candidateSourcePaths"]==json!(["app/build.gradle.kts"])));
     assert_eq!(completed["ambientCodeExecuted"],false);
 }

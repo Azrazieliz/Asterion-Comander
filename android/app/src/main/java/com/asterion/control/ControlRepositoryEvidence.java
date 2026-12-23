@@ -211,6 +211,14 @@ final class ControlRepositoryEvidence {
                     String other=roots.get(candidates.optString(j));if(other!=null)fact(pathFacts.get(path),pathSeen.get(path),root,"candidate_gradle_project_build","hypothesis",target,other);
                 }continue;
             }
+            if("gradle-source-owner".equals(link.opt("kind"))&&Boolean.FALSE.equals(link.opt("buildExecutionObserved"))&&Boolean.FALSE.equals(link.opt("dependencyResolutionObserved"))){
+                JSONArray owners=link.optJSONArray("ownerCandidates");for(int j=0;owners!=null&&j<owners.length();j++){
+                    JSONObject owner=owners.getJSONObject(j);String module=owner.getString("module"),settings=roots.get(owner.optString("settingsSourcePath"));
+                    if(settings!=null)fact(pathFacts.get(path),pathSeen.get(path),root,"candidate_gradle_source_module","hypothesis",module,settings,owner.getString("directory"));
+                    if(owner.opt("conventionalSourceSet") instanceof String set&&!set.isBlank()&&Boolean.FALSE.equals(owner.opt("sourceSetResolvedByBuild")))fact(pathFacts.get(path),pathSeen.get(path),root,"candidate_gradle_source_set","hypothesis",module,set);
+                    JSONArray builds=owner.optJSONArray("candidateBuildPaths");for(int k=0;builds!=null&&k<builds.length();k++){String build=roots.get(builds.optString(k));if(build!=null)fact(pathFacts.get(path),pathSeen.get(path),root,"candidate_gradle_source_build","hypothesis",module,build);}
+                }continue;
+            }
             if("kotlin-type-reference".equals(link.opt("kind"))){
                 String owner=root+":declaration:"+link.optString("owner");binary(pathFacts.get(path),pathSeen.get(path),root,"kotlin_declared_type_reference",owner,new JSONObject().put("name",target).put("qualifiedName",link.opt("qualifiedName")).put("role",link.opt("role")).put("nullable",link.opt("nullable")));
                 JSONArray candidates=link.optJSONArray("candidateSymbols");for(int j=0;candidates!=null&&j<candidates.length();j++){

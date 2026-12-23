@@ -24,6 +24,7 @@ final class ControlReviewedLocalWork {
     }
     private static final java.util.List<Capability> CAPABILITIES=java.util.List.of(
         new Capability("repository.maintain",ControlRepositoryAcquisition.MAINTENANCE_OPERATION,"Assess and repair original contracts","Assess mapped source entries against original tests and construct conditional repair proposals.",new String[]{}),
+        new Capability("repository.prepare_draft",ControlRepositoryAcquisition.MAINTENANCE_OPERATION,"Prepare an isolated repository correction","Assess original contracts, construct source repairs, automatically assemble and independently assess a compatible isolated draft, and index its candidate source. No publication or installation.",new String[]{}),
         new Capability("repository.maintain_entry",ControlRepositoryAcquisition.MAINTENANCE_OPERATION,"Assess and repair a selected source entry","Assess one exact mapped function against its original source-authored contracts, using the whole reviewed repository reference context; construct only evidence-supported isolated repair candidates.",new String[]{"entry"}),
         new Capability("repository.contracts",ControlRepositoryAcquisition.CONTRACT_OPERATION,"Recover original test contracts","Recover exact source-authored contracts for the selected entry.",new String[]{"entry"}),
         new Capability("repository.compute",ControlRepositoryAcquisition.EXECUTE_OPERATION,"Compute from original source","Purely evaluate a selected source entry with supplied typed input; no ambient code.",new String[]{"entry","input"}));
@@ -41,6 +42,7 @@ final class ControlReviewedLocalWork {
         JSONObject inputs=plan.getJSONObject("inputs");
         return switch(capability.id()){
             case "repository.maintain"->ControlRepositoryAcquisition.maintenanceRequest(tasks,store,index,digest);
+            case "repository.prepare_draft"->ControlRepositoryAcquisition.maintenanceRequest(tasks,store,index,digest).put("reviewedDraftContinuationAuthorized",true);
             case "repository.maintain_entry"->ControlRepositoryAcquisition.maintenanceEntryRequest(tasks,store,index,digest,inputs.getJSONObject("entry"));
             case "repository.contracts"->ControlRepositoryAcquisition.contractsRequest(tasks,store,index,digest,inputs.getJSONObject("entry"));
             case "repository.compute"->ControlRepositoryAcquisition.executionRequest(tasks,store,index,digest,inputs.getJSONObject("entry"),inputs.get("input"));

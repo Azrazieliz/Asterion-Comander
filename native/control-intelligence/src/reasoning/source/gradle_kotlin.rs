@@ -153,6 +153,22 @@ impl ProjectIndex{
         }
         result
     }
+    pub(crate) fn owner(&self,unit:&Value)->Value{
+        let path=unit["path"].as_str().unwrap_or("");let directory=source_dir(path);
+        let mut candidates=vec![];let mut best=None;
+        for(root_dir,root)in &self.roots{for(module,default)in &root.modules{
+            let relative=match root.mappings.get(module){Some(mappings)=>mappings.last().and_then(Option::as_ref),None=>default.as_ref()};
+            let Some(full)=relative.and_then(|relative|relative_project_path(root_dir,relative))else{continue;};
+            if !full.is_empty()&&directory!=full&& !directory.strip_prefix(full.as_str()).is_some_and(|tail|tail.starts_with('/')){continue;}
+            let score=(full.len(),root_dir.len());if best.is_some_and(|prior|prior>score){continue;}
+            if best.is_none_or(|prior|prior<score){candidates.clear();best=Some(score);}
+            let builds=["build.gradle.kts","build.gradle"].into_iter().map(|name|root_join(&full,name)).filter(|candidate|self.build_paths.contains(candidate)).collect::<Vec<_>>();
+            let relative_path=if full.is_empty(){path}else{path.strip_prefix(full.as_str()).unwrap_or(path).trim_start_matches('/')};
+            let source_set=relative_path.strip_prefix("src/").and_then(|tail|tail.split_once('/')).map(|(set,_)|set);
+            candidates.push(json!({"module":module,"directory":full,"settingsSourcePath":root.settings_path,"candidateBuildPaths":builds,"conventionalSourceSet":source_set,"sourceSetResolvedByBuild":false}));
+        }}
+        json!({"kind":"gradle-source-owner","path":path,"target":path,"ownerCandidates":candidates,"resolution":if candidates.is_empty(){"unresolved"}else if candidates.len()==1{"declared-directory-source-candidate"}else{"ambiguous"},"runtimeBindingEstablished":false,"buildExecutionObserved":false,"dependencyResolutionObserved":false})
+    }
     pub(crate) fn link(&self,unit:&Value,row:&Value)->Value{
         let path=unit["path"].as_str().unwrap_or("");let module=row["module"].as_str().or_else(||row["dependency"]["module"].as_str()).unwrap_or("");
         let directory=source_dir(path);let settings=row["kind"]=="included-project";
