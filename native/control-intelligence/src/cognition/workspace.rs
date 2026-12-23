@@ -1761,8 +1761,12 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             experience(s,"language.realize",result["progress"]["grantWork"].as_u64().unwrap_or(0),(result["state"]!="suspended").then_some(result["state"]=="realized"),s.response_meanings[s.response_index].clone());
             if result["state"]=="suspended"{s.pending=Some(result["generationCheckpoint"].clone());s.blocker=json!({"kind":result["suspension"],"detail":result["verificationDiagnostic"],"policyBoundary":result["policyBoundary"]});}
             else if result["state"]=="realized"{s.responses.push(result);s.pending=None;s.response_index+=1;s.blocker=Value::Null;}
-            else if let Some(clause)=dialogue::render(s){
+            else if let Some(clause)=dialogue::render(s).or_else(||joint_meaning::render_confirmed_original_statement(s,&s.response_meanings[s.response_index])){
                 s.responses.push(clause);s.pending=None;s.response_index+=1;s.blocker=Value::Null;
+            }
+            else if s.answers["status"]=="unknown"&&s.answers["closureComplete"]==true&&s.meaning["act"]=="query"&&s.language=="en"&&matches!(s.meaning["composition"].as_str(),Some("owner-confirmed-source-semantic-hypothesis/1"|"independently-learned-semantic-frame/1")){
+                s.responses.push(json!({"text":"I understand the relationship you're asking about, but I don't have verified evidence for an answer yet.","basis":"completed-source-query-evidence-gap","relationshipEstablished":false}));
+                s.pending=None;s.response_index+=1;s.blocker=Value::Null;
             }
             else{reject(s,"expressive-knowledge",json!({"communicativeState":s.response_meanings[s.response_index],"generation":result}));}
         },

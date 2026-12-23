@@ -160,6 +160,39 @@ pub(super) fn bank<'a>(s:&'a Interaction,structure:&control_language_structure::
 fn valid_frame_revision(s:&Interaction,value:&Value)->bool{
     value==control_language_structure::embedded_meaning::FRAME_REVISION||s.learning.source_semantic.active_bank(&s.model["revision"]).is_some_and(|bank|value==bank.revision.as_str())
 }
+/// Induce a local word-form edit from two chronological, distinct original
+/// owner-confirmed lexical roles, then test it against subsequent applicable
+/// source-disjoint forms. Neither the current proposed word nor any held
+/// behavior is permitted to select or change the edit.
+fn independent_role_morphology(s:&Interaction,role:&Value)->Option<Value>{
+    #[derive(Clone)]struct Form{surface:String,value:String,source:String,confirmation:String}
+    fn edit(surface:&str,value:&str)->Option<(String,String)>{
+        let prefix=surface.chars().zip(value.chars()).take_while(|(a,b)|a==b).count();if prefix<2{return None;}
+        let remove=surface.chars().skip(prefix).collect::<String>();let append=value.chars().skip(prefix).collect::<String>();
+        if remove.is_empty()||remove.chars().count()>4||append.chars().count()>4{return None;}Some((remove,append))
+    }
+    let apply=|form:&str,remove:&str,append:&str|->Option<String>{let stem=form.strip_suffix(remove)?;if stem.chars().count()<2{return None;}Some(format!("{stem}{append}"))};
+    let surface=role["originalSurface"].as_str()?.to_lowercase();let value=role["value"].as_str()?.to_lowercase();
+    if !surface.chars().all(char::is_alphabetic)||!value.chars().all(char::is_alphabetic){return None;}
+    let feedback=&s.learning.source_semantic;let mut observed=vec![];let mut forms=BTreeSet::new();let mut sources=BTreeSet::new();
+    for id in &feedback.order{let Some(row)=feedback.observations.get(id)else{continue;};
+        if row["ownerMeaningConfirmed"]!=true||row["languageModelRevision"]!=s.model["revision"]||row["meaning"]["act"]!="query"{continue;}
+        let original=row["originalText"].as_str()?;let source=row["originalSource"].as_str()?;let confirmation=row["confirmationSource"].as_str()?;
+        if source==confirmation||!registered_utterance(source)||!registered_utterance(confirmation)||sources.contains(source)||sources.contains(confirmation)||row["originalSha256"]!=asterion_store::persistence::hash(original.as_bytes()){continue;}
+        let previous=row["hypothesis"]["resolvedRoles"].as_array().into_iter().flatten().find(|p|p["pointer"]==role["pointer"]&&p["observedDependencyPath"]==role["observedDependencyPath"]&&matches!(p["basis"].as_str(),Some("learned-lemma-hypothesis"|"learned-morphology-hypothesis"|"source-predicate-lemma-hypothesis")));
+        let Some(previous)=previous else{continue;};let old_surface=previous["originalSurface"].as_str()?.to_lowercase();let old_value=previous["value"].as_str()?.to_lowercase();
+        if old_surface==surface||old_surface==old_value||!old_surface.chars().all(char::is_alphabetic)||!old_value.chars().all(char::is_alphabetic)||!forms.insert(old_surface.clone()){continue;}
+        sources.insert(source.to_owned());sources.insert(confirmation.to_owned());observed.push(Form{surface:old_surface,value:old_value,source:source.into(),confirmation:confirmation.into()});
+    }
+    let first=observed.first()?;let second=observed.get(1)?;let (remove,append)=edit(&first.surface,&first.value)?;
+    if edit(&second.surface,&second.value)!=Some((remove.clone(),append.clone())){return None;}
+    let describe=|row:&Form|json!({"originalSource":row.source,"confirmationSource":row.confirmation,"originalSurface":row.surface,"lexicalValue":row.value});
+    let mut held=vec![];for row in observed.iter().skip(2){if let Some(prediction)=apply(&row.surface,&remove,&append){if prediction!=row.value{return None;}held.push(describe(row));}}
+    if held.is_empty()||apply(&surface,&remove,&append).as_deref()!=Some(&value){return None;}
+    Some(json!({"basis":"independently-assessed-original-word-form-edit/1","removedSuffix":remove,"appendedSuffix":append,
+        "fitSources":[describe(first),describe(second)],"independentHeldSources":held,"currentSurface":surface,"lexicalValue":value,"semanticRole":role["pointer"],
+        "morphologyGeneralizationEstablished":true,"independentGeneralLanguageQualified":false,"currentExampleFitted":false}))
+}
 /// A previously owner-confirmed lexical role can ground the same original
 /// word-form in a new structural context. This is not exact utterance replay:
 /// the current independent frame must bind every role and every constraint,
@@ -184,7 +217,7 @@ fn confirmed_lexical_roles(s:&Interaction,proof:&Value)->Option<Vec<Value>>{
                 found.push(json!({"originalSource":source,"confirmationSource":confirmation,"originalSurface":role["originalSurface"],"semanticRole":role["pointer"],"lexicalValue":role["value"],"originalRoleConfirmed":true,"morphologyGeneralizationEstablished":false}));
             }
         }
-        if found.is_empty(){return None;}evidence.extend(found);
+        if found.is_empty(){evidence.push(independent_role_morphology(s,role)?);}else{evidence.extend(found);}
     }
     (!evidence.is_empty()).then_some(evidence)
 }
@@ -290,6 +323,28 @@ pub(super) fn choose(s:&mut Interaction,grant:&Value)->Result<bool,String>{
     clear(s);s.pending=None;s.answers=Value::Null;s.blocker=Value::Null;s.phase="interpret".into();
     remember_feedback(s,body,choice,proof,meaning)?;
     experience(s,"language.owner-source-semantic-clarification",1,Some(true),Value::Null);Ok(true)
+}
+
+/// A novel predicate may have verified symbolic meaning before the owned
+/// surface generator has learned a corresponding verb form. An exact owner
+/// assertion already present in the verified answer is independent original
+/// response evidence, not a synthesized or memorized prompt answer.
+pub(super) fn render_confirmed_original_statement(s:&Interaction,communicative:&Value)->Option<Value>{
+    if s.language!="en"||communicative["act"]!="assert"||s.answers["status"]!="supported"||s.answers["closureComplete"]!=true||
+        !s.answers["conflicts"].as_array().is_some_and(Vec::is_empty){return None;}
+    let target=atoms(communicative).ok()?;if target.is_empty()||target.iter().any(|a|a.validate(true).is_err()){return None;}
+    let target_keys=target.iter().map(Atom::key).collect::<BTreeSet<_>>();
+    for id in s.learning.source_semantic.order.iter().rev(){let Some(row)=s.learning.source_semantic.observations.get(id)else{continue;};
+        if row["ownerMeaningConfirmed"]!=true||row["languageModelRevision"]!=s.model["revision"]||row["meaning"]["act"]!="assert"{continue;}
+        let(Some(original),Some(source),Some(confirmation))=(row["originalText"].as_str(),row["originalSource"].as_str(),row["confirmationSource"].as_str())else{continue;};
+        if source==confirmation||!registered_utterance(source)||!registered_utterance(confirmation)||row["originalSha256"]!=asterion_store::persistence::hash(original.as_bytes()){continue;}
+        let Ok(statement)=atoms(&row["meaning"])else{continue;};if statement.iter().map(Atom::key).collect::<BTreeSet<_>>()!=target_keys{continue;}
+        let source_bound=target.iter().all(|atom|s.answers["solutions"].as_array().into_iter().flatten().flat_map(|solution|solution["evidence"].as_array().into_iter().flatten()).any(|ev|{
+            ev["atom"]==json!(atom)&&ev["supportsRequestedPolarity"]==true&&matches!(ev["epistemic"].as_str(),Some("trusted"|"observed"|"verified"))&&
+                ev["sources"].as_array().is_some_and(|roots|roots.iter().any(|r|r==source)&&roots.iter().any(|r|r==confirmation))
+        }));
+        if source_bound{return Some(json!({"text":original,"basis":"exact-owner-confirmed-statement","sourceRoots":[source,confirmation],"symbolicallyVerified":true,"independentSurfaceGenerationEstablished":false}));}
+    }None
 }
 
 fn feedback_receipt(s:&mut Interaction,mut receipt:Value){
