@@ -149,7 +149,8 @@ final class ControlAssistantMemory {
             .put("taskId",ref.taskId()).put("name",ref.name()).put("snapshotDigest",ref.snapshotDigest()));
         JSONArray work=new JSONArray();for(AssistantProjectSelection.WorkRef ref:selected.work)work.put(new JSONObject()
             .put("taskId",ref.taskId()).put("name",ref.name()).put("resultDigest",ref.resultDigest()).put("modelRevision",ref.modelRevision()));
-        return new JSONObject().put("project",selected.project).put("sources",rows).put("repositories",repositories).put("work",work);
+        JSONArray captures=new JSONArray();for(AssistantProjectSelection.Ref ref:selected.captures)captures.put(new JSONObject().put("id",ref.id()).put("name",ref.name()).put("sha256",ref.sha256()).put("bytes",ref.bytes()));
+        return new JSONObject().put("project",selected.project).put("sources",rows).put("repositories",repositories).put("work",work).put("browser_captures",captures);
     }
     private static AssistantProjectSelection decodeReviewedSelection(JSONObject value)throws Exception{
         if(value==null)return null;
@@ -163,7 +164,9 @@ final class ControlAssistantMemory {
         JSONArray workRows=value.optJSONArray("work");ArrayList<AssistantProjectSelection.WorkRef> work=new ArrayList<>();
         for(int i=0;workRows!=null&&i<workRows.length();i++){JSONObject r=workRows.getJSONObject(i);
             work.add(new AssistantProjectSelection.WorkRef(r.getString("taskId"),r.getString("name"),r.getString("resultDigest"),r.optString("modelRevision","")));}
-        return new AssistantProjectSelection(value.getString("project"),refs,repositories,work);
+        JSONArray captureRows=value.optJSONArray("browser_captures");ArrayList<AssistantProjectSelection.Ref> captures=new ArrayList<>();
+        for(int i=0;captureRows!=null&&i<captureRows.length();i++){JSONObject r=captureRows.getJSONObject(i);captures.add(new AssistantProjectSelection.Ref(r.getString("id"),r.getString("name"),r.getString("sha256"),r.getLong("bytes")));}
+        return new AssistantProjectSelection(value.getString("project"),refs,repositories,work,captures);
     }
     static JSONArray projectSources(Context c,String project)throws Exception{
         synchronized(LOCK){

@@ -14,6 +14,8 @@ final class AssistantProjectSelection {
     }
     final String project;
     final List<Ref> refs;
+    // Explicitly reviewed Browser Research sources remain in their original owner.
+    final List<Ref> captures;
     final List<RepositoryRef> repositories;
     final List<WorkRef> work;
     AssistantProjectSelection(String project,List<Ref> refs){
@@ -22,14 +24,17 @@ final class AssistantProjectSelection {
     AssistantProjectSelection(String project,List<Ref> refs,List<RepositoryRef> repositories){
         this(project,refs,repositories,List.of());
     }
-    AssistantProjectSelection(String project,List<Ref> refs,List<RepositoryRef> repositories,List<WorkRef> work){
-        if(project==null||project.isBlank()||refs==null||repositories==null||work==null||(refs.isEmpty()&&repositories.isEmpty()&&work.isEmpty()))throw new IllegalArgumentException("empty_project_selection");
+    AssistantProjectSelection(String project,List<Ref> refs,List<RepositoryRef> repositories,List<WorkRef> work){this(project,refs,repositories,work,List.of());}
+    AssistantProjectSelection(String project,List<Ref> refs,List<RepositoryRef> repositories,List<WorkRef> work,List<Ref> captures){
+        if(project==null||project.isBlank()||refs==null||repositories==null||work==null||captures==null||(refs.isEmpty()&&repositories.isEmpty()&&work.isEmpty()&&captures.isEmpty()))throw new IllegalArgumentException("empty_project_selection");
         HashSet<String> ids=new HashSet<>();
         for(Ref r:refs){
             if(r==null||r.id()==null||!r.id().matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")||
                 r.name()==null||r.name().isBlank()||r.sha256()==null||!r.sha256().matches("[0-9a-f]{64}")||
                 r.bytes()<0||!ids.add(r.id()))throw new IllegalArgumentException("invalid_project_source_selection");
         }
+        HashSet<String> captureIds=new HashSet<>();
+        for(Ref r:captures){if(r==null||r.id()==null||!r.id().matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")||r.name()==null||r.name().isBlank()||r.sha256()==null||!r.sha256().matches("[0-9a-f]{64}")||r.bytes()<0||!captureIds.add(r.id()))throw new IllegalArgumentException("invalid_browser_capture_selection");}
         HashSet<String> taskIds=new HashSet<>();
         for(RepositoryRef repository:repositories){
             if(repository==null||repository.taskId()==null||!repository.taskId().matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")||
@@ -45,16 +50,17 @@ final class AssistantProjectSelection {
                 selected.modelSelected()&&!selected.modelRevision().matches("[0-9a-f]{64}"))throw new IllegalArgumentException("invalid_work_selection");
             if(selected.modelSelected()&&++modelCount>1)throw new IllegalArgumentException("multiple_reviewed_native_models");
         }
-        this.project=project;this.refs=List.copyOf(refs);this.repositories=List.copyOf(repositories);this.work=List.copyOf(work);
+        this.project=project;this.refs=List.copyOf(refs);this.captures=List.copyOf(captures);this.repositories=List.copyOf(repositories);this.work=List.copyOf(work);
     }
     AssistantProjectSelection withoutNativeModel(){
         java.util.ArrayList<WorkRef> ordinary=new java.util.ArrayList<>();for(WorkRef row:work)if(!row.modelSelected())ordinary.add(row);
-        return refs.isEmpty()&&repositories.isEmpty()&&ordinary.isEmpty()?null:new AssistantProjectSelection(project,refs,repositories,ordinary);
+        return refs.isEmpty()&&captures.isEmpty()&&repositories.isEmpty()&&ordinary.isEmpty()?null:new AssistantProjectSelection(project,refs,repositories,ordinary,captures);
     }
     static AssistantProjectSelection combine(AssistantProjectSelection first,AssistantProjectSelection second){
         if(first==null)return second;if(second==null)return first;
         if(!first.project.equals(second.project))throw new SecurityException("pinned_project_selection_scope");
         java.util.LinkedHashMap<String,Ref> docs=new java.util.LinkedHashMap<>();
+        java.util.LinkedHashMap<String,Ref> captures=new java.util.LinkedHashMap<>();
         java.util.LinkedHashMap<String,RepositoryRef> repos=new java.util.LinkedHashMap<>();
         java.util.LinkedHashMap<String,WorkRef> work=new java.util.LinkedHashMap<>();
         for(AssistantProjectSelection selection:new AssistantProjectSelection[]{first,second}){
@@ -62,6 +68,7 @@ final class AssistantProjectSelection {
                 Ref previous=docs.putIfAbsent(row.id(),row);
                 if(previous!=null&&(!previous.sha256().equals(row.sha256())||previous.bytes()!=row.bytes()))throw new SecurityException("pinned_source_revision_conflict");
             }
+            for(Ref row:selection.captures){Ref previous=captures.putIfAbsent(row.id(),row);if(previous!=null&&(!previous.sha256().equals(row.sha256())||previous.bytes()!=row.bytes()))throw new SecurityException("pinned_capture_revision_conflict");}
             for(RepositoryRef row:selection.repositories){
                 RepositoryRef previous=repos.putIfAbsent(row.taskId(),row);
                 if(previous!=null&&!previous.snapshotDigest().equals(row.snapshotDigest()))throw new SecurityException("pinned_repository_revision_conflict");
@@ -75,11 +82,11 @@ final class AssistantProjectSelection {
                 }
             }
         }
-        return new AssistantProjectSelection(first.project,List.copyOf(docs.values()),List.copyOf(repos.values()),List.copyOf(work.values()));
+        return new AssistantProjectSelection(first.project,List.copyOf(docs.values()),List.copyOf(repos.values()),List.copyOf(work.values()),List.copyOf(captures.values()));
     }
-    boolean contains(String id){return refs.stream().anyMatch(r->r.id().equals(id));}
+    boolean contains(String id){return refs.stream().anyMatch(r->r.id().equals(id))||captures.stream().anyMatch(r->r.id().equals(id));}
     long bytes(){
-        long count=0;for(Ref r:refs)count=Math.addExact(count,r.bytes());return count;
+        long count=0;for(Ref r:refs)count=Math.addExact(count,r.bytes());for(Ref r:captures)count=Math.addExact(count,r.bytes());return count;
     }
     String summary(){
         String documents=refs.isEmpty()?"":refs.size()+" reviewed project source"+(refs.size()==1?"":"s");
@@ -87,6 +94,7 @@ final class AssistantProjectSelection {
         long count=work.stream().filter(r->!r.modelSelected()).count();
         String workLabel=count==0?"":count+" native work result"+(count==1?"":"s");
         String model=work.stream().anyMatch(WorkRef::modelSelected)?"1 reviewed acquired model":"";
-        return java.util.stream.Stream.of(documents,repos,workLabel,model).filter(s->!s.isEmpty()).collect(java.util.stream.Collectors.joining(" + "));
+        String captureLabel=captures.isEmpty()?"":captures.size()+" reviewed browser capture"+(captures.size()==1?"":"s");
+        return java.util.stream.Stream.of(documents,captureLabel,repos,workLabel,model).filter(s->!s.isEmpty()).collect(java.util.stream.Collectors.joining(" + "));
     }
 }

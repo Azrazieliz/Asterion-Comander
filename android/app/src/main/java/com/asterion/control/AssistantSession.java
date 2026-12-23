@@ -129,6 +129,28 @@ final class AssistantSession {
         try{ControlAssistantMemory.saveConversation(c,conversation);persistenceIssue="";}
         catch(Exception failure){persistenceIssue="History could not be saved. Keep this conversation open.";}
     }
+    /** Explicit research-board selection for the current conversation. Copy
+     * no captured bytes; the reviewed source pipeline resolves the original
+     * Browser-owned revisions when the person sends their question. */
+    boolean attachBrowserCaptures(Context context,AssistantConversation.Review review,java.util.List<AssistantProjectSelection.Ref> captures,String resumeReply){
+        if(busy()||!review.matches(conversation)||captures==null||captures.isEmpty())return false;
+        AssistantConversation owner=review.owner();AssistantProjectSelection previous=owner.pendingReviewedSources;String draft=owner.draft();
+        String restored=null;
+        if(resumeReply!=null&&!resumeReply.isEmpty()){
+            int n=owner.messages.size();if(n<2||!draft.isBlank())return false;
+            AssistantConversation.Message response=owner.messages.get(n-1),question=owner.messages.get(n-2);
+            if(!resumeReply.equals(response.id)||!"user".equals(question.role)||reviewedResearchLease(owner,response)==null)return false;
+            restored=question.text;
+        }
+        try{
+            AssistantProjectSelection selection=new AssistantProjectSelection(owner.project,java.util.List.of(),java.util.List.of(),java.util.List.of(),captures);
+            owner.pendingReviewedSources=AssistantProjectSelection.combine(previous,selection);owner.revision++;
+            if(restored!=null)owner.replaceDraft(restored);
+            save(context);
+            if(!persistenceIssue.isEmpty()){owner.pendingReviewedSources=previous;if(restored!=null)owner.replaceDraft(draft);owner.revision++;return false;}
+            status=restored==null?"Reviewed browser evidence attached. Nothing sent.":"Original question prepared with reviewed captures. Send when ready.";changed();return true;
+        }catch(Exception invalid){owner.pendingReviewedSources=previous;if(restored!=null&&!owner.draft().equals(draft))owner.replaceDraft(draft);return false;}
+    }
     boolean send(Context context,String prompt){return send(context,prompt,"",null,false);}
     boolean sendDraft(Context context,AssistantConversation owner,String exactDraft){
         if(busy()||conversation!=owner||!owner.draft().equals(exactDraft)||exactDraft.trim().isEmpty())return false;

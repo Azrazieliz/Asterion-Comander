@@ -75,6 +75,10 @@ final class ControlReviewedEvidence {
         // Multiple transient UTF-8/UTF-16 and JSON representations coexist.
         // Admission uses current physical process memory, not a document count.
         if(selected.bytes()>Math.max(0,available)/8)throw new IllegalStateException("reviewed_project_source_memory");
+        for(AssistantProjectSelection.Ref ref:selected.captures){
+            if(cancelled.getAsBoolean())throw new InterruptedException("reviewed_source_cancelled");
+            addProject(BrowserResearchText.PROJECT,ref.id(),ref.sha256(),"browser-capture","",ref.name());
+        }
         for(AssistantProjectSelection.Ref ref:selected.refs){
             if(cancelled.getAsBoolean())throw new InterruptedException("reviewed_source_cancelled");
             String language=SourceStructureLookup.language(ref.name());

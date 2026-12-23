@@ -198,6 +198,17 @@ public final class AssistantWorkspaceTest {
         try{evidencePin.begin("Conflicting pinned revision");throw new AssertionError("Conflicting source revision silently rebound");}
         catch(SecurityException expected){truth(evidencePin.messages.size()==history);}
         evidencePin.pinnedReviewedSources=null;evidencePin.pendingReviewedSources=null;
+        AssistantConversation cross=new AssistantConversation();cross.project="Engineering";
+        AssistantProjectSelection.Ref browserCapture=new AssistantProjectSelection.Ref("cccccccc-cccc-cccc-cccc-cccccccccccc","Original browser capture","d".repeat(64),140);
+        AssistantProjectSelection captureOnly=new AssistantProjectSelection(cross.project,List.of(),List.of(),List.of(),List.of(browserCapture));
+        truth(captureOnly.summary().contains("reviewed browser capture")&&captureOnly.bytes()==140&&captureOnly.contains(browserCapture.id()));
+        cross.selectReviewedSources(captureOnly);cross.pinReviewedSources();
+        truth(cross.pinnedReviewedSources!=null&&cross.pinnedReviewedSources.captures.equals(List.of(browserCapture)));
+        cross.selectNativeModel(pin);cross.begin("Continue the research question.");
+        AssistantProjectSelection sourceSelection=cross.messages.get(0).reviewedSources;
+        equal(sourceSelection.project,"Engineering");equal(sourceSelection.captures,List.of(browserCapture));truth(sourceSelection.work.stream().anyMatch(AssistantProjectSelection.WorkRef::modelSelected));
+        boolean conflict=false;try{AssistantProjectSelection.combine(captureOnly,new AssistantProjectSelection(cross.project,List.of(),List.of(),List.of(),List.of(new AssistantProjectSelection.Ref(browserCapture.id(),browserCapture.name(),"e".repeat(64),140))));}catch(SecurityException expected){conflict=true;}
+        truth(conflict);
         long detached=evidencePin.begin("No attached sources");truth(evidencePin.messages.get(history).reviewedSources==null);
         truth(evidencePin.update(detached,"Detached","completed"));
         System.out.println(checks+" assistant output and conversation behavior assertions passed; no model/device acceptance claimed");

@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 public final class BrowserResearchActivity extends Activity {
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private LinearLayout body;
-    private TextView status,compareButton;
+    private TextView status,compareButton,attachButton;
     private volatile boolean alive=true;
     private JSONArray sources=new JSONArray();
     private int dp(int x){return DesignSystem.dp(this,x);}
@@ -48,6 +48,7 @@ public final class BrowserResearchActivity extends Activity {
         LinearLayout bar=DesignSystem.horizontal(this);
         compareButton=action("Compare sources",this::compare);compareButton.setEnabled(false);
         bar.addView(compareButton,new LinearLayout.LayoutParams(0,-2,1));
+        attachButton=action("Use in Chat",this::attachToChat);attachButton.setEnabled(false);bar.addView(attachButton,new LinearLayout.LayoutParams(0,-2,1));
         bar.addView(action("Back",this::finish),new LinearLayout.LayoutParams(0,-2,1));root.addView(bar);
         status=label("",13,DesignSystem.MUTED,false);root.addView(status);
         ScrollView scroll=new ScrollView(this);body=DesignSystem.vertical(this);scroll.addView(body);
@@ -72,7 +73,7 @@ public final class BrowserResearchActivity extends Activity {
                 JSONArray rows=ControlAssistantMemory.projectSources(this,BrowserResearchText.PROJECT);
                 runOnUiThread(()->{
                     if(!alive||isFinishing())return;
-                    sources=rows;body.removeAllViews();compareButton.setEnabled(true);
+                    sources=rows;body.removeAllViews();compareButton.setEnabled(true);attachButton.setEnabled(rows.length()>0);
                     status.setText(message.isEmpty()?rows.length()+" saved sources":message+" "+rows.length()+" saved sources.");
                     if(rows.length()==0)body.addView(label("Pin a committed non-private page from Browser → Pin page to research board.",15,DesignSystem.MUTED,false));
                     for(int i=0;i<rows.length();i++){
@@ -121,6 +122,44 @@ public final class BrowserResearchActivity extends Activity {
                 });
             }catch(Exception failure){runOnUiThread(()->{if(alive)status.setText("Source integrity or read check failed.");});}
         });
+    }
+    private void attachToChat(){
+        AssistantSession session=AssistantSession.INSTANCE;AssistantConversation owner=session.conversation;
+        if(session.busy()||sources.length()==0){status.setText("Chat is unavailable or no capture is saved.");return;}
+        AssistantConversation.Review review=owner.review();JSONArray rows=sources;
+        String[] names=new String[rows.length()];boolean[] checked=new boolean[rows.length()];
+        for(int i=0;i<names.length;i++)names[i]=rows.optJSONObject(i).optString("name");
+        AlertDialog picker=new AlertDialog.Builder(this).setTitle("Choose captures for "+owner.title)
+            .setMultiChoiceItems(names,checked,(d,i,on)->checked[i]=on).setPositiveButton("Continue",null).setNegativeButton("Cancel",null).show();
+        picker.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!alive||session.busy()||!review.matches(session.conversation)){picker.dismiss();status.setText("The original conversation changed. Select again.");return;}
+            ArrayList<JSONObject> selected=new ArrayList<>();for(int i=0;i<checked.length;i++)if(checked[i])selected.add(rows.optJSONObject(i));
+            if(selected.isEmpty()){picker.setTitle("Select at least one captured source");return;}picker.dismiss();
+            AssistantConversation.Message last=owner.messages.isEmpty()?null:owner.messages.get(owner.messages.size()-1);
+            AssistantSession.ReviewedResearchLease lease=last==null?null:session.reviewedResearchLease(owner,last);
+            boolean emptyDraft=owner.draft().isBlank();String replyId=last==null?"":last.id;
+            status.setText("Verifying selected encrypted captures…");
+            io.execute(()->{
+                try{
+                    ArrayList<AssistantProjectSelection.Ref> refs=new ArrayList<>();
+                    for(JSONObject row:selected){String id=row.getString("id"),digest=row.getString("sha256");String text=ControlAssistantMemory.readProjectSource(this,BrowserResearchText.PROJECT,id);
+                        BrowserResearchText.validateCapture(text);if(!digest.equals(ControlReviewedEvidence.sha(text))||!ControlAssistantMemory.projectSourceRevisionCurrent(this,BrowserResearchText.PROJECT,id,digest))throw new SecurityException("captured_source_changed");
+                        refs.add(new AssistantProjectSelection.Ref(id,row.getString("name"),digest,text.getBytes(StandardCharsets.UTF_8).length));}
+                    boolean resume=emptyDraft&&lease!=null&&lease.current(getApplicationContext());
+                    runOnUiThread(()->{
+                        if(!alive||session.busy()||!review.matches(session.conversation)){status.setText("The original conversation changed. Nothing attached.");return;}
+                        AlertDialog.Builder confirm=new AlertDialog.Builder(this).setTitle("Use captured evidence in Chat").setMessage("Attach "+refs.size()+" exact Browser Research capture(s) to “"+owner.title+"” in "+owner.project+"? The original captures remain in Browser Research. No query is sent automatically.")
+                            .setPositiveButton("Attach",(d,w)->finishAttach(session,review,refs,""))
+                            .setNegativeButton("Cancel",null);
+                        if(resume)confirm.setNeutralButton("Attach and prepare question",(d,w)->finishAttach(session,review,refs,replyId));confirm.show();
+                    });
+                }catch(Exception invalid){runOnUiThread(()->{if(alive)status.setText("One or more captured revisions could not be verified. Nothing attached.");});}
+            });
+        });
+    }
+    private void finishAttach(AssistantSession session,AssistantConversation.Review review,java.util.List<AssistantProjectSelection.Ref> refs,String reply){
+        if(!alive||!session.attachBrowserCaptures(this,review,refs,reply)){status.setText("The conversation or its reviewed sources changed. Nothing attached.");return;}
+        startActivity(new Intent(this,AssistantActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
     }
     private void compare(){
         JSONArray rows=sources;

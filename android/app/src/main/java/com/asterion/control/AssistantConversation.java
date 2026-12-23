@@ -65,7 +65,7 @@ final class AssistantConversation {
         for(var ref:work)if(ref.taskId().equals(selectedNativeModel.taskId())&&!ref.resultDigest().equals(selectedNativeModel.resultDigest()))throw new SecurityException("pinned_work_revision_conflict");
         work.removeIf(ref->ref.taskId().equals(selectedNativeModel.taskId()));
         work.add(selectedNativeModel);
-        return new AssistantProjectSelection(project,selection==null?java.util.List.of():selection.refs,selection==null?java.util.List.of():selection.repositories,work);
+        return new AssistantProjectSelection(project,selection==null?java.util.List.of():selection.refs,selection==null?java.util.List.of():selection.repositories,work,selection==null?java.util.List.of():selection.captures);
     }
     void selectSource(String id,String name){
         if(running())throw new IllegalStateException("conversation_busy");
