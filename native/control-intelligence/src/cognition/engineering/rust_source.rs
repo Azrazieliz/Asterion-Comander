@@ -213,10 +213,20 @@ pub(crate) fn import(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         let parameters=compiler.signature(f)?;let env=parameters.iter().map(|n|(n.clone(),variable(n))).collect::<BTreeMap<_,_>>();
         let body=compiler.block(&f.block,&env,0)?;functions.insert(name,json!({"parameters":parameters,"body":body}));
     }
-    let compiled=program(body,&functions);if admitted.saturating_add(super::resident_bytes(&compiled)?.saturating_mul(4))>memory{return Err("E_RESOURCE: native Rust semantic projection memory admission".into());}analysis::pure_closed(&compiled)?;
+    // The single-module linker also knows exactly which declared functions
+    // it reached. Preserve that native observation just as the repository
+    // linker does, rather than losing all symbol ownership for local calls.
+    let sha=raw_digest(source);let names=std::iter::once(entry.as_str()).chain(functions.keys().map(String::as_str)).collect::<BTreeSet<_>>();
+    let symbols=names.into_iter().map(|name|{
+        compiler.check()?;let function=compiler.functions.get(name).ok_or("E_INVARIANT: reached owned Rust symbol")?;
+        let span=function.span().byte_range();if source.get(span.clone()).is_none(){return Err("E_SOURCE: reached Rust definition outside exact source bytes".into());}
+        Ok(json!({"path":q["sourcePath"],"sourceSha256":sha,"symbol":name,"qualifiedSymbol":name,
+            "definitionStartByte":span.start,"definitionEndByte":span.end,"scope":"native single-module owned function"}))
+    }).collect::<Result<Vec<_>,String>>()?;
+    let compiled=program(body,&functions);if admitted.saturating_add(super::resident_bytes(&compiled)?.saturating_mul(4)).saturating_add(super::resident_bytes(&json!(symbols))?.saturating_mul(2))>memory{return Err("E_RESOURCE: native Rust semantic projection memory admission".into());}analysis::pure_closed(&compiled)?;
     let span=root.block.span().byte_range();let original_body=source.get(span.clone()).ok_or("E_SOURCE: Rust original body outside exact source bytes")?;
-    Ok(json!({"state":"imported","schema":"asterion.control.rust-source-semantics/1","program":compiled,"binding":{
-        "schema":"asterion.control.rust-source-binding/1","sourcePath":q["sourcePath"],"sourceSha256":raw_digest(source),"entry":entry,"parameters":parameters,
+    Ok(json!({"state":"imported","schema":"asterion.control.rust-source-semantics/1","program":compiled,"resolvedSymbols":symbols,"binding":{
+        "schema":"asterion.control.rust-source-binding/1","sourcePath":q["sourcePath"],"sourceSha256":sha,"entry":entry,"parameters":parameters,
         "bodyStartByte":span.start,"bodyEndByte":span.end,"originalBody":original_body,"programDigest":digest("control.engineering.source",&compiled)?,
         "profile":"pure Rust JSON value constructor functions with owned calls, immutable bindings, value conditionals and exact JSON macro composition"},
         "semantics":analysis::analyze_program(&compiled,None)?,"parserAuthority":"native syn syntax from exact source bytes; Rust compiler/type-checker not invoked",

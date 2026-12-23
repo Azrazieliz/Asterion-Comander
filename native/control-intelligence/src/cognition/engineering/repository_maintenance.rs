@@ -164,6 +164,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                     let contracts=result["contracts"].as_array().unwrap();
                     job["contracts"]=result["contracts"].clone();job["resolvedSymbols"]=result["resolvedSymbols"].clone();
                     job["closureDigest"]=result["closureDigest"].clone();
+                    job["sourceClosure"]=result["sourceClosure"].clone();
                     if let Some((fit,held,original))=partition(contracts)?{
                         let roots=|rows:&Value,part:&str|rows.as_array().into_iter().flatten().filter(|row|row["partition"]==part)
                             .filter_map(|row|row["sourceRoot"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();

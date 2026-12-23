@@ -58,7 +58,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         }
         analysis::pure_closed(&linked["program"])?;
         state["identity"]=json!({"snapshotDigest":linked["snapshotDigest"],"closureDigest":linked["closureDigest"],"programDigest":linked["programDigest"],
-            "entry":q["entry"],"sourceClosure":linked["sourceClosure"]});
+            "entry":q["entry"],"sourceClosure":linked["sourceClosure"],"resolvedSymbols":linked["resolvedSymbols"]});
         state["vm"]=continuation::start(&linked["program"],required(q,"input")?)?;
         state["phase"]=json!("execute");
         return suspended(&state,Value::Null);

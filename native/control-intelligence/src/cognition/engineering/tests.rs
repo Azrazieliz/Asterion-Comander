@@ -820,3 +820,26 @@ fn original_contract_discovery_batches_exact_ascii_exclusions_without_losing_ali
     assert!(units.iter().any(|row|row["path"]=="tests/c_unicode.py"&&row["state"]=="scanned-static-assertions"));
     assert!(result["contracts"].as_array().unwrap().iter().any(|row|row["sourcePath"]=="tests/a_fit.py"));
 }
+
+#[test]
+fn exact_structural_fit_constraints_prune_partial_terms_without_eliminating_novel_composition(){
+    let grammar=json!({"schema":"asterion.control.program-productions/1","start":"object","functions":{},"sourceDigests":{},"productions":[
+        production("wrong-outer-structure","object",json!({"op":"record","fields":{"wrong":{"$hole":"part","type":"string"}}})),
+        production("wrong-fixed-field","object",json!({"op":"record","fields":{"kind":{"op":"const","value":"other"},"item":{"$hole":"part","type":"string"}}})),
+        production("desired-record-structure","object",json!({"op":"record","fields":{"kind":{"op":"const","value":"record"},"item":{"$hole":"part","type":"string"}}})),
+        production("original-input","string",json!({"op":"input","path":"/name"})),
+        production("original-literal","string",json!({"op":"const","value":"not the input"}))
+    ]});
+    let request=json!({"operation":"cognition.engineering.construct","grammar":grammar,"observations":[
+        row("actual-alpha",json!({"name":"alpha"}),json!({"kind":"record","item":"alpha"})),
+        row("actual-beta",json!({"name":"beta"}),json!({"kind":"record","item":"beta"}))
+    ],"grant":{"steps":10000,"executionSteps":128,"memoryBytes":256<<20}});
+    let result=seek(execute_cancelable(&request,&stop()).unwrap(),10000);
+    assert_eq!(result["state"],"candidate");assert!(result["receipt"]["structurallyRefutedTerms"].as_u64().unwrap()>=2);
+    assert_eq!(result["receipt"]["executedTotal"],1);
+    assert_eq!(result["candidate"]["fit"]["allObservedCasesMatched"],true);
+    assert_eq!(result["candidate"]["program"]["body"]["fields"]["item"],json!({"op":"input","path":"/name"}));
+    let evaluation=execute_cancelable(&json!({"operation":"cognition.engineering.evaluate","candidate":result["candidate"],"cases":[{
+        "id":"independent-new-record","sourceRoot":"independent:new-structural-record","partition":"evaluation","input":{"name":"unfamiliar"},"output":{"kind":"record","item":"unfamiliar"}}],"grant":{"executionSteps":4096}}),&stop()).unwrap();
+    assert_eq!(evaluation["passed"],true);assert_eq!(evaluation["activationAuthorized"],false);
+}

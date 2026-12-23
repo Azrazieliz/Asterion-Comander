@@ -802,6 +802,12 @@ public final class ControlRepositoryAcquisitionJniTest {
         check(workChoices.toString().contains(sourceRun)&&runtime.reviewedWorkChoices("Other project","reviewed-native-repo-chat").length()==0,
             "Selected native Work evidence crossed project scope");
         ControlWorkEvidence.Admission runEvidence=runtime.reviewedWork("Repository integration","reviewed-native-repo-chat",sourceRun,sourceRunDigest);
+        boolean exactExecutedSymbol=false;JSONArray executionFacts=runEvidence.evidence().getJSONArray("facts");
+        for(int i=0;i<executionFacts.length();i++){
+            JSONObject atom=executionFacts.getJSONObject(i).getJSONObject("atom");JSONArray terms=atom.getJSONArray("arguments");
+            if("native_linked_symbol".equals(atom.opt("predicate"))&&terms.optJSONObject(1)!=null&&"build".equals(terms.getJSONObject(1).getJSONObject("selector").opt("symbol")))exactExecutedSymbol=true;
+        }
+        check(exactExecutedSymbol&&sourceRunResult.getJSONObject("identity").getJSONArray("resolvedSymbols").length()>0,"Actual source execution discarded the original linker symbol receipt");
         JSONObject workReviewed=runtime.converseReviewedEvidence(new JSONObject(reviewedRequest.toString()).put("objectiveId","reviewed-source-computation").put("requestId","reviewed-source-computation"),
             reviewed.getJSONObject("context"),new JSONArray().put(runEvidence.evidence()),()->admitted.lease().current()&&runEvidence.lease().current(),false,()->false);
         JSONArray workFacts=workReviewed.getJSONObject("context").getJSONObject("knowledge").getJSONArray("bases");boolean observedValue=false,retainedIndex=false;

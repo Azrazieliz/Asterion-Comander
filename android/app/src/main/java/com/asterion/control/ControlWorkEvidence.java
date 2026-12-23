@@ -263,7 +263,9 @@ final class ControlWorkEvidence {
         for(var file:nativeFiles.entrySet()){
             observedArguments(facts,workRoot,"work_native_linked_file",new JSONArray().put(workRoot).put(caller).put(file.getValue()));
             linkedRelation(facts,identities,workRoot,"native_linked_file",caller,file.getValue());
-            linkedRelation(facts,identities,workRoot,"file_path",file.getValue(),file.getKey());
+            // This path is a reported member of the native linked closure,
+            // not a second independent observation of the original file.
+            linkedRelation(facts,identities,workRoot,"native_linked_file_path",caller,file.getKey());
         }
         java.util.Set<String> seen=new java.util.HashSet<>();
         for(int i=0;resolvedSymbols!=null&&i<resolvedSymbols.length();i++){
@@ -278,14 +280,14 @@ final class ControlWorkEvidence {
             String qualified=row.getString("qualifiedSymbol");
             String key=ControlCognitiveTasks.requestSha256(new JSONObject().put("file",nativeFiles.get(path)).put("symbol",qualified));
             if(seen.add(key)){
-                JSONObject symbolRecord=new JSONObject().put("selector",bound).put("qualifiedSymbol",qualified).put("file",nativeFiles.get(path));
+                JSONObject symbolRecord=new JSONObject().put("selector",bound).put("qualifiedSymbol",qualified).put("file",nativeFiles.get(path)).put("sourcePath",path);
                 observedArguments(facts,workRoot,"work_native_linked_symbol",new JSONArray().put(workRoot).put(caller).put(nativeFiles.get(path)).put(symbolRecord));
                 linkedRelation(facts,identities,workRoot,"native_linked_symbol",caller,symbolRecord);
             }
         }
     }
     private static void observedMaintenance(JSONArray facts,Set<String> identities,String root,JSONObject request,JSONObject result)throws Exception{
-        if(!"asterion.control.repository-maintenance/1".equals(result.opt("schema"))||
+        if(!ControlRepositoryAcquisition.MAINTENANCE_OPERATION.equals(request.opt("operation"))||!"asterion.control.repository-maintenance/1".equals(result.opt("schema"))||
             !"maintenance-assessment-completed".equals(result.opt("state"))||
             !Boolean.FALSE.equals(result.opt("generalRepositoryQualification"))||
             !Boolean.FALSE.equals(result.opt("publicationAuthorized"))||
@@ -306,8 +308,11 @@ final class ControlWorkEvidence {
                 // Older maintenance records retained resolved symbols but not
                 // all import-only closure members. Report only proven reached
                 // symbol files; do not manufacture a complete closure.
-                JSONArray reached=new JSONArray();for(int k=0;k<resolved.length();k++){
-                    JSONObject unit=resolved.getJSONObject(k);reached.put(new JSONObject().put("path",unit.getString("path")).put("sourceSha256",unit.getString("sourceSha256")));
+                JSONArray reached=row.optJSONArray("sourceClosure");
+                if(reached==null){
+                    reached=new JSONArray();for(int k=0;k<resolved.length();k++){
+                        JSONObject unit=resolved.getJSONObject(k);reached.put(new JSONObject().put("path",unit.getString("path")).put("sourceSha256",unit.getString("sourceSha256")));
+                    }
                 }
                 observedLinkedClosure(facts,identities,root,request,entry,row.getString("closureDigest"),reached,resolved);
             }
@@ -370,12 +375,12 @@ final class ControlWorkEvidence {
         }
         Set<String> identities=new java.util.HashSet<>();
         observedMaintenance(facts,identities,root,request,result);
-        if("asterion.control.repository-contracts/1".equals(result.opt("schema"))&&"contracts-discovered".equals(result.opt("state"))&&
+        if(ControlRepositoryAcquisition.CONTRACT_OPERATION.equals(request.opt("operation"))&&"asterion.control.repository-contracts/1".equals(result.opt("schema"))&&"contracts-discovered".equals(result.opt("state"))&&
             Boolean.TRUE.equals(result.opt("complete"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&
             request.optJSONObject("entry")!=null&&ControlCognitiveTasks.requestSha256(request.getJSONObject("entry")).equals(ControlCognitiveTasks.requestSha256(result.getJSONObject("entry"))))
             observedLinkedClosure(facts,identities,root,request,result.getJSONObject("entry"),result.optString("closureDigest"),result.optJSONArray("sourceClosure"),result.optJSONArray("resolvedSymbols"));
         JSONObject sourceIdentity=result.optJSONObject("identity");
-        if("asterion.control.repository-source-execution/1".equals(result.opt("schema"))&&"repository-computed".equals(result.opt("state"))&&Boolean.TRUE.equals(result.opt("sourceExecutionObserved"))&&
+        if(ControlRepositoryAcquisition.EXECUTE_OPERATION.equals(request.opt("operation"))&&"asterion.control.repository-source-execution/1".equals(result.opt("schema"))&&"repository-computed".equals(result.opt("state"))&&Boolean.TRUE.equals(result.opt("sourceExecutionObserved"))&&
             Boolean.FALSE.equals(result.opt("ambientCodeExecuted"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&sourceIdentity!=null&&
             request.optJSONObject("entry")!=null&&ControlCognitiveTasks.requestSha256(request.getJSONObject("entry")).equals(ControlCognitiveTasks.requestSha256(sourceIdentity.getJSONObject("entry"))))
             observedLinkedClosure(facts,identities,root,request,sourceIdentity.getJSONObject("entry"),sourceIdentity.optString("closureDigest"),sourceIdentity.optJSONArray("sourceClosure"),sourceIdentity.optJSONArray("resolvedSymbols"));

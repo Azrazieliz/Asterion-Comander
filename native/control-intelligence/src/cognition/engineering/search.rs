@@ -48,6 +48,7 @@ struct Search {
     native_steps: u64,
     revisions: u64,
     #[serde(default)] absolute_tolerances: BTreeMap<String,f64>,
+    #[serde(default)] structural_refutations:u64,
     #[serde(default)] priority_profile:u8,
     #[serde(default)] emission_profile:u8,
 }
@@ -144,6 +145,83 @@ fn insert(state:&mut Search,mut node:SearchNode)->Result<bool,String>{
     let identity=digest("control.engineering.partial-program",&node.body)?;
     if !state.seen.insert(identity){return Ok(false);}
     state.frontier.entry(completion_priority(&node)?).or_default().push_back(node);Ok(true)
+}
+/// Conservative, fit-only constraint propagation through constructors and
+/// selected branches. An unresolved hole, variable, call, unhandled operator
+/// or exhausted proof grant is *unknown*, never grounds for discarding a term.
+/// A refutation remains valid under any later hole filling or grammar growth.
+fn structural_mismatch(expression:&Value,input:&Value,expected:&Value,tolerance:Option<f64>,fuel:&mut u64,depth:usize,cancel:&AtomicBool)->bool{
+    if cancel.load(Ordering::Acquire)||*fuel==0||depth>=256||grammar::hole(expression).is_some(){return false;}
+    *fuel-=1;
+    fn known_mismatch(actual:&Value,expected:&Value,tolerance:Option<f64>,fuel:&mut u64,depth:usize,cancel:&AtomicBool)->bool{
+        if cancel.load(Ordering::Acquire)||*fuel==0||depth>=256{return false;}*fuel-=1;
+        match (actual,expected){
+            (Value::Object(a),Value::Object(b))=>{
+                if a.len()!=b.len(){return true;}
+                for (key,value) in a{if *fuel==0{return false;}
+                    let Some(other)=b.get(key)else{return true;};
+                    if known_mismatch(value,other,None,fuel,depth+1,cancel){return true;}
+                }false
+            },
+            (Value::Array(a),Value::Array(b))=>{
+                if a.len()!=b.len(){return true;}
+                for (value,other) in a.iter().zip(b){if *fuel==0{return false;}
+                    if known_mismatch(value,other,None,fuel,depth+1,cancel){return true;}
+                }false
+            },
+            (Value::Object(_)|Value::Array(_),_)|(_,Value::Object(_)|Value::Array(_))=>true,
+            _=>!crate::cognition::induction::observed_matches(actual,expected,tolerance),
+        }
+    }
+    fn direct<'a>(expression:&'a Value,input:&'a Value)->Option<&'a Value>{
+        if grammar::hole(expression).is_some(){return None;}
+        match expression["op"].as_str()?{
+            "const"=>expression.get("value"),
+            "input"=>match expression.get("path"){
+                None=>Some(input),Some(path)=>path.as_str().and_then(|path|input.pointer(path)),
+            },_=>None,
+        }
+    }
+    if let Some(value)=direct(expression,input){return known_mismatch(value,expected,tolerance,fuel,depth+1,cancel);}
+    match expression["op"].as_str(){
+        Some("record")=>{
+            let Some(fields)=expression.get("fields").filter(|f|grammar::hole(f).is_none()).and_then(Value::as_object)else{return false;};
+            let Some(output)=expected.as_object()else{return true;};
+            if fields.len()!=output.len(){return true;}
+            for (key,value) in fields{if *fuel==0{return false;}
+                let Some(other)=output.get(key)else{return true;};
+                if structural_mismatch(value,input,other,None,fuel,depth+1,cancel){return true;}
+            }false
+        },
+        Some("array")=>{
+            let Some(items)=expression["items"].as_array()else{return false;};let Some(output)=expected.as_array()else{return true;};
+            if items.len()!=output.len(){return true;}
+            for (value,out) in items.iter().zip(output){if *fuel==0{return false;}
+                if structural_mismatch(value,input,out,None,fuel,depth+1,cancel){return true;}
+            }false
+        },
+        Some("if")=>{
+            if let Some(condition)=direct(&expression["condition"],input).and_then(Value::as_bool){
+                structural_mismatch(&expression[if condition{"then"}else{"else"}],input,expected,tolerance,fuel,depth+1,cancel)
+            }else{
+                structural_mismatch(&expression["then"],input,expected,tolerance,fuel,depth+1,cancel)&&
+                    structural_mismatch(&expression["else"],input,expected,tolerance,fuel,depth+1,cancel)
+            }
+        },
+        Some("let")=>structural_mismatch(&expression["body"],input,expected,tolerance,fuel,depth+1,cancel),
+        _=>false,
+    }
+}
+fn structural_refuted(state:&Search,node:&SearchNode,mut fuel:u64,cancel:&AtomicBool)->bool{
+    if grammar::hole(&node.body).is_some()||!matches!(node.body["op"].as_str(),Some("const"|"input"|"record"|"array"|"if"|"let")){return false;}
+    for observation in &state.observations{
+        if cancel.load(Ordering::Acquire)||fuel==0{break;}fuel-=1;
+        // A constructor's returned AST is not the final observed value;
+        // only its actual independently executed generated program can fit.
+        if observation.execution_input.is_some(){continue;}
+        if structural_mismatch(&node.body,&observation.input,&observation.output,
+            state.absolute_tolerances.get(&observation.id).copied(),&mut fuel,0,cancel){return true;}
+    }false
 }
 fn take_frontier(state:&mut Search)->Option<SearchNode>{
     let key=*state.frontier.first_key_value()?.0;
@@ -253,7 +331,7 @@ pub fn start_search(request:&Value,repair:bool)->Result<Value,String>{
     let absolute_tolerances=crate::cognition::induction::tolerances(request,&observations)?;
     let mut state=Search{schema:SCHEMA.into(),grammar,observations,source:None,baseline:None,frontier:BTreeMap::new(),expanding:None,
         expanded_nodes:vec![],reconsider:VecDeque::new(),trial:None,retest:VecDeque::new(),
-        seen:BTreeSet::new(),candidates:vec![],deferred:vec![],expanded:0,executed:0,rejected:0,invalid:0,native_steps:0,revisions:0,absolute_tolerances,priority_profile:1,emission_profile:1};
+        seen:BTreeSet::new(),candidates:vec![],deferred:vec![],expanded:0,executed:0,rejected:0,invalid:0,native_steps:0,revisions:0,absolute_tolerances,structural_refutations:0,priority_profile:1,emission_profile:1};
     if repair {
         let source=required(request,"program")?.clone();
         analysis::pure_closed(&source)?;
@@ -462,6 +540,10 @@ pub fn resume_search(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Result<
             reason=json!({"kind":if state.deferred.is_empty(){"no-further-candidates-in-current-grammar"}else{"runtime-capability-gap"},
                 "objectiveSolved":false,"requires":"additional source productions, evidence, or execution capability"});break;
         };
+        if structural_refuted(&state,&node,primitive_work,cancel){
+            state.structural_refutations=state.structural_refutations.checked_add(1).ok_or("E_RESOURCE: structural refutation counter")?;
+            continue;
+        }
         if let Some((id,kind,scope))=first_hole(&node.body)?{
             state.expanding=Some(Expansion{node,hole:id,kind,scope,next_production:0});
         }else{
@@ -473,10 +555,11 @@ pub fn resume_search(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Result<
     let mut result=json!({"state":status,"checkpoint":seal(&state)?,"reason":reason,
         "receipt":{"schedulingStepsThisGrant":used,"expandedThisGrant":state.expanded-before,"expandedTotal":state.expanded,
             "executedThisGrant":state.executed-before_tested,"executedTotal":state.executed,"rejected":state.rejected,"invalid":state.invalid,
+            "structurallyRefutedTerms":state.structural_refutations,
             "nativeStepsThisGrant":state.native_steps-before_native,"nativeStepsTotal":state.native_steps,"frontierSize":count,
             "deferred":state.deferred.len(),"revision":state.revisions,"lifetimeAllowance":Value::Null},
         "objectiveComplete":false,"independentQualification":false,"canonicalWrite":false});
-    result["searchOrdering"]=json!({"profile":"production-cost-plus-unfilled-holes/1","admissibleCompletionLowerBound":true,"frontierPrunedByHeuristic":false});
+    result["searchOrdering"]=json!({"profile":"production-cost-plus-unfilled-holes/1","admissibleCompletionLowerBound":true,"frontierPrunedByHeuristic":false,"exactFitConstraintPropagation":"known input, literal, fixed record/array structure and definitely incompatible conditional branches; unknown remains searchable","structuralRefutationsUseFitOnly":true});
     if let Some(candidate)=found{result["candidate"]=candidate;}
     Ok(result)
 }
