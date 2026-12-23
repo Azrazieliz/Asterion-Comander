@@ -114,6 +114,15 @@ fn draft(q:&Value,s:&Value,extra:Option<&Value>)->Result<Value,String>{
     }
     base["revision"]=json!(format!("constructed:{}",digest("control.product.isolated-source",&base["files"])?));Ok(base)
 }
+fn canonical_plan_bytes(value:&Value,out:&mut Vec<u8>)->Result<(),String>{
+    match value{
+        Value::Object(rows)=>{
+            out.push(b'{');let keys=rows.keys().collect::<BTreeSet<_>>();
+            for (i,key) in keys.into_iter().enumerate(){if i>0{out.push(b',');}serde_json::to_writer(&mut *out,key).map_err(|e|e.to_string())?;out.push(b':');canonical_plan_bytes(&rows[key],out)?;}out.push(b'}');
+        },Value::Array(rows)=>{out.push(b'[');for(i,row)in rows.iter().enumerate(){if i>0{out.push(b',');}canonical_plan_bytes(row,out)?;}out.push(b']');},
+        _=>serde_json::to_writer(out,value).map_err(|e|e.to_string())?,
+    }Ok(())
+}
 fn result(q:&Value,s:&Value,status:&str)->Result<Value,String>{
     let isolated=draft(q,s,None)?;
     let isolated_digest=digest("control.product.isolated-source-manifest",&isolated["files"])?;
@@ -121,6 +130,30 @@ fn result(q:&Value,s:&Value,status:&str)->Result<Value,String>{
         "design":s["design"],"completedComponents":s["generated"],"finalAssessments":s["finalResults"],"isolatedSnapshotDigest":isolated_digest,
         "isolatedRevision":isolated["revision"],"originalSnapshotModified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"generalEngineeringQualified":false,
         "objectiveComplete":false,"complete":true});
+    if status=="new-components-independently-assessed"{
+        let mut modules=BTreeMap::<String,Value>::new();let mut generated_files=vec![];let mut unplaced=vec![];
+        for (i,component) in s["design"]["components"].as_array().into_iter().flatten().enumerate(){
+            let placement=&component["declaration"]["sourceModulePlacement"];
+            if !placement.is_object(){unplaced.push(component["component"].clone());continue;}
+            let key=nonempty(placement,"moduleDirectory").or_else(|_|if placement["moduleDirectory"]==""{Ok(String::new())}else{Err("E_PRODUCT: build module identity".to_owned())})?;
+            modules.entry(key).or_insert_with(||placement.clone());
+            let created=&s["generated"][i]["source"];generated_files.push(json!({"path":created["path"],"sha256":created["sha256"]}));
+        }
+        if !modules.is_empty(){
+            let mut original_pins=vec![];
+            for row in arr(&q["snapshot"],"files")?{let path=nonempty(row,"path")?;let source=row["source"].as_str().ok_or("E_PRODUCT: original source bytes missing")?;
+                original_pins.push(json!({"path":path,"sha256":raw(source)}));}
+            original_pins.sort_by_key(|row|row["path"].as_str().unwrap_or("").to_owned());
+            let mut plan=json!({"schema":"asterion.control.reviewed-product-build-plan/1",
+                "isolatedSnapshotDigest":isolated_digest,"reviewedRepositoryId":q["snapshot"]["repositoryId"],"reviewedRepositoryRevision":q["snapshot"]["revision"],"originalSourcePins":original_pins,"modules":modules.into_values().collect::<Vec<_>>(),"generatedFiles":generated_files,"allComponentsMapped":unplaced.is_empty(),"unplacedComponents":unplaced,
+                "requiredGate":"reviewed-offline-gradle-v1","ownerConfiguredTasksRequired":true,"ownerApprovalRequired":true,
+                "buildExecutionObserved":false,"installationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});
+            // Independently reproducible canonical plan bytes. The trusted
+            // host must separately bind the owner's exact plan approval.
+            let mut serialized=vec![];canonical_plan_bytes(&plan,&mut serialized)?;
+            plan["planSha256"]=json!(asterion_store::persistence::hash(&serialized));report["buildVerificationPlan"]=plan;
+        }
+    }
     // A retained repository Work task already owns immutable source
     // references. Persist only the genuinely new source files and assessment
     // instead of duplicating every decrypted original source file.

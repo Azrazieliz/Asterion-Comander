@@ -119,12 +119,12 @@ fn module_destination(index:&Value,candidate:&Value,filename:&str)->Result<Optio
     if builds.len()!=1{return Ok(None);}let build=builds[0];let Some(declarations)=build["file"]["gradleStructure"]["declarations"].as_array()else{return Ok(None);};
     let plugin_ids=declarations.iter().filter(|row|row["kind"]=="plugin"&&row["apply"]["value"]!=false).filter_map(|row|row["plugin"]["id"].as_str()).collect::<BTreeSet<_>>();
     if !plugin_ids.iter().any(|id|matches!(*id,"org.jetbrains.kotlin.android"|"org.jetbrains.kotlin.jvm"|"com.android.application"|"com.android.library")){return Ok(None);}
-    let settings=if module.is_empty(){
+    let(settings,module_id)=if module.is_empty(){
         let rows=index["units"].as_array().into_iter().flatten().filter(|u|matches!(u["path"].as_str(),Some("settings.gradle"|"settings.gradle.kts"))&&u["status"]=="indexed").collect::<Vec<_>>();
-        if rows.len()!=1{return Ok(None);}rows[0]["path"].clone()
+        if rows.len()!=1{return Ok(None);}(rows[0]["path"].clone(),json!(":"))
     }else{
         let rows=index["links"].as_array().into_iter().flatten().filter(|r|r["kind"]=="gradle-project-link"&&r["sourceDeclarationKind"]=="included-project"&&r["resolution"]=="declared-project-source-candidate"&&r["declaredProjectDirectory"]==module&&r["candidateSourcePaths"].as_array().is_some_and(|paths|paths.len()==1&&paths[0]==build["path"])).collect::<Vec<_>>();
-        if rows.len()!=1{return Ok(None);}rows[0]["settingsSourcePath"].clone()
+        if rows.len()!=1{return Ok(None);}(rows[0]["settingsSourcePath"].clone(),rows[0]["target"].clone())
     };
     let namespaces=declarations.iter().filter(|r|r["kind"]=="android-setting"&&r["name"]=="namespace").filter_map(|r|r["value"]["value"].as_str()).collect::<BTreeSet<_>>();
     let original_package=candidate["signature"]["package"].as_str().unwrap_or("");
@@ -133,7 +133,7 @@ fn module_destination(index:&Value,candidate:&Value,filename:&str)->Result<Optio
     let package=if namespace.ends_with(".product"){namespace.to_owned()}else{format!("{namespace}.product")};
     let path=format!("{prefix}src/main/{language}/{}/{}",package.replace('.',"/"),filename);
     Ok(Some(json!({"path":path,"package":package,"moduleDirectory":module,"sourceSet":format!("{prefix}src/main/{language}"),
-        "originalSourceEntry":candidate["entry"],"originalSourceSha256":candidate["sourceSha256"],"buildSource":build["path"],"buildSourceSha256":build["sourceSha256"],"settingsSource":settings,
+        "originalSourceEntry":candidate["entry"],"originalSourceSha256":candidate["sourceSha256"],"buildSource":build["path"],"buildSourceSha256":build["sourceSha256"],"settingsSource":settings,"moduleId":module_id,"settingsSourceSha256":index["units"].as_array().into_iter().flatten().find(|row|row["path"]==settings).map(|row|row["sourceSha256"].clone()).unwrap_or_default(),
         "originalNamespace":namespace,"pluginIds":plugin_ids,"compilerBindingEstablished":false,"buildExecutionObserved":false,"ownerReviewRequired":true})))
 }
 fn placement(index:&Value,candidates:&[Value],scope:&Value,source_proposal:Option<&Value>,declaration:&Value)->Result<Option<Value>,String>{

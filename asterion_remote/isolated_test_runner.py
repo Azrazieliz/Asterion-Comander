@@ -321,3 +321,107 @@ class IsolatedContainerTests:
                     **({"diagnostic_progress":progress} if progress is not None else {}),
                     **({"failed_test_nodes":pytest_failed_nodes(stdout, test_paths)}
                        if return_code == 1 else {})}
+
+class IsolatedGradleBuilds:
+    """Owner-configured, exact staged-tree Android/JVM verification gate.
+
+    The caller supplies only the existing task ID and isolated worktree.
+    Commands, module tasks, source pins, and the local toolchain image are
+    separately configured by the owning host. No signing, installation,
+    publication, dependency fetching, or host execution is allowed.
+    """
+    _TASK = re.compile(
+        r"(?::[A-Za-z][A-Za-z0-9_-]*)*:(?:compile[A-Za-z0-9]*Kotlin|"
+        r"compile[A-Za-z0-9]*JavaWithJavac|test[A-Za-z0-9]*UnitTest|test|check|"
+        r"lint[A-Za-z0-9]*|assemble[A-Za-z0-9]*Debug)"
+    )
+    _SOURCE = {"settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts", "gradle.properties"}
+    # This fixed script and its image are the host runner, not source-owned
+    # shell. Candidate Gradle scripts execute only inside the container.
+    _COMMAND = (
+        "set -eu; mkdir -p /work/src /work/home /work/gradle-home /work/tmp; "
+        "test -x /opt/asterion-gradle/bin/gradle; test -d /opt/asterion-gradle-home; "
+        "cp -R /src/. /work/src/; cp -R /opt/asterion-gradle-home/. /work/gradle-home/; "
+        "cd /work/src; exec /opt/asterion-gradle/bin/gradle --offline --no-daemon "
+        "--console=plain --no-build-cache --max-workers=2 \"$@\""
+    )
+
+    def __init__(self,image_digest,task_builds,*,timeout_s=600,memory_mb=4096,work_mb=3072,cpus=2):
+        if not isinstance(image_digest,str) or not re.fullmatch(r"sha256:[0-9a-f]{64}",image_digest):
+            raise ValueError("pinned_local_gradle_image_id_required")
+        if not isinstance(task_builds,dict) or not task_builds:
+            raise ValueError("trusted_gradle_build_map_required")
+        if type(timeout_s) is not int or not 10<=timeout_s<=1800 or type(memory_mb) is not int or not 2048<=memory_mb<=32768 or type(work_mb) is not int or not 512<=work_mb<=memory_mb-512 or type(cpus) is not int or not 1<=cpus<=16:
+            raise ValueError("invalid_gradle_resource_budget")
+        self.tasks={}
+        for task_id,profile in task_builds.items():
+            if not isinstance(task_id,str) or not re.fullmatch(r"[a-z][a-z0-9_-]{3,79}",task_id) or not isinstance(profile,dict) or not {"tasks","source_sha256"}.issubset(profile) or set(profile)-{"tasks","source_sha256","candidate_sha256"}:
+                raise ValueError("invalid_reviewed_gradle_profile")
+            tasks=profile["tasks"];pins=profile["source_sha256"]
+            if not isinstance(tasks,list) or not 1<=len(tasks)<=16 or any(not isinstance(t,str) or len(t)>160 or self._TASK.fullmatch(t) is None for t in tasks) or len(set(tasks))!=len(tasks):
+                raise ValueError("unapproved_gradle_task")
+            if not isinstance(pins,dict) or not pins:
+                raise ValueError("reviewed_gradle_source_pins_required")
+            for path,digest in pins.items():
+                if not isinstance(path,str) or not isinstance(digest,str) or not re.fullmatch(r"[a-f0-9]{64}",digest):
+                    raise ValueError("invalid_gradle_source_pin")
+                p=PurePosixPath(path)
+                if p.is_absolute() or p.as_posix()!=path or not p.parts or p.name not in self._SOURCE or any(piece in (".","..") or not re.fullmatch(r"[A-Za-z0-9_.-]+",piece) for piece in p.parts):
+                    raise ValueError("unapproved_gradle_source_path")
+            if not any(PurePosixPath(p).name.startswith("settings.gradle") for p in pins) or not any(PurePosixPath(p).name.startswith("build.gradle") for p in pins):
+                raise ValueError("reviewed_gradle_settings_and_build_required")
+            candidate_pins=profile.get("candidate_sha256",{})
+            if not isinstance(candidate_pins,dict):raise ValueError("invalid_candidate_source_pins")
+            for path,digest in candidate_pins.items():
+                if not isinstance(path,str) or not isinstance(digest,str) or not re.fullmatch(r"[a-f0-9]{64}",digest):
+                    raise ValueError("invalid_candidate_source_pin")
+                p=PurePosixPath(path)
+                if p.is_absolute() or p.as_posix()!=path or not p.parts or p.suffix not in (".kt",".java",".xml") or any(piece in (".","..") or not re.fullmatch(r"[A-Za-z0-9_.$-]+",piece) for piece in p.parts):
+                    raise ValueError("unapproved_candidate_source_path")
+            self.tasks[task_id]={"tasks":tuple(tasks),"source_sha256":dict(pins),"candidate_sha256":dict(candidate_pins)}
+        if shutil.which("docker") is None:
+            raise RuntimeError("local_container_runtime_not_available")
+        self.image=image_digest;self.timeout_s=timeout_s;self.memory_mb=memory_mb;self.work_mb=work_mb;self.cpus=cpus
+
+    preflight=IsolatedContainerTests.preflight
+
+    def __call__(self,worktree,task_id):
+        profile=self.tasks.get(task_id)
+        if profile is None:raise ValueError("task_has_no_reviewed_gradle_build")
+        worktree=Path(worktree).resolve(strict=True);environment=self.preflight()
+        with tempfile.TemporaryDirectory(prefix="asterion-gradle-candidate-") as directory:
+            root=Path(directory).resolve();root.chmod(0o755)
+            snapshot=root/"src";snapshot.mkdir()
+            tree=_snapshot(worktree,snapshot)
+            for path,pin in profile["source_sha256"].items():
+                target=snapshot.joinpath(*PurePosixPath(path).parts)
+                if not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest()!=pin:
+                    raise RuntimeError("reviewed_gradle_source_changed")
+            for path,pin in profile["candidate_sha256"].items():
+                target=snapshot.joinpath(*PurePosixPath(path).parts)
+                if not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest()!=pin:
+                    raise RuntimeError("reviewed_candidate_source_changed")
+            name="asterion-test-"+uuid.uuid4().hex
+            argv=["docker","--context","default","run","--name",name,"--rm","--pull=never","--network=none",
+                "--read-only","--cap-drop=ALL","--security-opt=no-new-privileges","--pids-limit=256",
+                f"--memory={self.memory_mb}m",f"--cpus={self.cpus}","--log-driver=none",
+                "--tmpfs","/tmp:rw,noexec,nosuid,nodev,size=256m",
+                "--tmpfs",f"/work:rw,nosuid,nodev,size={self.work_mb}m,mode=1777",
+                "--mount",f"type=bind,source={snapshot},target=/src,readonly",
+                "--workdir","/work","--user","65534:65534",
+                "--env","HOME=/work/home","--env","GRADLE_USER_HOME=/work/gradle-home",
+                "--env","GRADLE_OPTS=-Djava.io.tmpdir=/work/tmp",
+                "--entrypoint","/bin/sh",self.image,"-c",self._COMMAND,"asterion-gradle",*profile["tasks"]]
+            try:
+                code,records=_run_bounded_gate(argv,environment,self.timeout_s)
+            finally:
+                _retire_gate_container(name,environment)
+            transcript={label:{"bytes":value[1],"sha256":value[2]} for label,value in records.items()}
+            body={"image":self.image,"task":task_id,"tree":tree,"gradle_tasks":list(profile["tasks"]),
+                  "source_sha256":profile["source_sha256"],"candidate_sha256":profile["candidate_sha256"],"timeout":self.timeout_s,"memory_mb":self.memory_mb,"work_mb":self.work_mb,"cpus":self.cpus,
+                  "exit_code":code,"transcript":transcript}
+            receipt=hashlib.sha256(b"ASTERION-ISOLATED-GRADLE-V1\0"+json.dumps(body,sort_keys=True).encode()).hexdigest()
+            return {"exit_code":code,"tree_sha":tree,"receipt_sha256":receipt,"runner_kind":"isolated_container",
+                "verification_profile":"reviewed-offline-gradle-v1","gradle_tasks":list(profile["tasks"]),
+                "transcript":transcript,"output_tail":records["stdout"][0][-1000:].decode("utf-8","replace"),
+                "installation_executed":False,"publication_executed":False}

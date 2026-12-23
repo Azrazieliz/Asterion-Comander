@@ -412,6 +412,13 @@ final class ControlWorkEvidence {
             observed(facts,root,"work_product_independently_assessed_components",checks.length());
             observed(facts,root,"work_draft_revision",result.getString("isolatedRevision"));
             observed(facts,root,"work_product_draft_identity",result.getString("isolatedSnapshotDigest"));
+            JSONObject build=result.optJSONObject("buildVerificationPlan");
+            if(build!=null&&"asterion.control.reviewed-product-build-plan/1".equals(build.opt("schema"))&&
+                result.getString("isolatedSnapshotDigest").equals(build.opt("isolatedSnapshotDigest"))&&Boolean.FALSE.equals(build.opt("buildExecutionObserved"))&&Boolean.FALSE.equals(build.opt("externalEffectsAuthorized"))){
+                observed(facts,root,"work_product_build_execution_observed",false);
+                observed(facts,root,"work_product_reviewed_build_plan",build);
+            }
+
             observed(facts,root,"work_general_engineering_qualified",false);
             for(int i=0;i<components.length();i++){
                 JSONObject source=components.getJSONObject(i).getJSONObject("source");
