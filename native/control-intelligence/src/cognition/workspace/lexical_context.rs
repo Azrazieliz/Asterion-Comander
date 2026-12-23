@@ -45,21 +45,37 @@ fn conflicts(s:&Interaction,index:Option<&semantic::BaseFactIndex>,atom:&Atom)->
 }
 // An explicit, unconflicted attributed alias can resolve a written entity
 // without learning that lexical form or treating it as command authority.
+/// Exact spelling takes precedence. If the owner wrote a different
+/// capitalization of an explicit source label, admit it only when the
+/// whole case-folded label group is unambiguous. Never case-fold raw source
+/// identifiers or silently override conflicting exact spellings.
+fn alias_rows(s:&Interaction,index:Option<&semantic::BaseFactIndex>,surface:&str)->Result<Vec<usize>,String>{
+    let exact=|label:&str|label==surface;
+    let folded=surface.to_lowercase();
+    for case_exact in [true,false]{
+        let mut rows=Vec::new();
+        for negative in [false,true]{
+            let label=if case_exact{json!(surface)}else{json!({"var":"_alias_label"})};
+            let pattern=json!({"predicate":"alias_of","arguments":[label,{"var":"_alias_target"}],"negative":negative});let mut at=0;
+            while let Some(i)=next_base(s,index,&pattern,&Bindings::new(),at)?{
+                at=i+1;let fact=&s.knowledge.bases[i];
+                if fact.epistemic.conditional()||!fact.valid.contains(s.time)||fact.atom.predicate!="alias_of"||
+                    fact.atom.arguments.len()!=2||fact.atom.negative!=negative{continue;}
+                let Some(label)=fact.atom.arguments[0].as_str()else{continue;};
+                if if case_exact{exact(label)}else{label.to_lowercase()==folded}{rows.push(i);}
+            }
+        }
+        if !rows.is_empty(){return Ok(rows);}
+    }Ok(vec![])
+}
 fn alias_support(s:&Interaction,index:Option<&semantic::BaseFactIndex>,surface:&str,candidate:&Value)->Result<Option<(BTreeSet<String>,Vec<String>)>,String>{
     let Some(target)=candidate.as_str()else{return Ok(None);};
     let mut targets=BTreeSet::new();let mut roots=BTreeSet::new();let mut ids=vec![];
-    for negative in [false,true]{
-        let pattern=json!({"predicate":"alias_of","arguments":[surface,{"var":"_alias_target"}],"negative":negative});
-        let mut at=0;
-        while let Some(i)=next_base(s,index,&pattern,&Bindings::new(),at)?{
-            at=i+1;let fact=&s.knowledge.bases[i];
-            if fact.epistemic.conditional()||!fact.valid.contains(s.time)||fact.atom.predicate!="alias_of"||
-                fact.atom.arguments.len()!=2||fact.atom.arguments[0]!=surface||fact.atom.negative!=negative{continue;}
-            let Some(name)=fact.atom.arguments[1].as_str()else{continue;};
-            if negative{if name==target{return Ok(None);}}else{
-                targets.insert(name.to_owned());
-                if name==target{roots.extend(fact.sources.iter().cloned());ids.push(fact.id.clone());}
-            }
+    for i in alias_rows(s,index,surface)?{
+        let fact=&s.knowledge.bases[i];let Some(name)=fact.atom.arguments[1].as_str()else{continue;};
+        if fact.atom.negative{if name==target{return Ok(None);}}else{
+            targets.insert(name.to_owned());
+            if name==target{roots.extend(fact.sources.iter().cloned());ids.push(fact.id.clone());}
         }
     }
     Ok((targets.len()==1&&targets.contains(target)&&!roots.is_empty()).then_some((roots,ids)))
@@ -152,14 +168,31 @@ fn owner_context_alias(s:&Interaction,surface:&str,category:&Value,role:&str,can
     Ok(Some((roots,ids)))
 }
 fn has_explicit_alias(s:&Interaction,index:Option<&semantic::BaseFactIndex>,surface:&str)->Result<bool,String>{
-    for negative in [false,true]{
-        let pattern=json!({"predicate":"alias_of","arguments":[surface,{"var":"_alias_target"}],"negative":negative});let mut at=0;
-        while let Some(i)=next_base(s,index,&pattern,&Bindings::new(),at)?{
-            at=i+1;let fact=&s.knowledge.bases[i];
-            if !fact.epistemic.conditional()&&fact.valid.contains(s.time)&&fact.atom.predicate=="alias_of"&&fact.atom.arguments.len()==2&&
-                fact.atom.arguments[0]==surface&&fact.atom.negative==negative{return Ok(true);}
+    Ok(!alias_rows(s,index,surface)?.is_empty())
+}
+/// Unique actual alias, with its original attributed witness. It can bind
+/// one entity even when another lexical role (such as a relation) is still
+/// unknown. Do not search unrelated entities and pretend the alias is absent.
+fn unique_source_alias(s:&Interaction,index:Option<&semantic::BaseFactIndex>,surface:&str)->Result<Option<(Value,BTreeSet<String>,Vec<String>)>,String>{
+    let mut targets=BTreeSet::new();
+    for i in alias_rows(s,index,surface)?{
+        let fact=&s.knowledge.bases[i];
+        if !fact.atom.negative{if let Some(target)=fact.atom.arguments[1].as_str(){targets.insert(target.to_owned());}}
+    }
+    if targets.len()!=1{return Ok(None);}
+    let target=json!(targets.into_iter().next().unwrap());
+    Ok(alias_support(s,index,surface,&target)?.map(|(roots,ids)|(target,roots,ids)))
+}
+fn partial_source_aliases(s:&Interaction,index:Option<&semantic::BaseFactIndex>,template:&Template)->Result<Bindings,String>{
+    let mut bindings=Bindings::new();
+    if template.read_only{
+        for (name,original) in &template.references{
+            if template.patterns.iter().any(|p|p["predicate"]==json!({"var":name})){continue;}
+            if let Some(surface)=original["surface"].as_str(){
+                if let Some((target,_,_))=unique_source_alias(s,index,surface)?{bindings.insert(name.clone(),target);}
+            }
         }
-    }Ok(false)
+    }Ok(bindings)
 }
 /// Resolve an already established contextual binding independently of the
 /// answer. An owner-confirmed term does not become unintelligible just
@@ -173,19 +206,7 @@ fn established_query(s:&Interaction,index:Option<&semantic::BaseFactIndex>,templ
         let explicit=role=="reference"&&has_explicit_alias(s,index,surface)?;
         let mut established=None;
         if explicit{
-            let pattern=json!({"predicate":"alias_of","arguments":[surface,{"var":"_alias_target"}],"negative":false});
-            let mut at=0;let mut targets=BTreeSet::new();
-            while let Some(i)=next_base(s,index,&pattern,&Bindings::new(),at)?{
-                at=i+1;let fact=&s.knowledge.bases[i];
-                if fact.atom.predicate=="alias_of"&&!fact.atom.negative&&fact.atom.arguments.len()==2&&fact.atom.arguments[0]==surface&&
-                    !fact.epistemic.conditional()&&fact.valid.contains(s.time){
-                    if let Some(target)=fact.atom.arguments[1].as_str(){targets.insert(target.to_owned());}
-                }
-            }
-            if targets.len()==1{
-                let target=json!(targets.into_iter().next().unwrap());
-                if let Some((evidence,proof))=alias_support(s,index,surface,&target)?{established=Some((target,evidence,proof));source_alias=true;}
-            }
+            established=unique_source_alias(s,index,surface)?;source_alias|=established.is_some();
         }else{
             for record in s.discourse[CONFIRMED].as_array().into_iter().flatten(){
                 let body=&record["body"];
@@ -270,7 +291,7 @@ impl Search{
                 // now constrained by the admitted reference. No matching
                 // answer is needed to preserve the established reading.
                 bindings
-            }else{Bindings::new()};
+            }else{partial_source_aliases(s,index,&self.templates[self.current-1])?};
             self.stack.push(Frame{pattern:0,next_fact:0,bindings,supports:vec![]});
         }else{
             let template=&self.templates[self.current-1];let mut frame=self.stack.pop().unwrap();
@@ -285,11 +306,25 @@ impl Search{
                 }
                 if !references.is_empty(){
                     let facts=frame.supports.iter().map(|i|&s.knowledge.bases[*i]).collect::<Vec<_>>();
-                    let sources=facts.iter().flat_map(|f|f.sources.iter().cloned()).collect::<BTreeSet<_>>();
+                    let mut sources=facts.iter().flat_map(|f|f.sources.iter().cloned()).collect::<BTreeSet<_>>();
+                    let mut matched=facts.iter().map(|f|f.id.clone()).collect::<BTreeSet<_>>();
                     let conditional=facts.iter().any(|f|f.epistemic.conditional());
                     let mut conflicting=false;
                     for fact in &facts{if conflicts(s,index,&fact.atom)?{conflicting=true;break;}}
-                    let mut output=json!({"referenceCandidates":references,"sourceRoots":sources,"matchedFacts":facts.iter().map(|f|f.id.clone()).collect::<Vec<_>>(),
+                    // Partial explicit alias admission is part of the proof
+                    // for the pending original query, not an untracked hint.
+                    if template.read_only{
+                        for reference in &references{
+                            if reference["semanticRole"]=="reference"{
+                                if let Some(surface)=reference["surface"].as_str(){
+                                    if let Some((roots,ids))=alias_support(s,index,surface,&reference["candidateMeaning"])?{
+                                        sources.extend(roots);matched.extend(ids);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let mut output=json!({"referenceCandidates":references,"sourceRoots":sources,"matchedFacts":matched,
                         "conditionalContext":conditional,"conflictingContext":conflicting,"structuralCompatibilityOnly":true,"actualMeaningKnown":false});
                     if !conditional&&!conflicting&&references.len()==template.references.len(){
                         if let Some(meaning)=&template.goal_meaning{

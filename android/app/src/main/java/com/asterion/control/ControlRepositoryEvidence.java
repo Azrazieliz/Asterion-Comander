@@ -39,13 +39,30 @@ final class ControlRepositoryEvidence {
         String id="repository-observation:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("atom",atom).put("epistemic",epistemic));
         if(seen.add(id))facts.put(new JSONObject().put("id",id).put("atom",atom).put("epistemic",epistemic).put("sources",new JSONArray().put(root)));
     }
+    private static String sourceRoot(String digest,String source,String path)throws Exception{
+        return "reviewed-repository:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("index",digest).put("source",source).put("path",path));
+    }
+    private static void binary(JSONArray facts,Set<String> seen,String source,String predicate,Object left,Object right)throws Exception{
+        factArguments(facts,seen,source,predicate,"observed",new JSONArray().put(left).put(right));
+    }
     static Admission open(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String id,String digest)throws Exception{
         JSONObject task=tasks.task(id),choice=selection(task,project);
         if(choice==null||!digest.equals(choice.opt("snapshotDigest")))throw new SecurityException("reviewed_repository_index_revoked");
         JSONObject request=task.getJSONObject("request"),result=task.getJSONObject("result");
         Lease lease=new Lease(tasks,store,id,digest,project,request);
         if(!lease.current())throw new SecurityException("reviewed_repository_index_revoked");
-        if(request.has("draftAssemblyTaskId"))ControlRepositoryAcquisition.validateDraftIndexLineage(tasks,store,request);
+        String snapshot="repository-snapshot:"+digest,baseDigest="",baseSnapshot="";
+        HashMap<String,JSONObject> baseRefs=new HashMap<>();
+        boolean draft=request.has("draftAssemblyTaskId");
+        if(draft){
+            ControlRepositoryAcquisition.validateDraftIndexLineage(tasks,store,request);
+            JSONObject assembly=tasks.task(request.getString("draftAssemblyTaskId")).getJSONObject("request");
+            baseDigest=assembly.getString("retainedIndexDigest");
+            if(!baseDigest.matches("[0-9a-f]{64}"))throw new SecurityException("draft_base_index_identity_changed");
+            baseSnapshot="repository-snapshot:"+baseDigest;
+            JSONArray original=assembly.getJSONArray("repositoryReferences");
+            for(int i=0;i<original.length();i++){JSONObject ref=original.getJSONObject(i);if(baseRefs.put(ref.getString("path"),ref)!=null)throw new SecurityException("draft_base_duplicate_path");}
+        }
         JSONArray references=request.getJSONArray("repositoryReferences"),manifest=result.getJSONArray("sourceManifest"),units=result.getJSONArray("units");
         if(references.length()!=manifest.length()||references.length()!=units.length())throw new SecurityException("reviewed_repository_index_extent_changed");
         HashMap<String,JSONObject> byPath=new HashMap<>(),pins=new HashMap<>();
@@ -58,14 +75,35 @@ final class ControlRepositoryEvidence {
             if(!seenUnits.add(path)||ref==null||pin==null||!ControlRepositoryAcquisition.effectiveSourceSha256(ref).equals(pin.opt("sourceSha256"))||
                 !ControlRepositoryAcquisition.effectiveSourceSha256(ref).equals(unit.opt("sourceSha256"))||
                 !pin.optString("language").equals(unit.optString("language")))throw new SecurityException("reviewed_repository_index_source_identity_changed");
-            String root="reviewed-repository:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("index",digest).put("source",ref.getString("sourceId")).put("path",path));
+            String root=sourceRoot(digest,ref.getString("sourceId"),path);
             JSONArray facts=new JSONArray();HashSet<String> seen=new HashSet<>();pathFacts.put(path,facts);pathSeen.put(path,seen);roots.put(path,root);
             fact(facts,seen,root,"repository_source","observed",request.getString("repositoryId"),request.getString("repositoryRevision"),path);
-            fact(facts,seen,root,"source_digest","observed",path,ControlRepositoryAcquisition.effectiveSourceSha256(ref));
-            if(request.has("draftAssemblyTaskId")){
+            String effective=ControlRepositoryAcquisition.effectiveSourceSha256(ref);
+            fact(facts,seen,root,"source_digest","observed",path,effective);
+            binary(facts,seen,root,"snapshot_file",snapshot,root);
+            binary(facts,seen,root,"file_path",root,path);
+            binary(facts,seen,root,"has_digest",root,effective);
+            if(i==0){
+                binary(facts,seen,root,"snapshot_digest",snapshot,digest);
+                binary(facts,seen,root,"snapshot_repository",snapshot,request.getString("repositoryId"));
+                binary(facts,seen,root,"snapshot_revision",snapshot,request.getString("repositoryRevision"));
+                binary(facts,seen,root,"snapshot_kind",snapshot,draft?"isolated-draft":"original-retained");
+                binary(facts,seen,root,"alias_of","snapshot-"+digest.substring(0,12),snapshot);
+                binary(facts,seen,root,"alias_of",draft?"candidate":"original",snapshot);
+                if(draft)binary(facts,seen,root,"draft_of",snapshot,baseSnapshot);
+            }
+            if(draft){
+                JSONObject before=baseRefs.get(path);
+                if(before==null||!ref.getString("sourceId").equals(before.opt("sourceId")))throw new SecurityException("draft_base_file_identity_changed");
+                String beforeHash=ControlRepositoryAcquisition.effectiveSourceSha256(before),beforeRoot=sourceRoot(baseDigest,before.getString("sourceId"),path);
                 fact(facts,seen,root,"isolated_draft_of","observed",request.getString("repositoryId"),request.getString("draftBaseRepositoryRevision"),request.getString("repositoryRevision"));
-                if(ref.has("draftSourceSha256"))fact(facts,seen,root,"draft_replaces_source_digest","observed",path,ref.getString("sourceSha256"),ref.getString("draftSourceSha256"));
-                else fact(facts,seen,root,"draft_unchanged_source","observed",path,ref.getString("sourceSha256"));
+                if(!beforeHash.equals(effective)){
+                    fact(facts,seen,root,"draft_replaces_source_digest","observed",path,beforeHash,effective);
+                    binary(facts,seen,root,"draft_replaces",root,beforeRoot);
+                }else{
+                    fact(facts,seen,root,"draft_unchanged_source","observed",path,beforeHash);
+                    binary(facts,seen,root,"draft_shares_source",root,beforeRoot);
+                }
             }
             fact(facts,seen,root,"source_language","observed",pin.optString("language"));
             fact(facts,seen,root,"source_index_status","observed",unit.optString("status"));

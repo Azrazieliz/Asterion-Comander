@@ -1262,6 +1262,30 @@ fn explicit_owner_reference_choice_rechecks_original_query_without_learning_its_
 }
 
 #[test]
+fn an_explicitly_identified_source_constrains_unknown_relation_choices_and_their_provenance(){
+    let mut q=request("Quels objets observe Candidate ?","context/partial-source-alias");q["language"]=json!("fr");
+    q["facts"]=json!([fact("candidate-alias","alias_of",json!(["candidate","repository-snapshot:isolated"]),false,"project/exact-candidate-label"),
+        fact("candidate-base","draft_of",json!(["repository-snapshot:isolated","repository-snapshot:base"]),false,"project/actual-candidate-lineage"),
+        fact("unrelated-relation","draft_of",json!(["repository-snapshot:other","repository-snapshot:unrelated"]),false,"project/unrelated-lineage")]);
+    let first=finish(q,20000);
+    let options=first["capabilityPlans"]["pendingReferenceChoices"].as_array().expect("actual source relation alternatives");
+    let choice=options.iter().find(|row|row["references"].as_array().is_some_and(|refs|
+        refs.iter().any(|r|r["semanticRole"]=="predicate"&&r["candidateMeaning"]=="draft_of")&&
+        refs.iter().any(|r|r["semanticRole"]=="reference"&&r["candidateMeaning"]=="repository-snapshot:isolated"))).expect("exact candidate relation");
+    assert!(options.iter().all(|row|row["references"].as_array().is_some_and(|refs|refs.iter().all(|r|
+        r["semanticRole"]!="reference"||r["candidateMeaning"]=="repository-snapshot:isolated"))),"unrelated identities entered an explicitly identified question: {options:?}");
+    let mut selected=request(&format!("Option {}",choice["option"].as_u64().unwrap()),"context/source-alias-owner-choice");
+    selected["knowledge"]=first["context"]["knowledge"].clone();selected["discourse"]=first["context"]["discourse"].clone();
+    let result=finish(selected.clone(),20000);
+    assert_eq!(result["answers"]["status"],"supported","{}",brief(&result));
+    assert!(result["meaning"]["operandSources"].as_array().unwrap().contains(&json!("project/exact-candidate-label")));
+    assert!(result["answers"]["solutions"][0]["evidence"].as_array().unwrap().iter().any(|row|
+        row["atom"]["arguments"]==json!(["repository-snapshot:isolated","repository-snapshot:base"])));
+    selected["removeSources"]=json!(["project/exact-candidate-label"]);
+    let revoked=finish(selected,20000);
+    assert_ne!(revoked["contextInterpretation"]["basis"],"owner-selected-contextual-reference");
+}
+#[test]
 fn unknown_relation_is_clarified_from_observed_source_relations_and_reused_for_another_entity(){
     let mut q=request("Quels objets observe Control ?","context/unknown-relation-question");q["language"]=json!("fr");
     q["facts"]=json!([fact("control-preserve","preserve",json!(["control","source"]),false,"project/observed-preserve"),

@@ -421,6 +421,58 @@ public final class ControlRepositoryAcquisitionJniTest {
             }
         }
         check(replacementFact,"The actual candidate comparison was not grounded in the exact before and after original source digests");
+        var baseAdmission=runtime.reviewedRepository("Repository integration",contractIndex,contractIndexed.getString("snapshotDigest"));
+        String baseSnapshot="repository-snapshot:"+contractIndexed.getString("snapshotDigest"),candidateSnapshot="repository-snapshot:"+reviewedDraftDigest;
+        String originalFile="",revisedFile="";
+        for(int i=0;i<baseAdmission.evidence().length();i++){
+            JSONObject source=baseAdmission.evidence().getJSONObject(i);JSONArray facts=source.getJSONArray("facts");
+            for(int j=0;j<facts.length();j++){
+                JSONObject atom=facts.getJSONObject(j).getJSONObject("atom");JSONArray ar=atom.getJSONArray("arguments");
+                if("file_path".equals(atom.opt("predicate"))&&changed.getString("path").equals(ar.optString(1)))originalFile=ar.getString(0);
+            }
+        }
+        boolean candidateLineage=false,actualSnapshotIdentity=false,sharedOriginalFile=false;
+        for(int i=0;i<reviewedDraftAdmission.evidence().length();i++){
+            JSONObject source=reviewedDraftAdmission.evidence().getJSONObject(i);JSONArray facts=source.getJSONArray("facts");
+            for(int j=0;j<facts.length();j++){
+                JSONObject row=facts.getJSONObject(j),atom=row.getJSONObject("atom");JSONArray ar=atom.getJSONArray("arguments");
+                if("draft_of".equals(atom.opt("predicate"))&&candidateSnapshot.equals(ar.optString(0))&&baseSnapshot.equals(ar.optString(1))&&"observed".equals(row.opt("epistemic")))candidateLineage=true;
+                if("snapshot_digest".equals(atom.opt("predicate"))&&candidateSnapshot.equals(ar.optString(0))&&reviewedDraftDigest.equals(ar.optString(1)))actualSnapshotIdentity=true;
+                if("draft_shares_source".equals(atom.opt("predicate"))&&"observed".equals(row.opt("epistemic")))sharedOriginalFile=true;
+                if("draft_replaces".equals(atom.opt("predicate"))&&originalFile.equals(ar.optString(1))&&"observed".equals(row.opt("epistemic")))revisedFile=ar.getString(0);
+            }
+        }
+        check(candidateLineage&&actualSnapshotIdentity&&sharedOriginalFile&&!originalFile.isBlank()&&!revisedFile.isBlank()&&!originalFile.equals(revisedFile),
+            "The reviewed snapshot and actual replaced source units were not represented as shared relational entities");
+        JSONArray comparisonSources=new JSONArray();
+        for(JSONArray sourceSet:java.util.List.of(baseAdmission.evidence(),reviewedDraftAdmission.evidence()))
+            for(int i=0;i<sourceSet.length();i++)comparisonSources.put(sourceSet.getJSONObject(i));
+        JSONObject comparisonRequest=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project","Repository integration")
+            .put("conversation_id","candidate-source-comparison").put("objectiveId","candidate-context-question").put("requestId","candidate-context-question")
+            .put("language","fr").put("text","Quels objets observe Candidate ?");
+        JSONObject proposedComparison=runtime.converseReviewedEvidence(comparisonRequest,null,comparisonSources,
+            ()->baseAdmission.lease().current()&&reviewedDraftAdmission.lease().current(),false,()->false);
+        JSONArray comparisonChoices=proposedComparison.getJSONObject("capabilityPlans").getJSONArray("pendingReferenceChoices");
+        int exactComparison=0;
+        for(int i=0;i<comparisonChoices.length();i++){
+            JSONObject option=comparisonChoices.getJSONObject(i);JSONArray references=option.getJSONArray("references");boolean relation=false,entity=false;
+            for(int j=0;j<references.length();j++){
+                JSONObject ref=references.getJSONObject(j);
+                relation|="predicate".equals(ref.opt("semanticRole"))&&"draft_of".equals(ref.opt("candidateMeaning"));
+                entity|="reference".equals(ref.opt("semanticRole"))&&candidateSnapshot.equals(ref.opt("candidateMeaning"));
+            }
+            if(relation&&entity){exactComparison=option.getInt("option");break;}
+        }
+        check(exactComparison>0,"Actual reviewed candidate lineage was not available as an independently source-grounded contextual relation");
+        JSONObject comparisonAnswer=runtime.converseReviewedEvidence(new JSONObject(comparisonRequest.toString()).put("objectiveId","candidate-context-selection")
+            .put("requestId","candidate-context-selection").put("language","auto").put("text","Option "+exactComparison),
+            proposedComparison.getJSONObject("context"),comparisonSources,
+            ()->baseAdmission.lease().current()&&reviewedDraftAdmission.lease().current(),false,()->false);
+        check("owner-selected-contextual-reference".equals(comparisonAnswer.getJSONObject("contextInterpretation").opt("basis"))&&
+            "supported".equals(comparisonAnswer.getJSONObject("answers").opt("status"))&&
+            comparisonAnswer.getJSONObject("answers").getJSONArray("solutions").toString().contains(baseSnapshot)&&
+            !comparisonAnswer.getBoolean("externalEffectsAuthorized"),
+            "The actual original/candidate relation could not be reasoned about through the ordinary native Chat path");
         String draftExecutionId=runtime.submitRepositoryExecution(reviewedDraftIndex,reviewedDraftDigest,entry,new JSONObject().put("name","continued"));
         JSONObject draftExecution=await(work,draftExecutionId).getJSONObject("result");
         check("repository-computed".equals(draftExecution.opt("state"))&&draftExecution.getJSONObject("result").getBoolean("ready")&&
