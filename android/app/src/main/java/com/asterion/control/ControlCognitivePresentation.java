@@ -465,6 +465,17 @@ public final class ControlCognitivePresentation {
             Boolean.TRUE.equals(answers.opt("hypotheticalComputationComplete"))&&Boolean.FALSE.equals(answers.opt("causalIdentificationEstablished"))&&
             Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))&&result.opt("answer") instanceof String hypothetical&&!hypothetical.isBlank()){
             message=hypothetical;
+        }else if("transition-evidence".equals(kind)&&verifiedPlanningGap(result,answers)){
+            JSONObject gap=answers.optJSONObject("evidenceGap"),candidate=gap.optJSONObject("candidateObservation"),scope=gap.optJSONObject("candidateObservationScope");
+            StringBuilder missing=new StringBuilder(term(candidate.optString("predicate").replace('_',' '))).append(" (");
+            JSONArray args=candidate.optJSONArray("arguments");for(int i=0;i<args.length();i++){if(i>0)missing.append(", ");missing.append(term(String.valueOf(args.opt(i))));}missing.append(')');
+            if(candidate.optBoolean("negative"))missing.insert(0,"not ");
+            String requirement=scope.optString("requirementKind");
+            message="I could not establish a valid route to the goal. "+("state-change-or-reconciliation".equals(requirement)?"The current evidence conflicts with this required condition: ":"The next condition to investigate is ")+missing+
+                ". This is a requirement, not an observed fact.";
+            if(verifiedResearchGap(result,answers)!=null)message+=" I can research it with your review, then revisit the original goal.";
+        }else if("goal-input-model-changed".equals(kind)||"goal-input-no-pending".equals(kind)){
+            message="I no longer have an applicable original objective for that value. Please state the goal again.";
         }else if("operational-goal-evidence".equals(kind)&&answers!=null&&answers.optJSONObject("acquisitionObjective")!=null){
             JSONObject need=answers.optJSONObject("acquisitionObjective"),partial=need.optJSONObject("bestObservedPrefix");
             message=Boolean.TRUE.equals(answers.opt("goalInputMismatch"))?
@@ -836,17 +847,47 @@ public final class ControlCognitivePresentation {
             Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))&&need.opt("sourceRoot") instanceof String source&&!source.isBlank()&&
             (source.equals(grounding.opt("utteranceSource"))||ownerContinuedGoal(result,source,grounding.opt("utteranceSource")));
     }
+    /** The native gap must refer to an actual requirement in a completed
+     * regressed source plan, never to an arbitrary proposed search string. */
+    private static boolean verifiedPlanningGap(JSONObject result,JSONObject answers){
+        if(answers==null||!"planning-evidence-required".equals(answers.opt("status"))||
+            !Boolean.FALSE.equals(answers.opt("hypothesesAreFacts"))||!Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))||
+            !INTERACTION.equals(result.opt("schema"))||!"unresolved".equals(result.opt("state"))||
+            !Boolean.FALSE.equals(result.opt("objectiveComplete")))return false;
+        JSONObject gap=answers.optJSONObject("evidenceGap"),plans=result.optJSONObject("capabilityPlans"),grounding=result.optJSONObject("grounding");
+        if(gap==null||plans==null||grounding==null||!"asterion.control.planning-evidence-gap/1".equals(gap.opt("schema"))||
+            !"evidence-required".equals(gap.opt("state"))||!Boolean.FALSE.equals(gap.opt("observationEstablished"))||
+            !Boolean.FALSE.equals(gap.opt("sourceTruthEstablished"))||!Boolean.FALSE.equals(gap.opt("externalEffectsAuthorized"))||
+            !Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))||!(gap.opt("utteranceSource") instanceof String source)||source.isBlank()||!source.equals(grounding.opt("utteranceSource"))||
+            !"requirements-regressed".equals(plans.opt("state"))||!Boolean.TRUE.equals(plans.opt("complete"))||!Boolean.FALSE.equals(plans.opt("hostAuthorityGranted")))return false;
+        JSONObject scope=gap.optJSONObject("candidateObservationScope"),atom=gap.optJSONObject("candidateObservation");
+        JSONArray alternatives=plans.optJSONArray("alternatives");if(scope==null||atom==null||!scalarAtom(atom)||alternatives==null)return false;
+        JSONObject alternative=alternatives.optJSONObject(scope.optInt("alternativeIndex",-1));
+        JSONArray needs=alternative==null?null:alternative.optJSONArray("requirements");
+        JSONObject need=needs==null?null:needs.optJSONObject(scope.optInt("requirementIndex",-1));
+        if(need==null||need.optJSONObject("atom")==null||!Boolean.TRUE.equals(alternative.opt("evidenceRequired"))||
+            !Boolean.FALSE.equals(alternative.opt("hostAuthorityGranted"))||!Boolean.FALSE.equals(alternative.opt("hypothesesAreFacts"))||
+            !java.util.Objects.equals(scope.opt("requirementKind"),need.opt("kind")))return false;
+        try{return ControlCognitiveTasks.requestSha256(atom).equals(ControlCognitiveTasks.requestSha256(need.getJSONObject("atom")));}catch(Exception invalid){return false;}
+    }
     private static String verifiedResearchGap(JSONObject result,JSONObject answers){
-        if(answers==null||!"unknown".equals(answers.opt("status"))||!Boolean.FALSE.equals(answers.opt("hypothesesAreFacts"))||
+        if(answers==null||!Boolean.FALSE.equals(answers.opt("hypothesesAreFacts"))||
             !INTERACTION.equals(result.opt("schema"))||!Boolean.FALSE.equals(result.opt("objectiveComplete")))return null;
+        boolean planning="planning-evidence-required".equals(answers.opt("status"));
+        if(planning?!verifiedPlanningGap(result,answers):!"unknown".equals(answers.opt("status")))return null;
         JSONObject gap=answers.optJSONObject("evidenceGap"),grounding=result.optJSONObject("grounding");
         JSONObject proposal=gap==null?null:gap.optJSONObject("externalSearchProposal");
-        if(gap==null||grounding==null||proposal==null||!"asterion.control.evidence-gap/1".equals(gap.opt("schema"))||
+        if(gap==null||grounding==null||proposal==null||!(planning?"asterion.control.planning-evidence-gap/1":"asterion.control.evidence-gap/1").equals(gap.opt("schema"))||
             !"evidence-required".equals(gap.opt("state"))||gap.optJSONObject("candidateObservation")==null||
             !Boolean.FALSE.equals(gap.opt("observationEstablished"))||!Boolean.FALSE.equals(gap.opt("sourceTruthEstablished"))||
             !Boolean.FALSE.equals(gap.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))||
             !Boolean.TRUE.equals(proposal.opt("requiresOwnerReview"))||!Boolean.FALSE.equals(proposal.opt("externalFetchPerformed"))||
-            !"typed unresolved semantic observation".equals(proposal.opt("derivedFrom")))return null;
+            !(planning?"typed unresolved planning requirement":"typed unresolved semantic observation").equals(proposal.opt("derivedFrom")))return null;
+        if(planning){
+            JSONObject scope=gap.optJSONObject("candidateObservationScope"),proposed=proposal.optJSONObject("observationScope");
+            if(scope==null||proposed==null||"state-change-or-reconciliation".equals(scope.opt("requirementKind")))return null;
+            try{if(!ControlCognitiveTasks.requestSha256(scope).equals(ControlCognitiveTasks.requestSha256(proposed)))return null;}catch(Exception invalid){return null;}
+        }
         String root=gap.optString("utteranceSource","");if(root.isBlank()||!root.equals(grounding.opt("utteranceSource"))||!root.equals(proposal.opt("utteranceSource")))return null;
         try{return AssistantResearchPlan.query(proposal.optString("query",""));}catch(IllegalArgumentException invalid){return null;}
     }

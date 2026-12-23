@@ -232,19 +232,31 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         else{PlanState::new(decode(&q["initial"],"initial state")?,decode(&q["goal"],"goal")?,decode(&q["operators"],"operators")?)?};
     let grant=q.get("workGrant").map_or(Ok(10000),|v|v.as_u64().ok_or("E_TYPE: workGrant"))?;
     let memory=q.get("memoryBytes").map_or(Ok(64u64<<20),|v|v.as_u64().filter(|&n|n>0).ok_or("E_TYPE: memoryBytes"))?;
-    let start=s.work;let mut size=serde_json::to_vec(&s).map_err(|e|e.to_string())?.len()as u64*8;let mut why="work-grant".to_owned();let mut blocked=false;
+    let start=s.work;let mut size=serde_json::to_vec(&s).map_err(|e|e.to_string())?.len()as u64*8;let mut why="work-grant".to_owned();let mut blocked=false;let mut blocker=Value::Null;
     while s.work-start<grant&&!s.complete(){
-        if cancel.load(Ordering::Acquire){why="cancelled".into();break;}if size.saturating_add(s.index_reservation())>memory{why="memory-grant".into();break;}
+        if cancel.load(Ordering::Acquire){why="cancelled".into();blocker=json!({"kind":"cancelled"});break;}
+        let minimum=size.saturating_add(s.index_reservation());
+        if minimum>memory{why="memory-grant".into();blocker=json!({"kind":"memory","minimumMemoryBytes":minimum});break;}
         let count=s.nodes.len();if let Err(error)=s.step(){blocked=!error.starts_with("E_RESOURCE")&&!error.starts_with("E_LIMIT");why=error;break;}if s.nodes.len()>count{size=size.saturating_add(serde_json::to_vec(s.nodes.last().unwrap()).map_err(|e|e.to_string())?.len()as u64*16+1024);}
     }
     let plan=s.plan()?;let found=s.found.is_some();let exhausted=s.complete()&&!found;
     if found&&s.verification.is_none(){s.verification=Some(verify(&s.initial,&s.goal,&s.operators,&plan)?);}
     let parallelism=if found{
         let remaining=grant.saturating_sub(s.work-start);
-        let request=if let Some(cp)=&s.parallel_checkpoint{json!({"checkpoint":cp,"workGrant":remaining,"memoryBytes":memory})}
-            else{json!({"initial":s.initial,"goal":s.goal,"operators":s.operators,"plan":plan,"workGrant":remaining,"memoryBytes":memory})};
-        let result=parallel::execute(&request,cancel)?;s.parallel_checkpoint=Some(result["checkpoint"].clone());
-        s.work=s.work.saturating_add(result["progress"]["workThisGrant"].as_u64().unwrap_or(0));result
+        let parent=(serde_json::to_vec(&s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8).saturating_add(s.index_reservation());
+        if parent>=memory{
+            blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(1)});
+            json!({"state":"suspended","complete":false,"blocker":blocker})
+        }else{
+            let available=memory-parent;
+            let request=if let Some(cp)=&s.parallel_checkpoint{json!({"checkpoint":cp,"workGrant":remaining,"memoryBytes":available})}
+                else{json!({"initial":s.initial,"goal":s.goal,"operators":s.operators,"plan":plan,"workGrant":remaining,"memoryBytes":available})};
+            let result=parallel::execute(&request,cancel)?;s.parallel_checkpoint=Some(result["checkpoint"].clone());
+            s.work=s.work.saturating_add(result["progress"]["workThisGrant"].as_u64().unwrap_or(0));
+            blocker=result["blocker"].clone();
+            crate::cognition::engineering::include_parent_memory(&mut blocker,parent);
+            result
+        }
     }else{Value::Null};
     let complete=found&&parallelism["complete"]==true;
     let verification=s.verification.clone().unwrap_or(Value::Null);
@@ -252,7 +264,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "reason":if complete{"execution-and-observation-required"}else if found{"parallel-decomposition"}else if exhausted{"no-plan-in-current-acquired-transition-model"}else{&why},"plan":plan,"verification":verification,"parallelism":parallelism,
         "progress":{"workThisGrant":s.work-start,"workTotal":s.work,"states":s.nodes.len(),"frontier":s.frontier.len(),"previousWorkReplayed":0,
             "relevantOperators":s.relevant.as_ref().map(BTreeSet::len),"totalOperators":s.operators.len(),"predicateIndexed":true},
-        "checkpoint":s,"hostAuthorityGranted":false,"missingCompetence":if exhausted{json!(["acquire additional transitions or reconcile the goal and observations"])}else{json!([])}}))
+        "checkpoint":s,"blocker":blocker,"hostAuthorityGranted":false,"missingCompetence":if exhausted{json!(["acquire additional transitions or reconcile the goal and observations"])}else{json!([])}}))
 }
 #[cfg(test)]mod tests{
     use super::*;

@@ -111,7 +111,17 @@ public final class ControlLanguageTrialJniTest{
                 .put("atom",atom("available","nexus")).put("epistemic","hypothesis").put("sources",new JSONArray().put(conditionRoot))));
         JSONObject chat=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project","Native trial").put("conversation_id","combined-transition-chat")
             .put("objectiveId","combined-transition-objective").put("requestId","combined-transition-objective").put("language","en").put("text","Use Nexus.");
-        JSONObject combined=runtime.converseReviewedEvidence(chat,null,new JSONArray().put(reviewed.evidence()).put(premise),reviewed.lease()::current,false,()->false);
+        JSONObject missing=runtime.converseReviewedEvidence(chat,null,new JSONArray().put(reviewed.evidence()),reviewed.lease()::current,false,()->false);
+        JSONObject missingAnswers=missing.getJSONObject("answers"),gap=missingAnswers.getJSONObject("evidenceGap");
+        String research=ControlCognitivePresentation.nativeResearchQuery(missing);
+        check("planning-evidence-required".equals(missingAnswers.opt("status"))&&"available".equals(gap.getJSONObject("candidateObservation").opt("predicate"))&&
+            "observe-precondition".equals(gap.getJSONObject("candidateObservationScope").opt("requirementKind"))&&research!=null&&research.toLowerCase(java.util.Locale.ROOT).contains("nexus")&&
+            !missing.getBoolean("externalEffectsAuthorized")&&!missing.getBoolean("objectiveComplete"),"Actual failed planning did not formulate a source-specific research prerequisite: "+missing.opt("answers"));
+        JSONObject forged=new JSONObject(missing.toString());
+        forged.getJSONObject("answers").getJSONObject("evidenceGap").getJSONObject("candidateObservation").put("predicate","unrelated");
+        check(ControlCognitivePresentation.nativeResearchQuery(forged)==null,"Unrelated planning requirement was accepted as an actual native research proposal");
+        JSONObject combined=runtime.converseReviewedEvidence(new JSONObject(chat.toString()).put("objectiveId","combined-transition-resumed").put("requestId","combined-transition-resumed"),missing.getJSONObject("context"),
+            new JSONArray().put(reviewed.evidence()).put(premise),reviewed.lease()::current,false,()->false);
         JSONObject combinedPlan=combined.getJSONObject("plan");
         check("awaiting-action".equals(combined.opt("state"))&&combined.getJSONObject("answers").getBoolean("conditional")&&combinedPlan.getJSONObject("verification").getBoolean("verified")&&
             "source-conditional".equals(combined.getJSONObject("answers").opt("planningProjection")),"Actual reviewed Chat did not combine acquired transition with distinct source condition: "+combined.opt("state")+" / "+combined.opt("blocker"));

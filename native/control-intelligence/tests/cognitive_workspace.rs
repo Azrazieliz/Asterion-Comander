@@ -95,6 +95,23 @@ fn learned_transition_plan_waits_for_actual_execution_observation(){
     assert_eq!(draft["answers"]["factualSearchUnresolved"],true);assert_eq!(draft["answers"]["initialEvidence"]["premisesConsidered"][0]["sources"],json!(["project/conditional-source"]));
     assert_eq!(draft["context"]["knowledge"]["bases"][0]["epistemic"],"hypothesis");assert_eq!(draft["grounding"]["worldEffectsExecuted"],false);
     assert_eq!(draft["objectiveComplete"],false);
+    // Actual acquired transition search must surface a renewable minimum
+    // grant before a plan can be claimed or its verification can be emitted.
+    let mut tiny=json!({"operation":"cognition.plan.search","initial":[atom("available",json!(["nexus"]),false)],
+        "goal":[atom("use",json!(["control","nexus"]),false)],"operators":[learned["operator"]],"workGrant":20000,"memoryBytes":1});
+    let suspended=dispatch(tiny.clone()).unwrap();
+    assert_eq!(suspended["state"],"suspended");assert_eq!(suspended["blocker"]["kind"],"memory");
+    let minimum=suspended["blocker"]["minimumMemoryBytes"].as_u64().unwrap();assert!(minimum>1);
+    tiny["checkpoint"]=suspended["checkpoint"].clone();tiny["memoryBytes"]=json!(minimum);
+    let mut grant=minimum;
+    for _ in 0..32{
+        let r=dispatch(tiny.clone()).unwrap();
+        if r["state"]=="plan_found"{assert_eq!(r["verification"]["verified"],true);assert_eq!(r["objectiveComplete"],false);return;}
+        assert_eq!(r["state"],"suspended");
+        if let Some(requested)=r["blocker"]["minimumMemoryBytes"].as_u64(){assert!(requested>grant);grant=requested;}
+        tiny["checkpoint"]=r["checkpoint"].clone();tiny["memoryBytes"]=json!(grant);
+    }
+    panic!("native planner failed to resume within the actual finite test");
 }
 #[test]
 fn source_deletion_purges_pending_values_and_preserves_independent_evidence(){

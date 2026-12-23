@@ -1287,25 +1287,63 @@ fn acquisition_gap(s:&Interaction,explanations:&Value)->Result<Value,String>{
         (split,grounded,*count)
     });
     let Some((observation,scope,count))=best else{return Ok(Value::Null);};
+    let proposal=observation_search_proposal(s,observation,scope,"typed unresolved semantic observation");
+    Ok(json!({"schema":"asterion.control.evidence-gap/1","state":"evidence-required","utteranceSource":s.source,
+                "originalGoal":atoms(&s.meaning)?,"candidateObservation":observation,"candidateObservationScope":scope,"alternativesEnumerated":alternatives,"proofAlternativesRetained":rows.len(),
+        "alternativesContainingAssumption":count,"alternativesWithoutAssumption":alternatives.saturating_sub(*count),"distinctMissingObservations":counts.len(),
+        "selectionCriterion":"maximize separation of distinct logical alternatives with matching entity and temporal scope, then grounded arguments and shared support",
+        "observationEstablished":false,"sourceTruthEstablished":false,"externalSearchProposal":proposal,"externalEffectsAuthorized":false}))
+}
+
+/// Research proposals are pure, owner-reviewable descriptions of one exact
+/// grounded evidence need; no URL, action or observation authority is inferred.
+fn observation_search_proposal(s:&Interaction,observation:&Atom,scope:&Value,basis:&str)->Value{
     let labels=dialogue::labels(s);let mut terms=Vec::new();let mut reviewable=true;let mut entity_count=0;
     let admissible=|term:&str|!term.trim().is_empty()&&term.chars().count()<=128&&!term.chars().any(|c|c.is_control()||matches!(c,'`'|'@'|'/'|'\\'|'\u{2028}'|'\u{2029}'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'));
     let predicate=observation.predicate.replace('_'," ");
+    if observation.negative{terms.push("not".into());}
     if admissible(&predicate){terms.push(predicate);}else{reviewable=false;}
     for term in &observation.arguments{
-        let text=match term{Value::String(value)=>labels[value.as_str()].as_str().unwrap_or(value).to_owned(),Value::Number(n)=>n.to_string(),_=>continue};
+        let text=match term{Value::String(value)=>labels[value.as_str()].as_str().unwrap_or(value).to_owned(),Value::Number(n)=>n.to_string(),Value::Bool(b)=>b.to_string(),_=>continue};
         let lower=text.to_lowercase();
         // Deictic and private identifiers are better investigated locally.
         if ["i","me","my","you","your","we","our"].contains(&lower.split_whitespace().next().unwrap_or(""))||!admissible(&text){reviewable=false;continue;}
         if !terms.contains(&text){terms.push(text);entity_count+=1;}
     }
     let query=terms.join(" ");
-    let proposal=if reviewable&&entity_count>0&&query.chars().count()<=500{
-        json!({"query":query,"requiresOwnerReview":true,"externalFetchPerformed":false,"utteranceSource":s.source,"derivedFrom":"typed unresolved semantic observation","observationScope":scope})
-    }else{Value::Null};
-    Ok(json!({"schema":"asterion.control.evidence-gap/1","state":"evidence-required","utteranceSource":s.source,
-                "originalGoal":atoms(&s.meaning)?,"candidateObservation":observation,"candidateObservationScope":scope,"alternativesEnumerated":alternatives,"proofAlternativesRetained":rows.len(),
-        "alternativesContainingAssumption":count,"alternativesWithoutAssumption":alternatives.saturating_sub(*count),"distinctMissingObservations":counts.len(),
-        "selectionCriterion":"maximize separation of distinct logical alternatives with matching entity and temporal scope, then grounded arguments and shared support",
+    if reviewable&&entity_count>0&&query.chars().count()<=500{
+        json!({"query":query,"requiresOwnerReview":true,"externalFetchPerformed":false,"utteranceSource":s.source,"derivedFrom":basis,"observationScope":scope})
+    }else{Value::Null}
+}
+
+/// Backward requirements are not facts. Select a grounded prerequisite of
+/// an actual regressed source mechanism before falling back to the goal
+/// itself. Contradictions require reconciliation, not an external search.
+fn planning_gap(s:&Interaction,result:&Value)->Result<Value,String>{
+    if result["state"]!="requirements-regressed"||result["complete"]!=true||result["hostAuthorityGranted"]!=false{return Ok(Value::Null);}
+    let rows=result["alternatives"].as_array().ok_or("E_INVARIANT: regressed planning alternatives")?;
+    let mut best:Option<((u8,usize,usize),usize,usize,Atom,String,Vec<Value>)>=None;
+    for (alternative,row) in rows.iter().enumerate(){
+        if row["evidenceRequired"]!=true||row["hypothesesAreFacts"]!=false||row["hostAuthorityGranted"]!=false{continue;}
+        let requirements=row["requirements"].as_array().ok_or("E_INVARIANT: regressed requirements")?;
+        let actions=row["actions"].as_array().ok_or("E_INVARIANT: regressed actions")?;
+        let mut roots=actions.iter().flat_map(|action|action["sources"].as_array().into_iter().flatten()).cloned().collect::<Vec<_>>();
+        roots.sort_by_key(Value::to_string);roots.dedup();
+        for (requirement,need) in requirements.iter().enumerate(){
+            let atom:Atom=decode(&need["atom"],"regressed planning observation")?;
+            if atom.validate(true).is_err(){continue;}
+            let kind=need["kind"].as_str().unwrap_or("");
+            let priority=match kind{"observe-precondition" if !actions.is_empty()=>3,"acquire-transition-or-observation"=>2,"state-change-or-reconciliation"=>1,_=>continue};
+            let score=(priority,usize::MAX-requirements.len(),usize::MAX-actions.len());
+            if best.as_ref().is_none_or(|(earlier,..)|score>*earlier){best=Some((score,alternative,requirement,atom,kind.into(),roots.clone()));}
+        }
+    }
+    let Some((_,alternative,requirement,observation,kind,roots))=best else{return Ok(Value::Null);};
+    let scope=json!({"requirementKind":kind,"alternativeIndex":alternative,"requirementIndex":requirement,"transitionSources":roots,"requestedTime":s.time});
+    let proposal=if kind=="state-change-or-reconciliation"{Value::Null}else{observation_search_proposal(s,&observation,&scope,"typed unresolved planning requirement")};
+    Ok(json!({"schema":"asterion.control.planning-evidence-gap/1","state":"evidence-required","utteranceSource":s.source,
+        "originalGoal":atoms(&s.meaning)?,"candidateObservation":observation,"candidateObservationScope":scope,
+        "alternativesEnumerated":rows.len(),"selectionCriterion":"prefer grounded prerequisites of actual acquired transitions, then direct acquisition; preserve contradictory states for reconciliation",
         "observationEstablished":false,"sourceTruthEstablished":false,"externalSearchProposal":proposal,"externalEffectsAuthorized":false}))
 }
 
@@ -1510,14 +1548,21 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             experience(s,"semantic.analogy",1,Some(s.answers.get("analogicalHypothesis").is_some()),Value::Null);s.pending=None;s.blocker=Value::Null;s.phase="realize".into();
         },
         "plan"=>{
+            let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+            let parent=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
+            if parent>=limit{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(1)});return Ok(());}
             let conditional=s.answers["planningProjection"]=="source-conditional";
             let (initial,evidence)=planning_context(s,time,conditional)?;
             let mut request=json!({"operation":"cognition.plan.search","initial":initial,"goal":atoms(&s.meaning)?,"operators":s.operators,
-                "workGrant":grant["work"].as_u64().unwrap_or(10000),"memoryBytes":grant["memoryBytes"].as_u64().unwrap_or(64<<20)});
+                "workGrant":grant["work"].as_u64().unwrap_or(10000),"memoryBytes":limit-parent});
             if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
             let result=planning::execute_cancelable(&request,cancel)?;
             experience(s,"plan.search",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["state"]!="suspended").then_some(result["state"]=="plan_found"),result["missingCompetence"].clone());
-            if result["state"]=="suspended"{s.pending=Some(result["checkpoint"].clone());s.blocker=result["reason"].clone();}
+            if result["state"]=="suspended"{
+                s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();
+                if s.blocker.is_null(){s.blocker=json!({"kind":result["reason"]});}
+                crate::cognition::engineering::include_parent_memory(&mut s.blocker,parent);
+            }
             else{
                 s.pending=None;s.plan=result.clone();s.plan["initialEvidence"]=evidence.clone();
                 if result["state"]=="plan_found"{
@@ -1540,15 +1585,27 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             }
         },
         "regress"=>{
+            let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+            let parent=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
+            if parent>=limit{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(1)});return Ok(());}
             let mut request=json!({"operation":"cognition.plan.regress","initial":s.plan["checkpoint"]["initial"],"goal":atoms(&s.meaning)?,"operators":s.operators,
-                "workGrant":grant["work"],"memoryBytes":grant["memoryBytes"]});
+                "workGrant":grant["work"].as_u64().unwrap_or(10000),"memoryBytes":limit-parent});
             if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
             let result=planning::execute_cancelable(&request,cancel)?;
             let gap=json!({"goal":atoms(&s.meaning)?,"acquisitionAlternatives":result["alternatives"],"scope":result["scope"]});
             experience(s,"plan.regress",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["complete"]==true).then_some(false),gap.clone());
-            s.capability_plans=result.clone();s.capability_plans.as_object_mut().unwrap().remove("checkpoint");
-            if result["state"]=="suspended"{s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();}
-            else{s.pending=None;reject(s,"transition-evidence",gap);}
+            if result["state"]=="suspended"{
+                s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();
+                if s.blocker.is_null(){s.blocker=json!({"kind":"renewable-work-grant"});}
+                crate::cognition::engineering::include_parent_memory(&mut s.blocker,parent);
+                s.capability_plans=json!({"state":result["state"],"complete":false,"progress":result["progress"],"blocker":s.blocker,"objectiveComplete":false,"hostAuthorityGranted":false});
+            }
+            else{
+                s.pending=None;s.capability_plans=result.clone();s.capability_plans.as_object_mut().unwrap().remove("checkpoint");
+                let acquisition=planning_gap(s,&result)?;
+                if !acquisition.is_null(){s.answers=json!({"status":"planning-evidence-required","evidenceGap":acquisition,"hypothesesAreFacts":false,"externalEffectsAuthorized":false});}
+                reject(s,"transition-evidence",gap);
+            }
         },
         "realize"=>{
             if s.response_index==s.response_meanings.len(){
