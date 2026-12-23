@@ -48,6 +48,66 @@ public final class ControlProjectKnowledgeJniTest{
         Context context=new Context(Files.createTempDirectory("native-project-knowledge-").toFile());
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
         String project="Native project knowledge";
+        // An actual separately indexed two-file repository is brought into
+        // ordinary Chat. The user can choose the precise conditional relation
+        // without learning an unsupported fact or enabling execution.
+        String dependencyProject="Native reviewed repository question";
+        java.util.ArrayList<ControlRepositoryAcquisition.Selection> dependencyFiles=new java.util.ArrayList<>();
+        for(String[] fixture:new String[][]{
+            {"pkg/app.py","pkg.app","from .service import compute\ndef compose(name):\n    return compute(name)\n"},
+            {"pkg/service.py","pkg.service","def compute(name):\n    return name\n"}}){
+            JSONObject acquiredSource=runtime.execute(new JSONObject().put("operation","source.acquire").put("project",dependencyProject)
+                .put("content",fixture[2]).put("title",fixture[0]).put("uri","fixture:"+fixture[0]).put("retention","project"));
+            String sourceId=acquiredSource.getString("source_id");
+            JSONObject meta=runtime.snapshot().getJSONObject("sources").getJSONObject(sourceId);
+            dependencyFiles.add(new ControlRepositoryAcquisition.Selection(sourceId,meta.getString("revision"),meta.getString("sha256"),fixture[0],fixture[1]));
+        }
+        String dependencyTask=runtime.submitRetainedRepository(dependencyProject,"owner/conditional-dependency","original",dependencyFiles);
+        JSONObject dependencyIndex=terminal(tasks(runtime),dependencyTask).getJSONObject("result");
+        check("indexed".equals(dependencyIndex.opt("state"))&&dependencyIndex.getBoolean("complete"),"Actual dependency source index was not completed");
+        ControlRepositoryEvidence.Admission dependencyAdmission=runtime.reviewedRepository(dependencyProject,dependencyTask,dependencyIndex.getString("snapshotDigest"));
+        String caller="";
+        for(int i=0;i<dependencyAdmission.evidence().length();i++){
+            JSONObject row=dependencyAdmission.evidence().getJSONObject(i);JSONArray facts=row.getJSONArray("facts");
+            for(int j=0;j<facts.length();j++){
+                JSONObject atom=facts.getJSONObject(j).getJSONObject("atom");
+                if("file_path".equals(atom.opt("predicate"))&&"pkg/app.py".equals(atom.getJSONArray("arguments").optString(1)))caller=row.getString("sourceRoot");
+            }
+        }
+        check(!caller.isBlank(),"Original file entity missing from the actual reviewed source");
+        String alias="file-"+caller.substring("reviewed-repository:".length(),"reviewed-repository:".length()+12),dependencyChat="native-dependency-dialogue";
+        JSONObject dependencyQuestion=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",dependencyProject)
+            .put("conversation_id",dependencyChat).put("objectiveId",dependencyChat).put("requestId",dependencyChat).put("language","fr")
+            .put("text","Quels objets observe "+alias+" ?");
+        JSONObject proposedDependency=runtime.converseReviewedEvidence(dependencyQuestion,null,dependencyAdmission.evidence(),dependencyAdmission.lease()::current,false,()->false);
+        JSONArray dependencyOptions=proposedDependency.getJSONObject("capabilityPlans").getJSONArray("pendingReferenceChoices");
+        int selectedDependency=0;
+        for(int i=0;i<dependencyOptions.length();i++){
+            JSONObject option=dependencyOptions.getJSONObject(i);JSONArray refs=option.getJSONArray("references");boolean relation=false,entity=false;
+            for(int j=0;j<refs.length();j++){
+                JSONObject ref=refs.getJSONObject(j);
+                relation|="predicate".equals(ref.opt("semanticRole"))&&"candidate_depends_on".equals(ref.opt("candidateMeaning"));
+                entity|="reference".equals(ref.opt("semanticRole"))&&caller.equals(ref.opt("candidateMeaning"));
+            }
+            if(relation&&entity&&option.optBoolean("conditionalReadOnly")){selectedDependency=option.getInt("option");break;}
+        }
+        check(selectedDependency>0&&ControlCognitivePresentation.interaction(proposedDependency).text().contains("Option "+selectedDependency+":"),
+            "The exact conditional dependency reading was not offered as an actionable numbered choice");
+        JSONObject selectedQuestion=new JSONObject(dependencyQuestion.toString()).put("objectiveId","dependency-reference-choice")
+            .put("requestId","dependency-reference-choice").put("language","auto").put("text","Option "+selectedDependency);
+        JSONObject dependencyAnswer=runtime.converseReviewedEvidence(selectedQuestion,proposedDependency.getJSONObject("context"),
+            dependencyAdmission.evidence(),dependencyAdmission.lease()::current,false,()->false);
+        String dependencyText=ControlCognitivePresentation.interaction(dependencyAnswer).text();
+        check("conditional".equals(dependencyAnswer.getJSONObject("answers").opt("status"))&&!dependencyAnswer.getBoolean("objectiveComplete")&&
+            !dependencyAnswer.getBoolean("externalEffectsAuthorized")&&dependencyText.contains("pkg/service.py")&&dependencyText.contains("not independently verified"),
+            "A practical ordinary source question did not produce the correctly attributed candidate dependency: "+dependencyText);
+        JSONArray confirmed=dependencyAnswer.getJSONObject("context").getJSONObject("discourse").optJSONArray("confirmedContextualReferences");
+        check(confirmed==null||confirmed.length()==0,"Conditional reading created persistent confirmed lexical meanings");
+        JSONObject withdrawnDependency=runtime.converseReviewedEvidence(new JSONObject(selectedQuestion.toString()).put("objectiveId","dependency-source-withdrawn").put("requestId","dependency-source-withdrawn"),
+            proposedDependency.getJSONObject("context"),new JSONArray(),()->true,false,()->false);
+        check(!withdrawnDependency.getBoolean("objectiveComplete")&&!"conditional".equals(withdrawnDependency.optJSONObject("answers")==null?"":withdrawnDependency.getJSONObject("answers").opt("status")),
+            "An absent original indexed source was accepted as current conditional reference");
+
         String frenchHint=runtime.projectRetrievalQuery(project,"semantic-retrieval","Quels objets lit Nexus ?","fr",()->false);
         check(frenchHint.contains("read")&&frenchHint.contains("nexus")&&!frenchHint.contains("object"),
             "The actual replayed acquired French query did not yield canonical source-search terms: "+frenchHint);

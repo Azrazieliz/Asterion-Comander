@@ -28,6 +28,10 @@ impl Cursor{
     pub(super) fn dependencies_completed(&self)->usize{self.dependency}
     pub(super) fn dependencies_total(&self)->usize{self.dependencies.len()}
     pub(super) fn valid(&self)->bool{
+        let mut member=BTreeMap::new();
+        for (index,snapshot) in self.snapshots.iter().enumerate(){for file in snapshot.files.values(){
+            if member.insert(file.root.as_str(),index).is_some(){return false;}
+        }}
         self.pair<=self.pairs.len()&&self.snapshots.iter().all(|snapshot|
             snapshot.id.strip_prefix("repository-snapshot:").is_some_and(pin)&&snapshot.count==Some(snapshot.files.len())&&
             snapshot.header.as_ref().is_some_and(|root|snapshot.files.values().any(|file|&file.root==root))&&
@@ -43,8 +47,8 @@ impl Cursor{
             })&&self.pairs.get(self.pair).map_or(self.step==0,|p|self.step<=p.shared.len()+1)&&
             self.dependency<=self.dependencies.len()&&self.dependencies.windows(2).all(|pair|
                 (&pair[0].from,&pair[0].to)<(&pair[1].from,&pair[1].to))&&self.dependencies.iter().all(|edge|{
-                self.snapshots.get(edge.snapshot).is_some_and(|snapshot|edge.from!=edge.to&&
-                    snapshot.files.values().any(|file|file.root==edge.from)&&snapshot.files.values().any(|file|file.root==edge.to))&&
+                edge.from!=edge.to&&member.get(edge.from.as_str())==Some(&edge.snapshot)&&
+                    member.get(edge.to.as_str())==Some(&edge.snapshot)&&
                     (edge.import.as_ref().is_some_and(|id|!id.is_empty())||edge.call.as_ref().is_some_and(|id|!id.is_empty()))
             })
     }
@@ -104,14 +108,14 @@ fn selected_snapshots(s:&Interaction,cancel:&AtomicBool)->Result<Vec<Snapshot>,S
     Ok(snapshots.into_values().filter(|snapshot|snapshot.header.is_some()&&snapshot.count==Some(snapshot.files.len())).collect())
 }
 fn dependency_target<'a>(source:&Source,fact:&'a Fact)->Option<(&'static str,&'a str)>{
-    if fact.epistemic!=Epistemic::Hypothesis||fact.atom.negative||fact.sources!=vec![source.source_root.clone()]||
-        fact.atom.arguments.first().and_then(Value::as_str)!=Some(source.source_root.as_str()){return None;}
     let (kind,index)=match (fact.atom.predicate.as_str(),fact.atom.arguments.len()){
         ("candidate_import_source",3)=>("import",2),
         ("candidate_source_reference",4)=>("call",2),
         ("lexical_source_candidate",5)=>("call",3),
         _=>return None,
     };
+    if fact.epistemic!=Epistemic::Hypothesis||fact.atom.negative||fact.sources.len()!=1||fact.sources[0]!=source.source_root||
+        fact.atom.arguments.first().and_then(Value::as_str)!=Some(source.source_root.as_str()){return None;}
     fact.atom.arguments[index].as_str().map(|target|(kind,target))
 }
 fn selected_dependencies(s:&Interaction,snapshots:&[Snapshot],cancel:&AtomicBool)->Result<Vec<Dependency>,String>{

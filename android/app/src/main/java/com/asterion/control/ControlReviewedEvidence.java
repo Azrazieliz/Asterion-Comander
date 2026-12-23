@@ -213,16 +213,25 @@ final class ControlReviewedEvidence {
                 .put("label",part.name()+" | source UTF-16 ["+part.start()+","+part.end()+")"));
         }
     }
-    /** Reopen the exact document witnesses of the last conditional answer,
-     * not every document ever discussed. Other specialist roots are still
-     * owned and revalidated by their original native/Work providers. */
+    /** Reopen the exact source witnesses of the last conditional answer or
+     * pending read-only reading, not every document ever discussed. Other
+     * specialist roots remain owned by their original reviewed providers. */
     void reopenConditionalWitnesses(JSONObject prior,BooleanSupplier cancelled)throws Exception{
         JSONObject discourse=prior==null?null:prior.optJSONObject("discourse"),
             query=discourse==null?null:discourse.optJSONObject("lastConditionalQuery");
         JSONArray requested=query==null?null:query.optJSONArray("sourceRoots");
-        if(requested==null)return;
         HashSet<String> needed=new HashSet<>();
-        for(int i=0;i<requested.length();i++)needed.add(requested.getString(i));
+        for(int i=0;requested!=null&&i<requested.length();i++)needed.add(requested.getString(i));
+        JSONObject pending=discourse==null?null:discourse.optJSONObject("pendingContextualReference"),
+            pendingBody=pending==null?null:pending.optJSONObject("body");
+        JSONArray choices=pendingBody==null?null:pendingBody.optJSONArray("choices");
+        for(int i=0;choices!=null&&i<choices.length();i++){
+            JSONObject choice=choices.getJSONObject(i);
+            if(!Boolean.TRUE.equals(choice.opt("conditionalReadOnly")))continue;
+            JSONArray witnesses=choice.getJSONArray("sourceRoots");
+            for(int j=0;j<witnesses.length();j++)needed.add(witnesses.getString(j));
+        }
+        if(needed.isEmpty())return;
         for(Pin pin:java.util.List.copyOf(pins)){
             if(!needed.contains(pin.root())||roots.contains(pin.root()))continue;
             if(cancelled.getAsBoolean())throw new InterruptedException("reviewed_source_cancelled");
@@ -234,6 +243,20 @@ final class ControlReviewedEvidence {
                 projectPassages(pin.project(),new ControlAssistantMemory.ProjectSearch("","exact prior witness",java.util.List.of(part)),cancelled);
             }else{
                 addProject(pin.project(),pin.id(),pin.sha256(),BrowserResearchText.PROJECT.equals(pin.project())?"browser-capture":"document","","");
+            }
+        }
+        // An earlier source-dependent repository question may need the whole
+        // exact selected index again to reconstruct binary candidate links.
+        // Reopen only an original retained lease whose source roots matter.
+        for(ControlRepositoryEvidence.Lease lease:java.util.List.copyOf(repositories)){
+            JSONArray old=repositoryPin(lease).getJSONArray("sourceRoots");boolean relevant=false;
+            for(int i=0;i<old.length();i++)if(needed.contains(old.getString(i))&&!roots.contains(old.getString(i)))relevant=true;
+            if(!relevant)continue;
+            if(cancelled.getAsBoolean())throw new InterruptedException("reviewed_source_cancelled");
+            ControlRepositoryEvidence.Admission admission=ControlCognitionRuntime.get(app).reviewedRepository(lease.project(),lease.taskId(),lease.digest());
+            addRepositoryLease(admission.lease());
+            JSONArray rows=admission.evidence();for(int i=0;i<rows.length();i++){
+                JSONObject row=rows.getJSONObject(i);if(roots.add(row.getString("sourceRoot")))sources.put(row);
             }
         }
     }

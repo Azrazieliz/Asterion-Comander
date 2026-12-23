@@ -535,17 +535,23 @@ public final class ControlCognitivePresentation {
             }
             JSONArray choices=plan==null?null:plan.optJSONArray("pendingReferenceChoices");
             java.util.ArrayList<String> selectionLabels=new java.util.ArrayList<>();
-            for(int i=0;choices!=null&&i<choices.length()&&selectionLabels.size()<3;i++){
+            for(int i=0;choices!=null&&i<choices.length();i++){
                 JSONObject choice=choices.optJSONObject(i);String label=choice==null?"":choice.optString("label");
                 boolean relation=false;JSONArray refs=choice==null?null:choice.optJSONArray("references");
+                java.util.StringJoiner readable=new java.util.StringJoiner("; ");
+                boolean mapped=false;
                 for(int j=0;refs!=null&&j<refs.length();j++){
                     JSONObject ref=refs.optJSONObject(j);relation|=ref!=null&&"predicate".equals(ref.opt("semanticRole"));
+                    if(ref==null)continue;String value=ref.optString("candidateMeaning"),surface=ref.optString("surface");
+                    String path=reviewedFilePath(result,value);mapped|=path!=null;
+                    readable.add(surface+": "+(path==null?value:path));
                 }
-                if(choice!=null&&Boolean.FALSE.equals(choice.opt("externalEffectsAuthorized"))&&!label.isBlank()&&label.length()<=160&&
-                    !label.codePoints().anyMatch(Character::isISOControl))selectionLabels.add("Option "+choice.optInt("option")+": "+term(label)+
-                        ("goal".equals(choice.opt("kind"))?" (goal)":relation?" (relationship)":""));
+                if(mapped)label=readable.toString();
+                if(choice!=null&&Boolean.FALSE.equals(choice.opt("externalEffectsAuthorized"))&&!label.isBlank()&&
+                    !label.codePoints().anyMatch(Character::isISOControl))selectionLabels.add("Option "+choice.optInt("option")+": "+term(label).replace("```","\\u0060\\u0060\\u0060")+
+                        ("goal".equals(choice.opt("kind"))?" (goal)":Boolean.TRUE.equals(choice.opt("conditionalReadOnly"))?" (source-conditional, read-only)":relation?" (relationship)":""));
             }
-            if(!selectionLabels.isEmpty())message+="\nWhich reference did you mean? Reply with the label or the displayed option (for example, Option 1) to continue your original request.\n"+String.join("\n",selectionLabels);
+            if(!selectionLabels.isEmpty())message+="\nWhich reference did you mean? Reply with the displayed option number (for example, Option 1) to continue your original request.\n"+String.join("\n",selectionLabels);
             else if(!readings.isEmpty())message+="\nSource-compatible possibilities (not acquired meanings): "+String.join("; ",readings)+". Which did you mean?";
         }else if("linguistic-evidence".equals(kind)||"linguistic-or-formal-evidence".equals(kind)){
             JSONObject detail=blocker.optJSONObject("detail");
@@ -1447,6 +1453,33 @@ public final class ControlCognitivePresentation {
     }
     /** Display exact, jointly bound source claims, not an actual-world
      * verdict; the current source leases were checked by the reviewed host. */
+    /** Display exact scoped repository identity as its observed original
+     * path. Never substitute arbitrary labels or an older snapshot, and
+     * retain a stable exact file alias for another source question. */
+    private static String reviewedFilePath(JSONObject result,String root){
+        if(root==null||!root.startsWith("reviewed-repository:")||root.length()!="reviewed-repository:".length()+64)return null;
+        JSONObject evidence=result.optJSONObject("reviewedEvidence"),context=result.optJSONObject("context"),
+            knowledge=context==null?null:context.optJSONObject("knowledge");
+        JSONArray receipts=evidence==null?null:evidence.optJSONArray("sourceReceipts"),bases=knowledge==null?null:knowledge.optJSONArray("bases");
+        boolean current=false;for(int i=0;receipts!=null&&i<receipts.length();i++){
+            JSONObject receipt=receipts.optJSONObject(i);if(receipt!=null&&root.equals(receipt.opt("sourceRoot")))current=true;
+        }
+        if(!current)return null;
+        String path=null;
+        for(int i=0;bases!=null&&i<bases.length();i++){
+            JSONObject fact=bases.optJSONObject(i),atom=fact==null?null:fact.optJSONObject("atom");
+            JSONArray sources=fact==null?null:fact.optJSONArray("sources"),args=atom==null?null:queryArguments(atom);
+            if(atom==null||!"file_path".equals(atom.opt("predicate"))||atom.optBoolean("negative")||!"observed".equals(fact.opt("epistemic"))||
+                sources==null||sources.length()!=1||!root.equals(sources.optString(0))||args==null||args.length()!=2||!root.equals(args.optString(0)))continue;
+            String candidate=args.optString(1);if(candidate.isBlank()||candidate.codePoints().anyMatch(Character::isISOControl)||path!=null&&!path.equals(candidate))return null;
+            path=candidate;
+        }
+        return path==null?null:path+" (file-"+root.substring("reviewed-repository:".length(),"reviewed-repository:".length()+12)+")";
+    }
+    private static String reviewedValue(JSONObject result,Object value){
+        String path=value instanceof String root?reviewedFilePath(result,root):null;
+        return path==null?typedValue(value):quoted(path);
+    }
     private static String reviewedConditionalQuery(JSONObject envelope,JSONObject result,JSONObject answers){
         JSONObject marker=answers.optJSONObject("reviewedSourceQuery"),meaning=result.optJSONObject("meaning"),
             grounding=result.optJSONObject("grounding"),reviewed=result.optJSONObject("reviewedEvidence");
@@ -1496,7 +1529,7 @@ public final class ControlCognitivePresentation {
             java.util.StringJoiner values=new java.util.StringJoiner(" · ");
             for(var slot:question.values().entrySet()){
                 Object value=bindings.opt(slot.getKey());if(!queryLiteral(value)||value instanceof String v&&question.excluded().contains(v))return null;
-                values.add((bindings.length()==1?"":valueLabel(slot.getValue())+": ")+typedValue(value));
+                values.add((bindings.length()==1?"":valueLabel(slot.getValue())+": ")+reviewedValue(result,value));
             }
             String finding=bindings.length()==0?"The requested condition is supported by source claims":values.toString();
             findings.add("• "+finding+" (reviewed source "+used+")");
@@ -1580,7 +1613,7 @@ public final class ControlCognitivePresentation {
                         !beliefs.getJSONObject(parentIndex).getString("id").equals(steps.getJSONObject(number-1).getString("belief")))return null;
                     references.add(Integer.toString(number));
                 }
-                JSONArray values=queryArguments(atom);for(int j=0;j<values.length();j++)args.add(typedValue(values.get(j)));
+                JSONArray values=queryArguments(atom);for(int j=0;j<values.length();j++)args.add(reviewedValue(result,values.get(j)));
                 java.util.TreeSet<Integer> from=new java.util.TreeSet<>();for(int j=0;j<sources.length();j++){
                     Integer n=roots.get(sources.getString(j));if(n!=null)from.add(n);
                 }

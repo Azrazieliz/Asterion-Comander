@@ -82,6 +82,11 @@ final class ControlRepositoryEvidence {
             fact(facts,seen,root,"source_digest","observed",path,effective);
             binary(facts,seen,root,"snapshot_file",snapshot,root);
             binary(facts,seen,root,"file_path",root,path);
+            // Explicit file-qualified references avoid silently treating a
+            // literal comparison path as a file entity. Equal names across
+            // selected snapshots remain ambiguous; the digest alias is exact.
+            binary(facts,seen,root,"alias_of","file "+path,root);
+            binary(facts,seen,root,"alias_of","file-"+root.substring("reviewed-repository:".length(),"reviewed-repository:".length()+12),root);
             binary(facts,seen,root,"has_digest",root,effective);
             if(i==0){
                 binary(facts,seen,root,"snapshot_digest",snapshot,digest);

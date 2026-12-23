@@ -89,13 +89,31 @@ pub(super) fn confirmed_roots(s:&Interaction)->impl Iterator<Item=&str>{
 /// Exact current original observations and transition evidence support the
 /// selected reference; neither a newly guessed target nor a stale source can
 /// stand in for the owner's earlier choice.
+/// A conditional reading can be offered for one explicit, read-only
+/// source question only when the exact hypothesis is currently admitted by
+/// the reviewed source owner. Assumptions and historical unsupported rivals
+/// cannot establish such a reference. Model provenance is not world truth.
+fn reviewed_conditional_witness(s:&Interaction,fact:&Fact)->bool{
+    if fact.epistemic!=Epistemic::Hypothesis{return false;}
+    let current=s.evidence.roots().collect::<BTreeSet<_>>();
+    let model=s.model["evidence"].as_array().into_iter().flatten().chain(s.model["sourceWorks"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str).collect::<BTreeSet<_>>();
+    fact.sources.iter().any(|root|current.contains(root.as_str()))&&
+        fact.sources.iter().all(|root|current.contains(root.as_str())||model.contains(root.as_str()))
+}
 fn current_reference_roots(s:&Interaction,choice:&Value,time:Option<i64>)->Result<Option<BTreeSet<String>>,String>{
     let facts=choice["matchedFacts"].as_array().ok_or("E_EVIDENCE: contextual reference support")?;
-    let mut roots=BTreeSet::new();
+    let mut roots=BTreeSet::new();let conditional=choice["conditionalReadOnly"]==true;let mut conditional_witness=false;
+    if conditional&&(choice["kind"]!="query"||choice["transitionPins"].as_array().is_some_and(|rows|!rows.is_empty())){return Ok(None);}
     for id in facts{
-        let Some(witness)=s.knowledge.bases.iter().find(|f|id.as_str()==Some(f.id.as_str())&&f.valid.contains(time)&&!f.epistemic.conditional())else{return Ok(None);};
+        let Some(witness)=s.knowledge.bases.iter().find(|f|id.as_str()==Some(f.id.as_str())&&f.valid.contains(time))else{return Ok(None);};
+        if witness.epistemic.conditional(){
+            if !conditional||!reviewed_conditional_witness(s,witness){return Ok(None);}
+            conditional_witness=true;
+        }
         roots.extend(witness.sources.iter().cloned());
     }
+    if conditional!=conditional_witness{return Ok(None);}
     for pin in choice["transitionPins"].as_array().into_iter().flatten(){
         let mut current=false;
         for operator in &s.operators{
@@ -356,7 +374,8 @@ impl Search{
                     // Exact written identities and explicitly attributed,
                     // unambiguous aliases may support separate conditional
                     // read-only queries. Never learn them by structural guess.
-                    if template.read_only&&!conditional&&!conflicting&&references.len()==template.references.len(){
+                    let conditional_admitted=conditional&&facts.iter().filter(|fact|fact.epistemic.conditional()).all(|fact|reviewed_conditional_witness(s,fact));
+                    if template.read_only&&(!conditional||conditional_admitted)&&!conflicting&&references.len()==template.references.len(){
                         // This remains a candidate only until the owner
                         // explicitly chooses its whole reference binding.
                         if template.query_meaning.is_some(){
@@ -366,8 +385,12 @@ impl Search{
                             }
                             if let Some(candidate)=bound_read_only_query(template,&confirmed)?{
                                 output["confirmableReadOnlyQuery"]=candidate;
+                                if conditional{output["conditionalReadOnly"]=json!(true);}
                             }
                         }
+                        // A hypothesis may offer an explicit one-turn query
+                        // choice but never an automatic reference binding.
+                        if !conditional{
                         let mut exact=Bindings::new();let mut alias_roots=BTreeSet::new();let mut alias_ids=vec![];let mut resolved=true;let mut owner_alias=false;
                         for (name,original) in &template.references{
                             let Some(surface)=original["surface"].as_str()else{resolved=false;break;};
@@ -398,6 +421,7 @@ impl Search{
                                 let mut all=sources.clone();all.extend(alias_roots);
                                 output["sourceRoots"]=json!(all);output["aliasFactIds"]=json!(alias_ids);
                             }
+                        }
                         }
                     }
                     if self.seen.insert(digest("control.interaction.lexical-context-candidate",&output)?){self.candidates.push(output);}
@@ -440,7 +464,14 @@ fn remember(s:&mut Interaction,candidates:&[Value])->Result<(),String>{
         let facts=row["matchedFacts"].as_array().cloned().unwrap_or_default();
         let transitions=row["transitionPins"].as_array().cloned().unwrap_or_default();
         if sources.is_empty()||facts.is_empty()&&transitions.is_empty(){continue;}
-        let choice=unique.entry(key).or_insert_with(||json!({"label":labels.join("; "),"kind":kind,"query":query,"references":refs,"sourceRoots":[],"matchedFacts":[],"transitionPins":[]}));
+        let conditional=row["conditionalReadOnly"]==true;
+        if conditional&&kind!="query"{continue;}
+        let make=||json!({"label":labels.join("; "),"kind":kind,"query":query,"references":refs,
+            "sourceRoots":[],"matchedFacts":[],"transitionPins":[],"conditionalReadOnly":conditional});
+        let choice=unique.entry(key).or_insert_with(&make);
+        let prior_conditional=choice["conditionalReadOnly"]==true;
+        if conditional&&!prior_conditional{continue;}
+        if !conditional&&prior_conditional{*choice=make();}
         for (field,values) in [("sourceRoots",sources),("matchedFacts",facts),("transitionPins",transitions)]{
             let target=choice[field].as_array_mut().ok_or("E_INVARIANT: contextual reference source")?;
             for value in values{if !target.contains(&value){target.push(value);}}
@@ -457,7 +488,7 @@ fn remember(s:&mut Interaction,candidates:&[Value])->Result<(),String>{
     if !s.discourse.is_object(){s.discourse=json!({});}
     s.discourse[PENDING]=json!({"body":body,"digest":pin});
     s.capability_plans["pendingReferenceChoices"]=json!(choices.iter().enumerate().map(|(i,row)|json!({
-        "option":i+1,"label":row["label"],"kind":row["kind"],"references":row["references"],"externalEffectsAuthorized":false})).collect::<Vec<_>>());
+        "option":i+1,"label":row["label"],"kind":row["kind"],"references":row["references"],"conditionalReadOnly":row["conditionalReadOnly"],"externalEffectsAuthorized":false})).collect::<Vec<_>>());
     Ok(())
 }
 /// Only a direct selection of the exact pending option may reuse the prior
@@ -492,7 +523,7 @@ pub(super) fn interpret_pending(s:&mut Interaction,grant:&Value)->Result<bool,St
     meaning["clarifiedBy"]=json!({"source":original,"referenceSources":roots,"ownerSelectionSource":s.source,
         "choice":choice["label"],"choiceDigest":record["digest"],"originalQuestionTextSha256":body["originalQuestionTextSha256"],
         "lexicalMeaningAcquired":false,"externalEffectsAuthorized":false});
-    remember_owner_references(s,choice,&roots,&original)?;
+    if choice["conditionalReadOnly"]!=true{remember_owner_references(s,choice,&roots,&original)?;}
     s.time=time;if let Some(language)=body["language"].as_str(){s.language=language.into();}
     s.meaning=meaning.clone();s.interpretations=json!([{"meaning":meaning,"utteranceSource":s.source,"interpretationAuthority":"owner-selected-source-reference"}]);
     s.capability_plans=if goal{json!({"contextualMeaningIsAcquired":false,"ownerSelectedContextualGoal":{
