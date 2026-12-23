@@ -1580,7 +1580,7 @@ public final class ControlCognitionRuntime {
             if(useSavedContext||priorProjectPins!=null){
                 // History-off can reuse only pins from the already-live
                 // context. It may not discover any newly saved project source.
-                JSONObject snapshot=cognition.evidenceMetadata();
+                JSONObject snapshot=cognition.scopedProjectKnowledgeMetadata(project,projectModelRevision,priorProjectPins,useSavedContext);
                 ControlProjectKnowledge.Admission knowledge=useSavedContext?
                     ControlProjectKnowledge.prepareReviewed(snapshot,project,projectModelRevision,ControlNativeCognition.languageSources(model),
                         priorProjectPins,modelTaskId,modelResultDigest,modelDigest):
@@ -1602,11 +1602,11 @@ public final class ControlCognitionRuntime {
         ControlNativeCognition.Kernel reviewedQuantum=quantum->{
             if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
             nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
-            ControlProjectKnowledge.validateReviewedPins(cognition.evidenceMetadata(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
+            ControlProjectKnowledge.validateReviewedPins(cognition.scopedProjectKnowledgeMetadata(project,projectModelRevision,projectPins,false),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
             JSONObject result=cognitiveQuantum(quantum);
             if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
             nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
-            ControlProjectKnowledge.validateReviewedPins(cognition.evidenceMetadata(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
+            ControlProjectKnowledge.validateReviewedPins(cognition.scopedProjectKnowledgeMetadata(project,projectModelRevision,projectPins,false),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
             return result;
         };
         JSONObject answer=transientInteraction(request,context,cancelled,reviewedQuantum,activeModel);
@@ -1631,7 +1631,7 @@ public final class ControlCognitionRuntime {
         if(localAdmissions.length()>0)answer.put("reviewedLocalCapabilityAdmissions",localAdmissions);
         if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
         nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
-        ControlProjectKnowledge.validateReviewedPins(cognition.evidenceMetadata(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
+        ControlProjectKnowledge.validateReviewedPins(cognition.scopedProjectKnowledgeMetadata(project,projectModelRevision,projectPins,false),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
         // A reviewed source cannot invoke a provider. The exact direct owner
         // utterance can, however, request a live read-only catalog or a signed
         // proposal for separate owner review. Recheck all leases around the
@@ -1639,7 +1639,7 @@ public final class ControlCognitionRuntime {
         answer=ControlNativeActions.finishReviewedProposal(app,cognition,request,answer,inspection->{
             if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
             nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
-            ControlProjectKnowledge.validateReviewedPins(cognition.evidenceMetadata(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
+            ControlProjectKnowledge.validateReviewedPins(cognition.scopedProjectKnowledgeMetadata(project,projectModelRevision,projectPins,false),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
             String operation=inspection.optString("operation");
             if(!java.util.Set.of("ecosystem.discover","ecosystem.capabilities","control.capabilities.read").contains(operation)&&
                 !("evolution.inspect".equals(operation)&&ControlRetainedSkill.permitsInspection(cognition,project,conversation,inspection)))
@@ -1647,12 +1647,12 @@ public final class ControlCognitionRuntime {
             JSONObject observed=execute(inspection);
             if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
             nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
-            ControlProjectKnowledge.validateReviewedPins(cognition.evidenceMetadata(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
+            ControlProjectKnowledge.validateReviewedPins(cognition.scopedProjectKnowledgeMetadata(project,projectModelRevision,projectPins,false),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
             return observed;
         });
         if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
         nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
-        ControlProjectKnowledge.validateReviewedPins(cognition.evidenceMetadata(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
+        ControlProjectKnowledge.validateReviewedPins(cognition.scopedProjectKnowledgeMetadata(project,projectModelRevision,projectPins,false),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
         if(transitionAdmission.pins().length()>0&&answer.optJSONObject("context")!=null){
             JSONObject retained=answer.getJSONObject("context");JSONArray dependencies=retained.optJSONArray("sourceDependencies");
             boolean all=true;for(int i=0;i<transitionAdmission.pins().length();i++){
@@ -1837,7 +1837,7 @@ public final class ControlCognitionRuntime {
             if(!model.current()||context.optJSONObject("model")!=null&&!model.modelDigest().equals(ControlCognitiveTasks.requestSha256(context.getJSONObject("model"))))return false;
             modelId=model.lease().id();resultDigest=model.lease().digest();modelDigest=model.modelDigest();
         }
-        ControlProjectKnowledge.validateReviewedPins(cognition.evidenceMetadata(),context.optJSONArray("reviewedProjectClaimPins"),project,revision,modelId,resultDigest,modelDigest);
+        ControlProjectKnowledge.validateReviewedPins(cognition.scopedProjectKnowledgeMetadata(project,revision,context.optJSONArray("reviewedProjectClaimPins"),false),context.optJSONArray("reviewedProjectClaimPins"),project,revision,modelId,resultDigest,modelDigest);
         return true;
     }
     // Text jobs have no selected conversation or action grant. Use the same

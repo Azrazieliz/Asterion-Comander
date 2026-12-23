@@ -158,8 +158,10 @@ final class ControlNativeCognition {
             nativeRequest.put("knowledge",retained.getJSONObject("knowledge")).put("selfModel",retained.getJSONObject("selfModel"))
                 .put("discourse",retained.optJSONObject("discourse")).put("nativeLearning",retained.optJSONObject("nativeLearning"));
             JSONArray sources=retained.getJSONArray("sourceDependencies");for(int i=0;i<sources.length();i++)dependencies.add(sources.getString(i));}
-        ControlProjectKnowledge.Admission projectKnowledge=ControlProjectKnowledge.prepare(store.evidenceMetadata(),project,modelRevision,
-            languageSources(model),retained==null?null:retained.optJSONArray("projectKnowledgePins"));
+        JSONArray priorKnowledge=retained==null?null:retained.optJSONArray("projectKnowledgePins");
+        ControlProjectKnowledge.Admission projectKnowledge=ControlProjectKnowledge.prepare(
+            store.scopedProjectKnowledgeMetadata(project,modelRevision,priorKnowledge,true),project,modelRevision,
+            languageSources(model),priorKnowledge);
         dependencies.addAll(projectKnowledge.roots());
         if(projectKnowledge.evidence().length()>0)nativeRequest.put("reviewedSources",projectKnowledge.evidence());
         JSONObject state=new JSONObject().put("schema",SCHEMA).put("requestIdentity",identity).put("conversation",conversation).put("project",project)

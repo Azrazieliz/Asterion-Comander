@@ -344,6 +344,14 @@ public final class ControlProjectKnowledgeJniTest{
         JSONObject reopened=cognition(runtime).reviewedContext(project,"knowledge-one");
         check(reopened!=null&&reopened.getJSONArray("projectKnowledgePins").length()==1,"Scoped current context could not reopen exact project Knowledge");
         cognition(runtime).validateReviewedContextPin(reopened,project,"knowledge-one");
+        JSONObject incomingClaims=scopedStore.scopedProjectKnowledgeMetadata(project,reopened.getString("modelRevision"),reopened.getJSONArray("projectKnowledgePins"),false);
+        check(incomingClaims.getJSONObject("records").length()==1&&incomingClaims.getJSONObject("records").has(record)&&
+            incomingClaims.getJSONObject("sources").has(root)&&!incomingClaims.getJSONObject("sources").getJSONObject(root).has("text"),
+            "Project claim revalidation materialized unrelated metadata or source text");
+        JSONObject noNewClaims=scopedStore.scopedProjectKnowledgeMetadata(project,reopened.getString("modelRevision"),new JSONArray(),false);
+        check(noNewClaims.getJSONObject("records").length()==0&&noNewClaims.getJSONObject("sources").length()==0,
+            "An exact-pin-only read discovered unselected project Knowledge");
+
 
         JSONObject repeated=question(runtime,project,"knowledge-one");
         check(claims(repeated,root)==claims(first,root),"Repeated same-project query duplicated source claims");

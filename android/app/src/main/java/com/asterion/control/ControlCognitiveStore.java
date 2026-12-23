@@ -138,6 +138,47 @@ public final class ControlCognitiveStore {
      * source and record state without rebuilding unrelated UI/memory views or
      * expressive personality for every cognitive quantum. */
     JSONObject evidenceMetadata()throws Exception{return snapshot(false,false);}
+    private static JSONObject sourcePinMetadata(JSONObject row)throws Exception{
+        JSONObject pin=new JSONObject();
+        for(String field:new String[]{"id","kind","project","conversation_id","revision","sha256","scope","expiry_ms"})
+            if(row.has(field))pin.put(field,row.get(field));
+        return pin;
+    }
+    /** Exact project Knowledge claim scan or pin revalidation. Query turns
+     * need the claims and original-source identities, never another
+     * conversation's records, unrelated model candidates or source bytes. */
+    JSONObject scopedProjectKnowledgeMetadata(String project,String modelRevision,JSONArray prior,boolean admitNew)throws Exception{
+        if(project==null||project.isBlank())throw new IllegalArgumentException("project_knowledge_scope_required");
+        if(!admitNew&&(prior==null||prior.length()==0))
+            return new JSONObject().put("records",new JSONObject()).put("sources",new JSONObject());
+        synchronized(processLock){
+            try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);
+                FileLock ignored=channel.lock()){
+                Image image=liveImage();JSONObject records=image.data.getJSONObject("records"),sources=image.data.getJSONObject("sources");
+                JSONObject selectedRecords=new JSONObject(),selectedSources=new JSONObject();
+                java.util.TreeSet<String> ids=new java.util.TreeSet<>(),pinned=new java.util.TreeSet<>();
+                for(int i=0;prior!=null&&i<prior.length();i++)pinned.add(prior.getJSONObject(i).getString("recordId"));
+                ids.addAll(pinned);
+                if(admitNew)for(java.util.Iterator<String> it=records.keys();it.hasNext();){
+                    String id=it.next();JSONObject row=records.getJSONObject(id),value=row.optJSONObject("value");
+                    if(row.optBoolean("active",true)&&"native_document_claims".equals(row.opt("predicate"))&&
+                        project.equals(row.opt("project"))&&("project:"+project).equals(row.opt("scope"))&&value!=null&&
+                        modelRevision.equals(value.opt("modelRevision")))ids.add(id);
+                }
+                for(String id:ids){
+                    JSONObject row=records.optJSONObject(id);
+                    if(row==null||!"native_document_claims".equals(row.opt("predicate"))||!project.equals(row.opt("project"))||
+                        !("project:"+project).equals(row.opt("scope")))continue;
+                    selectedRecords.put(id,new JSONObject(row.toString()));
+                    JSONObject value=row.optJSONObject("value");if(value==null)continue;
+                    String root=value.optString("sourceRoot");JSONObject source=sources.optJSONObject(root);
+                    if(source!=null&&"project".equals(source.opt("kind"))&&project.equals(source.opt("project"))&&source.optString("conversation_id","").isEmpty())
+                        selectedSources.put(root,sourcePinMetadata(source));
+                }
+                return new JSONObject().put("records",selectedRecords).put("sources",selectedSources);
+            }
+        }
+    }
     /** Atomic exact conversation-head and dependency metadata read. This
      * does not materialize unrelated records, source text or other projects'
      * conversation history merely to revalidate a native reasoning turn. */
@@ -175,10 +216,7 @@ public final class ControlCognitiveStore {
                         (conversation.equals(row.opt("conversation_id"))||"project".equals(row.opt("kind"))&&row.optString("conversation_id","").isEmpty());
                     boolean device="Control".equals(row.opt("project"))&&"device".equals(row.opt("kind"));
                     if(!scoped&&!device)continue;
-                    JSONObject pin=new JSONObject();
-                    for(String field:new String[]{"id","kind","project","conversation_id","revision","sha256","scope","expiry_ms"})
-                        if(row.has(field))pin.put(field,row.get(field));
-                    selectedSources.put(id,pin);
+                    selectedSources.put(id,sourcePinMetadata(row));
                 }
                 return new JSONObject().put("records",selectedRecords).put("sources",selectedSources);
             }
@@ -221,11 +259,7 @@ public final class ControlCognitiveStore {
                 for(String id:requested){
                     if(id==null||id.isBlank())throw new IllegalArgumentException("source_id_required");
                     JSONObject source=sources.optJSONObject(id);if(source==null)continue;
-                    JSONObject pin=new JSONObject();
-                    for(String field:new String[]{"id","kind","project","conversation_id","revision","sha256","scope","expiry_ms"}){
-                        if(source.has(field))pin.put(field,source.get(field));
-                    }
-                    out.put(id,pin);
+                    out.put(id,sourcePinMetadata(source));
                 }
                 return out;
             }
