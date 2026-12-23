@@ -455,12 +455,38 @@ final class AssistantSession {
             boolean retainedCallStarted=false,reviewedPath=reviewedTurn;
             try{
                 nativeRequests.begin(request);
+                // Resolve the very same reviewed context before optional
+                // source/Work lookup and before the actual native turn.
+                // A selected acquired model must not be interpreted by an
+                // unrelated canonical model during retrieval.
+                JSONObject admittedPrior=priorReviewed;
+                ControlReviewedEvidence.Validation admittedValidation=priorValidation;
+                if(admittedPrior==null&&savedReviewed!=null&&(reviewedTurn||automaticLookup||mixedLookupCandidate)){
+                    try{
+                        JSONObject body=savedReviewed.optJSONObject("body");
+                        JSONObject restored=body==null?null:ControlReviewedContinuation.validate(savedReviewed,project,target.id,body.optString("replyId"));
+                        if(restored==null)throw new SecurityException("reviewed_context_identity");
+                        admittedPrior=restored.getJSONObject("context");
+                        admittedValidation=ControlReviewedEvidence.restore(app,project,target.id,restored.getJSONObject("pins"));
+                    }catch(Exception unavailable){
+                        if(reviewedFollowup)throw new SecurityException("reviewed_source_revision_revoked",unavailable);
+                        admittedPrior=null;admittedValidation=null;
+                    }
+                }
+                boolean priorCurrent=admittedPrior!=null&&admittedValidation!=null&&admittedValidation.current();
+                if(priorCurrent){
+                    try{priorCurrent=ControlCognitionRuntime.get(app).reviewedResearchContextCurrent(project,target.id,admittedPrior);}
+                    catch(Exception unavailable){priorCurrent=false;}
+                }
+                if(reviewedFollowup&&!priorCurrent)throw new SecurityException("reviewed_source_revision_revoked");
+                final JSONObject retrievalContext=priorCurrent?admittedPrior:previousContext;
+                final boolean retrievalUsesSavedContext=!priorCurrent&&retain;
                 ControlAssistantMemory.ProjectSearch retrieved=null;
                 boolean semanticHints=false;
                 String mixedHint=null;
                 if(mixedLookupCandidate){
                     try{mixedHint=ControlCognitionRuntime.get(app).verifiedMixedRetrievalQuery(project,target.id,admittedPrompt,
-                        responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0],previousContext,retain,request::isCancelled);}
+                        responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0],retrievalContext,retrievalUsesSavedContext,request::isCancelled);}
                     catch(InterruptedException stopped){throw stopped;}
                     catch(Exception unavailable){/* Explicit selection remains usable. */}
                 }
@@ -473,7 +499,7 @@ final class AssistantSession {
                         // Preserve the original user question for reasoning.
                         if(!reviewedFollowup&&retrieved.passages().isEmpty()&&"all project passages".equals(retrieved.coverage())){
                             String hint=mixedHint!=null?mixedHint:ControlCognitionRuntime.get(app).projectRetrievalQuery(project,target.id,admittedPrompt,
-                                responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0],previousContext,retain,request::isCancelled);
+                                responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0],retrievalContext,retrievalUsesSavedContext,request::isCancelled);
                             if(!hint.isBlank()){
                                 ControlAssistantMemory.ProjectSearch interpreted=ControlAssistantMemory.projectSourceEvidence(app,project,hint,request);
                                 if(!interpreted.passages().isEmpty()){retrieved=interpreted;semanticHints=true;}
@@ -486,7 +512,7 @@ final class AssistantSession {
                 ControlCognitionRuntime.AutomaticWorkRecall workRecall=null;
                 if(automaticLookup){
                     try{workRecall=ControlCognitionRuntime.get(app).automaticWorkRecall(project,target.id,admittedPrompt,
-                        responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0],previousContext,retain,request::isCancelled);}
+                        responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0],retrievalContext,retrievalUsesSavedContext,request::isCancelled);}
                     catch(InterruptedException stopped){throw stopped;}
                     catch(Exception unavailable){workRecall=new ControlCognitionRuntime.AutomaticWorkRecall(java.util.List.of(),true);}
                 }
@@ -514,27 +540,6 @@ final class AssistantSession {
                 if(reviewedPath){
                     ControlReviewedEvidence evidence=new ControlReviewedEvidence(app);
                     ControlCognitionRuntime runtime=ControlCognitionRuntime.get(app);
-                    JSONObject admittedPrior=priorReviewed;
-                    ControlReviewedEvidence.Validation admittedValidation=priorValidation;
-                    if(admittedPrior==null&&savedReviewed!=null){
-                        // This happens only for an explicitly history-enabled
-                        // conversation. Reopen every original specialist lease
-                        // off the UI thread, not from stale saved source text.
-                        try{
-                            JSONObject body=savedReviewed.optJSONObject("body");
-                            JSONObject restored=body==null?null:ControlReviewedContinuation.validate(savedReviewed,project,target.id,body.optString("replyId"));
-                            if(restored==null)throw new SecurityException("reviewed_context_identity");
-                            JSONObject contextCopy=restored.getJSONObject("context");
-                            ControlReviewedEvidence.Validation validation=ControlReviewedEvidence.restore(app,project,target.id,restored.getJSONObject("pins"));
-                            if(!runtime.reviewedResearchContextCurrent(project,target.id,contextCopy))throw new SecurityException("reviewed_context_revoked");
-                            admittedPrior=contextCopy;admittedValidation=validation;
-                        }catch(Exception unavailable){
-                            if(reviewedFollowup)throw new SecurityException("reviewed_source_revision_revoked",unavailable);
-                            admittedPrior=null;admittedValidation=null;
-                        }
-                    }
-                    boolean priorCurrent=admittedPrior!=null&&admittedValidation!=null&&admittedValidation.current();
-                    if(reviewedFollowup&&!priorCurrent)throw new SecurityException("reviewed_source_revision_revoked");
                     if(priorCurrent)evidence.inherit(admittedValidation);
                     // A browser capture is the specialist source representation.
                     // If the same original is also in the project selection,
@@ -582,7 +587,7 @@ final class AssistantSession {
                     // native result's actual unresolved reading, including
                     // contextual aliases, instead of guessing from a pronoun.
                     if(gapQuery!=null&&automaticRetrieval&&!BrowserResearchText.PROJECT.equals(project)&&
-                        (automaticLookup||mixedLookupCandidate||reviewedFollowup&&priorValidation!=null&&priorValidation.automatic())&&
+                        (automaticLookup||mixedLookupCandidate||reviewedFollowup&&priorCurrent)&&
                         (reviewedSources==null||reviewedSources.work.isEmpty())&&
                         !(initialSpecialistImageOnly&&measurement!=null&&measurement.complete())&&!request.isCancelled()){
                         try{

@@ -69,6 +69,17 @@ public final class ControlProjectKnowledgeJniTest{
             !liveHint.toLowerCase(java.util.Locale.ROOT).contains("nexus"),"History-disabled retrieval used the older saved conversation instead of the current live turn: "+liveHint);
         check(beforeProbe.getString("reviewedCanonicalDigest").equals(cognition(runtime).reviewedContext(contextProject,contextChat).getString("reviewedCanonicalDigest")),
             "A volatile retrieval probe overwrote saved canonical context");
+        JSONObject reviewedFocus=runtime.converseReviewedEvidence(new JSONObject().put("operation",ControlNativeCognition.OPERATION)
+            .put("project",contextProject).put("conversation_id",contextChat).put("objectiveId","reviewed-current-focus")
+            .put("requestId","reviewed-current-focus").put("language","en").put("text","Control is ready."),
+            beforeProbe,new JSONArray(),()->true,false,()->false);
+        JSONObject reviewedFocusContext=reviewedFocus.getJSONObject("context");
+        check(runtime.reviewedResearchContextCurrent(contextProject,contextChat,reviewedFocusContext),
+            "Actual current reviewed context could not be revalidated for retrieval");
+        String reviewedHint=runtime.projectRetrievalQuery(contextProject,contextChat,"What does it preserve?","en",reviewedFocusContext,false,()->false);
+        check(reviewedHint.toLowerCase(java.util.Locale.ROOT).contains("control")&&!reviewedHint.toLowerCase(java.util.Locale.ROOT).contains("nexus"),
+            "The reviewed current model/discourse was overridden by unrelated canonical retrieval: "+reviewedHint);
+
 
 
         JSONObject transport=new JSONObject().put("network","wifi").put("network_observation_available",true)
