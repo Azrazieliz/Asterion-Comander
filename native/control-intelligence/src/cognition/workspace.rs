@@ -52,7 +52,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     if let Some(cp)=q.get("checkpoint"){
         if cp["digest"]!=digest("control.interaction.checkpoint",&cp["value"])?{return Err("E_INTEGRITY: interaction checkpoint".into());}
         let s:Interaction=decode(&cp["value"],"interaction checkpoint")?;
-        if s.schema!=SCHEMA||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources"]{
@@ -215,7 +215,7 @@ fn rebase(s:&mut Interaction,q:&Value)->Result<(),String>{
     s.context_revisions.insert(revision.clone());s.latest_context_revision=revision.clone();
     // A deictic reading and its correction target are valid for one head.
     if s.meaning.get("selectionBinding").is_some()||s.meaning["composition"]=="relational-discourse/1"||read_only_context(&s.meaning)||
-        matches!(s.meaning["act"].as_str(),Some("formal-computation"|"invoke"|"translate"|"apply-concept"|"compose-concepts"|"discover-composition"|"counterfactual-query"|"causal-query"))||matches!(s.phase.as_str(),"adapt"|"linguistic-ground"|"linguistic-investigate")||
+        matches!(s.meaning["act"].as_str(),Some("formal-computation"|"invoke"|"translate"|"apply-concept"|"compose-concepts"|"discover-composition"|"counterfactual-query"|"causal-query"))||matches!(s.phase.as_str(),"adapt"|"linguistic-ground"|"linguistic-goal-ground"|"linguistic-investigate")||
         matches!(s.meaning["act"].as_str(),Some("teach-relation"|"rollback-learning"|"teach-context"|"teach-context-correction"|"rollback-context"|"request-source-edit")){
         s.context_learning_receipt=Value::Null;
         s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;
@@ -1015,6 +1015,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             }
         },
         "linguistic-ground"=>lexical_context::advance(s,grant,cancel)?,
+        "linguistic-goal-ground"=>lexical_context::advance_goal(s,grant,cancel)?,
         "grounded-concept"=>{
             let (lexeme,program,evidence,input)=concept_reference(&s.model,&s.meaning,false)?;
             let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);

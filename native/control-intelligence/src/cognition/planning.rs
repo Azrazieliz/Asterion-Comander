@@ -99,13 +99,17 @@ pub fn apply_operator(facts:&[Atom],op:&Operator,b:&Bindings)->Result<Option<(Ve
     let mut out=facts.iter().filter(|a|!remove.contains(a)).cloned().collect::<Vec<_>>();out.extend(add);let out=canonical(out);
     if !consistency(&out){return Ok(None);}Ok(Some((out,action)))
 }
+fn validated_problem(initial:Vec<Atom>,goal:Vec<Atom>,operators:&[Operator],symbolic_goal:bool)->Result<(Vec<Atom>,Vec<Atom>),String>{
+    if goal.is_empty(){return Err("E_GOAL: nonempty evidenced target required".into());}
+    for a in &initial{a.validate(true)?;}
+    for a in &goal{a.validate(!symbolic_goal)?;}
+    if !consistency(&initial)||!consistency(&goal){return Err("E_CONTRADICTION: investigate inconsistent current state or goal before planning".into());}
+    let mut ids=BTreeSet::new();for op in operators{validate_operator(op)?;if !ids.insert(&op.id){return Err("E_ID: distinct operator identities".into());}}
+    Ok((canonical(initial),canonical(goal)))
+}
 impl PlanState{
     pub fn new(initial:Vec<Atom>,goal:Vec<Atom>,operators:Vec<Operator>)->Result<Self,String>{
-        if goal.is_empty(){return Err("E_GOAL: nonempty evidenced target required".into());}
-        for a in initial.iter().chain(&goal){a.validate(true)?;}
-        if !consistency(&initial)||!consistency(&goal){return Err("E_CONTRADICTION: investigate inconsistent current state or goal before planning".into());}
-        let mut ids=BTreeSet::new();for op in &operators{validate_operator(op)?;if !ids.insert(&op.id){return Err("E_ID: distinct operator identities".into());}}
-        let initial=canonical(initial);let goal=canonical(goal);let root=state_key(&initial)?;
+        let (initial,goal)=validated_problem(initial,goal,&operators,false)?;let root=state_key(&initial)?;
         Ok(Self{schema:"asterion.control.planning-continuation/1".into(),revision:digest("control.plan.problem",&json!({"initial":initial,"goal":goal,"operators":operators}))?,initial:initial.clone(),goal,operators,
             nodes:vec![Node{facts:initial,parent:None,step:None}],frontier:VecDeque::from([0]),visited:BTreeMap::from([(root,0)]),expansion:None,found:None,work:0,parallel_checkpoint:None,verification:None,relevant:None,match_index:None})
     }
@@ -218,6 +222,10 @@ fn transition_shape(t:&Transition)->Result<Value,String>{
 mod acquisition;
 mod parallel;
 mod regression;
+// Internal contextual language acquisition only. The public planning
+// interface continues to require a grounded goal and cannot enter this mode.
+pub(crate) fn symbolic_requirements(q:&Value,cancel:&AtomicBool)->Result<Value,String>{regression::execute_symbolic(q,cancel)}
+
 pub fn learn(q:&Value)->Result<Value,String>{acquisition::execute(q,&AtomicBool::new(false))}
 
 pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{

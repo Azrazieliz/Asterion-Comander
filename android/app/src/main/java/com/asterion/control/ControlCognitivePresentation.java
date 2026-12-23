@@ -538,9 +538,10 @@ public final class ControlCognitivePresentation {
             for(int i=0;choices!=null&&i<choices.length()&&selectionLabels.size()<3;i++){
                 JSONObject choice=choices.optJSONObject(i);String label=choice==null?"":choice.optString("label");
                 if(choice!=null&&Boolean.FALSE.equals(choice.opt("externalEffectsAuthorized"))&&!label.isBlank()&&label.length()<=160&&
-                    !label.codePoints().anyMatch(Character::isISOControl))selectionLabels.add("Option "+choice.optInt("option")+": "+term(label));
+                    !label.codePoints().anyMatch(Character::isISOControl))selectionLabels.add("Option "+choice.optInt("option")+": "+term(label)+
+                        ("goal".equals(choice.opt("kind"))?" (goal)":""));
             }
-            if(!selectionLabels.isEmpty())message+="\nWhich reference did you mean? Reply with the label or the displayed option (for example, Option 1) to continue your original question.\n"+String.join("\n",selectionLabels);
+            if(!selectionLabels.isEmpty())message+="\nWhich reference did you mean? Reply with the label or the displayed option (for example, Option 1) to continue your original request.\n"+String.join("\n",selectionLabels);
             else if(!readings.isEmpty())message+="\nSource-compatible possibilities (not acquired meanings): "+String.join("; ",readings)+". Which did you mean?";
         }else if("linguistic-evidence".equals(kind)||"linguistic-or-formal-evidence".equals(kind)){
             JSONObject detail=blocker.optJSONObject("detail");

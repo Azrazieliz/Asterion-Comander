@@ -157,6 +157,30 @@ public final class ControlLanguageTrialJniTest{
         check(refused,"Prior transition Work identity crossed conversation scope");
         JSONObject without=runtime.converseReviewedEvidence(new JSONObject(chat.toString()).put("objectiveId","without-transition").put("requestId","without-transition"),null,new JSONArray().put(premise),()->true,false,()->false);
         check(!"plan-proposal".equals(without.optJSONObject("answers")==null?"":without.getJSONObject("answers").opt("status")),"Chat invented a missing transition after it was not selected");
+        // A separate explicitly observed fixture premise, not the desired
+        // outcome. The acquired transition's effect itself is not a fact.
+        String observedText="Owner-observed available Nexus in this isolated transition planning fixture.";
+        String observedRoot=retain(runtime,"transition-observed-prerequisite",observedText);
+        String observedDigest=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(observedText.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        JSONObject observedCondition=new JSONObject().put("sourceRoot",observedRoot).put("sourceRevision",observedDigest).put("sourceSha256",observedDigest)
+            .put("kind","typed-observation").put("text",observedText).put("facts",new JSONArray().put(new JSONObject().put("id","owner-observed-transition-prerequisite")
+                .put("atom",atom("available","nexus")).put("epistemic","observed").put("sources",new JSONArray().put(observedRoot))));
+        JSONArray groundedEvidence=new JSONArray().put(reviewed.evidence()).put(observedCondition);
+        JSONObject unknownGoalRequest=new JSONObject(chat.toString()).put("objectiveId","unknown-goal-original").put("requestId","unknown-goal-original")
+            .put("language","fr").put("text","Utilise Nova.");
+        JSONObject unknownGoal=runtime.converseReviewedEvidence(unknownGoalRequest,null,groundedEvidence,reviewed.lease()::current,false,()->false);
+        JSONArray goalChoices=unknownGoal.getJSONObject("capabilityPlans").getJSONArray("pendingReferenceChoices");boolean possible=false;
+        for(int i=0;i<goalChoices.length();i++){JSONObject choice=goalChoices.getJSONObject(i);
+            possible|="nexus".equalsIgnoreCase(choice.optString("label"))&&"goal".equals(choice.opt("kind"));}
+        check(possible&&!unknownGoal.optBoolean("objectiveComplete")&&!unknownGoal.optBoolean("externalEffectsAuthorized"),
+            "The actual previously unobserved goal could not ground a possible reference from its acquired mechanism");
+        JSONObject clarifiedGoal=runtime.converseReviewedEvidence(new JSONObject(unknownGoalRequest.toString()).put("objectiveId","unknown-goal-owner-clarified")
+            .put("requestId","unknown-goal-owner-clarified").put("language","auto").put("text","Nexus"),
+            unknownGoal.getJSONObject("context"),groundedEvidence,reviewed.lease()::current,false,()->false);
+        check("owner-selected-contextual-goal/1".equals(clarifiedGoal.getJSONObject("meaning").opt("composition"))&&
+            "awaiting-action".equals(clarifiedGoal.opt("state"))&&clarifiedGoal.getJSONObject("plan").getJSONObject("verification").getBoolean("verified")&&
+            !clarifiedGoal.getBoolean("externalEffectsAuthorized")&&!clarifiedGoal.getJSONObject("grounding").getBoolean("worldEffectsExecuted"),
+            "Actual native Chat did not replan the original clarified goal without authority");
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",one));
         check(!reviewed.lease().current(),"Original transition source revocation left the Work planning lease active");
         check(ControlAssistantMemory.revokedReviewedContinuations.contains(one)&&ControlAssistantMemory.revokedReviewedContinuations.contains(learnedId),"Native source revocation did not notify encrypted history dependency owner");

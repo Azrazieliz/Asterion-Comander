@@ -1238,6 +1238,49 @@ fn explicit_owner_reference_choice_rechecks_original_query_without_learning_its_
 }
 
 #[test]
+fn unfamiliar_goal_reference_is_grounded_from_acquired_transitions_and_actual_prerequisites(){
+    let obs=|id:&str,object:&str|json!({"id":id,"source":format!("observed/{id}"),"before":[atom("available",json!([object]),false),atom("calibrated",json!([object]),false)],
+        "action":{"activate":object},"after":[atom("available",json!([object]),false),atom("calibrated",json!([object]),false),atom("use",json!(["control",object]),false)]});
+    let learned=dispatch(json!({"operation":"cognition.plan.learn","observations":[obs("one","source"),obs("two","knowledge")],"validation":[obs("held","other-tool")]})).unwrap();
+    let mut q=request("Utilise Nova.","context/unknown-goal-original");q["language"]=json!("fr");
+    q["facts"]=json!([fact("target-available","available",json!(["nexus"]),false,"project/target-available"),
+        fact("target-calibrated","calibrated",json!(["nexus"]),false,"project/target-calibrated")]);
+    q["operators"]=json!([learned["operator"]]);
+    // Actual host continuations may yield between structural and symbolic
+    // goal grounding. Use one transition per grant to reopen that checkpoint.
+    let grant=json!({"work":20000,"transitions":1,"memoryBytes":268435456u64});
+    q["grant"]=grant.clone();let mut yielded=false;
+    let first=loop{
+        let r=dispatch(q).unwrap();
+        if r["state"]!="suspended"{break r;}
+        yielded|=r["phase"]=="linguistic-goal-ground";
+        assert!(!r["progress"]["zeroProgress"].as_bool().unwrap());
+        q=json!({"operation":"cognition.interact","checkpoint":r["checkpoint"],"grant":grant});
+    };
+    assert!(yielded,"the actual symbolic grounding continuation was not exercised");
+    assert_eq!(first["state"],"unresolved","{}",brief(&first));
+    assert_eq!(first["capabilityPlans"]["contextualGoalGroundingComplete"],true);
+    let choices=first["capabilityPlans"]["pendingReferenceChoices"].as_array().expect("a learned transition must ground a new possible goal");
+    assert!(choices.iter().any(|row|row["label"]=="nexus"&&row["kind"]=="goal"),"{choices:?}");
+    let candidates=first["capabilityPlans"]["contextualMeaningCandidates"].as_array().unwrap();
+    assert!(candidates.iter().any(|row|row["derivedFromAcquiredTransition"]==true&&row["confirmableGoal"]["atoms"]==json!([atom("use",json!(["control","nexus"]),false)])));
+    assert_eq!(first["context"]["knowledge"]["bases"].as_array().unwrap().len(),2,"a hypothesized effect is not an observation");
+    let mut selected=request("Nexus","context/unknown-goal-confirmed");
+    selected["operators"]=json!([learned["operator"]]);selected["knowledge"]=first["context"]["knowledge"].clone();selected["discourse"]=first["context"]["discourse"].clone();
+    let plan=finish(selected.clone(),20000);
+    assert_eq!(plan["meaning"]["act"],"goal","{}",brief(&plan));
+    assert_eq!(plan["meaning"]["clarifiedBy"]["source"],"context/unknown-goal-original");
+    assert_eq!(plan["meaning"]["atoms"],json!([atom("use",json!(["control","nexus"]),false)]));
+    assert_eq!(plan["plan"]["verification"]["verified"],true,"{}",brief(&plan));
+    assert_eq!(plan["objectiveComplete"],false);assert_eq!(plan["grounding"]["worldEffectsExecuted"],false);
+    assert_eq!(plan["context"]["knowledge"]["bases"].as_array().unwrap().len(),2);
+    selected["removeSources"]=json!(["project/target-calibrated"]);
+    let revoked=finish(selected,20000);
+    assert_ne!(revoked["meaning"]["composition"],"owner-selected-contextual-goal/1");
+    assert_eq!(revoked["objectiveComplete"],false);
+}
+
+#[test]
 fn native_goal_search_discovers_a_composition_of_independently_grounded_operations(){
     let annotated=|id:&str,verb:&str,item:&str,partition:&str|{
         let source=format!("{verb} {item}.");let entity=item.to_ascii_lowercase();let end=source.chars().count();let ve=verb.chars().count();let features=json!({"language":"en","number":"singular"});
