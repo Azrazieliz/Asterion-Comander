@@ -917,8 +917,32 @@ public final class ControlCognitionRuntime {
         }
         return rows;
     }
+    JSONArray reviewedCrossGoalWorkflowChoices(String project,String conversation,String capability)throws Exception{
+        if(project.isBlank()||conversation.isBlank()||capability.isBlank())throw new SecurityException("workflow_learning_scope_required");
+        JSONArray current=reviewedWorkChoices(project,conversation),out=new JSONArray();
+        for(int i=0;i<current.length();i++){
+            JSONObject choice=current.getJSONObject(i);
+            try{
+                ControlWorkEvidence.CheckedReceipt original=ControlWorkEvidence.checkedReceipt(tasks,cognition,project,conversation,
+                    choice.getString("taskId"),choice.getString("resultDigest"));
+                if(!"reviewed-local-work-result".equals(original.kind()))continue;
+                JSONObject goal=original.task().getJSONObject("request").getJSONObject("reviewedLocalWorkObjective");
+                if(!capability.equals(goal.getJSONObject("plan").opt("capability")))continue;
+                out.put(new JSONObject().put("taskId",choice.getString("taskId")).put("resultDigest",choice.getString("resultDigest"))
+                    .put("name",choice.optString("name","Native Work")).put("state",choice.optString("state"))
+                    .put("originalGoalSource",goal.optString("originalGoalSource",goal.optString("sourceRoot")))
+                    .put("snapshotDigest",original.task().getJSONObject("request").getString("retainedIndexDigest")));
+            }catch(SecurityException|IllegalArgumentException unavailable){/* No stale Work proposal. */}
+        }
+        return out;
+    }
+    synchronized String submitReviewedWorkflowLearningAcrossGoals(String project,String conversation,JSONArray choices)throws Exception{
+        return submitWorkflowLearningCandidate(ControlReviewedWorkflowLearning.acrossGoals(tasks,cognition,project,conversation,choices));
+    }
     synchronized String submitReviewedWorkflowLearning(String project,String conversation,String root,JSONArray choices)throws Exception{
-        JSONObject request=ControlReviewedWorkflowLearning.request(tasks,cognition,project,conversation,root,choices);
+        return submitWorkflowLearningCandidate(ControlReviewedWorkflowLearning.request(tasks,cognition,project,conversation,root,choices));
+    }
+    private String submitWorkflowLearningCandidate(JSONObject request)throws Exception{
         String id="reviewed-workflow:"+ControlCognitiveTasks.requestSha256(request);
         JSONObject prior=null;try{prior=tasks.task(id);}catch(IllegalArgumentException absent){}
         if(prior!=null){ControlReviewedWorkflowLearning.validateCurrent(tasks,cognition,prior.getJSONObject("request"));return id;}

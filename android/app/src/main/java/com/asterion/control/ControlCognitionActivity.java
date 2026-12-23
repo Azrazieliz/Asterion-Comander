@@ -810,6 +810,10 @@ public final class ControlCognitionActivity extends Activity {
             addAction(actions,"Correct this behavior",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryExecutionCorrection(task,computation);});
             addAction(actions,"Learn reusable mechanism",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryExecutionGrounding(task,computation);});
         }
+        JSONObject localRequest=task.optJSONObject("request"),localObjective=localRequest==null?null:localRequest.optJSONObject("reviewedLocalWorkObjective");
+        if(localObjective!=null&&WorkLinks.published(task)&&result instanceof JSONObject localResult&&Boolean.FALSE.equals(localResult.opt("externalEffectsAuthorized"))&&
+            ControlReviewedLocalWork.capability(localObjective.optJSONObject("plan"))!=null&&!task.optBoolean("workerActive",false))
+            addAction(actions,"Learn across Work",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)learnAcrossWork(task);});
         addAction(actions,"Evidence",()->{
             if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)showEvidence(objective,task,new WorkEvidence(index));
         });
@@ -2022,6 +2026,36 @@ public final class ControlCognitionActivity extends Activity {
             .setMessage("Assess original contracts, reserve separate held sources and search for supported repairs. Choose Prepare candidate to also assemble compatible assessed changes and index the isolated revision automatically. The original and remote repository remain unchanged; nothing is published.")
             .setNegativeButton("Cancel",null).setNeutralButton("Assess only",(d,w)->start.accept(false))
             .setPositiveButton("Prepare candidate",(d,w)->start.accept(true)).show();
+    }
+    private void learnAcrossWork(JSONObject anchor){
+        try{
+            JSONObject request=anchor.getJSONObject("request"),goal=request.getJSONObject("reviewedLocalWorkObjective");
+            String project=request.getString("project"),conversation=request.getString("conversation_id"),
+                capability=goal.getJSONObject("plan").getString("capability");
+            perform(()->new JSONObject().put("choices",runtime.reviewedCrossGoalWorkflowChoices(project,conversation,capability)),response->{
+                JSONArray choices=response.optJSONArray("choices");
+                if(choices==null||choices.length()<3){showNotice("Three actual source-disjoint results using the same capability are required.");return;}
+                String[] labels=new String[choices.length()];boolean[] checked=new boolean[choices.length()];
+                for(int i=0;i<choices.length();i++){
+                    JSONObject row=choices.optJSONObject(i);String goalSource=row.optString("originalGoalSource");
+                    labels[i]=row.optString("name")+" · "+row.optString("state")+" · source "+row.optString("snapshotDigest").substring(0,8)+
+                        " · goal "+(goalSource.length()>=8?goalSource.substring(goalSource.length()-8):goalSource);
+                    checked[i]=anchor.optString("id").equals(row.optString("taskId"));
+                }
+                new AlertDialog.Builder(this).setTitle("Learn from independent engineering Work")
+                    .setMultiChoiceItems(labels,checked,(d,i,on)->checked[i]=on)
+                    .setNegativeButton("Cancel",null).setPositiveButton("Review selected",(d,w)->{
+                        JSONArray selected=new JSONArray();for(int i=0;i<checked.length;i++)if(checked[i])selected.put(choices.optJSONObject(i));
+                        if(selected.length()<3){showNotice("Select at least three independent results.");return;}
+                        new AlertDialog.Builder(this).setTitle("Acquire a local workflow hypothesis?")
+                            .setMessage("Use the exact selected receipts from separate original objectives and source-disjoint repositories; hold an independent result apart from learning. No source files, deployed models, or application permissions are changed.")
+                            .setNegativeButton("Cancel",null).setPositiveButton("Learn locally",(confirm,which)->{
+                                perform(()->new JSONObject().put("id",runtime.submitReviewedWorkflowLearningAcrossGoals(project,conversation,selected)),
+                                    r->{select("Work");toast("Independent native workflow learning queued");refresh();});
+                            }).show();
+                    }).show();
+            });
+        }catch(Exception invalid){showNotice("The original Work is no longer available.");}
     }
     private void repositoryMaintenanceEntryTask(String indexId,JSONObject index){
         java.util.List<RepositoryEntry> entries=repositoryEntries(index,true);

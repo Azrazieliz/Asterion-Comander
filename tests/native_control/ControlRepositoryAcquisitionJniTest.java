@@ -977,6 +977,39 @@ public final class ControlRepositoryAcquisitionJniTest {
             "Actual distinct engineering Work did not acquire and independently assess a reusable native transition: "+workflow.opt("state")+" / "+workflow.opt("blocker"));
         check(workflowLearning.equals(runtime.submitReviewedWorkflowLearning("Repository integration","reviewed-native-repo-chat",originalLocalRoot,progress))&&
             workflowLearning.equals(work.task(anchorId).optString("reviewedWorkflowLearningChild")),"Identical actual Work receipts queued duplicate learning or lost the atomic claim");
+
+        // A separate actual owner objective and source-disjoint results can
+        // now form an explicitly reviewed learning batch without falsely
+        // labelling those different original goals as the same utterance.
+        boolean sameGoalRejected=false;
+        try{runtime.submitReviewedWorkflowLearningAcrossGoals("Repository integration","reviewed-native-repo-chat",progress);}
+        catch(IllegalArgumentException expected){sameGoalRejected=true;}
+        check(sameGoalRejected,"Cross-goal acquisition mislabeled one original objective as several");
+        String otherSnapshot=progress.getJSONObject(2).getString("snapshotDigest");JSONObject otherChoice=null;
+        for(int i=0;i<approvedMaintenance.length();i++)if(otherSnapshot.equals(approvedMaintenance.getJSONObject(i).opt("snapshotDigest")))otherChoice=approvedMaintenance.getJSONObject(i);
+        check(otherChoice!=null,"Independent source snapshot could not be reopened for the separate objective");
+        var separateRepo=runtime.reviewedRepository("Repository integration",otherChoice.getString("taskId"),otherSnapshot);
+        JSONObject separateProposal=runtime.converseReviewedEvidence(new JSONObject(reviewedRequest.toString()).put("text","StartWork Maintenance.")
+            .put("objectiveId","independent-cross-goal-maintenance").put("requestId","independent-cross-goal-maintenance"),
+            actualCatalog.getJSONObject("context"),separateRepo.evidence(),()->separateRepo.lease().current()&&integratedModel.current(),false,()->false,integratedModel);
+        JSONObject independentGoal=ControlCognitivePresentation.nativeLocalWorkGoal(separateProposal);
+        check(independentGoal!=null&&!originalLocalRoot.equals(independentGoal.opt("sourceRoot")),"Separate acquired objective did not retain an independent original identity");
+        JSONObject separateWork=runtime.submitReviewedLocalWork("Repository integration","reviewed-native-repo-chat",new JSONArray().put(otherChoice),
+            separateProposal.getJSONObject("context"),new JSONArray(),new JSONArray(),separateProposal.getJSONObject("plan"),false);
+        check(separateWork.getJSONArray("queued").length()==1,"Independent source-selected objective did not queue its single actual Work");
+        String separateId=separateWork.getJSONArray("queued").getJSONObject(0).getString("taskId");
+        JSONObject separateResult=await(work,separateId).getJSONObject("result");
+        JSONArray across=new JSONArray().put(progress.getJSONObject(0)).put(progress.getJSONObject(1))
+            .put(new JSONObject().put("taskId",separateId).put("resultDigest",ControlCognitiveTasks.requestSha256(separateResult)));
+        String acrossId=runtime.submitReviewedWorkflowLearningAcrossGoals("Repository integration","reviewed-native-repo-chat",across);
+        JSONObject acrossTask=await(work,acrossId),acrossRequest=acrossTask.getJSONObject("request"),acrossResult=acrossTask.getJSONObject("result");
+        check(acrossRequest.optInt("workflowProjection")==3&&acrossRequest.has("reviewedWorkflowBatchRoot")&&!acrossRequest.has("originalWorkGoalSource")&&
+            acrossRequest.getJSONArray("observations").length()==2&&acrossRequest.getJSONArray("validation").length()==1&&
+            "generalized-and-validated-on-supplied-evidence".equals(acrossResult.opt("state"))&&!acrossResult.getBoolean("hostAuthorityGranted"),
+            "Independent actual cross-goal Work did not acquire a source-disjoint assessed native hypothesis");
+        check(acrossId.equals(runtime.submitReviewedWorkflowLearningAcrossGoals("Repository integration","reviewed-native-repo-chat",
+            new JSONArray().put(across.getJSONObject(2)).put(across.getJSONObject(1)).put(across.getJSONObject(0)))),
+            "Changing selected batch order created a duplicate learning objective");
         boolean learningForgery=false;try{runtime.submit(new JSONObject().put("objective","Spoof original Work learning").put("request",workflowRequest));}catch(SecurityException expected){learningForgery=true;}
         check(learningForgery,"Generic Work submission bypassed the reviewed operational learning gate");
         var workflowAdmission=runtime.reviewedWork("Repository integration","reviewed-native-repo-chat",workflowLearning,ControlCognitiveTasks.requestSha256(workflow));
