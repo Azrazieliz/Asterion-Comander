@@ -479,6 +479,18 @@ final class AssistantSession {
                     catch(InterruptedException stopped){throw stopped;}
                     catch(Exception unavailable){workRecall=new ControlCognitionRuntime.AutomaticWorkRecall(java.util.List.of(),true);}
                 }
+                ControlConnectionEvidence.Lease sampledConnection=null;
+                if(automaticLookup&&(priorValidation==null||!priorValidation.connectionObservation())){
+                    try{
+                        if(ControlCognitionRuntime.get(app).admitsReadOnlyConnectionReference(project,target.id,admittedPrompt,
+                            responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0],request::isCancelled))
+                            sampledConnection=ControlConnectionEvidence.observe(project,target.id,()->TransportConnectivity.report(app),System.currentTimeMillis());
+                    }
+                    catch(InterruptedException stopped){throw stopped;}
+                    catch(Exception unavailable){/* No fabricated evidence when local observation fails. */}
+                }
+                final ControlConnectionEvidence.Lease connection=sampledConnection;
+                final JSONObject connectionSnapshot=connection==null?null:connection.snapshot();
                 final ControlCognitionRuntime.AutomaticWorkRecall automaticWork=workRecall;
                 final boolean hasAutomaticWork=automaticWork!=null&&(!automaticWork.sources().isEmpty()||!automaticWork.statuses().isEmpty()),
                     incompleteWorkRecall=automaticWork!=null&&automaticWork.partial();
@@ -487,7 +499,7 @@ final class AssistantSession {
                 final boolean hasAutomaticSources=automaticSources!=null&&!automaticSources.passages().isEmpty();
                 final String searchCoverage=automaticSources==null?"":automaticSources.coverage();
                 final boolean incompleteRetrieval=java.util.Set.of("bounded/partial","incomplete/damaged","unavailable").contains(searchCoverage);
-                reviewedPath=reviewedTurn||hasAutomaticSources||hasAutomaticWork;
+                reviewedPath=reviewedTurn||hasAutomaticSources||hasAutomaticWork||connection!=null;
                 if(reviewedPath){
                     ControlReviewedEvidence evidence=new ControlReviewedEvidence(app);
                     ControlCognitionRuntime runtime=ControlCognitionRuntime.get(app);
@@ -524,6 +536,7 @@ final class AssistantSession {
                     evidence.documents(project,target.id,reviewedSources,request::isCancelled);
                     if(hasAutomaticSources)evidence.projectPassages(project,automaticSources,request::isCancelled);
                     if(hasAutomaticWork)evidence.automaticWork(project,target.id,automaticWork,request::isCancelled);
+                    if(connection!=null)evidence.automaticConnection(project,target.id,connection);
                     if(reviewedFollowup&&priorCurrent)evidence.reopenConditionalWitnesses(admittedPrior,request::isCancelled);
                     ControlImageMeasurements.Result measurement=null;
                     if(image!=null){
@@ -613,6 +626,13 @@ final class AssistantSession {
                                     answer+="\n• "+label+" — "+state+alias+" · observed "+java.time.Instant.ofEpochMilli(item.optLong("observedAt")).toString()+
                                         (observed.lease().stateCurrent()?"":" (state changed after observation)");
                                 }
+                            }
+                            if(connection!=null){
+                                JSONObject snapshot=connectionSnapshot,state=snapshot.optJSONObject("state");
+                                answer+="\n\nLocal connection observation · "+java.time.Instant.ofEpochMilli(snapshot.optLong("observedAt"))+
+                                    "\nLocal phone agent: "+state.optString("local_agent_ready","unknown")+
+                                    " · Authenticated gateway: "+state.optString("authenticated_gateway_connected","unknown")+
+                                    " · Windows worker: not measured."+(connection.stateCurrent()?"":" (state changed after observation)");
                             }
                             if(incompleteWorkRecall)answer+="\n\nWork recall was incomplete this turn.";
                             if(!measured.isEmpty())answer+="\n\nObserved image measurements (not object recognition):\n"+measured;

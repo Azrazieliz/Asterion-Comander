@@ -35,7 +35,7 @@ final class ControlReviewedContinuation {
             if(!(dependencies.opt(i) instanceof String source)||source.isBlank())return false;
             // Captured image facts remain live only for the existing volatile
             // turn. There is no durable original-frame permission to reopen.
-            if(source.startsWith("reviewed-image:")||source.startsWith("reviewed-work-status:"))return false;
+            if(source.startsWith("reviewed-image:")||source.startsWith("reviewed-work-status:")||source.startsWith("reviewed-connection-status:"))return false;
             if((source.startsWith("reviewed-project:")||source.startsWith("reviewed-repository:")||source.startsWith("reviewed-work:"))&&!roots.contains(source))return false;
         }
         return true;

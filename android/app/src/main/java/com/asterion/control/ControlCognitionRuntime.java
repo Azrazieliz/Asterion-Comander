@@ -411,6 +411,11 @@ public final class ControlCognitionRuntime {
      * speech acts. Unfamiliar wording may still locate inert references
      * by lexical evidence for the native contextual reasoner to examine.
      * This never authorizes continuation, execution or new learning. */
+    boolean admitsReadOnlyConnectionReference(String project,String conversation,String original,String language,
+                                                java.util.function.BooleanSupplier cancelled)throws Exception{
+        if(!new AssistantMemorySearch(original).matchesMetadata(ControlConnectionEvidence.METADATA))return false;
+        return !projectRetrievalInterpretation(project,conversation,original,language,cancelled).nonQuery();
+    }
     AutomaticWorkRecall automaticWorkRecall(String project,String conversation,String original,String language,
                                            java.util.function.BooleanSupplier cancelled)throws Exception{
         boolean settled=tasks.hasAutomaticWork(project,conversation,cancelled),pending=tasks.hasWorkStatus(project,conversation,cancelled);

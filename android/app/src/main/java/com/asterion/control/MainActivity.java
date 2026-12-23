@@ -4445,7 +4445,7 @@ public final class MainActivity extends Activity {
     Runnable refresh=new Runnable(){public void run(){
       if(destroyed||!dialog.isShowing())return;
       try{
-        JSONObject network=TransportConnectivity.report(MainActivity.this),direct=PhoneDirectMcp.status();
+        JSONObject network=TransportConnectivity.report(MainActivity.this),direct=network.getJSONObject("direct_mcp");
         boolean ready=direct.optBoolean("connected"),validated=network.optBoolean("validated");
         title.setText(ready?"Authenticated relay connected":direct.optString("phase","offline").replace('_',' '));
         title.setTextColor(ready?DesignSystem.TEAL:DesignSystem.WARNING);
@@ -4462,9 +4462,10 @@ public final class MainActivity extends Activity {
           }
           topology+="\nNAT and independent reachability: not measured";
         }
-        networkText.setText(network.optString("network","offline")+" · "+(validated?"OS internet validated":"OS internet not validated")+
+        networkText.setText((network.optBoolean("network_observation_available")?network.optString("network","offline")+" · "+(validated?"OS internet validated":"OS internet not validated"):"OS network observation unavailable")+
           (network.optBoolean("metered")?" · Metered":"")+topology+
-          "\nLocal agent: "+(AgentService.running&&AgentService.listenerReady?"Ready":AgentService.running?"Starting":"Stopped"));
+          "\nLocal agent: "+(network.optBoolean("local_agent_ready")?"Ready":AgentService.running?"Starting":"Stopped")+
+          "\nLocal phone operations do not require a PC. Windows worker: not measured.");
         long time=direct.optLong("wire_last_authenticated_frame_ms",0);
         last.setText("Last authenticated response\n"+(time>0?incidentTime(time):"None observed"));
         String failure=direct.optString("last_error","");

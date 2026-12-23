@@ -50,11 +50,12 @@ final class ControlReviewedEvidence {
         private final java.util.List<ControlWorkEvidence.Lease> work;
         private final java.util.Set<String> automaticWork;
         private final java.util.List<ControlWorkEvidence.StatusLease> statuses;
+        private final java.util.List<ControlConnectionEvidence.Lease> connections;
         Validation(Context app,java.util.List<Pin> pins,java.util.List<ControlRepositoryEvidence.Lease> repositories,
                    java.util.List<ControlWorkEvidence.Lease> work,java.util.Set<String> automaticWork,
-                   java.util.List<ControlWorkEvidence.StatusLease> statuses){
+                   java.util.List<ControlWorkEvidence.StatusLease> statuses,java.util.List<ControlConnectionEvidence.Lease> connections){
             this.app=app;this.pins=java.util.List.copyOf(pins);this.repositories=java.util.List.copyOf(repositories);
-            this.work=java.util.List.copyOf(work);this.automaticWork=java.util.Set.copyOf(automaticWork);this.statuses=java.util.List.copyOf(statuses);
+            this.work=java.util.List.copyOf(work);this.automaticWork=java.util.Set.copyOf(automaticWork);this.statuses=java.util.List.copyOf(statuses);this.connections=java.util.List.copyOf(connections);
         }
         JSONArray durableProjectPins()throws Exception{
             JSONArray out=new JSONArray();
@@ -85,7 +86,7 @@ final class ControlReviewedEvidence {
             // A live dynamic task-state observation is not an immutable
             // completed Work receipt. It cannot be restored as current
             // state from encrypted history after the conversation closes.
-            if(!statuses.isEmpty())throw new SecurityException("live_work_status_not_durable");
+            if(statusObservation())throw new SecurityException("live_status_not_durable");
             JSONArray repo=new JSONArray();java.util.TreeSet<String> backing=new java.util.TreeSet<>();
             for(ControlRepositoryEvidence.Lease lease:repositories){
                 repo.put(repositoryPin(lease));
@@ -110,13 +111,14 @@ final class ControlReviewedEvidence {
             }
             return new JSONObject().put("project",durableProjectPins()).put("work",durableWorkPins()).put("repositories",repo).put("backing",new JSONArray(backing));
         }
-        boolean statusObservation(){return !statuses.isEmpty();}
-        boolean statusStillCurrent(){for(ControlWorkEvidence.StatusLease state:statuses)if(!state.stateCurrent())return false;return true;}
+        boolean connectionObservation(){return !connections.isEmpty();}
+        boolean statusObservation(){return !statuses.isEmpty()||connectionObservation();}
+        boolean statusStillCurrent(){for(ControlWorkEvidence.StatusLease state:statuses)if(!state.stateCurrent())return false;for(ControlConnectionEvidence.Lease state:connections)if(!state.stateCurrent())return false;return true;}
         boolean automatic(){return statusObservation()||!automaticWork.isEmpty()||pins.stream().anyMatch(Pin::automatic);}
         boolean current(){
             try{for(Pin pin:pins)if(!pin.current(app))return false;
                 for(ControlRepositoryEvidence.Lease repository:repositories)if(!repository.current())return false;
-                if((!automaticWork.isEmpty()||!statuses.isEmpty())&&!ControlAssistantPreferences.reuseHistory(app))return false;
+                if((!automaticWork.isEmpty()||statusObservation())&&!ControlAssistantPreferences.reuseHistory(app))return false;
                 for(ControlWorkEvidence.StatusLease state:statuses)if(!state.current())return false;
                 for(ControlWorkEvidence.Lease item:work){
                     if(!item.current())return false;
@@ -183,7 +185,7 @@ final class ControlReviewedEvidence {
             if(!row.getString("sourceRoot").equals(admission.evidence().opt("sourceRoot")))throw new SecurityException("reviewed_work_context_changed");
             work.add(admission.lease());if(automatic)automaticWork.add(admission.lease().id());
         }
-        Validation validation=new Validation(app,pins,repositories,work,automaticWork,java.util.List.of());
+        Validation validation=new Validation(app,pins,repositories,work,automaticWork,java.util.List.of(),java.util.List.of());
         String exact=ControlCognitiveTasks.requestSha256(receipt);
         if(!validation.current()||(!exact.equals(ControlCognitiveTasks.requestSha256(validation.durableContinuationPins()))&&
             !exact.equals(ControlCognitiveTasks.requestSha256(validation.durableContinuationPins(false)))))
@@ -196,6 +198,7 @@ final class ControlReviewedEvidence {
     private final ArrayList<ControlWorkEvidence.Lease> work=new ArrayList<>();
     private final HashSet<String> automaticWork=new HashSet<>();
     private final ArrayList<ControlWorkEvidence.StatusLease> statuses=new ArrayList<>();
+    private final ArrayList<ControlConnectionEvidence.Lease> connections=new ArrayList<>();
     private final HashSet<String> roots=new HashSet<>();
     private final JSONArray sources=new JSONArray();
     private String imageSummary="",imageEvidence="";
@@ -292,6 +295,11 @@ final class ControlReviewedEvidence {
                 JSONObject row=rows.getJSONObject(i);if(roots.add(row.getString("sourceRoot")))sources.put(row);
             }
         }
+        for(ControlConnectionEvidence.Lease lease:java.util.List.copyOf(connections)){
+            if(!needed.contains(lease.root())||roots.contains(lease.root()))continue;
+            if(cancelled.getAsBoolean())throw new InterruptedException("reviewed_source_cancelled");
+            JSONObject row=lease.evidence();if(roots.add(row.getString("sourceRoot")))sources.put(row);
+        }
         for(ControlWorkEvidence.StatusLease lease:java.util.List.copyOf(statuses)){
             String root="reviewed-work-status:"+ControlCognitiveTasks.requestSha256(lease.snapshot());
             if(!needed.contains(root)||roots.contains(root))continue;
@@ -310,6 +318,12 @@ final class ControlReviewedEvidence {
             addWorkLease(admission.lease());
             JSONObject row=admission.evidence();if(roots.add(row.getString("sourceRoot")))sources.put(row);
         }
+    }
+    void automaticConnection(String project,String conversation,ControlConnectionEvidence.Lease lease)throws Exception{
+        if(!ControlAssistantPreferences.reuseHistory(app)||!project.equals(lease.project())||!conversation.equals(lease.conversation()))
+            throw new SecurityException("connection_reference_scope");
+        JSONObject row=lease.evidence();
+        if(roots.add(row.getString("sourceRoot"))){connections.add(lease);sources.put(row);}
     }
     void automaticWork(String project,String conversation,ControlCognitionRuntime.AutomaticWorkRecall recalled,BooleanSupplier cancelled)throws Exception{
         if(recalled==null||recalled.sources().isEmpty()&&recalled.statuses().isEmpty())return;
@@ -400,8 +414,8 @@ final class ControlReviewedEvidence {
         for(ControlWorkEvidence.Lease prior:work)if(prior.id().equals(lease.id())&&prior.digest().equals(lease.digest())&&prior.project().equals(lease.project())&&prior.conversation().equals(lease.conversation()))return;
         work.add(lease);
     }
-    void inherit(Validation prior){if(prior!=null){for(Pin pin:prior.pins)if(!pins.contains(pin))pins.add(pin);for(ControlRepositoryEvidence.Lease lease:prior.repositories)addRepositoryLease(lease);for(ControlWorkEvidence.Lease lease:prior.work)addWorkLease(lease);automaticWork.addAll(prior.automaticWork);for(ControlWorkEvidence.StatusLease state:prior.statuses)if(!statuses.contains(state))statuses.add(state);}}
-    Validation validation(){return new Validation(app,pins,repositories,work,automaticWork,statuses);}
+    void inherit(Validation prior){if(prior!=null){for(Pin pin:prior.pins)if(!pins.contains(pin))pins.add(pin);for(ControlRepositoryEvidence.Lease lease:prior.repositories)addRepositoryLease(lease);for(ControlWorkEvidence.Lease lease:prior.work)addWorkLease(lease);automaticWork.addAll(prior.automaticWork);for(ControlWorkEvidence.StatusLease state:prior.statuses)if(!statuses.contains(state))statuses.add(state);for(ControlConnectionEvidence.Lease state:prior.connections)if(!connections.contains(state))connections.add(state);}}
+    Validation validation(){return new Validation(app,pins,repositories,work,automaticWork,statuses,connections);}
     boolean current(){return validation().current();}
     void requireCurrent(){if(!current())throw new SecurityException("reviewed_source_revision_revoked");}
     static String summary(JSONObject response,int limit){

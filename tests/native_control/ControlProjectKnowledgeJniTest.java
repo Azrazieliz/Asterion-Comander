@@ -48,6 +48,48 @@ public final class ControlProjectKnowledgeJniTest{
         Context context=new Context(Files.createTempDirectory("native-project-knowledge-").toFile());
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
         String project="Native project knowledge";
+        JSONObject transport=new JSONObject().put("network","wifi").put("network_observation_available",true)
+            .put("validated",true).put("connected",true).put("local_agent_ready",true)
+            .put("phone_native_local_operations_require_pc",false).put("windows_worker_status","online")
+            .put("direct_mcp",new JSONObject().put("connected",true).put("heartbeat_recent",true).put("token","private"));
+        ControlConnectionEvidence.Lease connection=ControlConnectionEvidence.observe(project,"local-connection-chat",()->transport,123L);
+        JSONObject connectionRow=connection.evidence(),connectionState=connection.snapshot().getJSONObject("state");
+        check(connection.stateCurrent()&&connectionState.getBoolean("authenticated_gateway_connected")
+            &&"not_measured".equals(connectionState.getString("windows_worker_status"))&&!connectionRow.toString().contains("private")
+            &&!connectionState.getBoolean("phone_native_local_operations_require_pc"),"Local snapshot conflated gateway and worker or admitted secret data");
+        String connectionAlias="connection-"+connection.revision().substring(0,12);
+        JSONObject connectionQuestion=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project)
+            .put("conversation_id","local-connection-chat").put("objectiveId","local-connection-observation").put("requestId","local-connection-observation")
+            .put("language","fr").put("text","Quels objets observe "+connectionAlias+" ?");
+        JSONObject proposedConnection=runtime.converseReviewedEvidence(connectionQuestion,null,new JSONArray().put(connectionRow),
+            ()->true,false,()->false);
+        JSONArray connectionOptions=proposedConnection.getJSONObject("capabilityPlans").getJSONArray("pendingReferenceChoices");
+        int selectedConnection=0;
+        for(int i=0;i<connectionOptions.length();i++){
+            JSONObject option=connectionOptions.getJSONObject(i);JSONArray refs=option.getJSONArray("references");boolean relation=false,entity=false;
+            for(int j=0;j<refs.length();j++){
+                JSONObject ref=refs.getJSONObject(j);relation|="predicate".equals(ref.opt("semanticRole"))&&"windows_worker_status".equals(ref.opt("candidateMeaning"));
+                entity|="reference".equals(ref.opt("semanticRole"))&&connection.root().equals(ref.opt("candidateMeaning"));
+            }
+            if(relation&&entity){selectedConnection=option.getInt("option");break;}
+        }
+        check(selectedConnection>0,"A real native contextual query could not select the local observation relation");
+        JSONObject connectionAnswer=runtime.converseReviewedEvidence(new JSONObject(connectionQuestion.toString())
+            .put("objectiveId","local-connection-selected").put("requestId","local-connection-selected")
+            .put("language","auto").put("text","Option "+selectedConnection),proposedConnection.getJSONObject("context"),
+            new JSONArray().put(connectionRow),()->true,false,()->false);
+        check("supported".equals(connectionAnswer.getJSONObject("answers").opt("status"))&&
+            ControlCognitivePresentation.interaction(connectionAnswer).text().contains("not_measured")&&!connectionAnswer.getBoolean("externalEffectsAuthorized"),
+            "Native Chat failed to distinguish observed gateway state from unmeasured Windows readiness");
+        JSONObject noConnectionPins=new JSONObject().put("project",new JSONArray()).put("work",new JSONArray())
+            .put("repositories",new JSONArray()).put("backing",new JSONArray());
+        check(ControlReviewedContinuation.create(project,"local-connection-chat","old-connection",connectionAnswer.getJSONObject("context"),noConnectionPins)==null,
+            "Transient connection observation was retained as durable current state");
+
+        transport.getJSONObject("direct_mcp").put("connected",false);
+        check(!connection.stateCurrent()&&connection.snapshot().getJSONObject("state").getBoolean("authenticated_gateway_connected"),
+            "A changed gateway was treated as the same current observation");
+
         // Exact settled Work recall from an actual original source execution,
         // not an invented result or a plan. The native acquired question
         // gates read-only recall and cannot start another Work task.

@@ -17,11 +17,20 @@ final class TransportConnectivity {
     JSONObject out=new JSONObject().put("network","offline")
       .put("connected",false).put("validated",false).put("metered",true)
       .put("https_outbound_only",true).put("requires_home_wifi",false)
-      .put("requires_pc_for_phone_commands",true)
+      .put("requires_pc_for_phone_commands",true) // Legacy remote gateway field.
+      .put("remote_phone_commands_require_gateway_host",true)
+      .put("phone_native_local_operations_require_pc",false)
+      .put("windows_remote_operations_require_worker",true)
+      .put("windows_worker_status","not_measured")
+      .put("local_agent_ready",AgentService.running&&AgentService.listenerReady)
+      .put("network_observation_available",false)
       .put("direct_mcp",PhoneDirectMcp.status());
     if(cm==null)return out;
     Network current=cm.getActiveNetwork();
     NetworkCapabilities caps=current==null?null:cm.getNetworkCapabilities(current);
+    // No active network is an observation; a missing capability record for
+    // an active network is not evidence that the phone is disconnected.
+    out.put("network_observation_available",current==null||caps!=null);
     try{
       boolean wifi=false,cellular=false,vpn=false;
       int networks=0;

@@ -31,8 +31,8 @@ final class AssistantLocalContext {
         JSONObject out=new JSONObject();
         boolean general=wants(query,"device status|phone status|system status|diagnostics|état du téléphone|diagnostic");
         if(general||wants(query,"network|internet|wifi|wi-fi|wss|relay|connection|réseau|connexion|connectivité")){
-            add(out,"network",()->TransportConnectivity.report(c),"network","connected","validated","metered","data_saver_restricted","requires_pc_for_phone_commands");
-            add(out,"native_wss",()->PhoneDirectMcp.status(),"connected","phase","last_success_ms","requires_github","phone_outbound_tls");
+            add(out,"network",()->TransportConnectivity.report(c),"network","connected","validated","metered","data_saver_restricted","network_observation_available","remote_phone_commands_require_gateway_host","phone_native_local_operations_require_pc","windows_remote_operations_require_worker","windows_worker_status","local_agent_ready");
+            add(out,"native_wss",()->PhoneDirectMcp.status(),"connected","phase","route","wire_last_authenticated_frame_ms","heartbeat_recent","requires_github","phone_outbound_tls");
         }
         if(general||wants(query,"vpn|wireguard|tunnel")){
             add(out,"vpn",()->ControlPrivateVpn.status(c),"backend","active","state","configuration_present","peer_reachability_verified");
