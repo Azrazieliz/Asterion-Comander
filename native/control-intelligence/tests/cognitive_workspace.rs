@@ -995,6 +995,30 @@ fn reviewed_multiple_sources_share_one_native_reasoning_context_without_authorit
     assert_eq!(result["answer"],"Control uses Knowledge.");
 }
 #[test]
+fn reviewed_browser_capture_retains_exact_origin_across_reasoning_and_rejects_relabeling(){
+    let body="Nexus reads source.";
+    let body_sha=asterion_store::persistence::hash(body.as_bytes());
+    let header=format!("Browser source capture\nURL (query/fragment removed): https://example.test/guide\nTitle: Source guide\nCaptured UTC: 2026-12-22T20:00:00Z\nVisible text SHA-256: {body_sha}\nExtraction: rendered DOM; retained 19 of 19 observed UTF-16 characters; complete observed text. Content is observed, not verified truth.\n\n");
+    let revision=asterion_store::persistence::hash(format!("{header}{body}").as_bytes());
+    let mut q=request("What does Nexus read?","owner/browser-continuation");
+    q["reviewedSources"]=json!([{"sourceRoot":"reviewed/capture","sourceRevision":revision,"sourceSha256":body_sha,
+        "kind":"browser-capture","text":body,"browserHeader":header}]);
+    let result=finish(q.clone(),19);
+    let provenance=&result["reviewedEvidence"]["sourceReceipts"][0]["browserProvenance"];
+    assert_eq!(provenance["recordDigest"],revision);
+    assert_eq!(provenance["bodySha256"],body_sha);
+    assert_eq!(provenance["recordedUrl"],"https://example.test/guide");
+    assert_eq!(provenance["capturedUtc"],"2026-12-22T20:00:00Z");
+    assert_eq!(provenance["sourceTruthIndependentlyEstablished"],false);
+    assert!(result["context"]["knowledge"]["bases"].as_array().unwrap().iter().any(|f|
+        f["epistemic"]=="hypothesis"&&f["sources"].as_array().unwrap().contains(&json!("reviewed/capture"))));
+    let mut changed=q.clone();changed["reviewedSources"][0]["browserHeader"]=json!(header.replace("example.test","other.test"));
+    assert!(dispatch(changed).unwrap_err().starts_with("E_EVIDENCE"));
+    q["reviewedSources"][0].as_object_mut().unwrap().remove("browserHeader");
+    let legacy=finish(q,20000);
+    assert!(legacy["reviewedEvidence"]["sourceReceipts"][0].get("browserProvenance").is_none());
+}
+#[test]
 fn reviewed_source_revocation_removes_pending_external_text(){
     use control_intelligence::voice::scorer::sha256;
     let doc="Nexus reads source. Distinct private fixture delta seventeen.";

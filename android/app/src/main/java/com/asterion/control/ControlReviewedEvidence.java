@@ -54,10 +54,12 @@ final class ControlReviewedEvidence {
             throw new SecurityException("reviewed_source_revision_revoked");
         String root="reviewed-project:"+sha(project+"\n"+id+"\n"+digest);
         if(!roots.add(root))return;
-        String body="browser-capture".equals(kind)?original.substring(BrowserResearchText.validateCapture(original)):original;
+        int captureBoundary="browser-capture".equals(kind)?BrowserResearchText.validateCapture(original):0;
+        String body=original.substring(captureBoundary);
         pins.add(new Pin(project,id,digest));
         JSONObject evidence=new JSONObject().put("sourceRoot",root).put("sourceRevision",digest)
             .put("sourceSha256",sha(body)).put("kind",kind).put("text",body);
+        if(captureBoundary>0)evidence.put("browserHeader",original.substring(0,captureBoundary));
         if(!language.isEmpty())evidence.put("language",language);
         if(!label.isEmpty())evidence.put("label",label);
         sources.put(evidence);
@@ -143,6 +145,12 @@ final class ControlReviewedEvidence {
             String detail="\n"+(i+1)+". "+row.optString("kind","source")+" · "+row.optInt("assertionCount",0)+" assertions, "
                 +row.optInt("ruleCount",0)+" rules, "+row.optInt("unresolvedSpans",0)+" unresolved spans";
             if(out.length()+detail.length()>limit-100)break;out.append(detail);
+            JSONObject capture=row.optJSONObject("browserProvenance");
+            if(capture!=null){
+                String origin="\n   Captured address: "+capture.optString("recordedUrl")+"\n   Captured UTC: "+capture.optString("capturedUtc")
+                    +"\n   "+capture.optString("extraction");
+                if(out.length()+origin.length()<=limit-100)out.append(origin);
+            }
         }
         out.append("\nExternal source truth and general image understanding are not independently established.");
         return out.length()<=limit?out.toString():"Reviewed source processing returned; open exact evidence for details.";

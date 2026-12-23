@@ -7,12 +7,40 @@ fn is_zero(value:&u64)->bool{*value==0}
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 struct Source{
     source_root:String,source_revision:String,source_sha256:String,kind:String,text:String,
+    #[serde(default,skip_serializing_if="Option::is_none")] browser_header:Option<String>,
     #[serde(default,skip_serializing_if="Option::is_none")] language:Option<String>,
     #[serde(default,skip_serializing_if="Option::is_none")] label:Option<String>,
     #[serde(default,skip_serializing_if="Vec::is_empty")] grammar_sources:Vec<String>,
     #[serde(default,skip_serializing_if="is_zero")] unresolved_spans:u64,
     #[serde(default,skip_serializing_if="Vec::is_empty")] facts:Vec<Fact>,
     #[serde(default,skip_serializing_if="Vec::is_empty")] rules:Vec<Rule>,
+}
+impl Source{
+    // The browser specialist admits and validates the complete record. Bind
+    // its original header to the already pinned body here; do not turn a
+    // captured attributions claim into verified current web knowledge.
+    fn browser_provenance(&self)->Result<Option<Value>,String>{
+        let Some(header)=&self.browser_header else{return Ok(None);};
+        let invalid=||"E_EVIDENCE: browser capture header does not bind exact reviewed bytes".to_string();
+        if self.kind!="browser-capture"||!self.facts.is_empty()||!self.rules.is_empty()||
+            header.encode_utf16().count()>2402||
+            asterion_store::persistence::hash(format!("{header}{}",self.text).as_bytes())!=self.source_revision{
+            return Err(invalid());
+        }
+        let fields=header.strip_suffix("\n\n").ok_or_else(invalid)?.split('\n').collect::<Vec<_>>();
+        if fields.len()!=6||fields[0]!="Browser source capture"||
+            fields.iter().any(|field|field.chars().any(|c|c.is_control()||c=='\u{2028}'||c=='\u{2029}'))||
+            fields[4]!=format!("Visible text SHA-256: {}",self.source_sha256)||
+            !fields[5].starts_with("Extraction: rendered DOM; ")||
+            !fields[5].ends_with("Content is observed, not verified truth."){
+            return Err(invalid());
+        }
+        let url=fields[1].strip_prefix("URL (query/fragment removed): ").filter(|v|!v.trim().is_empty()&&!v.contains(['?','#'])).ok_or_else(invalid)?;
+        let title=fields[2].strip_prefix("Title: ").ok_or_else(invalid)?;
+        let utc=fields[3].strip_prefix("Captured UTC: ").filter(|v|!v.is_empty()).ok_or_else(invalid)?;
+        Ok(Some(json!({"recordedUrl":url,"title":title,"capturedUtc":utc,"extraction":fields[5],
+            "recordDigest":self.source_revision,"bodySha256":self.source_sha256,"sourceTruthIndependentlyEstablished":false})))
+    }
 }
 #[derive(Clone,Debug,Default,Serialize,Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
@@ -35,6 +63,7 @@ impl Evidence{
                 ||source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes()){
                 return Err("E_EVIDENCE: exact distinct reviewed source bytes required".into());
             }
+            source.browser_provenance()?;
             if source.kind=="retained-conditional-document"{
                 let grammar=source.grammar_sources.iter().map(String::as_str).collect::<BTreeSet<_>>();
                 let valid=|roots:&[String]|roots.contains(&source.source_root)&&roots.iter().all(|root|root==&source.source_root||grammar.contains(root.as_str()));
@@ -217,11 +246,14 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         ||rules.iter().any(|r|r.epistemic!=Epistemic::Hypothesis||!r.sources.contains(&root)){
         return Err("E_EVIDENCE: document claims exceeded conditional authority".into());
     }
+    let provenance=source.browser_provenance()?;
     let (nf,nr)=(facts.len(),rules.len());integrate(s,facts,rules)?;
-    s.evidence.receipts.push(json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha,"kind":kind,
+    let mut receipt=json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha,"kind":kind,
         "assertionCount":nf,"ruleCount":nr,"unresolvedSpans":result["progress"]["unresolvedSegments"],
         "segmentsTotal":result["progress"]["segmentsTotal"],"basis":"native conditional document interpretation",
-        "sourceTruthIndependentlyEstablished":false}));
+        "sourceTruthIndependentlyEstablished":false});
+    if let Some(provenance)=provenance{receipt["browserProvenance"]=provenance;}
+    s.evidence.receipts.push(receipt);
     s.evidence.pending=None;s.evidence.cursor+=1;s.blocker=Value::Null;
     if used==0{s.total_work=s.total_work.saturating_add(1);}
     Ok(())
