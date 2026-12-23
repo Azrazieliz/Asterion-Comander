@@ -1151,3 +1151,26 @@ fn kotlin_original_immutable_record_values_preserve_source_closure_and_reconstru
         let replay=execute(&revised,target,data);assert_eq!(replay["state"],"repository-computed","{replay}");assert_eq!(replay["result"],want);
     }
 }
+
+#[test]
+fn kotlin_original_when_branches_and_named_source_arguments_preserve_order(){
+    let snapshot=json!({"repositoryId":"owner/kotlin-state","revision":"exact","files":[
+        {"path":"model/State.kt","source":"package model\ndata class State(val message: String, val enabled: Boolean)\nfun title(state: State, prefix: String): String = prefix + state.message\n"},
+        {"path":"ui/Display.kt","source":"package ui\nimport model.State\nimport model.title\nfun status(mode: String): String = when (mode) { \"ready\", \"done\" -> \"Available\"; \"waiting\" -> \"Pending\"; else -> \"Unknown\" }\nfun choose(count: Int): String = when { count > 0 -> \"Positive\"; count == 0 -> \"Empty\"; else -> \"Negative\" }\nfun evaluate(mode: String): String { val current = State(enabled = true, message = status(mode)); return title(prefix = \"Task: \", state = current) }\nfun inspect(mode: String): String = when (val current = State(message = mode, enabled = true)) { State(mode, true) -> current.message; else -> \"Other\" }\n"}
+    ]});
+    let entry=|symbol:&str,ty:&str|json!({"language":"kotlin","path":"ui/Display.kt","symbol":symbol,"parameterTypes":[ty]});
+    let execute=|snapshot:&Value,entry:Value,input:Value|{let mut q=json!({"operation":"cognition.engineering.repository.execute_workflow","snapshot":snapshot,"entry":entry,"input":input,"grant":{"steps":128,"memoryBytes":256<<20}});for _ in 0..100{let result=execute_cancelable(&q,&stop()).unwrap();if result["complete"]==true{return result;}q["checkpoint"]=result["checkpoint"].clone();}panic!("Kotlin when/named source computation did not settle")};
+    for (target,data,want) in [
+        (entry("status","String"),json!({"mode":"done"}),json!("Available")),
+        (entry("status","String"),json!({"mode":"waiting"}),json!("Pending")),
+        (entry("status","String"),json!({"mode":"other"}),json!("Unknown")),
+        (entry("choose","Int"),json!({"count":-3}),json!("Negative")),
+        (entry("choose","Int"),json!({"count":0}),json!("Empty")),
+        (entry("evaluate","String"),json!({"mode":"ready"}),json!("Task: Available")),
+        (entry("inspect","String"),json!({"mode":"held"}),json!("held"))
+    ]{let r=execute(&snapshot,target,data);assert_eq!(r["state"],"repository-computed","{r}");assert_eq!(r["result"],want);}
+    let target=entry("evaluate","String");let linked=execute_cancelable(&json!({"operation":"cognition.engineering.repository.import","snapshot":snapshot,"entry":target}),&stop()).unwrap();
+    let proposal=crate::reasoning::source::kotlin::emit(&linked["originalEntryBinding"],snapshot["files"][1]["source"].as_str().unwrap(),&linked["program"],&linked,&target).unwrap();
+    let mut revised=snapshot.clone();revised["revision"]=json!("reconstructed");revised["files"][1]["source"]=proposal["replacementSource"].clone();
+    let replay=execute(&revised,target,json!({"mode":"waiting"}));assert_eq!(replay["state"],"repository-computed","{replay}");assert_eq!(replay["result"],"Task: Pending");
+}

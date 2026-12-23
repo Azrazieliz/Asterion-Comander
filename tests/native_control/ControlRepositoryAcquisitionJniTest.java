@@ -431,7 +431,7 @@ public final class ControlRepositoryAcquisitionJniTest {
     }
     private static void retainedKotlinRecords(ControlCognitionRuntime runtime)throws Exception{
         var model=source(runtime,"model/Download.kt","","package model\ndata class Download(val name: String, val ready: Boolean)\n");
-        var app=source(runtime,"app/Display.kt","","package app\nimport model.Download\nfun readyNames(items: List<Download>): List<String> = items.filter { it.ready }.map { it.name }\nfun build(name: String): Download = Download(name, true)\n");
+        var app=source(runtime,"app/Display.kt","","package app\nimport model.Download\nfun readyNames(items: List<Download>): List<String> = items.filter { it.ready }.map { it.name }\nfun build(name: String): Download = Download(ready = true, name = name)\nfun state(mode: String): String = when (mode) { \"done\", \"ready\" -> \"Available\"; else -> \"Pending\" }\n");
         ControlCognitiveTasks work=tasks(runtime);String index=runtime.submitRetainedRepository("Repository integration","owner/kotlin-record-app","original-records",List.of(model,app));
         JSONObject indexed=await(work,index).getJSONObject("result");String digest=indexed.getString("snapshotDigest");
         JSONObject entry=new JSONObject().put("language","kotlin").put("path",app.path()).put("symbol","readyNames").put("parameterTypes",new JSONArray().put("List<Download>"));
@@ -443,6 +443,9 @@ public final class ControlRepositoryAcquisitionJniTest {
         JSONObject constructor=new JSONObject().put("language","kotlin").put("path",app.path()).put("symbol","build").put("parameterTypes",new JSONArray().put("String"));
         String build=runtime.submitRepositoryExecution(index,digest,constructor,new JSONObject().put("name","Control"));JSONObject built=await(work,build).getJSONObject("result");
         check("repository-computed".equals(built.opt("state"))&&"Control".equals(built.getJSONObject("result").getString("name"))&&built.getJSONObject("result").getBoolean("ready"),"Actual original source typed record constructor failed");
+        JSONObject state=new JSONObject().put("language","kotlin").put("path",app.path()).put("symbol","state").put("parameterTypes",new JSONArray().put("String"));
+        String stateRun=runtime.submitRepositoryExecution(index,digest,state,new JSONObject().put("mode","done"));JSONObject selected=await(work,stateRun).getJSONObject("result");
+        check("repository-computed".equals(selected.opt("state"))&&"Available".equals(selected.opt("result")),"Actual original Kotlin when state selection failed");
     }
     private static void retainedKotlinAndroidStructure(ControlCognitionRuntime runtime)throws Exception{
         var settings=source(runtime,"settings.gradle.kts","","rootProject.name = \"Example\"\ninclude(\":app\", \":core\")\n");

@@ -27,11 +27,11 @@ impl Emitter<'_>{
         let Some(symbol)=self.original["resolvedSymbols"].as_array().into_iter().flatten().find(|row|row["qualifiedSymbol"]==name)else{return Ok(None);};
         if symbol["path"]==self.entry["path"]&&symbol["symbol"]==self.entry["symbol"]&&symbol["parameterTypes"]==self.entry["parameterTypes"]{return Ok(None);}
         let types=symbol["parameterTypes"].as_array().filter(|v|v.len()==args.len()).ok_or(UNSUPPORTED)?;
-        if !args.iter().zip(types).all(|(value,ty)|ty.as_str().and_then(Ty::parse).is_some_and(|ty|ty.accepts(&value.ty))){return Err("E_SCOPE: original Kotlin helper input type changed".into());}
+        if !args.iter().zip(types).enumerate().all(|(index,(value,ty))|symbol["resolvedValueTypes"]["parameters"].get(index).cloned().and_then(|ty|serde_json::from_value::<Ty>(ty).ok()).or_else(||ty.as_str().and_then(Ty::parse)).is_some_and(|ty|ty.accepts(&value.ty))){return Err("E_SCOPE: original Kotlin helper input type changed".into());}
         let routes=self.original["dependencyRoutes"].as_array().into_iter().flatten().filter(|r|r["fromPath"]==self.entry["path"]&&r["fromSymbol"]==self.entry["symbol"]&&r["qualifiedSymbol"]==name).filter_map(|r|r["originalCall"].as_str()).collect::<BTreeSet<_>>();
         if routes.len()!=1{return Err("E_SCOPE: Kotlin source-owned helper has no unique original call route in this function".into());}
         let route=*routes.first().unwrap();if !route.split('.').all(|name|!name.is_empty()&&name.chars().enumerate().all(|(i,c)|if i==0{c.is_alphabetic()||c=='_'}else{c.is_alphanumeric()||c=='_'})){return Err(UNSUPPORTED.into());}
-        let ty=symbol["returnType"].as_str().and_then(Ty::parse).ok_or(UNSUPPORTED)?;
+        let ty=symbol["resolvedValueTypes"].get("return").cloned().and_then(|ty|serde_json::from_value(ty).ok()).or_else(||symbol["returnType"].as_str().and_then(Ty::parse)).ok_or(UNSUPPORTED)?;
         Ok(Some(Rendered{ty,text:format!("{route}({})",args.iter().map(|v|v.text.as_str()).collect::<Vec<_>>().join(", "))}))
     }
     fn inline_call(&mut self,node:&Value,env:&BTreeMap<String,Rendered>,depth:usize)->Result<Rendered,String>{
