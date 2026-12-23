@@ -100,6 +100,15 @@ public final class ControlProjectKnowledgeJniTest{
             "visible_color_series_trace".equals(chart.proposedKind())&&"mixed_visible_heights".equals(chart.relativeGeometry())&&
             ((pixels[seriesPixel]&255)>>4)==8&&((pixels[seriesPixel+1]&255)>>4)==7&&((pixels[seriesPixel+2]&255)>>4)==6,
             "The exact original chart series was not separated from axes/grid lines: "+chart);
+        check(complex.diagrams().size()==1,"Original flow diagram did not produce source-measured connectivity candidates");
+        var diagram=complex.diagrams().get(0);check(diagram.nodes().size()==6&&diagram.edges().size()==5,"Outline nodes and exact connecting strokes were not recovered: "+diagram);
+        for(int i=0;i<diagram.edges().size();i++){var edge=diagram.edges().get(i);check(edge.firstNode()==i+1&&edge.secondNode()==i+2&&edge.supportedSamples()*5>=edge.totalSamples()*4,"Recovered graph contains unsupported shortcut: "+edge);}
+        var removed=diagram.edges().get(2);byte[] altered=pixels.clone();int cx=(removed.sampleX1()+removed.sampleX2())/2,cy=(removed.sampleY1()+removed.sampleY2())/2;
+        int background=(complex.candidates().get(diagram.panelIndex()-1).bounds().top()+4)*sw+complex.candidates().get(diagram.panelIndex()-1).bounds().left()+4;
+        for(int y=cy-6;y<=cy+6;y++)for(int x=cx-7;x<=cx+7;x++)System.arraycopy(pixels,background*3,altered,(y*sw+x)*3,3);
+        var alteredMeasured=ControlImageMeasurements.inspect("Analyze this visual layout",sw,sh,sw,sh,altered,()->false);
+        var alteredGraph=ControlVisualDiagramAnalysis.inspect(sw,sh,altered,alteredMeasured,complex.candidates(),()->false);
+        check(alteredGraph.size()==1&&alteredGraph.get(0).edges().stream().noneMatch(e->e.firstNode()==3&&e.secondNode()==4)&&alteredGraph.get(0).edges().size()==4,"Broken raster connector was still treated as diagram connectivity");
         String complexPin=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(pixels));
         JSONObject complexImage=ControlImageEvidence.source(complexPin,sw,sh,sw,sh,complexMeasured,null,null,complex);
         JSONObject complexRequest=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project).put("language","en").put("objectiveId","reviewed-complex-layout").put("requestId","reviewed-complex-layout").put("conversation_id","reviewed-complex-layout").put("text","What types of visual content are in this image?");
@@ -113,6 +122,9 @@ public final class ControlProjectKnowledgeJniTest{
         boolean chartPattern=false;
         for(int i=0;i<resultFacts.length();i++){JSONObject f=resultFacts.getJSONObject(i),atom=f.getJSONObject("atom");if("image_chart_relative_pattern_hypothesis".equals(atom.opt("predicate"))){chartPattern="hypothesis".equals(f.opt("epistemic"))&&"mixed_visible_heights".equals(atom.getJSONArray("arguments").getString(2));}}
         check(chartPattern,"Actual chart geometry was not retained as a scoped semantic hypothesis");
+        int diagramLinks=0;for(int i=0;i<resultFacts.length();i++){JSONObject fact=resultFacts.getJSONObject(i),atom=fact.getJSONObject("atom");if("image_diagram_undirected_connection_hypothesis".equals(atom.opt("predicate"))){
+            check("hypothesis".equals(fact.opt("epistemic"))&&complexImage.getString("sourceRoot").equals(fact.getJSONArray("sources").getString(0)),"Diagram connection escaped original source or became an asserted direction");diagramLinks++;}}
+        check(diagramLinks==5,"Measured diagram connection hypotheses did not reach actual native semantic reasoning");
 
     }
     public static void main(String[] args)throws Exception{
