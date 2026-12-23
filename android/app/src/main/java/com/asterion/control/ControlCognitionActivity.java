@@ -2092,6 +2092,12 @@ public final class ControlCognitionActivity extends Activity {
     }
     private static String productDesignPreview(JSONObject result){
         JSONObject architecture=result.optJSONObject("architecture"),design=architecture==null?null:architecture.optJSONObject("design");
+        if(architecture!=null&&Boolean.TRUE.equals(architecture.opt("systemContract"))){
+            StringBuilder description=new StringBuilder("Proposed interconnected system architecture\n");
+            JSONArray components=architecture.optJSONArray("components");
+            if(components!=null)for(int i=0;i<components.length();i++){JSONObject c=components.optJSONObject(i);if(c!=null)description.append("\n• ").append(c.optString("id")).append(": ").append(c.optString("responsibility"));}
+            return description.append("\n\n").append(architecture.optInt("scenarios")).append(" prospective workflow scenarios derived from original requirements. These are not independently authored original observations. Source construction will be isolated; build and device validation remain separate.").toString();
+        }
         if(design==null)return "Product architecture not yet established.";
         StringBuilder text=new StringBuilder("Proposed product architecture\n");
         JSONArray components=design.optJSONArray("components");
@@ -2803,6 +2809,9 @@ public final class ControlCognitionActivity extends Activity {
             if(sheet==null||evidenceDialogs.containsValue(sheet))showEvidence(title,value,work);
         });
         addAction(row,"Export result (JSON)",()->export(title,value,sheet));
+        if(sheet!=null&&value instanceof JSONObject generated&&generatedSystemFiles(generated)!=null){
+            addAction(row,"Export generated project ZIP",()->exportGeneratedSystem(generated,sheet));
+        }
         if(sheet!=null&&value instanceof JSONObject result&&sourceDraftChanges(result)!=null){
             addAction(row,"Index isolated draft",()->indexAssessedDraft(result,sheet));
             addAction(row,"Export source file",()->chooseDraftSource(result,sheet));
@@ -2841,6 +2850,37 @@ public final class ControlCognitionActivity extends Activity {
             if(characterTransform==dialog)characterTransform=null;
         });
         dialog.show();
+    }
+    private static JSONArray generatedSystemFiles(JSONObject result){
+        if(!"asterion.control.complete-system-source-draft/1".equals(result.opt("schema"))||
+            !"isolated-interconnected-system-source-constructed".equals(result.opt("state"))||
+            !Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!Boolean.FALSE.equals(result.opt("originalSnapshotModified")))return null;
+        JSONArray files=result.optJSONArray("files");return files==null||files.length()==0?null:files;
+    }
+    private void exportGeneratedSystem(JSONObject result,WorkEvidence sheet){
+        if(pendingExport!=null){toast("Finish the current export first.");return;}
+        if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+        try{
+            JSONArray files=generatedSystemFiles(result);if(files==null)throw new SecurityException("Generated source unavailable");
+            WorkOwner selected=sheet.exportOwner(state);if(selected==null)throw new SecurityException("Generated source withdrawn");
+            WorkOwner owner=selected.exactResult(ControlCognitiveTasks.requestSha256(result));if(!owner.current(state))throw new SecurityException("Generated source changed");
+            java.io.ByteArrayOutputStream buffer=new java.io.ByteArrayOutputStream();java.util.HashSet<String> seen=new java.util.HashSet<>();
+            try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(buffer)){
+                for(int i=0;i<files.length();i++){
+                    JSONObject file=files.getJSONObject(i);String path=file.getString("path");
+                    if(path.startsWith("/")||path.contains("\\")||!seen.add(path))throw new SecurityException("Noncanonical generated source path");
+                    for(String part:path.split("/",-1))if(part.isEmpty()||part.equals(".")||part.equals("..")||!part.matches("[A-Za-z0-9_.-]+"))throw new SecurityException("Noncanonical generated source path");
+                    byte[] bytes=file.getString("source").getBytes(StandardCharsets.UTF_8);StringBuilder digest=new StringBuilder(64);
+                    for(byte b:java.security.MessageDigest.getInstance("SHA-256").digest(bytes))digest.append(String.format(Locale.ROOT,"%02x",b&255));
+                    if(!digest.toString().equals(file.getString("sha256")))throw new SecurityException("Generated source bytes changed");
+                    java.util.zip.ZipEntry entry=new java.util.zip.ZipEntry(path);entry.setTime(0L);zip.putNextEntry(entry);zip.write(bytes);zip.closeEntry();
+                }
+            }
+            if(!owner.current(state))throw new SecurityException("Generated source changed before export");
+            pendingExport=new PendingExport(buffer.toByteArray(),owner);
+            Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"generated-system-source.zip");
+            startActivityForResult(create,EXPORT_RESULT);
+        }catch(Exception unavailable){pendingExport=null;showNotice("The exact generated project or export destination is no longer available.");}
     }
     private static JSONArray sourceDraftChanges(JSONObject result){
         if(!"asterion.control.repository-assembly/1".equals(result.opt("schema"))||
@@ -2965,6 +3005,11 @@ public final class ControlCognitionActivity extends Activity {
         // blocked. The generic renderer otherwise labels it "Completed: Yes".
         if(ControlRepositoryAcquisition.PRODUCT_DESIGN_OPERATION.equals(operation)&&result!=null&&"workshop-design-proposed".equals(result.opt("state"))){
             String preview=productDesignPreview(result);return limit<=0?"":preview.length()<=limit?preview:preview.substring(0,Math.max(0,limit-1))+"…";
+        }
+        if(ControlRepositoryAcquisition.PRODUCT_CONSTRUCTION_OPERATION.equals(operation)&&result!=null&&"isolated-interconnected-system-source-constructed".equals(result.opt("state"))){
+            JSONArray files=generatedSystemFiles(result);JSONObject plan=result.optJSONObject("assessmentPlan");
+            String preview="Interconnected Android source project constructed in isolation.\nSource files: "+(files==null?0:files.length())+"\nProspective workflow scenarios: "+(plan==null||plan.optJSONArray("scenarioSuite")==null?0:plan.optJSONArray("scenarioSuite").length())+"\nExport the complete source ZIP. Independent compile, application execution and Android qualification are not yet established.";
+            return limit<=0?"":preview.length()<=limit?preview:preview.substring(0,Math.max(0,limit-1))+"…";
         }
         if(ControlRepositoryAcquisition.PRODUCT_CONSTRUCTION_OPERATION.equals(operation)&&result!=null&&"new-components-independently-assessed".equals(result.opt("state"))){
             JSONArray components=result.optJSONArray("completedComponents");StringBuilder preview=new StringBuilder("New isolated source components passed independent native assessment.");

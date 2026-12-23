@@ -161,6 +161,12 @@ final class ControlRepositoryAcquisition {
             !architecture.getString("designDigest").matches("[0-9a-f]{64}")||design.has("snapshot")||
             !prior.getString("originalWorkshopObjective").equals(design.opt("originalObjective")))throw new SecurityException("reviewed_product_architecture_invalid");
         for(String field:new String[]{"originalObjective","requirements","components"})request.put(field,design.get(field));
+        if(design.optJSONObject("systemDesign")!=null){
+            JSONObject system=design.getJSONObject("systemDesign");
+            if(!Boolean.TRUE.equals(architecture.opt("systemContract"))||!architecture.getString("designDigest").equals(system.opt("designDigest"))||
+                !Boolean.TRUE.equals(system.getJSONObject("body").opt("contractComplete")))throw new SecurityException("reviewed_complete_system_design_invalid");
+            request.put("systemDesign",new JSONObject(system.toString()));
+        }
         return request.put("operation",PRODUCT_CONSTRUCTION_OPERATION).put("productDesignTaskId",designId).put("productDesignResultDigest",resultDigest)
             .put("designDigest",architecture.getString("designDigest")).put("ownerApprovedDesign",true);
     }
@@ -171,6 +177,9 @@ final class ControlRepositoryAcquisition {
         for(String field:new String[]{"project","repositoryId","repositoryRevision","repositoryReferences","retainedIndexDigest","workshopDigest","workshop","originalObjective","requirements","components","designDigest","ownerApprovedDesign"})
             if(!ControlCognitiveTasks.requestSha256(new JSONObject().put("value",original.get(field))).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("value",request.get(field)))))
                 throw new SecurityException("reviewed_product_construction_scope_changed");
+        if(original.has("systemDesign")!=request.has("systemDesign")||original.has("systemDesign")&&
+            !ControlCognitiveTasks.requestSha256(original.getJSONObject("systemDesign")).equals(ControlCognitiveTasks.requestSha256(request.getJSONObject("systemDesign"))))
+            throw new SecurityException("reviewed_complete_system_construction_scope_changed");
     }
     static JSONObject executionRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexTaskId,String indexDigest,JSONObject entry,Object input)throws Exception{
         JSONObject parent=requireIndex(tasks,store,indexTaskId,indexDigest),request=parent.getJSONObject("request");

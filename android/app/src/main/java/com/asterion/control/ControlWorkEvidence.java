@@ -405,6 +405,16 @@ final class ControlWorkEvidence {
             }
         }
         if(ControlRepositoryAcquisition.PRODUCT_CONSTRUCTION_OPERATION.equals(request.opt("operation"))&&
+            "asterion.control.complete-system-source-draft/1".equals(result.opt("schema"))&&"isolated-interconnected-system-source-constructed".equals(result.opt("state"))&&
+            Boolean.FALSE.equals(result.opt("originalSnapshotModified"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("generalEngineeringQualified"))){
+            JSONArray files=result.getJSONArray("files");JSONObject plan=result.getJSONObject("assessmentPlan");
+            observed(facts,root,"work_product_constructed_source_files",files.length());
+            observed(facts,root,"work_product_spec_derived_workflow_scenarios",plan.getJSONArray("scenarioSuite").length());
+            observed(facts,root,"work_product_build_execution_observed",false);
+            for(int i=0;i<files.length();i++){JSONObject source=files.getJSONObject(i);
+                observedArguments(facts,root,"work_product_new_source",new JSONArray().put(root).put(source.getString("path")).put(source.getString("sha256")));}
+        }
+        if(ControlRepositoryAcquisition.PRODUCT_CONSTRUCTION_OPERATION.equals(request.opt("operation"))&&
             "asterion.control.new-product-construction/1".equals(result.opt("schema"))&&"new-components-independently-assessed".equals(result.opt("state"))&&
             Boolean.FALSE.equals(result.opt("originalSnapshotModified"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("generalEngineeringQualified"))){
             JSONArray components=result.getJSONArray("completedComponents"),checks=result.getJSONArray("finalAssessments");

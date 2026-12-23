@@ -25,11 +25,57 @@ fn format_outline(outline:&Value)->String{
     for(i,row)in outline["alternatives"].as_array().into_iter().flatten().enumerate(){result.push_str(&format!("\n{}. {}",i+1,row["name"].as_str().unwrap_or("Candidate")));
         if let Some(components)=row["components"].as_array(){for component in components{result.push_str(&format!("\n   • {}",component["candidateName"].as_str().filter(|v|!v.is_empty()).unwrap_or("Proposed responsibility")));}}
     }
-    result.push_str("\nWhich architecture should we explore? We still need concrete behavior examples and ownership decisions before constructing the source.");
+    if let Some(contract)=outline["alternatives"].as_array().into_iter().flatten().find_map(|r|r.get("systemContract")){
+        result.push_str(&format!("\nI derived {} prospective workflow scenarios with {} steps from the stated entities, relations, and operation contracts. The cases are specification-derived, not original independent observations. Select the architecture to review the exact source platform; no manually authored examples are required for these explicit requirements.",contract["scenarioCount"],contract["workflowSteps"]));
+    }else{result.push_str("\nWhich architecture should we explore? We still need concrete behavior examples and ownership decisions before constructing the source.");}
     result
+}
+/// Prefer a complete executable contract when the original product
+/// objective describes an actual interconnected state system. It remains
+/// a reviewable architecture, not permission to change source or publish.
+fn system_outline(s:&Interaction,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
+    let candidate=super::super::engineering::execute_cancelable(&json!({"operation":"cognition.engineering.system.design","idea":s.text,"sourceRoot":s.source,"grant":{"memoryBytes":memory}}),cancel)?;
+    if candidate["state"]!="executable-system-contract-proposed"{return Ok(None);}
+    let body=&candidate["body"];let spec=&body["specification"];
+    // Require an explicit original product target as well as derived
+    // complete behavior. Do not treat arbitrary state-related questions
+    // as instructions to launch the engineering workshop.
+    let requirements=spec["requirements"].as_array().ok_or("E_PRODUCT: system requirement source")?;
+    if !requirements.iter().any(|r|r["role"]=="product-target"){return Ok(None);}
+    let requirements=requirements.iter().map(|r|{let mut source=r["source"].clone();source["kind"]=json!("responsibility");source["role"]=r["role"].clone();source}).collect::<Vec<_>>();
+    let components=body["architecture"]["components"].as_array().ok_or("E_PRODUCT: source system components")?.iter().enumerate().map(|(i,r)|json!({"component":i+1,"candidateName":r["id"],"responsibilities":r["responsibility"]})).collect::<Vec<_>>();
+    let cases=body["scenarioSuite"].as_array().ok_or("E_PRODUCT: prospective system scenarios")?;
+    let scenario_count=cases.len();let workflow_steps=cases.iter().map(|r|r["steps"].as_array().map_or(0,Vec::len)).sum::<usize>();
+    Ok(Some(json!({"schema":"asterion.control.product-idea-outline/1","state":"architecture-hypotheses","originalIdea":s.text,"requirements":requirements,"globalConstraints":[],
+        "alternatives":[{"name":"interconnected source-derived executable system","components":components,"proposedComponentCount":components.len(),
+        "systemContract":{"designDigest":candidate["designDigest"],"entityCount":spec["entities"].as_object().map_or(0,|v|v.len()),"scenarioCount":scenario_count,"workflowSteps":workflow_steps,
+        "architecture":body["architecture"],"caseOrigin":"specification-derived; not independent original observations","externalEffectsAuthorized":false}}],
+        "architectureEstablished":false,"ownerReviewRequired":true,"externalEffectsAuthorized":false,"generalEngineeringQualified":false})))
+}
+fn record_outline(s:&mut Interaction,outline:Value)->Result<bool,String>{
+    let choices=outline["alternatives"].as_array().into_iter().flatten().map(|row|row["name"].clone()).collect::<Vec<_>>();
+    if choices.is_empty(){return Ok(false);}
+    let previous=s.discourse.get(FIELD).cloned().filter(Value::is_object);
+    let predecessor=previous.as_ref().and_then(|row|row["digest"].as_str()).map(str::to_owned);
+    let body=json!({"schema":SCHEMA,"originalSource":s.source,"originalTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"modelRevision":s.model["revision"],
+        "outline":outline,"choices":choices,"sourceDependencies":[s.source],"predecessorDraft":predecessor,"decision":Value::Null,"behaviorExamples":{},"inferredDeclarations":{}});
+    let pin=digest("control.product-dialogue",&body)?;
+    if !s.discourse.is_object(){s.discourse=json!({});}
+    if let Some(previous)=previous{let history=s.discourse["earlierProductArchitectureDrafts"].as_array_mut();
+        if let Some(history)=history{history.push(previous);}else{s.discourse["earlierProductArchitectureDrafts"]=json!([previous]);}}
+    s.discourse[FIELD]=json!({"body":body,"digest":pin});
+    let public=choices.iter().enumerate().map(|(i,name)|json!({"option":i+1,"label":name})).collect::<Vec<_>>();
+    s.meaning=json!({"act":"product-architecture-proposal","source":s.source});s.answers=json!({"status":"product-architecture-proposed","outline":outline,"options":public,"architectureEstablished":false,"externalEffectsAuthorized":false});
+    s.responses.clear();s.response_meanings.clear();s.response_index=0;s.responses.push(json!({"text":format_outline(&outline)}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;
+    experience(s,"engineering.product-architecture-proposal",1,None,Value::Null);Ok(true)
+}
+pub(super) fn try_system(s:&mut Interaction,memory:u64,cancel:&AtomicBool)->Result<bool,String>{
+    if !s.objective_analysis_authorized||!s.meaning.is_null(){return Ok(false);}
+    match system_outline(s,memory,cancel){Ok(Some(outline))=>record_outline(s,outline),Ok(None)=>Ok(false),Err(error)if error.starts_with("E_RESOURCE")||error.starts_with("E_PRODUCT")=>Ok(false),Err(error)=>Err(error)}
 }
 pub(super) fn propose(s:&mut Interaction,structure:&control_language_structure::StructureModel,semantic:&control_language_structure::semantic_graph::SemanticGraphModel,boundary:&control_language_structure::boundary::BoundaryModel,memory:u64,cancel:&AtomicBool)->Result<bool,String>{
     if s.meaning!=Value::Null{return Ok(false);}
+    if try_system(s,memory,cancel)?{return Ok(true);}
     let result=control_language_structure::objective::formulate_document(structure,Some(semantic),Some(boundary),&s.text,&descriptors(),memory,cancel)?;
     let Some(top)=result["hypotheses"].as_array().and_then(|rows|rows.first())else{return Ok(false);};
     if !matches!(top["capability"].as_str(),Some("product.define"|"product.construct")){return Ok(false);}
@@ -56,21 +102,7 @@ pub(super) fn propose(s:&mut Interaction,structure:&control_language_structure::
     if top["readyForReview"]!=true{return Ok(false);}
     let outline=super::super::engineering::execute_cancelable(&json!({"operation":"cognition.engineering.product.outline","idea":s.text,"sourceRoot":s.source,"grant":{"memoryBytes":memory}}),cancel)?;
     if outline["state"]!="architecture-hypotheses"||outline["architectureEstablished"]!=false||outline["externalEffectsAuthorized"]!=false{return Ok(false);}
-    let choices=outline["alternatives"].as_array().into_iter().flatten().map(|row|row["name"].clone()).collect::<Vec<_>>();
-    if choices.is_empty(){return Ok(false);}
-    let previous=s.discourse.get(FIELD).cloned().filter(Value::is_object);
-    let predecessor=previous.as_ref().and_then(|row|row["digest"].as_str()).map(str::to_owned);
-    let body=json!({"schema":SCHEMA,"originalSource":s.source,"originalTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"modelRevision":s.model["revision"],
-        "outline":outline,"choices":choices,"sourceDependencies":[s.source],"predecessorDraft":predecessor,"decision":Value::Null,"behaviorExamples":{},"inferredDeclarations":{}});
-    let pin=digest("control.product-dialogue",&body)?;
-    if !s.discourse.is_object(){s.discourse=json!({});}
-    if let Some(previous)=previous{let history=s.discourse["earlierProductArchitectureDrafts"].as_array_mut();
-        if let Some(history)=history{history.push(previous);}else{s.discourse["earlierProductArchitectureDrafts"]=json!([previous]);}}
-    s.discourse[FIELD]=json!({"body":body,"digest":pin});
-    let public=choices.iter().enumerate().map(|(i,name)|json!({"option":i+1,"label":name})).collect::<Vec<_>>();
-    s.meaning=json!({"act":"product-architecture-proposal","source":s.source});s.answers=json!({"status":"product-architecture-proposed","outline":outline,"options":public,"architectureEstablished":false,"externalEffectsAuthorized":false});
-    s.responses.clear();s.response_meanings.clear();s.response_index=0;s.responses.push(json!({"text":format_outline(&outline)}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;
-    experience(s,"engineering.product-architecture-proposal",1,None,Value::Null);Ok(true)
+    record_outline(s,outline)
 }
 pub(super) fn choose(s:&mut Interaction)->Result<bool,String>{
     let Some(record)=s.discourse.get(FIELD).cloned()else{return Ok(false);};let body=&record["body"];
@@ -84,6 +116,16 @@ pub(super) fn choose(s:&mut Interaction)->Result<bool,String>{
     let mut updated=body.clone();updated["decision"]=json!({"source":s.source,"alternative":index+1,"selected":selected,"architectureQualified":false,"sourceChangesAuthorized":false});
     updated["sourceDependencies"].as_array_mut().ok_or("E_PRODUCT: original idea attribution")?.push(json!(s.source));
     let pin=digest("control.product-dialogue",&updated)?;s.discourse[FIELD]=json!({"body":updated,"digest":pin});
+    if selected["systemContract"].is_object(){
+        let registered=s.objective_catalog["descriptors"].as_array().into_iter().flatten().any(|d|d["id"]=="product.workshop_design");
+        if registered{
+            let plan=json!({"kind":"local-work","capability":"product.workshop_design","inputs":{"objective":updated["outline"]["originalIdea"],"workshopDigest":pin}});
+            s.meaning=json!({"act":"invoke","arguments":plan,"utteranceSource":s.source,"acquiredInvocation":true,"operandSources":updated["sourceDependencies"]});
+            s.plan=plan;s.phase="awaiting-action".into();s.blocker=Value::Null;s.pending=None;
+            s.answers=json!({"status":"product-workshop-design-ready","architectureEstablished":false,"externalEffectsAuthorized":false});
+            return Ok(true);
+        }
+    }
     let response=format!("Recorded the architecture direction: {}. Next we need to define each component's expected inputs, outputs and failure conditions. Give a concrete input and expected output, for example name=Alice → Hello Alice. For several components, prefix the example with its component number. I will preserve the original examples and reserve separate cases for verification.",selected["name"].as_str().unwrap_or("selected candidate"));
     s.meaning=json!({"act":"confirm-product-architecture-direction","source":body["originalSource"],"confirmationSource":s.source});
     s.answers=json!({"status":"product-architecture-direction-recorded","decision":updated["decision"],"architectureEstablished":false,"externalEffectsAuthorized":false});

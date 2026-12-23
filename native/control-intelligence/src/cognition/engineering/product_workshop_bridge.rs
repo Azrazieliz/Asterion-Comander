@@ -186,6 +186,31 @@ fn placement(index:&Value,candidates:&[Value],scope:&Value,source_proposal:Optio
     if locations.is_empty()&&source_proposal.is_none(){return greenfield_destination(index,&filename);}
     if locations.len()!=1{return Ok(None);}Ok(locations.into_values().next())
 }
+fn system_workshop(q:&Value,index:&Value,body:&Value,original:&str,grant:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let chosen=&body["decision"]["selected"]["systemContract"];let root=nonempty(body,"originalSource")?;
+    let initial=super::system_contract::design(&json!({"idea":original,"sourceRoot":root,"grant":grant}),cancel)?;
+    if initial["state"]!="executable-system-contract-proposed"||initial["designDigest"]!=chosen["designDigest"]{return Err("E_REVISION: original complete system contract changed".into());}
+    let snapshot=&q["snapshot"];let files=snapshot["files"].as_array().ok_or("E_PRODUCT: original platform source files")?;
+    let mut profiles=vec![];
+    for app in files{
+        let path=app["path"].as_str().unwrap_or("");let source=app["source"].as_str().unwrap_or("");
+        if !(path.ends_with("/build.gradle")||path.ends_with("/build.gradle.kts"))||!source.contains("com.android.application")||!source.contains("compileSdk"){continue;}
+        let Some((module,_))=path.rsplit_once('/')else{continue;};
+        let prefix=module.rsplit_once('/').map_or("",|(parent,_)|parent);
+        let root_path=if prefix.is_empty(){"build.gradle".into()}else{format!("{prefix}/build.gradle")};
+        let root_kts=format!("{root_path}.kts");
+        for root_file in files.iter().filter(|f|f["path"]==root_path||f["path"]==root_kts){
+            let profile=json!({"sourceRoot":format!("repository:{}:{}",snapshot["repositoryId"].as_str().unwrap_or("source"),snapshot["revision"].as_str().unwrap_or("exact")),"rootBuild":root_file,"appBuild":app});
+            if super::system_source::platform(Some(&profile)).is_ok(){profiles.push(profile);}
+        }
+    }
+    if profiles.len()!=1{return Ok(json!({"state":"system-workshop-platform-unresolved","originalWorkshopDigest":q["workshop"]["digest"],"sourceIndexDigest":index["snapshotDigest"],"candidatePlatforms":profiles.len(),"complete":false,"ownerReviewRequired":true,"publicationAuthorized":false,"externalEffectsAuthorized":false}));}
+    let design=super::system_contract::design(&json!({"idea":original,"sourceRoot":root,"grant":grant,"platformSource":profiles.pop().unwrap()}),cancel)?;
+    if design["state"]!="executable-system-contract-proposed"||design["body"]["platform"]["state"]!="original-platform-source-derived"{return Err("E_PRODUCT: complete system platform source not established".into());}
+    let architecture=json!({"state":"architecture-proposed","designDigest":design["designDigest"],"systemContract":true,"components":design["body"]["architecture"]["components"],"dependencyGraph":design["body"]["architecture"]["dependencyGraph"],"scenarios":design["body"]["scenarioSuite"].as_array().map_or(0,Vec::len),"externalEffectsAuthorized":false});
+    let design_request=json!({"originalObjective":original,"requirements":body["outline"]["requirements"],"components":architecture["components"],"systemDesign":design});
+    Ok(json!({"state":"workshop-design-proposed","architecture":architecture,"designRequest":design_request,"originalWorkshopDigest":q["workshop"]["digest"],"sourceIndexDigest":index["snapshotDigest"],"complete":true,"objectiveComplete":false,"ownerReviewRequired":true,"externalEffectsAuthorized":false,"publicationAuthorized":false}))
+}
 pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let record=&q["workshop"];let body=&record["body"];
     if body["schema"]!="asterion.control.product-definition-dialogue/1"||record["digest"]!=digest("control.product-dialogue",body)?||!body["decision"]["selected"].is_object(){return Err("E_SCOPE: reviewed product workshop identity and architecture direction".into());}
@@ -202,6 +227,7 @@ pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         index.clone()
     }else{repository::index(&request,cancel)?};
     if index["complete"]!=true{return Ok(json!({"state":"suspended","checkpoint":index["checkpoint"],"blocker":index["blocker"],"progress":index["progress"],"externalEffectsAuthorized":false}));}
+    if body["decision"]["selected"]["systemContract"].is_object(){return system_workshop(q,&index,body,&original,&grant,cancel);}
     let candidates=source_candidates(&index);
     let source_catalog=crate::reasoning::source::kotlin::RepositoryCatalog::new(snapshot,local,cancel)?;
     // Source discovery must remain tied to the exact approved index, when

@@ -1,0 +1,119 @@
+{
+  "actualInterfaces": {
+    "complete-system": {
+      "actualNativeKernel": true,
+      "exitCode": 0,
+      "nativeLibrarySha256": "eeb2191d4c51bf873b3f34deb652229e13c5d7fdf2c90d9073765e1c3337594b",
+      "sourcesUnchangedDuringExecution": true,
+      "stdout": "{\"androidDeviceExecuted\":false,\"checks\":9,\"scope\":\"natural-language interconnected system contract and isolated Android source construction\",\"actualNativeKernel\":true,\"ok\":true}\n"
+    },
+    "system-filter-regression": {
+      "actualNativeKernel": true,
+      "exitCode": 0,
+      "nativeLibrarySha256": "eeb2191d4c51bf873b3f34deb652229e13c5d7fdf2c90d9073765e1c3337594b",
+      "sourcesUnchangedDuringExecution": true,
+      "stdout": "{\"androidDeviceExecuted\":false,\"checks\":15,\"scope\":\"original source subsequence correspondence and independent whole-list Kotlin selective synthesis\",\"actualNativeKernel\":true,\"ok\":true}\n"
+    },
+    "system-phrase-regression": {
+      "actualNativeKernel": true,
+      "exitCode": 0,
+      "nativeLibrarySha256": "eeb2191d4c51bf873b3f34deb652229e13c5d7fdf2c90d9073765e1c3337594b",
+      "sourcesUnchangedDuringExecution": true,
+      "stdout": "{\"androidDeviceExecuted\":false,\"checks\":6,\"scope\":\"original source multiword boundary evidence in native language analysis and Chat\",\"actualNativeKernel\":true,\"ok\":true}\n"
+    }
+  },
+  "androidSourceCompilation": {
+    "androidApi": "37.2",
+    "compiledClasses": 930,
+    "deviceExecuted": false
+  },
+  "generatedSystemHostAssessment": {
+    "actualDurableReopens": 161,
+    "androidApkBuilt": false,
+    "androidDeviceExecuted": false,
+    "androidInterfaceCompiledAgainstSdk": true,
+    "casesDerivedFromReviewedSpec": true,
+    "checks": 731,
+    "dependencies": {
+      "../control-android-compile-inputs/android.jar": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+      "/tmp/control-json.jar": "3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796"
+    },
+    "designDigest": "0f2c440f0308feb4306d886d40faf02d3e6dd11616caf6beb5de4690e3c3a3f3",
+    "domainCompiledAndExecuted": true,
+    "generalEngineeringQualified": false,
+    "generatedFiles": 13,
+    "independentStoreFailureChecked": true,
+    "independentlyAuthoredCases": false,
+    "negativeCases": 84,
+    "ok": true,
+    "scenarios": 7,
+    "schema": "asterion.control.generated-system-host-assessment/1",
+    "sourceDigest": "2a2c96e5a49e8039fa1b414324420b1b5f0df1391a87677f51eccbacaa223ed0",
+    "sourcePins": {
+      "app/build.gradle": "8bef3babe910c9d3489cc22e2202865bd26dfa6a498e0aff26a043cef5d0bd1a",
+      "app/src/main/AndroidManifest.xml": "2969a7425da85c877c49b94bb83921632b544386c0843bd3f780a676689920a1",
+      "app/src/main/java/com/asterion/generated/p0f2c440f0308/DomainEngine.java": "e8cc9ed1c79c9e464bc0f7dd98a28c78a87051a4da41bfb4c240b05ff5c422b2",
+      "app/src/main/java/com/asterion/generated/p0f2c440f0308/DomainProject.java": "a057ef1c4e48eccc4d6205b85bbc5dd4b067fdec93fce6df88a4d2fdb66ea333",
+      "app/src/main/java/com/asterion/generated/p0f2c440f0308/DomainTask.java": "35f94e46268d897d40eb23b796f8bfc608d94a0c1e266db73f8b51141a4c89be",
+      "app/src/main/java/com/asterion/generated/p0f2c440f0308/FileStore.java": "876a4eef104d1c82c38d7f7532ac87b40b9034791f50de70eb4773ae2d1eb3c3",
+      "app/src/main/java/com/asterion/generated/p0f2c440f0308/MainActivity.java": "0105dc2099cbf69821cf534db462d3598c7a5052576e231a95f92d634343afdd",
+      "app/src/main/java/com/asterion/generated/p0f2c440f0308/MemoryStore.java": "75496bef7f77923ae9f2f7f688f4040b1b95e1b431cd2efe802567b6c37a30a2",
+      "app/src/main/java/com/asterion/generated/p0f2c440f0308/Schema.java": "86dc1cc681ba31b9b1975bc50f4560440cae7dd8dfcc2afa50e0b918d9b2babb",
+      "app/src/main/java/com/asterion/generated/p0f2c440f0308/Store.java": "7a365452528861d4d4aed8279396767eaeb74f31134e00bb1f725a61794eda86",
+      "app/src/main/java/com/asterion/generated/p0f2c440f0308/SystemService.java": "90141abc99057dc9dee7d606addc08bfefbab7fbe8ceb231a2e00aa1517e560b",
+      "build.gradle": "0537c547218629772f95b8cc26803dfeca0e85b6d7ace78f42fd4af02dfc1162",
+      "settings.gradle": "763d86222c8849986c2eeb4d926d9324962dd29acff90ce99a57b8fec09bf8ce"
+    },
+    "sourceUnchangedDuringVerification": true,
+    "workflowSteps": 161
+  },
+  "generatedUnsignedApkAssessment": {
+    "androidApkAssembled": true,
+    "androidBytecodeCompiled": true,
+    "androidDeviceExecuted": false,
+    "apkBytes": 12623,
+    "apkSha256": "f5455f99d67180d86deae0ed11a062b11c0ecdea1141157741a1d651ebc6c369",
+    "badging": "package: name='com.asterion.generated.p0f2c440f0308' versionCode='1' versionName='1.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'\napplication: label='Domain workspace' icon=''\nlaunchable-activity: name='com.asterion.generated.p0f2c440f0308.MainActivity'  label='' icon=''\nminSdkVersion:'29'\ntargetSdkVersion:'35'\nfeature-group: label=''\n  uses-feature: name='android.hardware.faketouch'\n  uses-implied-feature: name='android.hardware.faketouch' reason='default feature for all apps'\nmain\nsupports-screens: 'small' 'normal' 'large' 'xlarge'\nsupports-any-density: 'true'\nlocales:\ndensities:\n",
+    "designDigest": "0f2c440f0308feb4306d886d40faf02d3e6dd11616caf6beb5de4690e3c3a3f3",
+    "dexFiles": 1,
+    "generatedFiles": 13,
+    "package": "com.asterion.generated.p0f2c440f0308",
+    "permissions": "package: com.asterion.generated.p0f2c440f0308\n",
+    "publicationAuthorized": false,
+    "schema": "asterion.control.generated-system-unsigned-apk-assessment/1",
+    "sourceDigest": "2a2c96e5a49e8039fa1b414324420b1b5f0df1391a87677f51eccbacaa223ed0",
+    "sourcePins": {
+      "app/build.gradle": "8bef3babe910c9d3489cc22e2202865bd26dfa6a498e0aff26a043cef5d0bd1a",
+      "app/src/main/AndroidManifest.xml": "2969a7425da85c877c49b94bb83921632b544386c0843bd3f780a676689920a1",
+      "app/src/main/java/com/asterion/generated/p0f2c440f0308/DomainEngine.java": "e8cc9ed1c79c9e464bc0f7dd98a28c78a87051a4da41bfb4c240b05ff5c422b2",
+      "app/src/main/java/com/asterion/generated/p0f2c440f0308/DomainProject.java": "a057ef1c4e48eccc4d6205b85bbc5dd4b067fdec93fce6df88a4d2fdb66ea333",
+      "app/src/main/java/com/asterion/generated/p0f2c440f0308/DomainTask.java": "35f94e46268d897d40eb23b796f8bfc608d94a0c1e266db73f8b51141a4c89be",
+      "app/src/main/java/com/asterion/generated/p0f2c440f0308/FileStore.java": "876a4eef104d1c82c38d7f7532ac87b40b9034791f50de70eb4773ae2d1eb3c3",
+      "app/src/main/java/com/asterion/generated/p0f2c440f0308/MainActivity.java": "0105dc2099cbf69821cf534db462d3598c7a5052576e231a95f92d634343afdd",
+      "app/src/main/java/com/asterion/generated/p0f2c440f0308/MemoryStore.java": "75496bef7f77923ae9f2f7f688f4040b1b95e1b431cd2efe802567b6c37a30a2",
+      "app/src/main/java/com/asterion/generated/p0f2c440f0308/Schema.java": "86dc1cc681ba31b9b1975bc50f4560440cae7dd8dfcc2afa50e0b918d9b2babb",
+      "app/src/main/java/com/asterion/generated/p0f2c440f0308/Store.java": "7a365452528861d4d4aed8279396767eaeb74f31134e00bb1f725a61794eda86",
+      "app/src/main/java/com/asterion/generated/p0f2c440f0308/SystemService.java": "90141abc99057dc9dee7d606addc08bfefbab7fbe8ceb231a2e00aa1517e560b",
+      "build.gradle": "0537c547218629772f95b8cc26803dfeca0e85b6d7ace78f42fd4af02dfc1162",
+      "settings.gradle": "763d86222c8849986c2eeb4d926d9324962dd29acff90ce99a57b8fec09bf8ce"
+    },
+    "sourceUnchangedDuringVerification": true,
+    "toolSha256": {
+      "aapt2": "7f0587c898f8401986b9c32385fb25d1ecea1e9007907376215f30f99c4894a9",
+      "android.jar": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+      "r8.jar": "8a66c15e50565c853fb5e975aba7e1ed4158ea7cfcdbffb99e7011bf2026c7b8"
+    },
+    "unsigned": true
+  },
+  "nativeTests": {
+    "failed": 0,
+    "ignored": 4,
+    "passed": 179
+  },
+  "originalRepositoryModifiedByGeneratedProduct": false,
+  "publicationAuthorizedForGeneratedProduct": false,
+  "schema": "asterion.control.complete-system-engineering-evidence/1",
+  "scope": "Natural-language typed multi-entity state application with explicit requirements, referential integrity, transactional effects, persistence and UI. Actual ordinary Chat, reviewed Work and approved isolated construction. Generated cases derived from executable requirement contract, not independently authored original observations. No device execution or final product qualification.",
+  "testedLocalSourceCommit": "5a53fb326d3a56fc76248185459e2583fe41ed6d",
+  "testedLocalSourceTree": "9c51176cdc9e5d02859dac7b054eda9a30214f75"
+}

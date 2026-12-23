@@ -1659,3 +1659,43 @@ fn original_subsequence_correspondence_constructs_a_new_scoped_filter_expression
         }q["checkpoint"]=r["checkpoint"].clone();
     }panic!("original subsequence scoped synthesis did not settle");
 }
+
+#[test]
+fn original_system_idea_derives_interconnected_executable_architecture_and_prospective_cases(){
+    let idea="Build an Android app. Each project has a unique string id and a string name. Each task has a unique string id, a string title and a string projectId. Each task projectId references project id. Create and update and delete and list projects. Create and update and delete tasks. List tasks by projectId. Persist all records across restarts.";
+    let original_platform=json!({"sourceRoot":"original-platform-requirements","rootBuild":{"path":"build.gradle","source":"plugins { id 'com.android.application' version '9.4.0' apply false }"},"appBuild":{"path":"app/build.gradle","source":"android { compileSdk { version = release(37) { minorApiLevel = 2 } } defaultConfig { minSdk 29; targetSdk 35 } }"}});
+    let q=json!({"operation":"cognition.engineering.system.design","idea":idea,"sourceRoot":"original-complete-system-idea","platformSource":original_platform,"grant":{"memoryBytes":128<<20}});
+    let design=execute_cancelable(&q,&stop()).unwrap();
+    assert_eq!(design["state"],"executable-system-contract-proposed","{design}");
+    let body=&design["body"];let spec=&body["specification"];assert_eq!(spec["entities"].as_object().unwrap().len(),2);
+    assert_eq!(spec["relations"][0]["entity"],"task");assert_eq!(spec["relations"][0]["target"],"project");
+    assert_eq!(body["architecture"]["components"].as_array().unwrap().len(),5);
+    assert_eq!(body["architecture"]["entityCreationOrder"],json!(["project","task"]));assert_eq!(body["platform"]["compileSdkMinor"],2);
+    let suite=body["scenarioSuite"].as_array().unwrap();assert_eq!(suite.len(),7);
+    let expected_errors=suite.iter().flat_map(|case|case["steps"].as_array().unwrap()).filter_map(|s|s["expected"]["error"].as_str()).collect::<std::collections::BTreeSet<_>>();
+    for expected in ["duplicate-key","foreign-key","missing-field","not-found","immutable-key","referenced"]{assert!(expected_errors.contains(expected),"{expected}: {expected_errors:?}");}
+    assert!(suite.iter().flat_map(|case|case["steps"].as_array().unwrap()).any(|s|s["expected"]["restarted"]==true));
+    assert!(suite.iter().all(|case|case["independentlyAuthored"]==false&&case["generatedImplementationUsedAsOracle"]==false));
+    for requirement in spec["requirements"].as_array().unwrap(){let source=&requirement["source"];let a=source["sourceSpan"][0].as_u64().unwrap()as usize;let b=source["sourceSpan"][1].as_u64().unwrap()as usize;assert_eq!(source["text"],&idea[a..b]);}
+    let mut construction=json!({"operation":"cognition.engineering.system.construct","design":design,"ownerApprovedDesign":false,"grant":{"memoryBytes":128<<20}});
+    assert!(execute_cancelable(&construction,&stop()).is_err());
+    construction["ownerApprovedDesign"]=json!(true);
+    let draft=execute_cancelable(&construction,&stop()).unwrap();
+    assert_eq!(draft["state"],"isolated-interconnected-system-source-constructed");
+    assert_eq!(draft["originalSnapshotModified"],false);assert_eq!(draft["publicationAuthorized"],false);
+    let files=draft["files"].as_array().unwrap();assert!(files.len()>=12);
+    for role in ["typed-domain-entity","state-transition-engine","atomic-durable-store","transaction-execution-service","source-derived-android-interface","android-build-module"]{
+        assert!(files.iter().any(|f|f["role"]==role),"{role}");
+    }
+    assert!(draft["assessmentPlan"]["scenarioSuite"].as_array().unwrap().len()==7);
+    construction["design"]["body"]["specification"]["persistent"]=json!(false);
+    assert!(execute_cancelable(&construction,&stop()).is_err());
+}
+#[test]
+fn unsupported_original_system_requirements_are_not_silently_removed(){
+    let idea="Each record has a unique string id. Create records. Automatically predict future weather.";
+    let result=execute_cancelable(&json!({"operation":"cognition.engineering.system.design","idea":idea,"sourceRoot":"unresolved-system","grant":{"memoryBytes":64<<20}}),&stop()).unwrap();
+    assert_eq!(result["state"],"system-contract-incomplete");
+    assert_eq!(result["body"]["specification"]["unresolved"][0]["text"],"Automatically predict future weather");
+    assert_eq!(result["body"]["scenarioSuite"],json!([]));
+}
