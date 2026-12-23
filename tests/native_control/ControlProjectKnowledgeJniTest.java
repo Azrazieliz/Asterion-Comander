@@ -111,6 +111,55 @@ public final class ControlProjectKnowledgeJniTest{
         boolean workRevoked=false;try{runtime.reviewedAutomaticWork(workProject,workChat,executionId,workAdmission.lease().digest());}
         catch(SecurityException|IllegalArgumentException expected){workRevoked=true;}
         check(workRevoked&&!workAdmission.lease().current(),"Automatic Work recall remained valid after original source withdrawal");
+        // The actual owner scheduler is deliberately unavailable in this
+        // isolated fixture, leaving one genuine pending Work task. Status
+        // references expose only its actual observed state, not completion.
+        String statusProject="Native active Work status",statusChat="status-chat";
+        tasks(runtime).setExecutionAvailable(false);
+        String pendingTask=runtime.submit(new JSONObject().put("objective","Control Knowledge work status fixture")
+            .put("request",new JSONObject().put("operation","cognition.language.bootstrap").put("project",statusProject).put("conversation_id",statusChat)));
+        JSONObject pendingRow=tasks(runtime).task(pendingTask);
+        ControlCognitionRuntime.AutomaticWorkRecall statusRecall=runtime.automaticWorkRecall(statusProject,statusChat,"What is the current Work task status?","en",()->false);
+        check(statusRecall.sources().isEmpty()&&statusRecall.statuses().size()==1,"Pending Work was treated as a completed result or not retrieved");
+        ControlWorkEvidence.StatusAdmission statusAdmission=statusRecall.statuses().get(0);
+        JSONObject statusSnapshot=statusAdmission.lease().snapshot();
+        JSONObject actualPending=tasks(runtime).task(pendingTask);
+        check(pendingTask.equals(statusSnapshot.opt("taskId"))&&actualPending.getString("status").equals(statusSnapshot.opt("state"))&&
+            !statusSnapshot.getBoolean("objectiveComplete")&&statusAdmission.lease().current()&&statusAdmission.lease().stateCurrent(),
+            "Live Work snapshot did not match current scheduler state; initially "+pendingRow.opt("status")+", now "+actualPending.opt("status")+", observed "+statusSnapshot);
+        String statusRoot=statusAdmission.evidence().getString("sourceRoot");
+        String statusAlias="status-"+statusRoot.substring("reviewed-work-status:".length(),"reviewed-work-status:".length()+12);
+        JSONObject statusQuestion=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",statusProject)
+            .put("conversation_id",statusChat).put("objectiveId","status-reference").put("requestId","status-reference")
+            .put("language","fr").put("text","Quels objets observe "+statusAlias+" ?");
+        JSONObject proposedStatus=runtime.converseReviewedEvidence(statusQuestion,null,new JSONArray().put(statusAdmission.evidence()),
+            statusAdmission.lease()::current,false,()->false);
+        JSONArray statusOptions=proposedStatus.getJSONObject("capabilityPlans").getJSONArray("pendingReferenceChoices");
+        int selectedStatus=0;
+        for(int i=0;i<statusOptions.length();i++){
+            JSONObject option=statusOptions.getJSONObject(i);JSONArray refs=option.getJSONArray("references");boolean relation=false,entity=false;
+            for(int j=0;j<refs.length();j++){
+                JSONObject ref=refs.getJSONObject(j);relation|="predicate".equals(ref.opt("semanticRole"))&&"work_status_state".equals(ref.opt("candidateMeaning"));
+                entity|="reference".equals(ref.opt("semanticRole"))&&statusRoot.equals(ref.opt("candidateMeaning"));
+            }
+            if(relation&&entity){selectedStatus=option.getInt("option");break;}
+        }
+        check(selectedStatus>0,"Live observed Work state was not accessible as a contextual native query");
+        JSONObject statusAnswer=runtime.converseReviewedEvidence(new JSONObject(statusQuestion.toString()).put("objectiveId","status-selected")
+            .put("requestId","status-selected").put("language","auto").put("text","Option "+selectedStatus),
+            proposedStatus.getJSONObject("context"),new JSONArray().put(statusAdmission.evidence()),statusAdmission.lease()::current,false,()->false);
+        check("supported".equals(statusAnswer.getJSONObject("answers").opt("status"))&&
+            ControlCognitivePresentation.interaction(statusAnswer).text().contains(statusSnapshot.getString("state"))&&!statusAnswer.getBoolean("externalEffectsAuthorized"),
+            "The original observed task state was not returned in native contextual Chat");
+        JSONObject emptyStatusPins=new JSONObject().put("project",new JSONArray()).put("work",new JSONArray())
+            .put("repositories",new JSONArray()).put("backing",new JSONArray());
+        check(ControlReviewedContinuation.create(statusProject,statusChat,"old-status",statusAnswer.getJSONObject("context"),emptyStatusPins)==null,
+            "Live task-state observation was allowed to resurrect from history as current");
+        tasks(runtime).cancel(pendingTask);tasks(runtime).setExecutionAvailable(true);
+        check(!statusAdmission.lease().stateCurrent(),"The live task state was incorrectly treated as current after cancellation");
+        tasks(runtime).discardConversation(statusChat);
+        check(!statusAdmission.lease().current(),"The historical exact status observation survived withdrawal of its original task");
+
 
         // An actual separately indexed two-file repository is brought into
         // ordinary Chat. The user can choose the precise conditional relation

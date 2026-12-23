@@ -1481,7 +1481,10 @@ public final class ControlCognitivePresentation {
         return path==null?null:path+" (file-"+root.substring("reviewed-repository:".length(),"reviewed-repository:".length()+12)+")";
     }
     private static String reviewedWorkLabel(JSONObject result,String root){
-        if(root==null||!root.startsWith("reviewed-work:")||root.length()!="reviewed-work:".length()+64)return null;
+        if(root==null)return null;
+        boolean status=root.startsWith("reviewed-work-status:");
+        String prefix=status?"reviewed-work-status:":"reviewed-work:";
+        if(!root.startsWith(prefix)||root.length()!=prefix.length()+64)return null;
         JSONObject evidence=result.optJSONObject("reviewedEvidence"),context=result.optJSONObject("context"),
             knowledge=context==null?null:context.optJSONObject("knowledge");
         JSONArray receipts=evidence==null?null:evidence.optJSONArray("sourceReceipts"),bases=knowledge==null?null:knowledge.optJSONArray("bases");
@@ -1493,7 +1496,7 @@ public final class ControlCognitivePresentation {
         for(int i=0;bases!=null&&i<bases.length();i++){
             JSONObject fact=bases.optJSONObject(i),atom=fact==null?null:fact.optJSONObject("atom");
             JSONArray sources=fact==null?null:fact.optJSONArray("sources"),args=atom==null?null:queryArguments(atom);
-            if(atom==null||!"work_objective".equals(atom.opt("predicate"))||atom.optBoolean("negative")||!"observed".equals(fact.opt("epistemic"))||
+            if(atom==null||!(status?"work_status_objective":"work_objective").equals(atom.opt("predicate"))||atom.optBoolean("negative")||!"observed".equals(fact.opt("epistemic"))||
                 sources==null||sources.length()!=1||!root.equals(sources.optString(0))||args==null||args.length()!=2||!root.equals(args.optString(0)))continue;
             String candidate=args.optString(1);if(candidate.isBlank()||objective!=null&&!objective.equals(candidate))return null;
             objective=candidate;
@@ -1501,7 +1504,7 @@ public final class ControlCognitivePresentation {
         if(objective==null)return null;
         objective=objective.replaceAll("\\R"," ");
         if(objective.codePointCount(0,objective.length())>160)objective=objective.substring(0,objective.offsetByCodePoints(0,160))+"…";
-        return objective+" (work-"+root.substring("reviewed-work:".length(),"reviewed-work:".length()+12)+")";
+        return objective+" ("+(status?"status-":"work-")+root.substring(prefix.length(),prefix.length()+12)+")";
     }
     private static String reviewedValue(JSONObject result,Object value){
         String path=value instanceof String root?reviewedFilePath(result,root):null;

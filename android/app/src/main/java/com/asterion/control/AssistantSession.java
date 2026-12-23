@@ -400,6 +400,9 @@ final class AssistantSession {
         final boolean automaticRetrieval=ControlAssistantPreferences.reuseHistory(app);
         if(!automaticRetrieval&&((reviewedValidation!=null&&reviewedValidation.automatic())||
             ControlReviewedEvidence.hasAutomaticPins(target.reviewedContinuation())))clearReviewedContext(target);
+        // Refresh a previous live task-state observation if its underlying
+        // state changed; never present the old snapshot as current.
+        if(reviewedValidation!=null&&reviewedValidation.statusObservation()&&!reviewedValidation.statusStillCurrent())clearReviewedContext(target);
         final JSONObject priorReviewed=reviewedCognition;
         final ControlReviewedEvidence.Validation priorValidation=reviewedValidation;
         final JSONObject savedReviewed=retain&&priorReviewed==null?target.reviewedContinuation():null;
@@ -477,7 +480,7 @@ final class AssistantSession {
                     catch(Exception unavailable){workRecall=new ControlCognitionRuntime.AutomaticWorkRecall(java.util.List.of(),true);}
                 }
                 final ControlCognitionRuntime.AutomaticWorkRecall automaticWork=workRecall;
-                final boolean hasAutomaticWork=automaticWork!=null&&!automaticWork.sources().isEmpty(),
+                final boolean hasAutomaticWork=automaticWork!=null&&(!automaticWork.sources().isEmpty()||!automaticWork.statuses().isEmpty()),
                     incompleteWorkRecall=automaticWork!=null&&automaticWork.partial();
                 final boolean usedSemanticHints=semanticHints;
                 final ControlAssistantMemory.ProjectSearch automaticSources=retrieved;
@@ -589,7 +592,7 @@ final class AssistantSession {
                                 for(ControlAssistantMemory.ProjectPassage part:automaticSources.passages())
                                     answer+="\n• "+part.name()+" · UTF-16 ["+part.start()+","+part.end()+") · "+part.digest().substring(0,12);
                             }else if(incompleteRetrieval)answer+="\n\nProject memory retrieval was incomplete this turn.";
-                            if(hasAutomaticWork){
+                            if(hasAutomaticWork&&!automaticWork.sources().isEmpty()){
                                 answer+="\n\nRelevant settled Work references:";
                                 for(ControlCognitionRuntime.AutomaticWorkSource workSource:automaticWork.sources()){
                                     String label=workSource.name().replaceAll("\\R"," ").replace("```","\\u0060\\u0060\\u0060");
@@ -597,6 +600,18 @@ final class AssistantSession {
                                     String root=workSource.admission().evidence().optString("sourceRoot");
                                     String alias=root.matches("reviewed-work:[0-9a-f]{64}")?" (work-"+root.substring("reviewed-work:".length(),"reviewed-work:".length()+12)+")":"";
                                     answer+="\n• "+label+alias;
+                                }
+                            }
+                            if(hasAutomaticWork&&!automaticWork.statuses().isEmpty()){
+                                answer+="\n\nWork state observed at the indicated time:";
+                                for(ControlWorkEvidence.StatusAdmission observed:automaticWork.statuses()){
+                                    JSONObject item=observed.lease().snapshot();
+                                    String label=item.optString("objective","Native Work").replaceAll("\\R"," ").replace("```","\\u0060\\u0060\\u0060");
+                                    if(label.codePointCount(0,label.length())>160)label=label.substring(0,label.offsetByCodePoints(0,160))+"…";
+                                    String state=item.optString("state"),root=observed.evidence().optString("sourceRoot");
+                                    String alias=root.matches("reviewed-work-status:[0-9a-f]{64}")?" (status-"+root.substring("reviewed-work-status:".length(),"reviewed-work-status:".length()+12)+")":"";
+                                    answer+="\n• "+label+" — "+state+alias+" · observed "+java.time.Instant.ofEpochMilli(item.optLong("observedAt")).toString()+
+                                        (observed.lease().stateCurrent()?"":" (state changed after observation)");
                                 }
                             }
                             if(incompleteWorkRecall)answer+="\n\nWork recall was incomplete this turn.";

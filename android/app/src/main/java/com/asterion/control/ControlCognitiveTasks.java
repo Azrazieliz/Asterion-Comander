@@ -1019,6 +1019,77 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         if(task==null||active.containsKey(id)||!ControlWorkEvidence.automaticSelectable(task,project,conversation))return null;
         return ControlWorkEvidence.selection(task,project,conversation);
     }
+    private boolean scopedPendingWork(JSONObject task,String project,String conversation){
+        JSONObject request=task.optJSONObject("request");
+        return request!=null&&request.optString("operation").startsWith("cognition.")&&
+            project.equals(request.optString("project","General"))&&
+            (request.optString("conversation_id","").isEmpty()||conversation.equals(request.opt("conversation_id")))&&
+            java.util.Set.of("queued","running","blocked","paused").contains(task.optString("status"))&&
+            !task.optBoolean("deletionPending",false);
+    }
+    synchronized boolean hasWorkStatus(String project,String conversation,java.util.function.BooleanSupplier cancelled)throws Exception{
+        for(JSONObject task:tasks.values()){
+            if(cancelled.getAsBoolean())throw new InterruptedException("work_status_cancelled");
+            if(scopedPendingWork(task,project,conversation))return true;
+        }
+        return false;
+    }
+    private JSONObject workStatusSnapshot(JSONObject task,String project,String conversation,long observedAt)throws Exception{
+        String id=task.getString("id");JSONObject request=task.getJSONObject("request");
+        return new JSONObject().put("taskId",id).put("project",project).put("conversation",conversation)
+            .put("objective",task.optString("objective","Native Work")).put("operation",request.getString("operation"))
+            .put("state",task.getString("status")).put("workerActive",active.containsKey(id))
+            .put("objectiveComplete",task.optBoolean("objectiveComplete",false)).put("blockKind",task.optString("blockKind",""))
+            .put("taskCreatedAt",task.getLong("createdAt")).put("observedAt",observedAt);
+    }
+    /** Current owner-scoped task observations. The underlying scheduler
+     * remains the only task owner; reading status never queues or resumes
+     * anything, and no pending result is presented as completed. */
+    synchronized JSONArray workStatusChoices(String project,String conversation,String query,
+                                             java.util.function.BooleanSupplier cancelled)throws Exception{
+        AssistantMemorySearch ranker=new AssistantMemorySearch(query);
+        for(JSONObject task:tasks.values()){
+            if(cancelled.getAsBoolean())throw new InterruptedException("work_status_cancelled");
+            if(!scopedPendingWork(task,project,conversation))continue;
+            JSONObject request=task.getJSONObject("request");String id=task.getString("id");
+            ranker.add(id,project,"Work task status progress "+request.getString("operation"),
+                task.optString("objective","Native Work")+" "+task.getString("status"),task.optLong("updatedAt",0),true);
+        }
+        JSONArray result=new JSONArray();long observedAt=System.currentTimeMillis();
+        for(AssistantMemorySearch.Hit hit:ranker.selectedHits()){
+            if(cancelled.getAsBoolean())throw new InterruptedException("work_status_cancelled");
+            JSONObject task=tasks.get(hit.id);if(task!=null&&scopedPendingWork(task,project,conversation))
+                result.put(workStatusSnapshot(task,project,conversation,observedAt));
+        }
+        return result;
+    }
+    /** A genuine captured status is immutable historical evidence. A task
+     * moving from queued to running does not erase the old observation;
+     * its current state must be refreshed separately. Deletion or scope/
+     * identity withdrawal still invalidates the historical reference. */
+    synchronized boolean workStatusObservationCurrent(JSONObject observed){
+        try{
+            JSONObject task=tasks.get(observed.getString("taskId")),request=task==null?null:task.optJSONObject("request");
+            if(task==null||request==null||task.optBoolean("deletionPending",false))return false;
+            return observed.getLong("taskCreatedAt")==task.getLong("createdAt")&&
+                observed.getString("project").equals(request.optString("project","General"))&&
+                (request.optString("conversation_id","").isEmpty()||observed.getString("conversation").equals(request.opt("conversation_id")))&&
+                observed.getString("objective").equals(task.optString("objective","Native Work"))&&
+                observed.getString("operation").equals(request.getString("operation"));
+        }catch(Exception changed){return false;}
+    }
+    /** A task may report new progress without changing the state we observed.
+     * A changed state, worker activity, scope or owner objective revokes this
+     * current-state reference before it can be delivered. */
+    synchronized boolean workStatusCurrent(JSONObject observed){
+        try{
+            JSONObject task=tasks.get(observed.getString("taskId"));
+            String project=observed.getString("project"),conversation=observed.getString("conversation");
+            if(task==null||!scopedPendingWork(task,project,conversation))return false;
+            JSONObject now=workStatusSnapshot(task,project,conversation,observed.getLong("observedAt"));
+            return requestSha256(observed).equals(requestSha256(now));
+        }catch(Exception changed){return false;}
+    }
     /** Bound reviewed Work result; reject withdrawal or any changed receipt. */
     synchronized boolean reviewedResultCurrent(String id,String digest,String project,String conversation){
         try{

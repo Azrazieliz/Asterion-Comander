@@ -124,6 +124,32 @@ final class ControlWorkEvidence {
             !operation.startsWith("cognition.language.learn")&&!operation.startsWith("cognition.language.integrate")&&
             !operation.startsWith("cognition.language.ground")&&!operation.startsWith("cognition.language.acquire");
     }
+    record StatusLease(ControlCognitiveTasks tasks,JSONObject snapshot){
+        boolean current(){return tasks.workStatusObservationCurrent(snapshot);}
+        boolean stateCurrent(){return tasks.workStatusCurrent(snapshot);}
+    }
+    record StatusAdmission(StatusLease lease,JSONObject evidence){}
+    static StatusAdmission observedStatus(ControlCognitiveTasks tasks,JSONObject original)throws Exception{
+        JSONObject snapshot=new JSONObject(original.toString());
+        StatusLease lease=new StatusLease(tasks,snapshot);
+        if(!lease.current())throw new SecurityException("work_status_changed");
+        String revision=ControlCognitiveTasks.requestSha256(snapshot),root="reviewed-work-status:"+revision;
+        JSONArray facts=new JSONArray();
+        observed(facts,root,"work_status_state",snapshot.getString("state"));
+        observed(facts,root,"work_status_objective",snapshot.getString("objective"));
+        observed(facts,root,"work_status_operation",snapshot.getString("operation"));
+        observed(facts,root,"work_status_active",snapshot.getBoolean("workerActive"));
+        observed(facts,root,"work_status_objective_complete",snapshot.getBoolean("objectiveComplete"));
+        observed(facts,root,"work_status_observed_at_ms",snapshot.getLong("observedAt"));
+        if(!snapshot.optString("blockKind").isBlank())observed(facts,root,"work_status_block_kind",snapshot.getString("blockKind"));
+        observedArguments(facts,root,"alias_of",new JSONArray().put("status-"+revision.substring(0,12)).put(root));
+        String descriptor=snapshot.toString();StringBuilder digest=new StringBuilder(64);
+        for(byte b:java.security.MessageDigest.getInstance("SHA-256").digest(descriptor.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+            digest.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+        if(!lease.current())throw new SecurityException("work_status_changed");
+        return new StatusAdmission(lease,new JSONObject().put("sourceRoot",root).put("sourceRevision",revision).put("sourceSha256",digest.toString())
+            .put("kind","typed-observation").put("text",descriptor).put("facts",facts));
+    }
     private static void observed(JSONArray facts,String root,String predicate,Object value)throws Exception{
         // Compound results are exact inert JSON text. A returned {"var":...}
         // is not a new unification variable or an instruction.

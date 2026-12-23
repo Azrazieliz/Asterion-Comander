@@ -404,17 +404,21 @@ public final class ControlCognitionRuntime {
         return result;
     }
     record AutomaticWorkSource(String name,ControlWorkEvidence.Admission admission){}
-    record AutomaticWorkRecall(java.util.List<AutomaticWorkSource> sources,boolean partial){}
+    record AutomaticWorkRecall(java.util.List<AutomaticWorkSource> sources,java.util.List<ControlWorkEvidence.StatusAdmission> statuses,boolean partial){
+        AutomaticWorkRecall(java.util.List<AutomaticWorkSource> sources,boolean partial){this(sources,java.util.List.of(),partial);}
+    }
     /** Acquired meaning refines relevance and excludes known non-query
      * speech acts. Unfamiliar wording may still locate inert references
      * by lexical evidence for the native contextual reasoner to examine.
      * This never authorizes continuation, execution or new learning. */
     AutomaticWorkRecall automaticWorkRecall(String project,String conversation,String original,String language,
                                            java.util.function.BooleanSupplier cancelled)throws Exception{
-        if(!tasks.hasAutomaticWork(project,conversation,cancelled))return new AutomaticWorkRecall(java.util.List.of(),false);
+        boolean settled=tasks.hasAutomaticWork(project,conversation,cancelled),pending=tasks.hasWorkStatus(project,conversation,cancelled);
+        if(!settled&&!pending)return new AutomaticWorkRecall(java.util.List.of(),false);
         RetrievalInterpretation interpretation=projectRetrievalInterpretation(project,conversation,original,language,cancelled);
         if(interpretation.nonQuery())return new AutomaticWorkRecall(java.util.List.of(),false);
-        JSONArray choices=tasks.automaticWorkChoices(project,conversation,original+" "+interpretation.hint(),cancelled);
+        String query=original+" "+interpretation.hint();
+        JSONArray choices=settled?tasks.automaticWorkChoices(project,conversation,query,cancelled):new JSONArray();
         java.util.ArrayList<AutomaticWorkSource> selected=new java.util.ArrayList<>();boolean partial=false;
         for(int i=0;i<choices.length();i++){
             if(cancelled.getAsBoolean())throw new InterruptedException("work_retrieval_cancelled");
@@ -424,7 +428,14 @@ public final class ControlCognitionRuntime {
                 selected.add(new AutomaticWorkSource(choice.getString("name"),admission));
             }catch(SecurityException|IllegalArgumentException unavailable){partial=true;}
         }
-        return new AutomaticWorkRecall(java.util.List.copyOf(selected),partial);
+        java.util.ArrayList<ControlWorkEvidence.StatusAdmission> statuses=new java.util.ArrayList<>();
+        JSONArray state=pending?tasks.workStatusChoices(project,conversation,query,cancelled):new JSONArray();
+        for(int i=0;i<state.length();i++){
+            if(cancelled.getAsBoolean())throw new InterruptedException("work_status_cancelled");
+            try{statuses.add(ControlWorkEvidence.observedStatus(tasks,state.getJSONObject(i)));}
+            catch(SecurityException changed){partial=true;}
+        }
+        return new AutomaticWorkRecall(java.util.List.copyOf(selected),java.util.List.copyOf(statuses),partial);
     }
     ControlWorkEvidence.Admission reviewedAutomaticWork(String project,String conversation,String id,String digest)throws Exception{
         JSONObject choice=tasks.automaticWorkChoice(id,project,conversation);
