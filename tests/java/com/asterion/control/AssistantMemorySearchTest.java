@@ -62,6 +62,15 @@ public final class AssistantMemorySearchTest {
             ProjectSourceText source=new ProjectSourceText("large-context.txt",beyondLegacy.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             var passages=source.passages();
             require(passages.size()>512,"removed fixed source index passage ceiling");
+            require(!ProjectSourceText.scanMetadataFits(source.text.length(),64L*1024)&&
+                ProjectSourceText.scanMetadataFits(source.text.length(),256L*1024*1024),
+                "metadata admission follows physical heap rather than source count");
+            java.util.concurrent.atomic.AtomicInteger checks=new java.util.concurrent.atomic.AtomicInteger();
+            boolean stopped=false;
+            try{ProjectSourceIndex.build(passages,source.text.length(),()->checks.incrementAndGet()>2);}
+            catch(InterruptedException cancelled){stopped=true;}
+            require(stopped,"derived index reconstruction yields on cancellation instead of committing half-built index");
+
             ProjectSourceIndex index=ProjectSourceIndex.decode(ProjectSourceIndex.build(passages,source.text.length()).encode(),source.text.length());
             require(index.size()==passages.size(),"complete exact derived index extent");
             var last=passages.get(passages.size()-1);

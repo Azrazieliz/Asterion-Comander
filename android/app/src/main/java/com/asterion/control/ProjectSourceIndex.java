@@ -42,15 +42,21 @@ final class ProjectSourceIndex {
         return true;
     }
     static ProjectSourceIndex build(List<ProjectSourceText.Passage> passages,int chars){
+        try{return build(passages,chars,()->false);}
+        catch(InterruptedException impossible){throw new AssertionError(impossible);}
+    }
+    static ProjectSourceIndex build(List<ProjectSourceText.Passage> passages,int chars,java.util.function.BooleanSupplier cancelled)throws InterruptedException{
         if(passages.isEmpty()||passages.size()>ProjectSourceText.maximumPassages(chars))throw new IllegalArgumentException("source_index_count");
         ProjectSourceText.admitIndex(8L+(long)passages.size()*ENTRY_BYTES);
         ArrayList<Entry> entries=new ArrayList<>();
         for(ProjectSourceText.Passage p:passages){
+            if(cancelled.getAsBoolean())throw new InterruptedException("source_index_cancelled");
             if(p.text.length()!=p.end-p.start)throw new IllegalArgumentException("source_index_span");
             byte[] bits=new byte[FILTER_BYTES];
             AssistantMemorySearch.indexedTerms(p.text,term->insert(bits,term));
             entries.add(new Entry(p.start,p.end,bits));
         }
+        if(cancelled.getAsBoolean())throw new InterruptedException("source_index_cancelled");
         validate(entries,chars);
         return new ProjectSourceIndex(entries);
     }

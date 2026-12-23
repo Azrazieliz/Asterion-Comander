@@ -53,6 +53,12 @@ final class ProjectSourceText {
         // This is a conservative structural maximum, not a document quota.
         return (int)(1L+(chars-1L)/(CHUNK-OVERLAP-2L));
     }
+    /** Estimated resident metadata for the indexed selection strategy.
+     * If unavailable, the source owner can stream encrypted passages
+     * directly without allocating an ordinal/parameter list. */
+    static boolean scanMetadataFits(int chars,long availableHeap){
+        return chars>0&&availableHeap>0&&Math.addExact(SOURCE_RESERVE,Math.multiplyExact((long)maximumPassages(chars),128L))<=availableHeap/4;
+    }
     /** Storage chunks are character-exact, not sentence-exact. Never pass
      * artificial leading/trailing sentence fragments to native interpretation
      * as if they were complete source assertions. A long unbroken sentence
