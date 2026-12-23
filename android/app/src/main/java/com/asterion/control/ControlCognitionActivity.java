@@ -2628,8 +2628,10 @@ public final class ControlCognitionActivity extends Activity {
             if(sheet==null||evidenceDialogs.containsValue(sheet))showEvidence(title,value,work);
         });
         addAction(row,"Export result (JSON)",()->export(title,value,sheet));
-        if(sheet!=null&&value instanceof JSONObject result&&sourceDraftChanges(result)!=null)
+        if(sheet!=null&&value instanceof JSONObject result&&sourceDraftChanges(result)!=null){
+            addAction(row,"Index isolated draft",()->indexAssessedDraft(result,sheet));
             addAction(row,"Export source file",()->chooseDraftSource(result,sheet));
+        }
         actions.addView(row);content.addView(actions);
         gap(content,12);TextView result=text(preview,15,DesignSystem.TEXT,false);
         result.setTextIsSelectable(true);content.addView(result);
@@ -2671,6 +2673,22 @@ public final class ControlCognitionActivity extends Activity {
             !Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!Boolean.FALSE.equals(result.opt("originalSnapshotModified")))return null;
         JSONObject draft=result.optJSONObject("draft");JSONArray changes=draft==null?null:draft.optJSONArray("changes");
         return changes==null||changes.length()==0?null:changes;
+    }
+    private void indexAssessedDraft(JSONObject result,WorkEvidence sheet){
+        if(!alive||!started||!evidenceDialogs.containsValue(sheet)||sourceDraftChanges(result)==null)return;
+        try{
+            WorkOwner selected=sheet.exportOwner(state);
+            if(selected==null)throw new SecurityException("Source draft withdrawn");
+            WorkOwner owner=selected.exactResult(ControlCognitiveTasks.requestSha256(result));
+            if(!owner.current(state))throw new SecurityException("Source draft changed");
+            new AlertDialog.Builder(this).setTitle("Continue development on isolated draft?")
+                .setMessage("Index the exact assessed replacement alongside unchanged original files. The original source and remote repository remain unchanged. You can review and assess the new candidate revision in Native Work.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Index draft",(d,w)->{
+                    if(!alive||!started||!evidenceDialogs.containsValue(sheet)||!owner.current(state)){showNotice("The draft is no longer available.");return;}
+                    perform(()->new JSONObject().put("id",runtime.submitAssessedDraftIndex(owner.id(),owner.exactResultDigest())),
+                        r->{select("Work");toast("Isolated draft indexing queued");refresh();});
+                }).show();
+        }catch(Exception unavailable){showNotice("The exact assessed source draft is no longer available.");}
     }
     private void chooseDraftSource(JSONObject result,WorkEvidence sheet){
         JSONArray changes=sourceDraftChanges(result);

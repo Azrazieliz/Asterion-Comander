@@ -108,6 +108,7 @@ final class ControlRepositoryAcquisition {
         JSONObject repair=new JSONObject();
         for(String field:new String[]{"retainedRepository","ownerRepositoryPermission","project","repositoryId","repositoryRevision","repositoryReferences","repositoryBytes","largestRepositorySourceBytes","sourceDependencies"})
             repair.put(field,request.get(field));
+        copyDraftPins(request,repair);
         JSONObject prepared=new JSONObject(repair.toString()).put("operation",REPAIR_OPERATION).put("indexedFromTaskId",indexTaskId).put("retainedIndexDigest",indexDigest)
             .put("entry",new JSONObject(entry.toString())).put("referenceEntries",new JSONArray(references.toString()))
             .put("observations",new JSONArray(observations.toString())).put("checks",new JSONArray(checks.toString()));
@@ -137,6 +138,7 @@ final class ControlRepositoryAcquisition {
         JSONObject execution=new JSONObject();
         for(String field:new String[]{"retainedRepository","ownerRepositoryPermission","project","repositoryId","repositoryRevision","repositoryReferences","repositoryBytes","largestRepositorySourceBytes","sourceDependencies"})
             execution.put(field,request.get(field));
+        copyDraftPins(request,execution);
         return new JSONObject(execution.toString()).put("operation",EXECUTE_OPERATION).put("indexedFromTaskId",indexTaskId).put("retainedIndexDigest",indexDigest)
             .put("entry",new JSONObject(entry.toString())).put("input",input==null?JSONObject.NULL:input);
     }
@@ -166,6 +168,7 @@ final class ControlRepositoryAcquisition {
         JSONObject maintenance=new JSONObject();
         for(String field:new String[]{"retainedRepository","ownerRepositoryPermission","project","repositoryId","repositoryRevision","repositoryReferences","repositoryBytes","largestRepositorySourceBytes","sourceDependencies"})
             maintenance.put(field,prior.get(field));
+        copyDraftPins(prior,maintenance);
         return maintenance.put("operation",MAINTENANCE_OPERATION).put("indexedFromTaskId",indexId).put("retainedIndexDigest",digest)
             .put("entries",entries).put("referenceEntries",new JSONArray(entries.toString()));
     }
@@ -180,11 +183,81 @@ final class ControlRepositoryAcquisition {
             throw new SecurityException("The selected assessed original source proposals changed or were withdrawn");
         validateCurrent(store,request);return task;
     }
+    private static final String[] DRAFT_PINS={"draftAssemblyTaskId","draftAssemblyResultDigest","draftBaseRepositoryRevision","draftRepositoryBytes","largestDraftRepositorySourceBytes","draftLineageResultBytes"};
+    static String effectiveSourceSha256(JSONObject reference){return reference.optString("draftSourceSha256",reference.optString("sourceSha256"));}
+    private static long effectiveSourceBytes(JSONObject reference){return reference.optLong("draftSourceBytes",reference.optLong("sourceBytes",-1));}
+    private static void copyDraftPins(JSONObject parent,JSONObject next)throws Exception{
+        for(String field:DRAFT_PINS)if(parent.has(field))next.put(field,parent.get(field));
+    }
+    private static final ThreadLocal<Set<String>> validatingDraft=new ThreadLocal<>();
+    private static JSONObject checkedAssemblyResult(ControlCognitiveTasks tasks,ControlCognitiveStore store,String id,String digest)throws Exception{
+        JSONObject task=tasks.task(id),request=task.optJSONObject("request"),result=task.optJSONObject("result");
+        if(request==null||result==null||!ASSEMBLY_OPERATION.equals(request.opt("operation"))||!retained(request)||
+            !Set.of("completed","blocked").contains(task.optString("status"))||task.optBoolean("workerActive",false)||
+            task.optBoolean("deletionPending",false)||!task.optString("requestedControl","").isEmpty()||
+            !"asterion.control.repository-assembly/1".equals(result.opt("schema"))||!"draft-contracts-assessed".equals(result.opt("state"))||
+            !Boolean.TRUE.equals(result.opt("complete"))||!Boolean.TRUE.equals(result.opt("compatibilityChecksPassed"))||
+            !Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||
+            !Boolean.FALSE.equals(result.opt("originalSnapshotModified"))||!Boolean.FALSE.equals(result.opt("generalRepositoryQualification"))||
+            digest==null||!digest.equals(ControlCognitiveTasks.requestSha256(result)))
+            throw new SecurityException("The selected assessed source draft changed or was withdrawn");
+        validateCurrent(store,request);hydrateAssembly(tasks,store,request);
+        if(!tasks.reviewedResultCurrent(id,digest,request.getString("project"),request.optString("conversation_id","")))
+            throw new SecurityException("Assessed source draft revoked");
+        return task;
+    }
+    /** The new index owns only immutable overlay pins. Actual candidate source
+     * bytes come from the already assessed Work result, and unchanged bytes
+     * remain with their original repository source owner. No source copy or
+     * publication authority is created by indexing this isolated revision. */
+    static JSONObject draftIndexRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String id,String digest)throws Exception{
+        Set<String> active=validatingDraft.get();boolean outer=active==null;
+        if(outer){active=new HashSet<>();validatingDraft.set(active);}
+        if(!active.add(id))throw new SecurityException("cyclic_assessed_source_draft_lineage");
+        try{
+            JSONObject task=checkedAssemblyResult(tasks,store,id,digest),parent=task.getJSONObject("request"),report=task.getJSONObject("result"),draft=report.getJSONObject("draft");
+            String revision=draft.getString("revision");
+            if(!revision.matches("draft:[0-9a-f]{64}")||revision.equals(parent.opt("repositoryRevision")))throw new SecurityException("assessed_draft_revision_identity_changed");
+            JSONArray refs=new JSONArray(parent.getJSONArray("repositoryReferences").toString()),changes=draft.getJSONArray("changes");
+            java.util.HashMap<String,JSONObject> paths=new java.util.HashMap<>();
+            for(int i=0;i<refs.length();i++){JSONObject ref=refs.getJSONObject(i);if(paths.put(ref.getString("path"),ref)!=null)throw new SecurityException("assessed_draft_duplicate_path");}
+            Set<String> touched=new HashSet<>();
+            for(int i=0;i<changes.length();i++){
+                JSONObject change=changes.getJSONObject(i);String path=change.getString("path"),replacement=change.getString("replacementSource"),after=change.getString("afterSha256");
+                JSONObject ref=paths.get(path);
+                if(ref==null||!touched.add(path)||!canonicalPath(path)||!effectiveSourceSha256(ref).equals(change.opt("beforeSha256"))||
+                    !after.matches("[0-9a-f]{64}")||!after.equals(hash(replacement)))throw new SecurityException("assessed_draft_source_bytes_changed");
+                ref.put("draftSourceSha256",after).put("draftSourceBytes",replacement.getBytes(StandardCharsets.UTF_8).length);
+            }
+            if(touched.isEmpty())throw new SecurityException("assessed_draft_no_source_changes");
+            long bytes=0,largest=0;
+            for(int i=0;i<refs.length();i++){long extent=effectiveSourceBytes(refs.getJSONObject(i));if(extent<0)throw new SecurityException("assessed_draft_extent_changed");bytes=Math.addExact(bytes,extent);largest=Math.max(largest,extent);}
+            JSONObject next=new JSONObject();
+            for(String field:new String[]{"retainedRepository","ownerRepositoryPermission","project","repositoryId","repositoryBytes","largestRepositorySourceBytes","sourceDependencies"})next.put(field,parent.get(field));
+            return next.put("operation",OPERATION).put("repositoryRevision",revision).put("repositoryReferences",refs)
+                .put("draftAssemblyTaskId",id).put("draftAssemblyResultDigest",digest).put("draftBaseRepositoryRevision",parent.getString("repositoryRevision"))
+                .put("draftRepositoryBytes",bytes).put("largestDraftRepositorySourceBytes",largest)
+                .put("draftLineageResultBytes",Math.addExact(parent.optLong("draftLineageResultBytes",0),report.toString().getBytes(StandardCharsets.UTF_8).length));
+        }finally{active.remove(id);if(outer)validatingDraft.remove();}
+    }
+    static void validateDraftIndexLineage(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
+        if(!request.has("draftAssemblyTaskId"))return;
+        JSONObject expected=draftIndexRequest(tasks,store,request.getString("draftAssemblyTaskId"),request.getString("draftAssemblyResultDigest"));
+        for(String field:new String[]{"project","repositoryId","repositoryRevision","repositoryReferences","repositoryBytes","largestRepositorySourceBytes"})
+            if(!ControlCognitiveTasks.requestSha256(new JSONObject().put("v",expected.get(field))).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("v",request.get(field)))))
+                throw new SecurityException("assessed_draft_snapshot_changed");
+        for(String field:DRAFT_PINS)if(!ControlCognitiveTasks.requestSha256(new JSONObject().put("v",expected.get(field))).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("v",request.get(field)))))
+            throw new SecurityException("assessed_draft_lineage_changed");
+        Set<String> dependencies=new HashSet<>();JSONArray actual=request.getJSONArray("sourceDependencies"),prior=expected.getJSONArray("sourceDependencies");
+        for(int i=0;i<actual.length();i++)dependencies.add(actual.getString(i));
+        for(int i=0;i<prior.length();i++)if(!dependencies.contains(prior.getString(i)))throw new SecurityException("assessed_draft_original_dependency_missing");
+    }
     static JSONObject assemblyRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String id,String digest)throws Exception{
         JSONObject task=checkedMaintenanceTask(tasks,store,id,digest),parent=task.getJSONObject("request"),report=task.getJSONObject("result");
         JSONObject next=new JSONObject();
         for(String field:new String[]{"retainedRepository","ownerRepositoryPermission","project","repositoryId","repositoryRevision","repositoryReferences","repositoryBytes","largestRepositorySourceBytes","sourceDependencies","indexedFromTaskId","retainedIndexDigest"})
             next.put(field,parent.get(field));
+        copyDraftPins(parent,next);
         return next.put("operation",ASSEMBLY_OPERATION).put("maintenanceTaskId",id).put("maintenanceResultDigest",digest)
             .put("maintenanceResultBytes",report.toString().getBytes(StandardCharsets.UTF_8).length);
     }
@@ -574,7 +647,9 @@ final class ControlRepositoryAcquisition {
         JSONObject metadata=store.sourceMetadataFor(requested);
         if(refs.length()==0)throw new SecurityException("retained_repository_source_selection_empty");
         String project=request.getString("project");Set<String> ids=new HashSet<>(),paths=new HashSet<>(),modules=new HashSet<>();
-        long bytes=0,largest=0;
+        boolean draft=request.has("draftAssemblyTaskId");
+        for(String field:DRAFT_PINS)if(request.has(field)!=draft)throw new SecurityException("assessed_draft_incomplete_pin");
+        long bytes=0,largest=0,draftBytes=0,draftLargest=0;
         for(int i=0;i<refs.length();i++){
             JSONObject row=refs.getJSONObject(i);String id=row.getString("sourceId"),path=row.getString("path");
             if(!ids.add(id)||!canonicalPath(path)||!paths.add(path))throw new SecurityException("retained_repository_source_identity_changed");
@@ -583,15 +658,44 @@ final class ControlRepositoryAcquisition {
             long extent=row.getLong("sourceBytes");if(extent<0)throw new SecurityException("retained_repository_extent_invalid");
             bytes=Math.addExact(bytes,extent);largest=Math.max(largest,extent);
             validate(row,metadata.optJSONObject(id),project);
+            if(row.has("draftSourceSha256")!=row.has("draftSourceBytes")||row.has("draftSourceSha256")&&!draft||
+                !effectiveSourceSha256(row).matches("[0-9a-f]{64}")||effectiveSourceBytes(row)<0)throw new SecurityException("assessed_draft_source_pin_invalid");
+            draftBytes=Math.addExact(draftBytes,effectiveSourceBytes(row));draftLargest=Math.max(draftLargest,effectiveSourceBytes(row));
         }
+        if(draft&&(draftBytes!=request.getLong("draftRepositoryBytes")||draftLargest!=request.getLong("largestDraftRepositorySourceBytes")))
+            throw new SecurityException("assessed_draft_extent_changed");
         if(bytes!=request.getLong("repositoryBytes")||largest!=request.getLong("largestRepositorySourceBytes"))
             throw new SecurityException("retained_repository_extent_changed");
-        if(request.has("reviewedGoalProjectPins")||request.has("reviewedGoalWorkPins")||request.has("reviewedPlannedRepositoryPins")){
+        if(draft||request.has("reviewedGoalProjectPins")||request.has("reviewedGoalWorkPins")||request.has("reviewedPlannedRepositoryPins")){
             store.validateReviewedGoalDependencies(request);
         }
     }
-    static JSONObject hydrate(ControlCognitiveStore store,JSONObject request)throws Exception{
-        validateCurrent(store,request);JSONArray rows=new JSONArray(),refs=request.getJSONArray("repositoryReferences");
+    static JSONObject hydrate(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
+        validateCurrent(store,request);
+        if(request.has("draftAssemblyTaskId")){
+            JSONObject task=checkedAssemblyResult(tasks,store,request.getString("draftAssemblyTaskId"),request.getString("draftAssemblyResultDigest"));
+            JSONObject parent=task.getJSONObject("request"),draft=task.getJSONObject("result").getJSONObject("draft");
+            JSONObject snapshot=hydrate(tasks,store,parent);
+            if(!request.getString("draftBaseRepositoryRevision").equals(snapshot.opt("revision")))throw new SecurityException("assessed_draft_original_revision_changed");
+            java.util.HashMap<String,JSONObject> files=new java.util.HashMap<>();JSONArray rows=snapshot.getJSONArray("files");
+            for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);if(files.put(row.getString("path"),row)!=null)throw new SecurityException("assessed_draft_duplicate_original");}
+            JSONArray changes=draft.getJSONArray("changes");
+            for(int i=0;i<changes.length();i++){
+                JSONObject change=changes.getJSONObject(i),file=files.get(change.getString("path"));String replacement=change.getString("replacementSource");
+                if(file==null||!change.getString("beforeSha256").equals(hash(file.getString("source")))||!change.getString("afterSha256").equals(hash(replacement)))
+                    throw new SecurityException("assessed_draft_original_bytes_changed");
+                file.put("source",replacement).put("sha256",change.getString("afterSha256"));
+            }
+            JSONArray refs=request.getJSONArray("repositoryReferences");
+            if(refs.length()!=files.size())throw new SecurityException("assessed_draft_file_extent_changed");
+            for(int i=0;i<refs.length();i++){
+                JSONObject ref=refs.getJSONObject(i),file=files.get(ref.getString("path"));
+                if(file==null||!effectiveSourceSha256(ref).equals(hash(file.getString("source")))||effectiveSourceBytes(ref)!=file.getString("source").getBytes(StandardCharsets.UTF_8).length)
+                    throw new SecurityException("assessed_draft_hydrated_source_changed");
+            }
+            validateCurrent(store,request);return snapshot.put("revision",request.getString("repositoryRevision"));
+        }
+        JSONArray rows=new JSONArray(),refs=request.getJSONArray("repositoryReferences");
         String project=request.getString("project");
         for(int i=0;i<refs.length();i++){
             JSONObject ref=refs.getJSONObject(i),source=store.sourceSnapshot(ref.getString("sourceId"));validate(ref,source,project);

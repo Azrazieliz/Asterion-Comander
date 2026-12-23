@@ -54,8 +54,8 @@ final class ControlRepositoryEvidence {
         HashMap<String,JSONArray> pathFacts=new HashMap<>();HashMap<String,HashSet<String>> pathSeen=new HashMap<>();HashMap<String,String> roots=new HashMap<>();
         for(int i=0;i<units.length();i++){
             JSONObject unit=units.getJSONObject(i);String path=unit.getString("path");JSONObject ref=byPath.get(path),pin=pins.get(path);
-            if(!seenUnits.add(path)||ref==null||pin==null||!ref.getString("sourceSha256").equals(pin.opt("sourceSha256"))||
-                !ref.getString("sourceSha256").equals(unit.opt("sourceSha256"))||
+            if(!seenUnits.add(path)||ref==null||pin==null||!ControlRepositoryAcquisition.effectiveSourceSha256(ref).equals(pin.opt("sourceSha256"))||
+                !ControlRepositoryAcquisition.effectiveSourceSha256(ref).equals(unit.opt("sourceSha256"))||
                 !pin.optString("language").equals(unit.optString("language")))throw new SecurityException("reviewed_repository_index_source_identity_changed");
             String root="reviewed-repository:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("index",digest).put("source",ref.getString("sourceId")).put("path",path));
             JSONArray facts=new JSONArray();HashSet<String> seen=new HashSet<>();pathFacts.put(path,facts);pathSeen.put(path,seen);roots.put(path,root);
@@ -64,7 +64,7 @@ final class ControlRepositoryEvidence {
             fact(facts,seen,root,"source_index_status","observed",unit.optString("status"));
             if(!"indexed".equals(unit.opt("status")))continue;
             JSONObject file=unit.getJSONObject("file");
-            if(!ref.getString("sourceSha256").equals(file.opt("source_sha256"))||!path.equals(file.opt("path")))throw new SecurityException("reviewed_repository_file_receipt_changed");
+            if(!ControlRepositoryAcquisition.effectiveSourceSha256(ref).equals(file.opt("source_sha256"))||!path.equals(file.opt("path")))throw new SecurityException("reviewed_repository_file_receipt_changed");
             JSONObject namespace=file.optJSONObject("javaNamespace");
             boolean unresolvedJava=namespace!=null&&!"lexical".equals(namespace.opt("state"));
             if(namespace!=null&&"lexical".equals(namespace.opt("state"))&&Boolean.FALSE.equals(namespace.opt("compilerBindingEstablished"))){
@@ -123,9 +123,9 @@ final class ControlRepositoryEvidence {
         }
         for(int i=0;i<units.length();i++){
             String path=units.getJSONObject(i).getString("path"),root=roots.get(path);JSONObject ref=byPath.get(path);
-            String text="Native source index "+digest+" for "+path+"; exact original source SHA-256 "+ref.getString("sourceSha256")+". Syntax observations only, no runtime binding qualification.";
+            String text="Native source index "+digest+" for "+path+"; exact "+(request.has("draftAssemblyTaskId")?"isolated assessed draft":"original")+" source SHA-256 "+ControlRepositoryAcquisition.effectiveSourceSha256(ref)+". Syntax observations only, no runtime binding qualification.";
             String sha=sha(text);
-            evidence.put(new JSONObject().put("sourceRoot",root).put("sourceRevision",ref.getString("sourceRevision"))
+            evidence.put(new JSONObject().put("sourceRoot",root).put( "sourceRevision",request.has("draftAssemblyTaskId")?request.getString("repositoryRevision"):ref.getString("sourceRevision"))
                 .put("sourceSha256",sha).put("kind","typed-observation").put("text",text).put("facts",pathFacts.get(path)));
         }
         if(!lease.current())throw new SecurityException("reviewed_repository_index_revoked");

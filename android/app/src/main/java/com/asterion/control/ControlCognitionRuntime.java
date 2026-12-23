@@ -84,6 +84,7 @@ public final class ControlCognitionRuntime {
         try{
             cognition.bindReviewedGoalValidator(request->{
                 validateReviewedGoalProjectPins(request);validateReviewedGoalWorkPins(request);validatePlannedRepositoryContext(request);
+                ControlRepositoryAcquisition.validateDraftIndexLineage(tasks,cognition,request);
             });
             tasks.setObserver(()->{changed();scheduleDeletionRecovery();scheduleReviewedGoalRecovery();});
             tasks.setStorageWake(this::scheduleStorageRecovery);
@@ -122,7 +123,7 @@ public final class ControlCognitionRuntime {
                 if(request.has("snapshot"))throw new SecurityException("retained_repository_sources_must_be_host_loaded");
                 ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);
                 ControlRepositoryAcquisition.validateContractCurrent(tasks,cognition,request);validateReviewedGoalProjectPins(request);
-                request.put("snapshot",ControlRepositoryAcquisition.hydrate(cognition,request));
+                request.put("snapshot",ControlRepositoryAcquisition.hydrate(tasks,cognition,request));
                 if(ControlRepositoryAcquisition.ASSEMBLY_OPERATION.equals(operation)){
                     if(request.has("maintenance"))throw new SecurityException("retained_maintenance_report_must_be_host_loaded");
                     request.put("maintenance",ControlRepositoryAcquisition.hydrateAssembly(tasks,cognition,request));
@@ -460,6 +461,19 @@ public final class ControlCognitionRuntime {
             request.getJSONObject("entry"),new JSONArray(),fit,checks);
     }
     JSONArray repositoryGroundingBases(String project)throws Exception{return ControlRepositoryAcquisition.groundingBases(tasks,cognition,project);}
+    synchronized String submitAssessedDraftIndex(String assemblyId,String digest)throws Exception{
+        JSONObject request=ControlRepositoryAcquisition.draftIndexRequest(tasks,cognition,assemblyId,digest);
+        String id="draft-index:"+sha256(assemblyId+"\n"+digest);
+        try{
+            JSONObject prior=tasks.task(id),old=prior.getJSONObject("request");
+            if(!ControlRepositoryAcquisition.OPERATION.equals(old.opt("operation"))||!assemblyId.equals(old.opt("draftAssemblyTaskId"))||
+                !digest.equals(old.opt("draftAssemblyResultDigest"))||!request.getString("repositoryRevision").equals(old.opt("repositoryRevision")))
+                throw new SecurityException("assessed_draft_index_identity_conflict");
+            return id;
+        }catch(IllegalArgumentException absent){/* Explicit owner review may create the exact candidate once. */}
+        return submit(new JSONObject().put("id",id).put("objective","Index assessed isolated draft "+request.getString("repositoryId")+" at "+request.getString("repositoryRevision"))
+            .put("request",request),false,true);
+    }
     String submitRepositoryAssembly(String maintenanceId,String digest)throws Exception{
         JSONObject request=ControlRepositoryAcquisition.assemblyRequest(tasks,cognition,maintenanceId,digest);
         return submit(new JSONObject().put("objective","Assemble isolated assessed repository repairs and recheck original contracts").put("request",request),false,true);
@@ -1096,6 +1110,11 @@ public final class ControlCognitionRuntime {
         }
         if(ControlRepositoryAcquisition.retained(request)&&!request.has("snapshot")){
             long extent=request.optLong("repositoryBytes",-1);
+            if(request.has("draftAssemblyTaskId")){
+                long candidate=request.optLong("draftRepositoryBytes",-1),lineage=request.optLong("draftLineageResultBytes",-1);
+                if(extent<0||candidate<0||lineage<0||Math.max(extent,candidate)>Long.MAX_VALUE-lineage)return -1;
+                extent=Math.max(extent,candidate)+lineage;
+            }
             if(extent<0||extent>Long.MAX_VALUE-bytes)return -1;
             bytes+=extent;
         }
@@ -1110,6 +1129,7 @@ public final class ControlCognitionRuntime {
         long working=Math.max(32L<<20,Math.min(Long.MAX_VALUE/64,bytes)*64);JSONArray matrix=request.optJSONArray("matrix");
         if(ControlRepositoryAcquisition.retained(request)){
             long largest=request.optLong("largestRepositorySourceBytes",-1);
+            if(request.has("draftAssemblyTaskId"))largest=Math.max(largest,request.optLong("largestDraftRepositorySourceBytes",-1));
             if(largest<0||largest>Long.MAX_VALUE/256||working>Long.MAX_VALUE-largest*256)return -1;
             working+=largest*256;
         }

@@ -380,6 +380,30 @@ public final class ControlRepositoryAcquisitionJniTest {
         check(draftEvidence.evidence().getJSONArray("facts").toString().contains(changed.getString("afterSha256"))&&draftEvidence.lease().current(),
             "Reviewed source draft did not preserve the exact proposed revision evidence");
 
+        String reviewedDraftIndex=runtime.submitAssessedDraftIndex(assemblyId,ControlCognitiveTasks.requestSha256(draft));
+        check(reviewedDraftIndex.equals(runtime.submitAssessedDraftIndex(assemblyId,ControlCognitiveTasks.requestSha256(draft))),"Repeated owner review queued a duplicate exact draft index");
+        JSONObject indexedDraftTask=await(work,reviewedDraftIndex),indexedDraft=indexedDraftTask.getJSONObject("result");
+        String reviewedDraftDigest=indexedDraft.getString("snapshotDigest");
+        check("indexed".equals(indexedDraft.opt("state"))&&!reviewedDraftDigest.equals(contractIndexed.getString("snapshotDigest"))&&
+            !indexedDraftTask.getJSONObject("request").has("snapshot")&&!indexedDraftTask.getJSONObject("request").toString().contains(changed.getString("replacementSource")),
+            "The exact isolated candidate was not indexed from its owning Work receipt without copying source");
+        var reviewedDraftAdmission=runtime.reviewedRepository("Repository integration",reviewedDraftIndex,reviewedDraftDigest);
+        boolean actualDraftHash=false;JSONArray manifest=indexedDraft.getJSONArray("sourceManifest");
+        for(int i=0;i<manifest.length();i++){JSONObject row=manifest.getJSONObject(i);if(changed.getString("path").equals(row.opt("path")))actualDraftHash=changed.getString("afterSha256").equals(row.opt("sourceSha256"));}
+        check(actualDraftHash&&reviewedDraftAdmission.lease().current(),"Reviewed draft index did not expose actual replacement source identity");
+        String draftExecutionId=runtime.submitRepositoryExecution(reviewedDraftIndex,reviewedDraftDigest,entry,new JSONObject().put("name","continued"));
+        JSONObject draftExecution=await(work,draftExecutionId).getJSONObject("result");
+        check("repository-computed".equals(draftExecution.opt("state"))&&draftExecution.getJSONObject("result").getBoolean("ready")&&
+            "continued".equals(draftExecution.getJSONObject("result").opt("name"))&&!draftExecution.getBoolean("externalEffectsAuthorized"),
+            "The new exact snapshot could not actually execute the isolated revised source");
+        String intactOriginalId=runtime.submitRepositoryExecution(contractIndex,contractIndexed.getString("snapshotDigest"),entry,new JSONObject().put("name","continued"));
+        JSONObject intactOriginal=await(work,intactOriginalId).getJSONObject("result");
+        check("repository-computed".equals(intactOriginal.opt("state"))&&!intactOriginal.getJSONObject("result").getBoolean("ready"),
+            "Assessing the isolated draft modified the original repository source");
+
+        boolean forgedDraftIndex=false;try{runtime.submit(new JSONObject().put("objective","Forged draft index").put("request",indexedDraftTask.getJSONObject("request")));}catch(SecurityException expected){forgedDraftIndex=true;}
+        check(forgedDraftIndex,"Generic submission admitted a retained isolated draft index");
+
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",heldTest.sourceId()));
         boolean contractRevoked=false,derivedRevoked=false;
         try{work.task(contractTaskId);}catch(IllegalArgumentException expected){contractRevoked=true;}
@@ -391,6 +415,11 @@ public final class ControlRepositoryAcquisitionJniTest {
         boolean assemblyRevoked=false;try{work.task(assemblyId);}catch(IllegalArgumentException expected){assemblyRevoked=true;}
         check(assemblyRevoked,"Revoked held source left the combined repository draft accessible");
         check(!draftEvidence.lease().current(),"Revoked held source left combined draft evidence available in Chat");
+        check(!reviewedDraftAdmission.lease().current(),"Revoked original held source left the derived draft snapshot reviewable");
+        boolean draftIndexRevoked=false,draftExecutionRevoked=false;
+        try{work.task(reviewedDraftIndex);}catch(IllegalArgumentException expected){draftIndexRevoked=true;}
+        try{work.task(draftExecutionId);}catch(IllegalArgumentException expected){draftExecutionRevoked=true;}
+        check(draftIndexRevoked&&draftExecutionRevoked,"Revoked original held source left derived candidate Work accessible");
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",reference.sourceId()));
         removed=false;try{work.task(repairId);}catch(IllegalArgumentException expected){removed=true;}
         check(removed,"Revoked reference left dependent repair accessible");
