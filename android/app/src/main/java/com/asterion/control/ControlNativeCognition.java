@@ -208,7 +208,7 @@ final class ControlNativeCognition {
     }
     JSONObject reviewedContext(String project,String conversation)throws Exception{
         JSONObject scope=new JSONObject().put("project",project).put("conversation",conversation);
-        JSONObject snapshot=store.evidenceMetadata(),head=contextHead(scope,snapshot);
+        JSONObject snapshot=store.scopedConversationContextMetadata(project,conversation),head=contextHead(scope,snapshot);
         if(head==null)return null;
         JSONObject context=copy(head.getJSONObject("value")),state=reviewedValidationState(head,project,conversation);
         validateSources(state,snapshot);
@@ -221,7 +221,7 @@ final class ControlNativeCognition {
     }
     void validateReviewedContextPin(JSONObject context,String project,String conversation)throws Exception{
         if(context==null||!context.has("reviewedCanonicalRecord"))return;
-        JSONObject snapshot=store.evidenceMetadata();
+        JSONObject snapshot=store.scopedConversationContextMetadata(project,conversation);
         JSONObject head=contextHead(new JSONObject().put("project",project).put("conversation",conversation),snapshot);
         if(head==null||!context.getString("reviewedCanonicalRecord").equals(head.opt("id"))||
             !context.getString("reviewedCanonicalDigest").equals(ControlCognitiveTasks.requestSha256(head.getJSONObject("value"))))

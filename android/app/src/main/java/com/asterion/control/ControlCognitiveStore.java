@@ -138,6 +138,53 @@ public final class ControlCognitiveStore {
      * source and record state without rebuilding unrelated UI/memory views or
      * expressive personality for every cognitive quantum. */
     JSONObject evidenceMetadata()throws Exception{return snapshot(false,false);}
+    /** Atomic exact conversation-head and dependency metadata read. This
+     * does not materialize unrelated records, source text or other projects'
+     * conversation history merely to revalidate a native reasoning turn. */
+    JSONObject scopedConversationContextMetadata(String project,String conversation)throws Exception{
+        if(project==null||project.isBlank()||conversation==null||conversation.isBlank())
+            throw new IllegalArgumentException("native_context_scope_required");
+        synchronized(processLock){
+            try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);
+                FileLock ignored=channel.lock()){
+                Image image=liveImage();JSONObject records=image.data.getJSONObject("records"),sources=image.data.getJSONObject("sources");
+                JSONObject selectedRecords=new JSONObject(),selectedSources=new JSONObject();
+                java.util.TreeSet<String> recordIds=new java.util.TreeSet<>(),sourceIds=new java.util.TreeSet<>();
+                for(java.util.Iterator<String> it=records.keys();it.hasNext();){
+                    String id=it.next();JSONObject row=records.getJSONObject(id);
+                    if(!row.optBoolean("active",true)||!"native_semantic_context".equals(row.opt("predicate"))||
+                        !project.equals(row.opt("project"))||!conversation.equals(row.opt("subject"))||
+                        !("conversation:"+conversation).equals(row.opt("scope")))continue;
+                    selectedRecords.put(id,new JSONObject(row.toString()));
+                    JSONObject context=row.getJSONObject("value");JSONArray dependencies=context.getJSONArray("sourceDependencies");
+                    for(int i=0;i<dependencies.length();i++)sourceIds.add(dependencies.getString(i));
+                    JSONArray pins=context.optJSONArray("projectKnowledgePins");
+                    for(int i=0;pins!=null&&i<pins.length();i++){
+                        JSONObject pin=pins.getJSONObject(i);recordIds.add(pin.getString("recordId"));sourceIds.add(pin.getString("sourceRoot"));
+                    }
+                }
+                for(String id:recordIds){
+                    JSONObject row=records.optJSONObject(id);
+                    if(row!=null&&project.equals(row.opt("project"))&&"native_document_claims".equals(row.opt("predicate")))
+                        selectedRecords.put(id,new JSONObject(row.toString()));
+                }
+                for(String id:sourceIds){
+                    JSONObject row=sources.optJSONObject(id);
+                    if(row==null)continue;
+                    boolean scoped=project.equals(row.opt("project"))&&
+                        (conversation.equals(row.opt("conversation_id"))||"project".equals(row.opt("kind"))&&row.optString("conversation_id","").isEmpty());
+                    boolean device="Control".equals(row.opt("project"))&&"device".equals(row.opt("kind"));
+                    if(!scoped&&!device)continue;
+                    JSONObject pin=new JSONObject();
+                    for(String field:new String[]{"id","kind","project","conversation_id","revision","sha256","scope","expiry_ms"})
+                        if(row.has(field))pin.put(field,row.get(field));
+                    selectedSources.put(id,pin);
+                }
+                return new JSONObject().put("records",selectedRecords).put("sources",selectedSources);
+            }
+        }
+    }
+
     /** Read only immutable retained mechanism metadata in the exact requested
      * scope. No unrelated conversation/record contents or source pages are
      * copied into the catalog. Final qualification remains the caller's check. */

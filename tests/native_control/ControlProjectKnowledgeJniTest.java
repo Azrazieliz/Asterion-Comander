@@ -327,6 +327,24 @@ public final class ControlProjectKnowledgeJniTest{
         check(first.getJSONObject("context").getJSONArray("projectKnowledgePins").length()==1,"Exact project evidence pin not retained");
         JSONObject second=question(runtime,project,"knowledge-two");
         check(claims(second,root)==claims(first,root),"A new same-project conversation did not reuse native Knowledge");
+        var scopedStoreField=ControlCognitionRuntime.class.getDeclaredField("cognition");scopedStoreField.setAccessible(true);
+        ControlCognitiveStore scopedStore=(ControlCognitiveStore)scopedStoreField.get(runtime);
+        JSONObject scopedContext=scopedStore.scopedConversationContextMetadata(project,"knowledge-one");
+        JSONObject scopedRecords=scopedContext.getJSONObject("records"),scopedSources=scopedContext.getJSONObject("sources");
+        boolean matchingHead=false,foreignHead=false;
+        for(java.util.Iterator<String> it=scopedRecords.keys();it.hasNext();){
+            JSONObject row=scopedRecords.getJSONObject(it.next());
+            if("native_semantic_context".equals(row.opt("predicate"))){
+                matchingHead|="knowledge-one".equals(row.opt("subject"));
+                foreignHead|=!"knowledge-one".equals(row.opt("subject"));
+            }
+        }
+        check(matchingHead&&!foreignHead&&scopedRecords.has(record)&&scopedSources.has(root)&&
+            !scopedSources.getJSONObject(root).has("text"),"Exact context metadata copied unrelated history, lost a proof pin, or opened original source text");
+        JSONObject reopened=cognition(runtime).reviewedContext(project,"knowledge-one");
+        check(reopened!=null&&reopened.getJSONArray("projectKnowledgePins").length()==1,"Scoped current context could not reopen exact project Knowledge");
+        cognition(runtime).validateReviewedContextPin(reopened,project,"knowledge-one");
+
         JSONObject repeated=question(runtime,project,"knowledge-one");
         check(claims(repeated,root)==claims(first,root),"Repeated same-project query duplicated source claims");
         check("conditional".equals(first.getJSONObject("answers").opt("status"))&&
