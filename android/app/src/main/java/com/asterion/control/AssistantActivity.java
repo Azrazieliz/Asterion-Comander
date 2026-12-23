@@ -2238,7 +2238,7 @@ public final class AssistantActivity extends Activity {
                 if(!idle()||lease!=session.reviewedAcquisitionLease(owner,message))return;
                 AssistantProjectSelection.RepositoryRef repository=lease.repositories().get(selected[0]);
                 new AlertDialog.Builder(this).setTitle("Start local acquisition?")
-                    .setMessage(repository.name()+"\n\nSearch original source contracts in this exact snapshot and extend the reviewed model candidate. The original task remains incomplete until independently checked. No files are modified, no external service is contacted, and no model is automatically activated.")
+                    .setMessage(repository.name()+"\n\nSearch original source contracts in this exact snapshot, extend the reviewed model candidate, and retry the original typed objective locally. Its typed inputs and criteria are retained in encrypted Native work. No files are modified, no external service is contacted, and no model is automatically activated.")
                     .setNegativeButton("Cancel",null).setPositiveButton("Start acquisition",(confirm,which)->{
                         if(!idle()||!session.beginReviewedAcquisition(owner,message,lease))return;
                         session.work.execute(()->{

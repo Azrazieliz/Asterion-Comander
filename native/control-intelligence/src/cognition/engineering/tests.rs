@@ -743,9 +743,12 @@ fn repository_learning_acquires_original_mechanisms_with_one_prospective_source_
         {"path":"pkg/source.py","module":"pkg.source","source":"def build(name):\n    return {\"name\": name, \"ready\": True}\n\ndef prepare(name):\n    return {\"name\": name, \"valid\": False}\n\ndef broken(name):\n    return {\"name\": name, \"ready\": False}\n"},
         {"path":"tests/a_fit.py","module":"tests.a_fit","source":"from pkg.source import build, prepare, broken\ndef test_values():\n    assert build('alpha') == {'name':'alpha','ready':True}\n    assert prepare('alpha') == {'name':'alpha','valid':False}\n    assert broken('alpha') == {'name':'alpha','ready':True}\n"},
         {"path":"tests/b_held.py","module":"tests.b_held","source":"from pkg.source import build, prepare, broken\ndef test_values():\n    assert build('beta') == {'name':'beta','ready':True}\n    assert prepare('beta') == {'name':'beta','valid':False}\n    assert broken('beta') == {'name':'beta','ready':True}\n"}]});
+    let base=crate::cognition::language::execute_cancelable(&json!({"operation":"cognition.language.bootstrap"}),&stop()).unwrap();
     let mut request=json!({"operation":"cognition.language.acquire_repository","snapshot":snapshot,"entries":[one,two,bad],"language":"en",
+        "reviewedGoal":{"schema":"asterion.control.reviewed-goal-replay-request/1","predecessorRevision":base["model"]["revision"],
+            "sourceRoot":"owner/original-reviewed-goal","objective":{"inputs":["delta"],"target":{"name":"delta","valid":false}}},
         "grant":{"steps":32,"executionSteps":128,"memoryBytes":256<<20}});
-    let mut count=0;let mut assigned=false;
+    let mut count=0;let mut assigned=false;let mut original_pin_checked=false;
     let result=loop{
         let r=crate::cognition::language::execute_cancelable(&request,&stop()).unwrap();
         if r["complete"]==true{break r;}
@@ -753,10 +756,25 @@ fn repository_learning_acquires_original_mechanisms_with_one_prospective_source_
         if state["phase"]=="acquire"&&state["cursor"]==0&&state["acquired"]==0{
             assert_eq!(state["partition"].as_object().unwrap().len(),2);assigned=true;
         }
-        request["checkpoint"]=r["checkpoint"].clone();count+=1;assert!(count<1000,"{}",r["progress"]);
+        request["checkpoint"]=r["checkpoint"].clone();
+        if !original_pin_checked{
+            let mut changed=request.clone();changed["reviewedGoal"]["objective"]["target"]["name"]=json!("changed");
+            assert!(crate::cognition::language::execute_cancelable(&changed,&stop()).unwrap_err().starts_with("E_REVISION"));
+            original_pin_checked=true;
+        }
+        count+=1;assert!(count<1000,"{}",r["progress"]);
     };
-    assert!(assigned);
+    assert!(assigned&&original_pin_checked);
     assert_eq!(result["state"],"grounded-within-repository-contracts");
+    let replay=&result["reviewedGoalReplay"];
+    assert_eq!(replay["sourceRoot"],"owner/original-reviewed-goal");
+    assert_eq!(replay["evaluatedModelRevision"],result["model"]["revision"]);
+    assert_eq!(replay["state"],"goal-achieved");
+    assert_eq!(replay["goalEstablishedWithinCandidate"],true);
+    assert_eq!(replay["result"],json!({"name":"delta","valid":false}));
+    assert_eq!(replay["activationAuthorized"],false);
+    assert_eq!(replay["externalEffectsAuthorized"],false);
+    assert_eq!(result["objectiveComplete"],false);
     assert_eq!(result["acquiredConcepts"],2);assert_eq!(result["entries"][2]["state"],"unresolved");
     assert_eq!(result["externalEffectsAuthorized"],false);assert_eq!(result["activationAuthorized"],false);
     assert_eq!(result["sourceRolesAssignedBeforeCandidateExecution"],true);

@@ -8,13 +8,32 @@ use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 
 fn binding(q:&Value,base:&Value)->Result<String,String>{
-    digest("control.engineering.repository-learning-input",&json!({"snapshot":required(q,"snapshot")?,"entries":required(q,"entries")?,
-        "base":base["revision"],"language":q["language"],"sourceDependencies":q["sourceDependencies"]}))
+    let mut identity=json!({"snapshot":required(q,"snapshot")?,"entries":required(q,"entries")?,
+        "base":base["revision"],"language":q["language"],"sourceDependencies":q["sourceDependencies"]});
+    // No extra field for predecessor cursors that did not have an original goal.
+    if let Some(goal)=q.get("reviewedGoal"){identity["reviewedGoal"]=goal.clone();}
+    digest("control.engineering.repository-learning-input",&identity)
+}
+fn original_goal(q:&Value,base:&Value)->Result<Option<Value>,String>{
+    let Some(goal)=q.get("reviewedGoal")else{return Ok(None);};
+    if goal["schema"]!="asterion.control.reviewed-goal-replay-request/1"||goal["predecessorRevision"]!=base["revision"]||
+        goal["sourceRoot"].as_str().is_none_or(str::is_empty)||
+        goal.as_object().is_none_or(|fields|fields.keys().any(|k|!matches!(k.as_str(),"schema"|"predecessorRevision"|"sourceRoot"|"objective"))){
+        return Err("E_EVIDENCE: exact original reviewed goal and predecessor required".into());
+    }
+    let objective=&goal["objective"];
+    if objective["inputs"].as_array().is_none()||
+        objective.as_object().is_none_or(|fields|fields.keys().any(|k|!matches!(k.as_str(),"inputs"|"target"|"targets"|"criterion"|"criteria"))){
+        return Err("E_EVIDENCE: reviewed goal contains non-value operation or no input set".into());
+    }
+    Ok(Some(goal.clone()))
 }
 fn suspend(s:&Value,b:Value)->Result<Value,String>{
     Ok(json!({"state":"suspended","complete":false,"objectiveComplete":false,"blocker":b,
         "checkpoint":{"state":s,"digest":digest("control.engineering.repository-learning-cursor",s)?},
-        "progress":{"stage":s["phase"],"entry":s["cursor"],"entriesTotal":s["jobs"].as_array().map_or(0,Vec::len),"acquired":s["acquired"]},
+        "progress":{"stage":if s.get("goalReplayCursor").is_some(){json!("reviewed-goal-replay")}else{s["phase"].clone()},
+            "entry":s["cursor"],"entriesTotal":s["jobs"].as_array().map_or(0,Vec::len),"acquired":s["acquired"],
+            "reviewedGoalProgress":s["goalReplayProgress"]},
         "externalEffectsAuthorized":false,"activationAuthorized":false}))
 }
 fn unavailable(e:&str)->bool{
@@ -104,6 +123,7 @@ fn observations(job:&Value,partition:&Value)->Result<(Vec<Value>,Vec<Value>),Str
 }
 pub(crate) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let base=match q.get("model"){Some(v)=>v.clone(),None=>language::execute_cancelable(&json!({"operation":"cognition.language.bootstrap"}),cancel)?["model"].clone()};
+    let reviewed_goal=original_goal(q,&base)?;
     let pin=binding(q,&base)?;
     let mut s=if let Some(cursor)=q.get("checkpoint"){
         let state=required(cursor,"state")?;
@@ -162,11 +182,46 @@ pub(crate) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if cursor==total{
         let count=s["acquired"].as_u64().ok_or("E_CHECKPOINT: repository acquired count")?;
         let model=s.get("model").unwrap_or(&base);
-        return Ok(json!({"schema":"asterion.control.repository-concept-acquisition/1","state":if count>0{"grounded-within-repository-contracts"}else{"unresolved"},
+        let mut result=json!({"schema":"asterion.control.repository-concept-acquisition/1","state":if count>0{"grounded-within-repository-contracts"}else{"unresolved"},
             "complete":true,"objectiveComplete":false,"model":model,"predecessorRevision":base["revision"],"entries":jobs,"acquiredConcepts":count,
             "sourcePartition":s["partition"],"sourceRolesAssignedBeforeCandidateExecution":true,"sourceIdentifiersNotNaturalLanguageQualification":true,
             "candidateDerivedFromOriginalSource":true,"generalLanguageQualified":false,"generalConceptualUnderstandingQualified":false,
-            "externalEffectsAuthorized":false,"activationAuthorized":false}));
+            "externalEffectsAuthorized":false,"activationAuthorized":false});
+        if let Some(goal)=reviewed_goal{
+            // Replay the identical typed objective against the acquired
+            // candidate, using the existing independent native goal solver.
+            // Neither acquisition nor replay installs a model or grants any
+            // action authority. The outer checkpoint retains the exact search.
+            let mut query=goal["objective"].clone();query["operation"]=json!("cognition.language.solve_grounded_goal");
+            query["model"]=model.clone();query["sourceRoot"]=goal["sourceRoot"].clone();query["grant"]=grant.clone();
+            if let Some(cursor)=s.get("goalReplayCursor"){query["checkpoint"]=cursor.clone();}
+            match language::execute_cancelable(&query,cancel){
+                Ok(replay) if replay["state"]=="suspended"=>{
+                    let mut blocker=replay["blocker"].clone();
+                    if let Some(needed)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(needed.saturating_add(reserve));}
+                    s["goalReplayCursor"]=replay["checkpoint"].clone();s["goalReplayProgress"]=replay["progress"].clone();
+                    return suspend(&s,blocker);
+                },
+                Ok(replay)=>{
+                    let established=replay["state"]=="goal-achieved"&&replay["independentReplayVerified"]==true&&replay["externalEffectsAuthorized"]==false;
+                    result["reviewedGoalReplay"]=json!({"schema":"asterion.control.reviewed-goal-replay/1",
+                        "sourceRoot":goal["sourceRoot"],"predecessorRevision":base["revision"],"evaluatedModelRevision":model["revision"],
+                        "state":replay["state"],"goalEstablishedWithinCandidate":established,"result":if established{replay["result"].clone()}else{Value::Null},
+                        "replayEvidence":replay["replayEvidence"],"sourceEvidence":replay["sourceEvidence"],
+                        "acquisitionObjective":replay["acquisitionObjective"],"objective":goal["objective"],
+                        "activationAuthorized":false,"externalEffectsAuthorized":false});
+                },
+                Err(e) if e.starts_with("E_RESOURCE:")||e.starts_with("E_CANCELLED:")=>return suspend(&s,resource(&e,memory)),
+                Err(e) if unavailable(&e)||e.starts_with("E_REVISION:")=>{
+                    result["reviewedGoalReplay"]=json!({"schema":"asterion.control.reviewed-goal-replay/1",
+                        "sourceRoot":goal["sourceRoot"],"predecessorRevision":base["revision"],"evaluatedModelRevision":model["revision"],
+                        "state":"unresolved","goalEstablishedWithinCandidate":false,"reason":e,"objective":goal["objective"],
+                        "activationAuthorized":false,"externalEffectsAuthorized":false});
+                },
+                Err(e)=>return Err(e),
+            }
+        }
+        return Ok(result);
     }
     let mut job=jobs[cursor].clone();
     if job["phase"]=="settled"{s["cursor"]=json!(cursor+1);return suspend(&s,Value::Null);}

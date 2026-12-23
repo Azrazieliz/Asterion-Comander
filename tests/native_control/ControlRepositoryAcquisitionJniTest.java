@@ -548,6 +548,14 @@ public final class ControlRepositoryAcquisitionJniTest {
         check("reviewed-native-repo-chat".equals(acquiredTask.getJSONObject("request").opt("conversation_id"))&&
             ControlRepositoryAcquisition.BULK_GROUND_OPERATION.equals(acquiredTask.getJSONObject("request").opt("operation")),
             "Acquisition Work lost the original conversation and specialist ownership");
+        JSONObject replay=acquisitionResult.getJSONObject("reviewedGoalReplay"),original=acquiredTask.getJSONObject("request").getJSONObject("reviewedGoal");
+        check("unresolved".equals(replay.opt("state"))&&Boolean.FALSE.equals(replay.opt("goalEstablishedWithinCandidate"))&&
+            Boolean.FALSE.equals(replay.opt("activationAuthorized"))&&Boolean.FALSE.equals(replay.opt("externalEffectsAuthorized"))&&
+            original.getString("sourceRoot").equals(replay.opt("sourceRoot"))&&
+            ControlCognitiveTasks.requestSha256(original.getJSONObject("objective")).equals(ControlCognitiveTasks.requestSha256(replay.getJSONObject("objective"))),
+            "Native Work did not replay the exact original unresolved objective against its actual candidate without claiming success");
+        check(ControlCognitivePresentation.repositoryLearningPreview(acquisitionResult,2000).contains("remains unestablished"),
+            "Work presentation lost the outcome of independently rechecking the original goal");
         boolean repeatedOffer=false;
         try{runtime.submitReviewedMechanismAcquisition("Repository integration","reviewed-native-repo-chat",rustIndex,
             rustIndexResult.getString("snapshotDigest"),unmet.getJSONObject("context"));}

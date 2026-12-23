@@ -39,7 +39,7 @@ public final class ControlCognitionRuntime {
     private final AtomicInteger visibleOwners=new AtomicInteger();
     private final java.util.concurrent.ConcurrentHashMap<String,String> nativeCalls=new java.util.concurrent.ConcurrentHashMap<>();
     private record ReviewedGoalScope(String project,String conversation){}
-    private record ReviewedGoalOffer(String invocation,String contextDigest){}
+    private record ReviewedGoalOffer(String invocation,String contextDigest,JSONObject objective){}
     private final java.util.concurrent.ConcurrentHashMap<ReviewedGoalScope,ReviewedGoalOffer> reviewedGoalOffers=new java.util.concurrent.ConcurrentHashMap<>();
     private final ThreadLocal<ControlCognitiveTasks.Execution> currentExecution=new ThreadLocal<>();
     private final ThreadLocal<java.util.function.BooleanSupplier> conversationalCancellation=new ThreadLocal<>();
@@ -492,7 +492,7 @@ public final class ControlCognitionRuntime {
         if(!reviewedResearchContextCurrent(project,conversation,context))throw new SecurityException("reviewed_goal_context_revoked");
         ReviewedGoalScope scope=new ReviewedGoalScope(project,conversation);
         ReviewedGoalOffer offer=reviewedGoalOffers.get(scope);
-        if(offer==null||offer.contextDigest().isEmpty()||!offer.contextDigest().equals(ControlCognitiveTasks.requestSha256(context)))
+        if(offer==null||offer.objective()==null||offer.contextDigest().isEmpty()||!offer.contextDigest().equals(ControlCognitiveTasks.requestSha256(context)))
             throw new SecurityException("reviewed_goal_acquisition_receipt_required");
         ControlRepositoryEvidence.Admission repository=reviewedRepository(project,indexId,digest);
         if(!repository.lease().current())throw new SecurityException("reviewed_repository_revoked");
@@ -505,7 +505,7 @@ public final class ControlCognitionRuntime {
         String base=context.optString("reviewedNativeModelTaskId","");
         String revision=base.isEmpty()?"":context.getString("modelRevision");
         JSONObject request=ControlRepositoryAcquisition.bulkGroundingRequest(tasks,cognition,indexId,digest,"und",base,revision)
-            .put("conversation_id",conversation);
+            .put("conversation_id",conversation).put("reviewedGoal",offer.objective());
         if(!project.equals(request.optString("project"))||!repository.lease().current()||
             !reviewedResearchContextCurrent(project,conversation,context)||!reviewedGoalOffers.remove(scope,offer))
             throw new SecurityException("reviewed_goal_scope_changed");
@@ -968,7 +968,7 @@ public final class ControlCognitionRuntime {
         final JSONObject pinnedContext=context;
         String project=request.optString("project","General"),conversation=request.getString("conversation_id");
         ReviewedGoalScope goalScope=new ReviewedGoalScope(project,conversation);
-        ReviewedGoalOffer pendingGoal=new ReviewedGoalOffer(java.util.UUID.randomUUID().toString(),"");
+        ReviewedGoalOffer pendingGoal=new ReviewedGoalOffer(java.util.UUID.randomUUID().toString(),"",null);
         reviewedGoalOffers.put(goalScope,pendingGoal);
         ControlLanguageTrial.ReviewedModel selected=reviewedModel;
         if(selected==null&&context!=null&&context.has("reviewedNativeModelTaskId")){
@@ -1054,9 +1054,10 @@ public final class ControlCognitionRuntime {
             if(nextContext!=null)nextContext.put("reviewedNativeModelTaskId",modelTaskId).put("reviewedNativeModelResultDigest",modelResultDigest);
         }
         answer.put("retention","reviewed-evidence-turn-scoped").put("externalEffectsAuthorized",false);
-        if(answer.optJSONObject("context")!=null&&ControlCognitivePresentation.nativeMechanismAcquisitionNeeded(answer))
+        JSONObject goal=ControlCognitivePresentation.nativeMechanismAcquisitionGoal(answer);
+        if(answer.optJSONObject("context")!=null&&goal!=null)
             reviewedGoalOffers.replace(goalScope,pendingGoal,new ReviewedGoalOffer(pendingGoal.invocation(),
-                ControlCognitiveTasks.requestSha256(answer.getJSONObject("context"))));
+                ControlCognitiveTasks.requestSha256(answer.getJSONObject("context")),goal));
         else reviewedGoalOffers.remove(goalScope,pendingGoal);
         return answer;
     }
@@ -1533,6 +1534,7 @@ public final class ControlCognitionRuntime {
     }
     synchronized JSONObject forgetConversation(String id)throws Exception{
         if(id==null||id.isBlank())throw new IllegalArgumentException("conversation_id_required");
+        reviewedGoalOffers.keySet().removeIf(scope->id.equals(scope.conversation()));
         android.content.SharedPreferences journal=app.getSharedPreferences("native_cognition_lifecycle",Context.MODE_PRIVATE);
         String intent="delete:"+id,key="delete-conversation-evidence:"+id,recoveryRoot="conversation:"+sha256(id);
         Set<String> ids=new LinkedHashSet<>(),deleted=new LinkedHashSet<>(),awaiting=new LinkedHashSet<>();

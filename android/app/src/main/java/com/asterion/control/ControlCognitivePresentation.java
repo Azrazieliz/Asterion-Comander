@@ -29,6 +29,13 @@ public final class ControlCognitivePresentation {
         int count=result.optInt("acquiredConcepts");
         JSONArray entries=result.optJSONArray("entries");int total=entries==null?0:entries.length();
         String label=count+" reusable original source mechanisms acquired from "+total+" mapped entries. One source-separated contract partition was assigned before execution. The candidate is not activated; unrestricted language or engineering competence remains unqualified.";
+        JSONObject replay=result.optJSONObject("reviewedGoalReplay");
+        if(replay!=null&&"asterion.control.reviewed-goal-replay/1".equals(replay.opt("schema"))&&
+            Boolean.FALSE.equals(replay.opt("activationAuthorized"))&&Boolean.FALSE.equals(replay.opt("externalEffectsAuthorized"))){
+            label+=Boolean.TRUE.equals(replay.opt("goalEstablishedWithinCandidate"))&&"goal-achieved".equals(replay.opt("state"))?
+                " The original typed objective was independently replayed successfully within the candidate model.":
+                " The original typed objective was replayed but remains unestablished. No candidate was activated.";
+        }
         return limitText(label,budget);
     }
     static String repositoryAssemblyPreview(JSONObject result,int budget){
@@ -790,6 +797,20 @@ public final class ControlCognitivePresentation {
     }
     /** A typed native evidence-gap receipt, never a marker parsed from document or image text. */
     static String nativeResearchQuery(JSONObject result){return result==null?null:verifiedResearchGap(result,result.optJSONObject("answers"));}
+    static JSONObject nativeMechanismAcquisitionGoal(JSONObject result){
+        if(!nativeMechanismAcquisitionNeeded(result))return null;
+        JSONObject meaning=result.optJSONObject("meaning"),context=result.optJSONObject("context");
+        if(meaning==null||context==null||!"discover-composition".equals(meaning.opt("act"))||
+            meaning.optJSONArray("inputs")==null||!(context.opt("modelRevision") instanceof String revision)||revision.isBlank())return null;
+        try{
+            JSONObject objective=new JSONObject();
+            for(String field:new String[]{"inputs","target","targets","criterion","criteria"})
+                if(meaning.has(field))objective.put(field,meaning.get(field));
+            return new JSONObject().put("schema","asterion.control.reviewed-goal-replay-request/1").put("predecessorRevision",revision)
+                .put("sourceRoot",result.getJSONObject("answers").getJSONObject("acquisitionObjective").getString("sourceRoot"))
+                .put("objective",new JSONObject(objective.toString()));
+        }catch(Exception invalid){return null;}
+    }
     static boolean nativeMechanismAcquisitionNeeded(JSONObject result){
         if(result==null||!INTERACTION.equals(result.opt("schema"))||!"unresolved".equals(result.opt("state"))||
             !"blocked".equals(result.opt("phase"))||!Boolean.FALSE.equals(result.opt("objectiveComplete")))return false;

@@ -299,7 +299,7 @@ final class AssistantSession {
                     if(result==null)result=new JSONObject();
                     ControlCognitivePresentation.Reply reply=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,result);
                     final String nativeSearch=ControlCognitivePresentation.nativeResearchQuery(result);
-                    final boolean needsAcquisition=ControlCognitivePresentation.nativeMechanismAcquisitionNeeded(result);
+                    final boolean needsAcquisition=ControlCognitivePresentation.nativeMechanismAcquisitionGoal(result)!=null;
                     final java.util.List<AssistantProjectSelection.RepositoryRef> acquisitionRepositories=
                         reviewedSources==null?java.util.List.of():java.util.List.copyOf(reviewedSources.repositories);
                     String summary=ControlReviewedEvidence.summary(result,2000);
