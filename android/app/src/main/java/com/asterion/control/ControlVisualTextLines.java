@@ -9,8 +9,10 @@ import java.util.function.BooleanSupplier;
  * A learned model is admitted by the caller only for explicit owner images. */
 final class ControlVisualTextLines {
     record Line(String text,String tentative,int left,int top,int right,int bottom,int admitted,int total){}
-    record Result(List<Line> lines,ControlVisualGlyphModel.Calibration calibration,String modelRevision,boolean resourceAdmitted){
-        Result{lines=List.copyOf(lines);}
+    record Panel(int left,int top,int right,int bottom){}
+    record Result(List<Line> lines,ControlVisualGlyphModel.Calibration calibration,String modelRevision,boolean resourceAdmitted,List<Panel> panels){
+        Result(List<Line> lines,ControlVisualGlyphModel.Calibration calibration,String modelRevision,boolean resourceAdmitted){this(lines,calibration,modelRevision,resourceAdmitted,List.of());}
+        Result{lines=List.copyOf(lines);panels=List.copyOf(panels);}
         boolean hasCandidates(){return !lines.isEmpty();}
     }
     interface ModelProvider{ControlVisualGlyphModel load(BooleanSupplier cancelled)throws InterruptedException;}
@@ -98,7 +100,7 @@ final class ControlVisualTextLines {
         if(w<1||h<1||(long)w*h*3!=rgb.length)throw new IllegalArgumentException("visual_recognition_extent");
         long free=Runtime.getRuntime().maxMemory()-(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory());long required=(long)w*h*2+(w+h)*16L;
         if(required>free/3)return new Result(List.of(),null,"",false);
-        byte[] gray=new byte[w*h],ink=new byte[w*h];int[] histogram=new int[256];var lines=new ArrayList<Line>();ControlVisualGlyphModel model=null;
+        byte[] gray=new byte[w*h],ink=new byte[w*h];int[] histogram=new int[256];var lines=new ArrayList<Line>();var panels=new ArrayList<Panel>();ControlVisualGlyphModel model=null;
         try{
             for(int y=0;y<h;y++){check(cancelled);for(int x=0;x<w;x++){int p=y*w+x,at=p*3,g=((rgb[at]&255)*77+(rgb[at+1]&255)*150+(rgb[at+2]&255)*29)>>8;gray[p]=(byte)g;histogram[g]++;}}
             int lo=0,hi=255;while(lo<255&&histogram[lo]==0)lo++;while(hi>0&&histogram[hi]==0)hi--;if(hi-lo<32)return new Result(List.of(),null,"",true);
@@ -123,7 +125,7 @@ final class ControlVisualTextLines {
             if(xs.length>2||ys.length>2){
                 for(int yi=0;yi+1<ys.length;yi++)for(int xi=0;xi+1<xs.length;xi++){
                     int left=xs[xi],top=ys[yi],pw=xs[xi+1]-left,ph=ys[yi+1]-top;
-                    if(pw<12||ph<12)continue;byte[] localGray=new byte[pw*ph],localInk=new byte[pw*ph];int min=255,max=0;
+                    if(pw<12||ph<12)continue;panels.add(new Panel(left,top,left+pw,top+ph));byte[] localGray=new byte[pw*ph],localInk=new byte[pw*ph];int min=255,max=0;
                     try{
                         for(int y=0;y<ph;y++){check(cancelled);System.arraycopy(gray,(top+y)*w+left,localGray,y*pw,pw);for(int x=0;x<pw;x++){int v=localGray[y*pw+x]&255;min=Math.min(min,v);max=Math.max(max,v);}}
                         if(max-min<32)continue;
@@ -136,7 +138,7 @@ final class ControlVisualTextLines {
                     }finally{Arrays.fill(localGray,(byte)0);Arrays.fill(localInk,(byte)0);}
                 }
             }
-            lines.sort(Comparator.comparingInt(Line::top).thenComparingInt(Line::left));return new Result(lines,model==null?null:model.calibration,model==null?"":model.revision,true);
+            lines.sort(Comparator.comparingInt(Line::top).thenComparingInt(Line::left));return new Result(lines,model==null?null:model.calibration,model==null?"":model.revision,true,panels);
         }finally{Arrays.fill(gray,(byte)0);Arrays.fill(ink,(byte)0);Arrays.fill(histogram,0);}
     }
 }

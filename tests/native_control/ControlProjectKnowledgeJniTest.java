@@ -64,6 +64,20 @@ public final class ControlProjectKnowledgeJniTest{
         }
         check(candidateText&&hypothesisText&&pinModel,"Actual visual candidate lost its uncertainty, model identity or shared source provenance");
 
+        var panelFixture=ControlVisualTextLinesTest.mixedPanels();
+        String panelPin=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(panelFixture.pixels()));
+        var panelMeasured=ControlImageMeasurements.inspect("read selected image layout",panelFixture.width(),panelFixture.height(),panelFixture.width(),panelFixture.height(),panelFixture.pixels(),()->false);
+        JSONObject panelImage=ControlImageEvidence.source(panelPin,panelFixture.width(),panelFixture.height(),panelFixture.width(),panelFixture.height(),panelMeasured,panelFixture.result());
+        JSONArray layout=panelImage.getJSONArray("facts");java.util.Map<String,String> ownership=new java.util.HashMap<>();
+        java.util.Set<String> samePanelOrder=new java.util.HashSet<>();
+        for(int i=0;i<layout.length();i++){JSONObject fact=layout.getJSONObject(i),atom=fact.getJSONObject("atom");JSONArray args=atom.getJSONArray("arguments");
+            if(atom.optString("predicate").equals("visual_panel_contains_candidate_bounds"))ownership.put(args.getString(1),args.getString(0));
+            if(atom.optString("predicate").equals("visual_next_aligned_text_below"))samePanelOrder.add(args.getString(0)+"|"+args.getString(1));
+        }
+        check(ownership.size()>=2&&new java.util.HashSet<>(ownership.values()).size()==2,"Actual independently recognized lines lost original raster panel grounding");
+        boolean validSequence=true;for(String order:samePanelOrder){String[] ids=order.split("\\|");if(!java.util.Objects.equals(ownership.get(ids[0]),ownership.get(ids[1])))validSequence=false;}
+        check(validSequence,"Reading order crossed an original raster panel boundary");
+
     }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual Rust JNI library unavailable");

@@ -53,6 +53,63 @@ final class ControlImageEvidence {
         for(var icon:result.icons())text.append("\n• ").append(icon.label().replace('|','/')).append(" · sample bounds (").append(icon.left()).append(',').append(icon.top()).append(")–(").append(icon.right()).append(',').append(icon.bottom()).append(')');
         return text.toString();
     }
+    // Spatial context for genuine recognized candidates. Panel boundaries
+    // are measured raster separations, not an asserted application layout.
+    private static int panelFor(java.util.List<ControlVisualTextLines.Panel> panels,int left,int top,int right,int bottom){
+        int found=-1;for(int i=0;i<panels.size();i++){var p=panels.get(i);
+            if(left>=p.left()&&top>=p.top()&&right<=p.right()&&bottom<=p.bottom()){
+                if(found>=0)return -1;found=i;
+            }
+        }return found;
+    }
+    private static int labelDistance(ControlVisualIconRecognition.Icon icon,ControlVisualTextLines.Line line){
+        int ih=icon.bottom()-icon.top(),lh=line.bottom()-line.top();
+        int vo=Math.max(0,Math.min(icon.bottom(),line.bottom())-Math.max(icon.top(),line.top()));
+        int horizontal=Math.max(0,Math.max(icon.left(),line.left())-Math.min(icon.right(),line.right()));
+        if(vo*2<Math.min(ih,lh)||horizontal>Math.max(ih,lh)*3)return Integer.MAX_VALUE;
+        return horizontal*2+Math.abs(icon.top()+icon.bottom()-line.top()-line.bottom());
+    }
+    private static void visualLayout(JSONArray facts,String root,int width,int height,ControlVisualTextLines.Result recognition,ControlVisualIconRecognition.Result icons)throws Exception{
+        if(recognition==null)return;var panels=recognition.panels();var lines=recognition.lines();
+        for(int i=0;i<panels.size();i++){var p=panels.get(i);
+            if(p.left()<0||p.top()<0||p.right()>width||p.bottom()>height||p.left()>=p.right()||p.top()>=p.bottom())throw new IllegalArgumentException("invalid_visual_panel_extent");
+            String entity=root+":visual-panel:"+(i+1);
+            relation(facts,root,"image_raster_panel_candidate",root,entity);
+            relation(facts,root,"image_raster_panel_bounds",entity,p.left(),p.top(),p.right(),p.bottom());
+        }
+        int[] linePanel=new int[lines.size()];
+        for(int i=0;i<lines.size();i++){var line=lines.get(i);int at=panelFor(panels,line.left(),line.top(),line.right(),line.bottom());linePanel[i]=at;
+            if(at>=0)relation(facts,root,"visual_panel_contains_candidate_bounds",root+":visual-panel:"+(at+1),root+":ocr-line:"+(i+1));
+        }
+        // Reading order only between candidates in the same measured panel:
+        // never infer that adjacent letters in separate panes form a label.
+        for(int i=0;i<lines.size();i++){var a=lines.get(i);int nearest=-1,distance=Integer.MAX_VALUE;boolean ambiguous=false;
+            for(int j=0;j<lines.size();j++){if(i==j||linePanel[i]!=linePanel[j]||!panels.isEmpty()&&linePanel[i]<0)continue;var b=lines.get(j);
+                if(a.bottom()>b.top()||Math.min(a.right(),b.right())<=Math.max(a.left(),b.left()))continue;
+                int gap=b.top()-a.bottom();if(gap<distance){nearest=j;distance=gap;ambiguous=false;}else if(gap==distance)ambiguous=true;
+            }
+            if(nearest>=0&&!ambiguous){String from=root+":ocr-line:"+(i+1),to=root+":ocr-line:"+(nearest+1);
+                relation(facts,root,"visual_next_aligned_text_below",from,to,distance);relation(facts,root,"above",from,to);
+            }
+        }
+        if(icons==null)return;var symbols=icons.icons();int[] bestLine=new int[symbols.size()],bestIcon=new int[lines.size()],iconScore=new int[symbols.size()],lineScore=new int[lines.size()];
+        java.util.Arrays.fill(bestLine,-1);java.util.Arrays.fill(bestIcon,-1);java.util.Arrays.fill(iconScore,Integer.MAX_VALUE);java.util.Arrays.fill(lineScore,Integer.MAX_VALUE);
+        for(int i=0;i<symbols.size();i++){var icon=symbols.get(i);int at=panelFor(panels,icon.left(),icon.top(),icon.right(),icon.bottom());
+            if(at>=0)relation(facts,root,"visual_panel_contains_candidate_bounds",root+":visual-panel:"+(at+1),root+":visual-symbol:"+(i+1));
+            for(int j=0;j<lines.size();j++){if(at!=linePanel[j]||!panels.isEmpty()&&at<0)continue;int score=labelDistance(icon,lines.get(j));if(score==Integer.MAX_VALUE)continue;
+                if(score<iconScore[i]){iconScore[i]=score;bestLine[i]=j;}else if(score==iconScore[i])bestLine[i]=-1;
+                if(score<lineScore[j]){lineScore[j]=score;bestIcon[j]=i;}else if(score==lineScore[j])bestIcon[j]=-1;
+            }
+        }
+        for(int i=0;i<symbols.size();i++){int j=bestLine[i];if(j<0||bestIcon[j]!=i)continue;
+            String symbol=root+":visual-symbol:"+(i+1),line=root+":ocr-line:"+(j+1);
+            relation(facts,root,"visual_mutually_nearest_aligned_candidates",symbol,line,iconScore[i]);
+            // The possible semantic relation is deliberately a hypothesis,
+            // not an asserted button purpose or authorization to interact.
+            JSONObject hypothesis=observed(root,"possible-symbol-label:"+i+":"+j,"image_symbol_label_hypothesis",new JSONArray().put(symbol).put(line));
+            hypothesis.put("epistemic","hypothesis");facts.put(hypothesis);
+        }
+    }
     static JSONObject source(String pin,int originalWidth,int originalHeight,int width,int height,
                              ControlImageMeasurements.Result measured,ControlVisualTextLines.Result recognition,ControlVisualIconRecognition.Result icons)throws Exception{
         if(measured==null||width<1||height<1||width>originalWidth||height>originalHeight)throw new IllegalArgumentException("invalid_measured_frame");
@@ -171,6 +228,7 @@ final class ControlImageEvidence {
                 }
             }
         }
+        visualLayout(facts,root,width,height,recognition,icons);
         return new JSONObject().put("sourceRoot",root).put("sourceRevision",pin)
             .put("sourceSha256",sha(body)).put("kind","local-image-measurement").put("text",body).put("facts",facts);
     }
