@@ -345,12 +345,13 @@ final class ControlRepositoryAcquisition {
     }
     static JSONObject bulkGroundingRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,String language,String baseTaskId,String baseRevision)throws Exception{
         if(language==null||!language.matches("[a-z]{2,3}"))throw new IllegalArgumentException("Select the source identifier language, or und");
-        JSONObject request=maintenanceRequest(tasks,store,indexId,digest,false);request.remove("referenceEntries");
-        request.put("operation",BULK_GROUND_OPERATION).put("language",language);
+        JSONObject request=maintenanceRequest(tasks,store,indexId,digest,true);request.remove("referenceEntries");
+        request.put("operation",BULK_GROUND_OPERATION).put("language",language).put("sourceCatalogProfile",2);
         return attachGroundingBase(tasks,store,request,baseTaskId,baseRevision);
     }
     private static JSONObject predecessorBulkGrounding(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
-        JSONObject index=maintenanceRequest(tasks,store,request.getString("indexedFromTaskId"),request.getString("retainedIndexDigest"),false);
+        int profile=request.optInt("sourceCatalogProfile",1);if(profile!=1&&profile!=2)throw new SecurityException("Unknown original repository mechanism catalog profile");
+        JSONObject index=maintenanceRequest(tasks,store,request.getString("indexedFromTaskId"),request.getString("retainedIndexDigest"),profile==2);
         for(String field:new String[]{"project","repositoryId","repositoryRevision","repositoryReferences","entries"}){
             String a=ControlCognitiveTasks.requestSha256(new JSONObject().put("value",request.get(field)));
             String b=ControlCognitiveTasks.requestSha256(new JSONObject().put("value",index.get(field)));

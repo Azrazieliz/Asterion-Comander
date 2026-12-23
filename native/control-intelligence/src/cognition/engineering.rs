@@ -28,6 +28,7 @@ mod python_backend;
 mod python_scan;
 mod hygiene;
 mod edit;
+pub(crate) mod source_projection;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

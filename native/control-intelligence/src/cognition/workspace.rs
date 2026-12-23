@@ -1026,7 +1026,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     "receipt":result["receipt"],"sourceEvidence":roots,"executionObserved":true,"externalEffectsAuthorized":false});
                 grounded_output(s,value,roots,answers)?;
             }else{
-                s.pending=None;reject(s,"operational-concept-evidence",json!({"state":result["state"],"alternatives":result["alternatives"],"externalEffectsAuthorized":false}));
+                s.pending=None;reject(s,"operational-concept-evidence",json!({"state":result["state"],"alternatives":result["alternatives"],"blocker":result["blocker"],"externalEffectsAuthorized":false}));
             }
         },
         "grounded-composition"=>{

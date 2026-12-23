@@ -218,11 +218,9 @@ pub(crate) fn import(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "ambientModuleCodeExecuted":false,"publicationAuthorized":false,"generalRepositoryComprehension":false,"runtimeEquivalenceEstablished":false}))
 }
 pub(crate) fn validate_input(binding:&Value,input:&Value)->Result<Value,String>{
-    let args=input.as_object().ok_or("E_TYPE: exact Java input object required")?;let params=binding["parameters"].as_array().ok_or("E_SCOPE: Java source parameter profile")?;
-    if args.len()!=params.len(){return Err("E_TYPE: exact Java named argument set".into());}
-    for p in params{let name=nonempty(p,"name")?;let v=args.get(&name).ok_or("E_TYPE: missing original Java argument")?;
-        match p["type"].as_str(){Some("String")if v.is_string()=>{},Some("boolean")if v.is_boolean()=>{},_=>return Err("E_TYPE: Java pure projection requires non-null String or primitive boolean".into())}}
-    Ok(json!({"validated":true,"parameters":params,"scope":"exact non-null Java String and primitive boolean values"}))
+    let projection=crate::cognition::engineering::source_projection::java(binding)?;
+    if !crate::cognition::engineering::source_projection::matches(&projection,input)?{return Err("E_TYPE: exact named non-null original Java String and primitive boolean inputs required".into());}
+    Ok(json!({"validated":true,"parameters":binding["parameters"],"scope":"exact non-null Java String and primitive boolean values","inputProjection":projection}))
 }
 
 #[derive(Clone)]struct Rendered{ty:Ty,text:String}

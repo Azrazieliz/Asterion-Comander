@@ -49,6 +49,7 @@ pub(super) fn ground(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             if evaluation.iter().any(|row|row.source_root==root){return Err("E_LANGUAGE_GROUNDING: candidate construction overlaps protected evaluation".into());}
         }}
         if candidate.get("programDigest").is_some_and(|pin|pin!=&semantics["sourceDigest"]){return Err("E_LANGUAGE_GROUNDING: candidate revision mismatch".into());}
+        if let Some(projection)=candidate.get("inputProjection"){engineering::source_projection::validate(projection)?;}
     }
     let mut state=if let Some(value)=request.get("checkpoint"){
         let mut state:State=serde_json::from_value(value.clone()).map_err(|e|e.to_string())?;let expected=state.digest.clone();seal(&mut state)?;
@@ -70,6 +71,12 @@ pub(super) fn ground(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 state.candidate+=1;state.observation=0;state.fit_results.clear();state.fit_passed=true;continue;
             }
             let row=&fit[state.observation];
+            if let Some(projection)=candidate.get("inputProjection"){
+                if !engineering::source_projection::matches(projection,&row.input)?{
+                    state.fit_passed=false;state.fit_results.push(json!({"observation":row.id,"sourceRoot":row.source_root,"passed":false,"actual":null,"error":{"kind":"source-input-projection"},"executionPerformed":false}));
+                    state.observation+=1;state.vm=None;used+=1;continue;
+                }
+            }
             if state.vm.is_none(){state.vm=Some(continuation::start(&candidate["program"],&row.input)?);}
             let actual=continuation::resume(state.vm.as_ref().unwrap(),&json!({"steps":execution,"memoryBytes":memory-resident,
                 "primitiveWork":grant["primitiveWork"].as_u64().unwrap_or(1_000_000)}),cancel)?;
@@ -84,6 +91,11 @@ pub(super) fn ground(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             state.observation+=1;state.vm=None;
         }else if state.phase=="evaluation"{
             if state.evaluator.is_none(){
+                if let Some(projection)=candidate.get("inputProjection"){
+                    let mut compatible=true;for row in &evaluation{compatible&=engineering::source_projection::matches(projection,&row.input)?;}
+                    if !compatible{state.candidates.push(json!({"candidate":state.candidate,"state":"independent-input-outside-projection","fitResults":state.fit_results,"evaluationExecuted":false}));
+                        state.candidate+=1;state.observation=0;state.phase="fit".into();state.fit_results.clear();state.fit_passed=true;used+=1;continue;}
+                }
                 let mut roots=fit_roots.clone();if let Some(training)=candidate["trainingRoots"].as_array(){for root in training{roots.insert(root.as_str().unwrap().into());}}
                 state.evaluator=Some(engineering::start_evaluation(&json!({"program":candidate["program"],"cases":evaluation,"trainingRoots":roots}))?);
             }
@@ -104,10 +116,13 @@ pub(super) fn ground(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         for &index in &state.qualified{
             let candidate=&candidates[index];let program_digest=engineering::digest("control.engineering.source",&candidate["program"])?;
             if let Some(training)=candidate["trainingRoots"].as_array(){roots.extend(training.iter().filter_map(Value::as_str).map(str::to_owned));}
-            let meaning=json!({"kind":"executable-concept","programDigest":program_digest,"program":candidate["program"],
-                "evidenceDigest":digest("control-grounded-concept-evidence",&json!({"fit":fit,"independent":evaluation}))?,
+            let mut evidence=json!({"fit":fit,"independent":evaluation});
+            if let Some(projection)=candidate.get("inputProjection"){evidence["inputProjection"]=projection.clone();}
+            let mut meaning=json!({"kind":"executable-concept","programDigest":program_digest,"program":candidate["program"],
+                "evidenceDigest":digest("control-grounded-concept-evidence",&evidence)?,
                 "observedFitInputShapes":super::goal_search::observed_input_shapes(&candidate["program"],&fit)?,
                 "qualification":"source-disjoint finite observation agreement; unrestricted meaning unqualified"});
+            if let Some(projection)=candidate.get("inputProjection"){meaning["inputProjection"]=projection.clone();}
             for source in array(request,"lexicalEvidence")?{
                 let mut row=source.clone();if row.get("meaning").is_some(){return Err("E_LANGUAGE_GROUNDING: lexical meaning must be inferred from executed candidate evidence".into());}
                 let mut sources=row["sourceRoots"].as_array().ok_or("E_LANGUAGE_GROUNDING: lexical source roots")?.iter()
@@ -140,7 +155,14 @@ pub(super) fn apply(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if semantics["pure"]!=true||semantics["lexicallyClosed"]!=true{
         return Err("E_LANGUAGE_GROUNDING: grounded executable concept must remain isolated and closed".into());
     }
+    if let Some(projection)=meaning.get("inputProjection"){
+        if !engineering::source_projection::matches(projection,&request["input"])?{
+            return Ok(json!({"state":"unresolved","result":null,"blocker":{"kind":"source-input-projection","detail":"input falls outside retained original source argument types"},"receipt":{"stepsThisGrant":0},"executionPerformed":false,
+                "programDigest":meaning["programDigest"],"evidenceDigest":meaning["evidenceDigest"],"sourceEvidence":candidates[0].sources,"externalEffectsAuthorized":false}));
+        }
+    }
     let mut identity=json!({"model":model.revision,"lexeme":lexeme,"program":meaning["programDigest"],"input":request["input"]});
+    if let Some(projection)=meaning.get("inputProjection"){identity["inputProjection"]=projection.clone();}
     if let Some(pin)=request.get("evidenceDigest"){identity["evidenceDigest"]=pin.clone();}
     let binding=digest("control-language-apply-grounding",&identity)?;
     let state=if let Some(checkpoint)=request.get("checkpoint"){

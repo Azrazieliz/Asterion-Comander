@@ -82,7 +82,7 @@ fn roles(jobs:&[Value],base:&Value,cancel:&AtomicBool)->Result<BTreeMap<String,S
 fn source_label(q:&Value,job:&Value)->Result<Value,String>{
     let entry=&job["entry"];let symbol=nonempty(entry,"symbol")?;
     let files=q["snapshot"]["files"].as_array().ok_or("E_SOURCE: repository learning source units")?;
-    let mut units=files.iter().filter(|row|if entry["language"]=="rust"{row["path"]==entry["path"]}else{row["module"]==entry["module"]});
+    let mut units=files.iter().filter(|row|if matches!(entry["language"].as_str(),Some("rust"|"java")){row["path"]==entry["path"]}else{row["module"]==entry["module"]});
     let source=units.next().ok_or("E_SOURCE: original named source entry missing")?;
     if units.next().is_some(){return Err("E_SCOPE: ambiguous original named source entry".into());}
     let sha=python_source::raw_digest(source["source"].as_str().ok_or("E_SOURCE: original source label provenance")?);

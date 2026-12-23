@@ -19,7 +19,6 @@ fn suspended(state:&Value,blocker:Value)->Result<Value,String>{
         "progress":{"stage":state["phase"],"quanta":state["quanta"]},"externalEffectsAuthorized":false,"activationAuthorized":false}))
 }
 pub(crate) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
-    if q["entry"]["language"]=="java"{return Err("E_UNSUPPORTED: Java concept acquisition requires retained input projection across successors".into());}
     if q.get("candidates").is_some(){return Err("E_SCOPE: original repository grounding constructs its candidate from exact source only".into());}
     let model=match q.get("model"){
         Some(model)=>model.clone(),
@@ -45,9 +44,7 @@ pub(crate) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if state["phase"]=="link"{
         let fit=super::observations(required(q,"observations")?,true)?;
         let evaluation=super::observations(required(q,"evaluation")?,false)?;
-        if q["entry"]["language"]=="rust"{
-            super::rust_repository::validate_inputs(&q["snapshot"],&q["entry"],fit.iter().chain(&evaluation).map(|row|&row.input))?;
-        }
+        let rust_projection=if q["entry"]["language"]=="rust"{Some(super::source_projection::rust(&super::rust_repository::validate_inputs(&q["snapshot"],&q["entry"],fit.iter().chain(&evaluation).map(|row|&row.input))?)?)}else{None};
         let linked=match repository::import(&json!({"snapshot":q["snapshot"],"entry":q["entry"],"grant":grant}),cancel){
             Ok(linked)=>linked,
             Err(error) if error.starts_with("E_CANCELLED:")=>return suspended(&state,json!({"kind":"interrupted"})),
@@ -75,6 +72,11 @@ pub(crate) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         state["candidate"]=json!({"program":linked["program"],"trainingRoots":roots});
         state["sourceIdentity"]=json!({"entry":q["entry"],"snapshotDigest":linked["snapshotDigest"],"closureDigest":linked["closureDigest"],
             "programDigest":linked["programDigest"],"sourceClosure":linked["sourceClosure"],"sourceRoots":roots});
+        if q["entry"]["language"]=="java"{
+            let projection=super::source_projection::java(&linked["originalEntryBinding"])?;
+            for row in fit.iter().chain(&evaluation){if !super::source_projection::matches(&projection,&row.input)?{return Err("E_SCOPE: original Java grounding evidence is outside source input projection".into());}}
+            state["candidate"]["inputProjection"]=projection.clone();state["sourceIdentity"]["inputProjection"]=projection;
+        }else if let Some(projection)=rust_projection{state["candidate"]["inputProjection"]=projection.clone();state["sourceIdentity"]["inputProjection"]=projection;}
         state["phase"]=json!("ground");
         return suspended(&state,Value::Null);
     }

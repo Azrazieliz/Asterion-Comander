@@ -91,8 +91,19 @@ public final class ControlRepositoryAcquisitionJniTest {
         JSONArray entries=maintained.getJSONArray("entries");for(int i=0;i<entries.length();i++){JSONObject item=entries.getJSONObject(i);
             if("tag".equals(item.getJSONObject("entry").opt("symbol")))assessed="original-contracts-assessed".equals(item.opt("state"));}
         check(assessed&&!maintained.getBoolean("publicationAuthorized"),"Actual JNI Java maintenance failed to assess original source: "+maintained.optJSONArray("entries"));
+        String learnedId=runtime.submitContractGrounding(contracts,ControlCognitiveTasks.requestSha256(recovered),cases.getJSONObject(0).getString("sourceRoot"),"TagNative","en","","");
+        JSONObject learnedTask=await(tasks(runtime),learnedId),learned=learnedTask.getJSONObject("result"),model=learned.getJSONObject("model");
+        String lexeme=learnedTask.getJSONObject("request").getJSONArray("lexicalEvidence").getJSONObject(0).getString("lexeme");
+        JSONObject concept=model.getJSONObject("lexicalMeanings").getJSONArray(lexeme).getJSONObject(0).getJSONObject("value");
+        check("grounded-within-observations".equals(learned.opt("state"))&&"java".equals(concept.getJSONObject("inputProjection").getString("sourceLanguage"))&&!learned.getBoolean("activationAuthorized"),"Actual original Java source grounding omitted its typed projection");
+        JSONObject application=new JSONObject().put("operation","cognition.language.apply_grounded").put("model",model).put("lexeme",lexeme).put("programDigest",concept.getString("programDigest")).put("evidenceDigest",concept.getString("evidenceDigest"))
+            .put("input",new JSONObject().put("ready",false).put("name","Delta")).put("grant",new JSONObject().put("steps",1000).put("memoryBytes",256L<<20));
+        JSONObject valid=NativeControlKernel.call(application);
+        check("completed".equals(valid.opt("state"))&&"off:Delta".equals(valid.opt("result")),"Actual acquired Java source concept did not solve a new input");
+        application.put("input",new JSONObject().put("ready","false").put("name","Delta"));JSONObject invalid=NativeControlKernel.call(application);
+        check("unresolved".equals(invalid.opt("state"))&&!invalid.getBoolean("executionPerformed")&&"source-input-projection".equals(invalid.getJSONObject("blocker").getString("kind")),"Acquired source program executed an input outside its original typed projection");
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",service.sourceId()));
-        check(!admission.lease().current(),"Revoking a Java source retained its reviewed namespace lease");
+        check(!admission.lease().current()&&!runtime.repositoryGroundingBases("Repository integration").toString().contains(learnedId),"Revoking a Java source retained its reviewed namespace or acquired mechanism lease");
     }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual Rust JNI library is unavailable");

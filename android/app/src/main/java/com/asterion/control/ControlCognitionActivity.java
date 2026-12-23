@@ -769,7 +769,7 @@ public final class ControlCognitionActivity extends Activity {
             addAction(actions,"Run function locally",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryExecutionTask(id,report);});
             addAction(actions,"Recover test contracts",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryContractsTask(id,report);});
             addAction(actions,"Maintain from original tests",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryMaintenanceTask(id,report);});
-            if(!repositoryEntries(report).isEmpty())addAction(actions,"Learn repository mechanisms",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryConceptTask(id,task,report);});
+            if(!repositoryEntries(report,true).isEmpty())addAction(actions,"Learn repository mechanisms",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryConceptTask(id,task,report);});
         }
         if(ControlRepositoryAcquisition.MAINTENANCE_OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject maintenance&&
             "maintenance-assessment-completed".equals(maintenance.opt("state"))&&Boolean.TRUE.equals(maintenance.opt("complete"))&&maintenance.optInt("assessedRevisionProposals")>0){
@@ -778,16 +778,14 @@ public final class ControlCognitionActivity extends Activity {
         if(ControlRepositoryAcquisition.CONTRACT_OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject contracts&&
             "contracts-discovered".equals(contracts.opt("state"))&&Boolean.TRUE.equals(contracts.opt("complete"))&&contracts.optJSONArray("contracts")!=null&&contracts.optJSONArray("contracts").length()>1){
             addAction(actions,"Repair from test contracts",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repairFromContracts(id,contracts);});
-            if(contracts.optJSONObject("entry")==null||!"java".equals(contracts.optJSONObject("entry").opt("language")))
-                addAction(actions,"Learn source mechanism",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)
+            addAction(actions,"Learn source mechanism",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)
                     chooseContractFit(contracts,"Choose fitting source for mechanism",root->repositoryMechanismGrounding(task,contracts,root));});
         }
         if(ControlRepositoryAcquisition.EXECUTE_OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject computation&&
             "completed".equals(status)&&"repository-computed".equals(computation.opt("state"))&&Boolean.TRUE.equals(computation.opt("sourceExecutionObserved"))&&
             Boolean.FALSE.equals(computation.opt("ambientCodeExecuted"))&&request!=null){
             addAction(actions,"Correct this behavior",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryExecutionCorrection(task,computation);});
-            if(request.optJSONObject("entry")==null||!"java".equals(request.optJSONObject("entry").opt("language")))
-                addAction(actions,"Learn reusable mechanism",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryExecutionGrounding(task,computation);});
+            addAction(actions,"Learn reusable mechanism",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryExecutionGrounding(task,computation);});
         }
         addAction(actions,"Evidence",()->{
             if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)showEvidence(objective,task,new WorkEvidence(index));

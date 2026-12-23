@@ -1488,3 +1488,30 @@ fn unfamiliar_relation_can_propose_an_independently_replayed_source_pattern_with
     q["facts"][2]["sources"]=json!(["record/a","record/c"]);
     let overlap=finish(q,20000);assert!(overlap["answers"]["analogicalHypothesis"].is_null());
 }
+#[test]
+fn exact_source_argument_projections_survive_native_grounding_and_successor_models(){
+    let snapshot=json!({"repositoryId":"owner/typed-source-concepts","revision":"original","files":[
+        {"path":"app/Echo.java","source":"package app; class Echo { static String echo(String text){return text;} }"},
+        {"path":"src/echo.rs","source":"fn echo(text: &str) -> serde_json::Value { serde_json::json!(text) }"}
+    ]});
+    let entries=[("java",json!({"language":"java","path":"app/Echo.java","type":"app.Echo","symbol":"echo","parameterTypes":["String"]})),
+        ("rust",json!({"language":"rust","path":"src/echo.rs","symbol":"echo"}))];
+    let mut acquired=model();
+    for (language,entry) in entries{
+        let lexeme=format!("repo:typed-{language}");let source=format!("lexical/source-{language}");
+        let mut q=json!({"operation":"cognition.language.ground_repository","snapshot":snapshot,"entry":entry,"model":acquired,
+            "lexicalEvidence":[{"sourceWork":source,"sourceRoots":[source],"text":"Echo","lexicalSpan":[0,4],"lexeme":lexeme,"lemma":"echo","language":"en","category":"utterance","features":{"language":"en"}}],
+            "observations":[{"id":"fit","sourceRoot":format!("fit/{language}"),"partition":"fit","input":{"text":"alpha"},"output":"alpha"}],
+            "evaluation":[{"id":"held","sourceRoot":format!("held/{language}"),"partition":"evaluation","input":{"text":"beta"},"output":"beta"}],"grant":{"steps":8,"executionSteps":128,"memoryBytes":256<<20}});
+        let result=loop{let r=dispatch(q.clone()).unwrap();if r["complete"]==true{break r;}q["checkpoint"]=r["checkpoint"].clone();};
+        assert_eq!(result["state"],"grounded-within-observations");assert_eq!(result["sourceIdentity"]["inputProjection"]["shape"]["fields"]["text"]["kind"],"string");
+        acquired=result["model"].clone();
+    }
+    for language in ["java","rust"]{
+        let lexeme=format!("repo:typed-{language}");let concept=&acquired["lexicalMeanings"][&lexeme][0]["value"];
+        assert_eq!(concept["inputProjection"]["sourceLanguage"],language);
+        let base=json!({"operation":"cognition.language.apply_grounded","model":acquired,"lexeme":lexeme,"programDigest":concept["programDigest"],"evidenceDigest":concept["evidenceDigest"],"input":{"text":"gamma"},"grant":{"steps":1000,"memoryBytes":256<<20}});
+        let valid=dispatch(base.clone()).unwrap();assert_eq!(valid["state"],"completed");assert_eq!(valid["result"],"gamma");
+        let mut bad=base;bad["input"]["text"]=json!(42);let invalid=dispatch(bad).unwrap();assert_eq!(invalid["state"],"unresolved");assert_eq!(invalid["blocker"]["kind"],"source-input-projection");assert_eq!(invalid["executionPerformed"],false);
+    }
+}
