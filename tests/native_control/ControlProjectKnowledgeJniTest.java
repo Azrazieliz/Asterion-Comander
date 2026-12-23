@@ -59,6 +59,35 @@ public final class ControlProjectKnowledgeJniTest{
         JSONObject afterProbe=cognition(runtime).reviewedContext(contextProject,contextChat);
         check(beforeProbe.getString("reviewedCanonicalDigest").equals(afterProbe.getString("reviewedCanonicalDigest")),
             "An optional local retrieval probe changed the canonical conversation");
+        String screenText="Control preserves source.";
+        String screenSha=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(screenText.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        String screenRoot="reviewed-screen:"+screenSha;
+        JSONObject screenRequest=new JSONObject().put("project","Control").put("conversation_id","screen-dialogue:fixture")
+            .put("objectiveId","screen-current-model").put("requestId","screen-current-model").put("language","en").put("text","Is Nexus ready?")
+            .put("reviewedSources",new JSONArray().put(new JSONObject().put("sourceRoot",screenRoot).put("sourceRevision",screenSha)
+                .put("sourceSha256",screenSha).put("kind","document").put("text",screenText)));
+        java.util.concurrent.atomic.AtomicBoolean reuseModel=new java.util.concurrent.atomic.AtomicBoolean(true);
+        var screenScope=new ControlCognitionRuntime.ScreenLanguageScope(contextProject,contextChat,reuseModel::get);
+        JSONObject screenAnswer=runtime.answerScreenTextJob(screenRequest,null,()->false,screenScope);
+        JSONObject screenContext=screenAnswer.getJSONObject("context"),languagePin=screenContext.getJSONObject("screenLanguagePin");
+        boolean privateFact=false;JSONArray screenFacts=screenContext.getJSONObject("knowledge").getJSONArray("bases");
+        for(int i=0;i<screenFacts.length();i++){
+            JSONObject atom=screenFacts.getJSONObject(i).getJSONObject("atom");
+            if("be".equals(atom.opt("predicate"))&&atom.getJSONArray("arguments").toString().toLowerCase(java.util.Locale.ROOT).contains("nexus"))privateFact=true;
+        }
+        check(languagePin.getString("revision").equals(beforeProbe.getString("modelRevision"))&&!privateFact&&
+            ControlNativeCognition.validScreenDialogueContext(screenContext,screenRoot),
+            "Native Elysium screen model was not current or copied private conversation facts");
+        JSONObject continuedScreen=runtime.answerScreenTextJob(new JSONObject(screenRequest.toString()).put("objectiveId","screen-model-followup")
+            .put("requestId","screen-model-followup").put("text","What does Control preserve?"),screenContext,()->false,screenScope);
+        check("conditional".equals(continuedScreen.getJSONObject("answers").opt("status"))&&
+            languagePin.getString("modelDigest").equals(continuedScreen.getJSONObject("context").getJSONObject("screenLanguagePin").opt("modelDigest")),
+            "Screen continuation lost the pinned language model or original selected sample");
+        reuseModel.set(false);
+        boolean retiredModel=false;
+        try{runtime.answerScreenTextJob(screenRequest,screenContext,()->false,screenScope);}catch(SecurityException expected){retiredModel=true;}
+        check(retiredModel,"Screen dialogue reused a retained model after history reuse authorization was withdrawn");
+
         JSONObject volatileTurn=runtime.converseTransient(new JSONObject().put("operation",ControlNativeCognition.OPERATION)
             .put("project",contextProject).put("conversation_id",contextChat).put("objectiveId","volatile-focus")
             .put("requestId","volatile-focus").put("language","en").put("text","Control is ready."),null,()->false);

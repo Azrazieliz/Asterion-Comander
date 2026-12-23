@@ -1915,7 +1915,11 @@ public final class ControlCognitionRuntime {
     }
     /** Continuation of one explicitly selected accessible screen sample.
      * Never enter the saved conversation or host action resolver. */
+    record ScreenLanguageScope(String project,String conversation,java.util.function.BooleanSupplier reuseAllowed){}
     JSONObject answerScreenTextJob(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled)throws Exception{
+        return answerScreenTextJob(original,context,cancelled,null);
+    }
+    JSONObject answerScreenTextJob(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled,ScreenLanguageScope scope)throws Exception{
         JSONArray reviewed=original.optJSONArray("reviewedSources");
         JSONObject source=reviewed==null||reviewed.length()!=1?null:reviewed.optJSONObject(0);
         if(source==null||!"Control".equals(original.opt("project"))||!original.optString("conversation_id").startsWith("screen-dialogue:")||
@@ -1924,7 +1928,36 @@ public final class ControlCognitionRuntime {
             !source.optString("sourceRevision").equals(source.optString("sourceSha256"))||
             !ControlNativeCognition.validScreenDialogueContext(context,source.optString("sourceRoot")))
             throw new SecurityException("screen_dialogue_scope");
-        return transientInteraction(original,context,cancelled,this::cognitiveQuantum);
+        if(cancelled.getAsBoolean())throw new InterruptedException("screen_dialogue_retired");
+        JSONObject priorPin=context==null?null:context.optJSONObject("screenLanguagePin"),model=null;
+        if(scope!=null&&scope.reuseAllowed().getAsBoolean()&&(context==null||priorPin!=null)){
+            // Read only the current authenticated language model. Never pass
+            // the owner's canonical knowledge, utterances, discourse or
+            // selected action context into this private screen dialogue.
+            JSONObject canonical=nativeCognition.reviewedContext(scope.project(),scope.conversation());
+            if(canonical!=null)model=canonical.optJSONObject("model");
+        }
+        if(priorPin!=null&&(scope==null||!scope.reuseAllowed().getAsBoolean()||model==null||
+            !scope.project().equals(priorPin.opt("project"))||!scope.conversation().equals(priorPin.opt("conversation"))||
+            !model.getString("revision").equals(priorPin.opt("revision"))||
+            !ControlCognitiveTasks.requestSha256(model).equals(priorPin.opt("modelDigest"))))
+            throw new SecurityException("screen_dialogue_language_model_revoked");
+        final JSONObject selected=model;
+        final JSONObject pin=selected==null?null:new JSONObject().put("project",scope.project()).put("conversation",scope.conversation())
+            .put("revision",selected.getString("revision")).put("modelDigest",ControlCognitiveTasks.requestSha256(selected));
+        java.util.function.BooleanSupplier stop=()->cancelled.getAsBoolean()||pin!=null&&!scope.reuseAllowed().getAsBoolean();
+        JSONObject result=transientInteraction(original,context,stop,this::cognitiveQuantum,selected);
+        if(stop.getAsBoolean())throw new InterruptedException("screen_dialogue_retired");
+        JSONObject next=result.optJSONObject("context");
+        if(pin!=null&&next!=null){
+            JSONObject current=nativeCognition.reviewedContext(scope.project(),scope.conversation());
+            JSONObject currentModel=current==null?null:current.optJSONObject("model");
+            if(currentModel==null||!pin.getString("revision").equals(next.opt("modelRevision"))||
+                !pin.getString("modelDigest").equals(ControlCognitiveTasks.requestSha256(currentModel)))
+                throw new SecurityException("screen_dialogue_language_model_revoked");
+            next.put("screenLanguagePin",pin).put("model",selected);
+        }
+        return result;
     }
 
     private JSONObject transientInteraction(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled,

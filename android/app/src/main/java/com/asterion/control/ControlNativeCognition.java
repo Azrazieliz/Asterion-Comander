@@ -84,10 +84,22 @@ final class ControlNativeCognition {
         if(context==null)return true;
         if(!root.matches("reviewed-screen:[0-9a-f]{64}")||context.has("reviewedCanonicalRecord")||
             context.has("reviewedProjectClaimPins")||context.has("projectKnowledgePins")||context.has("reviewedNativeModelTaskId"))return false;
+        JSONObject languagePin=context.optJSONObject("screenLanguagePin"),model=context.optJSONObject("model");
+        Set<String> modelRoots=Set.of();
+        if(languagePin!=null||model!=null){
+            try{
+                if(languagePin==null||model==null||!languagePin.optString("revision").equals(model.opt("revision"))||
+                    !languagePin.optString("revision").equals(context.opt("modelRevision"))||
+                    !languagePin.optString("modelDigest").equals(ControlCognitiveTasks.requestSha256(model)))return false;
+                // These are model provenance identifiers only. No original
+                // conversation claim/source body is admitted by this test.
+                modelRoots=languageSources(model);
+            }catch(Exception invalid){return false;}
+        }
         JSONArray dependencies=context.optJSONArray("sourceDependencies");boolean found=false;
         for(int i=0;dependencies!=null&&i<dependencies.length();i++){
             Object value=dependencies.opt(i);if(!(value instanceof String id))return false;
-            if(id.equals(root))found=true;else if(id.startsWith("reviewed-"))return false;
+            if(id.equals(root))found=true;else if(id.startsWith("reviewed-")&&!modelRoots.contains(id))return false;
         }
         return found;
     }
