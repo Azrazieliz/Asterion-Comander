@@ -1021,7 +1021,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     }
     private boolean scopedPendingWork(JSONObject task,String project,String conversation){
         JSONObject request=task.optJSONObject("request");
-        return request!=null&&request.optString("operation").startsWith("cognition.")&&
+        return request!=null&&(request.optString("operation").startsWith("cognition.")||groundedOperation(request.opt("operation")))&&
             project.equals(request.optString("project","General"))&&
             (request.optString("conversation_id","").isEmpty()||conversation.equals(request.opt("conversation_id")))&&
             java.util.Set.of("queued","running","blocked","paused").contains(task.optString("status"))&&

@@ -87,9 +87,30 @@ final class ControlWorkEvidence {
         if(inputs.has("input")&&(!request.has("input")||!ControlCognitiveTasks.requestSha256(new JSONObject().put("value",inputs.get("input"))).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("value",request.get("input"))))))return null;
         return goal;
     }
+    static boolean groundedWorkOperation(Object operation){
+        return "reasoning.deduce".equals(operation)||"reasoning.counterfactual".equals(operation);
+    }
+    private static boolean proofPin(Object value){return value instanceof String text&&text.matches("[0-9a-f]{64}");}
+    /** A settled pure proof computation is an immutable report of a logical
+     * investigation. It does not authenticate its premises or enact a branch. */
+    private static boolean settledProof(JSONObject task,JSONObject request,JSONObject result){
+        if(!groundedWorkOperation(request.opt("operation"))||!"completed".equals(task.opt("status"))||
+            !"asterion.control.grounded-reasoning/1".equals(result.opt("schema"))||!"complete".equals(result.opt("status"))||
+            !Boolean.TRUE.equals(result.opt("objectiveComplete"))||result.opt("checkpoint")!=JSONObject.NULL||
+            result.has("externalEffectsAuthorized")&&!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))return false;
+        JSONObject verification=result.optJSONObject("verification"),slice=result.optJSONObject("work_slice");
+        if(verification==null||slice==null||!Boolean.TRUE.equals(verification.opt("proof_replayed"))||
+            !proofPin(verification.opt("input_digest"))||!proofPin(verification.opt("query_digest"))||
+            !"fixed_point".equals(slice.opt("stop"))||!Boolean.FALSE.equals(slice.opt("round_incomplete"))||
+            result.optJSONArray("queries")==null||result.optJSONArray("derivations")==null)return false;
+        JSONObject delta=result.optJSONObject("counterfactual");
+        return "reasoning.counterfactual".equals(request.opt("operation"))?
+            proofPin(verification.opt("branch_digest"))&&delta!=null&&Boolean.TRUE.equals(delta.opt("isolated"))&&Boolean.FALSE.equals(delta.opt("base_modified")):
+            !verification.has("branch_digest")&&!result.has("counterfactual");
+    }
     private static boolean selectable(JSONObject task,String project,String conversation)throws Exception{
         JSONObject request=task==null?null:task.optJSONObject("request"),result=task==null?null:task.optJSONObject("result");
-        if(request==null||result==null||!request.optString("operation").startsWith("cognition.")||
+        if(request==null||result==null||!request.optString("operation").startsWith("cognition.")&&!groundedWorkOperation(request.opt("operation"))||
             !project.equals(request.optString("project","General"))||
             !request.optString("conversation_id","").isEmpty()&&!conversation.equals(request.opt("conversation_id"))||
             !Set.of("completed","blocked").contains(task.optString("status"))||
@@ -98,17 +119,17 @@ final class ControlWorkEvidence {
             Boolean.TRUE.equals(result.opt("worldEffectsExecuted"))||Boolean.TRUE.equals(result.opt("authorizationPending"))||
             Boolean.TRUE.equals(result.opt("providerCompleted")))return false;
         JSONObject grounding=result.optJSONObject("grounding");
-        boolean bounded=Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||
+        boolean bounded=settledProof(task,request,result)||Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||
             Boolean.FALSE.equals(result.opt("publicationAuthorized"))||
             grounding!=null&&Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))||transitionCandidate(request,result);
-        if(!bounded||Boolean.TRUE.equals(result.opt("ambientCodeExecuted")))return false;
+        if(!bounded||Boolean.TRUE.equals(result.opt("ambientCodeExecuted"))||groundedWorkOperation(request.opt("operation"))&&!settledProof(task,request,result))return false;
         return true;
     }
     static JSONObject selection(JSONObject task,String project,String conversation)throws Exception{
         if(!selectable(task,project,conversation))return null;
         JSONObject result=task.getJSONObject("result");
         return new JSONObject().put("taskId",task.getString("id")).put("name",task.optString("objective","Native work"))
-            .put("resultDigest",ControlCognitiveTasks.requestSha256(result)).put("state",result.optString("state","settled"));
+            .put("resultDigest",ControlCognitiveTasks.requestSha256(result)).put("state",result.optString("state",result.optString("status","settled")));
     }
     /** Automatic recall is reference-only. Do not select transition
      * hypotheses, candidate model/workflow succession, original-goal
@@ -160,6 +181,47 @@ final class ControlWorkEvidence {
         JSONObject atom=new JSONObject().put("predicate",predicate).put("arguments",arguments).put("negative",false);
         facts.put(new JSONObject().put("id","work-observation:"+ControlCognitiveTasks.requestSha256(atom))
             .put("atom",atom).put("epistemic","observed").put("sources",new JSONArray().put(root)));
+    }
+    private static void observedProof(JSONArray facts,String root,JSONObject result)throws Exception{
+        JSONObject verification=result.getJSONObject("verification"),delta=result.optJSONObject("counterfactual");
+        observed(facts,root,"work_reasoning_reported_fixed_point",true);
+        observed(facts,root,"work_reasoning_reported_proof_replayed",true);
+        observed(facts,root,"work_reasoning_premises_independently_authenticated",false);
+        observed(facts,root,"work_reasoning_counterfactual",delta!=null);
+        if(delta!=null){
+            observed(facts,root,"work_reasoning_branch_digest",verification.getString("branch_digest"));
+            observed(facts,root,"work_reasoning_reported_base_modified",false);
+        }
+        JSONArray queries=result.getJSONArray("queries");
+        for(int i=0;i<queries.length();i++){
+            JSONObject row=queries.getJSONObject(i),atom=row.getJSONObject("query");
+            String status=row.getString("status");
+            JSONArray support=row.optJSONArray("support"),opposition=row.optJSONArray("opposition");
+            boolean positive=support!=null&&support.length()>0,negative=opposition!=null&&opposition.length()>0;
+            if(!row.has("support")||!row.has("opposition")||!status.equals(positive?(negative?"both":"supported"):negative?"refuted":"unknown")||
+                (!row.isNull("support")&&!positive)||(!row.isNull("opposition")&&!negative))
+                throw new SecurityException("work_reasoning_query_report_shape");
+            String query=root+":query:"+i;
+            observedArguments(facts,root,"work_reasoning_query",new JSONArray().put(root).put(query));
+            observedArguments(facts,root,"alias_of",new JSONArray().put("proof-query-"+root.substring("reviewed-work:".length(),"reviewed-work:".length()+12)+"-"+(i+1)).put(query));
+            // The atom is inert compound data. Never copy a hypothetical
+            // conclusion into the shared knowledge base as a world fact.
+            observed(facts,query,"work_reasoning_query_atom",atom.toString(),root);
+            observed(facts,query,"work_reasoning_query_status",status,root);
+            boolean hypothetical=false;
+            for(JSONArray side:new JSONArray[]{support,opposition})for(int j=0;side!=null&&j<side.length();j++){
+                JSONObject link=side.getJSONObject(j);
+                if(!(link.opt("hypothetical") instanceof Boolean)||!(link.opt("proof") instanceof String id)||id.isBlank())
+                    throw new SecurityException("work_reasoning_proof_link_shape");
+                hypothetical|=link.getBoolean("hypothetical");
+            }
+            observed(facts,query,"work_reasoning_query_has_hypothetical_support",hypothetical,root);
+            if(positive)observed(facts,query,"work_reasoning_reported_support",support.toString(),root);
+            if(negative)observed(facts,query,"work_reasoning_reported_opposition",opposition.toString(),root);
+        }
+    }
+    private static void observed(JSONArray facts,String entity,String predicate,Object value,String sourceRoot)throws Exception{
+        observedArguments(facts,sourceRoot,predicate,new JSONArray().put(entity).put(value));
     }
     private static void observedMaintenance(JSONArray facts,String root,JSONObject result)throws Exception{
         if(!"asterion.control.repository-maintenance/1".equals(result.opt("schema"))||
@@ -213,13 +275,14 @@ final class ControlWorkEvidence {
         JSONArray facts=new JSONArray();
         observed(facts,root,"work_operation",request.getString("operation"));
         observed(facts,root,"work_objective",task.optString("objective","Native work"));
-        observed(facts,root,"work_reported_state",result.optString("state","settled"));
+        observed(facts,root,"work_reported_state",result.optString("state",result.optString("status","settled")));
         if("typed-observation".equals(checked.kind())){
             observedArguments(facts,root,"alias_of",new JSONArray().put("work-"+root.substring("reviewed-work:".length(),"reviewed-work:".length()+12)).put(root));
             String objective=task.optString("objective","");
             if(!objective.isBlank())observedArguments(facts,root,"alias_of",new JSONArray().put("work "+objective).put(root));
         }
         if(result.opt("objectiveComplete") instanceof Boolean value)observed(facts,root,"work_reported_objective_complete",value);
+        if(groundedWorkOperation(request.opt("operation")))observedProof(facts,root,result);
         if("repository-computed".equals(result.opt("state"))&&Boolean.TRUE.equals(result.opt("sourceExecutionObserved"))&&
             Boolean.FALSE.equals(result.opt("ambientCodeExecuted"))&&result.has("result")){
             observed(facts,root,"work_native_computed_value",result.opt("result"));

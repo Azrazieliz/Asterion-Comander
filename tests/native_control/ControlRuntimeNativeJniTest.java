@@ -154,6 +154,7 @@ public final class ControlRuntimeNativeJniTest {
             .put("remove_sources",new JSONArray().put("clock"));
         JSONObject hypothetical=new JSONObject(request.getJSONArray("facts").getJSONObject(0).toString()).put("id","hypothetical-tick");
         request.put("add_facts",new JSONArray().put(hypothetical));
+        request.getJSONArray("queries").put(new JSONObject().put("predicate","unobserved").put("args",new JSONArray()));
         JSONObject first=runtime.execute(request);
         check("checkpointed".equals(first.opt("status"))&&first.getJSONObject("checkpoint").optString("branch_digest").matches("[0-9a-f]{64}"),
             "Native counterfactual did not provide an exact branch-bound checkpoint");
@@ -164,6 +165,40 @@ public final class ControlRuntimeNativeJniTest {
             finalProof.getJSONArray("queries").getJSONObject(0).getJSONArray("support").getJSONObject(0).getBoolean("hypothetical")&&
             finalProof.getJSONObject("counterfactual").getBoolean("isolated")&&!finalProof.getJSONObject("counterfactual").getBoolean("base_modified"),
             "Actual JNI durable counterfactual lost the original hypothetical branch or closure");
+        String chat="reasoning-proof-chat",digest=ControlCognitiveTasks.requestSha256(finalProof);
+        ControlWorkEvidence.Admission proof=runtime.reviewedAutomaticWork(id,chat,id,digest);
+        JSONObject evidence=proof.evidence();String root=evidence.getString("sourceRoot");
+        String queryRoot=root+":query:0",unknownRoot=root+":query:1";
+        boolean hypotheticalReport=false,unknownReport=false,assertedConclusion=false;
+        JSONArray facts=evidence.getJSONArray("facts");
+        for(int i=0;i<facts.length();i++){
+            JSONObject rowFact=facts.getJSONObject(i),atom=rowFact.getJSONObject("atom");JSONArray args=atom.getJSONArray("arguments");
+            hypotheticalReport|="work_reasoning_query_has_hypothetical_support".equals(atom.opt("predicate"))&&queryRoot.equals(args.opt(0))&&Boolean.TRUE.equals(args.opt(1));
+            unknownReport|="work_reasoning_query_status".equals(atom.opt("predicate"))&&unknownRoot.equals(args.opt(0))&&"unknown".equals(args.opt(1));
+            assertedConclusion|="ready".equals(atom.opt("predicate"));
+        }
+        check(hypotheticalReport&&unknownReport&&!assertedConclusion&&proof.lease().current(),
+            "Native Work proof receipt lost hypothetical/unknown distinctions or asserted a world conclusion");
+        String alias="proof-query-"+root.substring("reviewed-work:".length(),"reviewed-work:".length()+12)+"-2";
+        JSONObject question=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",id).put("conversation_id",chat)
+            .put("objectiveId","reviewed-hypothetical-query").put("requestId","reviewed-hypothetical-query").put("language","fr")
+            .put("text","Quels objets observe "+alias+" ?");
+        JSONObject proposed=runtime.converseReviewedEvidence(question,null,new JSONArray().put(evidence),proof.lease()::current,false,()->false);
+        JSONArray options=proposed.getJSONObject("capabilityPlans").getJSONArray("pendingReferenceChoices");int selected=0;
+        for(int i=0;i<options.length();i++){
+            JSONObject option=options.getJSONObject(i);JSONArray refs=option.getJSONArray("references");boolean relation=false,entity=false;
+            for(int j=0;j<refs.length();j++){
+                JSONObject ref=refs.getJSONObject(j);relation|="predicate".equals(ref.opt("semanticRole"))&&"work_reasoning_query_status".equals(ref.opt("candidateMeaning"));
+                entity|="reference".equals(ref.opt("semanticRole"))&&unknownRoot.equals(ref.opt("candidateMeaning"));
+            }
+            if(relation&&entity){selected=option.getInt("option");break;}
+        }
+        check(selected>0,"The actual settled reasoning report could not be queried through native contextual grounding");
+        JSONObject answer=runtime.converseReviewedEvidence(new JSONObject(question.toString()).put("objectiveId","reviewed-hypothetical-selected")
+            .put("requestId","reviewed-hypothetical-selected").put("language","auto").put("text","Option "+selected),
+            proposed.getJSONObject("context"),new JSONArray().put(evidence),proof.lease()::current,false,()->false);
+        check("supported".equals(answer.getJSONObject("answers").opt("status"))&&ControlCognitivePresentation.interaction(answer).text().contains("unknown")
+            &&!answer.getBoolean("externalEffectsAuthorized"),"Native Chat could not return the exact unknown reported by the isolated proof");
     }
     private static void firstGrant(ControlCognitionRuntime runtime)throws Exception{
         String id="jni-first-work";
