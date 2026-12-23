@@ -594,6 +594,28 @@ public final class ControlRepositoryAcquisitionJniTest {
         check("draft-contracts-assessed".equals(draft.opt("state"))&&draft.getBoolean("compatibilityChecksPassed")&&draft.getInt("assessedEntries")>=2&&!draft.getBoolean("publicationAuthorized"),"Actual Kotlin retained draft did not independently re-execute both original target and caller: "+draft.opt("state"));
 
     }
+    private static void originalLexicalSource(ControlCognitionRuntime runtime)throws Exception{
+        JSONObject source=NativeControlKernel.call(new JSONObject().put("operation","cognition.language.lexical_knowledge").put("requestId","original-lexical-source-lookup").put("word","employ").put("partOfSpeech","VERB").put("context","Control uses a tool").put("grant",new JSONObject().put("memoryBytes",64L<<20)));
+        check(!source.getBoolean("externalModel")&&!source.getBoolean("contextRankingQualified")&&source.getInt("synsets")==107535&&source.getJSONArray("senses").length()>0,"Actual native original word-sense bank unavailable or unqualified rank treated as established");
+        String project="Native source-grounded semantics",chat="original-lexical-source-chat";
+        JSONObject request=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project).put("conversation_id",chat).put("language","en");
+        JSONObject statement=runtime.converse(new JSONObject(request.toString()).put("objectiveId","lexical-source-original-fact").put("requestId","lexical-source-original-fact").put("text","Control uses memory."),()->false);
+        check(statement.getBoolean("objectiveComplete"),"Original grounded source statement failed");
+        JSONObject novel=runtime.converse(new JSONObject(request.toString()).put("objectiveId","lexical-source-original-query").put("requestId","lexical-source-original-query").put("text","What does Control employ?"),()->false);
+        String diagnostic=System.getenv("CONTROL_JNI_LEXICAL_OUTPUT");if(diagnostic!=null&&!diagnostic.isBlank())Files.writeString(java.nio.file.Path.of(diagnostic),novel.toString());
+        check("source-semantic-hypothesis".equals(novel.optJSONObject("answers")==null?null:novel.getJSONObject("answers").opt("status")),"Original synonym did not produce source semantic hypotheses: "+novel.opt("answers")+" / "+novel.opt("blocker"));
+        JSONArray choices=novel.getJSONObject("context").getJSONObject("discourse").getJSONObject("pendingSourceSemanticHypothesis").getJSONObject("body").getJSONArray("choices");
+        int selected=-1;
+        for(int i=0;i<choices.length();i++){JSONObject h=choices.getJSONObject(i).getJSONObject("hypothesis"),meaning=h.getJSONObject("meaningHypothesis");JSONObject atom=meaning.getJSONArray("atoms").getJSONObject(0);
+            if(!"query".equals(meaning.opt("act"))||!"use".equals(atom.opt("predicate"))||!"control".equals(atom.getJSONArray("arguments").optString(0)))continue;
+            JSONArray roles=h.getJSONArray("resolvedRoles");for(int k=0;k<roles.length();k++){JSONObject role=roles.getJSONObject(k);JSONObject p=role.optJSONObject("sourceLexicalRelationEvidence");
+                if("source-predicate-synset-hypothesis".equals(role.opt("basis"))&&p!=null&&"employ".equals(p.opt("lemma"))&&"use".equals(p.opt("member"))&&!p.getBoolean("contextualMeaningEstablished"))selected=i+1;}
+        }
+        check(selected>0,"Original lexical relation was absent from actual native ordinary question proposal: "+choices);
+        JSONObject confirmed=runtime.converse(new JSONObject(request.toString()).put("objectiveId","lexical-source-original-confirmation").put("requestId","lexical-source-original-confirmation").put("text","option "+selected),()->false);
+        if(diagnostic!=null&&!diagnostic.isBlank())Files.writeString(java.nio.file.Path.of(diagnostic+".confirmed.json"),confirmed.toString());
+        check("answered".equals(confirmed.opt("state"))&&"memory".equals(confirmed.getJSONObject("answers").getJSONArray("solutions").getJSONObject(0).getJSONObject("bindings").opt("object")),"Original source lexical candidate did not retrieve actual remembered fact after review: "+confirmed.opt("answers")+" / "+confirmed.opt("blocker"));
+    }
     private static void sourceSemanticQuestion(ControlCognitionRuntime runtime)throws Exception{
         String project="Native source-grounded semantics",chat="ordinary-source-semantic-chat";
         JSONObject request=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project).put("conversation_id",chat).put("language","en");
@@ -960,6 +982,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         if("1".equals(System.getenv("CONTROL_JNI_GREENFIELD_RECORD_ONLY"))){greenfieldRecordWorkshop(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","greenfield original nested value inputs and source-shaped record construction"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_MIXED_PRODUCT_ONLY"))){mixedProductWorkshop(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","mixed reviewed original Kotlin source and independently acquired generic language primitives"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_GREENFIELD_PRODUCT_ONLY"))){greenfieldProductWorkshop(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","greenfield original dialogue and primitive-based source construction"));return;}
+        if("1".equals(System.getenv("CONTROL_JNI_LEXICAL_SOURCE_ONLY"))){originalLexicalSource(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","original source lexical bank and contextual synonym hypotheses in native Chat"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_OPEN_PREDICATE_ONLY"))){sourceSemanticTransfer(runtime,true);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","open original new predicate learning, actual source fact, new subject transfer and revocation"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_SOURCE_TRANSFER_ONLY"))){sourceSemanticTransfer(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","three source-confirmed questions, independent held semantic frame acquisition, and original remembered answers"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_JOINT_MEANING_ONLY"))){sourceSemanticQuestion(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","ordinary previously unparsed question to source-grounded meaning clarification and remembered evidence"));return;}

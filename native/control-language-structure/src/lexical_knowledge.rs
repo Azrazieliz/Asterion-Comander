@@ -1,0 +1,125 @@
+//! On-demand original lexical and semantic relation evidence. The archive is
+//! a human-authored reference corpus, not pretrained intelligence. Exact
+//! source records remain distinct from the contextual sense ranking.
+use crate::{hash,Result};
+use serde_json::{json,Value};
+use sha2::{Digest,Sha256};
+use std::{collections::{BTreeMap,BTreeSet},io::Read,sync::{OnceLock,atomic::{AtomicBool,Ordering}}};
+mod packed{include!("original-lexical-bank-parts.rs");}
+const MANIFEST:&str=include_str!("../assets/original-lexical-bank-manifest.json");
+pub const ORIGINAL_SHA256:&str="126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597";
+pub const SOURCE_ROOT:&str="original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597";
+static INDEX:OnceLock<Result<Value>>=OnceLock::new();
+fn manifest()->Result<&'static Value>{
+    INDEX.get_or_init(||{
+        let v:Value=serde_json::from_str(MANIFEST).map_err(|e|format!("E_LEXICAL_SOURCE: {e}"))?;
+        if v["schema"]!="asterion.control.original-lexical-source-bank/1"||v["originalArchiveSha256"]!=ORIGINAL_SHA256||v["externalModel"]!=false||
+            v["exampleSentencesUsedToRank"]!=false||v["bucketCount"]!=64||v["parts"].as_array().is_none_or(|rows|rows.len()!=packed::PARTS.len()){
+            return Err("E_INTEGRITY: original lexical source manifest".into());
+        }
+        Ok(v)
+    }).as_ref().map_err(Clone::clone)
+}
+fn norm(text:&str)->String{text.replace('_'," ").split_whitespace().map(str::to_lowercase).collect::<Vec<_>>().join(" ")}
+fn terms(text:&str)->BTreeSet<String>{text.split(|c:char|!c.is_alphabetic()).filter(|s|!s.is_empty()).map(str::to_lowercase).collect()}
+fn bucket(key:&str)->usize{Sha256::digest(key.as_bytes())[0]as usize%64}
+fn cancelled(cancel:&AtomicBool)->Result<()>{if cancel.load(Ordering::Acquire){Err("E_CANCELLED: original lexical source".into())}else{Ok(())}}
+struct Cached{value:Value,estimated:u64,age:u64}
+/// Each shard is decoded independently and can be evicted. The source bank
+/// is not inflated in full at app startup or under a narrow phone grant.
+pub struct Bank{memory:u64,used:u64,age:u64,cache:BTreeMap<String,Cached>}
+impl Bank{
+    pub fn new(memory:u64)->Self{Self{memory,used:0,age:0,cache:BTreeMap::new()}}
+    fn shard(&mut self,kind:&str,key:&str,cancel:&AtomicBool)->Result<&Value>{
+        cancelled(cancel)?;let id=format!("{kind}:{}",bucket(key));self.age=self.age.saturating_add(1);
+        if !self.cache.contains_key(&id){
+            let index=manifest()?;let row=&index["buckets"][&id];
+            let number=|field:&str|row[field].as_u64().ok_or("E_INTEGRITY: lexical bucket extent".to_owned()).and_then(|n|usize::try_from(n).map_err(|_|"E_RESOURCE: lexical bucket representation".into()));
+            let part=number("part")?;let start=number("offset")?;let bytes=number("bytes")?;let raw=number("decodedBytes")?;
+            let estimate=(raw as u64).saturating_mul(8).saturating_add(bytes as u64).saturating_add(512<<10);
+            if estimate>self.memory{return Err(format!("E_RESOURCE: original lexical shard requires {estimate} bytes"));}
+            while self.used.saturating_add(estimate)>self.memory{
+                let Some(old)=self.cache.iter().min_by_key(|(_,r)|r.age).map(|(k,_)|k.clone())else{return Err("E_RESOURCE: lexical resident cache".into());};
+                self.used=self.used.saturating_sub(self.cache.remove(&old).unwrap().estimated);
+            }
+            let compressed=packed::PARTS.get(part).and_then(|p|p.get(start..start.checked_add(bytes)?)).ok_or("E_INTEGRITY: lexical shard bytes")?;
+            if row["sha256"]!=hash(compressed){return Err("E_INTEGRITY: original lexical source shard changed".into());}
+            let mut plain=Vec::with_capacity(raw);flate2::read::GzDecoder::new(compressed).take(raw as u64+1).read_to_end(&mut plain).map_err(|e|format!("E_LEXICAL_SOURCE: {e}"))?;
+            if plain.len()!=raw{return Err("E_INTEGRITY: original lexical decoded extent".into());}
+            let value:Value=serde_json::from_slice(&plain).map_err(|e|format!("E_LEXICAL_SOURCE: {e}"))?;
+            if !value.is_object(){return Err("E_INTEGRITY: original lexical shard object".into());}
+            self.used=self.used.saturating_add(estimate);
+            self.cache.insert(id.clone(),Cached{value,estimated:estimate,age:self.age});
+        }
+        let row=self.cache.get_mut(&id).unwrap();row.age=self.age;Ok(&row.value)
+    }
+    fn lexical(&mut self,key:&str,cancel:&AtomicBool)->Result<Value>{Ok(self.shard("lexemes",key,cancel)?[key].clone())}
+    fn concept(&mut self,key:&str,cancel:&AtomicBool)->Result<Value>{Ok(self.shard("synsets",key,cancel)?[key].clone())}
+    /// Score possible senses by distinctive original definition/member
+    /// words. The independently supplied examples never fit these weights.
+    /// No contextual rank is represented as an established world fact.
+    pub fn lookup(&mut self,word:&str,pos:Option<&str>,context:&str,cancel:&AtomicBool)->Result<Value>{
+        let key=norm(word);if key.is_empty(){return Err("E_LEXICAL_INPUT: nonempty original word".into());}
+        let entry=self.lexical(&key,cancel)?;let index=manifest()?;let total=index["synsets"].as_u64().ok_or("E_INTEGRITY: lexical source count")?;
+        let mut words=terms(context);for t in terms(&key){words.remove(&t);}
+        let rows=entry["senses"].as_array().cloned().unwrap_or_default();
+        let wanted=|row:&Value|match pos{
+            None|Some("any")=>true,Some("VERB"|"v")=>row["pos"]=="v",Some("NOUN"|"PROPN"|"n")=>row["pos"]=="n",
+            Some("ADJ"|"a"|"s")=>matches!(row["pos"].as_str(),Some("a"|"s")),Some("ADV"|"r")=>row["pos"]=="r",_=>false};
+        for r in rows.iter().filter(|r|wanted(r)){if let Some(lemma)=r["lemma"].as_str(){for t in terms(lemma){words.remove(&t);}}}
+        let mut weights=BTreeMap::new();for word in words{cancelled(cancel)?;let df=self.lexical(&word,cancel)?["documentFrequency"].as_u64().unwrap_or(0);
+            let weight=1+(total.saturating_add(1)/(df.saturating_add(1))).max(1).ilog2()as u64;weights.insert(word,weight);}
+        let mut senses=vec![];let mut output_bytes=0u64;for row in rows.iter().filter(|r|wanted(r)){
+            cancelled(cancel)?;let synset=row["synset"].as_str().ok_or("E_INTEGRITY: original lexical synset identity")?;
+            let source=self.concept(synset,cancel)?;if source.is_null(){return Err("E_INTEGRITY: original lexical synset unavailable".into());}
+            let words_of=|field:&str|source[field].as_array().into_iter().flatten().filter_map(Value::as_str).flat_map(terms).collect::<BTreeSet<_>>();
+            let definition=words_of("definition");let members=words_of("members");
+            let mut gloss_matches=vec![];let mut member_matches=vec![];let mut score=0u64;
+            for (term,weight) in &weights{if definition.contains(term){gloss_matches.push(term.clone());score=score.saturating_add(weight.saturating_mul(2));}
+                if members.contains(term){member_matches.push(term.clone());score=score.saturating_add(*weight);}}
+            let entry_file=row["sourceFile"].as_str().ok_or("E_INTEGRITY: original lexical entry source")?;
+            let synset_file=source["sourceFile"].as_str().ok_or("E_INTEGRITY: original lexical synset source")?;
+            let record=json!({"lexicalSense":row,"originalSynset":source,"contextScore":score,"definitionMatches":gloss_matches,"memberMatches":member_matches,
+                "originalLexicalFileSha256":index["sourceFiles"][entry_file],"originalSynsetFileSha256":index["sourceFiles"][synset_file],
+                "sourceRoot":SOURCE_ROOT,"semanticMeaningEstablished":false});
+            output_bytes=output_bytes.saturating_add(serde_json::to_vec(&record).map_err(|e|e.to_string())?.len()as u64*4);
+            if output_bytes>self.memory/2{return Err(format!("E_RESOURCE: lexical result requires {} bytes",output_bytes.saturating_mul(2)));}
+            senses.push(record);
+        }
+        senses.sort_by(|a,b|b["contextScore"].as_u64().cmp(&a["contextScore"].as_u64()).then_with(||a["lexicalSense"]["originalSenseOrdinal"].as_u64().cmp(&b["lexicalSense"]["originalSenseOrdinal"].as_u64())).then_with(||a["lexicalSense"]["sense"].as_str().cmp(&b["lexicalSense"]["sense"].as_str())));
+        let unique_rank=senses.first().is_some_and(|first|first["contextScore"].as_u64().unwrap_or(0)>0&&senses.get(1).is_none_or(|next|next["contextScore"]!=first["contextScore"]));
+        Ok(json!({"schema":"asterion.control.original-lexical-knowledge/1","originalQuery":word,"normalizedForm":key,"partOfSpeech":pos,"sourceRoot":SOURCE_ROOT,
+            "originalArchiveSha256":ORIGINAL_SHA256,"originalSource":index["originalSource"],"originalAttribution":index["originalAttribution"],"originalLicense":index["originalLicense"],
+            "lexicalKeys":index["lexicalKeys"],"synsets":total,"senses":senses,"uniqueContextRank":unique_rank,"contextRankingOnly":true,"contextRankingQualified":false,"originalExamplesUsedToRank":false,
+            "externalModel":false,"canonicalModelChanged":false,"worldFactsAsserted":false,"generalLanguageQualified":false}))
+    }
+    pub fn verify_synonym(&mut self,lemma:&str,member:&str,synset:&str,cancel:&AtomicBool)->Result<bool>{
+        let entry=self.lexical(&norm(lemma),cancel)?;let member=norm(member);
+        let source_member=entry["senses"].as_array().is_some_and(|rows|rows.iter().any(|r|r["pos"]=="v"&&r["synset"]==synset));
+        if !source_member{return Ok(false);}
+        let source=self.concept(synset,cancel)?;
+        Ok(source["partOfSpeech"]=="v"&&source["members"].as_array().is_some_and(|rows|rows.iter().any(|m|m.as_str().is_some_and(|m|norm(m)==member))))
+    }
+}
+/// The exact largest packed bucket, not a fixed lexical extent or result cap.
+pub fn minimum_verification_memory()->Result<u64>{
+    let index=manifest()?;Ok(index["buckets"].as_object().ok_or("E_INTEGRITY: lexical bucket index")?.values().map(|row|
+        row["decodedBytes"].as_u64().unwrap_or(u64::MAX).saturating_mul(8).saturating_add(row["bytes"].as_u64().unwrap_or(u64::MAX)).saturating_add(512<<10)).max().unwrap_or(0))
+}
+pub fn lookup(word:&str,pos:Option<&str>,context:&str,memory:u64,cancel:&AtomicBool)->Result<Value>{Bank::new(memory).lookup(word,pos,context,cancel)}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]
+    fn original_lexical_forms_and_semantic_relations_are_distinct_and_source_pinned(){
+        let cancel=AtomicBool::new(false);let mut bank=Bank::new(64<<20);
+        let result=bank.lookup("ran",Some("VERB"),"run a computer program",&cancel).unwrap();
+        assert_eq!(result["externalModel"],false);assert_eq!(result["generalLanguageQualified"],false);
+        assert!(result["senses"].as_array().unwrap().iter().any(|r|r["lexicalSense"]["lemma"]=="run"&&r["originalSynset"]["definition"].is_array()));
+        let use_synonym=bank.lookup("utilize",Some("VERB"),"use a tool",&cancel).unwrap();
+        let synset=use_synonym["senses"].as_array().unwrap().iter().find(|r|r["originalSynset"]["members"].as_array().unwrap().iter().any(|m|m=="use")).unwrap()["lexicalSense"]["synset"].as_str().unwrap();
+        assert!(bank.verify_synonym("utilize","use",synset,&cancel).unwrap());assert!(!bank.verify_synonym("utilize","destroy",synset,&cancel).unwrap());
+        assert!(lookup("ran",Some("VERB"),"run",4096,&cancel).unwrap_err().starts_with("E_RESOURCE"));
+    }
+}

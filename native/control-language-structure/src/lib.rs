@@ -19,6 +19,7 @@ pub mod boundary;
 pub mod discourse;
 pub mod embedded_boundary;
 pub mod morphology;
+pub mod lexical_knowledge;
 pub type Result<T>=std::result::Result<T,String>;
 const SCHEMA:&str="asterion.control.general-structure/1";
 const ROOT_TAG:&str="ROOT";

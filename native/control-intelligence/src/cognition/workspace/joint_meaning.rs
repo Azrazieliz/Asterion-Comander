@@ -85,7 +85,7 @@ fn evidence_valid(s:&Interaction,reading:&Value)->bool{
         reading["resolvedRoles"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|row|{
             match row["basis"].as_str(){
                 Some("original-acquired-form"|"original-acquired-lemma"|"learned-lemma-hypothesis"|"learned-morphology-hypothesis")=>row["lexicalEvidence"].as_array().is_some_and(|roots|!roots.is_empty()&&roots.iter().all(|root|root.as_str().is_some_and(|root|known.contains(root)))),
-                Some("source-predicate-lemma-hypothesis")=>{
+                Some("source-predicate-lemma-hypothesis"|"source-predicate-synset-hypothesis")=>{
                     // The current source (or the authenticated pending original
                     // from the immediately preceding clarification) supplies
                     // the observed lexical form, not a pre-established fact.
@@ -96,8 +96,9 @@ fn evidence_valid(s:&Interaction,reading:&Value)->bool{
                             if pending["originalUtteranceSha256"]!=asterion_store::persistence::hash(original.as_bytes())||lexical!=&json!([source]){return false;}(source,original)};
                     let Some(span)=row["sourceSpan"].as_array().filter(|v|v.len()==2)else{return false;};
                     let (Some(a),Some(b))=(span[0].as_u64().and_then(|v|usize::try_from(v).ok()),span[1].as_u64().and_then(|v|usize::try_from(v).ok()))else{return false;};
-                    (registered_utterance(source)||source.starts_with("transient:"))&&original.get(a..b).is_some_and(|text|row["originalSurface"]==text)&&
-                        row["value"].as_str().is_some_and(|value|!value.is_empty()&&value.chars().all(char::is_alphabetic))&&row["pointer"].as_str().is_some_and(|p|p.ends_with("/predicate"))
+                    let exact=(registered_utterance(source)||source.starts_with("transient:"))&&original.get(a..b).is_some_and(|text|row["originalSurface"]==text)&&
+                        row["value"].as_str().is_some_and(|value|!value.is_empty()&&value.chars().all(char::is_alphabetic))&&row["pointer"].as_str().is_some_and(|p|p.ends_with("/predicate"));
+                    exact&&(row["basis"]!="source-predicate-synset-hypothesis"||lexical_relation_valid(row))
                 },
                 Some("owner-confirmed-predicate")=>{
                     let (Some(surface),Some(value))=(row["originalSurface"].as_str(),row["value"].as_str())else{return false;};
@@ -111,6 +112,25 @@ fn evidence_valid(s:&Interaction,reading:&Value)->bool{
             }
         }))
 }
+fn lexical_relation_valid(row:&Value)->bool{
+    use control_language_structure::lexical_knowledge as lexical;
+    let proof=&row["sourceLexicalRelationEvidence"];
+    if proof["sourceRoot"]!=lexical::SOURCE_ROOT||proof["originalArchiveSha256"]!=lexical::ORIGINAL_SHA256||proof["originalSurface"]!=row["originalSurface"]||proof["member"]!=row["value"]{return false;}
+    let (Some(lemma),Some(member),Some(synset))=(proof["lemma"].as_str(),proof["member"].as_str(),proof["synset"].as_str())else{return false;};
+    let Ok(memory)=lexical::minimum_verification_memory()else{return false;};let cancel=AtomicBool::new(false);
+    let mut bank=lexical::Bank::new(memory);
+    // Synset membership is immutable original corpus evidence, not a claim
+    // of contextual equivalence. Owner review remains necessary.
+    if !bank.verify_synonym(lemma,member,synset,&cancel).unwrap_or(false){return false;}
+    let Some(surface)=row["originalSurface"].as_str()else{return false;};
+    if bank.verify_synonym(surface,member,synset,&cancel).unwrap_or(false)||surface.eq_ignore_ascii_case(lemma){return true;}
+    // An inflection absent from WordNet's original form inventory must be
+    // supported by the pinned original corpus lemma inventory. The objective
+    // analysis already admits this native structural component.
+    use control_language_structure::embedded;
+    if !embedded::loaded(){return false;}
+    embedded::model(embedded::required_memory()).ok().and_then(|model|model.semantic.as_ref()).is_some_and(|space|space.lemmas(surface).iter().any(|candidate|candidate==lemma))
+}
 /// Source aliases are admitted only through the existing lexical-context
 /// authority. Search original token-bounded mentions, preserve exact fact
 /// roots, and do not invent a lexical form for a similarly spelled entity.
@@ -120,6 +140,12 @@ pub(super) fn source_aliases(s:&Interaction,model:&control_language_structure::S
         .filter_map(|fact|fact.atom.arguments.first().and_then(Value::as_str)).map(str::to_lowercase).collect::<BTreeSet<_>>();
     let max=labels.iter().map(|label|label.len()).max().unwrap_or(0);
     let mut aliases=vec![];
+    let mut lexical_bank=control_language_structure::lexical_knowledge::Bank::new(memory/4);
+    let mut owned=BTreeSet::<String>::new();
+    for entry in s.model["grammar"]["lexemes"].as_array().into_iter().flatten().filter(|v|v["language"]=="en"&&v["category"]=="utterance"){
+        if let Some(id)=entry["id"].as_str(){for meaning in s.model["lexicalMeanings"][id].as_array().into_iter().flatten(){
+            if let Some(value)=meaning["value"].as_str(){owned.insert(value.to_owned());}}}
+    }
     for node in nodes{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: current lexical predicate proposals".into());}
         if node["partOfSpeech"]!="VERB"||node["relation"]!="root"{continue;}
         let(Some(a),Some(b),Some(token))=(node["byteSpan"][0].as_u64().and_then(|v|usize::try_from(v).ok()),node["byteSpan"][1].as_u64().and_then(|v|usize::try_from(v).ok()),node["id"].as_u64())else{continue;};
@@ -136,7 +162,28 @@ pub(super) fn source_aliases(s:&Interaction,model:&control_language_structure::S
                 for role in row["hypothesis"]["resolvedRoles"].as_array().into_iter().flatten(){if role["pointer"].as_str().is_some_and(|p|p.ends_with("/predicate")){if let Some(value)=role["value"].as_str(){learned.insert(value.to_owned());}}}}
             if !learned.is_empty(){let morphology=control_language_structure::morphology::owned(space,cancel)?;
                 for(lemma,_,_)in morphology.infer(surface,&learned,cancel)?{candidates.insert(lemma);}}
-            for lemma in candidates{if !lemma.is_empty()&&lemma.chars().all(char::is_alphabetic){aliases.push(json!({"kind":"source-predicate-hypothesis","surface":surface,"sourceSpan":[a,b],"sourceTokens":[token],"meaning":lemma,"sourceRoots":[s.source],"lexicalMeaningAcquired":false}));}}
+            for lemma in &candidates{if !lemma.is_empty()&&lemma.chars().all(char::is_alphabetic){aliases.push(json!({"kind":"source-predicate-hypothesis","surface":surface,"sourceSpan":[a,b],"sourceTokens":[token],"meaning":lemma,"sourceRoots":[s.source],"lexicalMeaningAcquired":false}));}}
+            // Author-owned lexical values may be related to an unfamiliar
+            // original verb through an exact human-authored synset. This
+            // broadens the hypotheses presented for review but does NOT
+            // treat disambiguation or synonymy as an established binding.
+            candidates.insert(surface.to_lowercase());let mut proposed=BTreeSet::new();
+            for lemma in candidates{
+                if owned.contains(&lemma){continue;}
+                let lookup=match lexical_bank.lookup(&lemma,Some("VERB"),text,cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)};
+                for sense in lookup["senses"].as_array().into_iter().flatten(){
+                    let (Some(original_lemma),Some(synset))=(sense["lexicalSense"]["lemma"].as_str(),sense["lexicalSense"]["synset"].as_str())else{continue;};
+                    for member in sense["originalSynset"]["members"].as_array().into_iter().flatten().filter_map(Value::as_str){
+                        let member=member.to_lowercase();if member==lemma||!owned.contains(&member)||!member.chars().all(char::is_alphabetic)||!proposed.insert(member.clone()){continue;}
+                        let proof=json!({"schema":"asterion.control.original-lexical-synset-hypothesis/1","originalSurface":surface,"lemma":original_lemma,"member":member,"synset":synset,
+                            "sourceRoot":control_language_structure::lexical_knowledge::SOURCE_ROOT,"originalArchiveSha256":control_language_structure::lexical_knowledge::ORIGINAL_SHA256,
+                            "originalLexicalFileSha256":sense["originalLexicalFileSha256"],"originalSynsetFileSha256":sense["originalSynsetFileSha256"],
+                            "contextScore":sense["contextScore"],"contextualMeaningEstablished":false});
+                        aliases.push(json!({"kind":"source-predicate-synset-hypothesis","surface":surface,"sourceSpan":[a,b],"sourceTokens":[token],"meaning":member,"sourceRoots":[s.source],
+                            "sourceLexicalRelationEvidence":proof,"lexicalMeaningAcquired":false}));
+                    }
+                }
+            }
         }
     }
     if labels.is_empty(){return Ok(aliases);}

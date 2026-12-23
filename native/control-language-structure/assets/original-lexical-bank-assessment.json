@@ -1,0 +1,16 @@
+{
+  "assessed": 3979,
+  "candidateCoverage": 3974,
+  "contextRankingTop1Correct": 1942,
+  "diagnostics": [],
+  "errors": 0,
+  "examplesUsedToRank": false,
+  "externalModel": false,
+  "firstSenseBaselineCorrect": 2063,
+  "generalUnderstandingQualified": false,
+  "originalHeldSentences": 3979,
+  "uniquePositiveCorrect": 476,
+  "uniquePositiveRank": 1208,
+  "contextRankingQualified": false,
+  "rankingComparison": "diagnostic context score underperformed original sense order; retain all lexical source candidates, never use as independent disambiguation"
+}

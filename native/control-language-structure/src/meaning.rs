@@ -119,7 +119,7 @@ fn candidates(model:&StructureModel,bank:&Bank,language_model:&Value,original:&s
     out.sort_by(|a,b|b["allContentGrounded"].as_bool().unwrap_or(false).cmp(&a["allContentGrounded"].as_bool().unwrap_or(false)).then(a["unresolvedRoles"].as_array().map_or(usize::MAX,Vec::len).cmp(&b["unresolvedRoles"].as_array().map_or(usize::MAX,Vec::len))).then(a["frame"].as_str().cmp(&b["frame"].as_str())));Ok(out)
 }
 #[derive(Clone)]
-struct Binding{value:Value,ids:Vec<usize>,head:usize,surface:String,span:(usize,usize),evidence:Value,basis:&'static str,alias_fact_ids:Vec<String>,morphology_evidence:Value}
+struct Binding{value:Value,ids:Vec<usize>,head:usize,surface:String,span:(usize,usize),evidence:Value,basis:&'static str,alias_fact_ids:Vec<String>,morphology_evidence:Value,lexical_relation_evidence:Value}
 fn bindings(model:&StructureModel,inventory:&LexicalIndex,slot:&Slot,original:&str,nodes:&[Value],aliases:&[Value],c:&AtomicBool)->Result<Vec<Binding>>{
     let mut result=BTreeMap::<String,Binding>::new();
     let max=inventory.maximum.get(&slot.category).copied().unwrap_or(0);
@@ -131,7 +131,7 @@ fn bindings(model:&StructureModel,inventory:&LexicalIndex,slot:&Slot,original:&s
                 let ids=nodes.iter().filter(|n|span(&n["byteSpan"]).is_some_and(|(a,b)|start<=a&&b<=end)).filter_map(|n|id(n,"id")).collect::<Vec<_>>();
                 let head=role_head(nodes,&[(start,end)]).unwrap_or_else(||ids[0]);
                 for value in values.iter().filter(|v|value_type(&v.meaning)==slot.original_type){let key=serde_json::to_string(&json!([value.meaning,ids])).map_err(|e|e.to_string())?;
-                    result.entry(key).or_insert(Binding{value:value.meaning.clone(),ids:ids.clone(),head,surface:surface.into(),span:(start,end),evidence:value.sources.clone(),basis:"original-acquired-form",alias_fact_ids:vec![],morphology_evidence:Value::Null});}
+                    result.entry(key).or_insert(Binding{value:value.meaning.clone(),ids:ids.clone(),head,surface:surface.into(),span:(start,end),evidence:value.sources.clone(),basis:"original-acquired-form",alias_fact_ids:vec![],morphology_evidence:Value::Null,lexical_relation_evidence:Value::Null});}
             }
         }
     }
@@ -142,7 +142,7 @@ fn bindings(model:&StructureModel,inventory:&LexicalIndex,slot:&Slot,original:&s
         let Some(head)=id(node,"id")else{continue;};let Some((a,b))=span(&node["byteSpan"])else{continue;};let Some(surface)=original.get(a..b)else{continue;};
         if let Some(values)=known.get(&surface.to_lowercase()){for value in values.iter().filter(|v|value_type(&v.meaning)==slot.original_type){
             let key=serde_json::to_string(&json!([value.meaning,[head]])).map_err(|e|e.to_string())?;
-            result.entry(key).or_insert(Binding{value:value.meaning.clone(),ids:vec![head],head,surface:surface.into(),span:(a,b),evidence:value.sources.clone(),basis:"original-acquired-lemma",alias_fact_ids:vec![],morphology_evidence:Value::Null});
+            result.entry(key).or_insert(Binding{value:value.meaning.clone(),ids:vec![head],head,surface:surface.into(),span:(a,b),evidence:value.sources.clone(),basis:"original-acquired-lemma",alias_fact_ids:vec![],morphology_evidence:Value::Null,lexical_relation_evidence:Value::Null});
         }}
     }}
     // A native learned inflection is a separate proposal, never exact
@@ -151,7 +151,7 @@ fn bindings(model:&StructureModel,inventory:&LexicalIndex,slot:&Slot,original:&s
         for node in nodes{cancelled(c)?;let Some(head)=id(node,"id")else{continue;};let Some((a,b))=span(&node["byteSpan"])else{continue;};let Some(surface)=original.get(a..b)else{continue;};
             for lemma in space.lemmas(surface){if let Some(values)=known.get(&lemma){for value in values.iter().filter(|v|value_type(&v.meaning)==slot.original_type){
                 let key=serde_json::to_string(&json!([value.meaning,[head]])).map_err(|e|e.to_string())?;
-                result.entry(key).or_insert(Binding{value:value.meaning.clone(),ids:vec![head],head,surface:surface.into(),span:(a,b),evidence:value.sources.clone(),basis:"learned-lemma-hypothesis",alias_fact_ids:vec![],morphology_evidence:Value::Null});
+                result.entry(key).or_insert(Binding{value:value.meaning.clone(),ids:vec![head],head,surface:surface.into(),span:(a,b),evidence:value.sources.clone(),basis:"learned-lemma-hypothesis",alias_fact_ids:vec![],morphology_evidence:Value::Null,lexical_relation_evidence:Value::Null});
             }}}
         }
     }
@@ -165,7 +165,7 @@ fn bindings(model:&StructureModel,inventory:&LexicalIndex,slot:&Slot,original:&s
             for(lemma,distinct,count)in morphology.infer(surface,&owned,c)?{if let Some(values)=known.get(&lemma){for value in values.iter().filter(|v|value_type(&v.meaning)==slot.original_type){
                 let key=serde_json::to_string(&json!([value.meaning,[head]])).map_err(|e|e.to_string())?;
                 result.entry(key).or_insert(Binding{value:value.meaning.clone(),ids:vec![head],head,surface:surface.into(),span:(a,b),evidence:value.sources.clone(),basis:"learned-morphology-hypothesis",alias_fact_ids:vec![],
-                    morphology_evidence:json!({"lemma":lemma,"distinctOriginalStems":distinct,"originalPairOccurrences":count,"sourceSemanticRevision":model.semantic.as_ref().map(|space|&space.revision)})});
+                    morphology_evidence:json!({"lemma":lemma,"distinctOriginalStems":distinct,"originalPairOccurrences":count,"sourceSemanticRevision":model.semantic.as_ref().map(|space|&space.revision)}),lexical_relation_evidence:Value::Null});
             }}}
         }
     }
@@ -181,7 +181,7 @@ fn bindings(model:&StructureModel,inventory:&LexicalIndex,slot:&Slot,original:&s
             let roots=alias["sourceRoots"].clone();let facts=alias["factIds"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>();
             if facts.is_empty(){continue;}
             let head=role_head(nodes,&[(a,b)]).unwrap_or(ids[0]);let key=serde_json::to_string(&json!([alias["meaning"],ids])).map_err(|e|e.to_string())?;
-            result.entry(key).or_insert(Binding{value:alias["meaning"].clone(),ids,head,surface:surface.into(),span:(a,b),evidence:roots,basis:"reviewed-source-alias",alias_fact_ids:facts,morphology_evidence:Value::Null});
+            result.entry(key).or_insert(Binding{value:alias["meaning"].clone(),ids,head,surface:surface.into(),span:(a,b),evidence:roots,basis:"reviewed-source-alias",alias_fact_ids:facts,morphology_evidence:Value::Null,lexical_relation_evidence:Value::Null});
         }
     }
     // A verified host source can propose an unfamiliar predicate from the
@@ -189,15 +189,15 @@ fn bindings(model:&StructureModel,inventory:&LexicalIndex,slot:&Slot,original:&s
     // It is only a lexical hypothesis until explicitly confirmed by its owner.
     if slot.original_type=="string"&&slot.pointer.starts_with("/atoms/")&&slot.pointer.ends_with("/predicate"){
         for alias in aliases{cancelled(c)?;
-            let basis=match alias["kind"].as_str(){Some("source-predicate-hypothesis")=>"source-predicate-lemma-hypothesis",Some("owner-confirmed-predicate")=>"owner-confirmed-predicate",_=>continue};
+            let basis=match alias["kind"].as_str(){Some("source-predicate-hypothesis")=>"source-predicate-lemma-hypothesis",Some("source-predicate-synset-hypothesis")=>"source-predicate-synset-hypothesis",Some("owner-confirmed-predicate")=>"owner-confirmed-predicate",_=>continue};
             let Some((a,b))=span(&alias["sourceSpan"])else{continue;};let Some(surface)=original.get(a..b).filter(|v|alias["surface"]==*v)else{continue;};
             let Some(ids)=alias["sourceTokens"].as_array().filter(|v|v.len()==1)else{continue;};let Some(head)=ids[0].as_u64().map(|n|n as usize)else{continue;};
             if token(nodes,head).is_none_or(|row|row["partOfSpeech"]!="VERB"||span(&row["byteSpan"])!=Some((a,b)))||alias["meaning"].as_str().is_none()||alias["sourceRoots"].as_array().is_none_or(Vec::is_empty){continue;}
             // Never replace an actual acquired lexical binding with a new
             // guess for the same source token.
-            if basis=="source-predicate-lemma-hypothesis"&&result.values().any(|binding|binding.ids==vec![head]&&binding.basis!="source-predicate-lemma-hypothesis"){continue;}
+            if matches!(basis,"source-predicate-lemma-hypothesis"|"source-predicate-synset-hypothesis")&&result.values().any(|binding|binding.ids==vec![head]&&!matches!(binding.basis,"source-predicate-lemma-hypothesis"|"source-predicate-synset-hypothesis")){continue;}
             let key=serde_json::to_string(&json!([alias["meaning"],[head]])).map_err(|e|e.to_string())?;
-            result.entry(key).or_insert(Binding{value:alias["meaning"].clone(),ids:vec![head],head,surface:surface.into(),span:(a,b),evidence:alias["sourceRoots"].clone(),basis,alias_fact_ids:vec![],morphology_evidence:Value::Null});
+            result.entry(key).or_insert(Binding{value:alias["meaning"].clone(),ids:vec![head],head,surface:surface.into(),span:(a,b),evidence:alias["sourceRoots"].clone(),basis,alias_fact_ids:vec![],morphology_evidence:Value::Null,lexical_relation_evidence:alias["sourceLexicalRelationEvidence"].clone()});
         }
     }
     Ok(result.into_values().collect())
@@ -259,7 +259,8 @@ fn joint_hypotheses(model:&StructureModel,bank:&Bank,language_model:&Value,origi
                 let destination=meaning.pointer_mut(&slot.pointer).ok_or("E_SEMANTIC_FRAME: joint template changed")?;*destination=binding.value.clone();
                 all_exact&=binding.basis=="original-acquired-form";all_source_grounded&=matches!(binding.basis,"original-acquired-form"|"original-acquired-lemma"|"reviewed-source-alias"|"owner-confirmed-predicate");
                 let observed=path(nodes,state.predicate,binding.head).unwrap_or_default();
-                resolved.push(json!({"pointer":slot.pointer,"sourceTokens":binding.ids,"sourceSpan":[binding.span.0,binding.span.1],"originalSurface":binding.surface,"value":binding.value,"basis":binding.basis,"lexicalEvidence":binding.evidence,"aliasFactIds":binding.alias_fact_ids,"morphologyEvidence":binding.morphology_evidence,"expectedDependencyPath":slot.path,"observedDependencyPath":observed}));
+                let mut role=json!({"pointer":slot.pointer,"sourceTokens":binding.ids,"sourceSpan":[binding.span.0,binding.span.1],"originalSurface":binding.surface,"value":binding.value,"basis":binding.basis,"lexicalEvidence":binding.evidence,"aliasFactIds":binding.alias_fact_ids,"morphologyEvidence":binding.morphology_evidence,"expectedDependencyPath":slot.path,"observedDependencyPath":observed});
+                if !binding.lexical_relation_evidence.is_null(){role["sourceLexicalRelationEvidence"]=binding.lexical_relation_evidence.clone();}resolved.push(role);
             }
             // Functional words must have actual original witnesses. In
             // particular, negation, modality, conditions, time and other
