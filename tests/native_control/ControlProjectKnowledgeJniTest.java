@@ -119,6 +119,32 @@ public final class ControlProjectKnowledgeJniTest{
         check(refused,"Revoked project knowledge remained usable in previously reviewed shared context");
         JSONObject after=question(runtime,project,"knowledge-after-forget");
         check(claims(after,root)==0,"Forgotten conditional claims were silently reacquired from stale context");
+        // Original owner assertions through the actual durable native path;
+        // the next reviewed turn has an unfamiliar French reference, and the
+        // owner's short clarification must recheck the same original query.
+        String referenceConversation="contextual-reference-chat";
+        for(String statement:java.util.List.of("Control reads source.","Nexus reads Knowledge.")){
+            JSONObject assertion=runtime.converse(new JSONObject().put("objectiveId","reference-assert:"+java.util.UUID.randomUUID())
+                .put("conversation_id",referenceConversation).put("project",project).put("language","en").put("text",statement),()->false);
+            check(assertion.optBoolean("objectiveComplete"),"Original native owner assertion did not become available");
+        }
+        JSONObject referenceRequest=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project)
+            .put("conversation_id",referenceConversation).put("objectiveId","contextual-reference-unknown").put("requestId","contextual-reference-unknown")
+            .put("language","fr").put("text","Quels objets lit Nova ?");
+        JSONObject proposedReference=runtime.converseReviewedEvidence(referenceRequest,null,new JSONArray(),()->true,true,()->false);
+        JSONArray referenceChoices=proposedReference.getJSONObject("capabilityPlans").getJSONArray("pendingReferenceChoices");
+        boolean controlChoice=false;for(int i=0;i<referenceChoices.length();i++)controlChoice|="control".equalsIgnoreCase(referenceChoices.getJSONObject(i).optString("label"));
+        check(controlChoice&&!proposedReference.getBoolean("objectiveComplete"),"Ordinary native source context could not offer the original unknown reference");
+        JSONObject selectedReference=runtime.converseReviewedEvidence(new JSONObject(referenceRequest.toString()).put("objectiveId","contextual-reference-owner-selection")
+            .put("requestId","contextual-reference-owner-selection").put("language","auto").put("text","Control"),
+            proposedReference.getJSONObject("context"),new JSONArray(),()->true,false,()->false);
+        check("owner-selected-contextual-reference".equals(selectedReference.getJSONObject("contextInterpretation").opt("basis"))&&
+            "supported".equals(selectedReference.getJSONObject("answers").opt("status"))&&!selectedReference.getBoolean("externalEffectsAuthorized")&&
+            selectedReference.getJSONObject("context").optString("modelRevision").equals(proposedReference.getJSONObject("context").optString("modelRevision")),
+            "An actual short owner clarification failed to recheck the original native source-backed question");
+        ControlCognitivePresentation.Reply referenceReply=ControlCognitivePresentation.interaction(selectedReference);
+        check(referenceReply.text().contains("selected reference")&&referenceReply.text().contains("source")&&
+            !selectedReference.getBoolean("objectiveComplete"),"Actual source-grounded temporary interpretation was not accurately presented to Chat");
         // A selected image is translated by its real measurement code into
         // typed observations in exactly the same native workspace as other sources.
         byte[] sample={0,0,0,-1,-1,-1,0,0,0,-1,-1,-1};

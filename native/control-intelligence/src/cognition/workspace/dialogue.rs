@@ -673,10 +673,14 @@ fn self_repair_lead(speaker:&str,verb:&str)->bool{
 // An unresolved pronoun is a suspended interpretation, never a new fact.
 // Keep its source in this discourse only; the next answer must select one
 // of the offered referents. No authority or executable plan is retained.
-fn clarification(s:&Interaction)->Option<(String,Value)>{
-    let pending=&s.discourse["clarification"];
-    let options=pending["detail"]["options"].as_array()?;
-    let text=s.text.trim().trim_end_matches(['.','!']).trim();
+// General exact/ordinal selection over a previously offered finite set.
+// A duplicate label never silently selects one of its different meanings.
+fn unique_exact(options:&[Value],name:&str)->Option<usize>{
+    let mut matched=options.iter().enumerate().filter(|(_,v)|v.as_str()==Some(name));
+    let (at,_)=matched.next()?;matched.next().is_none().then_some(at)
+}
+pub(super) fn select_option(text:&str,options:&[Value])->Option<usize>{
+    let text=text.trim().trim_end_matches(['.','!']).trim();
     // Keep the original spelling for exact identity matching; only the
     // ordinal syntax is normalized. Reuse the same repair cue as compose.
     let name=text.split_once(char::is_whitespace).and_then(|(speaker,rest)|{
@@ -695,12 +699,18 @@ fn clarification(s:&Interaction)->Option<(String,Value)>{
         "former" if options.len()==2=>0,"latter" if options.len()==2=>1,
         _=>{
             if let Some(at)=numbered{at}
-            else if let Some(at)=options.iter().position(|v|v.as_str()==Some(name)){at}else{
+            else if let Some(at)=unique_exact(options,name){at}else{
                 let mut matches=options.iter().enumerate().filter(|(_,v)|v.as_str().is_some_and(|value|value.eq_ignore_ascii_case(name)));
                 let (at,_)=matches.next()?;if matches.next().is_some(){return None;}at
             }
         },
     };
+    options.get(at)?.as_str()?;Some(at)
+}
+fn clarification(s:&Interaction)->Option<(String,Value)>{
+    let pending=&s.discourse["clarification"];
+    let options=pending["detail"]["options"].as_array()?;
+    let at=select_option(&s.text,options)?;
     let value=options.get(at)?.as_str()?;
     Some((pending["text"].as_str()?.to_owned(),json!({"value":value,
         "slot":pending["detail"]["slot"],"kind":pending["detail"]["kind"],"surface":pending["detail"]["surface"],"mention":pending["detail"]["mention"],"source":pending.get("requestSource").unwrap_or(&pending["source"])})))

@@ -5,7 +5,8 @@ use super::*;
 
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Template {patterns:Vec<Value>,references:BTreeMap<String,Value>,
-    #[serde(default,skip_serializing_if="is_false")] read_only:bool}
+    #[serde(default,skip_serializing_if="is_false")] read_only:bool,
+    #[serde(default,skip_serializing_if="Option::is_none")] query_meaning:Option<Value>}
 fn is_false(value:&bool)->bool{!*value}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Frame {pattern:usize,next_fact:usize,bindings:Bindings,supports:Vec<usize>}
@@ -72,7 +73,17 @@ impl Search{
             let mut refs=BTreeMap::new();let mut names=BTreeMap::new();let mut occupied=semantic::variables(meaning);
             let patterns=atoms.iter().map(|atom|abstract_reference(&json!({"predicate":atom["predicate"],"arguments":atom.get("arguments").or_else(||atom.get("args")).cloned().unwrap_or(json!([])),"negative":atom["negative"].as_bool().unwrap_or(false)}),&mut occupied,&mut names,&mut refs)).collect::<Result<Vec<_>,_>>()?;
             let read_only=meaning["act"]=="query"&&atoms.iter().all(|atom|atom["predicate"].is_string());
-            if !refs.is_empty()&&unique.insert(digest("control.interaction.lexical-context-template",&json!({"patterns":patterns,"references":refs,"readOnly":read_only}))?){templates.push(Template{patterns,references:refs,read_only});}
+            // Preserve all parts of the original query (not just one fact's
+            // arguments). A reference in another semantic role must also
+            // obtain a value before the whole candidate can be offered.
+            let query_meaning=if read_only{
+                let mut abstracted=abstract_reference(meaning,&mut occupied,&mut names,&mut refs)?;
+                abstracted["atoms"]=json!(patterns);
+                Some(abstracted)
+            }else{None};
+            if !refs.is_empty()&&unique.insert(digest("control.interaction.lexical-context-template",&json!({"patterns":patterns,"references":refs,"readOnly":read_only,"queryMeaning":query_meaning}))?){
+                templates.push(Template{patterns,references:refs,read_only,query_meaning});
+            }
         }
         Ok(Self{schema:"asterion.control.lexical-context/1".into(),knowledge_revision:s.knowledge.revision.clone(),templates,current:0,stack:vec![],candidates:vec![],seen:BTreeSet::new(),work:0,digest:String::new()})
     }
@@ -109,6 +120,18 @@ impl Search{
                     // unambiguous aliases may support separate conditional
                     // read-only queries. Never learn them by structural guess.
                     if template.read_only&&!conditional&&!conflicting&&references.len()==template.references.len(){
+                        // This remains a candidate only until the owner
+                        // explicitly chooses its whole reference binding.
+                        if let Some(meaning)=&template.query_meaning{
+                            let mut confirmed=Bindings::new();
+                            for name in template.references.keys(){
+                                confirmed.insert(name.clone(),semantic::substitute(&json!({"var":name}),&frame.bindings)?);
+                            }
+                            let candidate=semantic::substitute(meaning,&confirmed)?;
+                            if candidate["act"]=="query"&&atoms(&candidate).is_ok(){
+                                output["confirmableReadOnlyQuery"]=candidate;
+                            }
+                        }
                         let mut exact=Bindings::new();let mut alias_roots=BTreeSet::new();let mut alias_ids=vec![];let mut resolved=true;
                         for (name,original) in &template.references{
                             let Some(surface)=original["surface"].as_str()else{resolved=false;break;};
@@ -141,6 +164,92 @@ impl Search{
         }
         self.work=self.work.checked_add(1).ok_or("E_RESOURCE: contextual role work counter")?;Ok(true)
     }
+}
+const PENDING:&str="pendingContextualReference";
+const PENDING_SCHEMA:&str="asterion.control.contextual-reference-clarification/1";
+pub(super) fn clear_pending(s:&mut Interaction){if let Some(row)=s.discourse.as_object_mut(){row.remove(PENDING);}}
+pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
+    s.discourse[PENDING]["body"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str)
+}
+fn remember(s:&mut Interaction,candidates:&[Value])->Result<(),String>{
+    clear_pending(s);
+    let mut unique=BTreeMap::<String,Value>::new();
+    for row in candidates{
+        let Some(query)=row.get("confirmableReadOnlyQuery")else{continue;};
+        let Some(refs)=row["referenceCandidates"].as_array().filter(|r|!r.is_empty())else{continue;};
+        let mut labels=Vec::new();
+        for reference in refs{
+            let Some(surface)=reference["surface"].as_str()else{continue;};
+            let value=&reference["candidateMeaning"];
+            let rendered=value.as_str().map(str::to_owned).unwrap_or_else(||value.to_string());
+            if rendered.is_empty()||rendered.chars().any(|c|c.is_control())||surface.chars().any(|c|c.is_control()){continue;}
+            labels.push(if refs.len()==1{rendered}else{format!("{surface}: {rendered}")});
+        }
+        if labels.len()!=refs.len(){continue;}
+        let key=digest("control.contextual-reference-choice",&json!({"query":query,"references":refs}))?;
+        let sources=row["sourceRoots"].as_array().cloned().unwrap_or_default();
+        let facts=row["matchedFacts"].as_array().cloned().unwrap_or_default();
+        if sources.is_empty()||facts.is_empty(){continue;}
+        let choice=unique.entry(key).or_insert_with(||json!({"label":labels.join("; "),"query":query,"references":refs,"sourceRoots":[],"matchedFacts":[]}));
+        for (field,values) in [("sourceRoots",sources),("matchedFacts",facts)]{
+            let target=choice[field].as_array_mut().ok_or("E_INVARIANT: contextual reference source")?;
+            for value in values{if !target.contains(&value){target.push(value);}}
+        }
+    }
+    let mut choices=unique.into_values().collect::<Vec<_>>();
+    choices.sort_by_key(|row|(row["label"].as_str().unwrap_or("").to_owned(),row["query"].to_string()));
+    if choices.is_empty(){return Ok(());}
+    let mut sources=choices.iter().flat_map(|row|row["sourceRoots"].as_array().into_iter().flatten().cloned()).collect::<Vec<_>>();
+    sources.push(json!(s.source));sources.sort_by_key(Value::to_string);sources.dedup();
+    let body=json!({"schema":PENDING_SCHEMA,"originalSource":s.source,"modelRevision":s.model["revision"],"language":s.language,
+        "time":s.time,"choices":choices,"sourceDependencies":sources});
+    let pin=digest("control.pending-contextual-reference",&body)?;
+    if !s.discourse.is_object(){s.discourse=json!({});}
+    s.discourse[PENDING]=json!({"body":body,"digest":pin});
+    s.capability_plans["pendingReferenceChoices"]=json!(choices.iter().enumerate().map(|(i,row)|json!({
+        "option":i+1,"label":row["label"],"references":row["references"],"externalEffectsAuthorized":false})).collect::<Vec<_>>());
+    Ok(())
+}
+/// Only a direct selection of the exact pending option may reuse the prior
+/// structural hypothesis. The independently evaluated query remains read-only
+/// and no lexical or world fact is installed from this temporary binding.
+pub(super) fn interpret_pending(s:&mut Interaction,grant:&Value)->Result<bool,String>{
+    let Some(record)=s.discourse.get(PENDING).cloned()else{return Ok(false);};
+    let body=&record["body"];
+    if body["schema"]!=PENDING_SCHEMA||record["digest"]!=digest("control.pending-contextual-reference",body)?||
+        body["originalSource"].as_str().is_none_or(str::is_empty){return Err("E_EVIDENCE: pending contextual reference identity changed".into());}
+    let choices=body["choices"].as_array().filter(|v|!v.is_empty()).ok_or("E_EVIDENCE: pending reference choices")?;
+    let labels=choices.iter().map(|row|row["label"].clone()).collect::<Vec<_>>();
+    let Some(index)=dialogue::select_option(&s.text,&labels)else{return Ok(false);};
+    if body["modelRevision"]!=s.model["revision"]{
+        clear_pending(s);reject(s,"contextual-reference-revoked",json!({"originalReferenceStillCurrent":false,"needsNewRequest":true}));return Ok(true);
+    }
+    let choice=&choices[index];let time:Option<i64>=decode(&body["time"],"original reference time")?;
+    let facts=choice["matchedFacts"].as_array().ok_or("E_EVIDENCE: contextual reference support")?;
+    let mut roots=BTreeSet::new();
+    for id in facts{
+        let witness=s.knowledge.bases.iter().find(|f|id.as_str()==Some(f.id.as_str())&&f.valid.contains(time)&&!f.epistemic.conditional());
+        let Some(witness)=witness else{clear_pending(s);reject(s,"contextual-reference-revoked",json!({"originalReferenceStillCurrent":false,"needsNewRequest":true}));return Ok(true);};
+        roots.extend(witness.sources.iter().cloned());
+    }
+    let expected:BTreeSet<String>=decode(&choice["sourceRoots"],"contextual reference roots")?;
+    if roots.is_empty()||roots!=expected{clear_pending(s);reject(s,"contextual-reference-revoked",json!({"originalReferenceStillCurrent":false}));return Ok(true);}
+    let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+    let needed=crate::cognition::engineering::resident_bytes(&json!(s))?.saturating_mul(8).saturating_add(crate::cognition::engineering::resident_bytes(choice)?.saturating_mul(4));
+    if needed>memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":needed});return Ok(true);}
+    let mut meaning=choice["query"].clone();
+    if meaning["act"]!="query"||atoms(&meaning)?.is_empty(){return Err("E_EVIDENCE: contextual reference is not a read-only query".into());}
+    let original=body["originalSource"].as_str().unwrap().to_owned();roots.insert(original.clone());roots.insert(s.source.clone());
+    meaning["composition"]=json!(SOURCE_REFERENCE);meaning["operandSources"]=json!(roots);
+    meaning["clarifiedBy"]=json!({"source":original,"referenceSources":roots,"ownerSelectionSource":s.source,
+        "choice":choice["label"],"choiceDigest":record["digest"],"lexicalMeaningAcquired":false,"externalEffectsAuthorized":false});
+    s.time=time;if let Some(language)=body["language"].as_str(){s.language=language.into();}
+    s.meaning=meaning.clone();s.interpretations=json!([{"meaning":meaning,"utteranceSource":s.source,"interpretationAuthority":"owner-selected-source-reference"}]);
+    s.capability_plans=json!({"contextualMeaningIsAcquired":false,"contextualExactReferenceInterpretation":{
+        "state":"owner-selected-read-only","sourceRoots":roots,"lexicalMeaningAcquired":false,"actualMeaningKnown":false,
+        "referenceAuthorities":["owner-selected-contextual-reference"],"originalSource":original}});
+    clear_pending(s);s.pending=None;s.answers=Value::Null;s.blocker=Value::Null;s.phase="reason".into();
+    experience(s,"semantic.contextual-reference-clarification",1,Some(true),Value::Null);Ok(true)
 }
 pub(super) fn start(s:&Interaction,hypotheses:&Value)->Result<Value,String>{let mut state=Search::start(s,hypotheses)?;state.seal()?;serde_json::to_value(state).map_err(|e|e.to_string())}
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
@@ -178,6 +287,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
                 s.phase="reason".into();s.blocker=Value::Null;return Ok(());
             }
         }
+        remember(s,&state.candidates)?;
         reject(s,"linguistic-acquisition-required",json!({"learningObjectiveCount":s.answers["learningObjectiveCount"],"contextualCandidateCount":state.candidates.len(),"actualMeaningKnown":false}));
     }else{
         state.seal()?;s.pending=Some(serde_json::to_value(state).map_err(|e|e.to_string())?);s.blocker=if blocker.is_null(){json!({"kind":"renewable-work-grant"})}else{blocker};

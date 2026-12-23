@@ -1211,6 +1211,33 @@ fn written_unfamiliar_identifier_can_support_read_only_source_reference_reasonin
 }
 
 #[test]
+fn explicit_owner_reference_choice_rechecks_original_query_without_learning_its_unknown_word(){
+    let mut q=request("Quels objets lit Nova ?","context/owner-reference-original");q["language"]=json!("fr");
+    q["facts"]=json!([fact("other-read","read",json!(["Other","source"]),false,"project/other-reference"),
+        fact("spare-read","read",json!(["Spare","knowledge"]),false,"project/spare-reference")]);
+    let first=finish(q,20000);
+    assert_eq!(first["state"],"unresolved","{}",brief(&first));
+    let choices=first["capabilityPlans"]["pendingReferenceChoices"].as_array().expect("native structural candidates must offer the original query reference");
+    assert!(choices.iter().any(|row|row["label"]=="Other")&&choices.iter().any(|row|row["label"]=="Spare"),"{choices:?}");
+    let mut selected=request("Other","context/owner-reference-selected");
+    selected["knowledge"]=first["context"]["knowledge"].clone();selected["discourse"]=first["context"]["discourse"].clone();
+    let answer=finish(selected.clone(),20000);
+    assert_eq!(answer["contextInterpretation"]["basis"],"owner-selected-contextual-reference","{}",brief(&answer));
+    assert_eq!(answer["meaning"]["clarifiedBy"]["source"],"context/owner-reference-original");
+    assert_eq!(answer["answers"]["status"],"supported");
+    let solutions=answer["answers"]["solutions"].as_array().unwrap();assert_eq!(solutions.len(),1);
+    assert!(solutions[0]["evidence"].as_array().unwrap().iter().any(|row|row["atom"]["arguments"]==json!(["Other","source"])));
+    assert_eq!(answer["context"]["modelRevision"],first["context"]["modelRevision"]);
+    assert_eq!(answer["context"]["knowledge"]["bases"].as_array().unwrap().len(),2);
+    assert_eq!(answer["grounding"]["worldEffectsExecuted"],false);
+    assert_eq!(answer["objectiveComplete"],false,"temporary reference selection does not qualify acquired language");
+    selected["removeSources"]=json!(["project/other-reference"]);
+    let revoked=finish(selected,20000);
+    assert_ne!(revoked["contextInterpretation"]["basis"],"owner-selected-contextual-reference");
+    assert_eq!(revoked["objectiveComplete"],false);
+}
+
+#[test]
 fn native_goal_search_discovers_a_composition_of_independently_grounded_operations(){
     let annotated=|id:&str,verb:&str,item:&str,partition:&str|{
         let source=format!("{verb} {item}.");let entity=item.to_ascii_lowercase();let end=source.chars().count();let ve=verb.chars().count();let features=json!({"language":"en","number":"singular"});

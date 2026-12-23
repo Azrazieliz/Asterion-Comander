@@ -116,6 +116,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     sources.extend(s.learning.sources());
     sources.extend(s.evidence.roots().map(str::to_owned));
     sources.extend(goal_input::roots(s).map(str::to_owned));
+    sources.extend(lexical_context::roots(s).map(str::to_owned));
     sources.extend(work_results::roots(s).map(str::to_owned));
     for roots in [&s.meaning["operandSources"],&s.discourse["lastValueSources"]]{
         sources.extend(roots.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
@@ -791,15 +792,16 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             contextual_receipt(s,receipt);
         },
         "parse-native"|"parse"=>{
-            if s.pending.is_none()&&contextual_instruction(s)?{goal_input::clear(s);return Ok(());}
-            if s.pending.is_none()&&goal_input::interpret(s,grant)?{return Ok(());}
+            if s.pending.is_none()&&lexical_context::interpret_pending(s,grant)?{return Ok(());}
+            if s.pending.is_none()&&contextual_instruction(s)?{goal_input::clear(s);lexical_context::clear_pending(s);return Ok(());}
+            if s.pending.is_none()&&goal_input::interpret(s,grant)?{lexical_context::clear_pending(s);return Ok(());}
             if s.pending.is_none(){
                 if let Some((source,french,explicit))=equations::surface(&s.text,&s.language){
                     // Explicit solve requests are interpreted as formal math.
                     // Bare expressions must first parse completely; prose
                     // containing a digit and '=' cannot preempt acquired meaning.
                     if explicit||equations::parse(&source,cancel,grant["memoryBytes"].as_u64().unwrap_or(64<<20)).is_ok(){
-                        goal_input::clear(s);
+                        goal_input::clear(s);lexical_context::clear_pending(s);
                         if french{s.language="fr".into();}else if s.language=="auto"{s.language="en".into();}
                         s.meaning=json!({"act":"formal-computation","composition":"linear-equations","source":source});
                         s.phase="formal".into();s.blocker=Value::Null;return Ok(());
@@ -841,10 +843,10 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     let tree=&interpretation["tree"];let language=tree["nodes"].as_array().and_then(|nodes|nodes.iter().find(|node|node["id"]==tree["root"])).and_then(|node|node["features"]["language"].as_str());
                     let Some(language)=language else{reject(s,"linguistic-language-grounding",result);return Ok(());};s.language=language.into();
                 }
-                s.meaning=interpretation["meaning"].clone();s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;
+                lexical_context::clear_pending(s);s.meaning=interpretation["meaning"].clone();s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;
             }
             else if result["state"]=="unresolved"{
-                goal_input::clear(s);s.pending=None;
+                goal_input::clear(s);lexical_context::clear_pending(s);s.pending=None;
                 if let Some(calculation::Calculation{source,inputs,french,percent,quantity})=calculation::source(s,cancel){
                     if french{s.language="fr".into();}
                     s.meaning=json!({"act":"formal-computation","source":source,"composition":"numerical-expression","operandSources":inputs,"percent":percent,"quantity":quantity});
@@ -1860,7 +1862,9 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             json!({"schema":"asterion.control.context-interpretation/1","state":"inferred-read-only",
                 "utteranceSource":s.source,"symbolicallyVerified":qualified_query_answers(&s),
                 "basis":if s.meaning["composition"]==SOURCE_REFERENCE{
-                    if s.capability_plans["contextualExactReferenceInterpretation"]["referenceAuthorities"].as_array().is_some_and(|rows|rows.iter().any(|r|r=="explicit-source-alias")){
+                    if s.capability_plans["contextualExactReferenceInterpretation"]["referenceAuthorities"].as_array().is_some_and(|rows|rows.iter().any(|r|r=="owner-selected-contextual-reference")){
+                        "owner-selected-contextual-reference"
+                    }else if s.capability_plans["contextualExactReferenceInterpretation"]["referenceAuthorities"].as_array().is_some_and(|rows|rows.iter().any(|r|r=="explicit-source-alias")){
                         "explicit-source-alias"
                     }else{"exact-source-reference"}
                 }else{"native-context-model"},

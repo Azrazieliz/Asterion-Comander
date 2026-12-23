@@ -533,7 +533,15 @@ public final class ControlCognitivePresentation {
                     if(!surface.isBlank()&&surface.length()<=80&&!surface.contains("```")&&!surface.codePoints().anyMatch(Character::isISOControl)&&value instanceof String label&&label.length()<=80&&!label.contains("```")&&!label.codePoints().anyMatch(Character::isISOControl))readings.add("“"+surface+"” → “"+label+"”");
                 }
             }
-            if(!readings.isEmpty())message+="\nSource-compatible possibilities (not acquired meanings): "+String.join("; ",readings)+". Which did you mean?";
+            JSONArray choices=plan==null?null:plan.optJSONArray("pendingReferenceChoices");
+            java.util.ArrayList<String> selectionLabels=new java.util.ArrayList<>();
+            for(int i=0;choices!=null&&i<choices.length()&&selectionLabels.size()<3;i++){
+                JSONObject choice=choices.optJSONObject(i);String label=choice==null?"":choice.optString("label");
+                if(choice!=null&&Boolean.FALSE.equals(choice.opt("externalEffectsAuthorized"))&&!label.isBlank()&&label.length()<=160&&
+                    !label.codePoints().anyMatch(Character::isISOControl))selectionLabels.add("Option "+choice.optInt("option")+": "+term(label));
+            }
+            if(!selectionLabels.isEmpty())message+="\nWhich reference did you mean? Reply with the label or the displayed option (for example, Option 1) to continue your original question.\n"+String.join("\n",selectionLabels);
+            else if(!readings.isEmpty())message+="\nSource-compatible possibilities (not acquired meanings): "+String.join("; ",readings)+". Which did you mean?";
         }else if("linguistic-evidence".equals(kind)||"linguistic-or-formal-evidence".equals(kind)){
             JSONObject detail=blocker.optJSONObject("detail");
             JSONObject linguistic=detail==null?null:detail.optJSONObject("linguistic");
@@ -700,7 +708,9 @@ public final class ControlCognitivePresentation {
                 ||!(marker.opt("utteranceSource") instanceof String source)||source.isBlank()
                 ||!source.equals(grounding.opt("utteranceSource"))||!"query".equals(meaning.opt("act")))
             return "I couldn’t establish an interpretation of this request.";
-        StringBuilder text=new StringBuilder("exact-source-reference".equals(marker.opt("basis"))?
+        boolean ownerSelected="owner-selected-contextual-reference".equals(marker.opt("basis"));
+        StringBuilder text=new StringBuilder(ownerSelected?"I used your selected reference to recheck the original question. This does not install a new learned meaning.":
+            "exact-source-reference".equals(marker.opt("basis"))?
             "I matched the unfamiliar written reference to actual source evidence, but the interpretation is still conditional.":
             "explicit-source-alias".equals(marker.opt("basis"))?
             "I matched the reference using an explicitly attested source alias, but the interpretation is still conditional.":
@@ -709,7 +719,7 @@ public final class ControlCognitivePresentation {
         if(interpreted!=null)text.append("\n").append(interpreted.text());
         String outcome=interpreted!=null&&Boolean.TRUE.equals(marker.opt("symbolicallyVerified"))?
             groundedOutcome(envelope,result,answers,false,interpreted):null;
-        if(outcome!=null)text.append("\n\nIf that’s what you meant, ").append(outcome);
+        if(outcome!=null)text.append(ownerSelected?"\n\nUnder your selected reference, ":"\n\nIf that’s what you meant, ").append(outcome);
         else if(continuing)text.append("\nI haven’t verified an answer yet.");
         else if(answers!=null&&"inconsistent".equals(answers.opt("status")))
             text.append("\nThe evidence conflicts under that reading.");
