@@ -21,12 +21,28 @@ final class ControlImageEvidence {
             .put("arguments",arguments).put("negative",false)).put("epistemic","observed").put("sources",new JSONArray().put(root));
     }
     private static String region(String root,int first){return root+":region:"+first;}
+    private static boolean pairPredicate(String predicate){return switch(predicate){
+        case "sample_region_strictly_left_of","sample_region_strictly_above","sample_region_bounds_enclose","sample_region_boundary_adjacency"->true;
+        default->false;
+    };}
     private static void relation(JSONArray facts,String root,String predicate,Object... values)throws Exception{
         JSONArray arguments=new JSONArray(java.util.Arrays.asList(values));
         facts.put(observed(root,predicate+":"+sha(arguments.toString()),predicate,arguments));
     }
     static JSONObject source(String pin,int originalWidth,int originalHeight,int width,int height,
                              ControlImageMeasurements.Result measured)throws Exception{
+        return source(pin,originalWidth,originalHeight,width,height,measured,null);
+    }
+    static String recognitionSummary(ControlVisualTextLines.Result result){
+        if(result==null)return "";
+        StringBuilder text=new StringBuilder("Local OCR candidates (not exact transcription):");
+        if(!result.resourceAdmitted())return "Local OCR unavailable within current phone resources.";
+        if(!result.hasCandidates())return "Local OCR found no sufficiently supported line candidates.";
+        for(ControlVisualTextLines.Line line:result.lines())text.append("\n• ").append(line.text()).append(" [").append(line.admitted()).append('/').append(line.total()).append(" supported glyphs]").append(line.text().equals(line.tentative())?"":"; uncertain reading: "+line.tentative());
+        return text.toString();
+    }
+    static JSONObject source(String pin,int originalWidth,int originalHeight,int width,int height,
+                             ControlImageMeasurements.Result measured,ControlVisualTextLines.Result recognition)throws Exception{
         if(measured==null||width<1||height<1||width>originalWidth||height>originalHeight)throw new IllegalArgumentException("invalid_measured_frame");
         String root="reviewed-image:"+pin,body=ControlImageMeasurements.bindFrameEvidence(measured.evidence(),pin)+"\n"+measured.answer();
         JSONArray facts=new JSONArray().put(observed(root,"width","width",new JSONArray().put(root).put(originalWidth)))
@@ -35,7 +51,24 @@ final class ControlImageEvidence {
             .put(observed(root,"sample_height","sample_height",new JSONArray().put(root).put(height)));
         // Each actual frame is its own entity, not a conflict over one anonymous image.
         java.util.HashSet<Integer> regions=new java.util.HashSet<>();int rank=0;
+        int pairCount=0,regionCount=0;for(ControlImageMeasurements.Observation observation:measured.observations()){
+            if(pairPredicate(observation.predicate()))pairCount++;
+            else if("sample_connected_color_region".equals(observation.predicate()))regionCount++;
+        }
+        // Store dense exact relations as one typed graph rather than thousands
+        // of duplicate source entities. Native query projection brings back
+        // matching original relations, including on scoped follow-ups.
+        boolean packed=pairCount>2L*regionCount&&regionCount>0;
+        JSONObject graph=new JSONObject();java.util.HashSet<String> rawWitnesses=new java.util.HashSet<>();
         for(ControlImageMeasurements.Observation observation:measured.observations()){
+            if(packed&&pairPredicate(observation.predicate())){
+                JSONArray rows=graph.optJSONArray(observation.predicate());if(rows==null){rows=new JSONArray();graph.put(observation.predicate(),rows);}
+                rows.put(new JSONArray(observation.values()));
+                // A genuine exemplar preserves the relation vocabulary for
+                // the shared contextual-language discovery lane. All edges
+                // remain available through exact native projection.
+                if(!rawWitnesses.add(observation.predicate()))continue;
+            }
             JSONArray arguments=new JSONArray().put(root);
             for(Object value:observation.values())arguments.put(value);
             facts.put(observed(root,observation.predicate()+":"+sha(arguments.toString()),observation.predicate(),arguments));
@@ -52,9 +85,13 @@ final class ControlImageEvidence {
                 relation(facts,root,"pixel_count",entity,observation.values().get(1));
             }
         }
+        if(packed)relation(facts,root,"image_region_relation_graph",root,graph);
         // Keep the exact numerical evidence above, and additionally expose
         // ordinary binary relations to the existing native semantic reasoner.
+        // Dense graphs preserve the original observations in the packed graph.
+        java.util.HashSet<String> binaryWitnesses=new java.util.HashSet<>();
         for(ControlImageMeasurements.Observation observation:measured.observations()){
+            if(packed&&pairPredicate(observation.predicate())&&!binaryWitnesses.add(observation.predicate()))continue;
             String predicate=switch(observation.predicate()){
                 case "sample_region_strictly_left_of"->"left_of";
                 case "sample_region_strictly_above"->"above";
@@ -66,6 +103,27 @@ final class ControlImageEvidence {
                 !(observation.values().get(1) instanceof Integer b)||a.equals(b)||!regions.contains(a)||!regions.contains(b))continue;
             String one=region(root,a),two=region(root,b);relation(facts,root,predicate,one,two);
             if("adjacent_to".equals(predicate))relation(facts,root,predicate,two,one);
+        }
+        if(recognition!=null){
+            String summary=recognitionSummary(recognition);body+="\n"+summary;
+            relation(facts,root,"local_ocr_resource_admitted",root,recognition.resourceAdmitted());
+            var calibration=recognition.calibration();if(calibration!=null){
+                if(!recognition.modelRevision().matches("[0-9a-f]{64}"))throw new IllegalArgumentException("invalid_visual_model_revision");
+                relation(facts,root,"local_ocr_model_revision",root,recognition.modelRevision());
+                relation(facts,root,"local_ocr_synthetic_evaluation",root,calibration.classes(),calibration.fit(),calibration.calibrationExamples(),calibration.evaluationExamples(),calibration.evaluationAccepted(),calibration.evaluationCorrect(),calibration.evaluationWrong());
+            }
+            int ordinal=0;for(ControlVisualTextLines.Line line:recognition.lines()){
+                if(line.left()<0||line.top()<0||line.right()>width||line.bottom()>height||line.left()>=line.right()||line.top()>=line.bottom())throw new IllegalArgumentException("invalid_recognized_line_extent");
+                String entity=root+":ocr-line:"+(++ordinal);
+                relation(facts,root,"local_ocr_candidate",root,entity);
+                relation(facts,root,"local_ocr_candidate_text",entity,line.text());
+                relation(facts,root,"local_ocr_tentative_text",entity,line.tentative());
+                relation(facts,root,"local_ocr_candidate_bounds",entity,line.left(),line.top(),line.right(),line.bottom());
+                relation(facts,root,"local_ocr_candidate_support",entity,line.admitted(),line.total());
+                // Inferred text is a hypothesis; the fact above only attests
+                // the recognizer produced this candidate, not its truth.
+                JSONObject hypothesis=observed(root,"ocr-hypothesis:"+ordinal,"image_text_hypothesis",new JSONArray().put(entity).put(line.tentative()));hypothesis.put("epistemic","hypothesis");facts.put(hypothesis);
+            }
         }
         return new JSONObject().put("sourceRoot",root).put("sourceRevision",pin)
             .put("sourceSha256",sha(body)).put("kind","local-image-measurement").put("text",body).put("facts",facts);

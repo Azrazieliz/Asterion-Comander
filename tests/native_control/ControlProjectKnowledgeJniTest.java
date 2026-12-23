@@ -42,12 +42,36 @@ public final class ControlProjectKnowledgeJniTest{
         }
         return count;
     }
+    private static void verifyVisualRecognition(ControlCognitionRuntime runtime,String project)throws Exception{
+        // The text candidates originate from actual supervised raster
+        // recognition of an unseen rendered line, not supplied OCR strings.
+        var textFixture=ControlVisualTextLinesTest.fixture();
+        String textPin=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(textFixture.pixels()));
+        var textMeasured=ControlImageMeasurements.inspect("read selected image text",textFixture.width(),textFixture.height(),textFixture.width(),textFixture.height(),textFixture.pixels(),()->false);
+        JSONObject textImage=ControlImageEvidence.source(textPin,textFixture.width(),textFixture.height(),textFixture.width(),textFixture.height(),textMeasured,textFixture.result());
+        int originalEdges=0,packedEdges=0;
+        for(var observation:textMeasured.observations())if(java.util.Set.of("sample_region_strictly_left_of","sample_region_strictly_above","sample_region_bounds_enclose","sample_region_boundary_adjacency").contains(observation.predicate()))originalEdges++;
+        JSONArray packedFacts=textImage.getJSONArray("facts");for(int i=0;i<packedFacts.length();i++){JSONObject atom=packedFacts.getJSONObject(i).getJSONObject("atom");if("image_region_relation_graph".equals(atom.opt("predicate"))){JSONObject graph=atom.getJSONArray("arguments").getJSONObject(1);java.util.Iterator<String> keys=graph.keys();while(keys.hasNext())packedEdges+=graph.getJSONArray(keys.next()).length();}}
+        check(originalEdges>0&&packedEdges==originalEdges&&packedFacts.length()<textMeasured.observations().size(),"Dense exact measured pairs were lost or expanded redundantly");
+        JSONObject textRequest=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project).put("language","en").put("objectiveId","reviewed-image-ocr").put("requestId","reviewed-image-ocr").put("conversation_id","reviewed-image-ocr").put("text","What text is in this image?");
+        JSONObject textVisual=runtime.converseReviewedEvidence(textRequest,null,new JSONArray().put(textImage),()->true,false,()->false);
+        check(textVisual.getJSONObject("reviewedEvidence").getInt("sourcesIntegrated")==1&&!textVisual.getBoolean("externalEffectsAuthorized"),"Actual learned visual recognition did not reach native reviewed evidence");
+        JSONArray textFacts=textVisual.getJSONObject("context").getJSONObject("knowledge").getJSONArray("bases");boolean candidateText=false,hypothesisText=false,pinModel=false;
+        for(int i=0;i<textFacts.length();i++){JSONObject row=textFacts.getJSONObject(i),atom=row.getJSONObject("atom");JSONArray arguments=atom.getJSONArray("arguments");if(!row.getJSONArray("sources").toString().contains(textImage.getString("sourceRoot")))continue;
+            if("local_ocr_tentative_text".equals(atom.opt("predicate"))&&"observed".equals(row.opt("epistemic"))&&"NEXUS READY".equals(arguments.optString(1)))candidateText=true;
+            if("image_text_hypothesis".equals(atom.opt("predicate"))&&"hypothesis".equals(row.opt("epistemic"))&&"NEXUS READY".equals(arguments.optString(1)))hypothesisText=true;
+            if("local_ocr_model_revision".equals(atom.opt("predicate"))&&textFixture.result().modelRevision().equals(arguments.optString(1)))pinModel=true;
+        }
+        check(candidateText&&hypothesisText&&pinModel,"Actual visual candidate lost its uncertainty, model identity or shared source provenance");
+
+    }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual Rust JNI library unavailable");
         Security.addProvider(new ControlRuntimeNativeJniTest.TestProvider());
         Context context=new Context(Files.createTempDirectory("native-project-knowledge-").toFile());
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
         String project="Native project knowledge";
+        if("1".equals(System.getenv("CONTROL_JNI_VISUAL_ONLY"))){verifyVisualRecognition(runtime,project);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","actual generated raster reading and compact image source evidence").put("generalVisualQualified",false));return;}
         String contextProject="Native contextual retrieval",contextChat="retrieval-pronoun";
         JSONObject asserted=runtime.converse(new JSONObject().put("objectiveId","context-retrieval-focus")
             .put("project",contextProject).put("conversation_id",contextChat).put("language","en").put("text","Nexus is ready."),()->false);
@@ -720,6 +744,7 @@ public final class ControlProjectKnowledgeJniTest{
         check(follow.getJSONObject("context").getJSONObject("knowledge").getJSONArray("bases").toString().contains("sample_luma_moments"),
             "Image observations did not survive the scoped follow-up");
         check(!follow.getBoolean("externalEffectsAuthorized"),"Measured evidence gained external action authority");
+        verifyVisualRecognition(runtime,project);
         String negativeText="Nexus does not read source.";
         String negativeDigest=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(negativeText.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
         JSONObject negativeSource=new JSONObject().put("sourceRoot","reviewed/negative-claim").put("sourceRevision","1")

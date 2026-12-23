@@ -413,9 +413,11 @@ final class ControlReviewedEvidence {
         for(int i=0;i<selected.ids.size();i++)
             addProject(BrowserResearchText.PROJECT,selected.ids.get(i),selected.digests.get(i),"browser-capture","","");
     }
-    void image(OnDeviceVisionImage frame,ControlImageMeasurements.Result measured)throws Exception{
-        imageSummary=measured.answer();imageEvidence=ControlImageMeasurements.bindFrameEvidence(measured.evidence(),frame.sha256);
-        JSONObject reviewed=ControlImageEvidence.source(frame.sha256,frame.originalWidth,frame.originalHeight,frame.width,frame.height,measured);
+    void image(OnDeviceVisionImage frame,ControlImageMeasurements.Result measured)throws Exception{image(frame,measured,null);}
+    void image(OnDeviceVisionImage frame,ControlImageMeasurements.Result measured,ControlVisualTextLines.Result recognition)throws Exception{
+        imageSummary=measured.answer();if(recognition!=null&&recognition.hasCandidates())imageSummary+="\n\n"+ControlImageEvidence.recognitionSummary(recognition);
+        imageEvidence=ControlImageMeasurements.bindFrameEvidence(measured.evidence(),frame.sha256);
+        JSONObject reviewed=ControlImageEvidence.source(frame.sha256,frame.originalWidth,frame.originalHeight,frame.width,frame.height,measured,recognition);
         if(!roots.add(reviewed.getString("sourceRoot")))throw new SecurityException("duplicate_reviewed_image");
         sources.put(reviewed);
     }

@@ -275,13 +275,15 @@ impl Evidence{
 fn integrate(s:&mut Interaction,facts:Vec<Fact>,rules:Vec<Rule>)->Result<(),String>{
     // Exact repeat observations are not a second corroborating source.
     let mut new_facts=Vec::new();let mut new_rules=Vec::new();
+    let existing_facts=s.knowledge.bases.iter().map(|old|(old.id.as_str(),old)).collect::<BTreeMap<_,_>>();
+    let existing_rules=s.knowledge.rules.iter().map(|old|(old.id.as_str(),old)).collect::<BTreeMap<_,_>>();
     for f in facts{
-        if let Some(old)=s.knowledge.bases.iter().find(|old|old.id==f.id){
+        if let Some(old)=existing_facts.get(f.id.as_str()){
             if encode(old)?!=encode(&f)?{return Err("E_EVIDENCE: changed reviewed fact identity".into());}
         }else{new_facts.push(f);}
     }
     for r in rules{
-        if let Some(old)=s.knowledge.rules.iter().find(|old|old.id==r.id){
+        if let Some(old)=existing_rules.get(r.id.as_str()){
             if encode(old)?!=encode(&r)?{return Err("E_EVIDENCE: changed reviewed rule identity".into());}
         }else{new_rules.push(r);}
     }
@@ -474,4 +476,89 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     s.evidence.pending=None;s.evidence.cursor+=1;s.blocker=Value::Null;
     if used==0{s.total_work=s.total_work.saturating_add(1);}
     Ok(())
+}
+
+/// Demand-driven projection of the exact measured visual relation graph.
+/// Vertices retain original frame-local identities and every measured edge;
+/// no inferred object labels, absence-as-false or action authority.
+pub(super) fn project_image_relations(s:&mut Interaction,queries:&[Atom],grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+    let relation_kind=|predicate:&str|match predicate{
+        "left_of"|"sample_region_strictly_left_of"=>Some("sample_region_strictly_left_of"),
+        "above"|"sample_region_strictly_above"=>Some("sample_region_strictly_above"),
+        "bounds_enclose"|"sample_region_bounds_enclose"=>Some("sample_region_bounds_enclose"),
+        "adjacent_to"|"sample_region_boundary_adjacency"=>Some("sample_region_boundary_adjacency"),_=>None,
+    };
+    let requested=queries.iter().filter(|atom|relation_kind(&atom.predicate).is_some()).cloned().collect::<Vec<_>>();
+    if requested.is_empty(){return Ok(true);}
+    let graph_ids=s.knowledge.bases.iter().filter(|row|row.atom.predicate=="image_region_relation_graph"&&row.epistemic==Epistemic::Observed&&!row.atom.negative).map(|row|row.id.clone()).collect::<Vec<_>>();
+    if graph_ids.is_empty(){return Ok(true);}
+    let focus=|revision:&str|digest("control.image-projection-focus",&json!({"queries":requested,"graphs":graph_ids,"knowledgeRevision":revision}));
+    let pin=focus(&s.knowledge.revision)?;
+    if s.image_projection.as_deref()==Some(pin.as_str()){return Ok(true);}
+    let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+    let mut required=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(8);
+    let mut projected=vec![];let mut ids=BTreeSet::new();
+    let existing=s.knowledge.bases.iter().map(|row|row.id.as_str()).collect::<BTreeSet<_>>();
+    let existing_edges=s.knowledge.bases.iter().filter(|row|row.epistemic==Epistemic::Observed&&!row.atom.negative&&relation_kind(&row.atom.predicate).is_some()&&row.sources.len()==1)
+        .map(|row|(row.sources[0].as_str(),row.atom.key())).collect::<BTreeSet<_>>();
+    for graph in &s.knowledge.bases{
+        if graph.atom.predicate!="image_region_relation_graph"||graph.atom.negative||graph.epistemic!=Epistemic::Observed{continue;}
+        let Some(root)=graph.atom.arguments.first().and_then(Value::as_str)else{continue;};
+        if !root.starts_with("reviewed-image:")||root.len()!=79||!root[15..].bytes().all(|b|b.is_ascii_hexdigit())||graph.sources.as_slice()!=[root]||!graph.id.starts_with(root){continue;}
+        let data=graph.atom.arguments.get(1).and_then(Value::as_object).ok_or("E_EVIDENCE: compact image graph shape")?;
+        for query in &requested{
+            let kind=relation_kind(&query.predicate).unwrap();
+            let Some(rows)=data.get(kind).and_then(Value::as_array)else{continue;};
+            for row in rows{
+                if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: image relation projection".into());}
+                let edges=row.as_array().ok_or("E_EVIDENCE: compact image edge")?;
+                let expected=if kind=="sample_region_boundary_adjacency"{3}else{2};
+                if edges.len()!=expected||edges.iter().any(|v|v.as_u64().is_none())||edges[0]==edges[1]{return Err("E_EVIDENCE: compact image edge identity".into());}
+                let one=format!("{root}:region:{}",edges[0]);let two=format!("{root}:region:{}",edges[1]);
+                let candidates=if query.predicate==kind{let mut args=vec![json!(root)];args.extend(edges.iter().cloned());vec![args]}
+                    else if query.predicate=="adjacent_to"{vec![vec![json!(one),json!(two)],vec![json!(two),json!(one)]]}
+                    else{vec![vec![json!(one),json!(two)]]};
+                for arguments in candidates{
+                    let atom=Atom{predicate:query.predicate.clone(),arguments,negative:false};
+                    let mut pattern=query.clone();pattern.negative=false;
+                    if !semantic::unify_atom(&pattern,&atom,&mut Bindings::new())?{continue;}
+                    let id=digest("control.exact-image-relation", &json!({"graph":graph.id,"atom":atom}))?;
+                    if existing.contains(id.as_str())||existing_edges.contains(&(root,atom.key()))||!ids.insert(id.clone()){continue;}
+                    let fact=Fact{id,atom,epistemic:Epistemic::Observed,sources:vec![root.into()],valid:graph.valid.clone()};
+                    required=required.saturating_add(crate::cognition::engineering::resident_bytes(&encode(&fact)?)?.saturating_mul(8));
+                    if required>memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":required});return Ok(false);}
+                    projected.push(fact);
+                }
+            }
+        }
+    }
+    integrate(s,projected,vec![])?;s.image_projection=Some(focus(&s.knowledge.revision)?);Ok(true)
+}
+#[cfg(test)]
+mod image_projection_tests{
+    use super::*;
+    #[test]
+    fn exact_compact_image_relations_reopen_only_requested_edges(){
+        let cancel=AtomicBool::new(false);let root=format!("reviewed-image:{}","a".repeat(64));
+        let one=format!("{root}:region:1");let two=format!("{root}:region:2");let three=format!("{root}:region:3");
+        let text="actual typed raster relation fixture";
+        let graph=json!({"id":format!("{root}:graph"),"atom":{"predicate":"image_region_relation_graph","arguments":[root,{"sample_region_strictly_left_of":[[1,2],[1,3],[2,3]],"sample_region_boundary_adjacency":[[1,2,4]]}],"negative":false},"epistemic":"observed","sources":[root]});
+        let model=crate::dispatch(json!({"operation":"cognition.language.bootstrap"})).unwrap()["model"].clone();
+        let request=json!({"model":model,"text":"fixture","sourceId":"owner/query","language":"en","reviewedSources":[{"sourceRoot":root,"sourceRevision":"exact","sourceSha256":asterion_store::persistence::hash(text.as_bytes()),"kind":"local-image-measurement","text":text,"facts":[graph]}]});
+        let mut s=super::super::open(&request,&cancel).unwrap();
+        let grant=json!({"memoryBytes":256<<20});advance(&mut s,&grant,&cancel).unwrap();
+        let graph_only=s.knowledge.clone();
+        let query=Atom{predicate:"left_of".into(),arguments:vec![json!(one),json!(two)],negative:false};
+        assert!(project_image_relations(&mut s,&[query.clone()],&grant,&cancel).unwrap());
+        assert_eq!(s.knowledge.bases.iter().filter(|row|row.atom.predicate=="left_of").count(),1);
+        assert!(s.knowledge.bases.iter().any(|row|row.atom==query&&row.sources==vec![root.clone()]&&row.epistemic==Epistemic::Observed));
+        let original=s.knowledge.bases.len();assert!(project_image_relations(&mut s,&[query.clone()],&grant,&cancel).unwrap());assert_eq!(s.knowledge.bases.len(),original);
+        s.knowledge=graph_only;assert!(project_image_relations(&mut s,&[query],&grant,&cancel).unwrap());assert_eq!(s.knowledge.bases.len(),original);
+        let broader=Atom{predicate:"left_of".into(),arguments:vec![json!(one),json!({"var":"target"})],negative:false};
+        assert!(project_image_relations(&mut s,&[broader],&grant,&cancel).unwrap());
+        assert_eq!(s.knowledge.bases.iter().filter(|row|row.atom.predicate=="left_of").count(),2);
+        let absent=Atom{predicate:"adjacent_to".into(),arguments:vec![json!(two),json!(three)],negative:false};
+        assert!(project_image_relations(&mut s,&[absent],&grant,&cancel).unwrap());
+        assert!(!s.knowledge.bases.iter().any(|row|row.atom.predicate=="adjacent_to"));
+    }
 }

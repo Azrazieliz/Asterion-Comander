@@ -585,7 +585,12 @@ final class AssistantSession {
                         try(OnDeviceVisionImage frame=OnDeviceVisionImage.read(app,image,ControlImageMeasurements.MAX_SIDE,request)){
                             measurement=ControlImageMeasurements.inspect(admittedPrompt,frame.originalWidth,frame.originalHeight,
                                 frame.width,frame.height,frame.rgb,request::isCancelled);
-                            evidence.image(frame,measurement);
+                            ControlVisualTextLines.Result recognition;
+                            try{recognition=ControlImageTextRecognition.inspect(frame.width,frame.height,frame.rgb,request::isCancelled);}
+                            catch(InterruptedException stopped){throw stopped;}
+                            catch(OutOfMemoryError unavailable){recognition=new ControlVisualTextLines.Result(java.util.List.of(),null,"",false);}
+                            catch(RuntimeException unavailable){recognition=null;}
+                            evidence.image(frame,measurement,recognition);
                         }
                     }
                     evidence.requireCurrent();

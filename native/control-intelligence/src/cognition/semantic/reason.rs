@@ -225,11 +225,12 @@ impl ReasonState{
             self.index.entry(b.atom.index_key()).or_default().push(i);self.keys.insert(b.key()?,i);
             if self.scalar_join_profile==1{add_scalar_index(&mut self.scalar_index,&b.atom,i);}
         }}
-        for f in facts{if self.bases.iter().any(|b|b.id==f.id){return Err("E_ID: replacement fact needs explicit source retraction or a new identity".into());}
-            self.insert(Self::from_fact(&f))?;self.bases.push(f);
-        }
+        // All retained and incoming identities were validated together
+        // before any mutation above. Re-scanning the growing vectors for
+        // each accepted item was quadratic without adding any protection.
+        for f in facts{self.insert(Self::from_fact(&f))?;self.bases.push(f);}
         let first_new_rule=self.rules.len();
-        for r in rules{if self.rules.iter().any(|old|old.id==r.id){return Err("E_ID: replacement rule requires explicit retraction".into());}self.rules.push(r);}
+        self.rules.extend(rules);
         // Only new rules require reseeding all surviving observations. No surviving
         // conclusion is recomputed or discarded solely because a revision arrived.
         for rule_index in first_new_rule..self.rules.len(){let rule=&self.rules[rule_index];
