@@ -59,6 +59,17 @@ public final class ControlProjectKnowledgeJniTest{
         JSONObject afterProbe=cognition(runtime).reviewedContext(contextProject,contextChat);
         check(beforeProbe.getString("reviewedCanonicalDigest").equals(afterProbe.getString("reviewedCanonicalDigest")),
             "An optional local retrieval probe changed the canonical conversation");
+        JSONObject volatileTurn=runtime.converseTransient(new JSONObject().put("operation",ControlNativeCognition.OPERATION)
+            .put("project",contextProject).put("conversation_id",contextChat).put("objectiveId","volatile-focus")
+            .put("requestId","volatile-focus").put("language","en").put("text","Control is ready."),null,()->false);
+        check(volatileTurn.getBoolean("objectiveComplete"),"Actual volatile owner focus was not established");
+        String liveHint=runtime.projectRetrievalQuery(contextProject,contextChat,"What does it preserve?","en",
+            volatileTurn.getJSONObject("context"),false,()->false);
+        check(liveHint.toLowerCase(java.util.Locale.ROOT).contains("control")&&liveHint.toLowerCase(java.util.Locale.ROOT).contains("preserve")&&
+            !liveHint.toLowerCase(java.util.Locale.ROOT).contains("nexus"),"History-disabled retrieval used the older saved conversation instead of the current live turn: "+liveHint);
+        check(beforeProbe.getString("reviewedCanonicalDigest").equals(cognition(runtime).reviewedContext(contextProject,contextChat).getString("reviewedCanonicalDigest")),
+            "A volatile retrieval probe overwrote saved canonical context");
+
 
         JSONObject transport=new JSONObject().put("network","wifi").put("network_observation_available",true)
             .put("validated",true).put("connected",true).put("local_agent_ready",true)

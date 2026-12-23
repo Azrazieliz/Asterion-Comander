@@ -460,7 +460,7 @@ final class AssistantSession {
                 String mixedHint=null;
                 if(mixedLookupCandidate){
                     try{mixedHint=ControlCognitionRuntime.get(app).verifiedMixedRetrievalQuery(project,target.id,admittedPrompt,
-                        responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0],request::isCancelled);}
+                        responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0],previousContext,retain,request::isCancelled);}
                     catch(InterruptedException stopped){throw stopped;}
                     catch(Exception unavailable){/* Explicit selection remains usable. */}
                 }
@@ -473,7 +473,7 @@ final class AssistantSession {
                         // Preserve the original user question for reasoning.
                         if(!reviewedFollowup&&retrieved.passages().isEmpty()&&"all project passages".equals(retrieved.coverage())){
                             String hint=mixedHint!=null?mixedHint:ControlCognitionRuntime.get(app).projectRetrievalQuery(project,target.id,admittedPrompt,
-                                responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0],request::isCancelled);
+                                responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0],previousContext,retain,request::isCancelled);
                             if(!hint.isBlank()){
                                 ControlAssistantMemory.ProjectSearch interpreted=ControlAssistantMemory.projectSourceEvidence(app,project,hint,request);
                                 if(!interpreted.passages().isEmpty()){retrieved=interpreted;semanticHints=true;}
@@ -486,7 +486,7 @@ final class AssistantSession {
                 ControlCognitionRuntime.AutomaticWorkRecall workRecall=null;
                 if(automaticLookup){
                     try{workRecall=ControlCognitionRuntime.get(app).automaticWorkRecall(project,target.id,admittedPrompt,
-                        responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0],request::isCancelled);}
+                        responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0],previousContext,retain,request::isCancelled);}
                     catch(InterruptedException stopped){throw stopped;}
                     catch(Exception unavailable){workRecall=new ControlCognitionRuntime.AutomaticWorkRecall(java.util.List.of(),true);}
                 }
@@ -494,7 +494,7 @@ final class AssistantSession {
                 if(automaticLookup&&(priorValidation==null||!priorValidation.connectionObservation())){
                     try{
                         if(ControlCognitionRuntime.get(app).admitsReadOnlyConnectionReference(project,target.id,admittedPrompt,
-                            responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0],request::isCancelled))
+                            responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0],previousContext,retain,request::isCancelled))
                             sampledConnection=ControlConnectionEvidence.observe(project,target.id,()->TransportConnectivity.report(app),System.currentTimeMillis());
                     }
                     catch(InterruptedException stopped){throw stopped;}

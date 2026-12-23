@@ -412,15 +412,20 @@ public final class ControlCognitionRuntime {
      * by lexical evidence for the native contextual reasoner to examine.
      * This never authorizes continuation, execution or new learning. */
     boolean admitsReadOnlyConnectionReference(String project,String conversation,String original,String language,
-                                                java.util.function.BooleanSupplier cancelled)throws Exception{
+                                                JSONObject liveContext,boolean useSavedContext,java.util.function.BooleanSupplier cancelled)throws Exception{
         if(!new AssistantMemorySearch(original).matchesMetadata(ControlConnectionEvidence.METADATA))return false;
-        return !projectRetrievalInterpretation(project,conversation,original,language,cancelled).nonQuery();
+        JSONObject context=retrievalContext(project,conversation,liveContext,useSavedContext);
+        return !projectRetrievalInterpretation(project,conversation,original,language,context,cancelled).nonQuery();
     }
     AutomaticWorkRecall automaticWorkRecall(String project,String conversation,String original,String language,
                                            java.util.function.BooleanSupplier cancelled)throws Exception{
+        return automaticWorkRecall(project,conversation,original,language,null,true,cancelled);
+    }
+    AutomaticWorkRecall automaticWorkRecall(String project,String conversation,String original,String language,
+                                           JSONObject liveContext,boolean useSavedContext,java.util.function.BooleanSupplier cancelled)throws Exception{
         boolean settled=tasks.hasAutomaticWork(project,conversation,cancelled),pending=tasks.hasWorkStatus(project,conversation,cancelled);
         if(!settled&&!pending)return new AutomaticWorkRecall(java.util.List.of(),false);
-        RetrievalInterpretation interpretation=projectRetrievalInterpretation(project,conversation,original,language,cancelled);
+        RetrievalInterpretation interpretation=projectRetrievalInterpretation(project,conversation,original,language,retrievalContext(project,conversation,liveContext,useSavedContext),cancelled);
         if(interpretation.nonQuery())return new AutomaticWorkRecall(java.util.List.of(),false);
         String query=original+" "+interpretation.hint();
         JSONArray choices=settled?tasks.automaticWorkChoices(project,conversation,query,cancelled):new JSONArray();
@@ -1414,20 +1419,35 @@ public final class ControlCognitionRuntime {
      * It never submits a conversation, provider invocation, learned change
      * or Work task. A bounded interactive parse that cannot settle is simply
      * not usable as a semantic search hint. */
+    private JSONObject retrievalContext(String project,String conversation,JSONObject liveContext,boolean useSavedContext)throws Exception{
+        // Source retrieval must see the same conversation mode as the actual
+        // reply. A volatile history-disabled turn cannot inherit an older
+        // canonical context simply because it has the same conversation ID.
+        return useSavedContext?nativeCognition.reviewedContext(project,conversation):liveContext;
+    }
     String projectRetrievalQuery(String project,String conversation,String text,String language,
                                  java.util.function.BooleanSupplier cancelled)throws Exception{
-        RetrievalInterpretation parsed=projectRetrievalInterpretation(project,conversation,text,language,cancelled);
+        return projectRetrievalQuery(project,conversation,text,language,null,true,cancelled);
+    }
+    String projectRetrievalQuery(String project,String conversation,String text,String language,
+                                 JSONObject liveContext,boolean useSavedContext,java.util.function.BooleanSupplier cancelled)throws Exception{
+        JSONObject context=retrievalContext(project,conversation,liveContext,useSavedContext);
+        RetrievalInterpretation parsed=projectRetrievalInterpretation(project,conversation,text,language,context,cancelled);
         if(parsed.nonQuery())return "";
         // A lexical miss may be a contextual reference rather than a new
         // literal subject. Ask the same native discourse reasoner against
         // its exact current canonical context, without committing a turn.
-        String contextual=contextualLocalRetrievalQuery(project,conversation,text,language,cancelled);
+        String contextual=contextualLocalRetrievalQuery(project,conversation,text,language,context,false,cancelled);
         return contextual.isBlank()?parsed.hint():contextual;
     }
     String contextualLocalRetrievalQuery(String project,String conversation,String text,String language,
                                          java.util.function.BooleanSupplier cancelled)throws Exception{
+        return contextualLocalRetrievalQuery(project,conversation,text,language,null,true,cancelled);
+    }
+    String contextualLocalRetrievalQuery(String project,String conversation,String text,String language,
+                                         JSONObject liveContext,boolean useSavedContext,java.util.function.BooleanSupplier cancelled)throws Exception{
         if(cancelled.getAsBoolean())throw new InterruptedException("project_retrieval_cancelled");
-        JSONObject context=nativeCognition.reviewedContext(project,conversation);
+        JSONObject context=retrievalContext(project,conversation,liveContext,useSavedContext);
         JSONObject discourse=context==null?null:context.optJSONObject("discourse");
         if(discourse==null||discourse.optJSONArray("focus")==null||discourse.getJSONArray("focus").length()==0)return "";
         String probe="context-retrieval:"+UUID.randomUUID();
@@ -1467,14 +1487,17 @@ public final class ControlCognitionRuntime {
      * must not unexpectedly alter an explicit specialist/engineering request. */
     String verifiedMixedRetrievalQuery(String project,String conversation,String text,String language,
                                        java.util.function.BooleanSupplier cancelled)throws Exception{
-        RetrievalInterpretation interpretation=projectRetrievalInterpretation(project,conversation,text,language,cancelled);
+        return verifiedMixedRetrievalQuery(project,conversation,text,language,null,true,cancelled);
+    }
+    String verifiedMixedRetrievalQuery(String project,String conversation,String text,String language,
+                                       JSONObject liveContext,boolean useSavedContext,java.util.function.BooleanSupplier cancelled)throws Exception{
+        RetrievalInterpretation interpretation=projectRetrievalInterpretation(project,conversation,text,language,retrievalContext(project,conversation,liveContext,useSavedContext),cancelled);
         return interpretation.verifiedQuery()?interpretation.hint():null;
     }
     private record RetrievalInterpretation(String hint,boolean nonQuery,boolean verifiedQuery){}
     private RetrievalInterpretation projectRetrievalInterpretation(String project,String conversation,String text,String language,
-                                                                   java.util.function.BooleanSupplier cancelled)throws Exception{
+                                                                   JSONObject context,java.util.function.BooleanSupplier cancelled)throws Exception{
         if(cancelled.getAsBoolean())throw new InterruptedException("project_retrieval_cancelled");
-        JSONObject context=nativeCognition.reviewedContext(project,conversation);
         conversationalCancellation.set(cancelled);
         try{
             JSONObject model=context==null?null:context.optJSONObject("model");
