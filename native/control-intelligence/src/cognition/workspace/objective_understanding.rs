@@ -105,7 +105,7 @@ fn try_source_meaning(s:&mut Interaction,model:&control_language_structure::Stru
         let required=model.semantic.as_ref().map_or(0,control_language_structure::morphology::required_bytes);
         if required>analyzer_memory{return Err(format!("E_RESOURCE: native source morphology requires {required} bytes"));}
         let bank=joint_meaning::bank(s,model)?;
-        let aliases=joint_meaning::source_aliases(s,&s.text,&result["structure"],analyzer_memory,cancel)?;let admitted=s.learning.source_semantic.admitted();
+        let aliases=joint_meaning::source_aliases(s,model,&s.text,&result["structure"],analyzer_memory,cancel)?;let admitted=s.learning.source_semantic.admitted();
         match control_language_structure::meaning::interpret_graph_admitted(model,bank,&s.model,&s.text,&result["structure"],&result["semanticGraph"],&aliases,&admitted,analyzer_memory,cancel){
             Ok(mut readings)=>{
                 if let Some(prior)=reconsideration{if let Some(rows)=readings["jointHypotheses"].as_array_mut(){
@@ -144,7 +144,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
                 let original=receipt["clauses"][index]["text"].as_str().ok_or("E_LANGUAGE_INVARIANT: original read-only clause")?.to_owned();
                 let graph=discourse::analyze_document(model,boundary,&original,analyzer_memory,cancel)?;
                 let annotation=discourse::annotate_document(semantic,model,&original,&graph,analyzer_memory,cancel)?;
-                let aliases=joint_meaning::source_aliases(s,&original,&graph,analyzer_memory,cancel)?;
+                let aliases=joint_meaning::source_aliases(s,model,&original,&graph,analyzer_memory,cancel)?;
                 let bank=joint_meaning::bank(s,model)?;let admitted=s.learning.source_semantic.admitted();
                 let readings=control_language_structure::meaning::interpret_graph_admitted(model,bank,&s.model,&original,&graph,&annotation,&aliases,&admitted,analyzer_memory,cancel)?;
                 if let Some(interpretation)=joint_meaning::independent_read_only_clause(s,&original,&readings)?{

@@ -61,7 +61,23 @@ pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
 fn admissible(row:&Value)->bool{
     (row["ownerConfirmable"]==true||row["ownerReviewablePartial"]==true)&&row["allRolesBound"]==true&&
         row["independentOriginalSurfaceReplay"]==false&&row["semanticMeaningEstablished"]==false&&row["externalEffectsAuthorized"]==false&&
-        row["unrepresentedConstraints"].is_array()&&semantic_choice::admissible(&row["meaningHypothesis"])
+        row["unrepresentedConstraints"].is_array()&&(semantic_choice::admissible(&row["meaningHypothesis"])||
+            (row["meaningHypothesis"]["act"]=="assert"&&row["unrepresentedConstraints"].as_array().is_some_and(Vec::is_empty)&&
+                atoms(&row["meaningHypothesis"]).is_ok_and(|rows|!rows.is_empty()&&rows.iter().all(|atom|atom.validate(true).is_ok()))))
+}
+fn confirmed_predicates(s:&Interaction,surface:&str)->BTreeMap<String,BTreeSet<String>>{
+    let mut result=BTreeMap::<String,BTreeSet<String>>::new();let form=surface.to_lowercase();
+    for observation in s.learning.source_semantic.observations.values(){
+        if observation["ownerMeaningConfirmed"]!=true||observation["languageModelRevision"]!=s.model["revision"]{continue;}
+        let (Some(original),Some(source),Some(confirmation))=(observation["originalText"].as_str(),observation["originalSource"].as_str(),observation["confirmationSource"].as_str())else{continue;};
+        if source==confirmation||!registered_utterance(source)||!registered_utterance(confirmation)||observation["originalSha256"]!=asterion_store::persistence::hash(original.as_bytes()){continue;}
+        for role in observation["hypothesis"]["resolvedRoles"].as_array().into_iter().flatten(){
+            if !role["pointer"].as_str().is_some_and(|p|p.starts_with("/atoms/")&&p.ends_with("/predicate")){continue;}
+            let (Some(prior),Some(value))=(role["originalSurface"].as_str(),role["value"].as_str())else{continue;};
+            if prior.to_lowercase()!=form&&value.to_lowercase()!=form{continue;}
+            result.entry(value.to_owned()).or_default().extend([source.to_owned(),confirmation.to_owned()]);
+        }
+    }result
 }
 fn evidence_valid(s:&Interaction,reading:&Value)->bool{
     let mut known=s.model["evidence"].as_array().into_iter().flatten().chain(s.model["sourceWorks"].as_array().into_iter().flatten()).filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();known.extend(s.learning.source_semantic.admitted());
@@ -69,6 +85,24 @@ fn evidence_valid(s:&Interaction,reading:&Value)->bool{
         reading["resolvedRoles"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|row|{
             match row["basis"].as_str(){
                 Some("original-acquired-form"|"original-acquired-lemma"|"learned-lemma-hypothesis"|"learned-morphology-hypothesis")=>row["lexicalEvidence"].as_array().is_some_and(|roots|!roots.is_empty()&&roots.iter().all(|root|root.as_str().is_some_and(|root|known.contains(root)))),
+                Some("source-predicate-lemma-hypothesis")=>{
+                    // The current source (or the authenticated pending original
+                    // from the immediately preceding clarification) supplies
+                    // the observed lexical form, not a pre-established fact.
+                    let pending=&s.discourse[FIELD]["body"];
+                    let lexical=&row["lexicalEvidence"];
+                    let (source,original)=if lexical==&json!([s.source]){(s.source.as_str(),s.text.as_str())}
+                        else{let(Some(source),Some(original))=(pending["originalSource"].as_str(),pending["originalText"].as_str())else{return false;};
+                            if pending["originalUtteranceSha256"]!=asterion_store::persistence::hash(original.as_bytes())||lexical!=&json!([source]){return false;}(source,original)};
+                    let Some(span)=row["sourceSpan"].as_array().filter(|v|v.len()==2)else{return false;};
+                    let (Some(a),Some(b))=(span[0].as_u64().and_then(|v|usize::try_from(v).ok()),span[1].as_u64().and_then(|v|usize::try_from(v).ok()))else{return false;};
+                    (registered_utterance(source)||source.starts_with("transient:"))&&original.get(a..b).is_some_and(|text|row["originalSurface"]==text)&&
+                        row["value"].as_str().is_some_and(|value|!value.is_empty()&&value.chars().all(char::is_alphabetic))&&row["pointer"].as_str().is_some_and(|p|p.ends_with("/predicate"))
+                },
+                Some("owner-confirmed-predicate")=>{
+                    let (Some(surface),Some(value))=(row["originalSurface"].as_str(),row["value"].as_str())else{return false;};
+                    confirmed_predicates(s,surface).get(value).is_some_and(|roots|json!(roots)==row["lexicalEvidence"])
+                },
                 Some("reviewed-source-alias")=>{
                     let Some(surface)=row["originalSurface"].as_str()else{return false;};
                     let Ok(Some((target,roots,ids)))=lexical_context::unique_source_alias(s,None,surface)else{return false;};
@@ -80,14 +114,33 @@ fn evidence_valid(s:&Interaction,reading:&Value)->bool{
 /// Source aliases are admitted only through the existing lexical-context
 /// authority. Search original token-bounded mentions, preserve exact fact
 /// roots, and do not invent a lexical form for a similarly spelled entity.
-pub(super) fn source_aliases(s:&Interaction,text:&str,graph:&Value,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+pub(super) fn source_aliases(s:&Interaction,model:&control_language_structure::StructureModel,text:&str,graph:&Value,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
     let Some(nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};
     let labels=s.knowledge.bases.iter().filter(|fact|fact.atom.predicate=="alias_of"&&!fact.atom.negative&&!fact.epistemic.conditional()&&fact.valid.contains(s.time))
         .filter_map(|fact|fact.atom.arguments.first().and_then(Value::as_str)).map(str::to_lowercase).collect::<BTreeSet<_>>();
-    if labels.is_empty(){return Ok(vec![]);}
     let max=labels.iter().map(|label|label.len()).max().unwrap_or(0);
-    let index=semantic::BaseFactIndex::build(&s.knowledge.bases,memory/4,cancel)?;
     let mut aliases=vec![];
+    for node in nodes{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: current lexical predicate proposals".into());}
+        if node["partOfSpeech"]!="VERB"||node["relation"]!="root"{continue;}
+        let(Some(a),Some(b),Some(token))=(node["byteSpan"][0].as_u64().and_then(|v|usize::try_from(v).ok()),node["byteSpan"][1].as_u64().and_then(|v|usize::try_from(v).ok()),node["id"].as_u64())else{continue;};
+        let Some(surface)=text.get(a..b).filter(|v|!v.is_empty()&&v.chars().all(char::is_alphabetic))else{continue;};
+        let confirmed=confirmed_predicates(s,surface);
+        if !confirmed.is_empty(){for(value,roots)in confirmed{aliases.push(json!({"kind":"owner-confirmed-predicate","surface":surface,"sourceSpan":[a,b],"sourceTokens":[token],"meaning":value,"sourceRoots":roots}));}}
+        else if let Some(space)=&model.semantic{
+            let mut candidates=space.lemmas(surface).into_iter().collect::<BTreeSet<_>>();
+            // An unobserved inflection may still be a corpus-supported edit
+            // of a predicate actually acquired from the owner's original
+            // lexical confirmation. It is not accepted as a new form until
+            // the owner confirms the reading (or separately assessed edit).
+            let mut learned=BTreeSet::new();for row in s.learning.source_semantic.observations.values(){
+                for role in row["hypothesis"]["resolvedRoles"].as_array().into_iter().flatten(){if role["pointer"].as_str().is_some_and(|p|p.ends_with("/predicate")){if let Some(value)=role["value"].as_str(){learned.insert(value.to_owned());}}}}
+            if !learned.is_empty(){let morphology=control_language_structure::morphology::owned(space,cancel)?;
+                for(lemma,_,_)in morphology.infer(surface,&learned,cancel)?{candidates.insert(lemma);}}
+            for lemma in candidates{if !lemma.is_empty()&&lemma.chars().all(char::is_alphabetic){aliases.push(json!({"kind":"source-predicate-hypothesis","surface":surface,"sourceSpan":[a,b],"sourceTokens":[token],"meaning":lemma,"sourceRoots":[s.source],"lexicalMeaningAcquired":false}));}}
+        }
+    }
+    if labels.is_empty(){return Ok(aliases);}
+    let index=semantic::BaseFactIndex::build(&s.knowledge.bases,memory/4,cancel)?;
     for (i,node)in nodes.iter().enumerate(){if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: current source aliases".into());}
         let Some(a)=node["byteSpan"][0].as_u64().map(|n|n as usize)else{continue;};
         for (j,end)in nodes[i..].iter().enumerate(){let Some(b)=end["byteSpan"][1].as_u64().map(|n|n as usize)else{continue;};
@@ -174,6 +227,7 @@ pub(super) fn offer(s:&mut Interaction,hypotheses:&Value)->Result<bool,String>{
         sources.extend(reading["sourceRoots"].as_array().into_iter().flatten().chain(reading["sourceWorks"].as_array().into_iter().flatten()).filter_map(Value::as_str).map(str::to_owned));
         for role in reading["resolvedRoles"].as_array().into_iter().flatten(){sources.extend(role["lexicalEvidence"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}
         let mut label=semantic_choice::label(meaning)?;
+        if meaning["act"]=="assert"{label=label.replacen("Ask about ","Remember the statement ",1);}
         if reading["ownerConfirmable"]!=true{
             let original_words=reading["unrepresentedConstraints"].as_array().into_iter().flatten().filter_map(|row|row["surface"].as_str()).collect::<Vec<_>>();
             if !original_words.is_empty(){label.push_str(&format!(" (not fully understood: {})",original_words.join(" ")));}else{label.push_str(" (unconfirmed lexical form)");}
@@ -204,7 +258,7 @@ pub(super) fn offer(s:&mut Interaction,hypotheses:&Value)->Result<bool,String>{
     semantic_choice::clear(s);lexical_context::clear_pending(s);goal_input::clear(s);
     s.discourse[FIELD]=json!({"body":body,"digest":pin});
     let public=choices.iter().enumerate().map(|(i,row)|json!({"option":i+1,"label":row["label"]})).collect::<Vec<_>>();
-    let mut response=if public.len()==1{String::from("I found a possible reading of your question from the language I have acquired. Is this what you mean?")}else{String::from("I found several possible readings of your question. Which did you mean?")};
+    let mut response=if public.len()==1{String::from("I found a possible reading of your message from the language I have acquired. Is this what you mean?")}else{String::from("I found several possible readings of your message. Which did you mean?")};
     for row in &public{response.push_str(&format!("\n{}. {}",row["option"],row["label"].as_str().unwrap_or("")));}
     if public.len()==1{response.push_str("\nYou can reply yes, choose option 1, or restate the request.");}else{response.push_str("\nYou can reply with the option number or restate the request.");}
     s.meaning=Value::Null;s.answers=json!({"status":"source-semantic-hypothesis","options":public,"meaningEstablished":false,"externalEffectsAuthorized":false});
