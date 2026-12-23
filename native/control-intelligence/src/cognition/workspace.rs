@@ -25,7 +25,7 @@ mod compound;
 const SCHEMA:&str="asterion.control.interaction/1";
 const LEARNED_CONTEXT:&str="native-context-model/1";
 const SOURCE_REFERENCE:&str="exact-source-reference/1";
-fn read_only_context(meaning:&Value)->bool{matches!(meaning["composition"].as_str(),Some(LEARNED_CONTEXT|SOURCE_REFERENCE))}
+fn read_only_context(meaning:&Value)->bool{matches!(meaning["composition"].as_str(),Some(LEARNED_CONTEXT|SOURCE_REFERENCE|"acquired-compound-goal/1"))}
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]
 struct CapabilityExperience{invocations:u64,work:u64,resolved:u64,unresolved:u64,last_gap:Value,#[serde(default)] dependencies:BTreeSet<String>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -175,7 +175,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
         .into_iter().any(|record|reference_sources(record).any(|source|removed.contains(source)));
     // Every pending computation or cached response can contain copied deleted
     // values. Retain only independently surviving source-backed knowledge.
-    if compound::active(s)||s.meaning["act"]=="compound-comprehension"{s.compound=Value::Null;s.meaning=Value::Null;}
+    if compound::active(s)||s.meaning["act"]=="compound-comprehension"||s.meaning["composition"]=="acquired-compound-goal/1"{s.compound=Value::Null;s.meaning=Value::Null;}
     s.pending=None;s.interpretations=Value::Null;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.experiences.clear();
     s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;
     s.learning=adaptation::Learning::default();s.context_learning_receipt=Value::Null;
@@ -462,25 +462,19 @@ fn contextual_query_atoms(meaning:&Value)->Option<Vec<Atom>>{
     let mut variables=BTreeSet::new();
     let mut adjacent=BTreeMap::<(bool,&str),Vec<usize>>::new();
     for (i,atom) in rows.iter().enumerate(){
-        let [left,right]=atom.arguments.as_slice() else{return None;};
-        let left=contextual_term(left)?;let right=contextual_term(right)?;
-        if left.0{variables.insert(left.1);}
-        if right.0{variables.insert(right.1);}
-        // Each clause keeps its own polarity and exact variable identities.
-        if variables.len()>2||atom.predicate.trim().is_empty()||
-            !keys.insert((atom.predicate.as_str(),atom.negative,left,right)){
-            return None;
-        }
-        adjacent.entry(left).or_default().push(i);
-        if left!=right{adjacent.entry(right).or_default().push(i);}
+        let terms=atom.arguments.iter().map(contextual_term).collect::<Option<Vec<_>>>()?;
+        if terms.is_empty(){return None;}
+        for term in &terms{if term.0{variables.insert(term.1);}}
+        if variables.len()>2||atom.predicate.trim().is_empty()||!keys.insert((atom.predicate.as_str(),atom.negative,terms.clone())){return None;}
+        for term in terms{adjacent.entry(term).or_default().push(i);}
+
     }
     if variables.len()==2{
         // Ordered roles must come from one positive head, not from
         // coincidentally named variables in unrelated questions.
         let head=rows.first()?;
-        let left=contextual_term(&head.arguments[0])?;
-        let right=contextual_term(&head.arguments[1])?;
-        if head.negative||!left.0||!right.0||left==right{return None;}
+        let head_roles=head.arguments.iter().filter_map(contextual_term).filter(|(variable,_)|*variable).map(|(_,name)|name).collect::<BTreeSet<_>>();
+        if head.negative||head_roles!=variables{return None;}
     }
     // Consume each term's adjacency list once. Do not silently drop a
     // detached clause, widen to OR, rename variables or reorder evidence.
@@ -1665,6 +1659,10 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                     s.answers=json!({"status":"plan-proposal","planningProjection":if conditional{"source-conditional"}else{"observed"},
                         "factualSearchUnresolved":conditional,"conditional":source_conditional||!unqualified.is_empty(),"unqualifiedTransitionHypotheses":unqualified,
                         "predictedGoalIsObserved":false,"externalEffectsAuthorized":false,"symbolicallyVerified":result["verification"]["verified"],"initialEvidence":evidence});
+                    if s.meaning["composition"]=="acquired-compound-goal/1"{
+                        s.plan["compoundProposalOnly"]=json!(true);s.plan["crossClauseOrderEstablished"]=json!(false);
+                        s.answers["compoundProposalOnly"]=json!(true);
+                    }
                     s.phase="awaiting-action".into();
                 }else if result["state"]=="unresolved"{
                     // If the actual observations do not support a route, an
@@ -1869,6 +1867,27 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if focus_query["act"]=="count-query"{focus_query["act"]=json!("query");}
         json!({"source":s.source,"meaning":focus_query,"focus":focus,"labels":dialogue::labels(&s)})
     }else{s.discourse.clone()};
+    if s.phase=="done"&&s.meaning["act"]=="compound-comprehension"{
+        // A new multi-clause turn must not leave an unrelated earlier
+        // referent as its current focus. Only independently supported or
+        // refuted clause answers contribute actual grounded entities.
+        let mut focus=vec![];let mut seen=BTreeSet::new();
+        let clauses=s.answers["clauses"].as_array();
+        let independent=s.answers["status"]=="compound-answered"&&clauses.is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|row|row["answer"]["closureComplete"]==true&&matches!(row["answer"]["status"].as_str(),Some("supported"|"refuted"))));
+        if independent{for row in clauses.into_iter().flatten(){
+            let answer=&row["answer"];
+            for solution in answer["solutions"].as_array().into_iter().flatten(){
+                for evidence in solution["evidence"].as_array().into_iter().flatten(){let atom=&evidence["atom"];if seen.insert(atom.to_string()){focus.push(atom.clone());}}
+            }
+            if answer["status"]=="refuted"{
+                for conjunct in answer["conjuncts"].as_array().into_iter().flatten().filter(|v|v["status"]=="refuted"){
+                    for evidence in conjunct["negative"].as_array().into_iter().flatten(){let atom=&evidence["atom"];if seen.insert(atom.to_string()){focus.push(atom.clone());}}
+                }
+            }
+        }}
+        discourse=json!({"source":s.source,"meaning":{"act":"compound-comprehension","clauseCount":s.answers["clauseCount"]},"focus":focus,"labels":dialogue::labels(&s),
+            "focusLanguage":s.language,"independentFocus":independent&&!focus.is_empty(),"compoundFocus":true});
+    }
     // Keep an independent focus for a conditional answer. It is not a
     // factual assertion or a context-learning example. Follow-up explanation
     // must reopen the exact source witnesses, not silently use older facts.

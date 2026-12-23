@@ -2137,6 +2137,7 @@ fn acquired_compound_requests_preserve_independent_meaning_and_query_evidence(){
     assert_eq!(result["objectiveComplete"],true);
     assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
     assert_eq!(result["context"]["knowledge"]["bases"].as_array().unwrap().len(),2);
+    assert_eq!(result["context"]["discourse"]["independentFocus"],true);assert_eq!(result["context"]["discourse"]["focus"].as_array().unwrap().len(),2);
     q["text"]=json!("What does Control use? Xqzx zqv claim.");
     let partial=finish(q,20000);
     assert_eq!(partial["answers"]["status"],"compound-comprehension-partial","{}",brief(&partial));
@@ -2144,4 +2145,21 @@ fn acquired_compound_requests_preserve_independent_meaning_and_query_evidence(){
     assert_eq!(partial["objectiveComplete"],false);
     assert!(partial["answer"].as_str().unwrap_or("").contains("Xqzx zqv claim."));
     assert_eq!(partial["context"]["knowledge"]["bases"].as_array().unwrap().len(),2);
+    assert_eq!(partial["context"]["discourse"]["independentFocus"],false);assert_eq!(partial["context"]["discourse"]["focus"],json!([]));
+}
+
+#[test]
+fn acquired_compound_ground_objectives_form_a_joint_verified_plan_without_effects(){
+    let mut q=request("Use Nexus. Use Knowledge.","utterance:compound/goals");
+    q["facts"]=json!([fact("nexus-available","available",json!(["nexus"]),false,"measurement/nexus"),fact("knowledge-available","available",json!(["knowledge"]),false,"measurement/knowledge")]);
+    q["operators"]=json!([{"id":"use-available","action":{"perform":"use","target":{"var":"target"}},"preconditions":[atom("available",json!([{"var":"target"}]),false)],
+        "add":[atom("use",json!(["control",{"var":"target"}]),false)],"delete":[],"sources":["transition:observed/use"]}]);
+    let result=finish(q,20000);
+    assert_eq!(result["state"],"awaiting-action","{}",brief(&result));
+    assert_eq!(result["meaning"]["composition"],"acquired-compound-goal/1");
+    assert_eq!(result["meaning"]["atoms"].as_array().unwrap().len(),2);
+    assert_eq!(result["plan"]["verification"]["verified"],true);
+    assert_eq!(result["plan"]["plan"].as_array().unwrap().len(),2);
+    assert_eq!(result["plan"]["compoundProposalOnly"],true);
+    assert_eq!(result["objectiveComplete"],false);assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
 }

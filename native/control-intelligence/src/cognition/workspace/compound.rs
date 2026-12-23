@@ -33,12 +33,36 @@ fn load(s:&mut Interaction,index:usize)->Result<(),String>{
     s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;
     s.image_projection=None;s.phase="interpret".into();Ok(())
 }
+/// A complete set of independently acquired ground state objectives can
+/// be assessed together through the existing symbolic planner. A connective
+/// that specifies ordering, selection, conditions or any unrepresented
+/// constraint is not silently discarded to create this conjunction.
+fn ground_goal_set(receipt:&Value)->Result<Option<Vec<Atom>>,String>{
+    if receipt["fullyUnderstood"]!=true{return Ok(None);}
+    let rows=receipt["clauses"].as_array().ok_or("E_LANGUAGE_INVARIANT: compound goal clauses")?;
+    let mut goals=vec![];let mut seen=BTreeSet::new();
+    for row in rows{
+        let Some(meaning)=clause_meaning(row)else{return Ok(None);};
+        if meaning["act"]!="goal"||meaning.as_object().is_none_or(|fields|fields.keys().any(|key|!matches!(key.as_str(),"act"|"atoms"))){return Ok(None);}
+        for atom in atoms(meaning)?{
+            if atom.validate(true).is_err(){return Ok(None);}
+            if seen.insert(atom.key()){goals.push(atom);}
+        }
+    }
+    Ok((!goals.is_empty()).then_some(goals))
+}
 pub(super) fn begin(s:&mut Interaction,result:&Value)->Result<(),String>{
     let receipt=result["compoundInterpretation"].clone();
     let rows=receipt["clauses"].as_array().ok_or("E_LANGUAGE_INVARIANT: compound comprehension receipt")?;
     let verified=rows.iter().filter(|row|clause_meaning(row).is_some()).count();
     let all_query=receipt["fullyUnderstood"]==true&&rows.iter().all(|row|clause_meaning(row).is_some_and(is_read_only));
     s.pending=None;goal_input::clear(s);lexical_context::clear_pending(s);
+    if let Some(goals)=ground_goal_set(&receipt)?{
+        s.meaning=json!({"act":"goal","atoms":goals,"composition":"acquired-compound-goal/1","compoundInterpretation":receipt,
+            "proposalOnly":true,"crossClauseOrderEstablished":false,"externalEffectsAuthorized":false});
+        s.interpretations=Value::Array(rows.iter().flat_map(|row|row["interpretations"].as_array().into_iter().flatten().cloned()).collect());
+        s.phase="interpret".into();s.blocker=Value::Null;return Ok(());
+    }
     if all_query{
         s.compound=json!({"schema":SCHEMA,"receipt":receipt,"cursor":0,"results":[]});
         load(s,0)

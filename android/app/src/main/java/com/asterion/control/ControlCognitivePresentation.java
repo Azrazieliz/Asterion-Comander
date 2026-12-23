@@ -324,6 +324,28 @@ public final class ControlCognitivePresentation {
             if(!historyOff&&saveAllowed(result)&&saveAllowed(envelope)&&Boolean.TRUE.equals(result.opt("continuationInTaskCheckpoint")))
                 message+=" Progress is saved in Native work.";
             if(established!=null)message+="\n"+established;
+        }else if(INTERACTION.equals(result.opt("schema"))&&"answered".equals(result.opt("state"))&&"done".equals(result.opt("phase"))&&
+                answers!=null&&java.util.Set.of("compound-answered","compound-comprehension-partial","compound-interpretation-ready").contains(status)&&
+                (!result.has("ok")||Boolean.TRUE.equals(result.opt("ok")))&&(!envelope.has("ok")||Boolean.TRUE.equals(envelope.opt("ok")))&&
+                (!result.has("blocked")||Boolean.FALSE.equals(result.opt("blocked")))){
+            JSONObject meaning=result.optJSONObject("meaning"),grounding=result.optJSONObject("grounding");
+            JSONObject receipt=meaning==null?null:meaning.optJSONObject("receipt");JSONArray clauses=receipt==null?null:receipt.optJSONArray("clauses");
+            boolean verified=meaning!=null&&"compound-comprehension".equals(meaning.opt("act"))&&receipt!=null&&
+                "asterion.control.compound-language/1".equals(receipt.opt("schema"))&&clauses!=null&&clauses.length()>1&&
+                Boolean.TRUE.equals(receipt.opt("complete"))&&Boolean.FALSE.equals(receipt.opt("externalEffectsAuthorized"))&&
+                Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))&&grounding!=null&&Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"));
+            boolean complete="compound-answered".equals(status)&&Boolean.TRUE.equals(answers.opt("allAnswered"));
+            if("compound-answered".equals(status)){
+                JSONArray returned=answers.optJSONArray("clauses");verified&=returned!=null&&returned.length()==(clauses==null?0:clauses.length());
+                for(int i=0;verified&&returned!=null&&i<returned.length();i++){
+                    JSONObject clause=returned.optJSONObject(i),proof=clause==null?null:clause.optJSONObject("clause");
+                    verified=proof!=null&&Boolean.TRUE.equals(proof.opt("verifiedSingleMeaning"))&&Boolean.FALSE.equals(clause.opt("externalEffectsAuthorized"));
+                    if(complete)verified&=Boolean.TRUE.equals(clause.opt("answered"));
+                }
+            }else verified&=Boolean.FALSE.equals(result.opt("objectiveComplete"));
+            if(verified&&complete==Boolean.TRUE.equals(result.opt("objectiveComplete"))&&result.opt("answer") instanceof String reply&&!reply.isBlank())
+                return new Reply(inertAnswer(reply).replaceAll("(?im)(^|\\R)(\\h*)```(?:asterion_action|asterion_research|asterion_schedule)(?=\\s|$)","$1$2```text"),complete?"completed":"unresolved");
+            message="I couldn't match the complete independent clause evidence. No action was performed.";
         }else if("provider-observation-unconfirmed".equals(status)&&"invocation".equals(kind)
                 &&INTERACTION.equals(result.opt("schema"))&&"unresolved".equals(result.opt("state"))
                 &&Boolean.FALSE.equals(result.opt("objectiveComplete"))

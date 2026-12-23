@@ -8,18 +8,26 @@ use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
 
-const WIDTH:usize=256;
+const WIDTH:usize=256; // legacy signed projection; not the new feature capacity
+type FeatureId=u64;
+fn sparse_feature_id(namespace:u8,bytes:&[u8])->FeatureId{
+    let initial=(14695981039346656037u64^u64::from(namespace)).wrapping_mul(1099511628211);
+    let initial=(bytes.len()as u64).to_le_bytes().iter().fold(initial,|h,b|(h^u64::from(*b)).wrapping_mul(1099511628211));
+    let code=bytes.iter().fold(initial,|h,b|(h^u64::from(*b)).wrapping_mul(1099511628211));
+    (1u64<<52)|(code&((1u64<<52)-1))
+}
+fn legacy_features(features:&[(FeatureId,i8)])->Vec<(FeatureId,i8)>{features.iter().copied().filter(|(id,_)|*id<WIDTH as u64).collect()}
 // Valid explicit mention indexes stop at 254 (shape count is a u8).
 const SHARED_OBJECT:u8=u8::MAX;
 const PROFILE:&str="native-context-model/1";
 
 #[derive(Clone,Copy,Debug,Eq,Ord,PartialEq,PartialOrd,Serialize,Deserialize)]
-enum Slot{Mention(u8),Prior(u8),Variable,Joined,JoinedSecond}
+enum Slot{Mention(u8),Prior(usize),Variable,Joined,JoinedSecond}
 #[derive(Clone,Debug,Eq,Ord,PartialEq,PartialOrd,Serialize,Deserialize)]
 enum Predicate{Prior,Literal(String)}
 #[derive(Clone,Debug,Eq,Ord,PartialEq,PartialOrd,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Clause{predicate:Predicate,arguments:[Slot;2],
+struct Clause{predicate:Predicate,arguments:Vec<Slot>,
     #[serde(default,skip_serializing_if="false_value")] negative:bool}
 // Single uses the exact original object representation (no enum wrapper).
 // A trained graph is one label, not a vote over independently scored atoms.
@@ -27,10 +35,12 @@ struct Clause{predicate:Predicate,arguments:[Slot;2],
 #[serde(untagged)]
 enum Frame{Single(Clause),Graph{graph:Vec<Clause>}}
 fn zero(value:&u8)->bool{*value==0}
+fn zero_usize(value:&usize)->bool{*value==0}
 fn false_value(value:&bool)->bool{!*value}
 fn positive_graph(mask:&[u64;4])->bool{*mask==[0;4]}
 #[derive(Clone,Copy,Debug,Serialize,Deserialize)]
 struct Shape{mentions:u8,prior:u8,variable:bool,negative:bool,prior_negative:bool,
+    #[serde(default,skip_serializing_if="zero_usize")] prior_arity:usize,
     #[serde(default,skip_serializing_if="zero")] joins:u8,
     #[serde(default,skip_serializing_if="positive_graph")] edge_negation:[u64;4],
     #[serde(default,skip_serializing_if="false_value")] dual:bool}
@@ -62,16 +72,17 @@ impl Frame{
         let mut consumed=BTreeSet::new();
         for (i,clause) in clauses.iter().enumerate(){
             let negative=shape.negative_at(i);
+            if clause.arguments.is_empty()||shape.dual&&clause.arguments.len()!=2{return false;}
             if clause.negative!=(joined&&negative){return false;}
             if clause.predicate==Predicate::Prior&&shape.prior&4==0{return false;}
             if !negative&&shape.prior_negative&&
                 (clause.predicate==Predicate::Prior||clause.arguments.iter().any(|slot|matches!(slot,Slot::Prior(_)))){
                 return false; // no inferred polarity reversal in a contextual reading
             }
-            for slot in clause.arguments{
+            for &slot in &clause.arguments{
                 match slot{
                     Slot::Mention(i) if i<shape.mentions=>{consumed.insert(i);},
-                    Slot::Prior(i) if i<2&&shape.prior&(1u8<<i)!=0=>{},
+                    Slot::Prior(i) if i<2&&shape.prior&(1u8<<i)!=0||i>=2&&i<shape.prior_arity=>{},
                     Slot::Variable if !joined&&!shape.dual&&shape.variable=>variables+=1,
                     Slot::Joined if (joined||shape.dual)&&shape.variable=>{},
                     Slot::JoinedSecond if shape.dual&&shape.variable=>{},
@@ -80,12 +91,12 @@ impl Frame{
             }
         }
         variables<2&&consumed.len()==usize::from(shape.mentions)&&
-            (!joined||connected(clauses.iter().map(|clause|&clause.arguments)))
+            (!joined||connected(clauses.iter().map(|clause|clause.arguments.as_slice())))
     }
 }
 // Follow the exact same entity/variable identity through every edge. Two
 // separately plausible questions must not be presented as one conjunction.
-fn connected<'a,T:Ord+'a>(edges:impl Iterator<Item=&'a [T;2]>)->bool{
+fn connected<'a,T:Ord+'a>(edges:impl Iterator<Item=&'a [T]>)->bool{
     let mut pending=edges.collect::<Vec<_>>();
     let Some(first)=pending.pop()else{return false;};
     let mut visited=first.iter().collect::<BTreeSet<_>>();
@@ -104,7 +115,7 @@ fn connected<'a,T:Ord+'a>(edges:impl Iterator<Item=&'a [T;2]>)->bool{
 
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Arm{
-    features:Vec<(u16,i8)>,shape:Shape,
+    features:Vec<(FeatureId,i8)>,shape:Shape,
     // Source entity occurrences mapped from this arm's naming order to the
     // whole question's scope. Neither order carries the entity's name.
     mentions:Vec<u8>,
@@ -115,10 +126,10 @@ struct Arm{
 enum RoleCue{VariableSubject,VariableObject,Grounded}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct RoleEvidence{
-    cue:RoleCue,features:Vec<(u16,i8)>,
+    cue:RoleCue,features:Vec<(FeatureId,i8)>,
     // A separate learned view has no whole-word or fixed role coordinate.
     #[serde(default,skip_serializing_if="Vec::is_empty")]
-    subwords:Vec<(u16,i8)>,
+    subwords:Vec<(FeatureId,i8)>,
     // Attributed soundness metadata, never added to lexical input features.
     #[serde(default,skip_serializing_if="Option::is_none")]
     verified_relation:Option<String>,
@@ -142,8 +153,8 @@ impl RoleEvidence{
     }
 }
 struct Prepared{
-    features:Vec<(u16,i8)>,shape:Shape,mentions:Vec<String>,arms:Vec<Arm>,role:Option<RoleEvidence>,
-    roles:[Option<String>;2],predicate:Option<String>,prior_source:Option<String>,
+    features:Vec<(FeatureId,i8)>,shape:Shape,mentions:Vec<String>,arms:Vec<Arm>,role:Option<RoleEvidence>,
+    roles:Vec<Option<String>>,predicate:Option<String>,prior_source:Option<String>,
     predicate_words:BTreeSet<String>,
 }
 impl Prepared{
@@ -155,8 +166,8 @@ impl Prepared{
             let predicate=match &clause.predicate{Predicate::Prior=>self.predicate.clone()?,Predicate::Literal(p)=>p.clone()};
             let arguments=clause.arguments.iter().enumerate().map(|(i,slot)|match *slot{
                 Slot::Mention(index)=>self.mentions.get(usize::from(index)).map(|value|json!(value)),
-                Slot::Prior(index)=>self.roles.get(usize::from(index))?.as_ref().map(|value|json!(value)),
-                Slot::Variable=>Some(json!({"var":if i==0{"subject"}else{"object"}})),
+                Slot::Prior(index)=>self.roles.get(index)?.as_ref().map(|value|json!(value)),
+                Slot::Variable=>Some(json!({"var":if i==0{"subject".to_owned()}else if i==1{"object".to_owned()}else{format!("argument_{}",i+1)}})),
                 Slot::Joined=>Some(json!({"var":"answer"})),
                 Slot::JoinedSecond=>Some(json!({"var":"answer2"})),
             }).collect::<Option<Vec<_>>>()?;
@@ -179,8 +190,8 @@ impl Prepared{
         let mut clauses=Vec::with_capacity(atoms.len());
         let mut graph_variable:Option<&str>=None;
         for (edge,atom) in atoms.iter().enumerate(){
-            if atom.arguments.len()!=2||atom.negative!=self.shape.negative_at(edge){return None;}
-            let mut arguments=[Slot::Variable;2];
+            if atom.arguments.is_empty()||self.shape.dual&&atom.arguments.len()!=2||atom.negative!=self.shape.negative_at(edge){return None;}
+            let mut arguments=vec![Slot::Variable;atom.arguments.len()];
             for (i,arg) in atom.arguments.iter().enumerate(){
                 arguments[i]=if let Some(value)=arg.as_str(){
                     if let Some(at)=self.mentions.iter().position(|v|v==value){
@@ -189,7 +200,7 @@ impl Prepared{
                         let mut matching=self.roles.iter().enumerate().filter(|(_,term)|term.as_deref()==Some(value));
                         let (at,_)=matching.next()?;
                         if matching.next().is_some(){return None;}
-                        Slot::Prior(u8::try_from(at).ok()?)
+                        Slot::Prior(at)
                     }
                 }else if let Some(variable)=variable(arg){
                     if let Some(names)=dual_names{
@@ -229,10 +240,16 @@ impl Prepared{
             }
         }
         if self.shape.dual{key.push_str("two|");}
-        for (index,sign) in &self.features{
+        if self.shape.prior_arity>2{key.push_str(&format!("arity:{}|",self.shape.prior_arity));}
+        for (index,sign) in self.features.iter().filter(|(id,_)|*id<WIDTH as u64){
             use std::fmt::Write as _;
             let _=write!(key,"{index}{sign:+};");
         }
+        key
+    }
+    fn exact_pattern(&self)->String{
+        let mut key=self.pattern();key.push_str("|expanded:");
+        for (index,sign) in self.features.iter().filter(|(id,_)|*id>=WIDTH as u64){use std::fmt::Write as _;let _=write!(key,"{index}{sign:+};");}
         key
     }
 }
@@ -265,7 +282,7 @@ fn dual_edge_bindings(frame:&Frame,shape:Shape,arms:&[Arm])->bool{
     if frame.clauses().len()!=arms.len(){return false;}
     frame.clauses().iter().zip(arms).skip(1).all(|(clause,arm)|{
         let linked_object=arm.mentions.contains(&SHARED_OBJECT);
-        arm.dual_subject==Some(clause.arguments[0])&&clause.arguments[1]!=Slot::Joined&&
+        clause.arguments.len()==2&&arm.dual_subject==Some(clause.arguments[0])&&clause.arguments[1]!=Slot::Joined&&
             (clause.arguments[1]==Slot::JoinedSecond)==linked_object
     })
 }
@@ -324,12 +341,12 @@ fn edge_signs(masked:&[String])->Option<[u64;4]>{
     Some(bits)
 }
 fn grounded_shape()->Shape{
-    Shape{mentions:2,prior:0,variable:false,negative:false,prior_negative:false,joins:0,edge_negation:[0;4],dual:false}
+    Shape{mentions:2,prior:0,variable:false,negative:false,prior_negative:false,prior_arity:0,joins:0,edge_negation:[0;4],dual:false}
 }
-fn role_subwords(word:&str)->Vec<(u16,i8)>{
+fn role_subwords(word:&str)->Vec<(FeatureId,i8)>{
     let chars=word.char_indices().map(|(at,_)|at).chain(std::iter::once(word.len())).collect::<Vec<_>>();
     let extent=chars.len().saturating_sub(1);
-    let mut bins=[0i32;WIDTH];
+    let mut bins=[0i32;WIDTH];let mut expanded=BTreeMap::<FeatureId,i8>::new();
     let mut add=|namespace:u8,token:&[u8]|{
         // Non-secret feature addressing only. Distinct scopes reduce
         // accidental aliasing between root beginnings and inner n-grams.
@@ -337,7 +354,7 @@ fn role_subwords(word:&str)->Vec<(u16,i8)>{
             (h^u32::from(*b)).wrapping_mul(16777619));
         let sign=if code&0x8000_0000==0{1}else{-1};
         let index=(code as usize)%WIDTH;
-        bins[index]=bins[index].saturating_add(sign);
+        bins[index]=bins[index].saturating_add(sign);expanded.insert(sparse_feature_id(namespace,token),1);
     };
     for width in 2..=4.min(extent.saturating_sub(1)){
         add(42,&word.as_bytes()[..chars[width]]);
@@ -346,7 +363,7 @@ fn role_subwords(word:&str)->Vec<(u16,i8)>{
         }
     }
     bins.into_iter().enumerate().filter_map(|(i,weight)|
-        (weight!=0).then_some((i as u16,weight.signum() as i8))).collect()
+        (weight!=0).then_some((i as FeatureId,weight.signum() as i8))).chain(expanded).collect()
 }
 fn role_evidence(words:&[String],shape:Shape)->Option<RoleEvidence>{
     if shape.joins!=0||shape.negative||shape.dual{return None;}
@@ -391,7 +408,7 @@ fn prepare(text:&str,context:&Value)->Option<Prepared>{
     if let Some(focus)=focus{
         for atom in focus{
             let arguments=atom["arguments"].as_array()?;
-            if !atom["predicate"].is_string()||arguments.len()!=2||atom["negative"].as_bool().is_none(){return None;}
+            if !atom["predicate"].is_string()||arguments.is_empty()||atom["negative"].as_bool().is_none(){return None;}
             for value in arguments.iter().filter_map(Value::as_str){
                 if let Some(tokens)=strings(value){names.entry(tokens).or_default().insert(value.to_owned());}
                 if let Some(alias)=context["labels"].get(value).and_then(Value::as_str).and_then(strings){
@@ -423,7 +440,8 @@ fn prepare(text:&str,context:&Value)->Option<Prepared>{
     let span_count=spans.len();
     let mut mentions=Vec::new();
     for (_,_,value) in &spans{if !mentions.contains(value){mentions.push(value.clone());}}
-    let roles=std::array::from_fn(|i|focus.and_then(|rows|distinct(rows.iter().map(|atom|atom["arguments"][i].as_str()))));
+    let prior_arity=focus.map(|rows|rows.iter().filter_map(|atom|atom["arguments"].as_array().map(Vec::len)).max().unwrap_or(0)).unwrap_or(0);
+    let roles=(0..prior_arity.max(2)).map(|i|focus.and_then(|rows|distinct(rows.iter().map(|atom|atom["arguments"][i].as_str())))).collect::<Vec<_>>();
     let predicate=focus.and_then(|rows|distinct(rows.iter().map(|atom|atom["predicate"].as_str())));
     let prior_negative=focus.is_some_and(|rows|rows.iter().any(|a|a["negative"]==true));
     let mut masked=Vec::<String>::new();
@@ -440,7 +458,7 @@ fn prepare(text:&str,context:&Value)->Option<Prepared>{
     roles_at.resize(masked.len(),None);
     let joins=u8::try_from(masked.iter().filter(|w|w.as_str()=="and").count()).ok()?;
     let edge_negation=if joins==0{
-        if span_count>2||span_count!=mentions.len()||negatives>1{return None;}
+        if span_count!=mentions.len()||negatives>1{return None;}
         [0;4]
     }else{
         // Count and scope only after masking known entity spans.
@@ -455,7 +473,7 @@ fn prepare(text:&str,context:&Value)->Option<Prepared>{
     if markers.len()>1&&!dual{return None;}
     let shape=Shape{mentions:u8::try_from(mentions.len()).ok()?,
         prior:u8::from(roles[0].is_some())|(u8::from(roles[1].is_some())<<1)|(u8::from(predicate.is_some())<<2),
-        variable,negative:joins==0&&negatives==1,prior_negative,joins,edge_negation,dual};
+        variable,negative:joins==0&&negatives==1,prior_negative,prior_arity:if prior_arity>2{prior_arity}else{0},joins,edge_negation,dual};
     let mut arms=Vec::new();
     if joins>0{
         let mut start=0;
@@ -513,17 +531,18 @@ fn prepare(text:&str,context:&Value)->Option<Prepared>{
     let features=features(&masked,shape);
     (!features.is_empty()).then_some(Prepared{features,shape,mentions,arms,role,roles,predicate,prior_source,predicate_words})
 }
-fn features(words:&[String],shape:Shape)->Vec<(u16,i8)>{
-    let mut bins=[0i32;WIDTH];
+fn features(words:&[String],shape:Shape)->Vec<(FeatureId,i8)>{
+    let mut bins=[0i32;WIDTH];let mut expanded=BTreeMap::<FeatureId,i8>::new();
     let mut add=|namespace:u8,bytes:&[u8]|{
         // Feature addressing, not a cryptographic identifier.
         let h=bytes.iter().fold(2166136261u32^u32::from(namespace),|h,b|(h^u32::from(*b)).wrapping_mul(16777619));
         let slot=(h as usize)%WIDTH;
         let sign=if h&0x8000_0000==0{1}else{-1};
-        bins[slot]=bins[slot].saturating_add(sign);
+        bins[slot]=bins[slot].saturating_add(sign);expanded.insert(sparse_feature_id(namespace,bytes),1);
     };
     add(1,&[shape.prior,shape.mentions,u8::from(shape.variable),u8::from(shape.negative)]);
     if shape.dual{add(10,b"linked-answer-roles");}
+    if shape.prior_arity>2{add(11,&(shape.prior_arity as u64).to_le_bytes());}
     if shape.joins>0{
         add(7,&[shape.joins]);
         if !positive_graph(&shape.edge_negation){
@@ -549,14 +568,14 @@ fn features(words:&[String],shape:Shape)->Vec<(u16,i8)>{
         }
     }
     for pair in words.windows(2){add(6,format!("{}\x1f{}",pair[0],pair[1]).as_bytes());}
-    bins.into_iter().enumerate().filter_map(|(i,n)|(n!=0).then_some((i as u16,n.signum() as i8))).collect()
+    bins.into_iter().enumerate().filter_map(|(i,n)|(n!=0).then_some((i as FeatureId,n.signum() as i8))).chain(expanded).collect()
 }
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq,Serialize,Deserialize)]
 enum Split{Fit,HeldOut}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Example{
-    sources:BTreeSet<String>,shape:Shape,features:Vec<(u16,i8)>,
+    sources:BTreeSet<String>,shape:Shape,features:Vec<(FeatureId,i8)>,
     pattern:String,frame:Frame,split:Split,
     #[serde(default,skip_serializing_if="Vec::is_empty")]
     arms:Vec<Arm>,
@@ -580,7 +599,7 @@ struct BankFit{
     done:bool,
 }
 impl BankFit{
-    fn check(&mut self,weights:&Weights,frame:&Frame,features:&[(u16,i8)],shape:Shape,shared:bool){
+    fn check(&mut self,weights:&Weights,frame:&Frame,features:&[(FeatureId,i8)],shape:Shape,shared:bool){
         if !self.done{self.measured.add(weights.fit_metric(frame,features,shape,shared));}
     }
     fn settle(&mut self,weights:&mut Weights)->Option<FitMetric>{
@@ -606,12 +625,15 @@ struct Optimizer{
     whole:BankFit,positive:BankFit,signed:BankFit,grounding:BankFit,subwords:BankFit,
 }
 #[derive(Clone,Debug,Serialize,Deserialize)]
-struct WeightRow{frame:Frame,values:Vec<i16>}
+struct WeightRow{frame:Frame,values:Vec<i16>,#[serde(default,skip_serializing_if="BTreeMap::is_empty")] expanded:BTreeMap<FeatureId,i16>}
+impl WeightRow{
+    fn weight(&self,id:FeatureId)->i16{if id<WIDTH as u64{self.values.get(id as usize).copied().unwrap_or_default()}else{self.expanded.get(&id).copied().unwrap_or_default()}}
+}
 impl Weights{
-    fn score(row:&WeightRow,features:&[(u16,i8)])->i32{
-        features.iter().map(|(i,sign)|i32::from(row.values.get(usize::from(*i)).copied().unwrap_or_default())*i32::from(*sign)).sum()
+    fn score(row:&WeightRow,features:&[(FeatureId,i8)])->i32{
+        features.iter().fold(0i32,|score,(id,sign)|score.saturating_add(i32::from(row.weight(*id))*i32::from(*sign)))
     }
-    fn ranked(&self,features:&[(u16,i8)],shape:Shape,skip:Option<&Frame>)->(Option<&Frame>,i32,i32){
+    fn ranked(&self,features:&[(FeatureId,i8)],shape:Shape,skip:Option<&Frame>)->(Option<&Frame>,i32,i32){
         let mut best=None;
         let(mut score,mut second)=(0,0);
         for row in &self.rows{
@@ -621,43 +643,65 @@ impl Weights{
         }
         (best,score,second)
     }
-    fn select(&self,features:&[(u16,i8)],shape:Shape)->Option<&Frame>{
+    fn select(&self,features:&[(FeatureId,i8)],shape:Shape)->Option<&Frame>{
         let (best,score,second)=self.ranked(features,shape,None);
-        let (floor,margin)=Self::required_scores(features.len());
-        if score<floor||score-second<margin{return None;}
+        let (floor,margin)=Self::required_scores(self.feature_count(features));
+        if score<floor||score.saturating_sub(second)<margin{return None;}
         best
     }
     fn required_scores(feature_count:usize)->(i32,i32){
-        let width=feature_count.min(WIDTH) as i32;
+        let width=i32::try_from(feature_count).unwrap_or(i32::MAX);
         ((width/9).max(3),(width/12).max(3))
+    }
+    fn feature_count(&self,features:&[(FeatureId,i8)])->usize{
+        if self.rows.iter().any(|row|!row.expanded.is_empty()){features.len()}else{features.iter().filter(|(id,_)|*id<WIDTH as u64).count()}
     }
     fn fitted_row(&self,frame:&Frame)->Option<&WeightRow>{
         self.rows.get(self.rows.binary_search_by(|row|row.frame.cmp(frame)).ok()?)
     }
-    fn support(row:&WeightRow,features:&[(u16,i8)])->usize{
-        features.iter().filter(|(index,sign)|
-            row.values.get(usize::from(*index)).is_some_and(|weight|i32::from(*weight)*i32::from(*sign)>0)).count()
+    fn expanded_support(row:&WeightRow,features:&[(FeatureId,i8)])->bool{
+        !row.expanded.is_empty()&&features.iter().any(|(id,_)|*id>=WIDTH as u64)
+    }
+    fn support_count(row:Option<&WeightRow>,features:&[(FeatureId,i8)])->usize{
+        let expanded=row.is_some_and(|row|Self::expanded_support(row,features));
+        features.iter().filter(|(id,_)|(*id>=WIDTH as u64)==expanded).count()
+    }
+    fn support(row:&WeightRow,features:&[(FeatureId,i8)])->usize{
+        let expanded=Self::expanded_support(row,features);
+        // The compatibility bucket and expanded identity describe the same
+        // observation. Do not double-count them as independent support.
+        features.iter().filter(|(index,sign)|(*index>=WIDTH as u64)==expanded&&
+            i32::from(row.weight(*index))*i32::from(*sign)>0).count()
     }
     fn min_shared_support(feature_count:usize)->usize{
         (feature_count.saturating_add(2)/3).max(3)
     }
-    fn fit_metric(&self,frame:&Frame,features:&[(u16,i8)],shape:Shape,shared:bool)->FitMetric{
+    fn fit_metric(&self,frame:&Frame,features:&[(FeatureId,i8)],shape:Shape,shared:bool)->FitMetric{
         let expected=self.fitted_row(frame);
         let target=expected.map(|row|Self::score(row,features)).unwrap_or_default();
         let (_,rival,_)=self.ranked(features,shape,Some(frame));
-        let (floor,margin)=Self::required_scores(features.len());
-        let mut deficit=(floor-target).max(0) as u64+(margin-(target-rival)).max(0) as u64;
+        let (floor,margin)=Self::required_scores(self.feature_count(features));
+        let mut deficit=(floor.saturating_sub(target)).max(0) as u64+(margin.saturating_sub(target.saturating_sub(rival))).max(0) as u64;
         if shared{
             let support=expected.map(|row|Self::support(row,features)).unwrap_or_default();
-            deficit=deficit.saturating_add(Self::min_shared_support(features.len()).saturating_sub(support) as u64);
+            deficit=deficit.saturating_add(Self::min_shared_support(Self::support_count(expected,features)).saturating_sub(support) as u64);
         }
         FitMetric{failures:(deficit!=0) as usize,deficit}
     }
     fn train(&mut self,row:&Example){
         self.train_row(&row.frame,&row.features,row.shape,false);
     }
-    fn train_row(&mut self,frame:&Frame,features:&[(u16,i8)],shape:Shape,shared:bool){
-        if self.fit_metric(frame,features,shape,shared).failures==0{return;}
+    fn train_row(&mut self,frame:&Frame,features:&[(FeatureId,i8)],shape:Shape,shared:bool){
+        if self.fit_metric(frame,features,shape,shared).failures==0{
+            // A legacy frame can already satisfy its fit gate. Admit its
+            // independently observed expanded coordinates without rewriting
+            // the historical projection or inventing source observations.
+            if self.fitted_row(frame).is_some_and(|row|row.expanded.is_empty()){
+                let novel=features.iter().copied().filter(|(id,_)|*id>=WIDTH as u64).collect::<Vec<_>>();
+                if !novel.is_empty(){self.write(frame,&novel,1);}
+            }
+            return;
+        }
         let (rival,_,_)=self.ranked(features,shape,Some(frame));
         let rival=rival.cloned();
         if let Some(rival)=rival{self.write(&rival,features,-1);}
@@ -668,32 +712,32 @@ impl Weights{
             self.train_row(&neutral,features,grounded_shape(),shared_only);
         }
     }
-    fn select_shared_role(&self,features:&[(u16,i8)])->Option<&Frame>{
+    fn select_shared_role(&self,features:&[(FeatureId,i8)])->Option<&Frame>{
         let frame=self.select(features,grounded_shape())?;
         let row=self.fitted_row(frame)?;
         // Do not guess on a strong accidental collision. The chosen native
         // relation needs multiple independent supporting n-gram coordinates.
-        (Self::support(row,features)>=Self::min_shared_support(features.len())).then_some(frame)
+        (Self::support(row,features)>=Self::min_shared_support(Self::support_count(Some(row),features))).then_some(frame)
     }
-    fn write(&mut self,frame:&Frame,features:&[(u16,i8)],direction:i16){
+    fn write(&mut self,frame:&Frame,features:&[(FeatureId,i8)],direction:i16){
         let at=match self.rows.binary_search_by(|row|row.frame.cmp(frame)){
             Ok(i)=>i,
-            Err(i)=>{self.rows.insert(i,WeightRow{frame:frame.clone(),values:vec![0;WIDTH]});i},
+            Err(i)=>{self.rows.insert(i,WeightRow{frame:frame.clone(),values:vec![0;WIDTH],expanded:BTreeMap::new()});i},
         };
         for &(i,sign) in features{
-            if let Some(weight)=self.rows[at].values.get_mut(usize::from(i)){
-                *weight=weight.saturating_add(i16::from(sign)*direction);
-            }
+            let delta=i16::from(sign)*direction;
+            if i<WIDTH as u64{if let Some(weight)=self.rows[at].values.get_mut(i as usize){*weight=weight.saturating_add(delta);}}
+            else{let row=&mut self.rows[at];let weight=row.expanded.get(&i).copied().unwrap_or_default().saturating_add(delta);if weight==0{row.expanded.remove(&i);}else{row.expanded.insert(i,weight);}}
         }
     }
 }
 
-fn role_fit_case(row:&Example,shared_only:bool)->Option<(Frame,&[(u16,i8)])>{
+fn role_fit_case(row:&Example,shared_only:bool)->Option<(Frame,&[(FeatureId,i8)])>{
     let role=row.role.as_ref().filter(|role|role.cue!=RoleCue::Grounded&&role.matches(&row.frame))?;
     let features=if shared_only{role.subwords.as_slice()}else{role.features.as_slice()};
     if features.is_empty(){return None;}
     let neutral=Frame::Single(Clause{predicate:Predicate::Literal(role.verified_relation.clone()?),
-        arguments:[Slot::Mention(0),Slot::Mention(1)],negative:false});
+        arguments:vec![Slot::Mention(0),Slot::Mention(1)],negative:false});
     Some((neutral,features))
 }
 fn is_factor_example(row:&Example)->bool{
@@ -734,7 +778,7 @@ fn compose(banks:Banks<'_>,shape:Shape,arms:&[Arm])->Option<Frame>{
     // typed graph with the same answer variable and all explicit mentions.
     (frame.supports(shape)&&dual_edge_bindings(&frame,shape,arms)).then_some(frame)
 }
-fn select_query(weights:&Weights,banks:Banks<'_>,features:&[(u16,i8)],shape:Shape,arms:&[Arm])->Option<(Frame,bool)>{
+fn select_query(weights:&Weights,banks:Banks<'_>,features:&[(FeatureId,i8)],shape:Shape,arms:&[Arm])->Option<(Frame,bool)>{
     let direct=weights.select(features,shape).filter(|frame|dual_edge_bindings(frame,shape,arms));
     let joined=compose(banks,shape,arms);
     match (direct,joined){
@@ -747,7 +791,7 @@ fn select_query(weights:&Weights,banks:Banks<'_>,features:&[(u16,i8)],shape:Shap
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 enum Route{Whole,JoinedFactors,GroundedRoles,GroundedSubwords}
 type LexicalBanks<'a>=(Option<&'a Weights>,Option<&'a Weights>);
-fn decision(weights:&Weights,banks:Banks<'_>,grounding:LexicalBanks<'_>,features:&[(u16,i8)],shape:Shape,
+fn decision(weights:&Weights,banks:Banks<'_>,grounding:LexicalBanks<'_>,features:&[(FeatureId,i8)],shape:Shape,
             arms:&[Arm],role:Option<&RoleEvidence>)->Option<(Frame,Route)>{
     let normal=select_query(weights,banks,features,shape,arms);
     let lexical=role.filter(|e|e.cue==RoleCue::Grounded&&shape.joins==0&&!shape.negative&&
@@ -789,7 +833,7 @@ enum Phase{IndexFit,Fit,FitFactors,FitGrounding,FitSubwords,FitCheck,CheckFactor
 struct FitIndex{
     whole_graphs:BTreeSet<Vec<(Predicate,bool)>>,
     grounded_relations:BTreeSet<String>,
-    relation_surfaces:BTreeSet<Vec<(u16,i8)>>,
+    relation_surfaces:BTreeSet<Vec<(FeatureId,i8)>>,
 }
 impl FitIndex{
     fn record(&mut self,row:&Example){
@@ -801,7 +845,7 @@ impl FitIndex{
             }
         }
         if let Some(role)=row.role.as_ref(){
-            self.relation_surfaces.insert(role.features.clone());
+            self.relation_surfaces.insert(role.features.clone());self.relation_surfaces.insert(legacy_features(&role.features));
             if role.cue==RoleCue::Grounded{
                 if let Some(relation)=role.verified_relation.as_ref(){self.grounded_relations.insert(relation.clone());}
             }
@@ -934,15 +978,15 @@ impl ContextModel{
         if !self.same_scope(context){return None;}
         let active=self.active.as_ref()?;
         let prepared=prepare(utterance,context)?;
-        if self.challenged.contains(&prepared.pattern()){return None;}
+        if self.challenged.contains(&prepared.pattern())||self.challenged.contains(&prepared.exact_pattern()){return None;}
         let (frame,route)=decision(&active.weights,active.banks(),active.lexical(),
             &prepared.features,prepared.shape,&prepared.arms,prepared.role.as_ref())?;
         let atoms=prepared.realize(&frame)?;
-        let atom_count=atoms.len();
+        let atom_count=atoms.len();let argument_arities=atoms.iter().map(|atom|atom.arguments.len()).collect::<Vec<_>>();
         let scoped_negation=atom_count>1&&atoms.iter().any(|atom|atom.negative);
         Some(json!({"act":"query","atoms":atoms,"composition":PROFILE,
             "contextModel":{"revision":active.revision,"priorSource":prepared.prior_source,
-                "joinedAtoms":atom_count,"factorizedComposition":route==Route::JoinedFactors,
+                "joinedAtoms":atom_count,"argumentArities":argument_arities,"factorizedComposition":route==Route::JoinedFactors,
                 "groundedRoleTransfer":matches!(route,Route::GroundedRoles|Route::GroundedSubwords),
                 "groundedLexicalTransfer":route==Route::GroundedSubwords,
                 "coordinatedNegation":scoped_negation,"twoAnswerRoles":prepared.shape.dual,
@@ -993,8 +1037,8 @@ impl ContextModel{
         let atoms:Vec<Atom>=serde_json::from_value(verified["atoms"].clone()).map_err(|e|format!("E_CONTEXT_EVIDENCE: {e}"))?;
         for atom in &atoms{atom.validate(false)?;}
         let frame=prepared.recipe(&atoms)
-            .ok_or("E_CONTEXT_EVIDENCE: require an exact binary query or connected join with unambiguous roles and scoped polarity")?;
-        let pattern=prepared.pattern();
+            .ok_or("E_CONTEXT_EVIDENCE: require an exact query or connected semantic graph with unambiguous roles and scoped polarity")?;
+        let legacy_pattern=prepared.pattern();let pattern=prepared.exact_pattern();
         let role=prepared.role.filter(|e|e.matches(&frame)).map(|mut evidence|{
             evidence.verified_relation=atoms.first().map(|atom|atom.predicate.clone());evidence
         });
@@ -1023,9 +1067,9 @@ impl ContextModel{
             if reserve_composition||reserve_grounded||self.fit_frames.contains(&frame)&&last==Some(Split::Fit){
                 Split::HeldOut
             }else{Split::Fit});
-        if let Some(previous)=self.patterns.get(&pattern){
+        if let Some(previous)=self.patterns.get(&pattern).or_else(||self.patterns.get(&legacy_pattern)){
             if previous!=&frame{
-                self.challenged.insert(pattern);
+                if self.patterns.get(&legacy_pattern).is_some_and(|prior|prior!=&frame){self.challenged.insert(legacy_pattern.clone());}self.challenged.insert(pattern);
                 // A genuine conflict invalidates the candidate, not other
                 // independently authored rows that have not been processed.
                 self.pending=None;
@@ -1181,7 +1225,7 @@ impl ContextModel{
                         trial.shared_grounding_assessment.record(row,before,shared.as_ref());
                         if shared.as_ref().is_some_and(|(_,route)|*route==Route::GroundedSubwords)&&
                             correct(row,shared.as_ref())&&row.role.as_ref().is_some_and(|held|
-                                !fit.relation_surfaces.contains(&held.features)){
+                                !fit.relation_surfaces.contains(&held.features)&&!fit.relation_surfaces.contains(&legacy_features(&held.features))){
                             // A new name or argument layout is not evidence
                             // of lexical transfer if the verb form was fitted.
                             trial.lexical_transfers+=1;
@@ -1361,5 +1405,74 @@ impl ContextModel{
             result["queuedEvidenceContinues"]=json!(true);
         }
         Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod dynamic_arity_tests{
+    use super::*;
+    fn context(id:&str,left:&str,right:&str,object:&str)->Value{
+        json!({"scope":"arity-native","language":"en","source":format!("utterance:prior/{id}"),"evidenceSource":format!("utterance:example/{id}"),
+            "focus":[{"predicate":"compare_against","arguments":[left,right,object],"negative":false}],
+            "labels":{(left):left,(right):right,(object):object}})
+    }
+    fn meaning(left:&str,right:&str)->Value{json!({"act":"query","atoms":[{"predicate":"compare_against","arguments":[left,right,{"var":"criterion"}],"negative":false}]})}
+    #[test]
+    fn native_context_frames_learn_and_rebind_original_nonbinary_semantic_roles(){
+        let a=context("fit","control","nexus","specification");let b=context("held","files","noworld","requirements");
+        let text_a="What does control compare nexus against?";let text_b="What does files compare noworld against exactly?";
+        let prepared=prepare(text_a,&a).unwrap();
+        let wanted:Vec<Atom>=serde_json::from_value(meaning("control","nexus")["atoms"].clone()).unwrap();
+        let recipe=prepared.recipe(&wanted).unwrap();
+        assert_eq!(recipe.clauses()[0].arguments.len(),3);
+        assert!(same_query(&wanted,&prepared.realize(&recipe).unwrap()));
+        let carry=prepare("What does control compare against?",&a).unwrap();
+        let wanted_carry=vec![Atom{predicate:"compare_against".into(),arguments:vec![json!("control"),json!({"var":"target"}),json!("specification")],negative:false}];
+        let carry_recipe=carry.recipe(&wanted_carry).unwrap();
+        assert_eq!(carry_recipe.clauses()[0].arguments[2],Slot::Prior(2));
+        assert!(same_query(&wanted_carry,&carry.realize(&carry_recipe).unwrap()));
+        let mut learner=ContextModel::default();learner.learn(text_a,&a,&meaning("control","nexus"),"approval:fit").unwrap();
+        learner.learn(text_b,&b,&meaning("files","noworld"),"approval:held").unwrap();
+        for _ in 0..100{if learner.pending.is_none(){break;}learner.advance(4096,&AtomicBool::new(false)).unwrap();}
+        assert!(learner.active.is_some(),"independent nonbinary frame did not qualify");
+        let unseen=context("unseen","nexus","files","roadmap");
+        let result=learner.infer("What does nexus compare files against?",&unseen).unwrap();
+        let actual:Vec<Atom>=serde_json::from_value(result["atoms"].clone()).unwrap();
+        let expected:Vec<Atom>=serde_json::from_value(meaning("nexus","files")["atoms"].clone()).unwrap();
+        assert!(same_query(&expected,&actual));assert_eq!(result["contextModel"]["readOnly"],true);
+        assert_eq!(actual[0].arguments.len(),3);
+    }
+}
+
+#[cfg(test)]
+mod expandable_feature_tests{
+    use super::*;
+    #[test]
+    fn native_sparse_feature_space_keeps_distinct_roles_beyond_legacy_hash_buckets(){
+        let words=(0..400).map(|i|format!("independent{i}")).collect::<Vec<_>>();
+        let observed=features(&words,grounded_shape());
+        assert!(observed.iter().filter(|(id,_)|*id>=WIDTH as u64).count()>WIDTH);
+        assert!(observed.iter().all(|(id,_)|*id<1u64<<53));
+        let a=Frame::Single(Clause{predicate:Predicate::Literal("first".into()),arguments:vec![Slot::Mention(0),Slot::Mention(1)],negative:false});
+        let b=Frame::Single(Clause{predicate:Predicate::Literal("second".into()),arguments:vec![Slot::Mention(0),Slot::Mention(1)],negative:false});
+        // Construct two distinct evidence bundles colliding in every legacy
+        // bucket. Expanded identities preserve the separate observed roles.
+        let mask=vec![(0,1),(1,1),(2,1),(3,1)];
+        let mut a_features=mask.clone();let mut b_features=mask.clone();
+        a_features.extend((0..8).map(|i|(sparse_feature_id(80,&[i]),1)));
+        b_features.extend((0..8).map(|i|(sparse_feature_id(81,&[i]),1)));
+        let mut weights=Weights::default();
+        for _ in 0..8{weights.train_row(&a,&a_features,grounded_shape(),false);weights.train_row(&b,&b_features,grounded_shape(),false);}
+        assert_eq!(weights.select(&a_features,grounded_shape()),Some(&a));
+        assert_eq!(weights.select(&b_features,grounded_shape()),Some(&b));
+        assert!(weights.rows.iter().all(|row|!row.expanded.is_empty()));
+        let serialized=serde_json::to_value(&weights).unwrap();let restored:Weights=serde_json::from_value(serialized).unwrap();
+        assert_eq!(restored.select(&a_features,grounded_shape()),Some(&a));
+        assert_eq!(restored.select(&b_features,grounded_shape()),Some(&b));
+        // A legacy active weight row has no new coordinates and continues to
+        // score its old projection unchanged.
+        let mut legacy_row=vec![0i16;WIDTH];for (id,_) in &mask{legacy_row[*id as usize]=2;}
+        let legacy:Weights=serde_json::from_value(json!({"rows":[{"frame":a,"values":legacy_row}]})).unwrap();
+        assert_eq!(legacy.select(&a_features,grounded_shape()),legacy.select(&mask,grounded_shape()));
     }
 }

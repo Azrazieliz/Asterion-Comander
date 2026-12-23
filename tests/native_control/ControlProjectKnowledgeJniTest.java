@@ -82,8 +82,13 @@ public final class ControlProjectKnowledgeJniTest{
             JSONArray clauses=answer.getJSONObject("answers").getJSONArray("clauses");
             check(answer.getBoolean("objectiveComplete")&&"compound-answered".equals(answer.getJSONObject("answers").opt("status"))&&clauses.length()==2,"Actual native Chat lost a compound independent inquiry");
             check("knowledge".equals(clauses.getJSONObject(0).getJSONObject("answer").getJSONArray("solutions").getJSONObject(0).getJSONObject("bindings").opt("object"))&&"source".equals(clauses.getJSONObject(1).getJSONObject("answer").getJSONArray("solutions").getJSONObject(0).getJSONObject("bindings").opt("object")),"Actual native Chat conflated independent query bindings");
+            String presented=ControlCognitivePresentation.interaction(answer).text();
+            check(presented.contains("Control uses Knowledge")&&presented.contains("Nexus preserves source"),"Ordinary Chat presentation discarded verified independent clause answers: "+presented);
             JSONObject partial=runtime.converse(new JSONObject().put("objectiveId","compound-partial").put("project",project).put("conversation_id",chat).put("language","en").put("text","What does Control use? Xqzx zqv claim."),()->false);
             check(!partial.getBoolean("objectiveComplete")&&"compound-comprehension-partial".equals(partial.getJSONObject("answers").opt("status"))&&partial.optString("answer").contains("Xqzx zqv claim."),"Actual native Chat discarded an unrecognized clause");
+            check(ControlCognitivePresentation.interaction(partial).text().contains("Xqzx zqv claim."),"Ordinary Chat presentation hid the unknown clause");
+            JSONObject objectives=runtime.converse(new JSONObject().put("objectiveId","compound-goal-meaning").put("project",project).put("conversation_id",chat).put("language","en").put("text","Use Nexus. Use Knowledge."),()->false);
+            check("goal".equals(objectives.getJSONObject("meaning").opt("act"))&&objectives.getJSONObject("meaning").getJSONArray("atoms").length()==2&&!objectives.getBoolean("objectiveComplete")&&!objectives.getJSONObject("grounding").getBoolean("worldEffectsExecuted"),"Ordinary Chat did not preserve both acquired requested objectives or implied execution");
             System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","acquired compound comprehension and source-bound independent query answers"));return;
         }
         String contextProject="Native contextual retrieval",contextChat="retrieval-pronoun";
