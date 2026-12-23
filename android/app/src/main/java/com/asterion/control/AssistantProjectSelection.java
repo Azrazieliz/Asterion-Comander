@@ -47,6 +47,36 @@ final class AssistantProjectSelection {
         }
         this.project=project;this.refs=List.copyOf(refs);this.repositories=List.copyOf(repositories);this.work=List.copyOf(work);
     }
+    AssistantProjectSelection withoutNativeModel(){
+        java.util.ArrayList<WorkRef> ordinary=new java.util.ArrayList<>();for(WorkRef row:work)if(!row.modelSelected())ordinary.add(row);
+        return refs.isEmpty()&&repositories.isEmpty()&&ordinary.isEmpty()?null:new AssistantProjectSelection(project,refs,repositories,ordinary);
+    }
+    static AssistantProjectSelection combine(AssistantProjectSelection first,AssistantProjectSelection second){
+        if(first==null)return second;if(second==null)return first;
+        if(!first.project.equals(second.project))throw new SecurityException("pinned_project_selection_scope");
+        java.util.LinkedHashMap<String,Ref> docs=new java.util.LinkedHashMap<>();
+        java.util.LinkedHashMap<String,RepositoryRef> repos=new java.util.LinkedHashMap<>();
+        java.util.LinkedHashMap<String,WorkRef> work=new java.util.LinkedHashMap<>();
+        for(AssistantProjectSelection selection:new AssistantProjectSelection[]{first,second}){
+            for(Ref row:selection.refs){
+                Ref previous=docs.putIfAbsent(row.id(),row);
+                if(previous!=null&&(!previous.sha256().equals(row.sha256())||previous.bytes()!=row.bytes()))throw new SecurityException("pinned_source_revision_conflict");
+            }
+            for(RepositoryRef row:selection.repositories){
+                RepositoryRef previous=repos.putIfAbsent(row.taskId(),row);
+                if(previous!=null&&!previous.snapshotDigest().equals(row.snapshotDigest()))throw new SecurityException("pinned_repository_revision_conflict");
+            }
+            for(WorkRef row:selection.work){
+                WorkRef previous=work.putIfAbsent(row.taskId(),row);
+                if(previous!=null){
+                    if(!previous.resultDigest().equals(row.resultDigest())||previous.modelSelected()&&row.modelSelected()&&!previous.modelRevision().equals(row.modelRevision()))
+                        throw new SecurityException("pinned_work_revision_conflict");
+                    if(row.modelSelected())work.put(row.taskId(),row);
+                }
+            }
+        }
+        return new AssistantProjectSelection(first.project,List.copyOf(docs.values()),List.copyOf(repos.values()),List.copyOf(work.values()));
+    }
     boolean contains(String id){return refs.stream().anyMatch(r->r.id().equals(id));}
     long bytes(){
         long count=0;for(Ref r:refs)count=Math.addExact(count,r.bytes());return count;

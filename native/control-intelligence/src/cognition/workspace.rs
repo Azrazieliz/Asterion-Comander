@@ -1625,7 +1625,11 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "contextInterpretation":if read_only_context(&s.meaning){
             json!({"schema":"asterion.control.context-interpretation/1","state":"inferred-read-only",
                 "utteranceSource":s.source,"symbolicallyVerified":qualified_query_answers(&s),
-                "basis":if s.meaning["composition"]==SOURCE_REFERENCE{"exact-source-reference"}else{"native-context-model"},
+                "basis":if s.meaning["composition"]==SOURCE_REFERENCE{
+                    if s.capability_plans["contextualExactReferenceInterpretation"]["referenceAuthorities"].as_array().is_some_and(|rows|rows.iter().any(|r|r=="explicit-source-alias")){
+                        "explicit-source-alias"
+                    }else{"exact-source-reference"}
+                }else{"native-context-model"},
                 "joinedAtoms":s.meaning["contextModel"]["joinedAtoms"],
                 "coordinatedNegation":s.meaning["contextModel"]["coordinatedNegation"]==true,
                 "twoAnswerRoles":s.meaning["contextModel"]["twoAnswerRoles"]==true,

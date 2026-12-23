@@ -35,6 +35,15 @@ final class AssistantConversation {
     String pendingSourceId="",pendingSourceName="";
     AssistantResearchSelection researchSelection;
     AssistantProjectSelection pendingReviewedSources;
+    // Explicit owner pin for subsequent turns. Only exact source identities
+    // are serialized; every turn reacquires its own live source leases.
+    AssistantProjectSelection pinnedReviewedSources;
+    void pinReviewedSources(){
+        if(running())throw new IllegalStateException("conversation_busy");
+        AssistantProjectSelection merged=AssistantProjectSelection.combine(pinnedReviewedSources,pendingReviewedSources);
+        if(merged==null||!project.equals(merged.project)||merged.withoutNativeModel()==null)throw new IllegalArgumentException("reviewed_source_pin_required");
+        pinnedReviewedSources=merged.withoutNativeModel();
+    }
     // Durable choice is an exact Work identity, never copied model bytes.
     // Every use re-enters the reviewed, revocable, no-action conversation lane.
     AssistantProjectSelection.WorkRef selectedNativeModel;
@@ -47,9 +56,10 @@ final class AssistantConversation {
         selectedNativeModel=selected;revision++;
     }
     private AssistantProjectSelection sourcesForQuestion(){
-        AssistantProjectSelection selection=pendingReviewedSources;
+        AssistantProjectSelection selection=AssistantProjectSelection.combine(pinnedReviewedSources,pendingReviewedSources);
         if(selectedNativeModel==null||selection!=null&&selection.work.stream().anyMatch(AssistantProjectSelection.WorkRef::modelSelected))return selection;
         java.util.ArrayList<AssistantProjectSelection.WorkRef> work=new java.util.ArrayList<>(selection==null?java.util.List.of():selection.work);
+        for(var ref:work)if(ref.taskId().equals(selectedNativeModel.taskId())&&!ref.resultDigest().equals(selectedNativeModel.resultDigest()))throw new SecurityException("pinned_work_revision_conflict");
         work.removeIf(ref->ref.taskId().equals(selectedNativeModel.taskId()));
         work.add(selectedNativeModel);
         return new AssistantProjectSelection(project,selection==null?java.util.List.of():selection.refs,selection==null?java.util.List.of():selection.repositories,work);
@@ -70,7 +80,7 @@ final class AssistantConversation {
     String draft(){return draft;}
     long draftVersion(){return draftVersion;}
     boolean unsavedDraftChange(){return draftDirty;}
-    boolean recoverable(){return titleCustomized||!"General".equals(project)||!messages.isEmpty()||!pendingSourceId.isEmpty()||!draft.isEmpty()||researchSelection!=null||pendingReviewedSources!=null||selectedNativeModel!=null;}
+    boolean recoverable(){return titleCustomized||!"General".equals(project)||!messages.isEmpty()||!pendingSourceId.isEmpty()||!draft.isEmpty()||researchSelection!=null||pendingReviewedSources!=null||pinnedReviewedSources!=null||selectedNativeModel!=null;}
     void replaceDraft(String value){
         if(value==null)throw new IllegalArgumentException("draft_size");
         if(!value.equals(draft)){draft=value;draftVersion++;draftDirty=true;}
@@ -94,11 +104,12 @@ final class AssistantConversation {
     long begin(String text){
         if(text==null||text.isBlank())throw new IllegalArgumentException("empty_message");
         if(running())throw new IllegalStateException("conversation_busy");
+        AssistantProjectSelection reviewed=sourcesForQuestion(); // Validate exact pins before mutating the draft or history.
         if(messages.isEmpty()&&!titleCustomized)title=text.strip().replace('\n',' ').substring(0,Math.min(64,text.strip().replace('\n',' ').length()));
         Message question=new Message(UUID.randomUUID().toString(),"user",text,"completed");
         question.sourceId=pendingSourceId;question.sourceName=pendingSourceName;
         question.sourceProject=pendingSourceId.isEmpty()?"":project;
-        question.reviewedSources=sourcesForQuestion();
+        question.reviewedSources=reviewed;
         pendingSourceId="";pendingSourceName="";pendingReviewedSources=null;
         messages.add(question);
         messages.add(new Message(UUID.randomUUID().toString(),"assistant","","running"));
@@ -112,7 +123,7 @@ final class AssistantConversation {
     }
     AssistantConversation fork(){
         AssistantConversation copy=new AssistantConversation();
-        copy.pendingSourceId=pendingSourceId;copy.pendingSourceName=pendingSourceName;copy.pendingReviewedSources=pendingReviewedSources;copy.selectedNativeModel=selectedNativeModel;
+        copy.pendingSourceId=pendingSourceId;copy.pendingSourceName=pendingSourceName;copy.pendingReviewedSources=pendingReviewedSources;copy.pinnedReviewedSources=pinnedReviewedSources;copy.selectedNativeModel=selectedNativeModel;
         copy.title=title+" · revision";copy.project=project;copy.researchSelection=researchSelection;
         for(Message m:messages){Message cloned=new Message(m.id,m.role,m.text,m.state);
             cloned.sourceId=m.sourceId;cloned.sourceName=m.sourceName;cloned.sourceProject=m.sourceProject;cloned.reviewedSources=m.reviewedSources;

@@ -46,6 +46,9 @@ final class DetachHost {
             Builder setTitle(String value){return this;}
             Builder setMessage(String value){return this;}
             Builder setNegativeButton(String value,Runnable unused){return this;}
+            Builder setNeutralButton(String label,java.util.function.BiConsumer<Object,Integer> action){
+                host.pin=()->action.accept(null,1);return this;
+            }
             Builder setPositiveButton(String label,java.util.function.BiConsumer<Object,Integer> action){
                 host.confirm=()->action.accept(null,1);return this;
             }
@@ -58,7 +61,7 @@ final class DetachHost {
     String status="",persistenceIssue="",notice="";
     int saves,changed;
     View selectedDocument;
-    Runnable confirm;
+    Runnable confirm,pin;
     boolean idle(){return !busy;}
     boolean canLeaveFileEdit(){return !editing;}
     void notice(String value){notice=value;}
@@ -129,6 +132,17 @@ final class DetachHost {
         check(owner.selectedNativeModel.equals(pin),"Failed save lost persistent model pin");
         h.fail=false;tap.run();
         check(owner.selectedNativeModel==null&&h.selectedDocument.visibility==View.GONE,"Detach did not clear reviewed model identity");
+        DetachHost sources=new DetachHost();var pinnedOwner=sources.conversation;
+        var selection=new AssistantProjectSelection(pinnedOwner.project,List.of(
+            new AssistantProjectSelection.Ref(UUID.randomUUID().toString(),"Project original","a".repeat(64),22)));
+        pinnedOwner.selectReviewedSources(selection);sources.render();
+        sources.selectedDocument.capture().run();check(sources.pin!=null&&sources.confirm!=null,"Missing explicit pin or detach option");
+        sources.fail=true;sources.pin.run();check(pinnedOwner.pinnedReviewedSources==null,"Failed history save installed a persistent source pin");
+        sources.fail=false;sources.pin.run();check(pinnedOwner.pinnedReviewedSources!=null&&pinnedOwner.pinnedReviewedSources.refs.equals(selection.refs),"Exact reviewed source pin not saved");
+        pinnedOwner.pendingReviewedSources=null;sources.render();
+        check(sources.selectedDocument.desc.contains("Pinned:"),"Pinned reviewed source identity not visible");
+        sources.selectedDocument.capture().run();
+        check(pinnedOwner.pinnedReviewedSources==null&&sources.selectedDocument.visibility==View.GONE,"Detach did not remove persistent reviewed evidence pin");
 
     }
 }

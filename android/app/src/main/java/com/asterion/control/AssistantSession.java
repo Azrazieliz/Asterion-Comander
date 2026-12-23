@@ -58,15 +58,16 @@ final class AssistantSession {
         boolean previousCustomized=owner.titleCustomized;
         AssistantResearchSelection previousSelection=owner.researchSelection;
         AssistantProjectSelection previousReviewed=owner.pendingReviewedSources;
+        AssistantProjectSelection previousPinned=owner.pinnedReviewedSources;
         AssistantProjectSelection.WorkRef previousModel=owner.selectedNativeModel;
         if(title!=null){owner.title=title;owner.titleCustomized=true;}
         if(project!=null&&!project.equals(previousProject)){
-            owner.project=project;owner.pendingSourceId="";owner.pendingSourceName="";owner.researchSelection=null;owner.pendingReviewedSources=null;owner.selectedNativeModel=null;
+            owner.project=project;owner.pendingSourceId="";owner.pendingSourceName="";owner.researchSelection=null;owner.pendingReviewedSources=null;owner.pinnedReviewedSources=null;owner.selectedNativeModel=null;
         }
         try{ControlAssistantMemory.saveConversation(context,owner);}
         catch(Exception failure){
             owner.title=previousTitle;owner.titleCustomized=previousCustomized;owner.project=previousProject;
-            owner.pendingSourceId=previousSource;owner.pendingSourceName=previousName;owner.researchSelection=previousSelection;owner.pendingReviewedSources=previousReviewed;owner.selectedNativeModel=previousModel;
+            owner.pendingSourceId=previousSource;owner.pendingSourceName=previousName;owner.researchSelection=previousSelection;owner.pendingReviewedSources=previousReviewed;owner.pinnedReviewedSources=previousPinned;owner.selectedNativeModel=previousModel;
             return false;
         }
         if(!previousProject.equals(owner.project))clearReviewedContext(owner);
@@ -159,7 +160,9 @@ final class AssistantSession {
             validationSection(prompt)?waiting:null;
         // The accepted message and empty composer are written in one
         // encrypted history row; voice and tool turns keep the draft.
-        long generation=consumeDraft?target.beginDraft(prompt):target.begin(prompt);
+        final long generation;
+        try{generation=consumeDraft?target.beginDraft(prompt):target.begin(prompt);}
+        catch(SecurityException conflict){status="A pinned source revision conflicts with this selection. Detach or review the pinned sources before sending.";changed();return false;}
         if(generation<0)return false;
         pendingSourceEvidence=null;
         String admittedPrompt=consumeDraft?prompt.trim():prompt;

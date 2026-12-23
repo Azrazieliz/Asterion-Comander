@@ -1421,3 +1421,35 @@ fn repository_sources_become_independently_grounded_reusable_mechanisms_without_
     assert_eq!(result["answers"]["status"],"grounded-concept-computed","{}",brief(&result));
     assert_eq!(result["answers"]["result"],json!({"name":"beta"}));assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
 }
+
+#[test]
+fn explicit_project_aliases_resolve_read_only_context_without_guessing_or_losing_provenance(){
+    let mut query=request("Quels objets lit Nova ?","context/attested-alias-query");query["language"]=json!("fr");
+    let mut facts=vec![fact("reference","read",json!(["AsterionSource","source"]),false,"project/exact-name-observation"),
+        fact("alias","alias_of",json!(["Nova","AsterionSource"]),false,"project/owner-alias")];
+    for i in 0..400{
+        facts.push(fact(&format!("irrelevant-{i}"),"preserve",json!([format!("project-{i}"),"artifact"]),false,&format!("project/unrelated-{i}")));
+    }
+    query["facts"]=json!(facts);
+    let result=finish(query.clone(),20000);
+    assert_eq!(result["meaning"]["composition"],"exact-source-reference/1","{}",brief(&result));
+    assert_eq!(result["contextInterpretation"]["basis"],"explicit-source-alias");
+    assert_eq!(result["answers"]["status"],"supported");
+    assert_eq!(result["objectiveComplete"],false);
+    assert_eq!(result["capabilityPlans"]["contextualMeaningIsAcquired"],false);
+    assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
+    let roots=result["meaning"]["operandSources"].as_array().unwrap();
+    assert!(roots.contains(&json!("project/owner-alias"))&&roots.contains(&json!("project/exact-name-observation")));
+    let work=result["context"]["selfModel"]["language.contextual-role-binding"]["work"].as_u64().unwrap();
+    assert!(work<100,"Indexed contextual binding scanned unrelated facts: {work}");
+    let mut ambiguous=query.clone();
+    ambiguous["facts"].as_array_mut().unwrap().push(fact("other-alias","alias_of",json!(["Nova","OtherSource"]),false,"project/competing-alias"));
+    ambiguous["facts"].as_array_mut().unwrap().push(fact("other-reference","read",json!(["OtherSource","different"]),false,"project/other-reference"));
+    let ambiguous=finish(ambiguous,20000);
+    assert_ne!(ambiguous["meaning"]["composition"],"exact-source-reference/1");
+    assert_eq!(ambiguous["objectiveComplete"],false);
+    query["facts"].as_array_mut().unwrap().push(fact("denied-alias","alias_of",json!(["Nova","AsterionSource"]),true,"project/correction"));
+    let contradicted=finish(query,20000);
+    assert_ne!(contradicted["meaning"]["composition"],"exact-source-reference/1");
+    assert_eq!(contradicted["objectiveComplete"],false);
+}

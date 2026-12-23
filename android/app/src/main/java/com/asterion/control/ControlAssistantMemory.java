@@ -421,6 +421,12 @@ final class ControlAssistantMemory {
                 record.put("selected_native_model",new JSONObject().put("project",conversation.project).put("taskId",model.taskId())
                     .put("name",model.name()).put("resultDigest",model.resultDigest()).put("modelRevision",model.modelRevision()));
             }
+            if(conversation.pinnedReviewedSources!=null){
+                AssistantProjectSelection pin=conversation.pinnedReviewedSources;
+                if(!conversation.project.equals(pin.project)||pin.work.stream().anyMatch(AssistantProjectSelection.WorkRef::modelSelected))
+                    throw new SecurityException("pinned_project_selection_scope");
+                record.put("pinned_reviewed_sources",encodeReviewedSelection(pin));
+            }
             if(conversation.pendingReviewedSources!=null){
                 if(!conversation.project.equals(conversation.pendingReviewedSources.project))throw new SecurityException("selected_document_scope");
                 record.put("pending_reviewed_sources",encodeReviewedSelection(conversation.pendingReviewedSources));
@@ -498,6 +504,10 @@ final class ControlAssistantMemory {
                 out.restoreDraft(saved.optString("draft",""));
                 out.pendingSourceId=saved.optString("pending_source");out.pendingSourceName=saved.optString("pending_source_name");
                 out.pendingReviewedSources=decodeReviewedSelection(saved.optJSONObject("pending_reviewed_sources"));
+                out.pinnedReviewedSources=decodeReviewedSelection(saved.optJSONObject("pinned_reviewed_sources"));
+                if(out.pinnedReviewedSources!=null&&(!out.project.equals(out.pinnedReviewedSources.project)||
+                    out.pinnedReviewedSources.work.stream().anyMatch(AssistantProjectSelection.WorkRef::modelSelected)))
+                    throw new SecurityException("stored_pinned_project_selection_scope");
                 if(out.pendingReviewedSources!=null&&!out.project.equals(out.pendingReviewedSources.project))
                     throw new SecurityException("stored_project_selection_scope");
                 JSONObject selectedModel=saved.optJSONObject("selected_native_model");
@@ -530,7 +540,8 @@ final class ControlAssistantMemory {
                     AssistantConversation.Message loaded=out.messages.get(out.messages.size()-1);
                     loaded.sourceId=m.optString("source_id");loaded.sourceName=m.optString("source_name");loaded.sourceProject=m.optString("source_project");
                     loaded.reviewedSources=decodeReviewedSelection(m.optJSONObject("reviewed_sources"));
-                    if(loaded.reviewedSources!=null&&!loaded.sourceId.isEmpty())throw new SecurityException("stored_project_selection_conflict");
+                    if(loaded.reviewedSources!=null&&!loaded.sourceId.isEmpty()&&!loaded.sourceProject.equals(loaded.reviewedSources.project))
+                        throw new SecurityException("stored_project_selection_conflict");
                     loaded.captureComparison=m.optBoolean("capture_comparison",false);
                     loaded.reviewedEvidence=m.optBoolean("reviewed_evidence",false);
                     loaded.visual=m.optBoolean("visual",false);

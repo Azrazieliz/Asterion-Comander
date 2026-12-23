@@ -179,6 +179,27 @@ public final class AssistantWorkspaceTest {
         persistent.selectNativeModel(null);long thirdModel=persistent.begin("Default model again");
         truth(persistent.messages.get(4).reviewedSources==null&&persistent.selectedNativeModel==null);
         truth(persistent.update(thirdModel,"Default result","completed"));
+        AssistantConversation evidencePin=new AssistantConversation();
+        evidencePin.selectReviewedSources(selection);evidencePin.pinReviewedSources();
+        truth(evidencePin.pinnedReviewedSources!=null&&evidencePin.pinnedReviewedSources.refs.equals(selection.refs));
+        long evidenceFirst=evidencePin.begin("First reviewed source objective");
+        truth(evidencePin.pendingReviewedSources==null&&evidencePin.messages.get(0).reviewedSources.refs.equals(selection.refs));
+        truth(evidencePin.update(evidenceFirst,"First", "completed"));
+        long evidenceNext=evidencePin.begin("Follow-up with exact source refs");
+        truth(evidencePin.messages.get(2).reviewedSources.refs.equals(selection.refs));truth(evidencePin.update(evidenceNext,"Next","completed"));
+        evidencePin.selectSource("document-2","Separate source");
+        long mixedEvidence=evidencePin.begin("Consider this too");
+        truth(evidencePin.messages.get(4).reviewedSources.refs.equals(selection.refs)&&evidencePin.messages.get(4).sourceId.equals("document-2"));
+        truth(evidencePin.update(mixedEvidence,"Mixed","completed"));
+        equal(evidencePin.fork().pinnedReviewedSources.refs,selection.refs);
+        evidencePin.selectReviewedSources(new AssistantProjectSelection(evidencePin.project,List.of(
+            new AssistantProjectSelection.Ref(selection.refs.get(0).id(),"New revision","c".repeat(64),100))));
+        int history=evidencePin.messages.size();
+        try{evidencePin.begin("Conflicting pinned revision");throw new AssertionError("Conflicting source revision silently rebound");}
+        catch(SecurityException expected){truth(evidencePin.messages.size()==history);}
+        evidencePin.pinnedReviewedSources=null;evidencePin.pendingReviewedSources=null;
+        long detached=evidencePin.begin("No attached sources");truth(evidencePin.messages.get(history).reviewedSources==null);
+        truth(evidencePin.update(detached,"Detached","completed"));
         System.out.println(checks+" assistant output and conversation behavior assertions passed; no model/device acceptance claimed");
     }
 }

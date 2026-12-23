@@ -6,6 +6,8 @@ mod learning;
 mod causal;
 mod hypothetical;
 mod proof;
+mod base_index;
+pub(crate) use base_index::BaseFactIndex;
 pub use terms::{anti_unify, substitute, substitute_atom, unify, unify_atom, variables, Atom, Bindings};
 pub use reason::{Belief,Epistemic,Fact,Interval,Rule,ReasonState};
 use serde_json::{json,Value};

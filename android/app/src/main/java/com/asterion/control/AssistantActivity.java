@@ -694,12 +694,13 @@ public final class AssistantActivity extends Activity {
     private void bindDraftSource(AssistantConversation owner){
         AssistantResearchSelection captures=owner.researchSelection;
         String id=owner.pendingSourceId,name=owner.pendingSourceName;
-        AssistantProjectSelection reviewed=owner.pendingReviewedSources;
+        AssistantProjectSelection reviewed=owner.pendingReviewedSources,pinned=owner.pinnedReviewedSources;
         AssistantProjectSelection.WorkRef model=owner.selectedNativeModel;
         long revision=owner.revision;
-        boolean documents=!id.isEmpty()||reviewed!=null||model!=null;
+        boolean documents=!id.isEmpty()||reviewed!=null||pinned!=null||model!=null;
         boolean attached=captures!=null||documents;
         String documentLabel=reviewed!=null?(name.isEmpty()?reviewed.summary():name+" + "+reviewed.summary()):name;
+        if(pinned!=null)documentLabel+=(documentLabel.isEmpty()?"":" + ")+"Pinned: "+pinned.summary();
         if(model!=null&&(reviewed==null||reviewed.work.stream().noneMatch(AssistantProjectSelection.WorkRef::modelSelected)))
             documentLabel+=(documentLabel.isEmpty()?"":" + ")+"Reviewed model: "+model.name();
         String label=captures==null?documentLabel:captures.ids.size()+" browser captures"+(documents?" + "+documentLabel:"");
@@ -708,25 +709,37 @@ public final class AssistantActivity extends Activity {
         selectedDocument.setContentDescription(!attached?"":captures==null?"Remove "+documentLabel:"Detach "+label);
         selectedDocument.setOnClickListener(!attached?null:v->{
             if(!alive||session.conversation!=owner||owner.revision!=revision||owner.researchSelection!=captures||owner.pendingReviewedSources!=reviewed||
-                owner.selectedNativeModel!=model||!owner.pendingSourceId.equals(id)||!idle())return;
+                owner.pinnedReviewedSources!=pinned||owner.selectedNativeModel!=model||!owner.pendingSourceId.equals(id)||!idle())return;
             // Editing the draft since render is normal. Once a dialog opens,
             // however, its confirmation must still refer to that exact draft.
             AssistantConversation.Review review=owner.review();
             Runnable detach=()->{
                 if(!managementCurrent(review)||owner.researchSelection!=captures||owner.pendingReviewedSources!=reviewed||
-                    owner.selectedNativeModel!=model||!owner.pendingSourceId.equals(id))return;
+                    owner.pinnedReviewedSources!=pinned||owner.selectedNativeModel!=model||!owner.pendingSourceId.equals(id))return;
                 if(captures!=null)owner.researchSelection=null;
-                else{owner.pendingSourceId="";owner.pendingSourceName="";owner.pendingReviewedSources=null;owner.selectedNativeModel=null;}
+                else{owner.pendingSourceId="";owner.pendingSourceName="";owner.pendingReviewedSources=null;owner.pinnedReviewedSources=null;owner.selectedNativeModel=null;}
                 session.save(this);
                 if(!session.persistenceIssue.isEmpty()){
-                    owner.researchSelection=captures;owner.pendingSourceId=id;owner.pendingSourceName=name;owner.pendingReviewedSources=reviewed;owner.selectedNativeModel=model;
+                    owner.researchSelection=captures;owner.pendingSourceId=id;owner.pendingSourceName=name;owner.pendingReviewedSources=reviewed;owner.pinnedReviewedSources=pinned;owner.selectedNativeModel=model;
                     notice("Could not save this change. Your source and draft were kept.");return;
                 }
                 owner.revision++;session.clearReviewedContext(owner);
                 session.status="Detached. Review the draft before sending. Saved sources are unchanged.";
                 session.changed();
             };
-            if(captures==null){detach.run();return;}
+            if(captures==null){
+                if(reviewed==null||reviewed.withoutNativeModel()==null){detach.run();return;}
+                new AlertDialog.Builder(this).setTitle("Reviewed source options")
+                    .setMessage("Keep these exact project source and native Work references attached to future conversation turns, or detach the currently attached references. Every turn checks that the original evidence is still available.")
+                    .setNeutralButton("Keep attached",(d,w)->{
+                        if(!managementCurrent(review)||owner.pendingReviewedSources!=reviewed||owner.pinnedReviewedSources!=pinned)return;
+                        try{owner.pinReviewedSources();session.save(this);}
+                        catch(Exception invalid){owner.pinnedReviewedSources=pinned;notice("Could not pin these exact sources. Review the existing selection.");return;}
+                        if(!session.persistenceIssue.isEmpty()){owner.pinnedReviewedSources=pinned;notice("Could not save the pinned source references.");return;}
+                        owner.revision++;session.status="Exact reviewed sources will remain attached to this conversation.";session.changed();
+                    }).setNegativeButton("Cancel",null).setPositiveButton("Detach",(d,w)->detach.run()).show();
+                return;
+            }
             new AlertDialog.Builder(this).setTitle("Detach browser captures?")
                 .setMessage("Remove the browser references from this conversation only. Any attached document, saved captures and draft stay intact. Nothing will be sent.")
                 .setNegativeButton("Keep attached",null).setPositiveButton("Detach",(d,w)->detach.run()).show();
@@ -2016,14 +2029,14 @@ public final class AssistantActivity extends Activity {
                 runOnUiThread(()->{
                     AssistantConversation current=session.conversation;
                     if(!alive||session.busy()||current!=review.owner()||!scope.equals(current.project))return;
-                    if(removed&&current.pendingReviewedSources!=null&&current.pendingReviewedSources.contains(id)){
+                    if(removed&&(current.pendingReviewedSources!=null&&current.pendingReviewedSources.contains(id)||current.pinnedReviewedSources!=null&&current.pinnedReviewedSources.contains(id))){
                         session.clearReviewedContext(current);
                         notice("A selected source was deleted. Review or detach the selection before sending.");
                     }
                     if(removed&&id.equals(current.pendingSourceId)){
                         current.selectSource("","");session.save(app);render();
                     }
-                    boolean selectedRemoved=removed&&current.pendingReviewedSources!=null&&current.pendingReviewedSources.contains(id);
+                    boolean selectedRemoved=removed&&(current.pendingReviewedSources!=null&&current.pendingReviewedSources.contains(id)||current.pinnedReviewedSources!=null&&current.pinnedReviewedSources.contains(id));
                     notice(selectedRemoved?"Imported copy deleted. Review or detach the stale source selection.":
                         removed?"Imported copy deleted.":"That reviewed copy no longer exists. Nothing else was deleted.");
                     showProjectSources(scope);
