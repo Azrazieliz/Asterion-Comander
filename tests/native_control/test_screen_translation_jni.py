@@ -26,11 +26,14 @@ class CaptureService {static final class Frame {long generation=42;}
 }
 """)
     files=[SRC/(name+".java") for name in ("ControlCognitiveTasks","AssistantMemorySearch","ProjectSourceIndex","ProjectSourceText","ControlTaskIdentity","ControlAttentionPolicy",
-        "ControlNativeCognition", "ControlCorpusAcquisition","ControlRepositoryAcquisition","ControlLanguageTrial","ControlProjectKnowledge","ControlCognitiveStore","ControlAffect","NativeControlKernel","ControlScreenTranslation")]
+        "ControlNativeCognition", "ControlCorpusAcquisition","ControlRepositoryAcquisition","ControlLanguageTrial","ControlProjectKnowledge","ControlCognitiveStore","ControlAffect","NativeControlKernel","ControlScreenTranslation",
+        "ControlDocumentAcquisition","ControlWorkEvidence","ControlRepositoryEvidence","ControlReviewedWorkflowLearning","ControlReviewedLocalWork")]
     files.extend([fixture,ROOT/"tests/native_control/ControlScreenTranslationJniTest.java"])
-    subprocess.run([javac,"--release","17","-encoding","UTF-8","-cp",jar,"-d",str(tmp_path),*map(str,files)],
-                   check=True,capture_output=True,text=True,timeout=60)
+    compiled=subprocess.run([javac,"--release","17","-encoding","UTF-8","-cp",jar,"-d",str(tmp_path),*map(str,files)],
+                   capture_output=True,text=True,timeout=60)
+    assert compiled.returncode==0,compiled.stderr
     result=subprocess.run([java,"--enable-native-access=ALL-UNNAMED","-Djava.library.path="+str(library.resolve().parent),
                            "-cp",str(tmp_path)+os.pathsep+jar,"com.asterion.control.ControlScreenTranslationJniTest"],
-                          check=True,capture_output=True,text=True,timeout=120)
+                          capture_output=True,text=True,timeout=120)
+    assert result.returncode==0,result.stderr
     assert "Actual native screen text translation and revocation boundary passed" in result.stdout

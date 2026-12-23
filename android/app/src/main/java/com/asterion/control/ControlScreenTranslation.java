@@ -67,24 +67,70 @@ final class ControlScreenTranslation {
             grounding==null||!Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted")))return null;
         return result.opt("answer") instanceof String text&&!text.isBlank()?text:null;
     }
+    interface DialogueWorker{JSONObject run(JSONObject request,JSONObject context,BooleanSupplier cancelled)throws Exception;}
+    /** One selected sample, one volatile cognitive conversation. The grant
+     * owns its entire lifetime: retirement erases the retained context and
+     * prevents a late native return from restoring it. */
+    static final class Dialogue{
+        private final String conversation="screen-dialogue:"+UUID.randomUUID();
+        private Region region;private Pin pin;private JSONObject context;
+        private boolean retired,busy;
+        Dialogue(Region region,Pin pin){
+            if(region==null||pin==null||!pin.current())throw new IllegalArgumentException("screen_question_retired");
+            this.region=region;this.pin=pin;
+        }
+        synchronized boolean current(){
+            if(!retired&&(pin==null||!pin.current()))retire();
+            return !retired;
+        }
+        synchronized boolean hasContext(){return current()&&context!=null;}
+        synchronized void retire(){retired=true;region=null;pin=null;context=null;}
+        JSONObject ask(String question,BooleanSupplier cancelled,DialogueWorker worker)throws Exception{
+            final Region original;final Pin grant;final JSONObject prior;
+            synchronized(this){
+                if(!current()||busy||cancelled.getAsBoolean())throw new InterruptedException("screen_question_retired");
+                original=region;grant=pin;prior=context==null?null:new JSONObject(context.toString());busy=true;
+            }
+            try{
+                BooleanSupplier stop=()->cancelled.getAsBoolean()||!current();
+                JSONObject result=askExact(original,question,grant,conversation,prior,stop,worker);
+                synchronized(this){
+                    if(stop.getAsBoolean()||retired)throw new InterruptedException("screen_question_retired");
+                    JSONObject next=result==null?null:result.optJSONObject("context");
+                    if(next!=null&&!"suspended".equals(result.opt("state"))&&ControlNativeCognition.validScreenDialogueContext(next,sourceRoot(original.text())))
+                        context=new JSONObject(next.toString());
+                }
+                return result;
+            }finally{synchronized(this){busy=false;if(!current())retire();}}
+        }
+    }
+    private static String sourceRoot(String text)throws Exception{
+        byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        StringBuilder hex=new StringBuilder(64);for(byte b:digest)hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+        return "reviewed-screen:"+hex.toString();
+    }
     /** A question about one selected, already sampled region. The sampled
      * text is separate reviewed evidence, never interpolated into the command. */
     static JSONObject ask(Region region,String question,Pin pin,BooleanSupplier cancelled,Worker worker)throws Exception{
+        return askExact(region,question,pin,"screen-question:"+UUID.randomUUID(),null,cancelled,
+            (request,prior,stop)->worker.run(request,stop));
+    }
+    private static JSONObject askExact(Region region,String question,Pin pin,String conversation,JSONObject prior,
+                                       BooleanSupplier cancelled,DialogueWorker worker)throws Exception{
         if(region==null||region.text().isBlank()||question==null||question.isBlank()||
             pin==null||!pin.current()||cancelled.getAsBoolean())throw new InterruptedException("screen_question_retired");
         BooleanSupplier stop=()->cancelled.getAsBoolean()||!pin.current();
-        String id="screen-question:"+UUID.randomUUID();
-        byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(region.text().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        StringBuilder hex=new StringBuilder(64);for(byte b:digest)hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
-        String sha=hex.toString(),root="reviewed-screen:"+sha;
+        String id="screen-question:"+UUID.randomUUID(),root=sourceRoot(region.text()),sha=root.substring("reviewed-screen:".length());
+        if(!ControlNativeCognition.validScreenDialogueContext(prior,root))throw new SecurityException("screen_dialogue_scope");
         JSONObject source=new JSONObject().put("sourceRoot",root).put("sourceRevision",sha).put("sourceSha256",sha)
             .put("kind","document").put("text",region.text());
         JSONObject request=new JSONObject().put("text",question.strip()).put("language","auto")
-            .put("objectiveId",id).put("requestId",id).put("conversation_id",id).put("project","Control")
+            .put("objectiveId",id).put("requestId",id).put("conversation_id",conversation).put("project","Control")
             .put("reviewedSources",new JSONArray().put(source));
-        JSONObject result=worker.run(request,stop);
+        JSONObject result=worker.run(request,prior,stop);
         if(stop.getAsBoolean())throw new InterruptedException("screen_question_retired");
-        if(result==null||!"volatile-history-disabled".equals(result.opt("retention")))return null;
+        if(result==null||!"volatile-history-disabled".equals(result.opt("retention"))||
+            !ControlNativeCognition.validScreenDialogueContext(result.optJSONObject("context"),root))return null;
         JSONObject evidence=result.optJSONObject("reviewedEvidence"),grounding=result.optJSONObject("grounding");
         JSONArray receipts=evidence==null?null:evidence.optJSONArray("sourceReceipts");
         JSONObject entry=receipts==null?null:receipts.optJSONObject(0);

@@ -80,6 +80,18 @@ final class ControlNativeCognition {
     }
     static String sourceIdentity(JSONObject request)throws Exception{return "utterance:"+requestIdentity(request);}
     static String transientSourceIdentity(JSONObject request)throws Exception{return "transient:"+requestIdentity(request);}
+    static boolean validScreenDialogueContext(JSONObject context,String root){
+        if(context==null)return true;
+        if(!root.matches("reviewed-screen:[0-9a-f]{64}")||context.has("reviewedCanonicalRecord")||
+            context.has("reviewedProjectClaimPins")||context.has("projectKnowledgePins")||context.has("reviewedNativeModelTaskId"))return false;
+        JSONArray dependencies=context.optJSONArray("sourceDependencies");boolean found=false;
+        for(int i=0;dependencies!=null&&i<dependencies.length();i++){
+            Object value=dependencies.opt(i);if(!(value instanceof String id))return false;
+            if(id.equals(root))found=true;else if(id.startsWith("reviewed-"))return false;
+        }
+        return found;
+    }
+
     static TreeSet<String> languageSources(JSONObject model)throws Exception{
         TreeSet<String> sources=new TreeSet<>();
         for(String key:new String[]{"evidence","sourceWorks"}){

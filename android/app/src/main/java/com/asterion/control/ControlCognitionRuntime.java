@@ -1913,6 +1913,20 @@ public final class ControlCognitionRuntime {
     JSONObject answerTextJob(JSONObject original,java.util.function.BooleanSupplier cancelled)throws Exception{
         return transientInteraction(original,null,cancelled,this::cognitiveQuantum);
     }
+    /** Continuation of one explicitly selected accessible screen sample.
+     * Never enter the saved conversation or host action resolver. */
+    JSONObject answerScreenTextJob(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled)throws Exception{
+        JSONArray reviewed=original.optJSONArray("reviewedSources");
+        JSONObject source=reviewed==null||reviewed.length()!=1?null:reviewed.optJSONObject(0);
+        if(source==null||!"Control".equals(original.opt("project"))||!original.optString("conversation_id").startsWith("screen-dialogue:")||
+            !"document".equals(source.opt("kind"))||!source.optString("sourceRoot").matches("reviewed-screen:[0-9a-f]{64}")||
+            !source.optString("sourceRoot").equals("reviewed-screen:"+source.optString("sourceSha256"))||
+            !source.optString("sourceRevision").equals(source.optString("sourceSha256"))||
+            !ControlNativeCognition.validScreenDialogueContext(context,source.optString("sourceRoot")))
+            throw new SecurityException("screen_dialogue_scope");
+        return transientInteraction(original,context,cancelled,this::cognitiveQuantum);
+    }
+
     private JSONObject transientInteraction(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled,
                                            ControlNativeCognition.Kernel kernel)throws Exception{
         return transientInteraction(original,context,cancelled,kernel,null);

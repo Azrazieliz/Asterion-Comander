@@ -24,6 +24,17 @@ final class ControlScreenTranslationJniTest {
             "Selected text did not enter the actual shared native reasoning workspace");
         require(!discussed.getJSONObject("grounding").getBoolean("worldEffectsExecuted")&&
             "volatile-history-disabled".equals(discussed.opt("retention")),"Screen question acquired effects or retention");
+        ControlScreenTranslation.Dialogue dialogue=new ControlScreenTranslation.Dialogue(regions.get(0),pin);
+        ControlScreenTranslation.DialogueWorker conversational=(request,context,stop)->ControlNativeCognition.runTransient(
+            request.put("memory_bytes",1L<<30),context,NativeControlKernel::callAuthenticatedContinuation,stop);
+        JSONObject first=dialogue.ask("What does Nexus use?",()->false,conversational);
+        require(first!=null&&dialogue.hasContext(),"Actual native selected screen dialogue did not retain its live context");
+        JSONObject followup=dialogue.ask("Why?",()->false,conversational);
+        require(followup!=null&&followup.getJSONObject("meaning").optBoolean("explain")&&
+            "conditional".equals(followup.getJSONObject("answers").opt("status"))&&
+            followup.getJSONObject("reviewedEvidence").getInt("sourcesIntegrated")==1&&
+            !followup.getJSONObject("grounding").getBoolean("worldEffectsExecuted"),
+            "The exact selected screen claim did not support native conversational follow-up explanation");
         boolean bounded=false;
         try{ControlScreenTranslation.ask(regions.get(0),"What does Nexus use?",pin,()->false,(request,stop)->{
             require("What does Nexus use?".equals(request.opt("text"))&&
@@ -32,7 +43,9 @@ final class ControlScreenTranslationJniTest {
             JSONObject result=worker.run(request,stop);ControlAccessibilityService.active=null;return result;
         });}catch(InterruptedException revoked){bounded=true;}
         require(bounded,"Revoked screen access retained a source-grounded response");
+        require(!dialogue.current()&&!dialogue.hasContext(),"Revoked screen grant retained dialogue context");
         ControlAccessibilityService.active=pin.access();
+        require(!dialogue.current(),"Reopened access resurrected a retired selected-screen dialogue");
         receipt.getJSONObject("pixels").put("near_black",true);
         require(ControlScreenTranslation.regions(receipt,pin).isEmpty(),"Protected or dark raster became accessible text");
         receipt.getJSONObject("pixels").put("near_black",false).put("generation",pin.generation()+1);

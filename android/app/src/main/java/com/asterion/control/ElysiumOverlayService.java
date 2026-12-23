@@ -54,6 +54,7 @@ public final class ElysiumOverlayService extends Service {
     private final java.util.concurrent.atomic.AtomicLong screenTranslationEpoch=new java.util.concurrent.atomic.AtomicLong();
     private android.app.AlertDialog screenTranslationDialog;
     private ControlScreenTranslation.Pin screenTranslationPin;
+    private ControlScreenTranslation.Dialogue screenDialogue;
     private record ScreenTranslationResult(long ticket,String text){}
     private final java.util.concurrent.atomic.AtomicReference<ScreenTranslationResult> screenTranslationReturn=new java.util.concurrent.atomic.AtomicReference<>();
     private final Runnable translationGrantCheck=new Runnable(){public void run(){
@@ -526,6 +527,7 @@ public final class ElysiumOverlayService extends Service {
     }
     private void retireScreenTranslation(){
         screenTranslationEpoch.incrementAndGet();screenTranslationReturn.set(null);screenTranslationPin=null;ui.removeCallbacks(translationGrantCheck);
+        ControlScreenTranslation.Dialogue dialogue=screenDialogue;screenDialogue=null;if(dialogue!=null)dialogue.retire();
         java.util.concurrent.Future<?> pending=screenTranslationFuture;screenTranslationFuture=null;
         if(pending!=null)pending.cancel(true);screenTranslationWork.purge();
         android.app.AlertDialog previous=screenTranslationDialog;screenTranslationDialog=null;
@@ -574,34 +576,46 @@ public final class ElysiumOverlayService extends Service {
         if(!showTranslationDialog(dialog,ticket,pin))Toast.makeText(this,"Screen observation expired.",Toast.LENGTH_SHORT).show();
     }
     private void questionScreenRegion(ControlScreenTranslation.Region selected,long ticket,ControlScreenTranslation.Pin pin){
+        if(screenDialogue!=null)screenDialogue.retire();
+        if(ticket!=screenTranslationEpoch.get()||!pin.current()){retireScreenTranslation();return;}
+        try{screenDialogue=new ControlScreenTranslation.Dialogue(selected,pin);}
+        catch(IllegalArgumentException expired){retireScreenTranslation();return;}
+        questionScreenDialogue(ticket,pin);
+    }
+    private void questionScreenDialogue(long ticket,ControlScreenTranslation.Pin pin){
+        ControlScreenTranslation.Dialogue dialogue=screenDialogue;
+        if(dialogue==null||!dialogue.current()){retireScreenTranslation();return;}
         android.widget.EditText question=new android.widget.EditText(new android.view.ContextThemeWrapper(overlayContext,android.R.style.Theme_Material_Dialog_Alert));
-        question.setHint("What would you like to understand?");
+        question.setHint(dialogue.hasContext()?"Ask a follow-up about this selected text":"What would you like to understand?");
         question.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        showTranslationDialog(translationDialog().setTitle("Ask Elysium about selected text")
-            .setMessage("Only the chosen accessible text is used. It is not saved and cannot authorize actions.")
+        if(!showTranslationDialog(translationDialog().setTitle("Ask Elysium about selected text")
+            .setMessage("Only the original selected accessibility text and this live dialogue are used. Nothing is saved; context expires with screen sharing.")
             .setView(question).setNegativeButton("Cancel",null).setPositiveButton("Ask",(dialog,which)->{
                 String prompt=question.getText().toString().strip();
-                if(!prompt.isEmpty())reasonScreenRegion(selected,prompt,ticket,pin);
-            }).create(),ticket,pin);
+                if(!prompt.isEmpty())reasonScreenRegion(dialogue,prompt,ticket,pin);
+            }).create(),ticket,pin))retireScreenTranslation();
     }
-    private void reasonScreenRegion(ControlScreenTranslation.Region selected,String prompt,long ticket,ControlScreenTranslation.Pin pin){
+    private void reasonScreenRegion(ControlScreenTranslation.Dialogue dialogue,String prompt,long ticket,ControlScreenTranslation.Pin pin){
         android.app.AlertDialog progress=translationDialog().setTitle("Elysium")
             .setMessage("Considering the selected accessible text locally.").setNegativeButton("Stop",null).create();
-        if(!showTranslationDialog(progress,ticket,pin))return;
+        if(!showTranslationDialog(progress,ticket,pin)){retireScreenTranslation();return;}
         try{screenTranslationFuture=screenTranslationWork.submit(()->{
             String answer;
             try{
-                JSONObject result=ControlScreenTranslation.ask(selected,prompt,pin,
-                    ()->screenTranslationEpoch.get()!=ticket||!displayReady()||!Settings.canDrawOverlays(this),runtime::answerTextJob);
+                JSONObject result=dialogue.ask(prompt,
+                    ()->screenTranslationEpoch.get()!=ticket||!displayReady()||!Settings.canDrawOverlays(this),runtime::answerScreenTextJob);
                 answer=result==null?null:ControlCognitivePresentation.interaction(result).text();
             }catch(InterruptedException stopped){return;}
             catch(Exception unavailable){answer=null;}
             returnScreenInterpretation(answer,ticket,pin,"About the selected text",
                 "The local reasoning engine could not establish a source-grounded answer.",
-                "Based on the selected accessibility text, not independently verified source truth. No action was performed.");
+                "Based on the original selected accessibility text, not a fresh screen reading or independently verified source truth. No action was performed.",true);
         });}catch(java.util.concurrent.RejectedExecutionException destroyed){retireScreenTranslation();}
     }
     private void returnScreenInterpretation(String answer,long ticket,ControlScreenTranslation.Pin pin,String title,String unavailable,String note){
+        returnScreenInterpretation(answer,ticket,pin,title,unavailable,note,false);
+    }
+    private void returnScreenInterpretation(String answer,long ticket,ControlScreenTranslation.Pin pin,String title,String unavailable,String note,boolean followup){
         if(ticket!=screenTranslationEpoch.get()||!pin.current())return;
         ScreenTranslationResult returned=new ScreenTranslationResult(ticket,answer);
         screenTranslationReturn.set(returned);
@@ -613,8 +627,11 @@ public final class ElysiumOverlayService extends Service {
             if(ready==null||ready.ticket()!=ticket||!screenTranslationReturn.compareAndSet(ready,null))return;
             if(ticket!=screenTranslationEpoch.get()||!pin.current()||!translationVisible())return;
             String output=ready.text();
-            showTranslationDialog(translationDialog().setTitle(title).setMessage(output==null?unavailable:output+"\n\n"+note)
-                .setPositiveButton("Close",null).create(),ticket,pin);
+            android.app.AlertDialog.Builder resultDialog=translationDialog().setTitle(title).setMessage(output==null?unavailable:output+"\n\n"+note)
+                .setPositiveButton("Close",null);
+            if(followup&&screenDialogue!=null&&screenDialogue.current())
+                resultDialog.setNeutralButton("Ask follow-up",(d,w)->questionScreenDialogue(ticket,pin));
+            showTranslationDialog(resultDialog.create(),ticket,pin);
         });
         if(!posted)screenTranslationReturn.compareAndSet(returned,null);
     }
