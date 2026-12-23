@@ -48,6 +48,18 @@ public final class ControlProjectKnowledgeJniTest{
         Context context=new Context(Files.createTempDirectory("native-project-knowledge-").toFile());
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
         String project="Native project knowledge";
+        String contextProject="Native contextual retrieval",contextChat="retrieval-pronoun";
+        JSONObject asserted=runtime.converse(new JSONObject().put("objectiveId","context-retrieval-focus")
+            .put("project",contextProject).put("conversation_id",contextChat).put("language","en").put("text","Nexus is ready."),()->false);
+        check(asserted.getBoolean("objectiveComplete"),"Actual prior owner copular statement did not settle");
+        JSONObject beforeProbe=cognition(runtime).reviewedContext(contextProject,contextChat);
+        String contextualHint=runtime.contextualLocalRetrievalQuery(contextProject,contextChat,"What does it preserve?","en",()->false);
+        check(contextualHint.toLowerCase(java.util.Locale.ROOT).contains("nexus")&&contextualHint.toLowerCase(java.util.Locale.ROOT).contains("preserve"),
+            "The actual native contextual gap did not recover its prior referent: "+contextualHint);
+        JSONObject afterProbe=cognition(runtime).reviewedContext(contextProject,contextChat);
+        check(beforeProbe.getString("reviewedCanonicalDigest").equals(afterProbe.getString("reviewedCanonicalDigest")),
+            "An optional local retrieval probe changed the canonical conversation");
+
         JSONObject transport=new JSONObject().put("network","wifi").put("network_observation_available",true)
             .put("validated",true).put("connected",true).put("local_agent_ready",true)
             .put("phone_native_local_operations_require_pc",false).put("windows_worker_status","online")

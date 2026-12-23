@@ -1416,7 +1416,51 @@ public final class ControlCognitionRuntime {
      * not usable as a semantic search hint. */
     String projectRetrievalQuery(String project,String conversation,String text,String language,
                                  java.util.function.BooleanSupplier cancelled)throws Exception{
-        return projectRetrievalInterpretation(project,conversation,text,language,cancelled).hint();
+        RetrievalInterpretation parsed=projectRetrievalInterpretation(project,conversation,text,language,cancelled);
+        if(parsed.nonQuery())return "";
+        // A lexical miss may be a contextual reference rather than a new
+        // literal subject. Ask the same native discourse reasoner against
+        // its exact current canonical context, without committing a turn.
+        String contextual=contextualLocalRetrievalQuery(project,conversation,text,language,cancelled);
+        return contextual.isBlank()?parsed.hint():contextual;
+    }
+    String contextualLocalRetrievalQuery(String project,String conversation,String text,String language,
+                                         java.util.function.BooleanSupplier cancelled)throws Exception{
+        if(cancelled.getAsBoolean())throw new InterruptedException("project_retrieval_cancelled");
+        JSONObject context=nativeCognition.reviewedContext(project,conversation);
+        JSONObject discourse=context==null?null:context.optJSONObject("discourse");
+        if(discourse==null||discourse.optJSONArray("focus")==null||discourse.getJSONArray("focus").length()==0)return "";
+        String probe="context-retrieval:"+UUID.randomUUID();
+        JSONObject original=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project)
+            .put("conversation_id",conversation).put("objectiveId",probe).put("requestId",probe)
+            .put("text",text).put("language",language);
+        // This read-only computation uses the current resource admission but
+        // does not submit a Work record, call host actions, publish context,
+        // or renew a stalled optional retrieval probe.
+        long reservation=resourceReservation(new JSONObject(original.toString()).put("context",context));
+        if(reservation<=0)return "";
+        original.put("memory_bytes",reservation);
+        conversationalCancellation.set(cancelled);
+        try{
+            JSONObject result=ControlNativeCognition.runTransient(original,context,quantum->{
+                nativeCognition.validateReviewedContextPin(context,project,conversation);
+                JSONObject observed=cognitiveQuantum(quantum);
+                nativeCognition.validateReviewedContextPin(context,project,conversation);
+                JSONObject meaning=observed.optJSONObject("meaning");
+                if("suspended".equals(observed.opt("state"))&&meaning!=null&&!meaning.optString("act").isEmpty()&&
+                    !java.util.Set.of("query","count-query","alternative-query","counterfactual-query","causal-query").contains(meaning.optString("act")))
+                    throw new IllegalStateException("optional_context_probe_nonquery");
+                return observed;
+            },cancelled);
+            if(cancelled.getAsBoolean())throw new InterruptedException("project_retrieval_cancelled");
+            JSONObject grounding=result.optJSONObject("grounding");
+            if(grounding==null||!Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted")))return "";
+            // This host route never invokes action resolution or a provider.
+            String gap=ControlCognitivePresentation.nativeLocalEvidenceGapQuery(result.put("externalEffectsAuthorized",false));
+            return gap==null?"":gap;
+        }catch(InterruptedException stopped){throw stopped;}
+        catch(Exception unavailable){return "";}
+        finally{conversationalCancellation.remove();}
     }
     /** Optional automatic context may join explicitly selected evidence only
      * when the actual acquired parse verifies a read-only query. Unknown intent
