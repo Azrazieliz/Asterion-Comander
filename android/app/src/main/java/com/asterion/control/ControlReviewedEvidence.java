@@ -283,6 +283,7 @@ final class ControlReviewedEvidence {
             JSONArray witnesses=choice.getJSONArray("sourceRoots");
             for(int j=0;j<witnesses.length();j++)needed.add(witnesses.getString(j));
         }
+        needed.addAll(ControlReviewedContinuation.reviewedEntryFocusRoots(prior));
         if(needed.isEmpty())return;
         for(Pin pin:java.util.List.copyOf(pins)){
             if(!needed.contains(pin.root())||roots.contains(pin.root()))continue;

@@ -1659,6 +1659,9 @@ public final class ControlCognitionRuntime {
             if(nextContext!=null)nextContext.put("reviewedNativeModelTaskId",modelTaskId).put("reviewedNativeModelResultDigest",modelResultDigest);
         }
         answer.put("retention","reviewed-evidence-turn-scoped").put("externalEffectsAuthorized",false);
+        JSONObject focus=ControlReviewedContinuation.entryFocusFromResult(answer);
+        if(focus!=null&&answer.optJSONObject("context")!=null)answer.getJSONObject("context").put("reviewedEntryFocus",focus);
+
         JSONObject planned=ControlCognitivePresentation.plannedLocalWorkGoal(answer);
         if(planned!=null&&ControlNativeCognition.transientSourceIdentity(request).equals(planned.opt("sourceRoot"))&&
             reviewedPlannedRepositoryCurrent(project,answer.getJSONObject("context"),planned)&&

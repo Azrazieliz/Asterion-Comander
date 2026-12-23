@@ -217,6 +217,13 @@ public final class ControlRepositoryAcquisitionJniTest {
         check("supported".equals(entryAnswer.getJSONObject("answers").opt("status"))&&
             ControlCognitivePresentation.interaction(entryAnswer).text().contains("parameterTypes")&&!entryAnswer.getBoolean("externalEffectsAuthorized"),
             "Native Chat failed to recover the actual structured selector without granting effects");
+        JSONObject activeEntryContext=entryAnswer.getJSONObject("context");
+        check(ControlReviewedContinuation.reviewedEntryFocusRoots(activeEntryContext).equals(java.util.Set.of(callerRoot)),
+            "A native observed entry answer did not preserve its exact current source focus for the next turn");
+        JSONObject corruptedFocus=new JSONObject(activeEntryContext.toString());
+        corruptedFocus.getJSONObject("reviewedEntryFocus").put("selectorDigest","0".repeat(64));
+        check(ControlReviewedContinuation.reviewedEntryFocusRoots(corruptedFocus).isEmpty(),
+            "A changed observed entry selector could reopen its source from prior context");
 
         String execution=runtime.submitRepositoryExecution(id,result.getString("snapshotDigest"),entry,new JSONObject().put("ready",true).put("name","Nexus"));
         JSONObject computed=await(tasks(runtime),execution).getJSONObject("result");

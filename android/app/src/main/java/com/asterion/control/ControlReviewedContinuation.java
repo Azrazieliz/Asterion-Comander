@@ -10,6 +10,64 @@ import org.json.JSONObject;
 final class ControlReviewedContinuation {
     private static final String SCHEMA="asterion.control.reviewed-continuation/1";
     private ControlReviewedContinuation(){}
+    /** One successful observed entry query may keep its exact source focus
+     * for the next turn. The receipt is an inert re-admission index, not a new
+     * world fact, a plan, or permission to operate on the repository. */
+    static JSONObject entryFocusFromResult(JSONObject result){
+        try{
+            JSONObject context=result.optJSONObject("context"),answers=result.optJSONObject("answers");
+            if(context==null||answers==null||!"supported".equals(answers.opt("status"))||
+                !Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||
+                !Boolean.TRUE.equals(answers.opt("closureComplete")))return null;
+            JSONArray solutions=answers.optJSONArray("solutions"),bases=context.getJSONObject("knowledge").getJSONArray("bases");
+            JSONObject chosen=null;
+            for(int i=0;solutions!=null&&i<solutions.length();i++){
+                JSONArray evidence=solutions.getJSONObject(i).getJSONArray("evidence");
+                for(int j=0;j<evidence.length();j++){
+                    JSONObject witness=evidence.getJSONObject(j),atom=witness.optJSONObject("atom");JSONArray sources=witness.optJSONArray("sources");
+                    if(atom==null||!"entry_selector".equals(atom.opt("predicate"))||!Boolean.FALSE.equals(atom.opt("negative"))||
+                        !"observed".equals(witness.opt("epistemic"))||!Boolean.TRUE.equals(witness.opt("supportsRequestedPolarity"))||
+                        sources==null||sources.length()!=1||!sources.getString(0).matches("reviewed-repository:[0-9a-f]{64}"))continue;
+                    JSONArray args=atom.getJSONArray("arguments");String root=sources.getString(0);
+                    if(args.length()!=2||!(args.opt(0) instanceof String entity)||!entity.startsWith(root+":entry:")||args.optJSONObject(1)==null)continue;
+                    String atomDigest=ControlCognitiveTasks.requestSha256(atom);
+                    for(int k=0;k<bases.length();k++){
+                        JSONObject fact=bases.getJSONObject(k);JSONArray fs=fact.optJSONArray("sources");
+                        if(!"observed".equals(fact.opt("epistemic"))||fs==null||fs.length()!=1||!root.equals(fs.opt(0))||
+                            !atomDigest.equals(ControlCognitiveTasks.requestSha256(fact.getJSONObject("atom"))))continue;
+                        JSONObject current=new JSONObject().put("schema","asterion.control.reviewed-entry-focus/1").put("sourceRoot",root)
+                            .put("entryEntity",entity).put("selectorDigest",ControlCognitiveTasks.requestSha256(args.getJSONObject(1)))
+                            .put("witnessFactId",fact.getString("id"));
+                        if(chosen!=null&&!ControlCognitiveTasks.requestSha256(chosen).equals(ControlCognitiveTasks.requestSha256(current)))return null;
+                        chosen=current;
+                    }
+                }
+            }
+            return chosen;
+        }catch(Exception unavailable){return null;}
+    }
+    static java.util.Set<String> reviewedEntryFocusRoots(JSONObject context){
+        try{
+            JSONObject focus=context==null?null:context.optJSONObject("reviewedEntryFocus");
+            if(focus==null||!"asterion.control.reviewed-entry-focus/1".equals(focus.opt("schema")))return java.util.Set.of();
+            String root=focus.getString("sourceRoot"),entity=focus.getString("entryEntity");
+            if(!root.matches("reviewed-repository:[0-9a-f]{64}")||!entity.startsWith(root+":entry:"))return java.util.Set.of();
+            JSONArray dependencies=context.getJSONArray("sourceDependencies");boolean admitted=false;
+            for(int i=0;i<dependencies.length();i++)admitted|=root.equals(dependencies.opt(i));
+            if(!admitted)return java.util.Set.of();
+            JSONArray bases=context.getJSONObject("knowledge").getJSONArray("bases");
+            for(int i=0;i<bases.length();i++){
+                JSONObject fact=bases.getJSONObject(i),atom=fact.getJSONObject("atom");
+                JSONArray sources=fact.optJSONArray("sources"),args=atom.optJSONArray("arguments");
+                if(focus.getString("witnessFactId").equals(fact.opt("id"))&&"observed".equals(fact.opt("epistemic"))&&
+                    "entry_selector".equals(atom.opt("predicate"))&&Boolean.FALSE.equals(atom.opt("negative"))&&sources!=null&&
+                    sources.length()==1&&root.equals(sources.opt(0))&&args!=null&&args.length()==2&&entity.equals(args.opt(0))&&
+                    args.optJSONObject(1)!=null&&focus.getString("selectorDigest").equals(ControlCognitiveTasks.requestSha256(args.getJSONObject(1))))
+                    return java.util.Set.of(root);
+            }
+        }catch(Exception unavailable){/* No stale or fabricated focus is reopened. */}
+        return java.util.Set.of();
+    }
     private static boolean covered(JSONObject context,JSONObject pins){
         JSONArray dependencies=context.optJSONArray("sourceDependencies");
         if(dependencies==null||pins.length()!=4||pins.optJSONArray("backing")==null)return false;

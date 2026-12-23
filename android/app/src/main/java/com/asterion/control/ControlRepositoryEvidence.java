@@ -145,6 +145,7 @@ final class ControlRepositoryEvidence {
                 binary(facts,seen,root,"entry_selector",entry,selector);
                 binary(facts,seen,root,"entry_mapping_status",entry,"mapped-index-entry");
                 binary(facts,seen,root,"alias_of","entry-"+identity.substring(0,12),entry);
+                binary(facts,seen,root,"alias_of",entry,entry);
                 binary(facts,seen,root,"alias_of","entry "+path+" "+selector.getString("symbol"),entry);
             }
             for(int j=0;dependencies!=null&&j<dependencies.length();j++){
