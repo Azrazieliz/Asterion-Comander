@@ -760,7 +760,11 @@ public final class ControlRepositoryAcquisitionJniTest {
                 if("observed".equals(original.opt("epistemic"))&&java.util.Set.of("local_work_capability_admitted","reviewed_repository_indexed").contains(atom.optString("predicate")))initial.put(atom);
             }
         }
-        check(initial.length()==2&&novel.lease().current(),"True specialist capability admission for the new source was not exposed to reasoning");
+        check(initial.length()==1&&novel.lease().current(),"An indexed source was confused with prior typed capability admission");
+        JSONObject novelLocalPlan=new JSONObject().put("kind","local-work").put("capability","repository.maintain").put("inputs",new JSONObject());
+        JSONObject actualAdmission=ControlRepositoryEvidence.capabilityObservation(novel,novelLocalPlan,"{}");
+        check(actualAdmission!=null,"The owning specialist could not establish actual local capability admission");
+        initial.put(actualAdmission.getJSONObject("fact").getJSONObject("atom"));
         JSONObject desired=new JSONObject().put("predicate","local_work_reported_state").put("arguments",new JSONArray().put(novelDigest).put("repository.maintain").put("{}").put("maintenance-assessment-completed")).put("negative",false);
         JSONObject requestNewPlan=new JSONObject().put("operation","cognition.plan.search").put("initial",initial).put("goal",new JSONArray().put(desired))
             .put("operators",new JSONArray().put(workflow.getJSONObject("operator"))).put("workGrant",100000).put("memoryBytes",64L<<20);
@@ -779,6 +783,11 @@ public final class ControlRepositoryAcquisitionJniTest {
         JSONObject selectedProposal=runtime.converseReviewedEvidence(selectedGoalRequest,null,novelEvidence,
             ()->novel.lease().current()&&workflowAdmission.lease().current()&&integratedModel.current(),false,()->false,integratedModel);
         JSONObject plannedGoal=ControlCognitivePresentation.nativeLocalWorkGoal(selectedProposal);
+        JSONArray acquiredAdmissions=selectedProposal.optJSONArray("reviewedLocalCapabilityAdmissions");
+        check(acquiredAdmissions!=null&&acquiredAdmissions.length()==1&&acquiredAdmissions.getJSONObject(0).getBoolean("specialistPreparedRequest")&&
+            !acquiredAdmissions.getJSONObject(0).getBoolean("workQueued")&&novelDigest.equals(acquiredAdmissions.getJSONObject(0).opt("snapshotDigest")),
+            "Native regressed requirement did not acquire the exact missing typed specialist applicability before planning");
+
         check(plannedGoal!=null&&novelDigest.equals(plannedGoal.opt("snapshotDigest"))&&selectedProposal.has("reviewedPlannedLocalWork")&&
             novelDigest.equals(selectedProposal.getJSONObject("meaning").getJSONArray("atoms").getJSONObject(0).getJSONArray("arguments").getString(0))&&
             !selectedProposal.getBoolean("objectiveComplete")&&!selectedProposal.getBoolean("externalEffectsAuthorized"),

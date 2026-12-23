@@ -1400,7 +1400,7 @@ public final class ControlCognitionRuntime {
         long reservation=resourceReservation(request);
         if(activeModel!=null)reservation=Math.max(reservation,Math.multiplyExact((long)activeModel.toString().getBytes(StandardCharsets.UTF_8).length,64L));
         request.put("memory_bytes",reservation);
-        JSONObject answer=transientInteraction(request,context,cancelled,quantum->{
+        ControlNativeCognition.Kernel reviewedQuantum=quantum->{
             if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
             nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
             ControlProjectKnowledge.validateReviewedPins(cognition.metadataSnapshot(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
@@ -1409,7 +1409,26 @@ public final class ControlCognitionRuntime {
             nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
             ControlProjectKnowledge.validateReviewedPins(cognition.metadataSnapshot(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
             return result;
-        },activeModel);
+        };
+        JSONObject answer=transientInteraction(request,context,cancelled,reviewedQuantum,activeModel);
+        JSONArray localAdmissions=new JSONArray();java.util.HashSet<String> attemptedAdmissions=new java.util.HashSet<>();
+        while(!cancelled.getAsBoolean()){
+            JSONObject prerequisite=ControlCognitivePresentation.nativeLocalCapabilityPrerequisite(answer);
+            if(prerequisite==null||!ControlNativeCognition.transientSourceIdentity(request).equals(prerequisite.opt("utteranceSource"))||
+                !attemptedAdmissions.add(ControlCognitiveTasks.requestSha256(prerequisite.getJSONObject("atom"))))break;
+            if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))
+                throw new SecurityException("reviewed_source_revision_revoked");
+            JSONObject observed=admitLocalPlanningCondition(project,request,prerequisite,transitionAdmission.pins());
+            if(observed==null)break;
+            String objective=ControlCognitiveTasks.requestSha256(new JSONObject().put("atoms",prerequisite.getJSONArray("originalGoal")));
+            request.put("memory_bytes",Math.max(request.getLong("memory_bytes"),resourceReservation(request)));
+            JSONObject replay=transientInteraction(request,context,cancelled,reviewedQuantum,activeModel);
+            JSONObject meaning=replay.optJSONObject("meaning");
+            if(!"suspended".equals(replay.opt("state"))&&(meaning==null||!objective.equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("atoms",meaning.getJSONArray("atoms"))))))
+                throw new SecurityException("local_capability_retry_changed_original_objective");
+            localAdmissions.put(observed);answer=replay;
+        }
+        if(localAdmissions.length()>0)answer.put("reviewedLocalCapabilityAdmissions",localAdmissions);
         if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
         nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
         ControlProjectKnowledge.validateReviewedPins(cognition.metadataSnapshot(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
@@ -1475,6 +1494,49 @@ public final class ControlCognitionRuntime {
                 ControlCognitiveTasks.requestSha256(answer.getJSONObject("context")),goal));
         else reviewedGoalOffers.remove(goalScope,pendingGoal);
         return answer;
+    }
+    private JSONObject admitLocalPlanningCondition(String project,JSONObject request,JSONObject prerequisite,JSONArray transitionPins)throws Exception{
+        // A regressed precondition must come from an actual selected learned
+        // transition, not an arbitrary atom asserted by a source document.
+        java.util.HashSet<String> requiredTransitionRoots=new java.util.HashSet<>();
+        JSONArray transitionSources=prerequisite.getJSONArray("transitionSources");
+        for(int i=0;i<transitionSources.length();i++)requiredTransitionRoots.add(transitionSources.getString(i));
+        boolean reviewedTransition=false;
+        for(int i=0;i<transitionPins.length();i++)reviewedTransition|=requiredTransitionRoots.contains(transitionPins.getJSONObject(i).getString("sourceRoot"));
+        if(!reviewedTransition)return null;
+        String snapshot=prerequisite.getString("snapshotDigest");JSONObject plan=prerequisite.getJSONObject("plan");
+        JSONArray choices=reviewedRepositoryChoices(project),supplied=new JSONArray(request.getJSONArray("reviewedSources").toString());
+        java.util.HashMap<String,JSONObject> byRoot=new java.util.HashMap<>();
+        for(int i=0;i<supplied.length();i++){JSONObject source=supplied.getJSONObject(i);byRoot.put(source.getString("sourceRoot"),source);}
+        for(int i=0;i<choices.length();i++){
+            JSONObject choice=choices.getJSONObject(i);
+            if(!snapshot.equals(choice.opt("snapshotDigest")))continue;
+            try{
+                var reviewed=reviewedRepository(project,choice.getString("taskId"),snapshot);
+                boolean exact=true;JSONArray rows=reviewed.evidence();
+                for(int j=0;j<rows.length();j++){
+                    JSONObject canonical=rows.getJSONObject(j),selected=byRoot.get(canonical.getString("sourceRoot"));
+                    if(selected==null){exact=false;break;}
+                    for(String field:new String[]{"sourceRevision","sourceSha256","kind","text"})
+                        exact&=java.util.Objects.equals(canonical.opt(field),selected.opt(field));
+                }
+                if(!exact||!reviewed.lease().current())continue;
+                JSONObject observed=ControlRepositoryEvidence.capabilityObservation(reviewed,plan,prerequisite.getString("typedInputsJson"));
+                if(observed==null)continue;
+                JSONObject fact=observed.getJSONObject("fact");
+                if(!ControlCognitiveTasks.requestSha256(fact.getJSONObject("atom")).equals(ControlCognitiveTasks.requestSha256(prerequisite.getJSONObject("atom"))))
+                    throw new SecurityException("local_capability_observation_changed");
+                JSONObject target=byRoot.get(observed.getString("sourceRoot"));if(target==null)continue;
+                JSONArray facts=target.getJSONArray("facts");boolean existing=false;
+                for(int k=0;k<facts.length();k++)existing|=fact.getString("id").equals(facts.getJSONObject(k).opt("id"));
+                if(existing)return null;
+                if(!reviewed.lease().current())throw new SecurityException("reviewed_repository_revoked");
+                facts.put(fact);request.put("reviewedSources",supplied);
+                return new JSONObject().put("sourceRoot",observed.getString("sourceRoot")).put("snapshotDigest",snapshot)
+                    .put("atom",fact.getJSONObject("atom")).put("specialistPreparedRequest",true).put("workQueued",false).put("externalEffectsAuthorized",false);
+            }catch(IllegalArgumentException unavailable){/* Typed entry or capability is not currently applicable. */}
+        }
+        return null;
     }
     /** Preserve every original reviewed repository condition used in the
      * reasoning context without granting execution over any other repository.
@@ -1549,18 +1611,10 @@ public final class ControlCognitionRuntime {
             JSONObject choice=choices.getJSONObject(i);if(!snapshot.equals(choice.opt("snapshotDigest")))continue;
             try{
                 var reviewed=reviewedRepository(project,choice.getString("taskId"),snapshot);
-                boolean full=true,proof=false;JSONArray rows=reviewed.evidence();
-                for(int j=0;j<rows.length();j++){
-                    JSONObject evidence=rows.getJSONObject(j);String root=evidence.getString("sourceRoot");
-                    full&=dependencies.contains(root);if(!admissionRoots.contains(root))continue;
-                    JSONArray facts=evidence.getJSONArray("facts");for(int k=0;k<facts.length();k++){
-                        JSONObject fact=facts.getJSONObject(k),atom=fact.getJSONObject("atom");JSONArray args=atom.getJSONArray("arguments");
-                        proof|="observed".equals(fact.opt("epistemic"))&&"local_work_capability_admitted".equals(atom.opt("predicate"))&&
-                            Boolean.FALSE.equals(atom.opt("negative"))&&args.length()==3&&snapshot.equals(args.opt(0))&&
-                            plan.getString("capability").equals(args.opt(1))&&plan.getJSONObject("inputs").toString().equals(args.opt(2));
-                    }
-                }
-                if(full&&proof&&reviewed.lease().current())return true;
+                boolean full=true;JSONArray rows=reviewed.evidence();
+                for(int j=0;j<rows.length();j++)full&=dependencies.contains(rows.getJSONObject(j).getString("sourceRoot"));
+                JSONObject observed=ControlRepositoryEvidence.capabilityObservation(reviewed,plan,plan.getJSONObject("inputs").toString());
+                if(full&&observed!=null&&admissionRoots.contains(observed.getString("sourceRoot"))&&reviewed.lease().current())return true;
             }catch(IllegalArgumentException|SecurityException unavailable){/* No stale snapshot is adopted. */}
         }
         return false;

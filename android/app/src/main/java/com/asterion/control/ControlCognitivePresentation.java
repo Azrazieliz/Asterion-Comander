@@ -1030,7 +1030,27 @@ public final class ControlCognitivePresentation {
             !java.util.Objects.equals(scope.opt("requirementKind"),need.opt("kind")))return false;
         try{return ControlCognitiveTasks.requestSha256(atom).equals(ControlCognitiveTasks.requestSha256(need.getJSONObject("atom")));}catch(Exception invalid){return false;}
     }
+    static JSONObject nativeLocalCapabilityPrerequisite(JSONObject result){
+        JSONObject answers=result==null?null:result.optJSONObject("answers");
+        if(result==null||!verifiedPlanningGap(result,answers))return null;
+        JSONObject gap=answers.optJSONObject("evidenceGap"),scope=gap.optJSONObject("candidateObservationScope"),atom=gap.optJSONObject("candidateObservation");
+        if(!"observe-precondition".equals(scope.opt("requirementKind"))||!"local_work_capability_admitted".equals(atom.opt("predicate"))||
+            !Boolean.FALSE.equals(atom.opt("negative")))return null;
+        try{
+            JSONArray args=atom.getJSONArray("arguments");
+            if(args.length()!=3||!(args.opt(0) instanceof String snapshot)||!snapshot.matches("[0-9a-f]{64}")||
+                !(args.opt(1) instanceof String capability)||!(args.opt(2) instanceof String encoded))return null;
+            JSONObject plan=new JSONObject().put("kind","local-work").put("capability",capability).put("inputs",new JSONObject(encoded));
+            if(ControlReviewedLocalWork.capability(plan)==null||result.optJSONObject("meaning")==null||
+                !ControlCognitiveTasks.requestSha256(new JSONObject().put("atoms",gap.getJSONArray("originalGoal"))).equals(
+                    ControlCognitiveTasks.requestSha256(new JSONObject().put("atoms",result.getJSONObject("meaning").getJSONArray("atoms")))))return null;
+            return new JSONObject().put("snapshotDigest",snapshot).put("plan",plan).put("typedInputsJson",encoded)
+                .put("utteranceSource",gap.getString("utteranceSource")).put("originalGoal",gap.getJSONArray("originalGoal"))
+                .put("transitionSources",scope.getJSONArray("transitionSources")).put("atom",atom);
+        }catch(Exception invalid){return null;}
+    }
     private static String verifiedResearchGap(JSONObject result,JSONObject answers){
+        if(nativeLocalCapabilityPrerequisite(result)!=null)return null;
         if(answers==null||!Boolean.FALSE.equals(answers.opt("hypothesesAreFacts"))||
             !INTERACTION.equals(result.opt("schema"))||!Boolean.FALSE.equals(result.opt("objectiveComplete")))return null;
         boolean planning="planning-evidence-required".equals(answers.opt("status"));

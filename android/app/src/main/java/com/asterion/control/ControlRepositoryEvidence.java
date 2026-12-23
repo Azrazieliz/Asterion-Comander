@@ -118,14 +118,8 @@ final class ControlRepositoryEvidence {
             String path=units.getJSONObject(0).getString("path"),root=roots.get(path);
             JSONArray facts=pathFacts.get(path);Set<String> seen=pathSeen.get(path);
             factArguments(facts,seen,root,"reviewed_repository_indexed","observed",new JSONArray().put(digest));
-            JSONObject plan=new JSONObject().put("kind","local-work").put("capability","repository.maintain").put("inputs",new JSONObject());
-            try{
-                JSONObject admitted=ControlReviewedLocalWork.request(plan,tasks,store,id,digest);
-                if(digest.equals(admitted.opt("retainedIndexDigest")))
-                    factArguments(facts,seen,root,"local_work_capability_admitted","observed",new JSONArray().put(digest).put(plan.getString("capability")).put("{}"));
-            }catch(IllegalArgumentException notApplicable){
-                // An indexed repository can legitimately have no mapped entries.
-            }
+            // The typed capability precondition is acquired on demand from
+            // the actual registered specialist, not tied to one fixed task.
         }
         for(int i=0;i<units.length();i++){
             String path=units.getJSONObject(i).getString("path"),root=roots.get(path);JSONObject ref=byPath.get(path);
@@ -136,6 +130,30 @@ final class ControlRepositoryEvidence {
         }
         if(!lease.current())throw new SecurityException("reviewed_repository_index_revoked");
         return new Admission(lease,evidence);
+    }
+    /** Establish applicability of a typed local operation using the owning
+     * source engine. No Work task is submitted and no code is executed. */
+    static JSONObject capabilityObservation(Admission admission,JSONObject plan,String encoded)throws Exception{
+        Lease lease=admission.lease();ControlReviewedLocalWork.Capability capability=ControlReviewedLocalWork.capability(plan);
+        if(capability==null||!lease.current()||!ControlCognitiveTasks.requestSha256(new JSONObject(encoded)).equals(
+            ControlCognitiveTasks.requestSha256(plan.getJSONObject("inputs"))))return null;
+        JSONObject admitted=ControlReviewedLocalWork.request(plan,lease.tasks(),lease.store(),lease.taskId(),lease.digest());
+        if(!lease.digest().equals(admitted.opt("retainedIndexDigest"))||!lease.taskId().equals(admitted.opt("indexedFromTaskId"))||
+            !capability.operation().equals(admitted.opt("operation"))||!lease.current())return null;
+        JSONArray source=admission.evidence();
+        for(int i=0;i<source.length();i++){
+            JSONObject row=source.getJSONObject(i);JSONArray facts=row.getJSONArray("facts");
+            for(int j=0;j<facts.length();j++){
+                JSONObject atom=facts.getJSONObject(j).getJSONObject("atom");
+                if(!"reviewed_repository_indexed".equals(atom.opt("predicate"))||!Boolean.FALSE.equals(atom.opt("negative"))||
+                    !lease.digest().equals(atom.getJSONArray("arguments").opt(0)))continue;
+                JSONArray observed=new JSONArray();String root=row.getString("sourceRoot");
+                factArguments(observed,new HashSet<>(),root,"local_work_capability_admitted","observed",
+                    new JSONArray().put(lease.digest()).put(capability.id()).put(encoded));
+                return new JSONObject().put("sourceRoot",root).put("fact",observed.getJSONObject(0));
+            }
+        }
+        return null;
     }
     // Avoid coupling host-only repository evidence to Android view classes.
     private static String sha(String text)throws Exception{
