@@ -392,7 +392,9 @@ final class ControlRepositoryAcquisition {
                 !ControlCognitiveTasks.requestSha256(new JSONObject().put("queue",current.opt("reviewedGoalApprovedRepositories")))
                     .equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("queue",earlier.opt("reviewedGoalApprovedRepositories"))))||
                 !ControlCognitiveTasks.requestSha256(new JSONObject().put("pins",current.opt("reviewedGoalProjectPins")))
-                    .equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("pins",earlier.opt("reviewedGoalProjectPins")))))
+                    .equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("pins",earlier.opt("reviewedGoalProjectPins"))))||
+                !ControlCognitiveTasks.requestSha256(new JSONObject().put("pins",current.opt("reviewedGoalWorkPins")).put("backing",current.opt("reviewedGoalWorkBacking")))
+                    .equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("pins",earlier.opt("reviewedGoalWorkPins")).put("backing",earlier.opt("reviewedGoalWorkBacking")))))
                 throw new SecurityException("reviewed_goal_continuation_scope_changed");
             if(!expectedBase.isEmpty()&&!revision.equals(current.opt("baseModelRevision")))
                 throw new SecurityException("reviewed_goal_continuation_model_changed");
@@ -423,6 +425,9 @@ final class ControlRepositoryAcquisition {
             next.put("reviewedGoalApprovedRepositories",new JSONArray(old.getJSONArray("reviewedGoalApprovedRepositories").toString()));
         if(old.optJSONArray("reviewedGoalProjectPins")!=null)
             next.put("reviewedGoalProjectPins",new JSONArray(old.getJSONArray("reviewedGoalProjectPins").toString()));
+        if(old.optJSONArray("reviewedGoalWorkPins")!=null)
+            next.put("reviewedGoalWorkPins",new JSONArray(old.getJSONArray("reviewedGoalWorkPins").toString()))
+                .put("reviewedGoalWorkBacking",new JSONObject(old.getJSONObject("reviewedGoalWorkBacking").toString()));
         // Keep every original scope in the durable deletion/evidence fence,
         // even when a prior attempt did not produce a new model.
         java.util.LinkedHashSet<String> sources=new java.util.LinkedHashSet<>();
@@ -580,10 +585,10 @@ final class ControlRepositoryAcquisition {
         }
         if(bytes!=request.getLong("repositoryBytes")||largest!=request.getLong("largestRepositorySourceBytes"))
             throw new SecurityException("retained_repository_extent_changed");
-        if(request.has("reviewedGoalProjectPins")){
+        if(request.has("reviewedGoalProjectPins")||request.has("reviewedGoalWorkPins")){
             ControlCognitionRuntime runtime=ControlCognitionRuntime.existing();
             if(runtime==null)throw new SecurityException("reviewed_goal_specialist_store_unavailable");
-            runtime.validateReviewedGoalProjectPins(request);
+            runtime.validateReviewedGoalProjectPins(request);runtime.validateReviewedGoalWorkPins(request);
         }
     }
     static JSONObject hydrate(ControlCognitiveStore store,JSONObject request)throws Exception{

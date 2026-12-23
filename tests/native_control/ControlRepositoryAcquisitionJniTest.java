@@ -549,20 +549,26 @@ public final class ControlRepositoryAcquisitionJniTest {
         String captureDigest=hashText(captureHeader+captureBody),captureRoot="reviewed-project:"+hashText(captureProject+"\n"+captureId+"\n"+captureDigest);
         ControlAssistantMemory.fixtureSource(captureProject,captureId,captureDigest);
         JSONObject capturePin=new JSONObject().put("project",captureProject).put("id",captureId).put("sha256",captureDigest).put("sourceRoot",captureRoot);
-        JSONArray goalEvidence=new JSONArray(admitted.evidence().toString()).put(new JSONObject().put("sourceRoot",captureRoot).put("sourceRevision",captureDigest)
+        JSONObject workPin=new JSONObject().put("taskId",sourceRun).put("resultDigest",sourceRunDigest)
+            .put("project","Repository integration").put("conversation","reviewed-native-repo-chat").put("sourceRoot",runEvidence.evidence().getString("sourceRoot"));
+        JSONArray goalEvidence=new JSONArray(admitted.evidence().toString()).put(runEvidence.evidence()).put(new JSONObject().put("sourceRoot",captureRoot).put("sourceRevision",captureDigest)
             .put("sourceSha256",captureBodyDigest).put("kind","browser-capture").put("browserHeader",captureHeader).put("text",captureBody));
         JSONObject unmet=runtime.converseReviewedEvidence(new JSONObject(reviewedRequest.toString()).put("text","Achieve Beta.")
             .put("objectiveId","reviewed-unmet-goal").put("requestId","reviewed-unmet-goal"),ordinaryMechanism.getJSONObject("context"),
-            goalEvidence,()->admitted.lease().current()&&integratedModel.current()&&ControlAssistantMemory.projectSourceRevisionCurrent(context,captureProject,captureId,captureDigest),false,()->false,integratedModel);
+            goalEvidence,()->admitted.lease().current()&&integratedModel.current()&&runEvidence.lease().current()&&ControlAssistantMemory.projectSourceRevisionCurrent(context,captureProject,captureId,captureDigest),false,()->false,integratedModel);
         check(ControlCognitivePresentation.nativeMechanismAcquisitionNeeded(unmet)&&!unmet.getBoolean("objectiveComplete"),
             "Native learned goal did not yield an actual finite source acquisition need: "+unmet.opt("answers")+" / "+unmet.opt("blocker"));
         boolean absentCapturePin=false;try{runtime.submitReviewedMechanismAcquisition("Repository integration","reviewed-native-repo-chat",rustIndex,
             rustIndexResult.getString("snapshotDigest"),unmet.getJSONObject("context"));}
         catch(SecurityException expected){absentCapturePin=true;}
         check(absentCapturePin,"Reviewed durable goal could omit its original selected Browser source pin");
+        JSONArray selectedRepository=new JSONArray().put(new JSONObject().put("taskId",rustIndex).put("snapshotDigest",rustIndexResult.getString("snapshotDigest")));
+        boolean absentWorkPin=false;
+        try{runtime.submitReviewedMechanismAcquisitionSequence("Repository integration","reviewed-native-repo-chat",selectedRepository,
+            unmet.getJSONObject("context"),new JSONArray().put(capturePin));}catch(SecurityException expected){absentWorkPin=true;}
+        check(absentWorkPin,"A durable goal could omit its exact prior reviewed Work result");
         String acquisitionId=runtime.submitReviewedMechanismAcquisitionSequence("Repository integration","reviewed-native-repo-chat",
-            new JSONArray().put(new JSONObject().put("taskId",rustIndex).put("snapshotDigest",rustIndexResult.getString("snapshotDigest"))),
-            unmet.getJSONObject("context"),new JSONArray().put(capturePin));
+            selectedRepository,unmet.getJSONObject("context"),new JSONArray().put(capturePin),new JSONArray().put(workPin));
         JSONObject acquiredTask=await(work,acquisitionId);
         JSONObject acquisitionResult=acquiredTask.optJSONObject("result");
         JSONObject retainedLease=runtime.snapshot().getJSONObject("sources").getJSONObject(captureRoot);
@@ -571,6 +577,10 @@ public final class ControlRepositoryAcquisitionJniTest {
             acquiredTask.getJSONObject("request").getJSONArray("sourceDependencies").toString().contains(captureRoot)&&
             !acquiredTask.getJSONObject("request").toString().contains(captureBody),
             "Durable goal lost the canonical specialist source lease or copied its original body");
+        JSONObject retainedWorkPin=acquiredTask.getJSONObject("request").getJSONArray("reviewedGoalWorkPins").getJSONObject(0);
+        check(sourceRun.equals(retainedWorkPin.opt("taskId"))&&sourceRunDigest.equals(retainedWorkPin.opt("resultDigest"))&&
+            acquiredTask.getJSONObject("request").getJSONObject("reviewedGoalWorkBacking").getJSONArray("source_ids").length()>0,
+            "Durable goal lost exact attached native Work result or its independently owned supporting sources");
         check(ControlRepositoryAcquisition.BULK_GROUND_OPERATION.equals(acquiredTask.opt("operation"))&&acquisitionResult!=null&&
             "asterion.control.repository-concept-acquisition/1".equals(acquisitionResult.opt("schema"))&&
             acquisitionResult.optBoolean("complete")&&!acquisitionResult.optBoolean("objectiveComplete")&&
@@ -605,16 +615,17 @@ public final class ControlRepositoryAcquisitionJniTest {
         JSONArray approvedEvidence=new JSONArray();
         for(JSONArray lane:new JSONArray[]{admitted.evidence(),positiveAdmission.evidence()})
             for(int i=0;i<lane.length();i++)approvedEvidence.put(lane.getJSONObject(i));
+        approvedEvidence.put(runEvidence.evidence());
         JSONObject positiveGoal=runtime.converseReviewedEvidence(new JSONObject(reviewedRequest.toString()).put("text","PrepareGoal Beta.")
             .put("objectiveId","reviewed-positive-unmet").put("requestId","reviewed-positive-unmet"),ordinaryMechanism.getJSONObject("context"),
-            approvedEvidence,()->admitted.lease().current()&&positiveAdmission.lease().current()&&integratedModel.current(),false,()->false,integratedModel);
+            approvedEvidence,()->admitted.lease().current()&&positiveAdmission.lease().current()&&integratedModel.current()&&runEvidence.lease().current(),false,()->false,integratedModel);
         check(ControlCognitivePresentation.nativeMechanismAcquisitionNeeded(positiveGoal),
             "Original positive goal was not actually unresolved before acquiring its missing source mechanism: "+positiveGoal.opt("answers"));
         JSONArray approvedRepositories=new JSONArray()
             .put(new JSONObject().put("taskId",rustIndex).put("snapshotDigest",rustIndexResult.getString("snapshotDigest")))
             .put(new JSONObject().put("taskId",positiveIndex).put("snapshotDigest",positiveIndexed.getString("snapshotDigest")));
         String firstPositiveId=runtime.submitReviewedMechanismAcquisitionSequence("Repository integration","reviewed-native-repo-chat",
-            approvedRepositories,positiveGoal.getJSONObject("context"));
+            approvedRepositories,positiveGoal.getJSONObject("context"),new JSONArray(),new JSONArray().put(workPin));
         JSONObject firstPositiveTask=await(work,firstPositiveId),firstPositive=firstPositiveTask.getJSONObject("result");
         check(ControlReviewedGoalOutcome.classify(firstPositive)==ControlReviewedGoalOutcome.State.UNESTABLISHED,
             "The first repository did not actually lack the original typed mechanism");
@@ -641,6 +652,11 @@ public final class ControlRepositoryAcquisitionJniTest {
             ControlCognitiveTasks.requestSha256(beforeGoal.getJSONObject("objective")).equals(ControlCognitiveTasks.requestSha256(afterGoal.getJSONObject("objective")))&&
             firstPositive.getJSONObject("model").getString("revision").equals(afterGoal.opt("predecessorRevision")),
             "Multi-repository native continuation silently changed the original typed goal or exact predecessor");
+        check(ControlCognitiveTasks.requestSha256(new JSONObject().put("pins",firstPositiveTask.getJSONObject("request").getJSONArray("reviewedGoalWorkPins"))
+                .put("backing",firstPositiveTask.getJSONObject("request").getJSONObject("reviewedGoalWorkBacking")))
+            .equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("pins",positiveTask.getJSONObject("request").getJSONArray("reviewedGoalWorkPins"))
+                .put("backing",positiveTask.getJSONObject("request").getJSONObject("reviewedGoalWorkBacking")))),
+            "Autonomous source continuation lost or changed its original actual Work result lineage");
         check(ControlReviewedGoalOutcome.classify(positive)==ControlReviewedGoalOutcome.State.ESTABLISHED,
             "Actual positive source-acquired candidate goal replay did not have independently checked outcome: "+positive.opt("state")+
             " / "+positive.opt("blockKind")+" / "+positive.opt("blocker")+" / "+positive.opt("reviewedGoalReplay"));

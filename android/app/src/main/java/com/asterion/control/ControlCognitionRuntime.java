@@ -497,6 +497,9 @@ public final class ControlCognitionRuntime {
         return submitReviewedMechanismAcquisitionSequence(project,conversation,choices,context,new JSONArray());
     }
     String submitReviewedMechanismAcquisitionSequence(String project,String conversation,JSONArray choices,JSONObject context,JSONArray projectPins)throws Exception{
+        return submitReviewedMechanismAcquisitionSequence(project,conversation,choices,context,projectPins,new JSONArray());
+    }
+    String submitReviewedMechanismAcquisitionSequence(String project,String conversation,JSONArray choices,JSONObject context,JSONArray projectPins,JSONArray workPins)throws Exception{
         if(!reviewedResearchContextCurrent(project,conversation,context))throw new SecurityException("reviewed_goal_context_revoked");
         ReviewedGoalScope scope=new ReviewedGoalScope(project,conversation);
         ReviewedGoalOffer offer=reviewedGoalOffers.get(scope);
@@ -514,6 +517,14 @@ public final class ControlCognitionRuntime {
             if(!externalRoots.contains(root)||!pinnedRoots.add(root))throw new SecurityException("reviewed_goal_project_scope_changed");
         }
         if(!externalRoots.equals(pinnedRoots))throw new SecurityException("reviewed_goal_original_project_sources_required");
+        Set<String> expectedWorkRoots=new java.util.HashSet<>(),pinnedWorkRoots=new java.util.HashSet<>();
+        for(String root:roots)if(root.startsWith("reviewed-work:"))expectedWorkRoots.add(root);
+        for(int i=0;workPins!=null&&i<workPins.length();i++){
+            JSONObject pin=workPins.getJSONObject(i);String root=verifiedGoalWorkRoot(pin,project,conversation);
+            if(!expectedWorkRoots.contains(root)||!pinnedWorkRoots.add(root))throw new SecurityException("reviewed_goal_work_scope_changed");
+        }
+        if(!expectedWorkRoots.equals(pinnedWorkRoots))throw new SecurityException("reviewed_goal_original_work_receipts_required");
+        JSONObject workBacking=reviewedGoalWorkBacking(project,conversation,workPins);
         java.util.ArrayList<ControlRepositoryEvidence.Lease> leases=new java.util.ArrayList<>();
         for(int i=0;i<choices.length();i++){
             JSONObject row=choices.getJSONObject(i);String index=row.getString("taskId"),digest=row.getString("snapshotDigest");
@@ -541,8 +552,57 @@ public final class ControlCognitionRuntime {
             request.put("reviewedGoalProjectPins",new JSONArray(projectPins.toString())).put("sourceDependencies",new JSONArray(ids));
             validateReviewedGoalProjectPins(request);
         }
+        if(!pinnedWorkRoots.isEmpty()){
+            java.util.LinkedHashSet<String> ids=new java.util.LinkedHashSet<>();
+            JSONArray existing=request.getJSONArray("sourceDependencies"),backing=workBacking.getJSONArray("source_ids");
+            for(int i=0;i<existing.length();i++)ids.add(existing.getString(i));
+            for(int i=0;i<backing.length();i++)ids.add(backing.getString(i));
+            request.put("reviewedGoalWorkPins",new JSONArray(workPins.toString())).put("reviewedGoalWorkBacking",workBacking)
+                .put("sourceDependencies",new JSONArray(ids));
+            validateReviewedGoalWorkPins(request);
+        }
         return submit(new JSONObject().put("objective","Acquire additional native mechanisms from reviewed repository contracts")
             .put("request",request),false,true);
+    }
+    private final ThreadLocal<Set<String>> validatingGoalWork=new ThreadLocal<>();
+    private static String verifiedGoalWorkRoot(JSONObject pin,String project,String conversation)throws Exception{
+        if(pin==null||pin.length()!=5||!project.equals(pin.opt("project"))||!conversation.equals(pin.opt("conversation")))
+            throw new SecurityException("reviewed_goal_work_pin_scope_changed");
+        String id=pin.getString("taskId"),digest=pin.getString("resultDigest");
+        if(id.isBlank()||!digest.matches("[0-9a-f]{64}"))throw new SecurityException("reviewed_goal_work_pin_invalid");
+        String root="reviewed-work:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("id",id).put("digest",digest));
+        if(!root.equals(pin.opt("sourceRoot")))throw new SecurityException("reviewed_goal_work_pin_changed");
+        return root;
+    }
+    private JSONObject reviewedGoalWorkBacking(String project,String conversation,JSONArray pins)throws Exception{
+        java.util.TreeSet<String> sources=new java.util.TreeSet<>(),records=new java.util.TreeSet<>();
+        Set<String> open=validatingGoalWork.get();boolean outer=open==null;
+        if(outer){open=new java.util.HashSet<>();validatingGoalWork.set(open);}
+        try{
+            for(int i=0;pins!=null&&i<pins.length();i++){
+                JSONObject pin=pins.getJSONObject(i);verifiedGoalWorkRoot(pin,project,conversation);
+                String id=pin.getString("taskId"),digest=pin.getString("resultDigest");
+                if(!open.add(id))throw new SecurityException("cyclic_reviewed_goal_work_evidence");
+                try{
+                    ControlWorkEvidence.Admission admission=reviewedWork(project,conversation,id,digest);
+                    if(!admission.lease().current()||!pin.getString("sourceRoot").equals(admission.evidence().opt("sourceRoot")))
+                        throw new SecurityException("reviewed_goal_work_result_changed");
+                    JSONObject task=tasks.task(id),backing=ControlNativeCognition.evidenceDependencies(cognition.metadataSnapshot(),
+                        task.getJSONObject("request"),task.getJSONObject("result"));
+                    JSONArray sourceIds=backing.getJSONArray("source_ids"),recordIds=backing.getJSONArray("record_ids");
+                    for(int j=0;j<sourceIds.length();j++)sources.add(sourceIds.getString(j));
+                    for(int j=0;j<recordIds.length();j++)records.add(recordIds.getString(j));
+                    if(!admission.lease().current())throw new SecurityException("reviewed_goal_work_result_revoked");
+                }finally{open.remove(id);}
+            }
+        }finally{if(outer)validatingGoalWork.remove();}
+        return new JSONObject().put("source_ids",new JSONArray(sources)).put("record_ids",new JSONArray(records));
+    }
+    void validateReviewedGoalWorkPins(JSONObject request)throws Exception{
+        JSONArray pins=request.optJSONArray("reviewedGoalWorkPins");if(pins==null)return;
+        JSONObject current=reviewedGoalWorkBacking(request.getString("project"),request.getString("conversation_id"),pins);
+        if(!ControlCognitiveTasks.requestSha256(current).equals(ControlCognitiveTasks.requestSha256(request.getJSONObject("reviewedGoalWorkBacking"))))
+            throw new SecurityException("reviewed_goal_work_backing_revoked_or_changed");
     }
     // A native Work source identity for a specialist-owned original. The
     // device record contains only the exact revocable lease descriptor, not

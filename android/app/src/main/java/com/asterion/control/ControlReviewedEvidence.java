@@ -31,6 +31,15 @@ final class ControlReviewedEvidence {
                 .put("sourceRoot","reviewed-project:"+sha(pin.project()+"\n"+pin.id()+"\n"+pin.sha256())));
             return out;
         }
+        JSONArray durableWorkPins()throws Exception{
+            JSONArray out=new JSONArray();
+            for(ControlWorkEvidence.Lease lease:work){
+                String root="reviewed-work:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("id",lease.id()).put("digest",lease.digest()));
+                out.put(new JSONObject().put("taskId",lease.id()).put("resultDigest",lease.digest()).put("project",lease.project())
+                    .put("conversation",lease.conversation()).put("sourceRoot",root));
+            }
+            return out;
+        }
         boolean current(){
             try{for(Pin pin:pins)if(!ControlAssistantMemory.projectSourceRevisionCurrent(app,pin.project(),pin.id(),pin.sha256()))return false;
                 for(ControlRepositoryEvidence.Lease repository:repositories)if(!repository.current())return false;

@@ -320,8 +320,12 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     private static boolean candidateEvidenceRemoved(JSONObject task,Set<String> removed){
         JSONObject request=task.optJSONObject("request");
         if(request!=null&&ControlRepositoryAcquisition.retained(request)&&Boolean.TRUE.equals(request.opt("ownerRepositoryPermission"))){
-            for(String field:new String[]{"baseModelTaskId","contractTaskId","groundedFromContractsTaskId","groundedFromExecutionTaskId","maintenanceTaskId","indexedFromTaskId"})
+            for(String field:new String[]{"baseModelTaskId","contractTaskId","groundedFromContractsTaskId","groundedFromExecutionTaskId","maintenanceTaskId","indexedFromTaskId","reviewedGoalContinuationTaskId"})
                 if(removed.contains(request.optString(field,"")))return true;
+            JSONArray work=request.optJSONArray("reviewedGoalWorkPins");
+            for(int i=0;work!=null&&i<work.length();i++){
+                JSONObject pin=work.optJSONObject(i);if(pin!=null&&removed.contains(pin.optString("taskId","")))return true;
+            }
         }
         if(request!=null&&ControlDocumentAcquisition.hasModel(request)&&Boolean.TRUE.equals(request.opt("ownerDocumentModelPermission")))
             return removed.contains(request.optString("documentModelTaskId",""));

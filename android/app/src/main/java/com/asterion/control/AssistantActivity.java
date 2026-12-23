@@ -2254,7 +2254,7 @@ public final class AssistantActivity extends Activity {
                                 for(AssistantProjectSelection.RepositoryRef repository:chosen)
                                     approved.put(new JSONObject().put("taskId",repository.taskId()).put("snapshotDigest",repository.snapshotDigest()));
                                 if(lease.current(getApplicationContext()))id=ControlCognitionRuntime.get(this).submitReviewedMechanismAcquisitionSequence(
-                                    lease.project(),lease.conversation(),approved,lease.nativeContext(),lease.validation().durableProjectPins());
+                                    lease.project(),lease.conversation(),approved,lease.nativeContext(),lease.validation().durableProjectPins(),lease.validation().durableWorkPins());
                             }catch(Exception unavailable){/* No stale candidate or source is substituted. */}
                             String task=id;
                             runOnUiThread(()->{
