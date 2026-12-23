@@ -997,6 +997,7 @@ struct RepositoryIndex {
     #[serde(default)] prior_legacy_work:u64,
     #[serde(default)] kotlin_reindex:Vec<usize>,
     #[serde(default)] reindexed_units:u64,
+    #[serde(default)] record_cursor:usize,
 }
 fn source_language(path:&str)->&str{
     match path.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str(){
@@ -1071,8 +1072,8 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if state.schema!="asterion.control.repository-index/1"||state.snapshot_digest!=snapshot_digest||state.manifest!=manifest
             ||state.repository_id!=repository_id||state.revision!=revision||state.cursor>manifest.len()
             ||state.units.len()!=state.cursor||state.links.len()!=state.link_cursor
-            ||state.work!=(state.cursor.saturating_add(state.link_cursor) as u64).saturating_add(state.reindexed_units)
-            ||state.kotlin_reindex.windows(2).any(|pair|pair[0]>=pair[1])||state.kotlin_reindex.iter().any(|&i|i>=state.cursor)
+            ||state.work!=(state.cursor.saturating_add(state.link_cursor).saturating_add(state.record_cursor) as u64).saturating_add(state.reindexed_units)
+            ||state.record_cursor>state.units.len()||(state.cursor<manifest.len()&&state.record_cursor!=0)||state.kotlin_reindex.windows(2).any(|pair|pair[0]>=pair[1])||state.kotlin_reindex.iter().any(|&i|i>=state.cursor)
             ||state.units.iter().zip(&state.manifest).any(|(unit,pin)|unit["path"]!=pin["path"]||unit["sourceSha256"]!=pin["sourceSha256"]||unit["language"]!=pin["language"]||unit["module"]!=pin["module"])
             ||state.link_cursor>state.units.iter().map(|u|index_links(u,gradle_available_before).count()).sum::<usize>()
             ||(state.cursor<manifest.len()&&state.link_cursor!=0){
@@ -1127,9 +1128,15 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             state.kotlin_reindex.extend(stale);state.kotlin_reindex.sort_unstable();state.kotlin_reindex.dedup();
             if !state.kotlin_reindex.is_empty(){state.prior_legacy_work=state.prior_legacy_work.saturating_add(state.link_cursor as u64);state.work=state.work.saturating_sub(state.link_cursor as u64);state.link_cursor=0;state.links.clear();}
             state.structural_profile=9;
-        }else if state.structural_profile!=9{return Err("E_REVISION: unsupported repository structural index profile".into());}
+        }
+        if state.structural_profile==9{
+            let stale=state.units.iter().enumerate().filter(|(_,u)|u["language"]=="kotlin"&&u["file"]["kotlinSemanticProfile"]!=6).map(|(i,_)|i).collect::<Vec<_>>();
+            state.kotlin_reindex.extend(stale);state.kotlin_reindex.sort_unstable();state.kotlin_reindex.dedup();
+            if !state.kotlin_reindex.is_empty(){state.prior_legacy_work=state.prior_legacy_work.saturating_add(state.link_cursor as u64);state.work=state.work.saturating_sub(state.link_cursor as u64);state.link_cursor=0;state.links.clear();}
+            state.structural_profile=10;
+        }else if state.structural_profile!=10{return Err("E_REVISION: unsupported repository structural index profile".into());}
         state
-    }else{RepositoryIndex{schema:"asterion.control.repository-index/1".into(),repository_id,revision,snapshot_digest,manifest,cursor:0,units:vec![],link_cursor:0,links:vec![],work:0,structural_profile:9,prior_legacy_work:0,kotlin_reindex:vec![],reindexed_units:0}};
+    }else{RepositoryIndex{schema:"asterion.control.repository-index/1".into(),repository_id,revision,snapshot_digest,manifest,cursor:0,units:vec![],link_cursor:0,links:vec![],work:0,structural_profile:10,prior_legacy_work:0,kotlin_reindex:vec![],reindexed_units:0,record_cursor:0}};
     let start=state.work;let reindexed_before=state.reindexed_units;let mut blocker=Value::Null;
     let mut resident=super::resident_bytes(&serde_json::to_value(&state).map_err(|e|e.to_string())?)?.saturating_mul(4).saturating_add(snapshot_bytes);
     // Only the incompatible Kotlin units are reacquired; previously
@@ -1166,6 +1173,23 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if retained>available{blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(retained)});break;}
         resident=resident.saturating_add(retained);state.units.push(unit);state.cursor+=1;state.work=state.work.checked_add(1).ok_or("E_RESOURCE: repository index work counter")?;
     }
+    let record_work=if state.units.iter().any(|u|u["file"]["kotlinDataClasses"].as_array().is_some_and(|rows|!rows.is_empty())){state.units.len()}else{0};
+    if blocker.is_null()&&state.kotlin_reindex.is_empty()&&state.cursor==state.manifest.len()&&state.record_cursor<record_work&&state.work-start<work_grant{
+        let catalog_bytes=state.units.iter().try_fold(0u64,|sum,u|Ok::<u64,String>(sum.saturating_add(super::resident_bytes(&u["file"]["kotlinDataClasses"])?.saturating_mul(8))))?;
+        if resident.saturating_add(catalog_bytes)>memory{blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(catalog_bytes)});}
+        else{
+            let catalog=crate::reasoning::source::kotlin::RecordIndex::new(&state.units)?;
+            while state.record_cursor<record_work&&state.work-start<work_grant{
+                if cancel.load(Ordering::Acquire){blocker=json!({"kind":"interrupted"});break;}
+                let before=super::resident_bytes(&state.units[state.record_cursor])?.saturating_mul(4);
+                if resident.saturating_add(catalog_bytes).saturating_add(before)>memory{blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(catalog_bytes).saturating_add(before)});break;}
+                let mut unit=state.units[state.record_cursor].clone();match catalog.qualify(&mut unit,cancel){Ok(())=>{},Err(e) if e.starts_with("E_CANCELLED")=>{blocker=json!({"kind":"interrupted"});break;},Err(e)=>return Err(e)}
+                let after=super::resident_bytes(&unit)?.saturating_mul(4);
+                if resident.saturating_add(catalog_bytes).saturating_add(after)>memory{blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(catalog_bytes).saturating_add(after)});break;}
+                resident=resident.saturating_sub(before).saturating_add(after);state.units[state.record_cursor]=unit;state.record_cursor+=1;state.work=state.work.checked_add(1).ok_or("E_RESOURCE: repository record index work")?;
+            }
+        }
+    }
     let gradle_available=state.units.iter().any(|unit|unit["file"]["gradleStructure"]["kind"]=="settings");
     let total_links=state.units.iter().map(|unit|index_links(unit,gradle_available).count()).sum::<usize>();
     let java_bytes=state.units.iter().filter(|u|u["language"]=="java"||u["language"]=="kotlin").try_fold(0u64,|sum,u|Ok::<u64,String>(sum.saturating_add(super::resident_bytes(&u["file"][if u["language"]=="java"{"javaNamespace"}else{"kotlinNamespace"}])?.saturating_mul(4)).saturating_add((u["file"]["symbols"].as_array().map_or(0,Vec::len)as u64).saturating_mul(768))))?;
@@ -1173,11 +1197,11 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let index_bytes=(total_links as u64).saturating_mul(40).saturating_add(gradle_bytes).saturating_add(state.units.iter()
         .map(|unit|unit["file"]["symbols"].as_array().map_or(0,Vec::len) as u64)
         .sum::<u64>().saturating_mul(384)).saturating_add(java_bytes);
-    if blocker.is_null()&&state.kotlin_reindex.is_empty()&&state.cursor==state.manifest.len()&&state.link_cursor<total_links&&state.work-start<work_grant
+    if blocker.is_null()&&state.kotlin_reindex.is_empty()&&state.cursor==state.manifest.len()&&state.record_cursor==record_work&&state.link_cursor<total_links&&state.work-start<work_grant
         &&resident.saturating_add(index_bytes)>memory{
         blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(index_bytes)});
     }
-    if blocker.is_null()&&state.kotlin_reindex.is_empty()&&state.cursor==state.manifest.len()&&state.link_cursor<total_links&&state.work-start<work_grant{
+    if blocker.is_null()&&state.kotlin_reindex.is_empty()&&state.cursor==state.manifest.len()&&state.record_cursor==record_work&&state.link_cursor<total_links&&state.work-start<work_grant{
         // Recreated from admitted exact unit graphs, not a mutable checkpoint
         // cache. A call site's candidate set remains syntactic, not dispatch proof.
         let mut symbols:BTreeMap<String,Vec<Value>>=BTreeMap::new();
@@ -1216,9 +1240,9 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             resident=resident.saturating_add(retained);state.links.push(link);state.link_cursor+=1;state.work=state.work.checked_add(1).ok_or("E_RESOURCE: repository index work counter")?;
         }
     }
-    let complete=state.kotlin_reindex.is_empty()&&state.cursor==state.manifest.len()&&state.link_cursor==total_links;
+    let complete=state.kotlin_reindex.is_empty()&&state.cursor==state.manifest.len()&&state.record_cursor==record_work&&state.link_cursor==total_links;
     let unresolved=state.units.iter().filter(|u|u["status"]!="indexed").count();
-    let progress=json!({"filesProcessed":state.cursor,"filesTotal":state.manifest.len(),"linksProcessed":state.link_cursor,"linksDiscovered":total_links,
+    let progress=json!({"filesProcessed":state.cursor,"filesTotal":state.manifest.len(),"recordUnitsProcessed":state.record_cursor,"recordUnitsTotal":record_work,"linksProcessed":state.link_cursor,"linksDiscovered":total_links,
         "workThisGrant":state.work-start,"workTotal":state.work,"previousWorkReplayed":state.reindexed_units-reindexed_before,"kotlinUnitsReindexed":state.reindexed_units,"pendingKotlinReindex":state.kotlin_reindex.len(),"priorLegacyIndexWorkDiscarded":state.prior_legacy_work,"structuralProfile":state.structural_profile,"unresolvedUnits":unresolved});
     let mut result=json!({"state":if complete{"indexed"}else{"suspended"},"complete":complete,"objectiveComplete":complete&&unresolved==0,
         "repositoryId":state.repository_id,"revision":state.revision,"snapshotDigest":state.snapshot_digest,"sourceManifest":state.manifest,

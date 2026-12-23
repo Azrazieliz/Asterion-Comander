@@ -429,6 +429,21 @@ public final class ControlRepositoryAcquisitionJniTest {
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",core.sourceId()));
         check(!reviewed.lease().current()&&!source.lease().current(),"Revoked original Kotlin source retained executable evidence");
     }
+    private static void retainedKotlinRecords(ControlCognitionRuntime runtime)throws Exception{
+        var model=source(runtime,"model/Download.kt","","package model\ndata class Download(val name: String, val ready: Boolean)\n");
+        var app=source(runtime,"app/Display.kt","","package app\nimport model.Download\nfun readyNames(items: List<Download>): List<String> = items.filter { it.ready }.map { it.name }\nfun build(name: String): Download = Download(name, true)\n");
+        ControlCognitiveTasks work=tasks(runtime);String index=runtime.submitRetainedRepository("Repository integration","owner/kotlin-record-app","original-records",List.of(model,app));
+        JSONObject indexed=await(work,index).getJSONObject("result");String digest=indexed.getString("snapshotDigest");
+        JSONObject entry=new JSONObject().put("language","kotlin").put("path",app.path()).put("symbol","readyNames").put("parameterTypes",new JSONArray().put("List<Download>"));
+        JSONArray parameters=ControlRepositoryAcquisition.typedEntryParameters(indexed,entry);
+        check(parameters!=null&&"boolean".equals(parameters.getJSONObject(0).getJSONObject("valueShape").getJSONObject("items").getJSONObject("fields").getJSONObject("ready").getString("kind")),"Native Work failed to expose exact source record input");
+        JSONArray data=new JSONArray().put(new JSONObject().put("name","Nexus").put("ready",true)).put(new JSONObject().put("name","Files").put("ready",false));
+        String run=runtime.submitRepositoryExecution(index,digest,entry,new JSONObject().put("items",data));JSONObject result=await(work,run).getJSONObject("result");
+        check("repository-computed".equals(result.opt("state"))&&new JSONArray().put("Nexus").toString().equals(result.getJSONArray("result").toString())&&!result.getBoolean("ambientCodeExecuted"),"Actual retained Kotlin record filter and map failed");
+        JSONObject constructor=new JSONObject().put("language","kotlin").put("path",app.path()).put("symbol","build").put("parameterTypes",new JSONArray().put("String"));
+        String build=runtime.submitRepositoryExecution(index,digest,constructor,new JSONObject().put("name","Control"));JSONObject built=await(work,build).getJSONObject("result");
+        check("repository-computed".equals(built.opt("state"))&&"Control".equals(built.getJSONObject("result").getString("name"))&&built.getJSONObject("result").getBoolean("ready"),"Actual original source typed record constructor failed");
+    }
     private static void retainedKotlinAndroidStructure(ControlCognitionRuntime runtime)throws Exception{
         var settings=source(runtime,"settings.gradle.kts","","rootProject.name = \"Example\"\ninclude(\":app\", \":core\")\n");
         var build=source(runtime,"app/build.gradle.kts","","plugins { id(\"com.android.application\") }\nandroid {\n namespace = \"app.ui\"\n compileSdk = 36\n buildFeatures { compose = true }\n}\ndependencies { implementation(project(\":core\")) }\n");
@@ -440,7 +455,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         var coreBuild=source(runtime,"core/build.gradle.kts","","plugins { id(\"org.jetbrains.kotlin.jvm\") }\n");
         var work=tasks(runtime);String index=runtime.submitRetainedRepository("Repository integration","owner/android-kotlin-app","declared-original",List.of(settings,build,main,core,coreBuild,model,bundle));
         JSONObject indexed=await(work,index).getJSONObject("result");
-        check(indexed.getBoolean("complete")&&indexed.getJSONObject("progress").getInt("structuralProfile")==9,"Native Android structure did not finish exact source indexing");
+        check(indexed.getBoolean("complete")&&indexed.getJSONObject("progress").getInt("structuralProfile")==10,"Native Android structure did not finish exact source indexing");
         var reviewed=runtime.reviewedRepository("Repository integration",index,indexed.getString("snapshotDigest"));
         String evidence=reviewed.evidence().toString();
         check(evidence.contains("gradle_android_setting")&&evidence.contains("gradle_project_dependency")&&evidence.contains("gradle_includes_module"),"Original Gradle module and Android declarations did not reach reviewed Work evidence");
@@ -503,7 +518,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         Security.addProvider(new ControlRuntimeNativeJniTest.TestProvider());
         Context context=new Context(Files.createTempDirectory("native-repository-index-").toFile());
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
-        retainedKotlinSource(runtime);retainedKotlinRepair(runtime);retainedKotlinAndroidStructure(runtime);
+        retainedKotlinSource(runtime);retainedKotlinRepair(runtime);retainedKotlinAndroidStructure(runtime);retainedKotlinRecords(runtime);
         if("1".equals(System.getenv("CONTROL_JNI_KOTLIN_REPOSITORY_ONLY"))){System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("scope","retained Kotlin original source execution and acquisition").put("androidDeviceExecuted",false).put("generalRepositoryQualified",false));return;}
         retainedJavaNamespace(runtime);
         if("1".equals(System.getenv("CONTROL_JNI_JAVA_REPOSITORY_ONLY"))){

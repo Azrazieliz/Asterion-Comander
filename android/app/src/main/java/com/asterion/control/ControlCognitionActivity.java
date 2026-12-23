@@ -1944,6 +1944,37 @@ public final class ControlCognitionActivity extends Activity {
         outer.addView(content);final android.widget.CheckBox nullableChoice=none;
         return new SourceValueEditor(outer,()->nullableChoice!=null&&nullableChoice.isChecked()?JSONObject.NULL:reader.value());
     }
+    /** Native source projection describes original recursive value fields. It
+     * is not a request for the owner to author an internal JSON representation. */
+    private SourceValueEditor sourceShapeEditor(String name,JSONObject shape,int depth)throws Exception{
+        if(depth>=256)throw new IllegalArgumentException("source_argument_form_depth");
+        String kind=shape.getString("kind");
+        if("string".equals(kind))return sourceValueEditor(name,"String",depth);
+        if("boolean".equals(kind))return sourceValueEditor(name,"Boolean",depth);
+        if("integer".equals(kind))return sourceValueEditor(name,"Int",depth);
+        LinearLayout outer=DesignSystem.vertical(this);
+        if("record".equals(kind)){
+            outer.addView(text(name,14,DesignSystem.TEXT,true));
+            JSONObject fields=shape.getJSONObject("fields");java.util.List<String> keys=new ArrayList<>();java.util.Iterator<String> fieldNames=fields.keys();while(fieldNames.hasNext())keys.add(fieldNames.next());java.util.Collections.sort(keys);
+            ArrayList<SourceValueEditor> editors=new ArrayList<>();
+            for(String field:keys){SourceValueEditor child=sourceShapeEditor(field,fields.getJSONObject(field),depth+1);editors.add(child);outer.addView(child.view());}
+            return new SourceValueEditor(outer,()->{JSONObject record=new JSONObject();for(int i=0;i<keys.size();i++)record.put(keys.get(i),editors.get(i).read().value());return record;});
+        }
+        if("array".equals(kind)){
+            outer.addView(text(name+" · List",13,DesignSystem.MUTED,true));JSONObject child=shape.getJSONObject("items");LinearLayout rows=DesignSystem.vertical(this);outer.addView(rows);ArrayList<SourceValueEditor> items=new ArrayList<>();
+            outer.addView(button("Add item",()->{try{
+                SourceValueEditor item=sourceShapeEditor("Item",child,depth+1);LinearLayout row=DesignSystem.vertical(this);row.addView(item.view());row.addView(button("Remove item",()->{items.remove(item);rows.removeView(row);}));items.add(item);rows.addView(row);
+            }catch(Exception invalid){showNotice("Original item shape is unavailable.");}}));
+            return new SourceValueEditor(outer,()->{JSONArray result=new JSONArray();for(SourceValueEditor item:items)result.put(item.read().value());return result;});
+        }
+        if("union".equals(kind)){
+            JSONArray options=shape.getJSONArray("options");if(options.length()!=2||!"null".equals(options.getJSONObject(0).getString("kind")))throw new IllegalArgumentException("source_argument_union");
+            SourceValueEditor child=sourceShapeEditor(name,options.getJSONObject(1),depth+1);android.widget.CheckBox none=new android.widget.CheckBox(this);none.setText("No value ("+name+")");none.setTextColor(DesignSystem.TEXT);none.setOnCheckedChangeListener((btn,checked)->child.view().setVisibility(checked?android.view.View.GONE:android.view.View.VISIBLE));outer.addView(none);outer.addView(child.view());
+            return new SourceValueEditor(outer,()->none.isChecked()?JSONObject.NULL:child.read().value());
+        }
+        if("null".equals(kind)){outer.addView(text(name+" · No value",13,DesignSystem.MUTED,false));return new SourceValueEditor(outer,()->JSONObject.NULL);}
+        throw new IllegalArgumentException("Unsupported native source value shape");
+    }
     private void repositoryExecutionTask(String indexTaskId,JSONObject index){
         java.util.List<RepositoryEntry> entries=repositoryEntries(index,true);
         if(entries.isEmpty()){showNotice("No mapped source function is available for native execution.");return;}
@@ -1955,7 +1986,7 @@ public final class ControlCognitionActivity extends Activity {
             try{parameters[0]=ControlRepositoryAcquisition.typedEntryParameters(index,entries.get(selected[0]).entry());}catch(Exception invalid){showNotice("Original function arguments could not be verified.");}
             if(parameters[0]==null){EditText input=editor("JSON input, including named arguments",true);input.setText("{}");arguments.addView(input);rawInput[0]=input;return;}
             for(int i=0;i<parameters[0].length();i++)try{JSONObject parameter=parameters[0].getJSONObject(i);
-                SourceValueEditor field=sourceValueEditor(parameter.getString("name"),parameter.getString("type"),0);arguments.addView(field.view());controls.add(field);
+                JSONObject shape=parameter.optJSONObject("valueShape");SourceValueEditor field=shape==null?sourceValueEditor(parameter.getString("name"),parameter.getString("type"),0):sourceShapeEditor(parameter.getString("name"),shape,0);arguments.addView(field.view());controls.add(field);
             }catch(Exception invalid){arguments.removeAllViews();controls.clear();break;}
         };
         form.addView(button("Choose function",()->new AlertDialog.Builder(this).setTitle("Original function").setSingleChoiceItems(names,selected[0],(d,i)->{selected[0]=i;label.setText(names[i]);bind.run();d.dismiss();}).setNegativeButton("Cancel",null).show()));

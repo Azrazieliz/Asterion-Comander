@@ -1123,3 +1123,31 @@ fn kotlin_nested_collection_values_execute_source_owned_lambda_transforms_and_co
     let replayed=loop{let r=execute_cancelable(&replay,&stop()).unwrap();if r["complete"]==true{break r;}replay["checkpoint"]=r["checkpoint"].clone();};
     assert_eq!(replayed["state"],"repository-computed","{replayed}");assert_eq!(replayed["result"],json!(["held","other"]));
 }
+
+#[test]
+fn kotlin_original_immutable_record_values_preserve_source_closure_and_reconstruct(){
+    let snapshot=json!({"repositoryId":"owner/kotlin-record-values","revision":"exact","files":[
+        {"path":"model/Download.kt","source":"package model\ndata class Download(val name: String, val ready: Boolean)\n"},
+        {"path":"app/Display.kt","source":"package app\nimport model.Download\nfun readyNames(items: List<Download>): List<String> = items.filter { it.ready }.map { it.name }\nfun build(name: String): Download = Download(name, true)\nfun describe(value: Download?): String = value?.name ?: \"Missing\"\n"}
+    ]});
+    let entry=|symbol:&str,types:Value|json!({"language":"kotlin","path":"app/Display.kt","symbol":symbol,"parameterTypes":types});
+    let execute=|snapshot:&Value,entry:Value,input:Value|{let mut q=json!({"operation":"cognition.engineering.repository.execute_workflow","snapshot":snapshot,"entry":entry,"input":input,"grant":{"steps":128,"memoryBytes":256<<20}});for _ in 0..100{let result=execute_cancelable(&q,&stop()).unwrap();if result["complete"]==true{return result;}q["checkpoint"]=result["checkpoint"].clone();}panic!("Kotlin record computation did not settle")};
+    let names=entry("readyNames",json!(["List<Download>"]));
+    let input=json!({"items":[{"name":"Nexus","ready":true},{"name":"Files","ready":false},{"name":"Control","ready":true}]});
+    for (target,data,want) in [
+        (names.clone(),input.clone(),json!(["Nexus","Control"])),
+        (entry("build",json!(["String"])),json!({"name":"Nexus"}),json!({"name":"Nexus","ready":true})),
+        (entry("describe",json!(["Download?"])),json!({"value":null}),json!("Missing")),
+        (entry("describe",json!(["Download?"])),json!({"value":{"name":"Files","ready":false}}),json!("Files"))
+    ]{let r=execute(&snapshot,target,data);assert_eq!(r["state"],"repository-computed","{r}");assert_eq!(r["result"],want);}
+    let invalid=execute(&snapshot,names.clone(),json!({"items":[{"name":"Nexus","ready":"yes"}]}));assert_eq!(invalid["sourceExecutionObserved"],false);
+    let linked=execute_cancelable(&json!({"operation":"cognition.engineering.repository.import","snapshot":snapshot,"entry":names}),&stop()).unwrap();
+    assert!(linked["sourceClosure"].as_array().unwrap().iter().any(|row|row["path"]=="model/Download.kt"));
+    assert_eq!(linked["recordDeclarations"][0]["qualifiedName"],"model.Download");
+    for (target,data,want) in [(names,input,json!(["Nexus","Control"])),(entry("build",json!(["String"])),json!({"name":"Held"}),json!({"name":"Held","ready":true}))]{
+        let linked=execute_cancelable(&json!({"operation":"cognition.engineering.repository.import","snapshot":snapshot,"entry":target}),&stop()).unwrap();
+        let proposal=crate::reasoning::source::kotlin::emit(&linked["originalEntryBinding"],snapshot["files"][1]["source"].as_str().unwrap(),&linked["program"],&linked,&target).unwrap();
+        let mut revised=snapshot.clone();revised["revision"]=json!("reconstructed");revised["files"][1]["source"]=proposal["replacementSource"].clone();
+        let replay=execute(&revised,target,data);assert_eq!(replay["state"],"repository-computed","{replay}");assert_eq!(replay["result"],want);
+    }
+}

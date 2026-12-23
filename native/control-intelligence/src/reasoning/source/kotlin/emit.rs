@@ -75,6 +75,28 @@ impl Emitter<'_>{
                 Some("in") if args[1]["op"]=="array"&&args[1]["items"].as_array().is_some_and(|items|items.len()==1)=>("==",&args[1]["items"][0]),
                 Some("eq")=>("==",&args[1]),Some("ne")=>("!=",&args[1]),Some("lt")=>("<",&args[1]),Some("le")=>("<=",&args[1]),Some("gt")=>(">",&args[1]),Some("ge")=>(">=",&args[1]),_=>return Err(UNSUPPORTED.into())};
                 let right=self.expr(right,env,depth+1)?;if matches!(op,"<"|"<="|">"|">=")&&(left.ty!=Ty::Int||right.ty!=Ty::Int){return Err(UNSUPPORTED.into());}let ty=left.ty.join(&right.ty).ok_or(UNSUPPORTED)?;Ok(Rendered{ty:Ty::Boolean,text:format!("({} {op} {})",left.expect(ty.clone())?,right.expect(ty)?)})},
+            Some("get")=>{
+                let value=self.expr(&node["value"],env,depth+1)?;
+                let Ty::Record{fields,..}=&value.ty else{return Err(UNSUPPORTED.into());};
+                let field=node["path"].as_str().and_then(|path|path.strip_prefix('/')).filter(|field|!field.contains('/')).ok_or(UNSUPPORTED)?;
+                if node.get("default").is_some(){return Err(UNSUPPORTED.into());}
+                let ty=fields.iter().find(|(name,_)|name==field).map(|(_,ty)|ty.clone()).ok_or(UNSUPPORTED)?;
+                Ok(Rendered{ty,text:format!("({}).{field}",value.text)})
+            },
+            Some("record")=>{
+                let fields=node["fields"].as_object().ok_or(UNSUPPORTED)?;
+                let mut values=BTreeMap::new();for(name,child)in fields{values.insert(name.clone(),self.expr(child,env,depth+1)?);}
+                let mut candidates=vec![];
+                for row in self.original["recordDeclarations"].as_array().into_iter().flatten(){
+                    let ty:Ty=serde_json::from_value(row["type"].clone()).map_err(|_|UNSUPPORTED)?;
+                    let Ty::Record{qualified,fields}=&ty else{continue;};
+                    if fields.len()!=values.len()||fields.iter().any(|(name,ty)|!values.get(name).is_some_and(|v|ty.accepts(&v.ty))){continue;}
+                    // Only already-bound values can be reordered without changing eager evaluation.
+                    if node["fields"].as_object().unwrap().values().any(|v|!matches!(v["op"].as_str(),Some("var"|"input"|"const"))){return Err(UNSUPPORTED.into());}
+                    candidates.push(Rendered{text:format!("{qualified}({})",fields.iter().map(|(name,_)|values[name].text.as_str()).collect::<Vec<_>>().join(", ")),ty});
+                }
+                if candidates.len()!=1{return Err("E_SCOPE: Kotlin original record constructor requires exact unique value type".into());}Ok(candidates.remove(0))
+            },
             Some("array")=>{let items=node["items"].as_array().filter(|v|!v.is_empty()).ok_or(UNSUPPORTED)?;let mut values=vec![];let mut item=None;
                 for child in items{let value=self.expr(child,env,depth+1)?;item=Some(if let Some(old)=item{Ty::join(&old,&value.ty).ok_or(UNSUPPORTED)?}else{value.ty.clone()});values.push(value.text);}
                 Ok(Rendered{ty:Ty::List(Box::new(item.ok_or(UNSUPPORTED)?)),text:format!("listOf({})",values.join(", "))})},
@@ -106,8 +128,8 @@ pub(crate) fn emit(binding:&Value,source:&str,program_value:&Value,original:&Val
     let sha=asterion_store::persistence::hash(source.as_bytes());if binding["sourceSha256"]!=sha{return Err("E_REVISION: original Kotlin source changed before reconstruction".into());}
     let start=binding["bodyStartByte"].as_u64().ok_or("E_SOURCE: Kotlin exact body start")? as usize;let end=binding["bodyEndByte"].as_u64().ok_or("E_SOURCE: Kotlin exact body end")? as usize;
     let before=source.get(start..end).ok_or("E_SOURCE: Kotlin exact original body span")?;if before!=binding["originalBody"].as_str().unwrap_or(""){return Err("E_REVISION: original Kotlin body changed".into());}
-    let params=binding["parameters"].as_array().ok_or(UNSUPPORTED)?.iter().map(|p|Ok((nonempty(p,"name")?,Ty::parse(&nonempty(p,"type")?).ok_or(UNSUPPORTED)?))).collect::<Result<BTreeMap<_,_>,String>>()?;
-    let result=Ty::parse(binding["returnType"].as_str().unwrap_or("")).ok_or(UNSUPPORTED)?;let mut prefix="__asterion_kotlin_value_".to_owned();while source.contains(&prefix){prefix.push('_');}
+    let params=binding["parameters"].as_array().ok_or(UNSUPPORTED)?.iter().map(|p|Ok((nonempty(p,"name")?,binding["resolvedValueTypes"]["parameters"].get(nonempty(p,"name")?).cloned().and_then(|ty|serde_json::from_value(ty).ok()).or_else(||p["type"].as_str().and_then(Ty::parse)).ok_or(UNSUPPORTED)?))).collect::<Result<BTreeMap<_,_>,String>>()?;
+    let result=binding["resolvedValueTypes"].get("return").cloned().and_then(|ty|serde_json::from_value(ty).ok()).or_else(||binding["returnType"].as_str().and_then(Ty::parse)).ok_or(UNSUPPORTED)?;let mut prefix="__asterion_kotlin_value_".to_owned();while source.contains(&prefix){prefix.push('_');}
     let mut emitter=Emitter{program:program_value,original,entry,params,stack:BTreeSet::new(),prefix,serial:0};let mut root=&program_value["body"];let mut root_env=BTreeMap::new();
     // A linked original entry is represented by an owned function wrapper.
     // Reconstruct its exact body under the original named input bindings
