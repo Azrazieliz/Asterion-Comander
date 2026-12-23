@@ -25,6 +25,8 @@ mod repository_probe_objective;
 mod repository_objective_repair;
 mod mechanism_invention;
 mod mechanism_java;
+mod mechanism_javascript;
+mod interface_invention;
 mod repository_maintenance;
 mod repository_assembly;
 mod repository_components;
@@ -192,6 +194,8 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.repository.probe_behavior" => repository_probes::run(request,cancel),
         "cognition.engineering.repository.objective_repair" => repository_objective_repair::run(request,cancel),
         "cognition.engineering.mechanism.invent" => mechanism_invention::invent(request,cancel),
+        "cognition.engineering.interface.invent" => interface_invention::invent(request,cancel),
+        "cognition.engineering.interface.plan" => interface_invention::plan(required(request,"mechanism")?,request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20),cancel),
         "cognition.engineering.repository.maintain" => repository_maintenance::run(request,cancel),
         "cognition.engineering.repository.assemble" => repository_assembly::run(request,cancel),
         "cognition.engineering.product.outline" => product_outline::outline(request,cancel),

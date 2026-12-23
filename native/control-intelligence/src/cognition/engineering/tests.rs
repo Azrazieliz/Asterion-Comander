@@ -1891,9 +1891,15 @@ fn original_constructive_objective_compiles_new_relational_search_mechanisms_wit
     ];
     let mut digests=std::collections::BTreeSet::new();
     for objective in objectives{
-        let r=execute_cancelable(&json!({"operation":"cognition.engineering.mechanism.invent","objective":objective,"sourceRoot":"independent-constructive-objective","grant":{"memoryBytes":128<<20}}),&stop()).unwrap();
+        let mut request=json!({"operation":"cognition.engineering.mechanism.invent","objective":objective,"sourceRoot":"independent-constructive-objective","grant":{"memoryBytes":128<<20,"steps":65536}});
+        let r=loop{let r=execute_cancelable(&request,&stop()).unwrap();if r["state"]!="suspended"{break r;}request["checkpoint"]=r["checkpoint"].clone();};
         assert_eq!(r["state"],"constraint-derived-mechanism-source-proposed","{r}");
         assert_eq!(r["provenance"]["predefinedApplicationFrameworkUsed"],false);
+        let selection=&r["nativeProspectiveAssessment"];assert_eq!(selection["selectedBeforeFinalEvaluation"],true);assert_eq!(selection["allSelectedProspectiveCasesPassed"],true);
+        assert_eq!(selection["candidateStrategies"].as_array().unwrap().len(),2);
+        let best=selection["candidateStrategies"].as_array().unwrap().iter().filter(|x|x["allCandidateCasesPassed"]==true).min_by_key(|x|(x["worstObservedSteps"].as_u64().unwrap(),x["totalObservedSteps"].as_u64().unwrap())).unwrap();
+        assert_eq!(best,&selection["selectedStrategy"]);
+
         assert!(digests.insert(r["mechanismDigest"].as_str().unwrap().to_owned()));
         let files=r["generatedFiles"].as_array().unwrap();assert_eq!(files.len(),2);
         assert!(files.iter().any(|f|f["language"]=="java"&&f["source"].as_str().unwrap().contains("static Object mechanism")));
@@ -1908,5 +1914,29 @@ fn original_constructive_objective_compiles_new_relational_search_mechanisms_wit
             match case["expectedSatisfiable"].as_bool(){Some(true)=>satisfiable+=1,Some(false)=>unsatisfiable+=1,None=>invalid+=1}
         }
         assert!(satisfiable>0&&unsatisfiable>0&&invalid>0);
+    }
+}
+#[test]
+fn original_information_structure_selects_distinct_native_interface_compositions_and_worker_execution(){
+    let objectives=[
+        "Arrange all deployment steps so each prerequisite appears before its dependent. Return a valid order or report that none exists.",
+        "Assign every region an allowed color. Adjacent regions must have different colors. Return a valid assignment or report that none exists."
+    ];
+    let mut layouts=std::collections::BTreeSet::new();
+    for objective in objectives{
+        let mut request=json!({"operation":"cognition.engineering.interface.invent","objective":objective,"sourceRoot":"original-interface-objective","grant":{"memoryBytes":128<<20,"steps":65536}});
+        let r=loop{let r=execute_cancelable(&request,&stop()).unwrap();if r["state"]!="suspended"{break r;}request["checkpoint"]=r["checkpoint"].clone();};
+        assert_eq!(r["state"],"native-interactive-source-proposed","{r}");
+        let plan=&r["interfacePlan"];assert!(layouts.insert(plan["layout"].as_str().unwrap().to_owned()));
+        assert!(plan["visualIdentity"]["accentWhiteContrast"].as_f64().unwrap()>=4.5);
+        assert_eq!(plan["executionArchitecture"]["mode"],"local asynchronous worker");
+        assert_eq!(r["provenance"]["predefinedApplicationFrameworkUsed"],false);
+        let files=r["generatedFiles"].as_array().unwrap();assert_eq!(files.len(),7);
+        let html=files.iter().find(|f|f["path"]=="index.html").unwrap()["source"].as_str().unwrap();
+        assert!(!html.contains("Domain workspace"));assert!(html.contains(plan["title"].as_str().unwrap()));
+        assert!(html.contains("member-name")&&html.contains("add-relation"));
+        let src=files.iter().find(|f|f["path"]=="interface.js").unwrap()["source"].as_str().unwrap();
+        assert!(src.contains("new Worker")&&src.contains("localStorage")&&src.contains("cancel-solve"));
+        assert_eq!(r["provenance"]["actualRenderObserved"],false);
     }
 }

@@ -69,7 +69,7 @@ fn derive(original:&str,root:&str)->Result<Value,String>{
  if mode=="explicit-domains"&&constraints.iter().any(|r|r["operator"]=="lt"){return Ok(json!({"complete":false,"reason":"ordering over explicit domains requires original numeric domain semantics","sourceClauses":clauses}));}
  Ok(json!({"schema":"asterion.control.constructive-relational-contract/1","complete":unresolved.is_empty(),"sourceClauses":clauses,"unresolved":unresolved,"originalDomainLabel":nouns.join(" "),"domainMode":mode,"predicates":constraints,"assumptions":assumptions,"mapping":{"variables":if mode=="positional"{"items"}else{"variables"},"relationRows":{"left":"variable id","right":"variable id"}},"algorithmProvidedByOriginalSource":false,"fullOriginalObjectiveInterpreted":false,"scope":"finite relational constructive mechanism; not a complete application"}))
 }
-fn compile(contract:&Value)->Result<Value,String>{
+fn compile(contract:&Value,propagation:bool)->Result<Value,String>{
  let mode=contract["domainMode"].as_str().ok_or("E_MECHANISM: original domain mode")?;
  let predicates=contract["predicates"].as_array().ok_or("E_MECHANISM: original predicates")?;
  let mut functions=BTreeMap::<String,Value>::new();
@@ -122,14 +122,16 @@ fn compile(contract:&Value)->Result<Value,String>{
 
  let empty=status(false,arr(vec![]));let extended=concat(v("assignment"),arr(vec![rec(vec![("id",get(v("item"),"id")),("value",v("choice"))])]));
  let restricted=map(v("variables"),"candidate_row",cond(cmp("eq",get(v("candidate_row"),"id"),get(v("item"),"id")),rec(vec![("id",get(v("candidate_row"),"id")),("domain",arr(vec![v("choice")]))]),v("candidate_row")));
- let recurse=bind("narrow",call("propagate",vec![restricted,v("problem")]),cond(call("nonempty_domains",vec![v("narrow")]),call("search",vec![add(v("index"),c(json!(1))),v("next"),v("narrow"),v("problem")]),v("best")));
+ let recurse=if propagation{bind("narrow",call("propagate",vec![restricted,v("problem")]),cond(call("nonempty_domains",vec![v("narrow")]),call("search",vec![add(v("index"),c(json!(1))),v("next"),v("narrow"),v("problem")]),v("best")))}
+ else{call("search",vec![add(v("index"),c(json!(1))),v("next"),v("variables"),v("problem")])};
  let search_step=cond(get(v("best"),"ok"),v("best"),bind("next",extended,cond(call("partial_valid",vec![v("next"),v("problem")]),recurse,v("best"))));
  functions.insert("search".into(),fnrow(&["index","assignment","variables","problem"],
    cond(cmp("eq",v("index"),len(v("variables"))),
     cond(call("partial_valid",vec![v("assignment"),v("problem")]),status(true,v("assignment")),empty.clone()),
     bind("item",json!({"op":"at","value":v("variables"),"key":v("index")}),fold(get(v("item"),"domain"),empty,"choice","best",search_step)))));
  let variables=if mode=="positional"{map(get(v("problem"),"items"),"member",rec(vec![("id",v("member")),("domain",range(len(get(v("problem"),"items"))))]))}else{get(v("problem"),"variables")};
- let result=bind("initial_domains",call("propagate",vec![v("variables"),v("problem")]),cond(call("nonempty_domains",vec![v("initial_domains")]),call("search",vec![c(json!(0)),arr(vec![]),v("initial_domains"),v("problem")]),status(false,arr(vec![]))));
+ let result=if propagation{bind("initial_domains",call("propagate",vec![v("variables"),v("problem")]),cond(call("nonempty_domains",vec![v("initial_domains")]),call("search",vec![c(json!(0)),arr(vec![]),v("initial_domains"),v("problem")]),status(false,arr(vec![]))))}
+ else{for name in ["lookup_domain","supported_value","propagate_once","propagate","nonempty_domains"]{functions.remove(name);}call("search",vec![c(json!(0)),arr(vec![]),v("variables"),v("problem")])};
  let output=if mode=="positional"{bind("result",result,cond(get(v("result"),"ok"),rec(vec![("ok",c(json!(true))),("assignment",get(v("result"),"assignment")),("order",map(json!({"op":"sort","order":"numeric","value":get(v("result"),"assignment"),"key":get(v("item"),"value")}),"ordered",get(v("ordered"),"id")))]),v("result")))}else{result};
  let body=bind("problem",json!({"op":"input","path":"/problem"}),bind("variables",variables,
   bind("ids",map(v("variables"),"variable",get(v("variable"),"id")),
@@ -166,7 +168,9 @@ fn satisfies(predicates:&[Value],problem:&Value,assignment:&BTreeMap<String,Valu
  }Ok(true)
 }
 pub(super) fn validates(contract:&Value,problem:&Value,output:&Value,cancel:&AtomicBool)->Result<bool,String>{
- let expected=oracle(contract,problem,cancel)?;
+ let expected=oracle(contract,problem,cancel)?;validate_expected(contract,problem,output,expected)
+}
+fn validate_expected(contract:&Value,problem:&Value,output:&Value,expected:Option<bool>)->Result<bool,String>{
  if expected.is_none(){return Ok(output["ok"]==false&&output["error"]=="invalid-variable-or-relation-identity");}
  if output["ok"].as_bool()!=expected{return Ok(false);}if expected==Some(false){return Ok(output["assignment"]==json!([]));}
  let rows=output["assignment"].as_array().ok_or("E_MECHANISM: generated assignment")?;
@@ -181,29 +185,105 @@ pub(super) fn validates(contract:&Value,problem:&Value,output:&Value,cancel:&Ato
 }
 fn prospective(contract:&Value,cancel:&AtomicBool)->Result<Vec<Value>,String>{
  let mode=contract["domainMode"].as_str().unwrap();let predicates=contract["predicates"].as_array().unwrap();let mut result=vec![];
- for one in 0..8{let ids=(0..4).map(|i|format!("member_{one}_{i}")).collect::<Vec<_>>();
+ for one in 0..10{let count=if one>=8{6}else{4};let ids=(0..count).map(|i|format!("member_{one}_{i}")).collect::<Vec<_>>();
   let mut problem=if mode=="positional"{json!({"items":if one==5{vec![]}else{ids.clone()}})}else{json!({"variables":if one==5{vec![]}else{ids.iter().enumerate().map(|(i,id)|json!({"id":id,"domain":if one==3{vec![0]}else if one==6&&i==0{vec![]}else{vec![0,1,2,3]}})).collect::<Vec<_>>()}})};
-  for predicate in predicates{let Some(field)=predicate["relationField"].as_str()else{continue;};let pairs:Vec<Value>=match one{0=>vec![json!({"left":ids[0],"right":ids[1]}),json!({"left":ids[1],"right":ids[2]})],1=>vec![json!({"left":ids[2],"right":ids[0]}),json!({"left":ids[0],"right":ids[1]})],2=>vec![json!({"left":ids[0],"right":ids[1]}),json!({"left":ids[1],"right":ids[0]})],3=>vec![json!({"left":ids[0],"right":ids[1]})],4=>vec![json!({"left":ids[0],"right":"missing-variable"})],_=>vec![]};problem[field]=json!(pairs);}
+  for predicate in predicates{let Some(field)=predicate["relationField"].as_str()else{continue;};let pairs:Vec<Value>=match one{0=>vec![json!({"left":ids[0],"right":ids[1]}),json!({"left":ids[1],"right":ids[2]})],1=>vec![json!({"left":ids[2],"right":ids[0]}),json!({"left":ids[0],"right":ids[1]})],2=>vec![json!({"left":ids[0],"right":ids[1]}),json!({"left":ids[1],"right":ids[0]})],3=>vec![json!({"left":ids[0],"right":ids[1]})],4=>vec![json!({"left":ids[0],"right":"missing-variable"})],8|9=>if mode=="positional"{(1..ids.len()).rev().map(|i|json!({"left":ids[i],"right":ids[i-1]})).collect()}else{(0..ids.len()).map(|i|json!({"left":ids[i],"right":ids[(i+1)%ids.len()]})).collect()},_=>vec![]};problem[field]=json!(pairs);}
   if one==7{if mode=="positional"{problem["items"][3]=problem["items"][0].clone();}else{problem["variables"][3]["id"]=problem["variables"][0]["id"].clone();}}
   let expected=oracle(contract,&problem,cancel)?;
-  result.push(json!({"id":digest("control.mechanism.prospective.case",&json!({"contract":contract,"ordinal":one}))?,"input":problem,"expectedSatisfiable":expected,"origin":"automatic finite-domain and relation edge cases; separate complete enumeration, same original contract","independentlyAuthored":false}));
+  result.push(json!({"id":digest("control.mechanism.prospective.case",&json!({"contract":contract,"ordinal":one}))?,"input":problem,"expectedSatisfiable":expected,"partition":if matches!(one,0|1|3|6){"fit"}else if matches!(one,2|4|8){"candidate-selection"}else{"final-evaluation"},"origin":"automatic finite-domain and relation edge cases; separate complete enumeration, same original contract","independentlyAuthored":false}));
  }
  Ok(result)
 }
-pub(super) fn invent(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
- let original=nonempty(q,"objective")?;let source=nonempty(q,"sourceRoot")?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
- let contract=derive(&original,&source)?;
- if contract["complete"]!=true{return Ok(json!({"schema":"asterion.control.mechanism-invention/1","state":"mechanism-contract-unresolved","contract":contract,"generalEngineeringQualified":false,"publicationAuthorized":false}));}
- let program=compile(&contract)?;super::analysis::pure_closed(&program)?;
+
+fn invention_pin(q:&Value)->Result<String,String>{digest("control.mechanism.original-invention-input",&json!({"objective":q["objective"],"sourceRoot":q["sourceRoot"]}))}
+fn suspended(state:&Value,blocker:Value)->Result<Value,String>{Ok(json!({"schema":"asterion.control.mechanism-invention/1","state":"suspended","complete":false,"objectiveComplete":false,
+ "checkpoint":{"state":state,"digest":digest("control.mechanism.invention.cursor",state)?},"blocker":blocker,
+ "progress":{"phase":state["phase"],"strategy":state["strategy"],"case":state["case"],"observedTrials":state["receipts"].as_array().map_or(0,Vec::len)},"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
+fn source_result(state:&Value,memory:u64,held:u64)->Result<Value,String>{
+ let contract=&state["contract"];let program=&state["program"];let original=&state["objective"];let source=&state["sourceRoot"];
  let fingerprint=digest("control.mechanism.invention",&json!({"contract":contract,"program":program}))?;let class=format!("Mechanism{}",&fingerprint[..12]);
- let (expression,prelude)=super::python_backend::compile("",&json!({"parameters":["problem"]}),&program)?;
+ let (expression,prelude)=super::python_backend::compile("",&json!({"parameters":["problem"]}),program)?;
  let python=format!("{prelude}\ndef solve(problem):\n    return {expression}\n");
- let java=super::mechanism_java::compile(&program,&class)?;
- let scenarios=prospective(&contract,cancel)?;
+ let java=super::mechanism_java::compile(program,&class)?;
  let result=json!({"schema":"asterion.control.mechanism-invention/1","state":"constraint-derived-mechanism-source-proposed","complete":true,"objectiveComplete":false,
-  "originalObjective":original,"sourceRoot":source,"contract":contract,"program":program,"mechanismDigest":fingerprint,"prospectiveEvaluation":scenarios,
+  "originalObjective":original,"sourceRoot":source,"contract":contract,"program":program,"mechanismDigest":fingerprint,"prospectiveEvaluation":state["scenarios"],
+  "nativeProspectiveAssessment":{"candidateStrategies":state["strategies"],"selectedStrategy":state["selected"],"observedTrials":state["receipts"],"selectedBeforeFinalEvaluation":true,"allSelectedProspectiveCasesPassed":true,"independentSourceQualificationEstablished":false},
   "generatedFiles":[{"path":"mechanism.py","source":python,"sha256":asterion_store::persistence::hash(python.as_bytes()),"language":"python"},{"path":format!("{class}.java"),"source":java,"sha256":asterion_store::persistence::hash(java.as_bytes()),"language":"java"}],
-  "provenance":{"reusedInfrastructure":"manually implemented finite-domain search compiler, primitive WP09 interpreter and generic source backends","generatedMechanism":"native derivation of relational contract, named owned functions, relation-specific monotonic domain propagation, recursive construction control/data flow and complete Python/Java source for this objective","algorithmProvidedByOwner":false,"predefinedApplicationFrameworkUsed":false,"domainSpecificImplementationTemplateCopied":false,"automaticCasesIndependentlyAuthored":false,"hostExecutionObserved":false,"androidDeviceExecuted":false},
+  "provenance":{"reusedInfrastructure":"manually implemented generic constructive search alternatives, primitive WP09 interpreter and generic source backends","generatedMechanism":"native derivation of relational contract, named owned functions, actual strategy comparison, selected recursive control/data flow and complete Python/Java source for this objective","algorithmProvidedByOwner":false,"predefinedApplicationFrameworkUsed":false,"domainSpecificImplementationTemplateCopied":false,"automaticCasesIndependentlyAuthored":false,"hostExecutionObserved":false,"androidDeviceExecuted":false},
   "originalSnapshotModified":false,"independentApplicationQualityEstablished":false,"generalEngineeringQualified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});
- let required=resident_bytes(&result)?.saturating_mul(2);if required>memory{return Ok(json!({"state":"suspended","complete":false,"blocker":{"kind":"memory","minimumMemoryBytes":required},"publicationAuthorized":false,"externalEffectsAuthorized":false}));}Ok(result)
+ let required=resident_bytes(&result)?.saturating_mul(2);if required>memory{return suspended(state,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(required)}));}Ok(result)
+}
+pub(super) fn invent(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ let original=nonempty(q,"objective")?;let source=nonempty(q,"sourceRoot")?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let identity=invention_pin(q)?;
+ let mut state=if let Some(cursor)=q.get("checkpoint"){
+  let s=&cursor["state"];if cursor["digest"]!=digest("control.mechanism.invention.cursor",s)?||s["inputDigest"]!=identity{return Err("E_REVISION: original mechanism objective or cursor changed".into());}s.clone()
+ }else{
+  let contract=derive(&original,&source)?;
+  if contract["complete"]!=true{return Ok(json!({"schema":"asterion.control.mechanism-invention/1","state":"mechanism-contract-unresolved","contract":contract,"generalEngineeringQualified":false,"publicationAuthorized":false}));}
+  let scenarios=prospective(&contract,cancel)?;
+  let programs=json!([{"strategy":"constraint-propagating","propagation":true},{"strategy":"complete-enumerative","propagation":false}]);
+  json!({"schema":"asterion.control.mechanism-invention-cursor/1","inputDigest":identity,"objective":original,"sourceRoot":source,"contract":contract,"scenarios":scenarios,"candidates":programs,
+    "phase":"candidate-evaluation","strategy":0,"case":0,"receipts":[],"strategies":[],"vm":null,"program":null})
+ };
+ if cancel.load(Ordering::Acquire){return suspended(&state,json!({"kind":"interrupted"}));}
+ let held=resident_bytes(q)?.saturating_mul(2).saturating_add(resident_bytes(&state)?.saturating_mul(2));let Some(remaining)=memory.checked_sub(held).filter(|v|*v>0)else{return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)}));};
+ if state["phase"]=="emit"{return source_result(&state,remaining,held);}
+ let final_phase=state["phase"]=="final-evaluation";
+ let strategy=state["strategy"].as_u64().unwrap_or(0)as usize;
+ if state["program"].is_null(){
+  let candidate=&state["candidates"][strategy];let program=compile(&state["contract"],candidate["propagation"]==true)?;super::analysis::pure_closed(&program)?;
+  state["program"]=program;return suspended(&state,Value::Null);
+ }
+ let cases=state["scenarios"].as_array().ok_or("E_CHECKPOINT: prospective mechanism cases")?;
+ let next=cases.iter().enumerate().skip(state["case"].as_u64().unwrap_or(0)as usize).find(|(_,row)|(row["partition"]=="final-evaluation")==final_phase).map(|(i,row)|(i,row.clone()));
+ let Some((at,case))=next else{
+  if final_phase{state["phase"]=json!("emit");return suspended(&state,Value::Null);}
+  let current=state["candidates"][strategy]["strategy"].clone();
+  let rows=state["receipts"].as_array().unwrap().iter().filter(|r|r["strategy"]==current&&r["partition"]!="final-evaluation").collect::<Vec<_>>();
+  let wanted=cases.iter().filter(|r|r["partition"]!="final-evaluation").count();
+  let passed=rows.len()==wanted&&rows.iter().all(|r|r["matched"]==true);
+  let dominated=rows.iter().any(|r|r["selectionDisposition"]=="observed-cost-dominated");let semantic_failed=rows.iter().any(|r|r["matched"]==false);
+  let worst=rows.iter().filter_map(|r|r["nativeSteps"].as_u64()).max().unwrap_or(u64::MAX);
+  let total=rows.iter().filter_map(|r|r["nativeSteps"].as_u64()).sum::<u64>();
+  let program_digest=digest("control.mechanism.strategic-program",&state["program"])?;state["strategies"].as_array_mut().unwrap().push(json!({"index":strategy,"strategy":current,"programDigest":program_digest,"allCandidateCasesPassed":passed,"observedCostDominance":dominated,"semanticFailureEstablished":semantic_failed,"worstObservedSteps":worst,"totalObservedSteps":total}));
+  let next=strategy+1;
+  if next<state["candidates"].as_array().unwrap().len(){state["strategy"]=json!(next);state["case"]=json!(0);state["program"]=Value::Null;return suspended(&state,Value::Null);}
+  let summaries=state["strategies"].as_array().unwrap();
+  let Some(best)=summaries.iter().filter(|r|r["allCandidateCasesPassed"]==true).min_by_key(|r|(r["worstObservedSteps"].as_u64().unwrap_or(u64::MAX),r["totalObservedSteps"].as_u64().unwrap_or(u64::MAX))).cloned()else{
+    return Ok(json!({"schema":"asterion.control.mechanism-invention/1","state":"native-mechanism-candidates-unresolved","complete":true,"objectiveComplete":false,"originalObjective":original,"contract":state["contract"],"nativeProspectiveAssessment":state["receipts"],"strategies":state["strategies"],"publicationAuthorized":false,"generalEngineeringQualified":false}));
+  };
+  let best_index=best["index"].as_u64().unwrap()as usize;
+  let program=compile(&state["contract"],state["candidates"][best_index]["propagation"]==true)?;
+  if best["programDigest"]!=digest("control.mechanism.strategic-program",&program)?{return Err("E_INTEGRITY: selected mechanism program was not reconstructed exactly".into());}
+  state["program"]=program;state["selected"]=best;state["strategy"]=json!(best_index);
+  state["candidates"]=Value::Null;state["phase"]=json!("final-evaluation");state["case"]=json!(0);return suspended(&state,Value::Null);
+ };
+ let strategy_name=if final_phase{state["selected"]["strategy"].clone()}else{state["candidates"][strategy]["strategy"].clone()};
+ let program=&state["program"];
+ if state["vm"].is_null(){state["vm"]=crate::cognition::continuation::start(program,&json!({"problem":case["input"]}))?;state["case"]=json!(at);return suspended(&state,Value::Null);}
+ let mut grant=q.get("grant").cloned().unwrap_or_else(||json!({}));grant["memoryBytes"]=json!(remaining);
+ let result=crate::cognition::continuation::resume(&state["vm"],&grant,cancel)?;
+ if result["state"]=="suspended"{
+  // An incumbent's worst completed candidate-scenario cost is a proven
+  // upper bound for selection. A competing strategy that already consumed
+  // more steps on one scenario cannot beat it under this minimax criterion.
+  // This is a relative optimization decision, not a lifetime work ceiling
+  // or a conclusion that the competing algorithm is semantically wrong.
+  if !final_phase{
+   let incumbent=state["strategies"].as_array().into_iter().flatten().filter(|r|r["allCandidateCasesPassed"]==true)
+      .filter_map(|r|r["worstObservedSteps"].as_u64()).min();
+   let steps=result["receipt"]["totalSteps"].as_u64().unwrap_or(0);
+   if incumbent.is_some_and(|best|steps>best){
+    state["receipts"].as_array_mut().unwrap().push(json!({"strategy":strategy_name,"partition":case["partition"],"caseId":case["id"],"matched":Value::Null,
+     "nativeSteps":steps,"nativeWork":result["receipt"]["totalNativeWork"],"selectionDisposition":"observed-cost-dominated","incumbentWorstCompletedSteps":incumbent,"semanticIncorrectnessEstablished":false}));
+    state["vm"]=Value::Null;state["case"]=json!(state["scenarios"].as_array().unwrap().len());return suspended(&state,Value::Null);
+   }
+  }
+  state["vm"]=result["checkpoint"].clone();let mut b=result["blocker"].clone();super::include_parent_memory(&mut b,held);return suspended(&state,b);
+ }
+ let matched=result["state"]=="completed"&&validate_expected(&state["contract"],&case["input"],&result["result"],case["expectedSatisfiable"].as_bool())?;
+ state["receipts"].as_array_mut().unwrap().push(json!({"strategy":strategy_name,"partition":case["partition"],"caseId":case["id"],"matched":matched,"nativeSteps":result["receipt"]["totalSteps"],"nativeWork":result["receipt"]["totalNativeWork"],"observedFailure":if matched{Value::Null}else{result["result"].clone()}}));
+ state["vm"]=Value::Null;state["case"]=json!(at+1);
+ if !matched&&final_phase{return Ok(json!({"schema":"asterion.control.mechanism-invention/1","state":"frozen-mechanism-failed-prospective-evaluation","complete":true,"objectiveComplete":false,"contract":state["contract"],"nativeProspectiveAssessment":state["receipts"],"selectedStrategy":state["selected"],"publicationAuthorized":false,"generalEngineeringQualified":false}));}
+ suspended(&state,Value::Null)
 }

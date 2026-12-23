@@ -987,6 +987,12 @@ public final class ControlCognitionRuntime {
         if(prepareCandidate)request.put("reviewedDraftContinuationAuthorized",true);
         return submit(new JSONObject().put("objective",objective).put("request",request),false,true);
     }
+    String submitInventedInterface(String objective)throws Exception{
+        if(objective==null||objective.isBlank())throw new IllegalArgumentException("Describe the original application interaction and behavior");
+        JSONObject request=new JSONObject().put("operation","cognition.engineering.interface.invent").put("objective",objective)
+            .put("sourceRoot","owner-original-objective:"+sha256(objective));
+        return submit(new JSONObject().put("objective",objective).put("request",request));
+    }
     String submitInventedMechanism(String objective)throws Exception{
         if(objective==null||objective.isBlank())throw new IllegalArgumentException("Describe the original computational objective");
         JSONObject request=new JSONObject().put("operation","cognition.engineering.mechanism.invent").put("objective",objective)
