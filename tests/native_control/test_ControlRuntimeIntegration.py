@@ -79,6 +79,8 @@ final class ControlNativeActions{
     "com/asterion/control/AssistantCapabilities.java": r'''package com.asterion.control;import android.content.Context;import org.json.JSONObject;public class AssistantCapabilities{public static void validate(Context c,JSONObject proposal){} public static JSONObject proposal(String text){throw new AssertionError("Unexpected action proposal in runtime-only fixture");}}''',
     "com/asterion/control/ControlAssistantMemory.java": r'''package com.asterion.control;import android.content.Context;public class ControlAssistantMemory{
 public static void deleteConversation(Context c,String id){}
+static final java.util.Set<String> revokedReviewedContinuations=new java.util.HashSet<>();
+static synchronized void revokeReviewedContinuations(Context c,java.util.Collection<String> ids){revokedReviewedContinuations.addAll(ids);}
 private static final java.util.Map<String,String> fixtureSources=new java.util.HashMap<>();
 private static final java.util.Set<String> fixtureKnown=new java.util.HashSet<>();
 static synchronized void fixtureSource(String project,String id,String digest){String key=project+"\n"+id;fixtureKnown.add(key);fixtureSources.put(key,digest);}

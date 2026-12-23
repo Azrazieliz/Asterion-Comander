@@ -126,12 +126,12 @@ final class DetachHost {
         new DetachHost().exercise(true);new DetachHost().exercise(false);
         DetachHost h=new DetachHost();var owner=h.conversation;
         var pin=new AssistantProjectSelection.WorkRef(UUID.randomUUID().toString(),"Reviewed acquired model","a".repeat(64),"b".repeat(64));
-        owner.selectNativeModel(pin);h.render();
+        owner.selectNativeModel(pin);var previousContext=new org.json.JSONObject();owner.savedReviewedContinuation=previousContext;h.render();
         check(h.selectedDocument.visibility==View.VISIBLE&&h.selectedDocument.desc.contains("Reviewed model"),"Persistent model choice is not visible or detachable");
         var tap=h.selectedDocument.capture();h.fail=true;tap.run();
-        check(owner.selectedNativeModel.equals(pin),"Failed save lost persistent model pin");
+        check(owner.selectedNativeModel.equals(pin)&&owner.savedReviewedContinuation==previousContext,"Failed save lost persistent model pin or its saved continuation");
         h.fail=false;tap.run();
-        check(owner.selectedNativeModel==null&&h.selectedDocument.visibility==View.GONE,"Detach did not clear reviewed model identity");
+        check(owner.selectedNativeModel==null&&owner.savedReviewedContinuation==null&&h.selectedDocument.visibility==View.GONE,"Detach did not clear reviewed model identity and history continuation");
         DetachHost sources=new DetachHost();var pinnedOwner=sources.conversation;
         var selection=new AssistantProjectSelection(pinnedOwner.project,List.of(
             new AssistantProjectSelection.Ref(UUID.randomUUID().toString(),"Project original","a".repeat(64),22)));

@@ -40,12 +40,73 @@ final class ControlReviewedEvidence {
             }
             return out;
         }
+        JSONObject durableContinuationPins()throws Exception{
+            JSONArray repo=new JSONArray();java.util.TreeSet<String> backing=new java.util.TreeSet<>();
+            for(ControlRepositoryEvidence.Lease lease:repositories){
+                repo.put(repositoryPin(lease));
+                JSONArray refs=lease.request().getJSONArray("repositoryReferences");
+                for(int i=0;i<refs.length();i++)backing.add(refs.getJSONObject(i).getString("sourceId"));
+            }
+            for(ControlWorkEvidence.Lease lease:work){
+                if(!lease.current())throw new SecurityException("reviewed_work_context_revoked");
+                JSONObject task=lease.tasks().task(lease.id()),dependencies=ControlNativeCognition.evidenceDependencies(lease.store().metadataSnapshot(),
+                    task.getJSONObject("request"),task.getJSONObject("result"));
+                for(String field:new String[]{"source_ids","record_ids"}){
+                    JSONArray ids=dependencies.getJSONArray(field);for(int i=0;i<ids.length();i++)backing.add(ids.getString(i));
+                }
+                if(!lease.current())throw new SecurityException("reviewed_work_context_revoked");
+            }
+            return new JSONObject().put("project",durableProjectPins()).put("work",durableWorkPins()).put("repositories",repo).put("backing",new JSONArray(backing));
+        }
         boolean current(){
             try{for(Pin pin:pins)if(!ControlAssistantMemory.projectSourceRevisionCurrent(app,pin.project(),pin.id(),pin.sha256()))return false;
                 for(ControlRepositoryEvidence.Lease repository:repositories)if(!repository.current())return false;
                 for(ControlWorkEvidence.Lease item:work)if(!item.current())return false;return true;}
             catch(Exception unavailable){return false;}
         }
+    }
+    private static JSONObject repositoryPin(ControlRepositoryEvidence.Lease lease)throws Exception{
+        JSONArray roots=new JSONArray(),references=lease.request().getJSONArray("repositoryReferences");
+        for(int i=0;i<references.length();i++){
+            JSONObject row=references.getJSONObject(i);
+            String root="reviewed-repository:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("index",lease.digest()).put("source",row.getString("sourceId")).put("path",row.getString("path")));
+            roots.put(root);
+        }
+        return new JSONObject().put("project",lease.project()).put("taskId",lease.taskId()).put("snapshotDigest",lease.digest()).put("sourceRoots",roots);
+    }
+    /** Reopen only exact previously reviewed source identities. No source
+     * body, model bytes, or authorization is obtained from the saved copy. */
+    static Validation restore(Context app,String project,String conversation,JSONObject receipt)throws Exception{
+        if(receipt==null||receipt.length()!=4)throw new SecurityException("reviewed_context_pin_scope");
+        ArrayList<Pin> pins=new ArrayList<>();ArrayList<ControlRepositoryEvidence.Lease> repositories=new ArrayList<>();ArrayList<ControlWorkEvidence.Lease> work=new ArrayList<>();
+        JSONArray projects=receipt.getJSONArray("project"),repo=receipt.getJSONArray("repositories"),items=receipt.getJSONArray("work");
+        for(int i=0;i<projects.length();i++){
+            JSONObject row=projects.getJSONObject(i);
+            String scope=row.getString("project"),id=row.getString("id"),digest=row.getString("sha256");
+            if(row.length()!=4||(!project.equals(scope)&&!BrowserResearchText.PROJECT.equals(scope))||
+                !("reviewed-project:"+sha(scope+"\n"+id+"\n"+digest)).equals(row.opt("sourceRoot"))||
+                !ControlAssistantMemory.projectSourceRevisionCurrent(app,scope,id,digest))throw new SecurityException("reviewed_project_source_revoked");
+            pins.add(new Pin(scope,id,digest));
+        }
+        ControlCognitionRuntime runtime=ControlCognitionRuntime.get(app);
+        for(int i=0;i<repo.length();i++){
+            JSONObject row=repo.getJSONObject(i);
+            if(!project.equals(row.opt("project")))throw new SecurityException("reviewed_repository_context_scope");
+            ControlRepositoryEvidence.Lease lease=runtime.reviewedRepository(project,row.getString("taskId"),row.getString("snapshotDigest")).lease();
+            if(!ControlCognitiveTasks.requestSha256(row).equals(ControlCognitiveTasks.requestSha256(repositoryPin(lease))))throw new SecurityException("reviewed_repository_context_changed");
+            repositories.add(lease);
+        }
+        for(int i=0;i<items.length();i++){
+            JSONObject row=items.getJSONObject(i);
+            if(row.length()!=5||!project.equals(row.opt("project"))||!conversation.equals(row.opt("conversation")))throw new SecurityException("reviewed_work_context_scope");
+            ControlWorkEvidence.Admission admission=runtime.reviewedWork(project,conversation,row.getString("taskId"),row.getString("resultDigest"));
+            if(!row.getString("sourceRoot").equals(admission.evidence().opt("sourceRoot")))throw new SecurityException("reviewed_work_context_changed");
+            work.add(admission.lease());
+        }
+        Validation validation=new Validation(app,pins,repositories,work);
+        if(!validation.current()||!ControlCognitiveTasks.requestSha256(receipt).equals(ControlCognitiveTasks.requestSha256(validation.durableContinuationPins())))
+            throw new SecurityException("reviewed_source_revision_revoked");
+        return validation;
     }
     private final Context app;
     private final ArrayList<Pin> pins=new ArrayList<>();

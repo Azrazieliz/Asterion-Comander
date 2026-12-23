@@ -12,6 +12,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Comparator;
@@ -37,7 +38,7 @@ final class ControlAssistantMemory {
     private ControlAssistantMemory(){}
 
     private static final class Database extends SQLiteOpenHelper {
-        Database(Context c){super(c,DB,null,4);}
+        Database(Context c){super(c,DB,null,5);}
         @Override public void onCreate(SQLiteDatabase db){
             db.execSQL("CREATE TABLE IF NOT EXISTS memory("+
                 "id TEXT PRIMARY KEY, project TEXT NOT NULL, origin TEXT NOT NULL,"+
@@ -46,11 +47,13 @@ final class ControlAssistantMemory {
             createConversations(db);
             createProjectSources(db);
             createSourceIndexes(db);
+            createReviewedContinuations(db);
         }
         @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion){
             if(oldVersion==1&&newVersion>=2){createConversations(db);oldVersion=2;}
             if(oldVersion==2&&newVersion>=3){createProjectSources(db);oldVersion=3;}
             if(oldVersion==3&&newVersion>=4){createSourceIndexes(db);oldVersion=4;}
+            if(oldVersion==4&&newVersion>=5){createReviewedContinuations(db);oldVersion=5;}
             if(oldVersion==newVersion)return;
             throw new IllegalStateException("memory_schema_requires_migration");
         }
@@ -59,6 +62,12 @@ final class ControlAssistantMemory {
         db.execSQL("CREATE TABLE IF NOT EXISTS conversation("+
             "id TEXT PRIMARY KEY, nonce BLOB NOT NULL, payload BLOB NOT NULL, updated_ms INTEGER NOT NULL)");
         db.execSQL("CREATE INDEX IF NOT EXISTS conversation_recent ON conversation(updated_ms DESC)");
+    }
+    private static void createReviewedContinuations(SQLiteDatabase db){
+        db.execSQL("CREATE TABLE IF NOT EXISTS reviewed_continuation(id TEXT PRIMARY KEY,digest TEXT NOT NULL,nonce BLOB NOT NULL,payload BLOB NOT NULL)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS reviewed_continuation_dependency(id TEXT NOT NULL,dependency TEXT NOT NULL,PRIMARY KEY(id,dependency))");
+        db.execSQL("CREATE INDEX IF NOT EXISTS reviewed_continuation_dependency_reverse ON reviewed_continuation_dependency(dependency)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS reviewed_continuation_revoked(dependency TEXT PRIMARY KEY)");
     }
     private static void createProjectSources(SQLiteDatabase db){
         db.execSQL("CREATE TABLE IF NOT EXISTS project_source(id TEXT PRIMARY KEY,project TEXT NOT NULL,"+
@@ -245,6 +254,8 @@ final class ControlAssistantMemory {
                     if(db.delete("project_source","id=? AND project=? AND sha256=?",new String[]{id,project,digest})!=1)return false;
                     db.delete("project_source_passage","source_id=?",new String[]{id});
                     db.delete("project_source_index","source_id=?",new String[]{id});
+                    try{revokeReviewedContinuations(db,java.util.List.of("reviewed-project:"+ControlReviewedEvidence.sha(project+"\n"+id+"\n"+digest)));}
+                    catch(Exception unavailable){throw new IllegalStateException("reviewed_continuation_revocation_not_durable",unavailable);}
                     db.setTransactionSuccessful();
                 }finally{db.endTransaction();}
             }finally{helper.close();}
@@ -425,6 +436,7 @@ final class ControlAssistantMemory {
             JSONObject record=new JSONObject().put("title",conversation.title).put("title_customized",conversation.titleCustomized).put("project",conversation.project)
                 .put("pending_source",conversation.pendingSourceId).put("pending_source_name",conversation.pendingSourceName)
                 .put("draft",conversation.draft()).put("messages",messages);
+            JSONObject reviewedContinuation=conversation.reviewedContinuation();
             if(conversation.selectedNativeModel!=null){
                 AssistantProjectSelection.WorkRef model=conversation.selectedNativeModel;
                 record.put("selected_native_model",new JSONObject().put("project",conversation.project).put("taskId",model.taskId())
@@ -455,11 +467,85 @@ final class ControlAssistantMemory {
                 row.put("updated_ms",System.currentTimeMillis());
                 Database helper=new Database(context.getApplicationContext());
                 try(SQLiteDatabase db=helper.getWritableDatabase()){
-                    if(db.insertWithOnConflict("conversation",null,row,SQLiteDatabase.CONFLICT_REPLACE)<0)
-                        throw new IllegalStateException("conversation_not_saved");
+                    db.beginTransaction();
+                    try{
+                        if(db.insertWithOnConflict("conversation",null,row,SQLiteDatabase.CONFLICT_REPLACE)<0)
+                            throw new IllegalStateException("conversation_not_saved");
+                        saveReviewedContinuation(db,conversation,reviewedContinuation);
+                        db.setTransactionSuccessful();
+                    }finally{db.endTransaction();}
                     conversation.markDraftSaved(draftVersion);
                 }finally{helper.close();}
             }finally{java.util.Arrays.fill(plain,(byte)0);}
+        }
+    }
+    private static String continuationDependency(String id)throws Exception{
+        byte[] bytes=MessageDigest.getInstance("SHA-256").digest(("asterion.reviewed-continuation.dependency/1\n"+id).getBytes(StandardCharsets.UTF_8));
+        StringBuilder out=new StringBuilder(64);for(byte b:bytes)out.append(String.format(Locale.ROOT,"%02x",b&255));return out.toString();
+    }
+    private static void clearReviewedContinuation(SQLiteDatabase db,String id){
+        db.delete("reviewed_continuation_dependency","id=?",new String[]{id});
+        db.delete("reviewed_continuation","id=?",new String[]{id});
+    }
+    private static void saveReviewedContinuation(SQLiteDatabase db,AssistantConversation owner,JSONObject record)throws Exception{
+        if(record==null){clearReviewedContinuation(db,owner.id);return;}
+        String digest=record.optString("digest");
+        if(digest.isBlank()){clearReviewedContinuation(db,owner.id);return;}
+        try(Cursor existing=db.rawQuery("SELECT digest FROM reviewed_continuation WHERE id=?",new String[]{owner.id})){
+            if(existing.moveToFirst()&&digest.equals(existing.getString(0)))return;
+        }
+        JSONObject body=record.optJSONObject("body");
+        if(body==null||ControlReviewedContinuation.validate(record,owner.project,owner.id,body.optString("replyId"))==null){clearReviewedContinuation(db,owner.id);return;}
+        java.util.TreeSet<String> keys=new java.util.TreeSet<>();
+        for(String id:ControlReviewedContinuation.dependencies(record)){
+            String hash=continuationDependency(id);
+            try(Cursor revoked=db.rawQuery("SELECT 1 FROM reviewed_continuation_revoked WHERE dependency=?",new String[]{hash})){
+                if(revoked.moveToFirst()){clearReviewedContinuation(db,owner.id);return;}
+            }
+            keys.add(hash);
+        }
+        byte[] plain=record.toString().getBytes(StandardCharsets.UTF_8);
+        try{
+            Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,key());
+            cipher.updateAAD(("reviewed-continuation:"+owner.id).getBytes(StandardCharsets.UTF_8));
+            ContentValues row=new ContentValues();row.put("id",owner.id);row.put("digest",digest);row.put("nonce",cipher.getIV());row.put("payload",cipher.doFinal(plain));
+            clearReviewedContinuation(db,owner.id);
+            if(db.insertWithOnConflict("reviewed_continuation",null,row,SQLiteDatabase.CONFLICT_REPLACE)<0)throw new IllegalStateException("reviewed_continuation_not_saved");
+            for(String hash:keys){
+                ContentValues pin=new ContentValues();pin.put("id",owner.id);pin.put("dependency",hash);
+                if(db.insertWithOnConflict("reviewed_continuation_dependency",null,pin,SQLiteDatabase.CONFLICT_REPLACE)<0)throw new IllegalStateException("reviewed_continuation_dependency_not_saved");
+            }
+        }finally{java.util.Arrays.fill(plain,(byte)0);}
+    }
+    private static JSONObject readReviewedContinuation(SQLiteDatabase db,String id)throws Exception{
+        try(Cursor row=db.rawQuery("SELECT nonce,length(payload),digest FROM reviewed_continuation WHERE id=?",new String[]{id})){
+            if(!row.moveToFirst())return null;
+            byte[] iv=row.getBlob(0);
+            Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,iv));
+            cipher.updateAAD(("reviewed-continuation:"+id).getBytes(StandardCharsets.UTF_8));
+            byte[] plain=cipher.doFinal(readSealedBlob(db,id,iv,Math.toIntExact(row.getLong(1)),"reviewed_continuation"));
+            try{JSONObject record=new JSONObject(new String(plain,StandardCharsets.UTF_8));return row.getString(2).equals(record.opt("digest"))?record:null;}
+            finally{java.util.Arrays.fill(plain,(byte)0);}
+        }
+    }
+    private static void revokeReviewedContinuations(SQLiteDatabase db,java.util.Collection<String> identities)throws Exception{
+        for(String identity:identities){
+            if(identity==null||identity.isBlank())continue;
+            String hash=continuationDependency(identity);ContentValues row=new ContentValues();row.put("dependency",hash);
+            if(db.insertWithOnConflict("reviewed_continuation_revoked",null,row,SQLiteDatabase.CONFLICT_REPLACE)<0)
+                throw new IllegalStateException("reviewed_continuation_revocation_not_saved");
+            java.util.ArrayList<String> owners=new java.util.ArrayList<>();
+            try(Cursor matches=db.rawQuery("SELECT id FROM reviewed_continuation_dependency WHERE dependency=?",new String[]{hash})){
+                while(matches.moveToNext())owners.add(matches.getString(0));
+            }
+            for(String owner:owners)clearReviewedContinuation(db,owner);
+        }
+    }
+    static void revokeReviewedContinuations(Context context,java.util.Collection<String> identities)throws Exception{
+        synchronized(LOCK){Database helper=new Database(context.getApplicationContext());
+            try(SQLiteDatabase db=helper.getWritableDatabase()){
+                db.beginTransaction();try{revokeReviewedContinuations(db,identities);db.setTransactionSuccessful();}finally{db.endTransaction();}
+            }finally{helper.close();}
         }
     }
     /** Ciphertext stays in the original atomic, authenticated row. Read pieces
@@ -474,6 +560,9 @@ final class ControlAssistantMemory {
         return decrypt(secret,iv,payload);
     }
     private static byte[] readSealedBlob(SQLiteDatabase db,String id,byte[] nonce,int size,boolean memory)throws Exception{
+        return readSealedBlob(db,id,nonce,size,memory?"memory":"conversation");
+    }
+    private static byte[] readSealedBlob(SQLiteDatabase db,String id,byte[] nonce,int size,String table)throws Exception{
         if(size<16||nonce.length!=12)throw new java.security.GeneralSecurityException("invalid_history_row");
         byte[] encrypted=new byte[size];
         StringBuilder iv=new StringBuilder();
@@ -482,7 +571,7 @@ final class ControlAssistantMemory {
         while(offset<size){
             if(Thread.currentThread().isInterrupted())throw new InterruptedException();
             int n=Math.min(128*1024,size-offset);
-            try(Cursor part=db.rawQuery("SELECT substr(payload,?,?) FROM "+(memory?"memory":"conversation")+
+            try(Cursor part=db.rawQuery("SELECT substr(payload,?,?) FROM "+table+
                     " WHERE id=? AND hex(nonce)=? AND length(payload)=CAST(? AS INTEGER)",
                     new String[]{Integer.toString(offset+1),Integer.toString(n),id,iv.toString(),Integer.toString(size)})){
                 if(!part.moveToFirst())throw new java.security.GeneralSecurityException("history_revision_changed");
@@ -563,6 +652,17 @@ final class ControlAssistantMemory {
                     if(receipt!=null)out.messages.get(out.messages.size()-1).actionRecord=new AssistantActionRecord(
                         receipt.getString("id"),receipt.getString("package"),receipt.getString("action"),
                         receipt.getString("submission"),receipt.getString("observation"),receipt.optString("data",""));
+                }
+                JSONObject reviewedContinuation=null;
+                try{reviewedContinuation=readReviewedContinuation(db,id);}catch(Exception unavailable){/* keep the original conversation recoverable */}
+                if(reviewedContinuation!=null){
+                    out.savedReviewedContinuation=reviewedContinuation;
+                    JSONObject anchored=out.reviewedContinuation();
+                    if(anchored==null)out.savedReviewedContinuation=null;
+                    else try{
+                        JSONObject body=anchored.optJSONObject("body");
+                        if(body==null||ControlReviewedContinuation.validate(anchored,out.project,out.id,body.optString("replyId"))==null)out.savedReviewedContinuation=null;
+                    }catch(Exception invalid){out.savedReviewedContinuation=null;}
                 }
                 out.recover();return out;
             }finally{helper.close();}
@@ -682,7 +782,10 @@ final class ControlAssistantMemory {
         synchronized(LOCK){
             Database helper=new Database(context.getApplicationContext());
             try(SQLiteDatabase db=helper.getWritableDatabase()){
-                return db.delete("conversation","id=?",new String[]{id})==1;
+                db.beginTransaction();try{
+                    boolean removed=db.delete("conversation","id=?",new String[]{id})==1;
+                    clearReviewedContinuation(db,id);db.setTransactionSuccessful();return removed;
+                }finally{db.endTransaction();}
             }finally{helper.close();}
         }
     }

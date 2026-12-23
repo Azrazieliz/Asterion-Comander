@@ -184,7 +184,14 @@ public final class ControlRepositoryAcquisitionJniTest {
         JSONObject gap=first.getJSONObject("answers");
         check("operational-goal-evidence-required".equals(gap.opt("status"))&&gap.getJSONObject("acquisitionObjective").getJSONArray("typedArgumentNeeds").length()>0,"Actual Chat did not retain missing typed source input: "+gap.opt("status"));
         String ownerRoot=first.getJSONObject("context").getJSONObject("discourse").getJSONObject("pendingGroundedGoalInput").getJSONObject("body").getString("originalSource");
-        JSONObject wrong=runtime.converseReviewedEvidence(new JSONObject(req.toString()).put("text","12").put("objectiveId","typed-goal-wrong").put("requestId","typed-goal-wrong"),first.getJSONObject("context"),admission.evidence(),()->admission.lease().current()&&model.current(),false,()->false,model);
+        JSONArray repoRoots=new JSONArray();
+        for(int i=0;i<admission.evidence().length();i++)repoRoots.put(admission.evidence().getJSONObject(i).getString("sourceRoot"));
+        JSONObject historyPins=new JSONObject().put("project",new JSONArray()).put("work",new JSONArray()).put("backing",new JSONArray().put(gate.sourceId()).put(fit.sourceId()).put(held.sourceId()))
+            .put("repositories",new JSONArray().put(new JSONObject().put("project","Repository integration").put("taskId",index).put("snapshotDigest",snapshotDigest).put("sourceRoots",repoRoots)));
+        JSONObject durable=ControlReviewedContinuation.create("Repository integration","typed-goal-chat","original-goal-reply",first.getJSONObject("context"),historyPins);
+        check(durable!=null&&!durable.getJSONObject("body").getJSONObject("context").has("model")&&ControlReviewedContinuation.dependencies(durable).contains(integration),"History record omitted the exact acquired model identity or duplicated model bytes");
+        JSONObject restored=ControlReviewedContinuation.validate(new JSONObject(durable.toString()),"Repository integration","typed-goal-chat","original-goal-reply").getJSONObject("context");
+        JSONObject wrong=runtime.converseReviewedEvidence(new JSONObject(req.toString()).put("text","12").put("objectiveId","typed-goal-wrong").put("requestId","typed-goal-wrong"),restored,admission.evidence(),()->admission.lease().current(),true,()->false);
         check(wrong.getJSONObject("answers").optBoolean("goalInputMismatch")&&wrong.getJSONObject("context").getJSONObject("discourse").getJSONObject("pendingGroundedGoalInput").getString("digest").equals(first.getJSONObject("context").getJSONObject("discourse").getJSONObject("pendingGroundedGoalInput").getString("digest")),"Mismatched owner input replaced the original objective");
         JSONObject resumed=runtime.converseReviewedEvidence(new JSONObject(req.toString()).put("text","true").put("objectiveId","typed-goal-value").put("requestId","typed-goal-value"),wrong.getJSONObject("context"),admission.evidence(),()->admission.lease().current()&&model.current(),false,()->false,model);
         JSONObject answers=resumed.getJSONObject("answers");

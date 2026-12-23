@@ -121,13 +121,27 @@ public final class ControlLanguageTrialJniTest{
         forged.getJSONObject("answers").getJSONObject("evidenceGap").getJSONObject("candidateObservation").put("predicate","unrelated");
         check(ControlCognitivePresentation.nativeResearchQuery(forged)==null,"Unrelated planning requirement was accepted as an actual native research proposal");
         check(missing.getJSONObject("context").getJSONArray("reviewedTransitionPins").length()==1,"Native reviewed turn did not retain the exact transition Work identity");
+        // Exercise the production history envelope with the actual retained
+        // native context. Android Keystore/SQLite remain device-specific.
+        JSONObject historyPins=new JSONObject().put("project",new JSONArray()).put("repositories",new JSONArray())
+            .put("work",missing.getJSONObject("context").getJSONArray("reviewedTransitionPins")).put("backing",new JSONArray().put(one).put(two).put(held));
+        JSONObject durable=ControlReviewedContinuation.create("Native trial","combined-transition-chat","delivered-reply",
+            missing.getJSONObject("context"),historyPins);
+        check(durable!=null&&!durable.getJSONObject("body").getJSONObject("context").has("model")&&ControlReviewedContinuation.dependencies(durable).contains(one)&&
+            ControlReviewedContinuation.dependencies(durable).contains(learnedId),"History continuation duplicated model bytes or omitted underlying source/Work dependency");
+        JSONObject restored=ControlReviewedContinuation.validate(new JSONObject(durable.toString()),"Native trial","combined-transition-chat","delivered-reply");
+        check(restored!=null&&ControlReviewedContinuation.validate(durable,"Native trial","another-conversation","delivered-reply")==null&&
+            ControlReviewedContinuation.validate(durable,"Native trial","combined-transition-chat","edited-reply")==null,"Continuation escaped encrypted conversation or delivered reply scope");
+        JSONObject visual=new JSONObject(missing.getJSONObject("context").toString());
+        visual.getJSONArray("sourceDependencies").put("reviewed-image:ephemeral-frame");
+        check(ControlReviewedContinuation.create("Native trial","combined-transition-chat","new-image-reply",visual,historyPins)==null,"Unretained image evidence was revived in durable history");
         JSONObject forgedTransition=new JSONObject(reviewed.evidence().toString());
         JSONObject alteredDescriptor=new JSONObject(forgedTransition.getString("text"));alteredDescriptor.getJSONObject("operator").put("id","substituted-operator");
         forgedTransition.put("text",alteredDescriptor.toString());
         refused=false;try{runtime.converseReviewedEvidence(chat,null,new JSONArray().put(forgedTransition),()->true,false,()->false);}catch(SecurityException expected){refused=true;}
         check(refused,"Host admitted a substituted operator under an existing Work identity");
-        JSONObject combined=runtime.converseReviewedEvidence(new JSONObject(chat.toString()).put("objectiveId","combined-transition-resumed").put("requestId","combined-transition-resumed"),missing.getJSONObject("context"),
-            new JSONArray().put(premise),()->true,false,()->false);
+        JSONObject combined=runtime.converseReviewedEvidence(new JSONObject(chat.toString()).put("objectiveId","combined-transition-resumed").put("requestId","combined-transition-resumed"),restored.getJSONObject("context"),
+            new JSONArray().put(premise),()->true,true,()->false);
         JSONObject combinedPlan=combined.getJSONObject("plan");
         check("awaiting-action".equals(combined.opt("state"))&&combined.getJSONObject("answers").getBoolean("conditional")&&combinedPlan.getJSONObject("verification").getBoolean("verified")&&
             "source-conditional".equals(combined.getJSONObject("answers").opt("planningProjection")),"Actual reviewed Chat did not combine acquired transition with distinct source condition: "+combined.opt("state")+" / "+combined.opt("blocker"));
@@ -140,6 +154,7 @@ public final class ControlLanguageTrialJniTest{
         check(!"plan-proposal".equals(without.optJSONObject("answers")==null?"":without.getJSONObject("answers").opt("status")),"Chat invented a missing transition after it was not selected");
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",one));
         check(!reviewed.lease().current(),"Original transition source revocation left the Work planning lease active");
+        check(ControlAssistantMemory.revokedReviewedContinuations.contains(one)&&ControlAssistantMemory.revokedReviewedContinuations.contains(learnedId),"Native source revocation did not notify encrypted history dependency owner");
         refused=false;try{runtime.converseReviewedEvidence(chat,combined.getJSONObject("context"),new JSONArray().put(premise),()->true,false,()->false);}catch(SecurityException expected){refused=true;}
         check(refused,"Removed transition source remained usable in ordinary Chat");
         refused=false;try{work.task(planId);}catch(IllegalArgumentException expected){refused=true;}check(refused,"Revoked transition evidence left the derived plan accessible");

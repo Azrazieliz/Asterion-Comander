@@ -77,6 +77,7 @@ final class AssistantSession {
         return new ReviewedResearchLease(owner.project,owner.id,message.id,message.reviewedResearchQuery,reviewedValidation,reviewedCognition);
     }
     void clearReviewedContext(AssistantConversation owner){
+        owner.savedReviewedContinuation=null;
         if(reviewedScope.startsWith(owner.id+"/")){reviewedCognition=null;reviewedValidation=null;reviewedScope="";reviewedResearchMessageId="";reviewedAcquisition=null;}
     }
 
@@ -214,6 +215,9 @@ final class AssistantSession {
         if(!reviewedTurnScope.equals(reviewedScope)){reviewedCognition=null;reviewedValidation=null;reviewedScope="";reviewedResearchMessageId="";reviewedAcquisition=null;}
         final JSONObject priorReviewed=reviewedCognition;
         final ControlReviewedEvidence.Validation priorValidation=reviewedValidation;
+        final boolean retain=ControlAssistantPreferences.saveHistory(app);
+        final JSONObject savedReviewed=retain&&priorReviewed==null?target.reviewedContinuation():null;
+        if(!retain)target.savedReviewedContinuation=null;
         PendingSourceEvidence waiting=pendingSourceEvidence;
         PendingSourceEvidence followup=consumeDraft&&image==null&&waiting!=null&&waiting.matches(target)&&
             validationSection(prompt)?waiting:null;
@@ -231,13 +235,12 @@ final class AssistantSession {
         final AssistantProjectSelection reviewedSources=source.reviewedSources;
         final boolean mixedEvidence=reviewedSources!=null||image!=null||
             (captures!=null&&(!source.sourceId.isEmpty()||!captures.prompt().equals(admittedPrompt.strip())));
-        final boolean reviewedFollowup=priorReviewed!=null&&source.sourceId.isEmpty()&&image==null&&captures==null&&reviewedSources==null;
+        final boolean reviewedFollowup=(priorReviewed!=null||savedReviewed!=null)&&source.sourceId.isEmpty()&&image==null&&captures==null&&reviewedSources==null;
         final boolean reviewedTurn=mixedEvidence||reviewedFollowup;
         final boolean imageOnly=image!=null&&captures==null&&source.sourceId.isEmpty()&&reviewedSources==null;
         response.captureComparison=captures!=null&&!reviewedTurn;
         response.reviewedEvidence=reviewedTurn;
         boolean conversationTurn=source.sourceId.isEmpty()&&image==null&&captures==null&&!reviewedTurn;
-        boolean retain=ControlAssistantPreferences.saveHistory(app);
         java.util.List<AssistantActionRecord> liveReceipts=new java.util.ArrayList<>();
         if(!retain)for(AssistantConversation.Message m:target.messages)if(m.actionRecord!=null)liveReceipts.add(m.actionRecord);
         if(conversationTurn&&retain)response.nativeTaskId="conversation-work:"+UUID.randomUUID();
@@ -258,9 +261,29 @@ final class AssistantSession {
                 nativeRequests.begin(request);
                 if(reviewedTurn){
                     ControlReviewedEvidence evidence=new ControlReviewedEvidence(app);
-                    boolean priorCurrent=priorReviewed!=null&&priorValidation!=null&&priorValidation.current();
+                    ControlCognitionRuntime runtime=ControlCognitionRuntime.get(app);
+                    JSONObject admittedPrior=priorReviewed;
+                    ControlReviewedEvidence.Validation admittedValidation=priorValidation;
+                    if(admittedPrior==null&&savedReviewed!=null){
+                        // This happens only for an explicitly history-enabled
+                        // conversation. Reopen every original specialist lease
+                        // off the UI thread, not from stale saved source text.
+                        try{
+                            JSONObject body=savedReviewed.optJSONObject("body");
+                            JSONObject restored=body==null?null:ControlReviewedContinuation.validate(savedReviewed,project,target.id,body.optString("replyId"));
+                            if(restored==null)throw new SecurityException("reviewed_context_identity");
+                            JSONObject contextCopy=restored.getJSONObject("context");
+                            ControlReviewedEvidence.Validation validation=ControlReviewedEvidence.restore(app,project,target.id,restored.getJSONObject("pins"));
+                            if(!runtime.reviewedResearchContextCurrent(project,target.id,contextCopy))throw new SecurityException("reviewed_context_revoked");
+                            admittedPrior=contextCopy;admittedValidation=validation;
+                        }catch(Exception unavailable){
+                            if(reviewedFollowup)throw new SecurityException("reviewed_source_revision_revoked",unavailable);
+                            admittedPrior=null;admittedValidation=null;
+                        }
+                    }
+                    boolean priorCurrent=admittedPrior!=null&&admittedValidation!=null&&admittedValidation.current();
                     if(reviewedFollowup&&!priorCurrent)throw new SecurityException("reviewed_source_revision_revoked");
-                    if(priorCurrent)evidence.inherit(priorValidation);
+                    if(priorCurrent)evidence.inherit(admittedValidation);
                     // A browser capture is the specialist source representation.
                     // If the same original is also in the project selection,
                     // its exact root is counted once, not as corroboration.
@@ -280,13 +303,12 @@ final class AssistantSession {
                         }
                     }
                     evidence.requireCurrent();
-                    ControlCognitionRuntime runtime=ControlCognitionRuntime.get(app);
                     JSONObject computation=new JSONObject().put("operation",ControlNativeCognition.OPERATION)
                         .put("text",admittedPrompt.strip()).put("objectiveId",invocation)
                         .put("language",responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0])
                         .put("project",project).put("conversation_id",target.id).put("requestId",invocation);
                     JSONObject result;
-                    try{result=runtime.converseReviewedEvidence(computation,priorCurrent?priorReviewed:previousContext,
+                    try{result=runtime.converseReviewedEvidence(computation,priorCurrent?admittedPrior:previousContext,
                         evidence.sources(),evidence::current,retain,request::isCancelled,evidence.model());}
                     catch(Exception unavailable){
                         // Preserve the established local measurement, even when
@@ -306,6 +328,12 @@ final class AssistantSession {
                     String measured=evidence.imageSummary(),frameEvidence=evidence.imageEvidence();
                     JSONObject nextContext=result.optJSONObject("context");
                     ControlReviewedEvidence.Validation validation=evidence.validation();
+                    JSONObject retainedCandidate=null;
+                    if(retain&&nativeReturned&&!request.isCancelled()&&nextContext!=null&&!"suspended".equals(result.opt("state"))&&validation.current()){
+                        try{retainedCandidate=ControlReviewedContinuation.create(project,target.id,response.id,nextContext,validation.durableContinuationPins());}
+                        catch(Exception invalid){retainedCandidate=null;}
+                    }
+                    final JSONObject savedCandidate=retainedCandidate;
                     main.post(()->{
                         if(activeRequest!=request)return;activeRequest=null;activeNativeInvocation="";
                         if(conversation!=target||!project.equals(target.project))return;
@@ -328,6 +356,7 @@ final class AssistantSession {
                             if(!frameEvidence.isEmpty())response.visualEvidence=frameEvidence;
                             if(nextContext!=null&&nextContext.optJSONObject("knowledge")!=null&&nextContext.optJSONObject("selfModel")!=null){
                                 reviewedCognition=nextContext;reviewedValidation=validation;reviewedScope=scope;
+                                target.savedReviewedContinuation=retain?savedCandidate:null;
                                 response.reviewedResearchQuery=nativeSearch==null?"":nativeSearch;
                                 reviewedResearchMessageId=response.reviewedResearchQuery.isEmpty()?"":response.id;
                                 if(needsAcquisition&&!acquisitionRepositories.isEmpty()&&"unresolved".equals(deliveryState))
@@ -468,6 +497,7 @@ final class AssistantSession {
                         recoverable?"I couldn’t retrieve the reply. The original request hasn't been sent again.":
                         image!=null?"I couldn’t interpret the image.":"I couldn’t finish this request.";
                     if(conversation!=target||!target.update(generation,notice,state))return;
+                    if(reviewedUnavailable)clearReviewedContext(target);
                     status=notice;save(app);
                     // Reattach once by exact ID and conversation. This path never
                     // calls submit; an uncommitted or revoked task stays unresolved.

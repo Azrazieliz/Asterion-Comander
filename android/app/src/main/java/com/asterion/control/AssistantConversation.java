@@ -1,5 +1,7 @@
 package com.asterion.control;
 
+import org.json.JSONObject;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -50,12 +52,28 @@ final class AssistantConversation {
     // Durable choice is an exact Work identity, never copied model bytes.
     // Every use re-enters the reviewed, revocable, no-action conversation lane.
     AssistantProjectSelection.WorkRef selectedNativeModel;
+    // The encrypted history owner saves the sealed record with its delivered
+    // message. Forks, detached scopes and history-off turns do not adopt it.
+    JSONObject savedReviewedContinuation;
+    JSONObject reviewedContinuation(){
+        if(savedReviewedContinuation==null)return null;
+        JSONObject body=savedReviewedContinuation.optJSONObject("body");if(body==null)return null;
+        if(!project.equals(body.opt("project"))||!id.equals(body.opt("conversation")))return null;
+        for(int i=messages.size()-1;i>=0;i--){
+            Message message=messages.get(i);
+            if(!"assistant".equals(message.role))continue;
+            if(java.util.Set.of("running","interrupted","cancelled","failed").contains(message.state))continue;
+            return message.reviewedEvidence&&message.id.equals(body.opt("replyId"))?savedReviewedContinuation:null;
+        }
+        return null;
+    }
     void selectNativeModel(AssistantProjectSelection.WorkRef selected){
         if(running())throw new IllegalStateException("conversation_busy");
         if(selected!=null){
             if(!selected.modelSelected())throw new IllegalArgumentException("reviewed_native_model_required");
             new AssistantProjectSelection(project,java.util.List.of(),java.util.List.of(),java.util.List.of(selected));
         }
+        if(!java.util.Objects.equals(selectedNativeModel,selected))savedReviewedContinuation=null;
         selectedNativeModel=selected;revision++;
     }
     private AssistantProjectSelection sourcesForQuestion(){
@@ -69,11 +87,15 @@ final class AssistantConversation {
     }
     void selectSource(String id,String name){
         if(running())throw new IllegalStateException("conversation_busy");
+        if(!java.util.Objects.equals(pendingSourceId,id)||pendingReviewedSources!=null)savedReviewedContinuation=null;
         pendingSourceId=id;pendingSourceName=name;pendingReviewedSources=null;revision++;
     }
     void selectReviewedSources(AssistantProjectSelection selected){
         if(running())throw new IllegalStateException("conversation_busy");
         if(selected!=null&&!project.equals(selected.project))throw new SecurityException("selected_document_scope");
+        // This is the explicit attachment replacement path. Browser research
+        // handoff instead merges into the still-current objective directly.
+        savedReviewedContinuation=null;
         pendingReviewedSources=selected;pendingSourceId="";pendingSourceName="";revision++;
     }
     static final int MAX_DRAFT_CHARS=Integer.MAX_VALUE; // Java string indexing boundary.

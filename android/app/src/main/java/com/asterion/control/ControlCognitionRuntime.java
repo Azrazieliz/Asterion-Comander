@@ -1206,6 +1206,13 @@ public final class ControlCognitionRuntime {
         final String modelTaskId=selectedModel==null?"":selectedModel.lease().id(),modelResultDigest=selectedModel==null?"":selectedModel.lease().digest(),
             modelDigest=selectedModel==null?"":selectedModel.modelDigest();
         JSONObject model=selectedModel==null?(context==null?null:context.optJSONObject("model")):selectedModel.model();
+        if(model==null&&context!=null&&context.has("reviewedCanonicalRecord")){
+            // A saved reviewed continuation carries the exact canonical
+            // record identity, not another copy of its retained language model.
+            nativeCognition.validateReviewedContextPin(context,project,conversation);
+            JSONObject canonical=nativeCognition.reviewedContext(project,conversation);
+            if(canonical!=null&&context.optString("modelRevision").equals(canonical.opt("modelRevision")))model=canonical.optJSONObject("model");
+        }
         JSONArray priorProjectPins=context==null?null:context.optJSONArray("reviewedProjectClaimPins");
         if(model==null&&(useSavedContext||priorProjectPins!=null)){
             // Resolve the actual local bootstrap revision, rather than
@@ -1780,6 +1787,7 @@ public final class ControlCognitionRuntime {
             retainDeletionEvidence(journal,intent,key,ids);evidenceWork[0]=discardTaskEvidence(ids,recoveryRoot,deleted);
         });
         addEvidenceIdentities(awaiting,evidenceWork[0].getJSONArray("awaitingWorkers"));
+        revokeReviewedHistory(ids,deleted,awaiting);
         workReceipt.put("deletedTasks",new JSONArray(deleted)).put("awaitingWorkers",new JSONArray(awaiting))
             .put("complete",awaiting.isEmpty()).put("evidence_deletion",evidenceWork[0]);
         if(awaiting.isEmpty())erasePrivateTree(new File(evolutionRoot,"conversation-"+sha256(id)));
@@ -1806,6 +1814,10 @@ public final class ControlCognitionRuntime {
         return new JSONObject().put("ok",true).put("sourceId",root).put("evidenceIds",new JSONArray(ids))
             .put("deletedTasks",new JSONArray(deleted)).put("awaitingWorkers",new JSONArray(awaiting)).put("complete",awaiting.isEmpty());
     }
+    private void revokeReviewedHistory(Set<String> ids,Set<String> tasks,Set<String> awaiting)throws Exception{
+        Set<String> all=new LinkedHashSet<>(ids);all.addAll(tasks);all.addAll(awaiting);
+        if(!all.isEmpty())ControlAssistantMemory.revokeReviewedContinuations(app,all);
+    }
     private synchronized JSONObject forgetSource(String id)throws Exception{
         android.content.SharedPreferences journal=app.getSharedPreferences("native_cognition_lifecycle",Context.MODE_PRIVATE);
         String intent="delete-source:"+id,key="delete-source-evidence:"+id;
@@ -1816,7 +1828,9 @@ public final class ControlCognitionRuntime {
             // ancestry still exists. Independent support paths are preserved.
             addEvidenceIdentities(ids,removedSources);addEvidenceIdentities(ids,removedRecords);retainDeletionEvidence(journal,intent,key,ids);
             work[0]=discardTaskEvidence(ids,id,deleted);
-        }).put("task_deletion",work[0]);changed();
+        }).put("task_deletion",work[0]);
+        Set<String> awaiting=new LinkedHashSet<>();addEvidenceIdentities(awaiting,work[0].getJSONArray("awaitingWorkers"));
+        revokeReviewedHistory(ids,deleted,awaiting);changed();
         if(!work[0].optBoolean("complete",false))throw new java.io.IOException("source_deletion_waiting_for_active_workers");
         if(!journal.edit().remove(intent).remove(key).commit())throw new java.io.IOException("source_deletion_receipt_not_durable");
         return result;
@@ -1836,7 +1850,8 @@ public final class ControlCognitionRuntime {
                 addEvidenceIdentities(ids,removedSources);addEvidenceIdentities(ids,removedRecords);retainDeletionEvidence(journal,intent,key,ids);
                 work[0]=discardTaskEvidence(ids,id,deleted);
             });receipts.put(receipt.put("recordId",target).put("task_deletion",work[0]));}
-        changed();if(!work[0].optBoolean("complete",false))throw new java.io.IOException("memory_deletion_waiting_for_active_workers");
+        Set<String> awaiting=new LinkedHashSet<>();addEvidenceIdentities(awaiting,work[0].getJSONArray("awaitingWorkers"));
+        revokeReviewedHistory(ids,deleted,awaiting);changed();if(!work[0].optBoolean("complete",false))throw new java.io.IOException("memory_deletion_waiting_for_active_workers");
         if(!journal.edit().remove(intent).remove(key).remove(targetsKey).commit())throw new java.io.IOException("memory_deletion_receipt_not_durable");
         return new JSONObject().put("ok",true).put("recordId",id).put("affected",receipts).put("task_deletion",work[0]);
     }

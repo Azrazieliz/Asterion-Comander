@@ -725,11 +725,13 @@ public final class AssistantActivity extends Activity {
             Runnable detach=()->{
                 if(!managementCurrent(review)||owner.researchSelection!=captures||owner.pendingReviewedSources!=reviewed||
                     owner.pinnedReviewedSources!=pinned||owner.selectedNativeModel!=model||!owner.pendingSourceId.equals(id))return;
+                var priorContinuation=owner.savedReviewedContinuation;
                 if(captures!=null)owner.researchSelection=null;
                 else{owner.pendingSourceId="";owner.pendingSourceName="";owner.pendingReviewedSources=null;owner.pinnedReviewedSources=null;owner.selectedNativeModel=null;}
+                owner.savedReviewedContinuation=null;
                 session.save(this);
                 if(!session.persistenceIssue.isEmpty()){
-                    owner.researchSelection=captures;owner.pendingSourceId=id;owner.pendingSourceName=name;owner.pendingReviewedSources=reviewed;owner.pinnedReviewedSources=pinned;owner.selectedNativeModel=model;
+                    owner.researchSelection=captures;owner.pendingSourceId=id;owner.pendingSourceName=name;owner.pendingReviewedSources=reviewed;owner.pinnedReviewedSources=pinned;owner.selectedNativeModel=model;owner.savedReviewedContinuation=priorContinuation;
                     notice("Could not save this change. Your source and draft were kept.");return;
                 }
                 owner.revision++;session.clearReviewedContext(owner);
@@ -1830,9 +1832,10 @@ public final class AssistantActivity extends Activity {
                                 java.util.List<AssistantProjectSelection.WorkRef> work=prior==null?java.util.List.of():prior.work;
                                 if(chosen.isEmpty()&&repos.isEmpty()&&work.isEmpty()&&(prior==null||prior.captures.isEmpty())){notice("Select at least one source, or cancel.");return;}
                                 String id=owner.pendingSourceId,name=owner.pendingSourceName;
+                                var priorContinuation=owner.savedReviewedContinuation;
                                 owner.selectReviewedSources(new AssistantProjectSelection(scope,chosen,repos,work,prior==null?java.util.List.of():prior.captures));session.save(this);
                                 if(!session.persistenceIssue.isEmpty()){
-                                    owner.pendingReviewedSources=prior;owner.pendingSourceId=id;owner.pendingSourceName=name;
+                                    owner.pendingReviewedSources=prior;owner.pendingSourceId=id;owner.pendingSourceName=name;owner.savedReviewedContinuation=priorContinuation;
                                     notice("Could not save your selection. Previous attachments were kept.");
                                 }else session.clearReviewedContext(owner);
                                 render();composer.requestFocus();
@@ -1883,9 +1886,10 @@ public final class AssistantActivity extends Activity {
                                 // A previously selected individual document remains
                                 // selected as a reviewed exact identity when possible.
                                 if(!id.isEmpty()&&existingIndividual==null){notice("The selected document is no longer available. Review it before changing the attachments.");return;}
+                                var priorContinuation=owner.savedReviewedContinuation;
                                 owner.selectReviewedSources(new AssistantProjectSelection(scope,documents,repos,work,prior==null?java.util.List.of():prior.captures));session.save(this);
                                 if(!session.persistenceIssue.isEmpty()){
-                                    owner.pendingReviewedSources=prior;owner.pendingSourceId=id;owner.pendingSourceName=name;
+                                    owner.pendingReviewedSources=prior;owner.pendingSourceId=id;owner.pendingSourceName=name;owner.savedReviewedContinuation=priorContinuation;
                                     notice("Could not save your selection. Previous attachments were kept.");
                                 }else session.clearReviewedContext(owner);
                                 render();composer.requestFocus();
@@ -1928,10 +1932,11 @@ public final class AssistantActivity extends Activity {
                                 AssistantProjectSelection.WorkRef newModel=picked==null?null:new AssistantProjectSelection.WorkRef(picked.getString("taskId"),picked.getString("name"),picked.getString("resultDigest"),picked.getString("revision"));
                                 if(newModel!=null)work.add(newModel);
                                 String id=owner.pendingSourceId,name=owner.pendingSourceName;
+                                var priorContinuation=owner.savedReviewedContinuation;
                                 owner.selectReviewedSources((prior==null||prior.captures.isEmpty())&&documents.isEmpty()&&repositories.isEmpty()&&work.isEmpty()?null:new AssistantProjectSelection(scope,documents,repositories,work,prior==null?java.util.List.of():prior.captures));
                                 owner.selectNativeModel(newModel);session.save(this);
                                 if(!session.persistenceIssue.isEmpty()){
-                                    owner.pendingReviewedSources=prior;owner.pendingSourceId=id;owner.pendingSourceName=name;owner.selectedNativeModel=priorModel;notice("Could not save your selection. Previous attachments were kept.");
+                                    owner.pendingReviewedSources=prior;owner.pendingSourceId=id;owner.pendingSourceName=name;owner.selectedNativeModel=priorModel;owner.savedReviewedContinuation=priorContinuation;notice("Could not save your selection. Previous attachments were kept.");
                                 }else if(picked==null)session.clearReviewedContext(owner);
                                 else notice("Reviewed model selected for this conversation until you clear it. Sources are rechecked every turn; no default activation.");
                                 render();composer.requestFocus();
@@ -1983,9 +1988,10 @@ public final class AssistantActivity extends Activity {
                                 if(work.isEmpty()&&documents.isEmpty()&&repos.isEmpty()&&(prior==null||prior.captures.isEmpty())){notice("Select at least one result, or cancel.");return;}
                                 String id=owner.pendingSourceId,name=owner.pendingSourceName;
                                 if(!id.isEmpty()&&existingIndividual==null){notice("The selected document is no longer available.");return;}
+                                var priorContinuation=owner.savedReviewedContinuation;
                                 owner.selectReviewedSources(new AssistantProjectSelection(scope,documents,repos,work,prior==null?java.util.List.of():prior.captures));session.save(this);
                                 if(!session.persistenceIssue.isEmpty()){
-                                    owner.pendingReviewedSources=prior;owner.pendingSourceId=id;owner.pendingSourceName=name;
+                                    owner.pendingReviewedSources=prior;owner.pendingSourceId=id;owner.pendingSourceName=name;owner.savedReviewedContinuation=priorContinuation;
                                     notice("Could not save your selection. Previous attachments were kept.");
                                 }else session.clearReviewedContext(owner);
                                 render();composer.requestFocus();
