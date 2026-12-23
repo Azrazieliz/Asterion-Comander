@@ -1447,3 +1447,44 @@ fn product_workshop_places_generated_code_in_exact_reviewed_android_module(){
     assert_eq!(placement["settingsSource"],"settings.gradle.kts");
     assert_eq!(placement["buildExecutionObserved"],false);assert_eq!(placement["ownerReviewRequired"],true);
 }
+
+#[test]
+fn greenfield_constructor_composes_pure_language_primitives_without_project_references(){
+    let original="Calculate the combined allocation.";
+    let snapshot=json!({"repositoryId":"owner/greenfield","revision":"original","files":[{"path":"README.md","source":"New project. No reusable source code."}]});
+    let obs=|id:&str,part:&str,a:i32,b:i32,c:i32|json!({"id":id,"sourceRoot":id,"partition":part,"input":{"first":a,"second":b,"scale":c},"output":(a+b)*c});
+    let component=json!({"id":"1","path":"src/main/kotlin/Allocation.kt","package":"app","name":"allocation","requirementIds":["allocation"],
+        "fit":[obs("original-fit-one","fit",2,3,7),obs("original-fit-two","fit",5,1,4),obs("original-fit-three","fit",1,8,2)],
+        "selection":[obs("original-selection","evaluation",6,3,5)],"evaluation":[obs("original-final","evaluation",10,7,3)],"references":[]});
+    let mut q=json!({"operation":"cognition.engineering.product.design","originalObjective":original,"snapshot":snapshot,
+        "requirements":[{"id":"allocation","sourceRoot":"original-idea","sourceSpan":[0,original.len()],"text":original,"kind":"responsibility"}],"components":[component],"grant":{"steps":256,"work":1000,"memoryBytes":256<<20}});
+    let design=execute_cancelable(&q,&stop()).unwrap();assert_eq!(design["design"]["components"][0]["sourceIndependentVocabulary"]["applicationBehaviorPredefined"],false);
+    q["operation"]=json!("cognition.engineering.product.construct");q["ownerApprovedDesign"]=json!(true);q["designDigest"]=design["designDigest"].clone();
+    for turn in 0..2000{
+        let r=execute_cancelable(&q,&stop()).unwrap();
+        if turn%10==0||r["complete"]==true{let inner=&r["checkpoint"]["state"]["inner"]["state"];eprintln!("greenfield turn={turn} stage={} primitive={} search expanded={} executed={} frontier={} blocker={}",r["progress"]["stage"],r["checkpoint"]["state"]["primitiveIndex"],inner["expanded"],inner["executed"],inner["frontier"].as_object().map_or(0,|rows|rows.values().map(|v|v.as_array().map_or(0,Vec::len)).sum::<usize>()),r["blocker"]);}
+        if r["complete"]==true{
+            assert_eq!(r["state"],"new-components-independently-assessed","{r}");
+            assert_eq!(r["completedComponents"][0]["referenceAdmission"]["reviewedTotal"],0);
+            assert_eq!(r["finalAssessments"][0]["relinkedSourceReceipt"]["passed"],true);
+            assert!(r["completedComponents"][0]["source"]["source"].as_str().unwrap().contains("fun allocation"));
+            return;
+        }q["checkpoint"]=r["checkpoint"].clone();
+    }panic!("greenfield primitive construction did not settle");
+}
+#[test]
+fn greenfield_seed_preserves_coincident_input_roles_and_resumes_candidate_selection(){
+    let original="Calculate the combined value.";
+    let snapshot=json!({"repositoryId":"owner/greenfield-distinct-inputs","revision":"original","files":[{"path":"README.md","source":"New project. No reusable source code."}]});
+    let ob=|id:&str,part:&str,a:i32,b:i32|json!({"id":id,"sourceRoot":id,"partition":part,"input":{"first":a,"second":b},"output":a+b});
+    let component=json!({"id":"1","path":"src/main/kotlin/Combined.kt","package":"app","name":"combined","requirementIds":["combine"],
+        "fit":[ob("fit-equal-one","fit",2,2),ob("fit-equal-two","fit",3,3)],"selection":[ob("selection-distinct","evaluation",2,5)],"evaluation":[ob("final-distinct","evaluation",7,11)],"references":[]});
+    let mut q=json!({"operation":"cognition.engineering.product.design","originalObjective":original,"snapshot":snapshot,
+        "requirements":[{"id":"combine","sourceRoot":"idea","sourceSpan":[0,original.len()],"text":original,"kind":"responsibility"}],"components":[component],"grant":{"steps":256,"work":1000,"memoryBytes":256<<20}});
+    let design=execute_cancelable(&q,&stop()).unwrap();q["operation"]=json!("cognition.engineering.product.construct");q["ownerApprovedDesign"]=json!(true);q["designDigest"]=design["designDigest"].clone();
+    for _ in 0..400{let r=execute_cancelable(&q,&stop()).unwrap();if r["complete"]==true{
+        assert_eq!(r["state"],"new-components-independently-assessed","{r}");
+        assert_eq!(r["finalAssessments"][0]["relinkedSourceReceipt"]["passed"],true);return;}
+        q["checkpoint"]=r["checkpoint"].clone();}
+    panic!("distinct original input roles were lost during candidate selection");
+}

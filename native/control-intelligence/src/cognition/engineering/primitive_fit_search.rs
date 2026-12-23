@@ -1,0 +1,87 @@
+//! Compact fit-only scheduling heuristic for original, pure typed primitives.
+//! Keep a DAG of value vectors instead of materializing a large AST frontier.
+//! This is not qualification or a replacement for the complete grammar search:
+//! the proposed seed is replayed by the existing native evaluator, and the
+//! original frontier remains intact if the seed or independent selection fails.
+use super::{analysis,grammar,program,digest,encode,observations,resident_bytes,Grammar,Observation};
+use crate::cognition::continuation;
+use serde::{Serialize,Deserialize};use serde_json::{Value,json};
+use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
+#[derive(Clone,Serialize,Deserialize)]
+struct Term{production:usize,children:Vec<usize>,kind:String,cost:usize,values:Vec<Value>}
+#[derive(Serialize,Deserialize)]
+struct Cursor{schema:String,grammar_digest:String,fit_digest:String,cost:usize,production:usize,partition:usize,positions:Vec<usize>,terms:Vec<Term>,seen:BTreeSet<String>,attempted:u64}
+fn substitute(value:&Value,holes:&BTreeMap<String,Value>)->Result<Value,String>{
+    if let Some((id,_))=grammar::hole(value){return holes.get(id).cloned().ok_or("E_SCOPE: primitive composition hole".into());}
+    if value["op"]=="const"{return Ok(value.clone());}
+    Ok(match value{Value::Array(rows)=>Value::Array(rows.iter().map(|row|substitute(row,holes)).collect::<Result<_,_>>()?),
+        Value::Object(rows)=>Value::Object(rows.iter().map(|(key,row)|Ok((key.clone(),substitute(row,holes)?))).collect::<Result<_,String>>()?),_=>value.clone()})
+}
+fn partitions(total:usize,n:usize)->Vec<Vec<usize>>{
+    if n==0{return if total==0{vec![vec![]]}else{vec![]};}
+    if total<n{return vec![];}let mut out=vec![];for first in 1..=total-n+1{for mut tail in partitions(total-first,n-1){tail.insert(0,first);out.push(tail);}}out
+}
+fn advance(pos:&mut Vec<usize>,choices:&[Vec<usize>])->bool{
+    if pos.is_empty(){return false;}for i in (0..pos.len()).rev(){pos[i]+=1;if pos[i]<choices[i].len(){return true;}pos[i]=0;}false
+}
+fn execute_term(production:&grammar::Production,children:&[usize],terms:&[Term],fit:&[Observation],grant:&Value,cancel:&AtomicBool)->Result<Option<Vec<Value>>,String>{
+    let mut keys=BTreeMap::new();grammar::holes(&production.template,&mut keys)?;
+    if keys.len()!=children.len(){return Err("E_SCOPE: primitive fit scheduler operands".into());}
+    let mut values=vec![];
+    for (i,row) in fit.iter().enumerate(){
+        if cancel.load(Ordering::Acquire){return Ok(None);}
+        let holes=keys.keys().zip(children).map(|(key,&child)|(key.clone(),json!({"op":"const","value":terms[child].values[i]}))).collect();
+        let body=substitute(&production.template,&holes)?;let source=program(body,&BTreeMap::new());
+        let vm=continuation::start(&source,&row.input)?;
+        let result=continuation::resume(&vm,&json!({"steps":grant["executionSteps"].as_u64().unwrap_or(512),"memoryBytes":grant["memoryBytes"],"primitiveWork":grant["primitiveWork"].as_u64().unwrap_or(1_000_000)}),cancel)?;
+        if result["state"]!="completed"{return Ok(None);}values.push(result["result"].clone());
+    }Ok(Some(values))
+}
+fn reify(term:usize,terms:&[Term],grammar:&Grammar,depth:usize,derivation:&mut Vec<String>)->Result<Value,String>{
+    if depth>64{return Err("E_RESOURCE: primitive seed expression depth".into());}let term=terms.get(term).ok_or("E_SCOPE: primitive seed term")?;
+    let production=grammar.productions.get(term.production).ok_or("E_SCOPE: primitive seed production")?;
+    derivation.push(production.id.clone());let mut keys=BTreeMap::new();grammar::holes(&production.template,&mut keys)?;let mut holes=BTreeMap::new();
+    for (key,&child) in keys.keys().zip(&term.children){holes.insert(key.clone(),reify(child,terms,grammar,depth+1,derivation)?);}
+    substitute(&production.template,&holes)
+}
+fn seal(state:&Cursor)->Result<Value,String>{let v=encode(state)?;Ok(json!({"state":v,"digest":digest("control.product.primitive-fit-schedule",&v)?}))}
+pub(super) fn resume(grammar_value:&Value,fit_value:&Value,checkpoint:Option<&Value>,grant:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let grammar=Grammar::read(grammar_value)?;let fit=observations(fit_value,true)?;let grammar_digest=digest("control.product.primitive-fit-grammar",grammar_value)?;let fit_digest=digest("control.product.primitive-fit-observations",fit_value)?;
+    let mut s=if let Some(cp)=checkpoint{if cp["digest"]!=digest("control.product.primitive-fit-schedule",&cp["state"])?{return Err("E_INTEGRITY: primitive fit scheduling cursor".into());}
+        let s:Cursor=serde_json::from_value(cp["state"].clone()).map_err(|e|format!("E_CHECKPOINT: primitive fit scheduling: {e}"))?;
+        if s.schema!="asterion.control.primitive-fit-schedule/1"||s.grammar_digest!=grammar_digest||s.fit_digest!=fit_digest{return Err("E_REVISION: primitive fit schedule input changed".into());}s
+    }else{Cursor{schema:"asterion.control.primitive-fit-schedule/1".into(),grammar_digest,fit_digest,cost:1,production:0,partition:0,positions:vec![],terms:vec![],seen:BTreeSet::new(),attempted:0}};
+    let target=fit.iter().map(|row|row.output.clone()).collect::<Vec<_>>();let work=grant["steps"].as_u64().unwrap_or(4096).min(512);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut used=0u64;
+    // These are only limits on a cheap *priority proposal*, never on the
+    // complete search or on the product's permitted behavior.
+    while s.cost<=7&&s.attempted<8192&&used<work&&!cancel.load(Ordering::Acquire){
+        let resident=resident_bytes(&encode(&s)?)?.saturating_mul(2);
+        if resident>memory/2{return Ok(json!({"state":"suspended","checkpoint":seal(&s)?,"attempted":s.attempted,"cost":s.cost,"blocker":{"kind":"memory","minimumMemoryBytes":resident.saturating_mul(2).saturating_add(1<<20)}}));}
+        if s.production>=grammar.productions.len(){s.cost+=1;s.production=0;s.partition=0;s.positions.clear();continue;}
+        let p=&grammar.productions[s.production];let mut hole_types=BTreeMap::new();grammar::holes(&p.template,&mut hole_types)?;
+        if !p.requires.is_empty()||hole_types.len()>4{s.production+=1;s.partition=0;s.positions.clear();continue;}
+        let splits=partitions(s.cost-1,hole_types.len());if s.partition>=splits.len(){s.production+=1;s.partition=0;s.positions.clear();continue;}
+        let choices=hole_types.values().zip(&splits[s.partition]).map(|(kind,cost)|s.terms.iter().enumerate().filter(|(_,term)|term.cost==*cost&&analysis::compatible(kind,&term.kind)).map(|(i,_)|i).collect::<Vec<_>>()).collect::<Vec<_>>();
+        if choices.iter().any(Vec::is_empty){s.partition+=1;s.positions.clear();continue;}
+        if s.positions.is_empty(){s.positions=vec![0;choices.len()];}
+        let children=s.positions.iter().zip(&choices).map(|(&at,options)|options[at]).collect::<Vec<_>>();
+        let production=s.production;let cost=s.cost;if !advance(&mut s.positions,&choices){s.partition+=1;s.positions.clear();}
+        s.attempted+=1;used=used.saturating_add(fit.len().max(1)as u64);
+        let Some(values)=execute_term(p,&children,&s.terms,&fit,grant,cancel)?else{continue;};
+        let signature=digest("control.product.fit-vector",&json!({"kind":p.result_type,"values":values}))?;
+        let novel=s.seen.insert(signature);let matches=analysis::compatible(&grammar.start,&p.result_type)&&values==target;
+        // Preserve distinct original input identities even when their fit
+        // values coincide. Independent cases may distinguish their roles.
+        let distinct_input=p.template["op"]=="input";
+        if !novel&&!matches&&!distinct_input{continue;}
+        s.terms.push(Term{production,children,kind:p.result_type.clone(),cost,values});
+        if matches{let mut derivation=vec![];let body=reify(s.terms.len()-1,&s.terms,&grammar,0,&mut derivation)?;
+            // Do not collapse distinct possible target programs merely because
+            // they agree on the fitting observations. A failed independent
+            // selection may resume this exact fit-only enumeration.
+            if !novel&&!distinct_input{s.terms.pop();}
+            return Ok(json!({"state":"seed","checkpoint":seal(&s)?,"body":body,"derivation":derivation,"cost":cost,"attempted":s.attempted,"onlyOriginalFitUsed":true,"independentAssessmentEstablished":false}));}
+    }
+    if s.cost>7||s.attempted>=8192{return Ok(json!({"state":"fallback","attempted":s.attempted}));}
+    Ok(json!({"state":"suspended","checkpoint":seal(&s)?,"attempted":s.attempted,"cost":s.cost}))
+}

@@ -15,6 +15,97 @@ fn validate_snapshot(snapshot:&Value)->Result<(),String>{
         let source=file["source"].as_str().ok_or("E_PRODUCT: original source text")?;if file.get("sha256").is_some_and(|pin|pin!=&json!(raw(source))){return Err("E_REVISION: original product source bytes changed".into());}
     }Ok(())
 }
+const PRIMITIVE_SOURCE:&str=include_str!("kotlin_value_primitives.kt");
+const PRIMITIVE_PATH:&str="control/language/KotlinValuePrimitives.kt";
+fn primitive_identity()->Value{json!({"schema":"asterion.control.original-kotlin-value-vocabulary/1","sourcePath":PRIMITIVE_PATH,"sourceSha256":raw(PRIMITIVE_SOURCE),"originalGenericSyntax":true,"applicationBehaviorPredefined":false,"externalModel":false})}
+/// Use the actual Kotlin frontend on the engine's own original language
+/// examples when a greenfield component has no reusable repository code.
+/// The result is a grammar of generic operators, not a task-specific target.
+fn native_value_kind(kotlin:&str)->&'static str{match kotlin{"Int"=>"number","Boolean"=>"boolean","String"=>"string",v if v.starts_with("List<")=>"array",_=>"any"}}
+/// The exact lowered body of a simple primitive is projected over distinct
+/// symbolic input positions. No helper call from the engine's own source is
+/// permitted to leak into generated app source.
+fn project_primitive(v:&Value,parameters:&BTreeMap<String,String>)->Result<Value,String>{
+    fn walk(v:&Value,parameters:&BTreeMap<String,String>,bound:&BTreeSet<String>,depth:usize)->Result<Value,String>{
+        if depth>=256{return Err("E_RESOURCE: primitive source projection syntax depth".into());}
+        if v["op"]=="const"{return Ok(v.clone());}
+        if v["op"]=="var"{let name=nonempty(v,"name")?;if bound.contains(&name){return Ok(v.clone());}
+            return Ok(json!({"op":"input","path":parameters.get(&name).ok_or("E_SCOPE: primitive body contains an unbound local")?}));}
+        if v["op"]=="let"{
+            let mut local=bound.clone();let mut bindings=vec![];
+            for row in arr(v,"bindings")?{let name=nonempty(row,"name")?;let value=walk(&row["value"],parameters,&local,depth+1)?;
+                if !local.insert(name.clone()){return Err("E_SCOPE: primitive local declaration shadowing".into());}bindings.push(json!({"name":name,"value":value}));}
+            return Ok(json!({"op":"let","bindings":bindings,"body":walk(&v["body"],parameters,&local,depth+1)?}));
+        }
+        if matches!(v["op"].as_str(),Some("map"|"filter"|"iterate"|"match"|"call")){return Err("E_SCOPE: primitive source projection needs exact supported lexical binding".into());}
+        Ok(match v{Value::Array(rows)=>Value::Array(rows.iter().map(|row|walk(row,parameters,bound,depth+1)).collect::<Result<_,_>>()?),
+            Value::Object(rows)=>Value::Object(rows.iter().map(|(key,row)|Ok((key.clone(),walk(row,parameters,bound,depth+1)?))).collect::<Result<_,String>>()?),_=>v.clone()})
+    }
+    walk(v,parameters,&BTreeSet::new(),0)
+}
+fn primitive_template(value:&Value,types:&Value)->Result<Value,String>{
+    if value["op"]=="const"{return Ok(value.clone());}
+    if value["op"]=="input"{let path=nonempty(value,"path")?;let kind=types[&path].as_str().ok_or("E_TYPE: symbolic primitive operand")?;
+        return Ok(json!({"$hole":path,"type":kind,"bind":{}}));}
+    Ok(match value{Value::Array(rows)=>Value::Array(rows.iter().map(|row|primitive_template(row,types)).collect::<Result<_,_>>()?),
+        Value::Object(rows)=>Value::Object(rows.iter().map(|(key,row)|Ok((key.clone(),primitive_template(row,types)?))).collect::<Result<_,String>>()?),_=>value.clone()})
+}
+/// Exact source-lowered language primitives preserve their wrapper and
+/// operator together, instead of treating JVM integer semantics as optional.
+/// The owners' observed input terminals remain separate productions.
+fn qualified_primitive_grammar(acquired:&Value,corpus:&Value)->Result<Value,String>{
+    let mut result=grammar::Grammar::read(acquired)?;let mut ordered=BTreeMap::<String,grammar::Production>::new();
+    for row in corpus.as_array().ok_or("E_PRODUCT: exact primitive projection corpus")?{
+        let root=nonempty(row,"sourceRoot")?;let original=&row["program"];
+        if result.source_digests.get(&root)!=Some(&digest("control.engineering.source",original)?){return Err("E_PROVENANCE: primitive projection was not acquired from exact source".into());}
+        let projected=root.starts_with("primitive-projection:");let template=if projected{primitive_template(&original["body"],&row["inputTypes"])?}else{original["body"].clone()};
+        let result_type=if projected{nonempty(row,"primitiveResultKind")?}else{let path=nonempty(&template,"path")?;row["inputTypes"][&path].as_str().ok_or("E_PRODUCT: fitting input kind")?.to_owned()};
+        let mut roots=BTreeSet::from([root]);for root in row["sourceLineage"].as_array().into_iter().flatten(){roots.insert(root.as_str().ok_or("E_PROVENANCE: primitive lineage")?.to_owned());}
+        let id=digest("control.engineering.production",&json!({"type":result_type,"template":template,"requires":{}}))?;
+        if let Some(prior)=ordered.get_mut(&id){let mut old=prior.source_roots.iter().cloned().collect::<BTreeSet<_>>();old.extend(roots);prior.source_roots=old.into_iter().collect();}
+        else{ordered.insert(id.clone(),grammar::Production{id,result_type,template,requires:BTreeMap::new(),source_roots:roots.into_iter().collect()});}
+    }
+    result.productions=ordered.into_values().collect();result.functions.clear();result.validate()?;super::encode(&result)
+}
+fn fit_input_corpus(component:&Value)->Result<Vec<Value>,String>{
+    let fit=observations(&component["fit"],true)?;let mut corpus=vec![];
+    let interface=component.get("declaration").cloned().unwrap_or(crate::reasoning::source::kotlin::infer_new_declaration(&nonempty(component,"path")?,component["package"].as_str().ok_or("E_PRODUCT: package")?,&nonempty(component,"name")?,arr(component,"fit")?)?);
+    for row in arr(&interface,"parameters")?{
+        let name=nonempty(row,"name")?;let kind=nonempty(row,"type")?;let path=format!("/{name}");
+        let roots=fit.iter().filter(|observation|observation.input.get(&name).is_some()).map(|observation|observation.source_root.clone()).collect::<BTreeSet<_>>();
+        if roots.len()!=fit.iter().map(|r|&r.source_root).collect::<BTreeSet<_>>().len(){return Err("E_EVIDENCE: original fitting interface did not contain every parameter".into());}
+        let program=super::program(json!({"op":"input","path":path}),&BTreeMap::new());
+        let projection=digest("control.product.original-fit-input-projection",&json!({"parameter":name,"type":kind,"roots":roots}))?;
+        let mut types=BTreeMap::new();types.insert(path,native_value_kind(&kind));
+        corpus.push(json!({"sourceRoot":format!("input-projection:{projection}"),"sourceLineage":roots,"sourceDigest":digest("control.engineering.source",&program)?,"program":program,"inputTypes":types}));
+    }Ok(corpus)
+}
+fn primitive_row(index:usize,grant:&Value,protected:&BTreeSet<&str>,cancel:&AtomicBool)->Result<Option<Value>,String>{
+    let sha=raw(PRIMITIVE_SOURCE);let root=format!("sha256:{sha}");
+    if protected.contains(root.as_str()){return Err("E_SCOPE: protected evaluation overlaps primitive syntax source".into());}
+    let snapshot=json!({"repositoryId":"asterion/control-original-kotlin-vocabulary","revision":sha,"files":[{"path":PRIMITIVE_PATH,"source":PRIMITIVE_SOURCE,"sha256":sha}]});
+    let signatures= [
+        ("add",vec!["Int","Int"]),("subtract",vec!["Int","Int"]),("multiply",vec!["Int","Int"]),
+        ("quotient",vec!["Int","Int"]),("remainder",vec!["Int","Int"]),("less",vec!["Int","Int"]),("equal",vec!["Int","Int"]),
+        ("choose",vec!["Boolean","Int","Int"]),("both",vec!["Boolean","Boolean"]),("either",vec!["Boolean","Boolean"]),("negate",vec!["Boolean"]),
+        ("join",vec!["String","String"]),("same",vec!["String","String"]),("select",vec!["Boolean","String","String"]),
+        ("zero",vec![]),("one",vec![]),("yes",vec![]),("no",vec![]),("empty",vec![])];
+    let Some((symbol,params))=signatures.get(index)else{return Ok(None);};
+    if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: original Kotlin language vocabulary".into());}
+    let entry=json!({"language":"kotlin","path":PRIMITIVE_PATH,"symbol":symbol,"parameterTypes":params});
+    let linked=repository::import(&json!({"snapshot":snapshot,"entry":entry,"grant":grant}),cancel)?;
+    let closure=format!("repository-closure:{}",nonempty(&linked,"closureDigest")?);
+    if protected.contains(closure.as_str()){return Err("E_SCOPE: protected evaluation overlaps primitive syntax closure".into());}
+    let function=&linked["program"]["functions"][linked["program"]["body"]["name"].as_str().ok_or("E_SOURCE: primitive original function identity")?];
+    let mut parameters=BTreeMap::new();let mut types=BTreeMap::new();
+    for (i,(name,ty)) in function["parameters"].as_array().ok_or("E_SOURCE: primitive original parameters")?.iter().zip(params).enumerate(){
+        let name=name.as_str().ok_or("E_SOURCE: primitive original parameter")?;let path=format!("/__control_primitive_operand_{i}");
+        parameters.insert(name.to_owned(),path.clone());types.insert(path,native_value_kind(ty));
+    }
+    let projected=super::program(project_primitive(&function["body"],&parameters)?,&BTreeMap::new());
+    let projection=digest("control.product.original-primitive-projection",&json!({"closure":closure,"program":projected}))?;
+    Ok(Some(json!({"sourceRoot":format!("primitive-projection:{projection}"),"sourceDigest":digest("control.engineering.source",&projected)?,"sourceLineage":[root,closure],"program":projected,"inputTypes":types,"primitiveResultKind":native_value_kind(linked["originalEntryBinding"]["returnType"].as_str().ok_or("E_TYPE: original primitive return")?)})))
+}
 fn reference_tier(reference:&Value)->Result<u64,String>{
     match reference.get("tier"){None=>Ok(0),Some(value)=>value.as_u64().ok_or("E_PRODUCT: exact reference admission tier".into())}
 }
@@ -65,7 +156,7 @@ pub(super) fn design(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         for row in observations(&json!(final_cases),false)?{if row.partition=="fit"{return Err("E_SCOPE: final product assessment cannot contain fitting cases".into());}evaluated.insert(row.source_root);}
         let declaration=if let Some(value)=component.get("declaration"){if value["path"]!=path||value["name"]!=name||value["package"]!=package{return Err("E_PRODUCT: explicit reviewed declaration identity changed".into());}value.clone()}
             else{crate::reasoning::source::kotlin::infer_new_declaration(&path,package,&name,fit)?};
-        let refs=arr(component,"references")?;if refs.is_empty(){return Err("E_PRODUCT: original reusable source mechanisms for construction required".into());}
+        let refs=arr(component,"references")?;
         let mut previous_tier=0u64;let mut source_entries=BTreeSet::new();
         for (reference_index,reference) in refs.iter().enumerate(){let tier=reference_tier(reference)?;
             if reference_index==0&&tier!=0||tier<previous_tier{return Err("E_PRODUCT: source admission tiers must start at zero and be ordered".into());}
@@ -82,7 +173,9 @@ pub(super) fn design(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 if reference.get("tier").is_some(){edge["admissionTier"]=json!(tier);}graph.push(edge);}
         }
         paths.insert(path.clone());prior.insert(id.clone(),path);
-        declarations.push(json!({"component":id,"requirementIds":mapped,"declaration":declaration,"fitSourceCount":fit.len(),"selectionSourceCount":selection.len(),"finalSourceCount":final_cases.len(),"originalReferences":refs}));
+        let mut row=json!({"component":id,"requirementIds":mapped,"declaration":declaration,"fitSourceCount":fit.len(),"selectionSourceCount":selection.len(),"finalSourceCount":final_cases.len(),"originalReferences":refs});
+        if refs.is_empty(){row["sourceIndependentVocabulary"]=primitive_identity();}
+        declarations.push(row);
     }
     if declarations.is_empty()||coverage.len()!=requirements.len(){return Err("E_PRODUCT: uncovered original product responsibilities".into());}
     if !fitted.is_disjoint(&selected)||!fitted.is_disjoint(&evaluated)||!selected.is_disjoint(&evaluated){return Err("E_SCOPE: product fit, candidate selection and final evaluation source identities must be disjoint".into());}
@@ -104,7 +197,7 @@ fn binding(q:&Value)->Result<String,String>{
 }
 fn suspended(state:&Value,blocker:Value)->Result<Value,String>{Ok(json!({"state":"suspended","schema":"asterion.control.new-product-construction/1",
     "checkpoint":{"state":state,"digest":digest("control.product.construction-cursor",state)?},"blocker":blocker,
-    "progress":{"component":state["index"],"stage":state["phase"],"completedComponents":state["generated"].as_array().map_or(0,Vec::len),"referenceTier":state["activeReferenceTier"],"referenceIndex":state["referenceIndex"],"sourceWidenings":state["widenings"]},"objectiveComplete":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
+    "progress":{"component":state["index"],"stage":state["phase"],"completedComponents":state["generated"].as_array().map_or(0,Vec::len),"referenceTier":state["activeReferenceTier"],"referenceIndex":state["referenceIndex"],"sourceWidenings":state["widenings"],"primitiveSeedAttempts":state["primitiveSeedAttempts"],"primitiveSeedOutcome":state["primitiveSeedOutcome"],"candidateRejections":state["rejections"].as_array().map_or(0,Vec::len)},"objectiveComplete":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
 fn draft(q:&Value,s:&Value,extra:Option<&Value>)->Result<Value,String>{
     let mut base=q["snapshot"].clone();let rows=base["files"].as_array_mut().ok_or("E_PRODUCT: original source snapshot")?;
     let mut paths=rows.iter().filter_map(|row|row["path"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
@@ -162,6 +255,11 @@ fn result(q:&Value,s:&Value,status:&str)->Result<Value,String>{
 }
 fn child_blocker(result:&Value,reserved:u64)->Value{let mut b=result.get("blocker").or_else(||result.get("reason")).cloned().unwrap_or(Value::Null);include_parent_memory(&mut b,reserved);b}
 fn phase(s:&mut Value,value:&str){s["phase"]=json!(value);if let Some(o)=s.as_object_mut(){o.remove("inner");}}
+fn resume_after_candidate_rejection(state:&mut Value,cursor:Value){
+    let next_seed=state["primitiveSeedCursor"].take();
+    if next_seed.is_object(){state["primitiveSearchCursor"]=cursor;phase(state,"primitive-seed");state["inner"]=next_seed;}
+    else{phase(state,"construct");state["inner"]=cursor;}
+}
 fn cases<'a>(component:&'a Value,key:&str)->Result<&'a Value,String>{required(component,key)}
 fn reference_snapshot<'a>(q:&'a Value,scope:&str,current:&'a Value)->Result<&'a Value,String>{match scope{"base"=>required(q,"snapshot"),"reference"=>required(q,"referenceSnapshot"),"draft"=>Ok(current),_=>Err("E_SCOPE: product source reference".into())}}
 /// One renewable stage per invocation. Fit frontier, generated exact source,
@@ -188,6 +286,16 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     match stage.as_str(){
         "references"=>{
             let component=component.unwrap();let refs=arr(component,"references")?;let at=state["referenceIndex"].as_u64().ok_or("E_PRODUCT: reference cursor")?as usize;
+            if refs.is_empty(){
+                if state["design"]["components"][index]["sourceIndependentVocabulary"]!=primitive_identity(){return Err("E_REVISION: original generic Kotlin vocabulary changed".into());}
+                let primitive=state["primitiveIndex"].as_u64().unwrap_or(0)as usize;
+                if let Some(row)=primitive_row(primitive,&grant,&protected,cancel)?{
+                    state["corpus"].as_array_mut().ok_or("E_PRODUCT: primitive source corpus")?.push(row);state["primitiveIndex"]=json!(primitive+1);
+                }else{
+                    state["corpus"].as_array_mut().ok_or("E_PRODUCT: primitive source corpus")?.extend(fit_input_corpus(component)?);phase(&mut state,"acquire");
+                }
+                return suspended(&state,Value::Null);
+            }
             if at>=refs.len()||reference_tier(&refs[at])?>state["activeReferenceTier"].as_u64().unwrap_or(0){phase(&mut state,"acquire");return suspended(&state,Value::Null);}
             let reference=&refs[at];let scope=nonempty(reference,"scope")?;
             let source=reference_snapshot(q,&scope,&current)?;
@@ -202,17 +310,33 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             state["referenceIndex"]=json!(at+1);
         },
         "acquire"=>{
-            let request=if let Some(cp)=state.get("inner"){json!({"checkpoint":cp,"grant":grant})}else{let mut request=json!({"corpus":state["corpus"],"start":"any","grant":grant});
+            let request=if let Some(cp)=state.get("inner"){json!({"checkpoint":cp,"grant":grant})}else{let start=if component.is_some_and(|c|c["references"].as_array().is_some_and(Vec::is_empty)){native_value_kind(state["design"]["components"][index]["declaration"]["returnType"].as_str().unwrap_or(""))}else{"any"};
+                let mut request=json!({"corpus":state["corpus"],"start":start,"grant":grant});
                 if state["widenSearch"].is_object(){request["prior"]=state["grammar"].clone();}request};
             let r=grammar::acquire_grammar(&request,cancel)?;
             if r["state"]!="acquired"{state["inner"]=r["checkpoint"].clone();return suspended(&state,child_blocker(&r,reserve));}
-            state["grammar"]=r["grammar"].clone();state["corpus"]=json!([]);phase(&mut state,"construct");
+            state["grammar"]=r["grammar"].clone();
+            if component.is_some_and(|c|c["references"].as_array().is_some_and(Vec::is_empty)){
+                state["grammar"]=qualified_primitive_grammar(&state["grammar"],&state["corpus"])?;
+            }
+            state["corpus"]=json!([]);phase(&mut state,if component.is_some_and(|c|c["references"].as_array().is_some_and(Vec::is_empty)){"primitive-seed"}else{"construct"});
             if state["widenSearch"].is_object(){
                 let old=state["widenSearch"].take();
                 let refined=search::refine(&json!({"checkpoint":old,"grammar":state["grammar"]}))?;
                 state["inner"]=refined["checkpoint"].clone();
                 state["lastSourceRefinement"]=json!({"sourceExtended":refined["sourceExtended"],"previousRejectedTrialsRevisited":refined["previousRejectedTrialsRevisited"],"previousFitObservationsReplayed":refined["previousFitObservationsReplayed"]});
             }
+        },
+        "primitive-seed"=>{
+            let component=component.unwrap();let seed=super::primitive_fit_search::resume(&state["grammar"],&component["fit"],state.get("inner"),&grant,cancel)?;
+            state["primitiveSeedAttempts"]=seed["attempted"].clone();state["primitiveSeedOutcome"]=seed["state"].clone();
+            if seed["state"]=="suspended"{state["inner"]=seed["checkpoint"].clone();return suspended(&state,child_blocker(&seed,reserve));}
+            phase(&mut state,"construct");
+            let normal=state["primitiveSearchCursor"].take();
+            if seed["state"]=="seed"{
+                let cursor=if normal.is_object(){normal}else{search::start_search(&json!({"operation":"cognition.engineering.construct","grammar":state["grammar"],"observations":component["fit"],"grant":grant}),false)?};
+                state["primitiveSeedCursor"]=seed["checkpoint"].clone();state["inner"]=search::prioritize_primitive_seed(&cursor,&seed)?;
+            }else if normal.is_object(){state["inner"]=normal;}
         },
         "construct"=>{
             let component=component.unwrap();
@@ -249,7 +373,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 Ok(source)=>{state["proposed"]=source;phase(&mut state,"link");},
                 Err(error) if error.starts_with("E_UNSUPPORTED")||error.starts_with("E_TYPE")||error.starts_with("E_SCOPE")=>{
                     state["rejections"].as_array_mut().unwrap().push(json!({"component":index,"programDigest":candidate["programDigest"],"reason":error}));
-                    phase(&mut state,"construct");let cursor=state["searchCursor"].take();state["inner"]=cursor;
+                    let cursor=state["searchCursor"].take();resume_after_candidate_rejection(&mut state,cursor);
                 },
                 Err(error)=>return Err(error),
             }
@@ -260,7 +384,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 Ok(linked)=>{state["linked"]=linked;phase(&mut state,"select");},
                 Err(error) if error.starts_with("E_UNSUPPORTED")||error.starts_with("E_TYPE")||error.starts_with("E_SCOPE")||error.starts_with("E_SOURCE")=>{
                     let program_digest=state["candidate"]["programDigest"].clone();state["rejections"].as_array_mut().unwrap().push(json!({"component":index,"programDigest":program_digest,"reason":error}));
-                    phase(&mut state,"construct");let cursor=state["searchCursor"].take();state["inner"]=cursor;
+                    let cursor=state["searchCursor"].take();resume_after_candidate_rejection(&mut state,cursor);
                 },
                 Err(error)=>return Err(error),
             }
@@ -272,14 +396,14 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             if r["state"]=="suspended"{state["inner"]=r["checkpoint"].clone();return suspended(&state,child_blocker(&r,reserve));}
             if r["state"]!="evaluated"||r["passed"]!=true{
                 let program_digest=state["candidate"]["programDigest"].clone();state["rejections"].as_array_mut().unwrap().push(json!({"component":index,"programDigest":program_digest,"reason":"candidate source did not pass separate selection"}));
-                phase(&mut state,"construct");let cursor=state["searchCursor"].take();state["inner"]=cursor;return suspended(&state,Value::Null);
+                let cursor=state["searchCursor"].take();resume_after_candidate_rejection(&mut state,cursor);return suspended(&state,Value::Null);
             }
             let generated=json!({"component":component["id"],"source":state["proposed"],"candidateProgram":state["candidate"]["program"],"trainingRoots":roots,
                 "linkedProgramDigest":state["linked"]["programDigest"],"selectionReceipt":r,"independentFinalEvaluationPending":true,
-                "referenceAdmission":{"admitted":state["referenceIndex"],"reviewedTotal":component["references"].as_array().map_or(0,Vec::len),"tier":state["activeReferenceTier"],"widenings":state["widenings"],"lastSourceRefinement":state["lastSourceRefinement"]}});
+                "referenceAdmission":{"admitted":state["referenceIndex"],"reviewedTotal":component["references"].as_array().map_or(0,Vec::len),"tier":state["activeReferenceTier"],"widenings":state["widenings"],"lastSourceRefinement":state["lastSourceRefinement"],"primitiveSourcesAdmitted":state["primitiveIndex"].as_u64().unwrap_or(0),"primitiveSeedAttempts":state["primitiveSeedAttempts"].as_u64().unwrap_or(0)}});
             state["generated"].as_array_mut().unwrap().push(generated);
-            let next=index+1;state["index"]=json!(next);state["referenceIndex"]=json!(0);state["activeReferenceTier"]=json!(0);state["tierStartExpanded"]=json!(0);state["tierSchedulingWork"]=json!(0);state["widenings"]=json!(0);state["corpus"]=json!([]);state["linkedDependencies"]=json!([]);
-            for key in ["candidate","proposed","linked","grammar","searchCursor","widenSearch","lastSourceRefinement"]{state.as_object_mut().unwrap().remove(key);}
+            let next=index+1;state["index"]=json!(next);state["referenceIndex"]=json!(0);state["primitiveIndex"]=json!(0);state["primitiveSeedAttempts"]=json!(0);state["activeReferenceTier"]=json!(0);state["tierStartExpanded"]=json!(0);state["tierSchedulingWork"]=json!(0);state["widenings"]=json!(0);state["corpus"]=json!([]);state["linkedDependencies"]=json!([]);
+            for key in ["candidate","proposed","linked","grammar","searchCursor","widenSearch","lastSourceRefinement","primitiveSeedCursor","primitiveSearchCursor"]{state.as_object_mut().unwrap().remove(key);}
             if next>=components.len(){state["index"]=json!(0);phase(&mut state,"final-candidate");}else{phase(&mut state,"references");}
         },
         "final-candidate"=>{

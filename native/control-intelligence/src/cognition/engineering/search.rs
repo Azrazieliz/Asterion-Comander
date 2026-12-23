@@ -377,6 +377,20 @@ pub fn start_search(request:&Value,repair:bool)->Result<Value,String>{
     seal(&state)
 }
 
+/// The compact typed fit scheduler supplies an internal priority trial.
+/// Replay its full expression with the existing original fit evaluator;
+/// keep the normal grammar frontier available if the trial fails.
+pub(super) fn prioritize_primitive_seed(checkpoint:&Value,seed:&Value)->Result<Value,String>{
+    let mut state=open(checkpoint)?;if state.source.is_some()||state.trial.is_some(){return Err("E_SCOPE: primitive priority trial requires a fresh construction cursor".into());}
+    let body=required(seed,"body")?.clone();let derivation:Vec<String>=serde_json::from_value(required(seed,"derivation")?.clone()).map_err(|e|format!("E_TYPE: primitive derivation: {e}"))?;
+    if derivation.is_empty()||derivation.iter().any(|id|!state.grammar.productions.iter().any(|p|&p.id==id)){return Err("E_EVIDENCE: primitive priority trial lacks acquired source productions".into());}
+    let mut holes=BTreeMap::new();grammar::holes(&body,&mut holes)?;if !holes.is_empty(){return Err("E_SCOPE: primitive priority trial has unresolved operands".into());}
+    analysis::pure_closed(&program(body.clone(),&state.grammar.functions))?;
+    state.seen.insert(digest("control.engineering.partial-program",&body)?);
+    state.trial=Some(Trial{node:SearchNode{body,derivation,cost:seed["cost"].as_u64().ok_or("E_TYPE: seed cost")?,repair_path:None,input_correspondences:BTreeMap::new()},next_case:0,vm:None,outputs:vec![],baseline:false,generated:None,construction_receipt:None,generated_semantics:None});
+    seal(&state)
+}
+
 fn candidate(state:&Search,trial:&Trial)->Result<Value,String>{
     let emitted=emitted_program(state,trial.node.body.clone());
     // Dependencies may be retained even when a particular body production is

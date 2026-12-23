@@ -136,6 +136,36 @@ fn module_destination(index:&Value,candidate:&Value,filename:&str)->Result<Optio
         "originalSourceEntry":candidate["entry"],"originalSourceSha256":candidate["sourceSha256"],"buildSource":build["path"],"buildSourceSha256":build["sourceSha256"],"settingsSource":settings,"moduleId":module_id,"settingsSourceSha256":index["units"].as_array().into_iter().flatten().find(|row|row["path"]==settings).map(|row|row["sourceSha256"].clone()).unwrap_or_default(),
         "originalNamespace":namespace,"pluginIds":plugin_ids,"compilerBindingEstablished":false,"buildExecutionObserved":false,"ownerReviewRequired":true})))
 }
+/// A greenfield Android module may have no Kotlin files yet. A unique
+/// explicit module/namespace/plugin declaration is enough to propose its
+/// conventional source directory, but never to certify compiler binding.
+fn greenfield_destination(index:&Value,filename:&str)->Result<Option<Value>,String>{
+    let mut locations=BTreeMap::<String,Value>::new();
+    for link in index["links"].as_array().into_iter().flatten(){
+        if link["kind"]!="gradle-project-link"||link["sourceDeclarationKind"]!="included-project"||link["resolution"]!="declared-project-source-candidate"{continue;}
+        let Some(paths)=link["candidateSourcePaths"].as_array().filter(|paths|paths.len()==1)else{continue;};
+        let Some(module)=link["declaredProjectDirectory"].as_str()else{continue;};
+        let Some(build)=index["units"].as_array().into_iter().flatten().find(|row|row["status"]=="indexed"&&row["path"]==paths[0])else{continue;};
+        let Some(declarations)=build["file"]["gradleStructure"]["declarations"].as_array()else{continue;};
+        // A declared alternate source set requires its own mapping; do not
+        // guess the conventional directory when an override was observed.
+        if declarations.iter().any(|row|row["scope"].as_array().is_some_and(|scope|scope.iter().any(|name|name=="sourceSets"))){continue;}
+        let plugins=declarations.iter().filter(|row|row["kind"]=="plugin"&&row["apply"]["value"]!=false).filter_map(|row|row["plugin"]["id"].as_str()).collect::<BTreeSet<_>>();
+        if !plugins.contains("org.jetbrains.kotlin.android")||!plugins.iter().any(|id|matches!(*id,"com.android.application"|"com.android.library")){continue;}
+        let namespaces=declarations.iter().filter(|r|r["kind"]=="android-setting"&&r["name"]=="namespace").filter_map(|r|r["value"]["value"].as_str()).collect::<BTreeSet<_>>();
+        if namespaces.len()!=1{continue;}let namespace=*namespaces.first().unwrap();
+        if namespace.is_empty()||namespace.split('.').any(|part|part.is_empty()||!part.chars().enumerate().all(|(i,ch)|if i==0{ch=='_'||ch.is_alphabetic()}else{ch=='_'||ch.is_alphanumeric()})){continue;}
+        let Some(settings)=index["units"].as_array().into_iter().flatten().find(|row|row["path"]==link["settingsSourcePath"]&&row["status"]=="indexed")else{continue;};
+        let prefix=if module.is_empty(){String::new()}else{format!("{module}/")};
+        let package=if namespace.ends_with(".product"){namespace.to_owned()}else{format!("{namespace}.product")};
+        let source_set=format!("{prefix}src/main/kotlin");let path=format!("{source_set}/{}/{}",package.replace('.',"/"),filename);
+        locations.insert(path.clone(),json!({"path":path,"package":package,"moduleDirectory":module,"sourceSet":source_set,
+            "originalSourceEntry":Value::Null,"originalSourceSha256":Value::Null,"conventionalSourceSetCandidate":true,
+            "buildSource":build["path"],"buildSourceSha256":build["sourceSha256"],"settingsSource":settings["path"],"settingsSourceSha256":settings["sourceSha256"],"moduleId":link["target"],
+            "originalNamespace":namespace,"pluginIds":plugins,"compilerBindingEstablished":false,"buildExecutionObserved":false,"ownerReviewRequired":true}));
+    }
+    if locations.len()!=1{return Ok(None);}Ok(locations.into_values().next())
+}
 fn placement(index:&Value,candidates:&[Value],scope:&Value,source_proposal:Option<&Value>,declaration:&Value)->Result<Option<Value>,String>{
     let filename=nonempty(declaration,"path")?.rsplit('/').next().unwrap_or("").to_owned();
     let mut terms=name_terms(scope["candidateName"].as_str().unwrap_or(""));
@@ -153,6 +183,7 @@ fn placement(index:&Value,candidates:&[Value],scope:&Value,source_proposal:Optio
             let key=nonempty(&location,"path")?;locations.entry(key).or_insert(location);
         }
     }
+    if locations.is_empty()&&source_proposal.is_none(){return greenfield_destination(index,&filename);}
     if locations.len()!=1{return Ok(None);}Ok(locations.into_values().next())
 }
 pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
@@ -305,7 +336,7 @@ pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         }
         if refs.iter().all(|row|row["tier"]==1){for row in &mut refs{row["tier"]=json!(0);}}
         refs.sort_by_key(|row|row["tier"].as_u64().unwrap_or(0));
-        if refs.is_empty(){return Ok(json!({"state":"source-mechanisms-unresolved","component":key,"availableTypes":available,"originalRequirementsRetained":true,"complete":true,"objectiveComplete":false,"externalEffectsAuthorized":false}));}
+        if refs.is_empty(){evidence.push(json!({"component":key,"availableTypes":available,"basis":"no reusable project source; acquire original pure Kotlin language grammar instead","sourceIndependentConstructionCandidate":true,"originalRequirementsRetained":true}));}
         let signature=declaration.clone();
         let param_types=inputs(&declaration).ok_or("E_PRODUCT: component types")?;
         earlier.push(json!({"scope":"draft","entry":{"language":"kotlin","path":path,"symbol":name,"parameterTypes":param_types},"signature":signature,"component":key,"fit":fit}));
