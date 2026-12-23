@@ -754,8 +754,78 @@ public final class ControlCognitivePresentation {
         return value instanceof JSONObject variable&&variable.length()==1&&
             variable.opt("var") instanceof String name&&!name.isBlank()?name:null;
     }
+    /** Native structured values are data, not commands. Traverse the actual
+     * JSON term graph without interpreting arbitrary object keys as actions. */
+    private static boolean collectQueryVariables(Object value,java.util.LinkedHashMap<String,Integer> variables){
+        java.util.ArrayDeque<Object> pending=new java.util.ArrayDeque<>();
+        if(value==null)return false;pending.push(value);
+        java.util.Set<Object> containers=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        while(!pending.isEmpty()){
+            Object term=pending.pop();String variable=queryVariable(term);
+            if(variable!=null){variables.putIfAbsent(variable,variables.size()+1);continue;}
+            if(term instanceof JSONObject object){
+                if(object.length()==1&&object.has("var")||!containers.add(object))return false;
+                java.util.ArrayList<String> keys=new java.util.ArrayList<>();object.keys().forEachRemaining(keys::add);keys.sort(java.util.Collections.reverseOrder());
+                for(String key:keys){Object child=object.opt(key);if(child==null)return false;pending.push(child);}
+            }else if(term instanceof JSONArray array){
+                if(!containers.add(array))return false;
+                for(int i=array.length()-1;i>=0;i--){Object child=array.opt(i);if(child==null)return false;pending.push(child);}
+            }else if(term!=JSONObject.NULL&&!(term instanceof String||term instanceof Boolean||term instanceof Number))return false;
+        }
+        return true;
+    }
     private static boolean queryLiteral(Object value){
-        return value instanceof String text&&!text.isBlank()||value instanceof Boolean||value instanceof Number;
+        java.util.LinkedHashMap<String,Integer> variables=new java.util.LinkedHashMap<>();
+        return collectQueryVariables(value,variables)&&variables.isEmpty();
+    }
+    private record TermPair(Object expected,Object actual){}
+    private static boolean matchesQueryTerm(Object wanted,Object found,JSONObject binding,boolean allowVariables){
+        java.util.ArrayDeque<TermPair> pending=new java.util.ArrayDeque<>();pending.push(new TermPair(wanted,found));
+        while(!pending.isEmpty()){
+            TermPair pair=pending.pop();Object term=pair.expected(),actual=pair.actual();
+            if(term==null||actual==null)return false;
+            String var=allowVariables?queryVariable(term):null;
+            if(var!=null){
+                if(binding==null){if(!var.equals(queryVariable(actual)))return false;}
+                else{
+                    Object value=binding.opt(var);
+                    if(!queryLiteral(value)||!matchesQueryTerm(value,actual,null,false))return false;
+                }
+            }else if(term instanceof JSONObject object){
+                if(object.length()==1&&object.has("var")||!(actual instanceof JSONObject observed)||object.length()!=observed.length())return false;
+                for(java.util.Iterator<String> keys=object.keys();keys.hasNext();){String key=keys.next();if(!observed.has(key))return false;pending.push(new TermPair(object.opt(key),observed.opt(key)));}
+            }else if(term instanceof JSONArray array){
+                if(!(actual instanceof JSONArray observed)||array.length()!=observed.length())return false;
+                for(int i=0;i<array.length();i++)pending.push(new TermPair(array.opt(i),observed.opt(i)));
+            }else if(term==JSONObject.NULL){if(actual!=JSONObject.NULL)return false;}
+            else if(!(term instanceof String||term instanceof Boolean||term instanceof Number)||!term.equals(actual))return false;
+        }
+        return true;
+    }
+    private record QueryRender(Object value,boolean literal){}
+    private static String queryTermText(Object value,java.util.LinkedHashMap<String,Integer> labels){
+        java.util.ArrayDeque<QueryRender> pending=new java.util.ArrayDeque<>();
+        pending.push(new QueryRender(value,false));StringBuilder text=new StringBuilder();
+        while(!pending.isEmpty()){
+            QueryRender part=pending.pop();Object term=part.value();
+            if(part.literal()){text.append(term);continue;}
+            String variable=queryVariable(term);
+            if(variable!=null){text.append(labels.size()==1?"the value":valueLabel(labels.get(variable)));continue;}
+            if(term instanceof JSONArray array){
+                text.append('[');pending.push(new QueryRender("]",true));
+                for(int i=array.length()-1;i>=0;i--){
+                    pending.push(new QueryRender(array.opt(i),false));if(i>0)pending.push(new QueryRender(", ",true));
+                }
+            }else if(term instanceof JSONObject object){
+                text.append('{');pending.push(new QueryRender("}",true));
+                java.util.ArrayList<String> keys=new java.util.ArrayList<>();object.keys().forEachRemaining(keys::add);java.util.Collections.sort(keys);
+                for(int i=keys.size()-1;i>=0;i--){String key=keys.get(i);
+                    pending.push(new QueryRender(object.opt(key),false));pending.push(new QueryRender(": ",true));
+                    pending.push(new QueryRender(quoted(key),true));if(i>0)pending.push(new QueryRender(", ",true));
+                }
+            }else text.append(term instanceof String literal?"“"+term(literal)+"”":String.valueOf(term));
+        }
+        return text.toString();
     }
     private static String valueLabel(int number){return "value "+number;}
     private static InterpretedQuestion interpretedQuestion(JSONObject meaning){
@@ -770,9 +840,7 @@ public final class ControlCognitivePresentation {
             if(args==null)return null;
             for(int j=0;j<args.length();j++){
                 Object value=args.opt(j);
-                String variable=queryVariable(value);
-                if(variable!=null)values.putIfAbsent(variable,values.size()+1);
-                else if(!queryLiteral(value))return null;
+                if(!collectQueryVariables(value,values))return null;
             }
         }
         StringBuilder text=new StringBuilder(values.isEmpty()?
@@ -785,9 +853,7 @@ public final class ControlCognitivePresentation {
             java.util.StringJoiner parties=new java.util.StringJoiner(", ");
             for(int j=0;j<args.length();j++){
                 Object value=args.opt(j);
-                String variable=queryVariable(value);
-                if(variable!=null)parties.add(values.size()==1?"the value":valueLabel(values.get(variable)));
-                else parties.add(value instanceof String literal?"“"+term(literal)+"”":value.toString());
+                parties.add(queryTermText(value,values));
             }
             text.append("\n• “").append(term(atom.optString("predicate"))).append("”")
                 .append(atom.optBoolean("negative")?" does not hold":" holds");
@@ -804,16 +870,7 @@ public final class ControlCognitivePresentation {
         JSONArray wanted=queryArguments(shown),found=queryArguments(actual);
         if(wanted==null||found==null||wanted.length()!=found.length())return false;
         for(int i=0;i<wanted.length();i++){
-            Object term=wanted.opt(i),reported=found.opt(i);
-            String variable=queryVariable(term);
-            if(variable==null){
-                if(!queryLiteral(term)||!term.equals(reported))return false;
-            }else if(binding==null){
-                if(!variable.equals(queryVariable(reported)))return false;
-            }else{
-                Object bound=binding.opt(variable);
-                if(!queryLiteral(bound)||!bound.equals(reported))return false;
-            }
+            if(!matchesQueryTerm(wanted.opt(i),found.opt(i),binding,true))return false;
         }
         return true;
     }
@@ -1405,7 +1462,7 @@ public final class ControlCognitivePresentation {
             JSONObject row=refutations.optJSONObject(i),witness=row==null?null:row.optJSONObject("evidence");
             int index=row==null?-1:row.optInt("queryIndex",-1);
             JSONObject query=index<0?null:atoms.optJSONObject(index),actual=witness==null?null:witness.optJSONObject("atom");
-            if(query==null||actual==null||!scalarAtom(query)||!"hypothesis".equals(witness.opt("epistemic"))||
+            if(query==null||actual==null||!groundedAtom(query)||!"hypothesis".equals(witness.opt("epistemic"))||
                 !Boolean.FALSE.equals(witness.opt("supportsRequestedPolarity"))||
                 !Boolean.FALSE.equals(row.opt("sourceTruthIndependentlyEstablished")))return null;
             try{
@@ -1491,7 +1548,7 @@ public final class ControlCognitivePresentation {
             java.util.TreeMap<String,String> ordered=new java.util.TreeMap<>();
             for(java.util.Iterator<String> keys=bindings.keys();keys.hasNext();){
                 String key=keys.next();Object value=bindings.opt(key);
-                if(!(value instanceof String||value instanceof Number||value instanceof Boolean))return null;
+                if(!queryLiteral(value))return null;
                 ordered.put(key,typedValue(value));
             }
             java.util.StringJoiner row=new java.util.StringJoiner(" · ");
@@ -1519,7 +1576,7 @@ public final class ControlCognitivePresentation {
         boolean established=false,missing=false;
         for(int i=0;i<atoms.length();i++){
             JSONObject row=conjuncts.optJSONObject(i),query=row==null?null:row.optJSONObject("query");
-            if(!scalarAtom(query)||!matchesInterpretedAtom(atoms.optJSONObject(i),query,null))return null;
+            if(!groundedAtom(query)||!matchesInterpretedAtom(atoms.optJSONObject(i),query,null))return null;
             JSONArray positive=row.optJSONArray("positive"),negative=row.optJSONArray("negative");
             if(positive==null||negative==null||negative.length()!=0)return null;
             String assessment;
@@ -1555,7 +1612,7 @@ public final class ControlCognitivePresentation {
         boolean contradicted=false;
         for(int i=0;i<conjuncts.length();i++){
             JSONObject row=conjuncts.optJSONObject(i),query=row==null?null:row.optJSONObject("query");
-            if(!scalarAtom(query)||"inconsistent".equals(row.opt("status")))return null;
+            if(!groundedAtom(query)||"inconsistent".equals(row.opt("status")))return null;
             if(refutes&&"refuted".equals(row.opt("status"))){
                 JSONArray negative=row.optJSONArray("negative"),positive=row.optJSONArray("positive");
                 if(negative==null||positive==null||positive.length()!=0)return null;
@@ -1582,6 +1639,14 @@ public final class ControlCognitivePresentation {
         }
         return null;
     }
+    /** Grounded structured values may be displayed after proof checking.
+     * Keep planning's scalar-only admission contract separate. */
+    private static boolean groundedAtom(JSONObject atom){
+        if(atom==null||!(atom.opt("negative") instanceof Boolean)||!(atom.opt("predicate") instanceof String predicate)||predicate.isBlank())return false;
+        JSONArray args=queryArguments(atom);if(args==null)return false;
+        for(int i=0;i<args.length();i++)if(!queryLiteral(args.opt(i)))return false;
+        return true;
+    }
     private static boolean scalarAtom(JSONObject atom){
         if(atom==null||!(atom.opt("negative") instanceof Boolean)||!(atom.opt("predicate") instanceof String predicate)
                 ||predicate.isBlank())return false;
@@ -1602,12 +1667,12 @@ public final class ControlCognitivePresentation {
     private static boolean matchesGroundedWitness(JSONObject query,JSONObject witness,boolean supports){
         if(!qualifiedWitness(witness,supports))return false;
         JSONObject atom=witness.optJSONObject("atom"),bindings=witness.optJSONObject("bindings");
-        if(bindings==null||bindings.length()!=0||!scalarAtom(atom)||
+        if(bindings==null||bindings.length()!=0||!groundedAtom(atom)||
             !query.opt("predicate").equals(atom.opt("predicate"))||
             query.opt("negative").equals(atom.opt("negative"))!=supports)return false;
-        JSONArray wanted=query.optJSONArray("arguments"),actual=atom.optJSONArray("arguments");
-        if(wanted.length()!=actual.length())return false;
-        for(int i=0;i<wanted.length();i++)if(!wanted.opt(i).equals(actual.opt(i)))return false;
+        JSONArray wanted=queryArguments(query),actual=queryArguments(atom);
+        if(wanted==null||actual==null||wanted.length()!=actual.length())return false;
+        for(int i=0;i<wanted.length();i++)if(!matchesQueryTerm(wanted.opt(i),actual.opt(i),null,false))return false;
         return true;
     }
     private static boolean rejectedProof(JSONObject receipt){

@@ -231,6 +231,38 @@ public final class ControlProjectKnowledgeJniTest{
         check(returnedReply.contains("reused the reference")&&returnedReply.contains("reviewed sources suggest")&&
             returnedReply.toLowerCase(java.util.Locale.ROOT).contains("source")&&returnedReply.contains("not independently verified"),
             "Ordinary Chat did not render the actual conditional answer under the established reading");
+        // A source-bound structured value remains a value, including its
+        // nested array contents. The native proof and Chat rendering share
+        // exact JSON semantics rather than reducing a result to a string.
+        String collectionRoot="reviewed/actual-source-collection",collectionEntity="source-collection:verified";
+        JSONArray actualPaths=new JSONArray().put("src/old.py").put("src/shared.py");
+        String collectionText=actualPaths.toString(),collectionSha=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(collectionText.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        JSONArray collectionFacts=new JSONArray().put(new JSONObject().put("id","actual-collection-alias").put("epistemic","observed").put("sources",new JSONArray().put(collectionRoot))
+            .put("atom",new JSONObject().put("predicate","alias_of").put("arguments",new JSONArray().put("collection").put(collectionEntity)).put("negative",false)))
+            .put(new JSONObject().put("id","actual-collection-paths").put("epistemic","observed").put("sources",new JSONArray().put(collectionRoot))
+            .put("atom",new JSONObject().put("predicate","source_paths").put("arguments",new JSONArray().put(collectionEntity).put(actualPaths)).put("negative",false)));
+        JSONObject collectionSource=new JSONObject().put("sourceRoot",collectionRoot).put("sourceRevision","1").put("sourceSha256",collectionSha)
+            .put("kind","typed-observation").put("text",collectionText).put("facts",collectionFacts);
+        JSONObject collectionRequest=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project)
+            .put("conversation_id","structured-source-query").put("objectiveId","structured-source-question").put("requestId","structured-source-question")
+            .put("language","fr").put("text","Quels objets observe Collection ?");
+        JSONObject proposedCollection=runtime.converseReviewedEvidence(collectionRequest,null,new JSONArray().put(collectionSource),()->true,false,()->false);
+        JSONArray collectionChoices=proposedCollection.getJSONObject("capabilityPlans").getJSONArray("pendingReferenceChoices");
+        int pathsOption=0;
+        for(int i=0;i<collectionChoices.length();i++){
+            JSONObject option=collectionChoices.getJSONObject(i);JSONArray refs=option.getJSONArray("references");
+            for(int j=0;j<refs.length();j++)if("predicate".equals(refs.getJSONObject(j).opt("semanticRole"))&&"source_paths".equals(refs.getJSONObject(j).opt("candidateMeaning")))pathsOption=option.getInt("option");
+        }
+        check(pathsOption>0,"The actual structured source observation was not available to the native question");
+        JSONObject collectionAnswer=runtime.converseReviewedEvidence(new JSONObject(collectionRequest.toString()).put("objectiveId","structured-source-owner-choice")
+            .put("requestId","structured-source-owner-choice").put("language","auto").put("text","Option "+pathsOption),
+            proposedCollection.getJSONObject("context"),new JSONArray().put(collectionSource),()->true,false,()->false);
+        check("supported".equals(collectionAnswer.getJSONObject("answers").opt("status"))&&
+            "owner-selected-contextual-reference".equals(collectionAnswer.getJSONObject("contextInterpretation").opt("basis"))&&
+            !collectionAnswer.getBoolean("externalEffectsAuthorized"),"Actual native structured proof did not resolve the original question");
+        String collectionReply=ControlCognitivePresentation.interaction(collectionAnswer).text();
+        check(collectionReply.contains("src/old.py")&&collectionReply.contains("src/shared.py")&&collectionReply.contains("matches are supported"),
+            "Chat lost genuinely proved structured path values");
         // A selected image is translated by its real measurement code into
         // typed observations in exactly the same native workspace as other sources.
         byte[] sample={0,0,0,-1,-1,-1,0,0,0,-1,-1,-1};

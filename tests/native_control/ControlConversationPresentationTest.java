@@ -28,7 +28,34 @@ public final class ControlConversationPresentationTest {
         check(before.equals(value.toString()),"Presentation mutated the evidence receipt");
         return chat.toLowerCase(java.util.Locale.ROOT);
     }
+    private static void structuredProof()throws Exception{
+        JSONObject pattern=new JSONObject().put("predicate","comparison_left_only_paths").put("arguments",new JSONArray().put("comparison")
+            .put(new JSONObject().put("files",new JSONObject().put("var","paths")))).put("negative",false);
+        JSONArray actualPaths=new JSONArray().put("src/old.py").put("src/other.py");
+        JSONObject atom=new JSONObject().put("predicate","comparison_left_only_paths").put("arguments",new JSONArray().put("comparison")
+            .put(new JSONObject().put("files",actualPaths))).put("negative",false);
+        JSONObject witness=new JSONObject().put("atom",atom).put("epistemic","observed").put("supportsRequestedPolarity",true)
+            .put("sources",new JSONArray().put("actual-source"));
+        JSONObject query=result("unresolved","supported",false)
+            .put("meaning",new JSONObject().put("act","query").put("composition","exact-source-reference/1").put("atoms",new JSONArray().put(pattern)))
+            .put("grounding",new JSONObject().put("utteranceSource","actual-question").put("worldEffectsExecuted",false))
+            .put("contextInterpretation",new JSONObject().put("schema","asterion.control.context-interpretation/1").put("state","inferred-read-only")
+                .put("utteranceSource","actual-question").put("basis","owner-confirmed-contextual-alias").put("symbolicallyVerified",true));
+        query.getJSONObject("answers").put("conjuncts",new JSONArray().put(new JSONObject().put("query",pattern).put("status","supported")))
+            .put("conflicts",new JSONArray()).put("solutions",new JSONArray().put(new JSONObject().put("bindings",new JSONObject().put("paths",actualPaths))
+                .put("evidence",new JSONArray().put(witness))));
+        String visible=ControlCognitivePresentation.interaction(query).text();
+        check(visible.contains("src/old.py")&&visible.contains("src/other.py")&&visible.contains("matches are supported"),"Actual structured path proof was not displayed");
+        JSONObject substituted=new JSONObject(query.toString());
+        substituted.getJSONObject("answers").getJSONArray("solutions").getJSONObject(0).getJSONObject("bindings").put("paths",new JSONArray().put("invented.py"));
+        String refused=ControlCognitivePresentation.interaction(substituted).text();
+        check(!refused.contains("invented.py")&&!refused.contains("src/old.py"),"Substituted structured value was displayed despite mismatched source proof");
+        JSONObject ungrounded=new JSONObject(query.toString());
+        ungrounded.getJSONObject("answers").getJSONArray("solutions").getJSONObject(0).getJSONObject("bindings").put("paths",new JSONArray().put(new JSONObject().put("var","hidden")));
+        check(!ControlCognitivePresentation.interaction(ungrounded).text().contains("hidden"),"Unresolved nested value was presented as a verified result");
+    }
     public static void main(String[] args)throws Exception{
+        structuredProof();
         JSONObject partial=result("suspended","supported",false).put("blockKind","resource-admission");
         String waiting=incomplete(partial);
         check("suspended".equals(ControlCognitiveResult.reply("cognition.converse",partial).state()),"Lost suspended task state");
