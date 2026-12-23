@@ -1030,6 +1030,39 @@ fn reviewed_browser_capture_retains_exact_origin_across_reasoning_and_rejects_re
     assert!(legacy["reviewedEvidence"]["sourceReceipts"][0].get("browserProvenance").is_none());
 }
 #[test]
+fn reviewed_source_negation_disputes_grounded_conditions_without_refuting_open_questions(){
+    let positive="Nexus reads source.";
+    let negative="Nexus does not read source.";
+    let record=|root:&str,body:&str|json!({"sourceRoot":root,"sourceRevision":"1","sourceSha256":asterion_store::persistence::hash(body.as_bytes()),
+        "kind":"document","text":body});
+    let mut q=request("Does Nexus read source?","owner/conditional-refutation");
+    q["reviewedSources"]=json!([record("reviewed/negative",negative)]);
+    let result=finish(q.clone(),19);
+    assert_eq!(result["answers"]["status"],"conditional","{}",brief(&result));
+    assert_eq!(result["answers"]["conditionalSolutions"],json!([]));
+    let contrary=&result["answers"]["conditionalRefutations"][0];
+    assert_eq!(contrary["queryIndex"],0);
+    assert_eq!(contrary["evidence"]["atom"]["negative"],true);
+    let source_roots=contrary["evidence"]["sources"].as_array().unwrap();
+    // Original document plus the actual acquired linguistic evidence are
+    // retained, rather than deleting the grammar's provenance.
+    assert!(source_roots.contains(&json!("reviewed/negative")));
+    assert!(!source_roots.contains(&json!("reviewed/positive")));
+    assert_eq!(result["objectiveComplete"],false);
+    assert!(result["answer"].as_str().unwrap().contains("not independently established"));
+    q["reviewedSources"].as_array_mut().unwrap().push(record("reviewed/positive",positive));
+    let disputed=finish(q,20000);
+    assert_eq!(disputed["answers"]["conditionalSolutions"].as_array().unwrap().len(),1);
+    assert_eq!(disputed["answers"]["conditionalRefutations"].as_array().unwrap().len(),1);
+    assert_eq!(disputed["objectiveComplete"],false);
+    assert!(disputed["answer"].as_str().unwrap().contains("contrary evidence"));
+    let mut open=request("What does Nexus read?","owner/conditional-open-question");
+    open["reviewedSources"]=json!([record("reviewed/negative",negative)]);
+    let unresolved=finish(open,20000);
+    assert_eq!(unresolved["answers"]["status"],"unknown");
+    assert_eq!(unresolved["objectiveComplete"],false);
+}
+#[test]
 fn reviewed_source_revocation_removes_pending_external_text(){
     use control_intelligence::voice::scorer::sha256;
     let doc="Nexus reads source. Distinct private fixture delta seventeen.";

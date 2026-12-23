@@ -104,6 +104,25 @@ impl Evidence{
             reviewed
         }).cloned().collect()
     }
+    pub(super) fn reviewed_query_opposites(&self,queries:&[Atom],answer:&Value)->Vec<Value>{
+        if answer["closureComplete"]!=true{return vec![];}
+        let roots=self.roots().collect::<BTreeSet<_>>();
+        let mut result=Vec::new();
+        for (index,(query,summary)) in queries.iter().zip(answer["conjuncts"].as_array().into_iter().flatten()).enumerate(){
+            // An existential/open question is not refuted by one excluded
+            // value. Only a completely grounded condition may be disputed.
+            if query.arguments.iter().any(|term|!semantic::variables(term).is_empty()){continue;}
+            let opposite=json!(query.opposite());
+            for witness in summary["conditional"].as_array().into_iter().flatten(){
+                if witness["atom"]==opposite&&witness["epistemic"]=="hypothesis"&&witness["supportsRequestedPolarity"]==false&&
+                    witness["sources"].as_array().is_some_and(|sources|sources.iter().any(|source|
+                        source.as_str().is_some_and(|root|roots.contains(root)))){
+                    result.push(json!({"queryIndex":index,"evidence":witness,"sourceTruthIndependentlyEstablished":false}));
+                }
+            }
+        }
+        result
+    }
     pub(super) fn valid_cursor(&self)->bool{self.cursor<=self.sources.len()&&self.receipts.len()==self.cursor}
     pub(super) fn progress(&self)->Value{
         json!({"sourcesTotal":self.sources.len(),"sourcesIntegrated":self.cursor,"sourceReceipts":self.receipts,

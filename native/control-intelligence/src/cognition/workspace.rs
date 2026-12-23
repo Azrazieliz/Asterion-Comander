@@ -1395,9 +1395,11 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             if result["complete"]==true{
                 s.pending=None;
                 let rows=s.evidence.reviewed_query_rows(&result["answer"]);
-                if !rows.is_empty(){
+                let opposites=s.evidence.reviewed_query_opposites(&queries,&result["answer"]);
+                if !rows.is_empty()||!opposites.is_empty(){
                     s.answers["status"]=json!("conditional");
                     s.answers["conditionalSolutions"]=json!(rows);
+                    s.answers["conditionalRefutations"]=json!(opposites);
                     s.answers["reviewedSourceQuery"]=json!({"schema":"asterion.control.reviewed-source-query/1",
                         "sourceTruthIndependentlyEstablished":false,"independentFactualSearch":"unknown"});
                 }
@@ -1420,6 +1422,10 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                         let atom=evidence["atom"].clone();let key=digest("control.communicated.atom",&atom)?;
                         if seen.insert(key){s.response_meanings.push(json!({"act":"assert","atoms":[atom]}));}
                     }
+                }
+                for row in s.answers["conditionalRefutations"].as_array().into_iter().flatten(){
+                    let atom=row["evidence"]["atom"].clone();let key=digest("control.communicated.atom",&atom)?;
+                    if seen.insert(key){s.response_meanings.push(json!({"act":"assert","atoms":[atom]}));}
                 }
             }else if s.answers["status"]=="supported"{
                 for solution in s.answers["solutions"].as_array().ok_or("E_INVARIANT: query solutions")?{
@@ -1623,7 +1629,9 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut answer=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
     if !answer.is_empty()&&s.answers["reviewedSourceQuery"].is_object(){
         let contrary=s.answers["conditionalSolutions"].as_array().into_iter().flatten().any(|row|
-            row["contraryEvidence"].as_array().is_some_and(|e|!e.is_empty()));
+            row["contraryEvidence"].as_array().is_some_and(|e|!e.is_empty()))||
+            s.answers["conditionalSolutions"].as_array().is_some_and(|rows|!rows.is_empty())&&
+            s.answers["conditionalRefutations"].as_array().is_some_and(|rows|!rows.is_empty());
         answer=format!("{}\n{answer}",if contrary{
             "Reviewed source claims (not independently established; contrary evidence also exists):"
         }else{"Reviewed source claims (not independently established):"});

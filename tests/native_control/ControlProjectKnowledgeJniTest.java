@@ -147,6 +147,18 @@ public final class ControlProjectKnowledgeJniTest{
         check(follow.getJSONObject("context").getJSONObject("knowledge").getJSONArray("bases").toString().contains("sample_luma_moments"),
             "Image observations did not survive the scoped follow-up");
         check(!follow.getBoolean("externalEffectsAuthorized"),"Measured evidence gained external action authority");
+        String negativeText="Nexus does not read source.";
+        String negativeDigest=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(negativeText.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        JSONObject negativeSource=new JSONObject().put("sourceRoot","reviewed/negative-claim").put("sourceRevision","1")
+            .put("sourceSha256",negativeDigest).put("kind","document").put("text",negativeText);
+        JSONObject negativeRequest=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project)
+            .put("objectiveId","reviewed-negative").put("requestId","reviewed-negative").put("conversation_id","reviewed-negative")
+            .put("language","en").put("text","Does Nexus read source?");
+        JSONObject negative=runtime.converseReviewedEvidence(negativeRequest,null,new JSONArray().put(negativeSource),()->true,false,()->false);
+        ControlCognitivePresentation.Reply negativeReply=ControlCognitivePresentation.interaction(negative);
+        check(negative.getJSONObject("answers").getJSONArray("conditionalRefutations").length()==1&&!negative.getBoolean("objectiveComplete")&&
+            "unresolved".equals(negativeReply.state())&&negativeReply.text().contains("dispute")&&negativeReply.text().contains("not independently verified"),
+            "Contrary original source claim was lost or treated as established world refutation: "+negativeReply);
         String identifierText="Original observed identifier Nova.";
         String identifierDigest=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(identifierText.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
         String identifierRoot="reviewed/actual-nova";

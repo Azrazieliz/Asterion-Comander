@@ -981,10 +981,11 @@ public final class ControlCognitivePresentation {
             !Boolean.FALSE.equals(reviewed.opt("sourceTruthIndependentlyEstablished"))||
             !Boolean.FALSE.equals(reviewed.opt("externalEffectsAuthorized")))return null;
         JSONArray atoms=meaning.optJSONArray("atoms"),rows=answers.optJSONArray("conditionalSolutions"),
+            refutations=answers.optJSONArray("conditionalRefutations"),
             receipts=reviewed.optJSONArray("sourceReceipts"),established=answers.optJSONArray("solutions");
         InterpretedQuestion question=interpretedQuestion(meaning);
-        if(atoms==null||question==null||rows==null||rows.length()==0||receipts==null||receipts.length()==0||
-            established==null||established.length()!=0)return null;
+        if(atoms==null||question==null||rows==null||(rows.length()==0&&(refutations==null||refutations.length()==0))||
+            receipts==null||receipts.length()==0||established==null||established.length()!=0)return null;
         java.util.HashMap<String,Integer> roots=new java.util.HashMap<>();
         for(int i=0;i<receipts.length();i++){
             JSONObject row=receipts.optJSONObject(i);
@@ -1023,6 +1024,27 @@ public final class ControlCognitivePresentation {
             String finding=bindings.length()==0?"The requested condition is supported by source claims":values.toString();
             findings.add("• "+finding+" (reviewed source "+used+")");
             opposed|=contrary.length()>0;
+        }
+        for(int i=0;refutations!=null&&i<refutations.length();i++){
+            JSONObject row=refutations.optJSONObject(i),witness=row==null?null:row.optJSONObject("evidence");
+            int index=row==null?-1:row.optInt("queryIndex",-1);
+            JSONObject query=index<0?null:atoms.optJSONObject(index),actual=witness==null?null:witness.optJSONObject("atom");
+            if(query==null||actual==null||!scalarAtom(query)||!"hypothesis".equals(witness.opt("epistemic"))||
+                !Boolean.FALSE.equals(witness.opt("supportsRequestedPolarity"))||
+                !Boolean.FALSE.equals(row.opt("sourceTruthIndependentlyEstablished")))return null;
+            try{
+                JSONObject opposite=new JSONObject(query.toString()).put("negative",!query.optBoolean("negative"));
+                if(!matchesInterpretedAtom(opposite,actual,new JSONObject()))return null;
+            }catch(Exception invalid){return null;}
+            java.util.TreeSet<Integer> used=new java.util.TreeSet<>();
+            JSONArray sources=witness.optJSONArray("sources");
+            for(int j=0;sources!=null&&j<sources.length();j++){
+                Integer number=roots.get(sources.optString(j));if(number!=null)used.add(number);
+            }
+            if(used.isEmpty())return null;
+            String detail=atoms.length()==1?"the requested condition":"condition "+(index+1);
+            findings.add("• Source claims dispute "+detail+" (reviewed source "+used+")");
+            opposed|=rows.length()>0;
         }
         return inertAnswer("The reviewed sources suggest:\n"+String.join("\n",findings)+
             (opposed?"\nContrary evidence also exists; I can’t resolve the disagreement.":"")+
