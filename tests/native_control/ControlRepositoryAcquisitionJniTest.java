@@ -270,6 +270,28 @@ public final class ControlRepositoryAcquisitionJniTest {
         ControlLanguageTrial.ReviewedModel bulkModel=runtime.reviewedNativeModel("Repository integration","original-contract-chat",bulkId,ControlCognitiveTasks.requestSha256(bulk),bulk.getJSONObject("model").getString("revision"));
         check(bulkModel.current(),"Bulk acquired source mechanism was unavailable through reviewed model integration");
         String bulkRevision=bulk.getJSONObject("model").getString("revision");
+        JSONObject importedDoc=runtime.execute(new JSONObject().put("operation","source.acquire").put("project","Repository integration")
+            .put("content","Nexus reads source.").put("title","Original design notes.txt").put("uri","owner:original-design").put("retention","project"));
+        String docRoot=importedDoc.getString("source_id");
+        if(importedDoc.has("analysis_task_id"))await(work,importedDoc.getString("analysis_task_id"));
+        JSONObject refresh=runtime.submitProjectModelAcquisition(bulkId,bulkRevision);
+        check(refresh.getJSONArray("queued").length()==1&&refresh.getJSONArray("unavailable").length()==0,
+            "Project-wide model refresh failed to queue exact retained original document");
+        String modelDocId=refresh.getJSONArray("queued").getString(0);
+        JSONObject modelDocTask=await(work,modelDocId);
+        if(!modelDocTask.has("result"))throw new AssertionError("Model-scoped document analysis failed: "+modelDocTask.opt("status")+" / "+modelDocTask.opt("error"));
+        JSONObject modelDoc=modelDocTask.getJSONObject("result");
+        check(bulkRevision.equals(modelDoc.opt("modelRevision"))&&modelDoc.getBoolean("conditionalClaimsRetained"),
+            "Original project document was not actually interpreted with the exact selected native model");
+        String modelDocRecord=modelDoc.getString("conditionalRecordId");
+        JSONObject knowledgeRequest=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project","Repository integration")
+            .put("conversation_id","original-contract-chat").put("objectiveId","reviewed-model-document").put("requestId","reviewed-model-document")
+            .put("language","en").put("text","What does Nexus read?");
+        JSONObject modelKnowledge=runtime.converseReviewedEvidence(knowledgeRequest,null,new JSONArray(),()->true,true,()->false,bulkModel);
+        check(modelKnowledge.optInt("reviewedProjectClaimCount")==1&&modelKnowledge.getJSONObject("context").getJSONObject("knowledge").getJSONArray("bases").toString().contains(docRoot)&&
+            !modelKnowledge.getBoolean("externalEffectsAuthorized")&&!modelKnowledge.getBoolean("objectiveComplete"),
+            "Selected native model's exact project Knowledge did not reach ordinary reviewed reasoning");
+
         String repeatedBulkId=runtime.submitRepositoryConceptAcquisition(correctIndex,correctIndexed.getString("snapshotDigest"),"en",bulkId,bulkRevision);
         JSONObject repeatedBulk=await(work,repeatedBulkId).getJSONObject("result");
         check("unresolved".equals(repeatedBulk.opt("state"))&&repeatedBulk.optInt("acquiredConcepts",-1)==0&&
@@ -278,6 +300,12 @@ public final class ControlRepositoryAcquisitionJniTest {
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",correctHeld.sourceId()));
         check(!learnedModel.current(),"Revoking an original independent test left the source-authored mechanism available");
         check(!bulkModel.current(),"Revoking an original independent source left bulk acquired concepts available");
+        JSONObject afterRevocation=runtime.snapshot();
+        check(afterRevocation.getJSONObject("sources").has(docRoot)&&!afterRevocation.getJSONObject("records").has(modelDocRecord),
+            "Revoked model evidence left dependent project claims accessible or deleted the independent original document");
+        boolean staleModelContext=false;try{runtime.converseReviewedEvidence(new JSONObject(knowledgeRequest.toString()).put("objectiveId","revoked-model-context").put("requestId","revoked-model-context"),
+            modelKnowledge.getJSONObject("context"),new JSONArray(),()->true,true,()->false);}
+        catch(SecurityException expected){staleModelContext=true;}check(staleModelContext,"Inherited reviewed model and document context survived source revocation");
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",rustHeld.sourceId()));
         boolean rustContractRevoked=false;try{work.task(rustContractRepair);}catch(IllegalArgumentException expected){rustContractRevoked=true;}
         check(rustContractRevoked,"Revoked original Rust test contract left repair accessible");

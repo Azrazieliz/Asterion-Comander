@@ -51,15 +51,24 @@ final class ControlProjectKnowledge{
             !source.optString("conversation_id","").isEmpty()||!root.equals(source.opt("id"))||
             !value.getString("sourceRevision").equals(source.opt("revision"))||!value.getString("sourceSha256").equals(source.opt("sha256")))
             throw new SecurityException("project_knowledge_original_revision_revoked");
-        return new JSONObject().put("recordId",expected).put("sourceRoot",root).put("sourceRevision",value.getString("sourceRevision"))
+        JSONObject pin=new JSONObject().put("recordId",expected).put("sourceRoot",root).put("sourceRevision",value.getString("sourceRevision"))
             .put("sourceSha256",value.getString("sourceSha256")).put("recordDigest",recordDigest).put("modelRevision",modelRevision);
+        if(value.has("modelTaskId"))for(String field:new String[]{"modelTaskId","modelResultDigest","modelDigest"})pin.put(field,value.getString(field));
+        return pin;
+    }
+    private static boolean modelScope(JSONObject value,String modelTaskId,String resultDigest,String modelDigest){
+        return !value.has("modelTaskId")||!modelTaskId.isEmpty()&&modelTaskId.equals(value.opt("modelTaskId"))&&
+            resultDigest.equals(value.opt("modelResultDigest"))&&modelDigest.equals(value.opt("modelDigest"));
     }
     static Set<String> validatePins(JSONObject snapshot,JSONArray pins,String project,String modelRevision)throws Exception{
+        return validateReviewedPins(snapshot,pins,project,modelRevision,"","","");
+    }
+    static Set<String> validateReviewedPins(JSONObject snapshot,JSONArray pins,String project,String modelRevision,String modelTaskId,String resultDigest,String modelDigest)throws Exception{
         Set<String> roots=new HashSet<>();JSONObject records=snapshot.getJSONObject("records");
         for(int i=0;pins!=null&&i<pins.length();i++){
             JSONObject pin=pins.getJSONObject(i);
             JSONObject actual=verifyRecord(snapshot,records.optJSONObject(pin.getString("recordId")),project,modelRevision);
-            if(!ControlCognitiveTasks.requestSha256(pin).equals(ControlCognitiveTasks.requestSha256(actual))||!roots.add(pin.getString("sourceRoot")))
+            if(!modelScope(actual,modelTaskId,resultDigest,modelDigest)||!ControlCognitiveTasks.requestSha256(pin).equals(ControlCognitiveTasks.requestSha256(actual))||!roots.add(pin.getString("sourceRoot")))
                 throw new SecurityException("project_knowledge_pin_revoked_or_changed");
         }
         return roots;
@@ -92,7 +101,11 @@ final class ControlProjectKnowledge{
         }
     }
     static Admission prepare(JSONObject snapshot,String project,String modelRevision,Set<String> grammar,JSONArray prior)throws Exception{
-        Set<String> roots=validatePins(snapshot,prior,project,modelRevision);
+        return prepareReviewed(snapshot,project,modelRevision,grammar,prior,"","","");
+    }
+    static Admission prepareReviewed(JSONObject snapshot,String project,String modelRevision,Set<String> grammar,JSONArray prior,
+                                     String modelTaskId,String resultDigest,String modelDigest)throws Exception{
+        Set<String> roots=validateReviewedPins(snapshot,prior,project,modelRevision,modelTaskId,resultDigest,modelDigest);
         JSONArray newPins=new JSONArray(),evidence=new JSONArray();
         JSONObject records=snapshot.getJSONObject("records");ArrayList<String> ids=new ArrayList<>();
         records.keys().forEachRemaining(ids::add);ids.sort(String::compareTo);
@@ -102,7 +115,7 @@ final class ControlProjectKnowledge{
             JSONObject row=records.optJSONObject(id),value=row==null?null:row.optJSONObject("value");
             if(row==null||value==null||!row.optBoolean("active",true)||!PREDICATE.equals(row.opt("predicate"))||
                 !project.equals(row.opt("project"))||!modelRevision.equals(value.opt("modelRevision"))||
-                !("project:"+project).equals(row.opt("scope"))||priorRecords.contains(id))continue;
+                !("project:"+project).equals(row.opt("scope"))||priorRecords.contains(id)||!modelScope(value,modelTaskId,resultDigest,modelDigest))continue;
             JSONObject pin=verifyRecord(snapshot,row,project,modelRevision);String root=pin.getString("sourceRoot");
             if(!roots.add(root))throw new SecurityException("conflicting_project_claim_revisions");
             JSONArray facts=value.getJSONArray("facts"),rules=value.getJSONArray("rules");

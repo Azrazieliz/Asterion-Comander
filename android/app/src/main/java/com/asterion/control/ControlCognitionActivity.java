@@ -747,8 +747,15 @@ public final class ControlCognitionActivity extends Activity {
                 addAction(actions,"Evaluate native model",()->{
                     if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)trialLanguageModel(id,revision);
                 });
-                if(ControlLanguageTrial.supportedModelResult(report))
+                if(ControlLanguageTrial.supportedModelResult(report)){
                     addAction(actions,"Extend language",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)integrateLanguageModel(id,revision,report);});
+                    addAction(actions,"Refresh project Knowledge",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)
+                        new AlertDialog.Builder(this).setTitle("Interpret retained project documents with this model")
+                            .setMessage("Re-read original project documents under this exact retained native model. New claims remain source-attributed hypotheses; other model revisions and original sources are unchanged.")
+                            .setNegativeButton("Cancel",null).setPositiveButton("Refresh",(d,w)->perform(()->runtime.submitProjectModelAcquisition(id,revision),r->{
+                                toast(r.optJSONArray("queued").length()+" document objectives queued; "+r.optInt("alreadyCurrent")+" already current.");refresh();
+                            })).show();});
+                }
             }
         }
         if("cognition.plan.learn".equals(operation)&&("completed".equals(status)||"blocked".equals(status))&&WorkLinks.published(task)&&result instanceof JSONObject transition&&

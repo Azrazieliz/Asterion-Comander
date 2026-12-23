@@ -282,6 +282,8 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             for(String field:new String[]{"baseModelTaskId","contractTaskId","groundedFromContractsTaskId","groundedFromExecutionTaskId","maintenanceTaskId","indexedFromTaskId"})
                 if(removed.contains(request.optString(field,"")))return true;
         }
+        if(request!=null&&ControlDocumentAcquisition.hasModel(request)&&Boolean.TRUE.equals(request.opt("ownerDocumentModelPermission")))
+            return removed.contains(request.optString("documentModelTaskId",""));
         if(request!=null&&ControlLanguageTrial.Integration.retained(request)&&Boolean.TRUE.equals(request.opt("ownerLanguageIntegrationPermission")))
             return removed.contains(request.optString("candidateTaskId",""));
         return request!=null&&"cognition.interact".equals(request.opt("operation"))&&

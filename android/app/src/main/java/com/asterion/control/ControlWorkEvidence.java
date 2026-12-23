@@ -18,7 +18,8 @@ final class ControlWorkEvidence {
                     ControlRepositoryAcquisition.validateGroundingCurrent(tasks,store,request);
                     ControlRepositoryAcquisition.validateContractCurrent(tasks,store,request);
                 }
-                if(ControlDocumentAcquisition.retained(request))ControlDocumentAcquisition.validateCurrent(store,request);
+                if(ControlDocumentAcquisition.retained(request)){ControlDocumentAcquisition.validateCurrent(store,request);
+                    if(ControlDocumentAcquisition.hasModel(request))ControlDocumentAcquisition.hydrateModel(tasks,store,request);}
                 if(ControlCorpusAcquisition.retained(request))ControlCorpusAcquisition.validateCurrent(store,request);
                 if(ControlLanguageTrial.retained(request))ControlLanguageTrial.validateCurrent(tasks,store,request);
                 if(ControlLanguageTrial.TransitionTrial.retained(request))ControlLanguageTrial.TransitionTrial.current(tasks,store,request);

@@ -64,6 +64,16 @@ public final class ControlProjectKnowledgeJniTest{
         check(claims(repeated,root)==claims(first,root),"Repeated same-project query duplicated source claims");
         JSONObject foreign=question(runtime,"Separate project","knowledge-foreign");
         check(claims(foreign,root)==0,"Project knowledge crossed scope");
+        JSONObject mixedRequest=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project)
+            .put("conversation_id","reviewed-project-new").put("objectiveId","reviewed-project-new").put("requestId","reviewed-project-new")
+            .put("language","en").put("text","What does Nexus read?");
+        JSONObject mixed=runtime.converseReviewedEvidence(mixedRequest,null,new JSONArray(),()->true,true,()->false);
+        check(claims(mixed,root)==claims(first,root)&&mixed.optInt("reviewedProjectClaimCount")==1&&
+            !mixed.getBoolean("externalEffectsAuthorized"),"New reviewed conversation disconnected exact project Knowledge");
+        JSONObject mixedPrior=mixed.getJSONObject("context");
+        JSONObject mixedAgain=runtime.converseReviewedEvidence(new JSONObject(mixedRequest.toString()).put("objectiveId","reviewed-project-next")
+            .put("requestId","reviewed-project-next"),mixedPrior,new JSONArray(),()->true,true,()->false);
+        check(claims(mixedAgain,root)==claims(first,root),"Reviewed project follow-up duplicated or lost conditional claims");
         JSONObject pinned=cognition(runtime).reviewedContext(project,"knowledge-one");
         check(pinned!=null&&pinned.has("reviewedCanonicalRecord"),"Reviewed canonical context did not retain an exact lease");
         boolean refused=false;try{
@@ -76,6 +86,10 @@ public final class ControlProjectKnowledgeJniTest{
         refused=false;try{cognition(runtime).validateReviewedContextPin(pinned,project,"knowledge-one");}
         catch(SecurityException expected){refused=true;}
         check(refused,"Revocation left a prior reviewed context lease valid");
+        refused=false;try{runtime.converseReviewedEvidence(new JSONObject(mixedRequest.toString()).put("objectiveId","reviewed-project-after-forget")
+            .put("requestId","reviewed-project-after-forget"),mixedPrior,new JSONArray(),()->true,true,()->false);}
+        catch(SecurityException expected){refused=true;}
+        check(refused,"Revoked project knowledge remained usable in previously reviewed shared context");
         JSONObject after=question(runtime,project,"knowledge-after-forget");
         check(claims(after,root)==0,"Forgotten conditional claims were silently reacquired from stale context");
         // A selected image is translated by its real measurement code into

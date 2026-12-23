@@ -101,6 +101,10 @@ public final class ControlCognitionRuntime {
             if(ControlDocumentAcquisition.retained(request)){
                 if(request.has("sourceText"))throw new SecurityException("retained_document_source_must_be_host_loaded");
                 request.put("sourceText",ControlDocumentAcquisition.hydrate(cognition,request));
+                if(ControlDocumentAcquisition.hasModel(request)){
+                    if(request.has("model"))throw new SecurityException("retained_document_model_must_be_host_loaded");
+                    request.put("model",ControlDocumentAcquisition.hydrateModel(tasks,cognition,request));
+                }
             }
             if(ControlCorpusAcquisition.retained(request)){
                 if(request.has("documents"))throw new SecurityException("retained_corpus_sources_must_be_host_loaded");
@@ -136,14 +140,16 @@ public final class ControlCognitionRuntime {
             JSONObject result=operation.equals("competence.construct")?constructCompetence(request,execution):
                 operation.equals(ControlNativeCognition.OPERATION)?nativeCognition.run(request,execution,quantum->conversationQuantum(request,quantum,null)):
                 operation.startsWith("cognition.")?ControlNativeCognition.runComputation(request,execution,quantum->{
-                    if(ControlDocumentAcquisition.retained(request))ControlDocumentAcquisition.validateCurrent(cognition,request);
+                    if(ControlDocumentAcquisition.retained(request)){ControlDocumentAcquisition.validateCurrent(cognition,request);
+                        if(ControlDocumentAcquisition.hasModel(request))ControlDocumentAcquisition.hydrateModel(tasks,cognition,request);}
                     if(ControlCorpusAcquisition.retained(request))ControlCorpusAcquisition.validateCurrent(cognition,request);
                     if(ControlRepositoryAcquisition.retained(request)){ControlRepositoryAcquisition.validateCurrent(cognition,request);ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);ControlRepositoryAcquisition.validateContractCurrent(tasks,cognition,request);}
                     if(ControlLanguageTrial.retained(request))ControlLanguageTrial.validateCurrent(tasks,cognition,request);
                     if(ControlLanguageTrial.Integration.retained(request))ControlLanguageTrial.validateModelLineage(tasks,cognition,request);
                     if(ControlLanguageTrial.TransitionTrial.retained(request))ControlLanguageTrial.TransitionTrial.verifyQuantum(quantum,ControlLanguageTrial.TransitionTrial.current(tasks,cognition,request));
                     JSONObject returned=cognitiveQuantum(quantum);
-                    if(ControlDocumentAcquisition.retained(request))ControlDocumentAcquisition.validateCurrent(cognition,request);
+                    if(ControlDocumentAcquisition.retained(request)){ControlDocumentAcquisition.validateCurrent(cognition,request);
+                        if(ControlDocumentAcquisition.hasModel(request))ControlDocumentAcquisition.hydrateModel(tasks,cognition,request);}
                     if(ControlCorpusAcquisition.retained(request))ControlCorpusAcquisition.validateCurrent(cognition,request);
                     if(ControlRepositoryAcquisition.retained(request)){ControlRepositoryAcquisition.validateCurrent(cognition,request);ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);ControlRepositoryAcquisition.validateContractCurrent(tasks,cognition,request);}
                     if(ControlLanguageTrial.retained(request))ControlLanguageTrial.validateCurrent(tasks,cognition,request);
@@ -166,7 +172,9 @@ public final class ControlCognitionRuntime {
             if(ControlDocumentAcquisition.retained(request)&&!execution.nativeYieldRequested()){
                 JSONObject record=ControlDocumentAcquisition.conditionalRecord(request,result);
                 if(record!=null){
-                    ControlDocumentAcquisition.validateCurrent(cognition,request);execution.checkCancelled();
+                    ControlDocumentAcquisition.validateCurrent(cognition,request);
+                    if(ControlDocumentAcquisition.hasModel(request))ControlDocumentAcquisition.hydrateModel(tasks,cognition,request);
+                    execution.checkCancelled();
                     String conversation=request.optString("conversation_id","");
                     String scope=conversation.isEmpty()?"project:"+request.getString("project"):"conversation:"+conversation;
                     JSONObject receipt=cognition.apply("memory.put",record,scope);
@@ -445,6 +453,31 @@ public final class ControlCognitionRuntime {
         JSONObject request=ControlRepositoryAcquisition.assemblyRequest(tasks,cognition,maintenanceId,digest);
         return submit(new JSONObject().put("objective","Assemble isolated assessed repository repairs and recheck original contracts").put("request",request),false,true);
     }
+    String submitDocumentModelAcquisition(String sourceId,String modelTaskId,String revision)throws Exception{
+        JSONObject request=ControlDocumentAcquisition.modelRequest(tasks,cognition,sourceId,modelTaskId,revision);
+        return submit(new JSONObject().put("objective","Reacquire retained document Knowledge with reviewed source model").put("request",request),false,false,true);
+    }
+    JSONObject submitProjectModelAcquisition(String modelTaskId,String revision)throws Exception{
+        JSONObject candidate=ControlLanguageTrial.candidate(tasks,modelTaskId,revision),request=candidate.getJSONObject("request"),result=candidate.getJSONObject("result");
+        if(!ControlLanguageTrial.supportedModelResult(result))throw new SecurityException("Select supported original model evidence");
+        ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);
+        String project=request.optString("project","General");
+        JSONObject records=cognition.metadataSnapshot().getJSONObject("records");
+        java.util.Set<String> all=new java.util.TreeSet<>(),current=new java.util.HashSet<>();
+        for(java.util.Iterator<String> it=records.keys();it.hasNext();){
+            JSONObject row=records.getJSONObject(it.next()),value=row.optJSONObject("value");
+            if(!ControlProjectKnowledge.PREDICATE.equals(row.opt("predicate"))||!row.optBoolean("active",true)||
+                !project.equals(row.opt("project"))||!("project:"+project).equals(row.opt("scope"))||value==null)continue;
+            String root=value.optString("sourceRoot","");if(root.isBlank())continue;all.add(root);
+            if(modelTaskId.equals(value.opt("modelTaskId"))&&revision.equals(value.opt("modelRevision")))current.add(root);
+        }
+        JSONArray queued=new JSONArray(),unavailable=new JSONArray();
+        for(String root:all)if(!current.contains(root)){
+            try{queued.put(submitDocumentModelAcquisition(root,modelTaskId,revision));}
+            catch(SecurityException missing){unavailable.put(root);}
+        }
+        return new JSONObject().put("queued",queued).put("alreadyCurrent",current.size()).put("unavailable",unavailable);
+    }
     String submitRepositoryConceptAcquisition(String indexId,String digest,String language,String baseTaskId,String baseRevision)throws Exception{
         JSONObject request=ControlRepositoryAcquisition.bulkGroundingRequest(tasks,cognition,indexId,digest,language,baseTaskId,baseRevision);
         return submit(new JSONObject().put("objective","Acquire reusable native mechanisms from original repository contracts").put("request",request),false,true);
@@ -524,8 +557,12 @@ public final class ControlCognitionRuntime {
         }
         if(operation.startsWith("cognition."))request.put("operation",operation);
         if(ControlDocumentAcquisition.retained(request)){
-            if(request.has("sourceText"))throw new SecurityException("retained_document_source_must_be_host_loaded");
+            if(request.has("sourceText")||request.has("model"))throw new SecurityException("retained_document_source_and_model_must_be_host_loaded");
             ControlDocumentAcquisition.hydrate(cognition,request);
+            if(ControlDocumentAcquisition.hasModel(request)){
+                if(!trialAuthority)throw new SecurityException("retained_document_model_requires_owner_admission");
+                ControlDocumentAcquisition.hydrateModel(tasks,cognition,request);
+            }
         }
         // This closure is host-authored, including for generic computations
         // whose input already contains copied values from retained records.
@@ -668,6 +705,11 @@ public final class ControlCognitionRuntime {
                     if(value!=null)bytes=Math.addExact(bytes,value.toString().getBytes(StandardCharsets.UTF_8).length);
                 }
             }catch(Exception unavailable){/* The exact admission path revalidates the store. */}
+        }
+        if(ControlDocumentAcquisition.hasModel(request)&&!request.has("model")){
+            long extent=request.optLong("documentModelBytes",-1);
+            if(extent<1||extent>Long.MAX_VALUE-bytes)return -1;
+            bytes+=extent;
         }
         if(ControlDocumentAcquisition.retained(request)&&!request.has("sourceText")){
             long extent=request.optLong("sourceBytes",-1);
@@ -895,22 +937,72 @@ public final class ControlCognitionRuntime {
             context=nativeCognition.reviewedContext(request.optString("project","General"),request.getString("conversation_id"));
         final JSONObject pinnedContext=context;
         String project=request.optString("project","General"),conversation=request.getString("conversation_id");
-        if(reviewedModel!=null&&(!project.equals(reviewedModel.lease().project())||!conversation.equals(reviewedModel.lease().conversation())))
+        ControlLanguageTrial.ReviewedModel selected=reviewedModel;
+        if(selected==null&&context!=null&&context.has("reviewedNativeModelTaskId")){
+            try{selected=ControlLanguageTrial.reviewedModel(tasks,cognition,project,conversation,context.getString("reviewedNativeModelTaskId"),
+                context.getString("reviewedNativeModelResultDigest"),context.getString("modelRevision"));}
+            catch(IllegalArgumentException unavailable){throw new SecurityException("reviewed_native_model_revoked_or_changed",unavailable);}
+            if(context.optJSONObject("model")!=null&&!selected.modelDigest().equals(ControlCognitiveTasks.requestSha256(context.getJSONObject("model"))))
+                throw new SecurityException("reviewed_native_model_context_changed");
+        }
+        final ControlLanguageTrial.ReviewedModel selectedModel=selected;
+        if(selectedModel!=null&&(!project.equals(selectedModel.lease().project())||!conversation.equals(selectedModel.lease().conversation())))
             throw new SecurityException("reviewed_native_model_scope");
-        final JSONObject activeModel=reviewedModel==null?(context==null?null:context.optJSONObject("model")):reviewedModel.model();
+        final String modelTaskId=selectedModel==null?"":selectedModel.lease().id(),modelResultDigest=selectedModel==null?"":selectedModel.lease().digest(),
+            modelDigest=selectedModel==null?"":selectedModel.modelDigest();
+        JSONObject model=selectedModel==null?(context==null?null:context.optJSONObject("model")):selectedModel.model();
+        JSONArray priorProjectPins=context==null?null:context.optJSONArray("reviewedProjectClaimPins");
+        if(model==null&&(useSavedContext||priorProjectPins!=null)){
+            // Resolve the actual local bootstrap revision, rather than
+            // assuming project claims were interpreted by the selected model.
+            model=cognitiveQuantum(new JSONObject().put("operation","cognition.language.bootstrap")).getJSONObject("model");
+        }
+        final JSONObject activeModel=model;
+        final String projectModelRevision=model==null?"":model.getString("revision");
+        JSONArray adoptedPins=new JSONArray();
+        if(useSavedContext||priorProjectPins!=null){
+            if(priorProjectPins!=null&&!projectModelRevision.equals(context.opt("reviewedProjectClaimModelRevision")))
+                throw new SecurityException("reviewed_project_knowledge_model_changed");
+            if(priorProjectPins==null&&context!=null&&projectModelRevision.equals(context.opt("modelRevision")))
+                priorProjectPins=context.optJSONArray("projectKnowledgePins");
+            if(useSavedContext){
+                ControlProjectKnowledge.Admission knowledge=ControlProjectKnowledge.prepareReviewed(cognition.metadataSnapshot(),project,projectModelRevision,
+                    ControlNativeCognition.languageSources(model),priorProjectPins,modelTaskId,modelResultDigest,modelDigest);
+                adoptedPins=knowledge.pins();
+                JSONArray combined=new JSONArray();java.util.HashSet<String> roots=new java.util.HashSet<>();
+                for(JSONArray lane:new JSONArray[]{sources,knowledge.evidence()})for(int i=0;lane!=null&&i<lane.length();i++){
+                    JSONObject evidence=lane.getJSONObject(i);
+                    if(roots.add(evidence.getString("sourceRoot")))combined.put(evidence);
+                }
+                request.put("reviewedSources",combined);
+            }else if(priorProjectPins!=null){
+                // History-off may continue its already-live context, but no
+                // additional saved project sources are opened on that basis.
+                ControlProjectKnowledge.validateReviewedPins(cognition.metadataSnapshot(),priorProjectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
+                adoptedPins=priorProjectPins;
+            }
+        }
+        final JSONArray projectPins=adoptedPins;
         long reservation=resourceReservation(request);
         if(activeModel!=null)reservation=Math.max(reservation,Math.multiplyExact((long)activeModel.toString().getBytes(StandardCharsets.UTF_8).length,64L));
         request.put("memory_bytes",reservation);
         JSONObject answer=transientInteraction(request,context,cancelled,quantum->{
-            if(!current.getAsBoolean()||(reviewedModel!=null&&!reviewedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
+            if(!current.getAsBoolean()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
             nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
+            ControlProjectKnowledge.validateReviewedPins(cognition.metadataSnapshot(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
             JSONObject result=cognitiveQuantum(quantum);
-            if(!current.getAsBoolean()||(reviewedModel!=null&&!reviewedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
+            if(!current.getAsBoolean()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
             nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
+            ControlProjectKnowledge.validateReviewedPins(cognition.metadataSnapshot(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
             return result;
         },activeModel);
-        if(!current.getAsBoolean()||(reviewedModel!=null&&!reviewedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
+        if(!current.getAsBoolean()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
         nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
+        ControlProjectKnowledge.validateReviewedPins(cognition.metadataSnapshot(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
+        if(projectPins.length()>0&&answer.optJSONObject("context")!=null){
+            answer.getJSONObject("context").put("reviewedProjectClaimPins",projectPins).put("reviewedProjectClaimModelRevision",projectModelRevision);
+            answer.put("reviewedProjectClaimCount",projectPins.length());
+        }
         if(pinnedContext!=null&&answer.optJSONObject("context")!=null)
             for(String field:new String[]{"reviewedCanonicalRecord","reviewedCanonicalDigest"})
                 if(pinnedContext.has(field))answer.getJSONObject("context").put(field,pinnedContext.get(field));
@@ -922,7 +1014,11 @@ public final class ControlCognitionRuntime {
                 else throw new SecurityException("reviewed_native_model_revision_changed");
             }else answer.getJSONObject("context").put("model",activeModel);
         }
-        if(reviewedModel!=null)answer.put("reviewedNativeModelRevision",reviewedModel.revision()).put("canonicalModelActivationAuthorized",false);
+        if(selectedModel!=null){
+            answer.put("reviewedNativeModelRevision",selectedModel.revision()).put("canonicalModelActivationAuthorized",false);
+            JSONObject nextContext=answer.optJSONObject("context");
+            if(nextContext!=null)nextContext.put("reviewedNativeModelTaskId",modelTaskId).put("reviewedNativeModelResultDigest",modelResultDigest);
+        }
         return answer.put("retention","reviewed-evidence-turn-scoped").put("externalEffectsAuthorized",false);
     }
     // Text jobs have no selected conversation or action grant. Use the same

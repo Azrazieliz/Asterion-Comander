@@ -25,6 +25,58 @@ final class ControlDocumentAcquisition {
         if(!language.isEmpty()&&!language.equals("auto")&&!language.equals("text"))request.put("language",language);
         return request;
     }
+    static boolean hasModel(JSONObject request){return retained(request)&&!request.optString("documentModelTaskId","").isEmpty();}
+    static JSONObject modelRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String sourceId,String modelTaskId,String revision)throws Exception{
+        JSONObject task=ControlLanguageTrial.candidate(tasks,modelTaskId,revision),parent=task.getJSONObject("request"),result=task.getJSONObject("result"),model=result.getJSONObject("model");
+        if(!ControlLanguageTrial.supportedModelResult(result)||!parent.optString("conversation_id","").isEmpty())throw new SecurityException("Select independently supported project-retained model evidence");
+        ControlRepositoryAcquisition.validateGroundingCurrent(tasks,store,parent);
+        String project=parent.optString("project","General");JSONObject source=store.sourceSnapshot(sourceId);
+        if(source==null||!"project".equals(source.opt("kind"))||!project.equals(source.opt("project"))||!source.optString("conversation_id","").isEmpty())
+            throw new SecurityException("Select an exact retained original document in this project");
+        String text=source.getString("text");JSONObject metadata=store.metadataSnapshot();
+        JSONObject provenance=ControlNativeCognition.evidenceDependencies(metadata,parent,model);
+        JSONArray sourceIds=provenance.getJSONArray("source_ids"),recordIds=provenance.getJSONArray("record_ids");
+        validateProjectModelSources(metadata,project,sourceIds,recordIds);
+        java.util.TreeSet<String> joined=new java.util.TreeSet<>();joined.add(sourceId);
+        for(int i=0;i<sourceIds.length();i++)joined.add(sourceIds.getString(i));
+        JSONObject request=request(sourceId,project,"",source.getString("revision"),source.getString("sha256"),text.getBytes(StandardCharsets.UTF_8).length,"auto");
+        return request.put("ownerDocumentModelPermission",true).put("documentModelTaskId",modelTaskId).put("documentModelRevision",revision)
+            .put("documentModelResultDigest",ControlCognitiveTasks.requestSha256(result)).put("documentModelDigest",ControlCognitiveTasks.requestSha256(model))
+            .put("documentModelBytes",model.toString().getBytes(StandardCharsets.UTF_8).length).put("documentModelSourceIds",sourceIds)
+            .put("documentModelRecordIds",recordIds).put("sourceDependencies",new JSONArray(joined)).put("record_ids",recordIds);
+    }
+    private static void validateProjectModelSources(JSONObject metadata,String project,JSONArray ids,JSONArray records)throws Exception{
+        for(int i=0;i<ids.length();i++){
+            JSONObject row=metadata.getJSONObject("sources").optJSONObject(ids.getString(i));
+            if(row==null||!(("project".equals(row.opt("kind"))&&project.equals(row.opt("project"))&&row.optString("conversation_id","").isEmpty())||
+                ("device".equals(row.opt("kind"))&&"Control".equals(row.opt("project")))))throw new SecurityException("Model depends on evidence outside retained project scope");
+        }
+        for(int i=0;i<records.length();i++){
+            JSONObject row=metadata.getJSONObject("records").optJSONObject(records.getString(i));
+            if(row==null||!row.optBoolean("active",true)||(!(project.equals(row.opt("project"))&&("project:"+project).equals(row.opt("scope")))&&
+                !("Control".equals(row.opt("project"))&&"device:control".equals(row.opt("scope")))))throw new SecurityException("Model record is outside retained project scope");
+        }
+    }
+    static JSONObject hydrateModel(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
+        if(!hasModel(request)||!Boolean.TRUE.equals(request.opt("ownerDocumentModelPermission")))throw new SecurityException("Owner-admitted project model required");
+        JSONObject task=ControlLanguageTrial.candidate(tasks,request.getString("documentModelTaskId"),request.getString("documentModelRevision")),
+            parent=task.getJSONObject("request"),result=task.getJSONObject("result"),model=result.getJSONObject("model");
+        if(!ControlLanguageTrial.supportedModelResult(result)||!request.getString("project").equals(parent.opt("project"))||
+            !request.getString("documentModelResultDigest").equals(ControlCognitiveTasks.requestSha256(result))||
+            !request.getString("documentModelDigest").equals(ControlCognitiveTasks.requestSha256(model))||
+            request.getLong("documentModelBytes")!=model.toString().getBytes(StandardCharsets.UTF_8).length)
+            throw new SecurityException("Selected document interpretation model changed");
+        ControlRepositoryAcquisition.validateGroundingCurrent(tasks,store,parent);
+        JSONObject metadata=store.metadataSnapshot();JSONObject actual=ControlNativeCognition.evidenceDependencies(metadata,parent,model);
+        JSONArray ids=request.getJSONArray("documentModelSourceIds"),records=request.getJSONArray("documentModelRecordIds");
+        validateProjectModelSources(metadata,request.getString("project"),ids,records);
+        if(!ControlCognitiveTasks.requestSha256(actual).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("source_ids",ids).put("record_ids",records))))
+            throw new SecurityException("Selected document interpretation model evidence changed");
+        java.util.TreeSet<String> joined=new java.util.TreeSet<>();joined.add(request.getString("sourceRoot"));for(int i=0;i<ids.length();i++)joined.add(ids.getString(i));
+        if(!ControlCognitiveTasks.requestSha256(new JSONObject().put("sources",new JSONArray(joined))).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("sources",request.getJSONArray("sourceDependencies")))))
+            throw new SecurityException("Selected document interpretation source closure changed");
+        validateCurrent(store,request);return model;
+    }
     private static void validate(JSONObject request,JSONObject source)throws Exception{
         if(!retained(request)||source==null||!request.getString("sourceRoot").equals(source.opt("id"))||
             !request.getString("sourceSha256").equals(source.opt("sha256"))||
@@ -66,7 +118,7 @@ final class ControlDocumentAcquisition {
         String root=request.getString("sourceRoot"),model=result.optString("modelRevision");
         JSONArray facts=result.optJSONArray("facts"),rules=result.optJSONArray("rules"),records=result.optJSONArray("records");
         JSONObject progress=result.optJSONObject("progress");
-        if(model.isBlank()||facts==null||rules==null||records==null||progress==null||
+        if(model.isBlank()||hasModel(request)&&!model.equals(request.opt("documentModelRevision"))||facts==null||rules==null||records==null||progress==null||
             progress.optInt("segmentsTotal",-1)!=records.length()||
             progress.optInt("segmentsCompleted",-1)!=records.length()||
             progress.optInt("unresolvedSegments",-1)<0||progress.optInt("unresolvedSegments",-1)>records.length())return null;
@@ -90,11 +142,15 @@ final class ControlDocumentAcquisition {
             .put("modelRevision",model).put("facts",facts).put("rules",rules).put("spans",spans)
             .put("unresolvedSegments",progress.getInt("unresolvedSegments"))
             .put("sourceTruthIndependentlyEstablished",false).put("externalEffectsAuthorized",false);
+        if(hasModel(request))evidence.put("modelTaskId",request.getString("documentModelTaskId")).put("modelResultDigest",request.getString("documentModelResultDigest"))
+            .put("modelDigest",request.getString("documentModelDigest"));
         String id="document-claims:"+rawDigest(root+"\n"+model+"\n"+ControlCognitiveTasks.requestSha256(evidence));
-        return new JSONObject().put("id",id).put("project",request.getString("project")).put("subject",root)
+        JSONObject record=new JSONObject().put("id",id).put("project",request.getString("project")).put("subject",root)
             .put("native_origin",ControlProjectKnowledge.SCHEMA).put("predicate",ControlProjectKnowledge.PREDICATE).put("epistemic","hypothesis").put("value",evidence)
             .put("text","Native conditional source claims: "+facts.length()+" assertions, "+rules.length()+" rules, "+
                 progress.getInt("unresolvedSegments")+" unresolved passages. Source truth not independently verified.")
-            .put("source_ids",new JSONArray().put(root)).put("importance",.65);
+            .put("source_ids",hasModel(request)?request.getJSONArray("sourceDependencies"):new JSONArray().put(root)).put("importance",.65);
+        if(hasModel(request))record.put("record_ids",request.getJSONArray("documentModelRecordIds"));
+        return record;
     }
 }
