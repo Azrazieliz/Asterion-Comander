@@ -600,6 +600,10 @@ final class AssistantSession {
                             catch(InterruptedException stopped){throw stopped;}
                             catch(OutOfMemoryError unavailable){layout=null;}
                             catch(Exception unavailable){layout=null;}
+                            try{recognition=ControlImageTextRecognition.refineDiagramNodes(frame.width,frame.height,frame.rgb,layout,recognition,request::isCancelled);}
+                            catch(InterruptedException stopped){throw stopped;}
+                            catch(OutOfMemoryError unavailable){/* Preserve original global recognition. */}
+                            catch(RuntimeException unavailable){/* Preserve original global recognition. */}
                             evidence.image(frame,measurement,recognition,icons,layout);
                         }
                     }

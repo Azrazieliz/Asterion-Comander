@@ -147,6 +147,31 @@ public final class ControlProjectKnowledgeJniTest{
         for(int i=0;i<directedFacts.length();i++){JSONObject fact=directedFacts.getJSONObject(i),atom=fact.getJSONObject("atom");if("image_diagram_directed_connector_hypothesis".equals(atom.opt("predicate"))){directedCount++;
             check("hypothesis".equals(fact.opt("epistemic"))&&directedImage.getString("sourceRoot").equals(fact.getJSONArray("sources").getString(0))&&atom.getJSONArray("arguments").getString(0).endsWith(":diagram-node:1")&&atom.getJSONArray("arguments").getString(1).endsWith(":diagram-node:2"),"Raster direction was not carried as exact source-bound uncertain meaning");}}
         check(directedCount==1&&!directedResult.getBoolean("externalEffectsAuthorized"),"Native context did not preserve distinct direction evidence without inventing causal authority");
+        // Independent labeled workflow: OCR must read actual original node crops,
+        // never supplied labels or a source-free interpretation of rectangles.
+        int dw=640,dh=340;var img=new java.awt.image.BufferedImage(dw,dh,java.awt.image.BufferedImage.TYPE_INT_RGB);var graphics=img.createGraphics();
+        graphics.setColor(java.awt.Color.WHITE);graphics.fillRect(0,0,dw,dh);graphics.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        int[][] boxes={{24,34,205,94},{365,137,555,197},{24,242,205,302}};String[] labels={"SOURCE","NEXUS","CONTROL"};
+        graphics.setColor(new java.awt.Color(190,43,59));graphics.setStroke(new java.awt.BasicStroke(3));for(int i=0;i<2;i++){int[] a=boxes[i],b=boxes[i+1];graphics.drawLine((a[0]+a[2])/2,(a[1]+a[3])/2,(b[0]+b[2])/2,(b[1]+b[3])/2);}
+        for(int i=0;i<boxes.length;i++){int[] b=boxes[i];graphics.setColor(java.awt.Color.WHITE);graphics.fillRect(b[0],b[1],b[2]-b[0],b[3]-b[1]);graphics.setColor(new java.awt.Color(78,95,115));graphics.setStroke(new java.awt.BasicStroke(2));graphics.drawRect(b[0],b[1],b[2]-b[0],b[3]-b[1]);graphics.setColor(java.awt.Color.BLACK);graphics.setFont(new java.awt.Font("SansSerif",0,27));graphics.drawString(labels[i],b[0]+12,b[1]+38);}
+        graphics.dispose();byte[] labeledPixels=new byte[dw*dh*3];for(int y=0;y<dh;y++)for(int x=0;x<dw;x++){int c=img.getRGB(x,y),at=(y*dw+x)*3;labeledPixels[at]=(byte)(c>>>16);labeledPixels[at+1]=(byte)(c>>>8);labeledPixels[at+2]=(byte)c;}
+        var glyph=ControlVisualTextLinesTest.learnedModel();var global=ControlVisualTextLines.inspect(dw,dh,labeledPixels,ignored->glyph,()->false);
+        var labeledMeasured=ControlImageMeasurements.inspect("Analyze this visual layout",dw,dh,dw,dh,labeledPixels,()->false);
+        var labeledLayout=layoutModel.inspect(dw,dh,labeledPixels,labeledMeasured,global,()->false);
+        var local=ControlVisualTextLines.refineDiagramNodes(dw,dh,labeledPixels,labeledLayout,global,ignored->glyph,()->false);
+        check(labeledLayout.diagrams().size()==1&&labeledLayout.diagrams().get(0).nodes().size()==3&&local.interiorRegions().size()==3,"Measured labeled diagram did not expose actual local source regions");
+        for(String label:labels)check(local.lines().stream().anyMatch(l->label.equals(l.tentative())),"Original node crop did not recover label candidate "+label);
+        String labeledPin=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(labeledPixels));
+        JSONObject labeledImage=ControlImageEvidence.source(labeledPin,dw,dh,dw,dh,labeledMeasured,local,null,labeledLayout);
+        JSONObject labelRequest=new JSONObject(complexRequest.toString()).put("objectiveId","reviewed-labeled-diagram").put("requestId","reviewed-labeled-diagram").put("conversation_id","reviewed-labeled-diagram").put("text","What nodes connect in this diagram?");
+        JSONObject labelResult=runtime.converseReviewedEvidence(labelRequest,null,new JSONArray().put(labeledImage),()->true,false,()->false);
+        JSONArray labelFacts=labelResult.getJSONObject("context").getJSONObject("knowledge").getJSONArray("bases");java.util.Set<String> nodeLabels=new java.util.HashSet<>(),labelPairs=new java.util.HashSet<>();
+        for(int i=0;i<labelFacts.length();i++){JSONObject fact=labelFacts.getJSONObject(i),atom=fact.getJSONObject("atom");String predicate=atom.optString("predicate");JSONArray args=atom.getJSONArray("arguments");
+            if("image_diagram_node_label_hypothesis".equals(predicate)||"image_diagram_labeled_connection_hypothesis".equals(predicate)){
+                check("hypothesis".equals(fact.opt("epistemic"))&&labeledImage.getString("sourceRoot").equals(fact.getJSONArray("sources").getString(0)),"Localized OCR label escaped its exact original frame or uncertainty");
+                if("image_diagram_node_label_hypothesis".equals(predicate))nodeLabels.add(args.getString(1));else labelPairs.add(args.getString(1)+"|"+args.getString(3));}}
+        check(nodeLabels.equals(java.util.Set.of(labels))&&labelPairs.equals(java.util.Set.of("SOURCE|NEXUS","NEXUS|CONTROL"))&&!labelResult.getBoolean("externalEffectsAuthorized"),"Actual original diagram connectivity and text were not jointly preserved in native source semantics: "+nodeLabels+" / "+labelPairs);
+
 
     }
     public static void main(String[] args)throws Exception{

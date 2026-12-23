@@ -10,9 +10,11 @@ import java.util.function.BooleanSupplier;
 final class ControlVisualTextLines {
     record Line(String text,String tentative,int left,int top,int right,int bottom,int admitted,int total){}
     record Panel(int left,int top,int right,int bottom){}
-    record Result(List<Line> lines,ControlVisualGlyphModel.Calibration calibration,String modelRevision,boolean resourceAdmitted,List<Panel> panels){
-        Result(List<Line> lines,ControlVisualGlyphModel.Calibration calibration,String modelRevision,boolean resourceAdmitted){this(lines,calibration,modelRevision,resourceAdmitted,List.of());}
-        Result{lines=List.copyOf(lines);panels=List.copyOf(panels);}
+    record InteriorRegion(int panelIndex,int nodeIndex,int left,int top,int right,int bottom,int lineCandidates,boolean resourceAdmitted){}
+    record Result(List<Line> lines,ControlVisualGlyphModel.Calibration calibration,String modelRevision,boolean resourceAdmitted,List<Panel> panels,List<InteriorRegion> interiorRegions){
+        Result(List<Line> lines,ControlVisualGlyphModel.Calibration calibration,String modelRevision,boolean resourceAdmitted){this(lines,calibration,modelRevision,resourceAdmitted,List.of(),List.of());}
+        Result(List<Line> lines,ControlVisualGlyphModel.Calibration calibration,String modelRevision,boolean resourceAdmitted,List<Panel> panels){this(lines,calibration,modelRevision,resourceAdmitted,panels,List.of());}
+        Result{lines=List.copyOf(lines);panels=List.copyOf(panels);interiorRegions=List.copyOf(interiorRegions);}
         boolean hasCandidates(){return !lines.isEmpty();}
     }
     interface ModelProvider{ControlVisualGlyphModel load(BooleanSupplier cancelled)throws InterruptedException;}
@@ -23,14 +25,14 @@ final class ControlVisualTextLines {
         var result=new ArrayList<Box>();int start=-1,last=-1;for(int i=0;i<counts.length;i++){if(counts[i]>=threshold){if(start<0)start=i;last=i;}else if(start>=0&&i-last>gap){result.add(new Box(offset+start,0,offset+last+1,0));start=-1;last=-1;}}
         if(start>=0)result.add(new Box(offset+start,0,offset+last+1,0));return result;
     }
-    private static List<Row> rows(byte[] ink,int w,int h,BooleanSupplier cancelled)throws InterruptedException{
+    private static List<Row> rows(byte[] ink,int w,int h,boolean interior,BooleanSupplier cancelled)throws InterruptedException{
         int[] horizontal=new int[h],longColumn=new int[w];
         // Edges of panels, windows and separators span many lines. They
         // otherwise join unrelated text rows into one full-height run.
         for(int y=0;y<h;y++){check(cancelled);for(int x=0;x<w;x++)if((ink[y*w+x]&255)>32)longColumn[x]++;}
         for(int y=0;y<h;y++){check(cancelled);int count=0,eligible=0;for(int x=0;x<w;x++)if(longColumn[x]*5<h*3){eligible++;if((ink[y*w+x]&255)>32)count++;}horizontal[y]=count>=eligible*0.80?0:count;}
         var rows=new ArrayList<Row>();for(Box run:runs(horizontal,0,2,2)){
-            check(cancelled);int top=run.left,bottom=run.right,height=bottom-top;if(height<5||height>h/3)continue;
+            check(cancelled);int top=run.left,bottom=run.right,height=bottom-top;if(height<5||height>(interior?h*4/5:h/3))continue;
             int[] vertical=new int[w];for(int y=top;y<bottom;y++)for(int x=0;x<w;x++)if(longColumn[x]*5<h*3&&(ink[y*w+x]&255)>32)vertical[x]++;
             var glyphs=new ArrayList<Box>();
             for(Box col:runs(vertical,0,1,0)){int gw=col.width();if(gw<1||gw>height*2)continue;int minY=bottom,maxY=top;
@@ -71,7 +73,7 @@ final class ControlVisualTextLines {
         }cuts.add(extent);return cuts.stream().mapToInt(Integer::intValue).toArray();
     }
     private static List<Row> localRows(byte[] ink,int w,int h,int left,int top,BooleanSupplier cancelled)throws InterruptedException{
-        var rows=rows(ink,w,h,cancelled);var result=new ArrayList<Row>();
+        var rows=rows(ink,w,h,false,cancelled);var result=new ArrayList<Row>();
         for(Row row:rows){var glyphs=new ArrayList<Box>();for(Box g:row.glyphs)glyphs.add(new Box(g.left+left,g.top+top,g.right+left,g.bottom+top));Box b=row.box;
             result.add(new Row(new Box(b.left+left,b.top+top,b.right+left,b.bottom+top),List.copyOf(glyphs)));}
         return result;
@@ -96,7 +98,9 @@ final class ControlVisualTextLines {
             if(admitted>=2&&admitted*2>=row.glyphs.size())retain(lines,new Line(text.toString(),tentative.toString(),row.box.left,row.box.top,row.box.right,row.box.bottom,admitted,row.glyphs.size()));
         }
     }
-    static Result inspect(int w,int h,byte[] rgb,ModelProvider provider,BooleanSupplier cancelled)throws InterruptedException{
+    static Result inspect(int w,int h,byte[] rgb,ModelProvider provider,BooleanSupplier cancelled)throws InterruptedException{return inspect(w,h,rgb,provider,false,cancelled);}
+    static Result inspectInterior(int w,int h,byte[] rgb,ModelProvider provider,BooleanSupplier cancelled)throws InterruptedException{return inspect(w,h,rgb,provider,true,cancelled);}
+    private static Result inspect(int w,int h,byte[] rgb,ModelProvider provider,boolean interior,BooleanSupplier cancelled)throws InterruptedException{
         if(w<1||h<1||(long)w*h*3!=rgb.length)throw new IllegalArgumentException("visual_recognition_extent");
         long free=Runtime.getRuntime().maxMemory()-(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory());long required=(long)w*h*2+(w+h)*16L;
         if(required>free/3)return new Result(List.of(),null,"",false);
@@ -104,7 +108,7 @@ final class ControlVisualTextLines {
         try{
             for(int y=0;y<h;y++){check(cancelled);for(int x=0;x<w;x++){int p=y*w+x,at=p*3,g=((rgb[at]&255)*77+(rgb[at+1]&255)*150+(rgb[at+2]&255)*29)>>8;gray[p]=(byte)g;histogram[g]++;}}
             int lo=0,hi=255;while(lo<255&&histogram[lo]==0)lo++;while(hi>0&&histogram[hi]==0)hi--;if(hi-lo<32)return new Result(List.of(),null,"",true);
-            for(boolean dark:new boolean[]{true,false}){check(cancelled);polarity(gray,ink,lo,hi,dark);List<Row> rows=rows(ink,w,h,cancelled);if(rows.isEmpty())continue;
+            for(boolean dark:new boolean[]{true,false}){check(cancelled);polarity(gray,ink,lo,hi,dark);List<Row> rows=rows(ink,w,h,interior,cancelled);if(rows.isEmpty())continue;
                 if(model==null){model=provider.load(cancelled);if(model==null)return new Result(List.of(),null,"",false);}
                 recognizeRows(rows,ink,w,model,lines,cancelled);
             }
@@ -116,7 +120,7 @@ final class ControlVisualTextLines {
                 int[] sum=ControlVisualRaster.integral(w,h,gray,cancelled);
                 try{for(int radius:new int[]{Math.max(5,Math.min(w,h)/36),Math.max(9,Math.min(w,h)/15)})for(boolean dark:new boolean[]{true,false}){
                     ControlVisualRaster.localInk(w,h,gray,sum,ink,radius,dark,cancelled);
-                    List<Row> local=rows(ink,w,h,cancelled);if(local.isEmpty())continue;
+                    List<Row> local=rows(ink,w,h,interior,cancelled);if(local.isEmpty())continue;
                     if(model==null){model=provider.load(cancelled);if(model==null)return new Result(lines,null,"",false);}
                     recognizeRows(local,ink,w,model,lines,cancelled);
                 }}finally{Arrays.fill(sum,0);}
@@ -141,4 +145,30 @@ final class ControlVisualTextLines {
             lines.sort(Comparator.comparingInt(Line::top).thenComparingInt(Line::left));return new Result(lines,model==null?null:model.calibration,model==null?"":model.revision,true,panels);
         }finally{Arrays.fill(gray,(byte)0);Arrays.fill(ink,(byte)0);Arrays.fill(histogram,0);}
     }
+    /** A measured diagram outline can obscure its own text in the global
+     * segmentation pass. Reprocess the exact original interior crop without
+     * resizing, generating pixels, or changing the glyph model. Restore all
+     * candidate coordinates to the original sample before evidence admission. */
+    static Result refineDiagramNodes(int w,int h,byte[] rgb,ControlVisualLayoutModel.Result layout,Result global,ModelProvider provider,BooleanSupplier cancelled)throws InterruptedException{
+        if(layout==null||layout.diagrams().isEmpty())return global;
+        if(w<1||h<1||(long)w*h*3!=rgb.length)throw new IllegalArgumentException("visual_diagram_text_extent");
+        var lines=new ArrayList<Line>(global==null?List.of():global.lines());var regions=new ArrayList<InteriorRegion>();
+        var calibration=global==null?null:global.calibration();String revision=global==null?"":global.modelRevision();boolean admitted=global!=null&&global.resourceAdmitted();
+        for(var diagram:layout.diagrams()){int index=0;
+            for(var node:diagram.nodes()){index++;check(cancelled);var b=node.bounds();int margin=4,left=b.left()+margin,top=b.top()+margin,right=b.right()-margin,bottom=b.bottom()-margin,cw=right-left,ch=bottom-top;
+                if(left<0||top<0||right>w||bottom>h||cw<5||ch<5)continue;
+                long required=(long)cw*ch*3,free=Runtime.getRuntime().maxMemory()-(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory());
+                if(required>free/4){regions.add(new InteriorRegion(diagram.panelIndex(),index,left,top,right,bottom,0,false));continue;}
+                byte[] crop=new byte[cw*ch*3];try{for(int y=0;y<ch;y++){check(cancelled);System.arraycopy(rgb,((top+y)*w+left)*3,crop,y*cw*3,cw*3);}
+                    Result local=inspectInterior(cw,ch,crop,provider,cancelled);
+                    if(!revision.isEmpty()&&!local.modelRevision().isEmpty()&&!revision.equals(local.modelRevision()))throw new IllegalArgumentException("visual_ocr_revision_changed_during_frame");
+                    if(revision.isEmpty()&&!local.modelRevision().isEmpty()){revision=local.modelRevision();calibration=local.calibration();}
+                    admitted|=local.resourceAdmitted();regions.add(new InteriorRegion(diagram.panelIndex(),index,left,top,right,bottom,local.lines().size(),local.resourceAdmitted()));
+                    for(Line line:local.lines())retain(lines,new Line(line.text(),line.tentative(),line.left()+left,line.top()+top,line.right()+left,line.bottom()+top,line.admitted(),line.total()));
+                }finally{Arrays.fill(crop,(byte)0);}
+            }
+        }
+        lines.sort(Comparator.comparingInt(Line::top).thenComparingInt(Line::left));return new Result(lines,calibration,revision,admitted,global==null?List.of():global.panels(),regions);
+    }
+
 }

@@ -67,4 +67,8 @@ final class ControlImageTextRecognition {
     static ControlVisualTextLines.Result inspect(int w,int h,byte[] rgb,BooleanSupplier cancelled)throws InterruptedException{
         return ControlVisualTextLines.inspect(w,h,rgb,ControlImageTextRecognition::model,cancelled);
     }
+    static ControlVisualTextLines.Result refineDiagramNodes(int w,int h,byte[] rgb,ControlVisualLayoutModel.Result layout,ControlVisualTextLines.Result recognition,BooleanSupplier cancelled)throws InterruptedException{
+        return ControlVisualTextLines.refineDiagramNodes(w,h,rgb,layout,recognition,ControlImageTextRecognition::model,cancelled);
+    }
+
 }
