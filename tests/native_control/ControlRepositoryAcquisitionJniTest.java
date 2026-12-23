@@ -228,6 +228,32 @@ public final class ControlRepositoryAcquisitionJniTest {
         var storeField=ControlCognitionRuntime.class.getDeclaredField("cognition");storeField.setAccessible(true);
         ControlCognitiveStore sourceStore=(ControlCognitiveStore)storeField.get(runtime);
         JSONObject plan=new JSONObject().put("kind","local-work").put("capability","repository.maintain_entry").put("inputs",new JSONObject().put("entry",nativeSelector));
+        // Exercise the host authority boundary on the actual native source
+        // witness set. The native binder itself is independently exercised
+        // in calls::entry_binding_tests, not simulated as a successful parse.
+        String aliasId="",selectorId="",snapshotId="";
+        JSONArray contextFacts=entryAnswer.getJSONObject("context").getJSONObject("knowledge").getJSONArray("bases");
+        for(int i=0;i<contextFacts.length();i++){
+            JSONObject rowFact=contextFacts.getJSONObject(i),atom=rowFact.getJSONObject("atom");JSONArray ar=atom.getJSONArray("arguments");
+            if("alias_of".equals(atom.opt("predicate"))&&mappedAlias.equals(ar.optString(0))&&mappedEntity.equals(ar.optString(1)))aliasId=rowFact.getString("id");
+            if("entry_selector".equals(atom.opt("predicate"))&&mappedEntity.equals(ar.optString(0)))selectorId=rowFact.getString("id");
+            if("snapshot_entry".equals(atom.opt("predicate"))&&("repository-snapshot:"+result.getString("snapshotDigest")).equals(ar.optString(0))&&mappedEntity.equals(ar.optString(1)))snapshotId=rowFact.getString("id");
+        }
+        check(!aliasId.isBlank()&&!selectorId.isBlank()&&!snapshotId.isBlank(),"Original typed selector witness IDs were not retained");
+        JSONObject binding=new JSONObject().put("schema","asterion.control.entry-selector-binding/1").put("originalLabel",mappedAlias)
+            .put("entryEntity",mappedEntity).put("sourceRoot",callerRoot).put("snapshotDigest",result.getString("snapshotDigest"))
+            .put("selector",nativeSelector).put("aliasFactId",aliasId).put("selectorFactId",selectorId).put("snapshotFactId",snapshotId).put("worldEffectsAuthorized",false);
+        JSONObject hostReceipt=new JSONObject().put("schema","asterion.control.interaction-result/1").put("state","awaiting-action")
+            .put("objectiveComplete",false).put("externalEffectsAuthorized",false).put("reviewedOwnerWorkProposal",true).put("plan",plan)
+            .put("meaning",new JSONObject().put("act","invoke").put("arguments",plan).put("utteranceSource","owner:binding-fixture").put("entrySelectorBinding",binding))
+            .put("grounding",new JSONObject().put("utteranceSource","owner:binding-fixture").put("worldEffectsExecuted",false))
+            .put("context",entryAnswer.getJSONObject("context")).put("answers",new JSONObject().put("status","reviewable-local-work"));
+        JSONObject grounded=ControlCognitivePresentation.nativeLocalWorkGoal(hostReceipt);
+        check(grounded!=null&&result.getString("snapshotDigest").equals(grounded.opt("snapshotDigest"))&&
+            grounded.getJSONArray("referenceSourceRoots").toString().contains(callerRoot),"Host did not bind resolved engineering Work to exact source snapshot");
+        hostReceipt.getJSONObject("meaning").getJSONObject("entrySelectorBinding").put("snapshotDigest","f".repeat(64));
+        check(ControlCognitivePresentation.nativeLocalWorkGoal(hostReceipt)==null,"A substituted engineering snapshot survived the exact source binding");
+
         JSONObject targeted=ControlReviewedLocalWork.request(plan,tasks(runtime),sourceStore,id,result.getString("snapshotDigest"));
         check(targeted.getJSONArray("entries").length()==1&&targeted.getJSONArray("referenceEntries").length()>1&&
             ControlCognitiveTasks.requestSha256(entry).equals(ControlCognitiveTasks.requestSha256(targeted.getJSONArray("entries").getJSONObject(0))),

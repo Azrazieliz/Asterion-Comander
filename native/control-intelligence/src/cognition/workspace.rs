@@ -1246,7 +1246,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 "apply-concept"=>{match concept_reference(&s.model,&s.meaning,false){Ok(_)=>s.phase="grounded-concept".into(),Err(e)=>reject(s,"operational-concept-evidence",json!({"detail":e}))}},
                 "compose-concepts"=>s.phase="grounded-composition".into(),
                 "discover-composition"=>s.phase="grounded-goal".into(),
-                "invoke"=>calls::interpret_acquired(s)?,
+                "invoke"=>calls::interpret_acquired(s,cancel)?,
                 "counterfactual-query"=>{atoms(&s.meaning)?;s.phase="counterfactual".into();},
                 "causal-query"=>s.phase="causal-evaluate".into(),
                 _=>reject(s,"semantic-speech-act",s.meaning.clone()),

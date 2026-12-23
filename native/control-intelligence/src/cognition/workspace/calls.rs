@@ -220,7 +220,7 @@ fn skill_target(name:&str,args:&str,prior:&Value)->Option<Value>{
 /// interface as the old explicit-call syntax. Only argument data is admitted:
 /// no learned meaning may assert a live revision, permission or execution
 /// outcome. The owning application still resolves the capability.
-pub(super) fn interpret_acquired(s:&mut Interaction)->Result<(),String>{
+pub(super) fn interpret_acquired(s:&mut Interaction,cancel:&AtomicBool)->Result<(),String>{
     let input=&s.meaning["arguments"];
     let Some(fields)=input.as_object()else{reject(s,"invocation",json!("The learned invocation requires typed arguments."));return Ok(());};
     let exact=|names:&[&str]|fields.len()==names.len()&&names.iter().all(|name|fields.contains_key(*name));
@@ -238,9 +238,23 @@ pub(super) fn interpret_acquired(s:&mut Interaction)->Result<(),String>{
             input.get("request_id").is_none_or(|v|v.as_str().and_then(|id|id.strip_prefix("assistant-")).is_some_and(|id|id.len()==36&&id.bytes().all(|b|b.is_ascii_hexdigit()||b==b'-')))=>Some(input.clone()),
         _=>None,
     };
-    let Some(plan)=plan else{reject(s,"invocation",json!("The learned invocation does not match an available host argument interface."));return Ok(());};
-    if plan["kind"]=="local-work"&&work_results::observe_or_remember(s,&plan)?{return Ok(());}
+    let Some(mut plan)=plan else{reject(s,"invocation",json!("The learned invocation does not match an available host argument interface."));return Ok(());};
+    let mut entry_binding=None;
+    if plan["kind"]=="local-work"{
+        if let Some(label)=plan["inputs"]["entry"].as_str(){
+            let Some(binding)=s.evidence.mapped_entry_selector(label,s.time,cancel)?else{
+                reject(s,"invocation-entry-reference",json!({"state":"exact-entry-needed","detail":"Select one exact current reviewed repository entry; a missing or ambiguous label cannot identify work."}));return Ok(());
+            };
+            plan["inputs"]["entry"]=binding["selector"].clone();
+            entry_binding=Some(binding);
+        }
+        if work_results::observe_or_remember(s,&plan)?{return Ok(());}
+    }
     s.meaning=json!({"act":"invoke","arguments":plan,"utteranceSource":s.source,"acquiredInvocation":true});
+    if let Some(binding)=entry_binding{
+        s.meaning["operandSources"]=json!([binding["sourceRoot"]]);
+        s.meaning["entrySelectorBinding"]=binding;
+    }
     s.plan=plan;s.phase="awaiting-action".into();s.blocker=Value::Null;Ok(())
 }
 pub(super) fn interpret(s:&mut Interaction)->bool{
@@ -248,4 +262,52 @@ pub(super) fn interpret(s:&mut Interaction)->bool{
     s.meaning=json!({"act":"invoke","arguments":plan,"utteranceSource":s.source});
     s.interpretations=json!([{"meaning":s.meaning}]);s.plan=plan;s.phase="awaiting-action".into();
     s.blocker=Value::Null;true
+}
+
+#[cfg(test)]
+mod entry_binding_tests{
+    use super::*;
+    fn source(root:&str,snapshot:&str,label:&str)->Value{
+        let entity=format!("{root}:entry:selector");
+        let text="Exact selected fixture source index.";
+        let fact=|id:&str,predicate:&str,arguments:Value|json!({
+            "id":format!("{root}:{id}"),"atom":{"predicate":predicate,"arguments":arguments,"negative":false},
+            "epistemic":"observed","sources":[root]
+        });
+        json!({"sourceRoot":root,"sourceRevision":"original","sourceSha256":asterion_store::persistence::hash(text.as_bytes()),
+            "kind":"typed-observation","text":text,"facts":[
+                fact("alias","alias_of",json!([label,entity])),
+                fact("selector","entry_selector",json!([entity,{"language":"java","path":"src/Main.java","type":"app.Main","symbol":"tag","parameterTypes":["boolean","String"]}])),
+                fact("snapshot","snapshot_entry",json!([format!("repository-snapshot:{snapshot}"),entity]))
+            ]})
+    }
+    fn meaning(label:&str)->Value{json!({"act":"invoke","arguments":{"kind":"local-work","capability":"repository.maintain_entry","inputs":{"entry":label}}})}
+    #[test]
+    fn acquired_work_binds_only_an_exact_current_entry_and_preserves_ambiguity(){
+        let cancel=AtomicBool::new(false);
+        let root=format!("reviewed-repository:{}","a".repeat(64));
+        let snapshot="b".repeat(64);
+        let label="entry-original";
+        let evidence=source(&root,&snapshot,label);
+        let input=json!({"text":"Fixture acquired invocation.","sourceId":"owner:fixture","objectiveId":"fixture",
+            "language":"en","reviewedSources":[evidence]});
+        let mut state=super::super::open(&input,&cancel).unwrap();
+        state.meaning=meaning(label);
+        interpret_acquired(&mut state,&cancel).unwrap();
+        assert_eq!(state.phase,"awaiting-action");
+        assert_eq!(state.plan["inputs"]["entry"]["symbol"],"tag");
+        assert_eq!(state.meaning["entrySelectorBinding"]["snapshotDigest"],snapshot);
+        assert_eq!(state.meaning["entrySelectorBinding"]["sourceRoot"],root);
+        assert_eq!(state.meaning["entrySelectorBinding"]["worldEffectsAuthorized"],false);
+        for sources in [json!([]),json!([evidence,source(&format!("reviewed-repository:{}","c".repeat(64)),&"d".repeat(64),label)])]{
+            let mut query=input.clone();query["reviewedSources"]=sources;
+            // Historical unadmitted proof facts cannot resurrect a binding.
+            query["facts"]=evidence["facts"].clone();
+            let mut state=super::super::open(&query,&cancel).unwrap();
+            state.meaning=meaning(label);
+            interpret_acquired(&mut state,&cancel).unwrap();
+            assert_eq!(state.phase,"blocked");assert_eq!(state.blocker["kind"],"invocation-entry-reference");
+            assert!(state.plan.is_null());
+        }
+    }
 }

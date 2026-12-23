@@ -1137,6 +1137,39 @@ public final class ControlCognitivePresentation {
             return objective;
         }catch(Exception invalid){return null;}
     }
+    /** Recheck the exact native entry-binding witnesses before offering
+     * an engineering request. The source root remains a current lease, and
+     * the resolved selector cannot silently target an equivalent other repo. */
+    private static JSONObject checkedEntrySelectorBinding(JSONObject meaning,JSONObject context,JSONObject plan)throws Exception{
+        JSONObject binding=meaning.optJSONObject("entrySelectorBinding");if(binding==null)return null;
+        String root=binding.optString("sourceRoot"),snapshot=binding.optString("snapshotDigest"),entity=binding.optString("entryEntity");
+        JSONObject selector=binding.optJSONObject("selector"),inputs=plan.optJSONObject("inputs");
+        if(!"asterion.control.entry-selector-binding/1".equals(binding.opt("schema"))||
+            !Boolean.FALSE.equals(binding.opt("worldEffectsAuthorized"))||!root.matches("reviewed-repository:[0-9a-f]{64}")||
+            !snapshot.matches("[0-9a-f]{64}")||!entity.startsWith(root+":entry:")||selector==null||inputs==null||
+            !(binding.opt("originalLabel") instanceof String label)||label.isBlank()||
+            !ControlCognitiveTasks.requestSha256(selector).equals(ControlCognitiveTasks.requestSha256(inputs.getJSONObject("entry"))))
+            throw new SecurityException("native_entry_selector_binding");
+        JSONArray dependencies=context.getJSONArray("sourceDependencies");boolean admitted=false;
+        for(int i=0;i<dependencies.length();i++)admitted|=root.equals(dependencies.opt(i));
+        if(!admitted)throw new SecurityException("native_entry_selector_source_missing");
+        JSONArray facts=context.getJSONObject("knowledge").getJSONArray("bases");boolean alias=false,select=false,snap=false;
+        for(int i=0;i<facts.length();i++){
+            JSONObject fact=facts.getJSONObject(i),atom=fact.optJSONObject("atom");JSONArray sources=fact.optJSONArray("sources");
+            if(atom==null||!"observed".equals(fact.opt("epistemic"))||!Boolean.FALSE.equals(atom.opt("negative"))||
+                sources==null||sources.length()!=1||!root.equals(sources.opt(0)))continue;
+            JSONArray args=atom.optJSONArray("arguments");if(args==null||args.length()!=2)continue;
+            if(binding.optString("aliasFactId").equals(fact.opt("id"))&&"alias_of".equals(atom.opt("predicate"))&&
+                label.equals(args.opt(0))&&entity.equals(args.opt(1)))alias=true;
+            if(binding.optString("selectorFactId").equals(fact.opt("id"))&&"entry_selector".equals(atom.opt("predicate"))&&
+                entity.equals(args.opt(0))&&args.optJSONObject(1)!=null&&
+                ControlCognitiveTasks.requestSha256(selector).equals(ControlCognitiveTasks.requestSha256(args.getJSONObject(1))))select=true;
+            if(binding.optString("snapshotFactId").equals(fact.opt("id"))&&"snapshot_entry".equals(atom.opt("predicate"))&&
+                ("repository-snapshot:"+snapshot).equals(args.opt(0))&&entity.equals(args.opt(1)))snap=true;
+        }
+        if(!alias||!select||!snap)throw new SecurityException("native_entry_selector_witness_changed");
+        return new JSONObject(binding.toString());
+    }
     static JSONObject nativeLocalWorkGoal(JSONObject result){
         if(result!=null&&result.optJSONObject("reviewedPlannedLocalWork")!=null){
             JSONObject exact=plannedLocalWorkGoal(result);
@@ -1153,8 +1186,12 @@ public final class ControlCognitivePresentation {
             !source.equals(grounding.opt("utteranceSource"))||!(context.opt("modelRevision") instanceof String revision)||revision.isBlank())return null;
         try{
             if(!ControlCognitiveTasks.requestSha256(plan).equals(ControlCognitiveTasks.requestSha256(meaning.getJSONObject("arguments"))))return null;
-            return new JSONObject().put("schema","asterion.control.reviewed-local-work/1").put("plan",new JSONObject(plan.toString()))
+            JSONObject objective=new JSONObject().put("schema","asterion.control.reviewed-local-work/1").put("plan",new JSONObject(plan.toString()))
                 .put("sourceRoot",source).put("modelRevision",revision).put("externalEffectsAuthorized",false);
+            JSONObject binding=checkedEntrySelectorBinding(meaning,context,plan);
+            if(binding!=null)objective.put("entrySelectorBinding",binding).put("snapshotDigest",binding.getString("snapshotDigest"))
+                .put("referenceSourceRoots",new JSONArray().put(binding.getString("sourceRoot")));
+            return objective;
         }catch(Exception invalid){return null;}
     }
     static JSONObject nativeMechanismAcquisitionGoal(JSONObject result){

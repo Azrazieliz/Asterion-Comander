@@ -102,6 +102,47 @@ impl Evidence{
     pub(super) fn is_empty(&self)->bool{self.sources.is_empty()}
     pub(super) fn roots(&self)->impl Iterator<Item=&str>{self.sources.iter().map(|s|s.source_root.as_str())}
     pub(super) fn local_work_roots(&self)->impl Iterator<Item=&str>{self.sources.iter().filter(|s|s.kind=="reviewed-local-work-result").map(|s|s.source_root.as_str())}
+    /// Ground an engineering argument only in an exact, currently admitted
+    /// specialist mapping. Never infer a selector from arbitrary text or
+    /// select between equal names from different repository revisions.
+    pub(super) fn mapped_entry_selector(&self,label:&str,time:Option<i64>,cancel:&AtomicBool)->Result<Option<Value>,String>{
+        let mut candidates=Vec::new();
+        for source in &self.sources{
+            if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: reviewed entry selection".into());}
+            if source.kind!="typed-observation"||!source.source_root.starts_with("reviewed-repository:"){continue;}
+            let current=|fact:&Fact|fact.epistemic==Epistemic::Observed&&fact.valid.contains(time)&&
+                fact.sources.len()==1&&fact.sources[0]==source.source_root&&fact.atom.arguments.len()==2;
+            for alias in &source.facts{
+                if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: reviewed entry selection".into());}
+                if !current(alias)||alias.atom.predicate!="alias_of"||alias.atom.arguments[0]!=label{continue;}
+                if alias.atom.negative{return Ok(None);}
+                let Some(entity)=alias.atom.arguments[1].as_str()else{continue;};
+                if !entity.starts_with(&format!("{}:entry:",source.source_root)){continue;}
+                let mut selectors=Vec::new();let mut snapshots=Vec::new();
+                for fact in &source.facts{
+                    if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: reviewed entry selection".into());}
+                    if !current(fact)||fact.atom.negative{continue;}
+                    if fact.atom.predicate=="entry_selector"&&fact.atom.arguments[0]==entity&&fact.atom.arguments[1].is_object(){
+                        selectors.push(fact);
+                    }
+                    if fact.atom.predicate=="snapshot_entry"&&fact.atom.arguments[1]==entity{
+                        snapshots.push(fact);
+                    }
+                }
+                if selectors.len()!=1||snapshots.len()!=1{return Ok(None);}
+                let selector=selectors[0];let snapshot=snapshots[0];
+                let Some(pin)=snapshot.atom.arguments[0].as_str().and_then(|v|v.strip_prefix("repository-snapshot:"))
+                    .filter(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f')))else{return Ok(None);};
+                candidates.push(json!({"schema":"asterion.control.entry-selector-binding/1","originalLabel":label,
+                    "entryEntity":entity,"sourceRoot":source.source_root,"snapshotDigest":pin,
+                    "selector":selector.atom.arguments[1],"aliasFactId":alias.id,"selectorFactId":selector.id,
+                    "snapshotFactId":snapshot.id,"worldEffectsAuthorized":false}));
+                if candidates.len()>1{return Ok(None);}
+            }
+        }
+        Ok(candidates.pop())
+    }
+
     /// Reopen the original objective identity only when an explicitly
     /// selected current Work receipt proves the same complete grounded
     /// goal and selected roots. An unrelated old result is not continuation.
