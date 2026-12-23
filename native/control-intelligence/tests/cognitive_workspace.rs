@@ -1515,3 +1515,17 @@ fn exact_source_argument_projections_survive_native_grounding_and_successor_mode
         let mut bad=base;bad["input"]["text"]=json!(42);let invalid=dispatch(bad).unwrap();assert_eq!(invalid["state"],"unresolved");assert_eq!(invalid["blocker"]["kind"],"source-input-projection");assert_eq!(invalid["executionPerformed"],false);
     }
 }
+#[test]
+fn typed_acquired_source_argument_domains_drive_resumable_unfamiliar_goal_search(){
+    let source=json!({"repositoryId":"owner/typed-goal","revision":"original","files":[{"path":"app/Label.java","source":"package app; class Label { static String join(boolean flag,String a,String b){return flag?a+b:b+a;} }"}]});
+    let entry=json!({"language":"java","path":"app/Label.java","type":"app.Label","symbol":"join","parameterTypes":["boolean","String","String"]});
+    let mut q=json!({"operation":"cognition.language.ground_repository","snapshot":source,"entry":entry,"model":model(),
+        "lexicalEvidence":[{"sourceWork":"source/join","sourceRoots":["source/join"],"text":"Join","lexicalSpan":[0,4],"lexeme":"repo:typed-join","lemma":"join","language":"en","category":"utterance","features":{"language":"en"}}],
+        "observations":[{"id":"fit","sourceRoot":"fit/join","partition":"fit","input":{"flag":true,"a":"alpha","b":"beta"},"output":"alphabeta"}],
+        "evaluation":[{"id":"held","sourceRoot":"held/join","partition":"evaluation","input":{"flag":false,"a":"gamma","b":"delta"},"output":"deltagamma"}],"grant":{"steps":8,"executionSteps":128,"memoryBytes":256<<20}});
+    let m=loop{let r=dispatch(q.clone()).unwrap();if r["complete"]==true{assert_eq!(r["state"],"grounded-within-observations");break r["model"].clone();}q["checkpoint"]=r["checkpoint"].clone();};
+    let mut q=json!({"operation":"cognition.language.solve_grounded_goal","model":m,"inputs":[19,23,37,42,true,"north","star"],"target":"northstar","sourceRoot":"new-goal/typed","grant":{"steps":1,"executionSteps":32,"memoryBytes":256<<20}});
+    let mut result=Value::Null;for _ in 0..1500{let r=dispatch(q.clone()).unwrap();if r["state"]!="suspended"{result=r;break;}q["checkpoint"]=r["checkpoint"].clone();}
+    assert_eq!(result["state"],"goal-achieved","{}",result["progress"]);assert_eq!(result["result"],"northstar");assert_eq!(result["independentReplayVerified"],true);
+    assert!(result["progress"]["typedDomainReferencesRejected"].as_u64().unwrap()>0);assert_eq!(result["progress"]["inapplicableTrials"],0);assert_eq!(result["externalEffectsAuthorized"],false);
+}

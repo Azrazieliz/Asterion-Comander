@@ -49,6 +49,7 @@ pub(crate) fn validate(projection:&Value)->Result<(),String>{
         projection.as_object().is_none_or(|o|o.keys().any(|k|!matches!(k.as_str(),"schema"|"sourceLanguage"|"shape"))){return Err("E_TYPE: exact retained source input projection".into());}
     schema(&projection["shape"],0)
 }
+pub(crate) fn matches_value_shape(shape:&Value,value:&Value)->Result<bool,String>{schema(shape,0)?;matches_shape(shape,value,0)}
 pub(crate) fn matches(projection:&Value,value:&Value)->Result<bool,String>{validate(projection)?;matches_shape(&projection["shape"],value,0)}
 pub(crate) fn java(binding:&Value)->Result<Value,String>{
     let params=binding["parameters"].as_array().ok_or("E_TYPE: exact Java source parameter profile")?;let mut fields=serde_json::Map::new();

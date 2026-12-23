@@ -32,6 +32,28 @@ impl Mode{
         })
     }
 }
+fn shape_at(shape:&Value,path:&[String])->Option<Value>{
+    if path.is_empty(){return Some(shape.clone());}
+    match shape["kind"].as_str()?{
+        "record"=>shape_at(shape["fields"].get(&path[0])?,&path[1..]),
+        "array"=>shape_at(&shape["items"],&path[1..]),
+        "union"=>{let options=shape["options"].as_array()?.iter().map(|op|shape_at(op,path)).collect::<Option<Vec<_>>>()?;Some(json!({"kind":"union","options":options}))},_=>None,
+    }
+}
+fn projected_shape(shape:&Value)->InputShape{
+    if shape["kind"]=="record"{if let Some(fields)=shape["fields"].as_object(){return InputShape::Object(fields.iter().map(|(key,value)|(key.clone(),projected_shape(value))).collect());}}
+    InputShape::Slot
+}
+fn projected_modes(shape:&Value)->Vec<Mode>{
+    if shape["kind"]=="union"{return shape["options"].as_array().into_iter().flatten().flat_map(projected_modes).collect();}
+    match projected_shape(shape){InputShape::Object(fields) if fields.values().all(|v|matches!(v,InputShape::Slot))=>vec![Mode::Fields(fields.into_keys().collect())],InputShape::Object(fields)=>vec![Mode::Structure(InputShape::Object(fields))],_=>vec![Mode::Whole]}
+}
+fn slot_shapes(mode:&Mode,shape:&Value)->Vec<Option<Value>>{
+    fn walk(s:&InputShape,root:&Value,path:&mut Vec<String>,out:&mut Vec<Option<Value>>){match s{
+        InputShape::Slot=>out.push(shape_at(root,path)),InputShape::Object(fields)=>for(key,child)in fields{path.push(key.clone());walk(child,root,path,out);path.pop();},
+        InputShape::Array(items)=>for(i,child)in items.iter().enumerate(){path.push(i.to_string());walk(child,root,path,out);path.pop();}}}
+    match mode{Mode::Whole=>vec![Some(shape.clone())],Mode::Fields(fields)=>fields.iter().map(|v|shape_at(shape,&[v.clone()])).collect(),Mode::Constant=>vec![],Mode::Structure(s)=>{let mut out=vec![];walk(s,shape,&mut vec![],&mut out);out}}
+}
 fn pointer_parts(path:&str)->Option<Vec<String>>{
     if path.is_empty(){return Some(vec![]);}
     path.strip_prefix('/')?.split('/').map(|part|{
@@ -69,7 +91,9 @@ pub(super) fn observed_input_shapes(program:&Value,fit:&[engineering::Observatio
     serde_json::to_value(shapes).map_err(|error|error.to_string())
 }
 #[derive(Clone,Debug,Serialize,Deserialize)]
-struct Concept{lexeme:String,program_digest:String,evidence_digest:String,modes:Vec<Mode>}
+struct Concept{lexeme:String,program_digest:String,evidence_digest:String,modes:Vec<Mode>,#[serde(default,skip_serializing_if="Option::is_none")] projection:Option<Value>}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+struct Domains{concept:usize,mode:usize,extent:usize,slot:usize,cursor:usize,shapes:Vec<Option<Value>>,values:Vec<Vec<usize>>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Reference{node:usize,path:String}
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -132,6 +156,10 @@ struct Search{
     schema:String,binding:String,catalog:Vec<Concept>,nodes:Vec<Node>,refs:Vec<Reference>,value_keys:BTreeMap<String,usize>,projections:Vec<Projection>,
     old_extent:usize,extent:usize,concept:usize,mode:usize,tuple:Option<Vec<usize>>,tested:BTreeSet<String>,trial:Option<Trial>,
     found:Option<usize>,replay:Option<Value>,verified:Value,work:u64,native_steps:u64,trials:u64,rejected:u64,epochs:u64,digest:String,
+    #[serde(default,skip_serializing_if="Option::is_none")] domains:Option<Domains>,
+    #[serde(default,skip_serializing_if="zero")] typed_examined:u64,
+    #[serde(default,skip_serializing_if="zero")] typed_rejected:u64,
+    #[serde(default,skip_serializing_if="zero")] typed_combinations_rejected:u64,
     #[serde(default,skip_serializing_if="Option::is_none")] check:Option<GoalCheck>,
     #[serde(default,skip_serializing_if="Option::is_none")] criterion_replay:Option<Value>,
     #[serde(default,skip_serializing_if="Value::is_null")] criterion_first:Value,
@@ -174,11 +202,33 @@ fn discover(model:&LanguageModel,goal:&Goal,cancel:&AtomicBool)->Result<Vec<Conc
                     if mode.arity()>0&&!modes.contains(&mode){modes.push(mode);}}
             }
         }
-        catalog.push(Concept{lexeme:lexeme.clone(),program_digest:program,evidence_digest:evidence,modes});
+        let projection=value.get("inputProjection").cloned();if let Some(p)=&projection{
+            engineering::source_projection::validate(p)?;
+            let mut typed=vec![];for mode in projected_modes(&p["shape"]).into_iter().chain(modes){if !typed.contains(&mode){typed.push(mode);}}modes=typed;
+        }
+        catalog.push(Concept{lexeme:lexeme.clone(),program_digest:program,evidence_digest:evidence,modes,projection});
     }}Ok(catalog)
 }
 impl Search{
     fn seal(&mut self)->Result<(),String>{self.digest.clear();self.digest=raw_key(&serde_json::to_value(&*self).map_err(|e|e.to_string())?)?;Ok(())}
+    fn hydrate_projections(&mut self,model:&LanguageModel)->Result<(),String>{
+        let mut changed=false;
+        for c in &mut self.catalog{
+            let rows=model.lexical_meanings.get(&c.lexeme).into_iter().flatten().filter(|row|row.value["kind"]=="executable-concept"&&row.value["programDigest"]==c.program_digest&&row.value["evidenceDigest"]==c.evidence_digest).collect::<Vec<_>>();
+            if rows.len()!=1{
+                if rows.is_empty()||c.projection.is_some()||rows.iter().any(|row|row.value.get("inputProjection").is_some()){return Err("E_REVISION: acquired typed goal concept identity changed".into());}
+                continue; // Preserve legacy untyped ambiguity for the existing apply gate.
+            }
+            let projection=rows[0].value.get("inputProjection").cloned();
+            if let Some(old)=&c.projection{if projection.as_ref()!=Some(old){return Err("E_REVISION: acquired goal source projection changed".into());}}
+            else if let Some(p)=projection{engineering::source_projection::validate(&p)?;
+                for mode in projected_modes(&p["shape"]){if !c.modes.contains(&mode){c.modes.push(mode);}}
+                c.projection=Some(p);changed=true;}
+        }
+        // Previous actual native executions remain in the tested set. A
+        // compatible cursor rebuilds only its typed argument admission index.
+        if changed{self.domains=None;}Ok(())
+    }
     fn validate(&self)->Result<(),String>{
         for r in &self.refs{self.at(r)?;}
         for p in &self.projections{self.at(&p.reference)?;}
@@ -191,6 +241,12 @@ impl Search{
         }}
         if let Some(t)=&self.trial{if self.catalog.get(t.concept).is_none_or(|c|!c.modes.contains(&t.mode))||t.refs.len()!=t.mode.arity()||t.refs.iter().any(|i|*i>=self.refs.len()){return Err("E_CHECKPOINT: native goal trial cursor".into());}}
         if let Some(tuple)=&self.tuple{if self.catalog.get(self.concept).and_then(|c|c.modes.get(self.mode)).is_none_or(|m|tuple.len()!=m.arity())||tuple.iter().any(|i|*i>=self.extent){return Err("E_CHECKPOINT: native goal enumeration cursor".into());}}
+        if let Some(d)=&self.domains{
+            if d.concept!=self.concept||d.mode!=self.mode||d.extent!=self.extent||d.slot>d.shapes.len()||d.cursor>d.extent||d.shapes.len()!=d.values.len()||
+                self.catalog.get(d.concept).and_then(|c|c.modes.get(d.mode)).is_none_or(|m|m.arity()!=d.shapes.len())||d.values.iter().any(|rows|rows.windows(2).any(|p|p[0]>=p[1])||rows.iter().any(|&i|i>=d.extent)){
+                return Err("E_CHECKPOINT: typed goal argument domain cursor".into());
+            }
+        }
         Ok(())
     }
     fn reference(&self,index:usize)->Result<&Value,String>{let r=self.refs.get(index).ok_or("E_CHECKPOINT: goal value reference")?;self.at(r)}
@@ -214,20 +270,39 @@ impl Search{
         Ok(())
     }
     fn next_trial(&mut self)->Result<bool,String>{
-        if self.extent==0&&self.old_extent==0&&self.concept==0&&self.mode==0&&!self.refs.is_empty(){self.extent=self.refs.len();self.epochs=self.epochs.saturating_add(1);}
+        if self.extent==0&&self.old_extent==0&&self.concept==0&&self.mode==0&&!self.refs.is_empty(){self.extent=self.refs.len();self.domains=None;self.epochs=self.epochs.saturating_add(1);}
         if self.concept>=self.catalog.len(){
             if self.refs.len()<=self.extent{return Ok(false);}
-            self.old_extent=self.extent;self.extent=self.refs.len();self.concept=0;self.mode=0;self.tuple=None;self.epochs=self.epochs.saturating_add(1);
+            self.old_extent=self.extent;self.extent=self.refs.len();self.concept=0;self.mode=0;self.tuple=None;self.domains=None;self.epochs=self.epochs.saturating_add(1);
         }
         if self.catalog.is_empty(){return Ok(false);}
-        if self.mode>=self.catalog[self.concept].modes.len(){self.concept+=1;self.mode=0;self.tuple=None;return Ok(true);}
+        if self.mode>=self.catalog[self.concept].modes.len(){self.concept+=1;self.mode=0;self.tuple=None;self.domains=None;return Ok(true);}
         let mode=self.catalog[self.concept].modes[self.mode].clone();let arity=mode.arity();
-        if arity>0&&self.extent==0{self.mode+=1;self.tuple=None;return Ok(true);}
-        let tuple=self.tuple.clone().unwrap_or_else(||vec![0;arity]);let mut next=tuple.clone();let mut overflow=true;
-        for p in (0..next.len()).rev(){next[p]+=1;if next[p]<self.extent{overflow=false;break;}next[p]=0;}
-        let concept=self.concept;if overflow{self.mode+=1;self.tuple=None;}else{self.tuple=Some(next);}
+        if arity>0&&self.extent==0{self.mode+=1;self.tuple=None;self.domains=None;return Ok(true);}
+        let projection=self.catalog[self.concept].projection.clone();
+        let tuple=if let Some(projection)=&projection{
+            if self.domains.is_none(){self.domains=Some(Domains{concept:self.concept,mode:self.mode,extent:self.extent,slot:0,cursor:0,shapes:slot_shapes(&mode,&projection["shape"]),values:vec![vec![];arity]});}
+            let d=self.domains.as_ref().unwrap();
+            if d.slot<arity{
+                let slot=d.slot;let cursor=d.cursor;
+                if cursor<d.extent{
+                    let admitted=if let Some(shape)=&d.shapes[slot]{engineering::source_projection::matches_value_shape(shape,self.reference(cursor)?)?}else{true};
+                    let d=self.domains.as_mut().unwrap();d.cursor+=1;self.typed_examined=self.typed_examined.saturating_add(1);
+                    if admitted{d.values[slot].push(cursor);}else{self.typed_rejected=self.typed_rejected.saturating_add(1);}return Ok(true);
+                }
+                if d.values[slot].is_empty(){self.mode+=1;self.tuple=None;self.domains=None;return Ok(true);}
+                let d=self.domains.as_mut().unwrap();d.slot+=1;d.cursor=0;return Ok(true);
+            }
+            self.tuple.clone().filter(|tuple|tuple.iter().enumerate().all(|(i,r)|d.values[i].binary_search(r).is_ok())).unwrap_or_else(||d.values.iter().map(|v|v[0]).collect())
+        }else{self.tuple.clone().unwrap_or_else(||vec![0;arity])};
+        let mut next=tuple.clone();let mut overflow=true;
+        if let Some(d)=&self.domains{for p in (0..next.len()).rev(){let at=d.values[p].binary_search(&next[p]).map_err(|_|"E_CHECKPOINT: typed goal value cursor")?+1;
+            if at<d.values[p].len(){next[p]=d.values[p][at];overflow=false;break;}next[p]=d.values[p][0];}}
+        else{for p in (0..next.len()).rev(){next[p]+=1;if next[p]<self.extent{overflow=false;break;}next[p]=0;}}
+        let concept=self.concept;if overflow{self.mode+=1;self.tuple=None;self.domains=None;}else{self.tuple=Some(next);}
         if self.old_extent>0&&(tuple.is_empty()||tuple.iter().all(|i|*i<self.old_extent)){return Ok(true);}
-        let input=self.input(&mode,&tuple)?;let descriptor=&self.catalog[concept];let key=raw_key(&json!({"program":descriptor.program_digest,"evidence":descriptor.evidence_digest,"input":input}))?;
+        let input=self.input(&mode,&tuple)?;if let Some(p)=projection{if !engineering::source_projection::matches(&p,&input)?{self.typed_combinations_rejected=self.typed_combinations_rejected.saturating_add(1);return Ok(true);}}
+        let descriptor=&self.catalog[concept];let key=raw_key(&json!({"program":descriptor.program_digest,"evidence":descriptor.evidence_digest,"input":input}))?;
         if self.tested.insert(key){self.trial=Some(Trial{concept,mode,refs:tuple,pending:None});}Ok(true)
     }
     fn replay_steps(&self,found:usize)->Result<Vec<Value>,String>{self.template_steps(found,false)}
@@ -256,9 +331,9 @@ pub(super) fn solve(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             state.check.as_ref().is_some_and(|c|c.criterion>=goal.criteria().len()||c.receipts.len()!=c.criterion)||
             state.best_partial.as_ref().is_some_and(|p|p.reference>=state.refs.len()||p.unmet>=goal.criteria().len()||p.satisfied.len()!=p.unmet){
             return Err("E_CHECKPOINT: native goal criterion progress".into());}
-        state
+        state.hydrate_projections(&model)?;state
     }else{
-        let mut state=Search{schema:"asterion.control.grounded-goal/2".into(),binding:input_pin,catalog:discover(&model,&goal,cancel)?,nodes:vec![],refs:vec![],value_keys:BTreeMap::new(),projections:vec![],old_extent:0,extent:0,concept:0,mode:0,tuple:None,tested:BTreeSet::new(),trial:None,found:None,replay:None,verified:Value::Null,work:0,native_steps:0,trials:0,rejected:0,epochs:0,digest:String::new(),check:None,criterion_replay:None,criterion_first:Value::Null,replayed:Value::Null,criterion_rejected:0,replay_native_steps:0,criterion_replay_index:0,criterion_replay_receipts:vec![],best_partial:None};
+        let mut state=Search{schema:"asterion.control.grounded-goal/2".into(),binding:input_pin,catalog:discover(&model,&goal,cancel)?,nodes:vec![],refs:vec![],value_keys:BTreeMap::new(),projections:vec![],old_extent:0,extent:0,concept:0,mode:0,tuple:None,tested:BTreeSet::new(),trial:None,found:None,replay:None,verified:Value::Null,work:0,native_steps:0,trials:0,rejected:0,epochs:0,digest:String::new(),domains:None,typed_examined:0,typed_rejected:0,typed_combinations_rejected:0,check:None,criterion_replay:None,criterion_first:Value::Null,replayed:Value::Null,criterion_rejected:0,replay_native_steps:0,criterion_replay_index:0,criterion_replay_receipts:vec![],best_partial:None};
         for value in inputs{state.add_node(value.clone(),None);}state
     };
     let steps=request["grant"]["steps"].as_u64().unwrap_or(4096);let execution=request["grant"]["executionSteps"].as_u64().unwrap_or(512);let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
@@ -389,7 +464,7 @@ pub(super) fn solve(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "scope":"exact value or conjunction of independently grounded Boolean criteria over observed pure concept computations; no unrestricted problem-solving claim",
         "goalCriterionIndependentlyReplayed":complete&&!goal.criteria().is_empty(),
         "blocker":blocker,"checkpoint":state,"progress":{"workThisGrant":state.work-start,"workTotal":state.work,"nativeStepsTotal":state.native_steps,
-            "conceptTrials":state.trials,"criterionRejectedValues":state.criterion_rejected,"inapplicableTrials":state.rejected,"distinctValueReferences":state.refs.len(),"epochs":state.epochs}}))
+            "conceptTrials":state.trials,"criterionRejectedValues":state.criterion_rejected,"inapplicableTrials":state.rejected,"typedDomainReferencesExamined":state.typed_examined,"typedDomainReferencesRejected":state.typed_rejected,"typedArgumentCombinationsRejected":state.typed_combinations_rejected,"distinctValueReferences":state.refs.len(),"epochs":state.epochs}}))
 }
 
 /// A prior successful derivation is a reusable hypothesis. Replace only
