@@ -542,7 +542,47 @@ public final class ControlCognitiveTasksTest {
             }else{check(task.getString("status").equals("blocked")&&task.getString("reason").equals("reconciliation_required"),"Unsafe crashed operation replayed");tasks.setExecutionAvailable(true);Thread.sleep(20);check(restarted.get()==0,"Availability replayed uncertain side effect");}awaitNoWorkers(tasks);
         }
     }
+    private static void goalContinuationClaim(File directory)throws Exception{
+        AtomicInteger parentRuns=new AtomicInteger(),childRuns=new AtomicInteger();
+        ControlCognitiveTasks.Handler handler=(request,execution)->{
+            if("goal-parent".equals(request.getString("id"))){parentRuns.incrementAndGet();
+                return new JSONObject().put("ok",true).put("state","unresolved").put("objectiveComplete",false)
+                    .put("blocked",true).put("blockKind","independent_evidence").put("reason","original objective needs another source");}
+            childRuns.incrementAndGet();
+            return new JSONObject().put("ok",true).put("state","unresolved").put("objectiveComplete",false)
+                .put("blocked",true).put("blockKind","independent_evidence").put("reason","candidate not established");
+        };
+        String digest;
+        try(ControlCognitiveTasks first=new ControlCognitiveTasks(directory,handler,codec())){
+            first.updateHealth(health());first.setExecutionAvailable(true);
+            first.submit(specification("goal-parent","cognition.language.acquire_repository",true));
+            JSONObject parent=awaitState(first,"goal-parent","blocked");
+            digest=ControlCognitiveTasks.requestSha256(parent.getJSONObject("result"));
+            first.setExecutionAvailable(false);awaitNoWorkers(first);
+            JSONObject spec=specification("goal-child","cognition.language.acquire_repository",true);
+            spec.getJSONObject("request").put("reviewedGoalContinuationTaskId","goal-parent").put("reviewedGoalContinuationResultDigest",digest);
+            first.submitReviewedGoalContinuation(spec,"goal-parent",digest);
+            check("goal-child".equals(first.task("goal-parent").opt("reviewedGoalContinuationChild"))&&childRuns.get()==0,
+                "The durable successor was not atomically linked to its settled parent");
+        }
+        try(ControlCognitiveTasks restored=new ControlCognitiveTasks(directory,handler,codec())){
+            check("goal-child".equals(restored.task("goal-parent").opt("reviewedGoalContinuationChild"))&&
+                "queued".equals(restored.task("goal-child").opt("status")),"Reopened Work lost the original goal's claimed successor");
+            JSONObject duplicate=specification("duplicate-child","cognition.language.acquire_repository",true);
+            duplicate.getJSONObject("request").put("reviewedGoalContinuationTaskId","goal-parent").put("reviewedGoalContinuationResultDigest",digest);
+            boolean refused=false;try{restored.submitReviewedGoalContinuation(duplicate,"goal-parent",digest);}
+            catch(SecurityException expected){refused=true;}
+            check(refused,"Recovered goal parent admitted a duplicate successor");
+            restored.updateHealth(health());restored.setExecutionAvailable(true);awaitState(restored,"goal-child","blocked");
+            check(parentRuns.get()==1&&childRuns.get()==1,"Reopening replayed a settled original goal or ran duplicate successors");
+        }
+    }
     public static void main(String[] args)throws Exception{
+        if(args.length>0&&args[0].equals("goal-claim")){
+            goalContinuationClaim(Files.createTempDirectory("control-goal-claim-").toFile());
+            System.out.println(checks+" durable goal continuation assertions passed; scheduler recovery only");
+            return;
+        }
         if(args.length>0&&args[0].equals("delete-crash")){
             CountDownLatch started=new CountDownLatch(1),block=new CountDownLatch(1);ControlCognitiveTasks tasks=new ControlCognitiveTasks(new File(args[1]),(request,execution)->{started.countDown();block.await();return success(1);},codec());
             tasks.updateHealth(health());tasks.setExecutionAvailable(true);tasks.submit(specification("delete-pending","reasoning.search",false).put("conversationId","pending-deleted"));
@@ -555,6 +595,7 @@ public final class ControlCognitiveTasksTest {
         File base=Files.createTempDirectory("control-native-tasks-test-").toFile();parallelDagAndOwnership(new File(base,"parallel"));checkpointPauseCancelAndLifecycle(new File(base,"checkpoint"));deviceAdmission(new File(base,"health"));
         conversationDeletion(new File(base,"deletion"));uncertainEffects(new File(base,"effects"));writerLeaseAndTamper(new File(base,"tamper"));durabilityFailure(new File(base,"outage"));crashDuringDeletion(new File(base,"crash-deletion"));
         incompleteObjectiveRetainsEvidence(new File(base,"incomplete-objective"));
+        goalContinuationClaim(new File(base,"goal-continuation"));
         for(String mode:new String[]{"thermal","stale","memory","battery","closed"})
             pressureDuringWriteOutage(new File(base,"pressure-outage-"+mode),mode);
         for(String mode:new String[]{"pair","memory","aggregate","pause","cancel","memory-drop","idle","thermal","dependency","reopen"})

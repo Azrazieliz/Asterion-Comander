@@ -579,25 +579,40 @@ public final class ControlRepositoryAcquisitionJniTest {
             List.of(positiveSource,positiveFit,positiveHeld));
         JSONObject positiveIndexed=await(work,positiveIndex).getJSONObject("result");
         ControlRepositoryEvidence.Admission positiveAdmission=runtime.reviewedRepository("Repository integration",positiveIndex,positiveIndexed.getString("snapshotDigest"));
+        JSONArray approvedEvidence=new JSONArray();
+        for(JSONArray lane:new JSONArray[]{admitted.evidence(),positiveAdmission.evidence()})
+            for(int i=0;i<lane.length();i++)approvedEvidence.put(lane.getJSONObject(i));
         JSONObject positiveGoal=runtime.converseReviewedEvidence(new JSONObject(reviewedRequest.toString()).put("text","PrepareGoal Beta.")
             .put("objectiveId","reviewed-positive-unmet").put("requestId","reviewed-positive-unmet"),ordinaryMechanism.getJSONObject("context"),
-            admitted.evidence(),()->admitted.lease().current()&&integratedModel.current(),false,()->false,integratedModel);
+            approvedEvidence,()->admitted.lease().current()&&positiveAdmission.lease().current()&&integratedModel.current(),false,()->false,integratedModel);
         check(ControlCognitivePresentation.nativeMechanismAcquisitionNeeded(positiveGoal),
             "Original positive goal was not actually unresolved before acquiring its missing source mechanism: "+positiveGoal.opt("answers"));
-        String firstPositiveId=runtime.submitReviewedMechanismAcquisition("Repository integration","reviewed-native-repo-chat",rustIndex,
-            rustIndexResult.getString("snapshotDigest"),positiveGoal.getJSONObject("context"));
+        JSONArray approvedRepositories=new JSONArray()
+            .put(new JSONObject().put("taskId",rustIndex).put("snapshotDigest",rustIndexResult.getString("snapshotDigest")))
+            .put(new JSONObject().put("taskId",positiveIndex).put("snapshotDigest",positiveIndexed.getString("snapshotDigest")));
+        String firstPositiveId=runtime.submitReviewedMechanismAcquisitionSequence("Repository integration","reviewed-native-repo-chat",
+            approvedRepositories,positiveGoal.getJSONObject("context"));
         JSONObject firstPositiveTask=await(work,firstPositiveId),firstPositive=firstPositiveTask.getJSONObject("result");
         check(ControlReviewedGoalOutcome.classify(firstPositive)==ControlReviewedGoalOutcome.State.UNESTABLISHED,
             "The first repository did not actually lack the original typed mechanism");
         String firstDigest=ControlCognitiveTasks.requestSha256(firstPositive);
-        JSONArray nextChoices=runtime.reviewedGoalContinuationChoices(firstPositiveId,firstDigest);
-        check(nextChoices.toString().contains(positiveIndex)&&!nextChoices.toString().contains(rustIndex),
-            "Exact new repository choices included the already studied original snapshot or excluded new evidence");
+        String positiveTaskId="";long continuationDeadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(90);
+        while(System.nanoTime()<continuationDeadline){
+            positiveTaskId=work.task(firstPositiveId).optString("reviewedGoalContinuationChild","");
+            if(!positiveTaskId.isEmpty())break;
+            Thread.sleep(20);
+        }
+        check(!positiveTaskId.isEmpty(),"The runtime did not automatically recover the approved exact next repository stage");
         boolean repeatedRepository=false;try{runtime.submitReviewedGoalContinuation(firstPositiveId,firstDigest,rustIndex,rustIndexResult.getString("snapshotDigest"));}
         catch(SecurityException expected){repeatedRepository=true;}
         check(repeatedRepository,"Repeated source snapshot was accepted as a new independent continuation");
-        String positiveTaskId=runtime.submitReviewedGoalContinuation(firstPositiveId,firstDigest,positiveIndex,positiveIndexed.getString("snapshotDigest"));
+        boolean repeatedParent=false;try{runtime.submitReviewedGoalContinuation(firstPositiveId,firstDigest,positiveIndex,positiveIndexed.getString("snapshotDigest"));}
+        catch(SecurityException expected){repeatedParent=true;}
+        check(repeatedParent&&runtime.reviewedGoalContinuationChoices(firstPositiveId,firstDigest).length()==0,
+            "An atomically consumed original Work result could launch duplicate continuation");
         JSONObject positiveTask=await(work,positiveTaskId),positive=positiveTask.getJSONObject("result");
+        check(positiveIndex.equals(positiveTask.getJSONObject("request").opt("indexedFromTaskId"))&&!positiveTask.has("reviewedGoalContinuationChild"),
+            "The continuation selected a repository outside the exact approved order or continued a solved goal");
         JSONObject beforeGoal=firstPositiveTask.getJSONObject("request").getJSONObject("reviewedGoal"),afterGoal=positiveTask.getJSONObject("request").getJSONObject("reviewedGoal");
         check(beforeGoal.getString("sourceRoot").equals(afterGoal.opt("sourceRoot"))&&
             ControlCognitiveTasks.requestSha256(beforeGoal.getJSONObject("objective")).equals(ControlCognitiveTasks.requestSha256(afterGoal.getJSONObject("objective")))&&
@@ -673,6 +688,9 @@ public final class ControlRepositoryAcquisitionJniTest {
             staleSuccess|=dimensions!=null&&dimensions.optInt("reviewed_goal_candidate_established")==1;
         }
         check(!staleSuccess,"Revoked original held source retained an independently assessed Elysium success appraisal");
+        check(positiveTaskId.equals(work.task(firstPositiveId).opt("reviewedGoalContinuationChild"))&&
+            runtime.reviewedGoalContinuationChoices(firstPositiveId,firstDigest).length()==0,
+            "Revoked successor could be automatically recreated from its already consumed parent");
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",other.sourceId()));
         removed=false;try{work.task(rustRepair);}catch(IllegalArgumentException expected){removed=true;}check(removed,"Revoked mixed snapshot unit left Rust repair accessible");
         check(!suggestion.current(runtime.snapshot()),"Withdrawn source left an exact Elysium suggestion current");

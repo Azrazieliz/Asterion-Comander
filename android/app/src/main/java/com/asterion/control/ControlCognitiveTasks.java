@@ -138,7 +138,11 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             scheduleLocked();
         }changed();
     }
-    public JSONObject submit(JSONObject specification)throws Exception{
+    public JSONObject submit(JSONObject specification)throws Exception{return submit(specification,null,null);}
+    JSONObject submitReviewedGoalContinuation(JSONObject specification,String parentId,String parentDigest)throws Exception{
+        return submit(specification,parentId,parentDigest);
+    }
+    private JSONObject submit(JSONObject specification,String continuationParent,String continuationDigest)throws Exception{
         JSONObject result;
         synchronized(this){
             ensureOpen();if(specification==null)throw new IllegalArgumentException("task_specification_required");
@@ -146,6 +150,17 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             if(tasks.containsKey(id))throw new IllegalArgumentException("task_id_already_exists");
             String objective=spec.optString("objective","").trim();JSONObject request=spec.optJSONObject("request");
             if(objective.isEmpty()||request==null)throw new IllegalArgumentException("objective_and_typed_request_required");
+            JSONObject continuationTask=continuationParent==null?null:requireTask(continuationParent);
+            if(continuationTask==null&&request.has("reviewedGoalContinuationTaskId"))throw new SecurityException("reviewed_goal_continuation_requires_host_claim");
+            if(continuationTask!=null){
+                JSONObject prior=continuationTask.optJSONObject("result");
+                if(prior==null||!java.util.Set.of("completed","blocked").contains(continuationTask.optString("status"))||active.containsKey(continuationParent)||
+                    continuationTask.optBoolean("deletionPending",false)||!continuationTask.optString("requestedControl","").isEmpty()||
+                    !continuationParent.equals(request.opt("reviewedGoalContinuationTaskId"))||
+                    !continuationDigest.equals(request.opt("reviewedGoalContinuationResultDigest"))||
+                    !continuationDigest.equals(requestSha256(prior))||continuationTask.has("reviewedGoalContinuationChild"))
+                    throw new SecurityException("reviewed_goal_continuation_already_claimed_or_changed");
+            }
             String operation=request.optString("operation",request.optString("op","")).trim();
             if(operation.isEmpty())throw new IllegalArgumentException("typed_operation_required");
             JSONArray dependencies=stringSet(spec.optJSONArray("dependencies"),"dependency");
@@ -173,8 +188,34 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             if(spec.has("effort"))task.put("effort",spec.getString("effort"));
             if(spec.has("conversationId"))task.put("conversationId",spec.getString("conversationId"));
             if(!spec.optString("retentionAuthority","").isBlank())task.put("retentionAuthority",spec.getString("retentionAuthority"));
-            mutateLocked(()->tasks.put(id,task));scheduleLocked();result=publicTask(tasks.get(id));
+            // The parent claim and successor insertion are one durable
+            // mutation. Cancellation or deletion of that child cannot cause
+            // automatic re-creation on a later service wake.
+            mutateLocked(()->{tasks.put(id,task);if(continuationTask!=null)continuationTask.put("reviewedGoalContinuationChild",id);});
+            scheduleLocked();result=publicTask(tasks.get(id));
         }changed();return result;
+    }
+    synchronized JSONArray reviewedGoalContinuationCandidates()throws Exception{
+        JSONArray rows=new JSONArray();
+        for(JSONObject task:tasks.values()){
+            JSONObject request=task.optJSONObject("request"),result=task.optJSONObject("result");
+            if(request==null||result==null||request.optJSONArray("reviewedGoalApprovedRepositories")==null||
+                !java.util.Set.of("blocked","completed").contains(task.optString("status"))||active.containsKey(task.optString("id"))||
+                task.optBoolean("deletionPending",false)||!task.optString("requestedControl","").isEmpty()||
+                task.has("reviewedGoalContinuationChild")||task.optBoolean("reviewedGoalQueueExhausted",false)||
+                ControlReviewedGoalOutcome.classify(result)!=ControlReviewedGoalOutcome.State.UNESTABLISHED)continue;
+            rows.put(new JSONObject().put("id",task.getString("id")).put("digest",requestSha256(result)));
+        }
+        return rows;
+    }
+    void markReviewedGoalQueueExhausted(String id,String digest)throws Exception{
+        synchronized(this){
+            JSONObject task=requireTask(id),result=task.optJSONObject("result");
+            if(result==null||!digest.equals(requestSha256(result))||task.has("reviewedGoalContinuationChild")||
+                task.optBoolean("deletionPending",false)||task.optBoolean("reviewedGoalQueueExhausted",false))return;
+            mutateLocked(()->task.put("reviewedGoalQueueExhausted",true));
+        }
+        changed();
     }
     public JSONObject pause(String id)throws Exception{return requestControl(id,"pause");}
     public JSONObject cancel(String id)throws Exception{return requestControl(id,"cancel");}

@@ -719,7 +719,7 @@ public final class ControlCognitionActivity extends Activity {
             .setNegativeButton("Keep working",null).setPositiveButton("Cancel task",(d,w)->taskAction(id,"cancel")).show());
         dependencyAction(actions,task);
         WorkRows snapshot=workRows;
-        if(result instanceof JSONObject goalResult&&!task.optBoolean("workerActive",false)&&
+        if(result instanceof JSONObject goalResult&&!task.optBoolean("workerActive",false)&&!task.has("reviewedGoalContinuationChild")&&
             ("completed".equals(status)||"blocked".equals(status))&&ControlReviewedGoalOutcome.classify(goalResult)==ControlReviewedGoalOutcome.State.UNESTABLISHED)
             addAction(actions,"Try another repository",()->{
                 if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)continueReviewedRepositoryGoal(id,goalResult);

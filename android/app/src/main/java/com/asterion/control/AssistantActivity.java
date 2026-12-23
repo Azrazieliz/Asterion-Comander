@@ -2229,23 +2229,32 @@ public final class AssistantActivity extends Activity {
         if(!idle())return;
         AssistantSession.ReviewedAcquisitionLease lease=session.reviewedAcquisitionLease(owner,message);
         if(lease==null||lease.repositories().isEmpty())return;
-        String[] names=new String[lease.repositories().size()];
-        for(int i=0;i<names.length;i++)names[i]=lease.repositories().get(i).name();
+        boolean multiple=lease.repositories().size()>1;
+        String[] names=new String[lease.repositories().size()+(multiple?1:0)];
+        if(multiple)names[0]="All reviewed repositories, as needed";
+        for(int i=0;i<lease.repositories().size();i++)names[i+(multiple?1:0)]=lease.repositories().get(i).name();
         int[] selected={0};
         new AlertDialog.Builder(this).setTitle("Acquire additional native mechanisms")
             .setSingleChoiceItems(names,0,(d,i)->selected[0]=i)
             .setNegativeButton("Cancel",null).setPositiveButton("Review acquisition",(d,w)->{
                 if(!idle()||lease!=session.reviewedAcquisitionLease(owner,message))return;
-                AssistantProjectSelection.RepositoryRef repository=lease.repositories().get(selected[0]);
+                java.util.List<AssistantProjectSelection.RepositoryRef> chosen=multiple&&selected[0]==0?lease.repositories():
+                    java.util.List.of(lease.repositories().get(selected[0]-(multiple?1:0)));
+                String label=chosen.size()==1?chosen.get(0).name():chosen.size()+" exact reviewed repository snapshots";
                 new AlertDialog.Builder(this).setTitle("Start local acquisition?")
-                    .setMessage(repository.name()+"\n\nSearch original source contracts in this exact snapshot, extend the reviewed model candidate, and retry the original typed objective locally. Its typed inputs and criteria are retained in encrypted Native work. No files are modified, no external service is contacted, and no model is automatically activated.")
+                    .setMessage(label+"\n\nSearch original source contracts, extend the reviewed model candidate, and retry the original typed objective locally. "+
+                        (chosen.size()>1?"If the goal remains unresolved, continue automatically through the remaining approved snapshots. ":"")+
+                        "Its typed inputs and criteria are retained in encrypted Native work. No files are modified, no external service is contacted, and no model is automatically activated.")
                     .setNegativeButton("Cancel",null).setPositiveButton("Start acquisition",(confirm,which)->{
                         if(!idle()||!session.beginReviewedAcquisition(owner,message,lease))return;
                         session.work.execute(()->{
                             String id="";
                             try{
-                                if(lease.current(getApplicationContext()))id=ControlCognitionRuntime.get(this).submitReviewedMechanismAcquisition(
-                                    lease.project(),lease.conversation(),repository.taskId(),repository.snapshotDigest(),lease.nativeContext());
+                                JSONArray approved=new JSONArray();
+                                for(AssistantProjectSelection.RepositoryRef repository:chosen)
+                                    approved.put(new JSONObject().put("taskId",repository.taskId()).put("snapshotDigest",repository.snapshotDigest()));
+                                if(lease.current(getApplicationContext()))id=ControlCognitionRuntime.get(this).submitReviewedMechanismAcquisitionSequence(
+                                    lease.project(),lease.conversation(),approved,lease.nativeContext());
                             }catch(Exception unavailable){/* No stale candidate or source is substituted. */}
                             String task=id;
                             runOnUiThread(()->{

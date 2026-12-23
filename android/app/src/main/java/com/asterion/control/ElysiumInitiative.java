@@ -59,6 +59,7 @@ final class ElysiumInitiative {
             title="A candidate solved your original objective";
             detail="The native model candidate independently replayed the exact typed goal. It is ready to review, not automatically activated.";
         }else if(outcome==ControlReviewedGoalOutcome.State.UNESTABLISHED){
+            if(row.has("reviewedGoalContinuationChild"))return null;
             title="The original objective still needs evidence";
             detail="The actual source acquisition and renewed goal search are recorded. The result remains unresolved; no model was activated.";
         }else if("cognition.engineering.repository.repair_workflow".equals(operation)&&"repository-revision-assessed".equals(state)&&

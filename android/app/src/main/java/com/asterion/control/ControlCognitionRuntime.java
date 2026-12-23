@@ -48,6 +48,8 @@ public final class ControlCognitionRuntime {
     });
     private final java.util.concurrent.atomic.AtomicBoolean recoveringDeletions=new java.util.concurrent.atomic.AtomicBoolean();
     private final java.util.concurrent.atomic.AtomicBoolean recoveryScheduled=new java.util.concurrent.atomic.AtomicBoolean();
+    private final java.util.concurrent.atomic.AtomicBoolean goalScanRunning=new java.util.concurrent.atomic.AtomicBoolean();
+    private final java.util.concurrent.atomic.AtomicBoolean goalScanPending=new java.util.concurrent.atomic.AtomicBoolean();
     private final java.util.concurrent.atomic.AtomicBoolean hostActive=new java.util.concurrent.atomic.AtomicBoolean();
     private final AtomicInteger writeAttempts=new AtomicInteger();
     private volatile boolean serviceAvailable;
@@ -80,7 +82,7 @@ public final class ControlCognitionRuntime {
         });
         nativeState=NativeControlKernel.availability();
         try{
-            tasks.setObserver(()->{changed();scheduleDeletionRecovery();});
+            tasks.setObserver(()->{changed();scheduleDeletionRecovery();scheduleReviewedGoalRecovery();});
             tasks.setStorageWake(this::scheduleStorageRecovery);
             tasks.setMemoryEstimator(this::resourceReservation);
             tasks.setAutomaticResourceRenewal(true);
@@ -232,7 +234,7 @@ public final class ControlCognitionRuntime {
             try{tasks.setExecutionAvailable(false);signalSuspendedWork();}catch(Exception unavailable){}
             persistenceIssue="Work is waiting for private state and deletion recovery";
         }
-        scheduleStorageRecovery();changed();
+        scheduleStorageRecovery();scheduleReviewedGoalRecovery();changed();
     }
     public void updateDeviceHealth(){
         long now=android.os.SystemClock.elapsedRealtime();if(now-lastHealthSample<3000)return;lastHealthSample=now;
@@ -489,32 +491,45 @@ public final class ControlCognitionRuntime {
     // source index and acquired candidate are rechecked before a durable
     // isolated Work objective. No source writes or model activation occur.
     String submitReviewedMechanismAcquisition(String project,String conversation,String indexId,String digest,JSONObject context)throws Exception{
+        return submitReviewedMechanismAcquisitionSequence(project,conversation,new JSONArray().put(new JSONObject().put("taskId",indexId).put("snapshotDigest",digest)),context);
+    }
+    String submitReviewedMechanismAcquisitionSequence(String project,String conversation,JSONArray choices,JSONObject context)throws Exception{
         if(!reviewedResearchContextCurrent(project,conversation,context))throw new SecurityException("reviewed_goal_context_revoked");
         ReviewedGoalScope scope=new ReviewedGoalScope(project,conversation);
         ReviewedGoalOffer offer=reviewedGoalOffers.get(scope);
         if(offer==null||offer.objective()==null||offer.contextDigest().isEmpty()||!offer.contextDigest().equals(ControlCognitiveTasks.requestSha256(context)))
             throw new SecurityException("reviewed_goal_acquisition_receipt_required");
-        ControlRepositoryEvidence.Admission repository=reviewedRepository(project,indexId,digest);
-        if(!repository.lease().current())throw new SecurityException("reviewed_repository_revoked");
-        java.util.HashSet<String> roots=new java.util.HashSet<>();
-        JSONArray dependencies=context.getJSONArray("sourceDependencies");
+        if(choices==null||choices.length()==0)throw new IllegalArgumentException("reviewed_repositories_required");
+        java.util.HashSet<String> roots=new java.util.HashSet<>(),digests=new java.util.HashSet<>();
+        JSONArray dependencies=context.getJSONArray("sourceDependencies"),approved=new JSONArray();
         for(int i=0;i<dependencies.length();i++)roots.add(dependencies.getString(i));
-        JSONArray reviewed=repository.evidence();
-        for(int i=0;i<reviewed.length();i++)if(!roots.contains(reviewed.getJSONObject(i).getString("sourceRoot")))
-            throw new SecurityException("repository_not_reviewed_for_this_goal");
+        java.util.ArrayList<ControlRepositoryEvidence.Lease> leases=new java.util.ArrayList<>();
+        for(int i=0;i<choices.length();i++){
+            JSONObject row=choices.getJSONObject(i);String index=row.getString("taskId"),digest=row.getString("snapshotDigest");
+            if(!digests.add(digest))throw new SecurityException("duplicate_reviewed_repository_snapshot");
+            ControlRepositoryEvidence.Admission repository=reviewedRepository(project,index,digest);
+            if(!repository.lease().current())throw new SecurityException("reviewed_repository_revoked");
+            JSONArray reviewed=repository.evidence();
+            for(int j=0;j<reviewed.length();j++)if(!roots.contains(reviewed.getJSONObject(j).getString("sourceRoot")))
+                throw new SecurityException("repository_not_reviewed_for_this_goal");
+            leases.add(repository.lease());approved.put(new JSONObject().put("taskId",index).put("snapshotDigest",digest));
+        }
         String base=context.optString("reviewedNativeModelTaskId","");
         String revision=base.isEmpty()?"":context.getString("modelRevision");
-        JSONObject request=ControlRepositoryAcquisition.bulkGroundingRequest(tasks,cognition,indexId,digest,"und",base,revision)
+        JSONObject first=approved.getJSONObject(0);
+        JSONObject request=ControlRepositoryAcquisition.bulkGroundingRequest(tasks,cognition,first.getString("taskId"),first.getString("snapshotDigest"),"und",base,revision)
             .put("conversation_id",conversation).put("reviewedGoal",offer.objective());
-        if(!project.equals(request.optString("project"))||!repository.lease().current()||
-            !reviewedResearchContextCurrent(project,conversation,context)||!reviewedGoalOffers.remove(scope,offer))
-            throw new SecurityException("reviewed_goal_scope_changed");
+        if(approved.length()>1)request.put("reviewedGoalApprovedRepositories",approved);
+        for(ControlRepositoryEvidence.Lease lease:leases)if(!lease.current())throw new SecurityException("reviewed_repository_revoked");
+        if(!project.equals(request.optString("project"))||!reviewedResearchContextCurrent(project,conversation,context)||
+            !reviewedGoalOffers.remove(scope,offer))throw new SecurityException("reviewed_goal_scope_changed");
         return submit(new JSONObject().put("objective","Acquire additional native mechanisms from reviewed repository contracts")
             .put("request",request),false,true);
     }
     JSONArray reviewedGoalContinuationChoices(String priorId,String priorDigest)throws Exception{
         Set<String> studied=ControlRepositoryAcquisition.reviewedGoalSnapshots(tasks,cognition,priorId,priorDigest);
-        String project=tasks.task(priorId).getJSONObject("request").getString("project");
+        JSONObject prior=tasks.task(priorId);if(prior.has("reviewedGoalContinuationChild"))return new JSONArray();
+        String project=prior.getJSONObject("request").getString("project");
         JSONArray choices=reviewedRepositoryChoices(project),available=new JSONArray();
         for(int i=0;i<choices.length();i++){
             JSONObject row=choices.getJSONObject(i);
@@ -636,7 +651,10 @@ public final class ControlCognitionRuntime {
             spec.put("memoryBytes",reservation);
             request.put("memory_bytes",memoryLimit);
         }else spec.remove("memoryBytes");
-        JSONObject task=tasks.submit(spec);changed();return task.getString("id");
+        JSONObject task=request.has("reviewedGoalContinuationTaskId")&&repositoryAuthority?
+            tasks.submitReviewedGoalContinuation(spec,request.getString("reviewedGoalContinuationTaskId"),request.getString("reviewedGoalContinuationResultDigest")):
+            tasks.submit(spec);
+        changed();return task.getString("id");
     }
     /** Owner-created schedules use the same persistent native computation
      * journal, but never the conversation action resolver or a personal chat.
@@ -1680,6 +1698,48 @@ public final class ControlCognitionRuntime {
         maintenance.execute(()->{try{recoverWorkAdmission();}
             catch(Exception pending){persistenceIssue="Deletion is checkpointed and waiting for active work or storage recovery";}
             finally{recoveringDeletions.set(false);}});
+    }
+    // Local Work recovery only. Exact future snapshots were explicitly
+    // selected in Chat, and the task store atomically consumes each settled
+    // parent. No source text can authorize a new repository, model or effect.
+    private void scheduleReviewedGoalRecovery(){
+        if(instance!=this||!hostActive.get())return;
+        goalScanPending.set(true);
+        if(!goalScanRunning.compareAndSet(false,true))return;
+        try{maintenance.execute(()->{
+            try{
+                while(goalScanPending.getAndSet(false)&&hostActive.get()&&!tasks.storageBlocked())recoverReviewedGoalContinuations();
+            }catch(Exception unavailable){/* Durable queues remain in Work for the next recovery. */}
+            finally{
+                goalScanRunning.set(false);
+                if(goalScanPending.get()&&hostActive.get())scheduleReviewedGoalRecovery();
+            }
+        });}catch(java.util.concurrent.RejectedExecutionException closed){goalScanRunning.set(false);}
+    }
+    private void recoverReviewedGoalContinuations()throws Exception{
+        JSONArray candidates=tasks.reviewedGoalContinuationCandidates();
+        for(int i=0;i<candidates.length()&&hostActive.get();i++){
+            JSONObject candidate=candidates.getJSONObject(i);
+            String id=candidate.getString("id"),digest=candidate.getString("digest");
+            JSONObject prior;Set<String> studied;
+            try{prior=tasks.task(id);studied=ControlRepositoryAcquisition.reviewedGoalSnapshots(tasks,cognition,id,digest);}
+            catch(SecurityException|IllegalArgumentException unavailable){continue;}
+            if(prior.has("reviewedGoalContinuationChild"))continue;
+            JSONArray queue=prior.getJSONObject("request").getJSONArray("reviewedGoalApprovedRepositories");
+            JSONArray current=reviewedRepositoryChoices(prior.getJSONObject("request").getString("project"));
+            java.util.HashSet<String> available=new java.util.HashSet<>();
+            for(int j=0;j<current.length();j++){
+                JSONObject row=current.getJSONObject(j);available.add(row.getString("taskId")+"\n"+row.getString("snapshotDigest"));
+            }
+            boolean started=false;
+            for(int j=0;j<queue.length();j++){
+                JSONObject row=queue.getJSONObject(j);String index=row.getString("taskId"),next=row.getString("snapshotDigest");
+                if(studied.contains(next)||!available.contains(index+"\n"+next))continue;
+                try{submitReviewedGoalContinuation(id,digest,index,next);started=true;break;}
+                catch(SecurityException|IllegalArgumentException changed){/* Exact stale sources are not substituted. */}
+            }
+            if(!started)tasks.markReviewedGoalQueueExhausted(id,digest);
+        }
     }
     public JSONObject snapshot(){
         try{JSONObject state=cognition.snapshot(),work=tasks.snapshot();JSONArray world=state.optJSONArray("world");if(world==null)world=new JSONArray();
