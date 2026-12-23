@@ -31,6 +31,81 @@ fn behavior_partition(rows:&[Value],kind:&str)->Result<Vec<Value>,String>{
     if out.is_empty(){return Err(format!("E_EVIDENCE: workshop needs original {kind} observations"));}
     Ok(out)
 }
+fn name_terms(name:&str)->BTreeSet<String>{
+    let mut terms=BTreeSet::new();let mut part=String::new();let mut previous_lower=false;
+    for ch in name.chars(){if !ch.is_alphanumeric()||previous_lower&&ch.is_uppercase(){
+        if !part.is_empty(){terms.insert(std::mem::take(&mut part));}
+    }if ch.is_alphanumeric(){part.extend(ch.to_lowercase());}previous_lower=ch.is_lowercase();}
+    if !part.is_empty(){terms.insert(part);}terms
+}
+fn observation(case:&Value,part:&str)->Value{json!({"id":case["id"],"sourceRoot":case["sourceRoot"],"partition":part,"input":case["input"],"output":case["output"]})}
+fn original_contract_partition(cases:&[Value],reserved:&BTreeMap<String,String>,cancel:&AtomicBool)->Result<Option<(Vec<Value>,Vec<Value>,Vec<Value>,Vec<Value>)>,String>{
+    let mut groups=BTreeMap::<String,Vec<&Value>>::new();
+    for row in cases{groups.entry(nonempty(row,"sourceRoot")?).or_default().push(row);}
+    let allowed=|root:&str,part:&str|reserved.get(root).is_none_or(|old|old==part);
+    // Keep independently authored source units separate even when several
+    // assertions live in each file. Reserve untouched selection and final
+    // groups first, then identify two distinct fitting inputs.
+    for (select_root,samples) in &groups{if !allowed(select_root,"selection"){continue;}
+        for (final_root,held) in &groups{if final_root==select_root||!allowed(final_root,"final"){continue;}
+            if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: original product contract partition".into());}
+            for selection in samples{for evaluation in held{
+                if selection["input"]==evaluation["input"]{continue;}
+                let mut fit=vec![];let mut witness:Vec<Value>=vec![(*selection).clone(),(*evaluation).clone()];
+                let mut inputs=vec![selection["input"].clone(),evaluation["input"].clone()];
+                for (root,rows) in &groups{if root==select_root||root==final_root||!allowed(root,"fit"){continue;}
+                    for row in rows{if inputs.contains(&row["input"]){continue;}inputs.push(row["input"].clone());fit.push(observation(row,"fit"));witness.push((*row).clone());if fit.len()>=2{break;}}
+                    if fit.len()>=2{break;}
+                }
+                if fit.len()>=2{let protected=witness.into_iter().map(|row|{
+                    // Keep the original assertion identity, never held input
+                    // or expected output inside the generated declaration.
+                    json!({"id":row["id"],"sourceRoot":row["sourceRoot"],"sourcePath":row["sourcePath"],"sourceSha256":row["sourceSha256"],"assertionSha256":row["assertionSha256"],"startByte":row["startByte"],"endByte":row["endByte"]})
+                }).collect();
+                return Ok(Some((fit,vec![observation(selection,"evaluation")],vec![observation(evaluation,"evaluation")],protected)));}
+            }}
+        }
+    }
+    Ok(None)
+}
+/// A new reviewed architecture may borrow behavior from exact pre-existing
+/// tests. This is a proposed transfer of requirements, not an assertion that
+/// the new product has the same purpose. Ambiguous source owners are not
+/// selected automatically; untouched source-authored assessments stay held.
+fn source_authored_behavior(snapshot:&Value,catalog:&crate::reasoning::source::kotlin::RepositoryCatalog<'_>,candidates:&[Value],component:&Value,reserved:&BTreeMap<String,String>,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
+    let name=nonempty(component,"candidateName")?;let mut terms=name_terms(&name);if let Some(requirements)=component["originalRequirementText"].as_str(){terms.extend(name_terms(requirements));}
+    let mut sources=vec![];
+    for candidate in candidates{
+        if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: original product contract discovery".into());}
+        let symbol=nonempty(&candidate["entry"],"symbol")?;let symbol_terms=name_terms(&symbol);
+        if symbol_terms.is_empty()||!symbol_terms.is_subset(&terms)||symbol_terms.len()==1&&symbol.len()<5&&!symbol.eq_ignore_ascii_case(&name){continue;}
+        let linked=match catalog.link(&candidate["entry"],cancel){
+            Ok(row)=>row,Err(error)if error.starts_with("E_RESOURCE")||error.starts_with("E_CANCELLED")=>return Err(error),_=>continue,
+        };
+        if linked["declarationBindings"].as_array().into_iter().flatten().all(|row|row["path"]!=candidate["entry"]["path"]||row["symbol"]!=candidate["entry"]["symbol"]||row["parameterTypes"]!=candidate["entry"]["parameterTypes"]||row["private"]!=false){continue;}
+        let mut cases=vec![];
+        for file in snapshot["files"].as_array().into_iter().flatten(){
+            if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: original product source contracts".into());}
+            let path=nonempty(file,"path")?;if !path.ends_with(".kt")||file["path"]==candidate["entry"]["path"]{continue;}
+            let text=file["source"].as_str().ok_or("E_SOURCE: original product contract bytes")?;
+            if symbol.is_ascii()&&text.is_ascii()&&!text.contains(&symbol){continue;}
+            match crate::reasoning::source::kotlin::contract_cases(text,&path,&candidate["entry"],&linked["originalEntryBinding"],&linked["declarationBindings"],memory,cancel){
+                Ok(found)=>cases.extend(found),
+                Err(error)if error.starts_with("E_RESOURCE")||error.starts_with("E_CANCELLED")=>return Err(error),
+                _=>(),
+            }
+        }
+        let Some((fit,selection,evaluation,witnesses))=original_contract_partition(&cases,reserved,cancel)?else{continue;};
+        let name=component["candidateName"].as_str().filter(|n|!n.is_empty()).unwrap_or("productBehavior").chars().filter(|ch|ch.is_alphanumeric()||*ch=='_').collect::<String>();
+        let upper=name.chars().next().map(|ch|ch.to_uppercase().collect::<String>()+&name[ch.len_utf8()..]).unwrap_or_else(||"Component".into());
+        let declaration=crate::reasoning::source::kotlin::infer_new_declaration(&format!("src/main/kotlin/proposed/product/{upper}.kt"),"proposed.product",&name,&fit)?;
+        sources.push(json!({"entry":candidate["entry"],"declaration":declaration,"fit":fit,"selection":selection,"evaluation":evaluation,
+            "originalAssertions":witnesses,"sourceClosureDigest":linked["closureDigest"],"sourceProgramDigest":linked["programDigest"],
+            "behaviorTransferEstablished":false,"ownerReviewRequired":true}));
+        if sources.len()>1{return Ok(None);}
+    }
+    Ok(sources.pop())
+}
 pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let record=&q["workshop"];let body=&record["body"];
     if body["schema"]!="asterion.control.product-definition-dialogue/1"||record["digest"]!=digest("control.product-dialogue",body)?||!body["decision"]["selected"].is_object(){return Err("E_SCOPE: reviewed product workshop identity and architecture direction".into());}
@@ -57,19 +132,39 @@ pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         let req=body["outline"]["requirements"].as_array().into_iter().flatten().filter(|r|r["kind"]=="responsibility").map(|r|r["id"].clone()).collect::<Vec<_>>();
         vec![json!({"component":1,"candidateName":"productBehavior","responsibilities":req})]
     };
-    let mut plan=vec![];let mut earlier=Vec::<Value>::new();let mut linked=BTreeMap::<String,Option<Value>>::new();
+    let mut plan=vec![];let mut earlier=Vec::<Value>::new();let mut linked=BTreeMap::<String,Option<Value>>::new();let mut reserved_contract_sources=BTreeMap::<String,String>::new();
     let mut evidence=vec![];
     for (i,c) in components.iter().enumerate(){
         if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: product workshop source selection".into());}
         let key=(i+1).to_string();
-        let original_declaration=&body["inferredDeclarations"][&key];if original_declaration["schema"]!="asterion.control.kotlin-new-value-declaration/1"{return Err("E_EVIDENCE: proposed component needs original typed behavior".into());}
-        let rows=body["behaviorExamples"][&key].as_array().ok_or("E_EVIDENCE: original product workshop behaviors")?;
-        let fit=behavior_partition(rows,"fit")?;let selection=behavior_partition(rows,"candidate-selection")?;let evaluation=behavior_partition(rows,"final-evaluation")?;
-        let path=nonempty(original_declaration,"path")?;let package=original_declaration["package"].as_str().ok_or("E_PRODUCT: proposed namespace")?;let name=nonempty(original_declaration,"name")?;
+        let mut original_declaration=body["inferredDeclarations"][&key].clone();
+        let authored=body["behaviorExamples"][&key].as_array().filter(|rows|!rows.is_empty());
+        let mut scope=c.clone();
+        let texts=body["outline"]["requirements"].as_array().into_iter().flatten().filter(|row|c["responsibilities"].as_array().is_some_and(|ids|ids.contains(&row["id"]))).filter_map(|row|row["text"].as_str()).collect::<Vec<_>>().join(" ");
+        scope["originalRequirementText"]=json!(texts);
+        let source_proposal=if authored.is_none(){source_authored_behavior(snapshot,&source_catalog,&candidates,&scope,&reserved_contract_sources,local,cancel)?}else{None};
+        let(fit,selection,evaluation)=if let Some(source)=&source_proposal{
+            original_declaration=source["declaration"].clone();
+            let arr=|field:&str|source[field].as_array().cloned().ok_or("E_PRODUCT: original source contract partition".to_owned());
+            (arr("fit")?,arr("selection")?,arr("evaluation")?)
+        }else if let Some(rows)=authored{
+            (behavior_partition(rows,"fit")?,behavior_partition(rows,"candidate-selection")?,behavior_partition(rows,"final-evaluation")?)
+        }else{return Ok(json!({"state":"source-authored-product-behavior-unresolved","component":key,"originalRequirementsRetained":true,"complete":true,"objectiveComplete":false,"ownerReviewRequired":true,"externalEffectsAuthorized":false}));};
+        if original_declaration["schema"]!="asterion.control.kotlin-new-value-declaration/1"{return Err("E_EVIDENCE: proposed component needs original typed behavior".into());}
+        let path=nonempty(&original_declaration,"path")?;let package=original_declaration["package"].as_str().ok_or("E_PRODUCT: proposed namespace")?;let name=nonempty(&original_declaration,"name")?;
         let checked=crate::reasoning::source::kotlin::infer_new_declaration(&path,package,&name,&fit)?;
-        if *original_declaration!=checked{return Err("E_REVISION: inferred workshop interface changed".into());}
+        if original_declaration!=checked{return Err("E_REVISION: inferred workshop interface changed".into());}
+        for(part,rows)in [("fit",&fit),("selection",&selection),("final",&evaluation)]{
+            for row in rows{let root=nonempty(row,"sourceRoot")?;if reserved_contract_sources.get(&root).is_some_and(|prior|prior!=part){return Err("E_SCOPE: original product contract partition conflict".into());}
+                reserved_contract_sources.insert(root,part.to_owned());}
+        }
         let mut declaration=original_declaration.clone();
         let mut selected_refs=BTreeMap::<String,Value>::new();let mut shared_contracts=vec![];
+        if let Some(proposal)=&source_proposal{
+            declaration["sourceAuthoredBehavior"]=json!({"entry":proposal["entry"],"sourceClosureDigest":proposal["sourceClosureDigest"],"sourceProgramDigest":proposal["sourceProgramDigest"],"originalAssertions":proposal["originalAssertions"],"behaviorTransferEstablished":false,"ownerReviewRequired":true});
+            evidence.push(json!({"component":key,"sourceAuthoredBehavior":declaration["sourceAuthoredBehavior"]}));
+        }
+
         // Earlier source units may own a nominal record used by a later
         // responsibility. Require at least two separate original fitting
         // value witnesses, and exactly one plausible owner. Independent
@@ -131,6 +226,10 @@ pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 evidence.push(json!({"component":key,"scope":r["scope"],"source":r["entry"],"sourceSha256":r["sourceSha256"],"sourceSymbol":r["sourceSymbol"],"sourceClosure":signature["closureDigest"],"programDigest":signature["programDigest"],"bindingEstablished":r["scope"]=="base","basis":"actual original or proposed component parameter types reachable from original fitting value interface"}));
             }
             if !changed{break;}
+        }
+        if let Some(proposal)=&source_proposal{
+            let id=digest("control.product.reference-candidate",&proposal["entry"])?;
+            selected_refs.entry(id).or_insert_with(||json!({"scope":"base","entry":proposal["entry"]}));
         }
         let refs=selected_refs.into_values().collect::<Vec<_>>();
         if refs.is_empty(){return Ok(json!({"state":"source-mechanisms-unresolved","component":key,"availableTypes":available,"originalRequirementsRetained":true,"complete":true,"objectiveComplete":false,"externalEffectsAuthorized":false}));}

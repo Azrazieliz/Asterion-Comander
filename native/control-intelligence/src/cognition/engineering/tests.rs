@@ -1330,3 +1330,29 @@ fn product_workshop_discovers_shared_source_owner_only_from_disjoint_fit_values(
     assert_eq!(shared["ownerReviewRequired"],true);
     assert_eq!(shared["runtimeDataflowEstablished"],false);
 }
+
+#[test]
+fn product_workshop_recovers_original_contracts_without_owner_value_examples(){
+    let original="Create greeting.";
+    let body=json!({"schema":"asterion.control.product-definition-dialogue/1","originalTextSha256":asterion_store::persistence::hash(original.as_bytes()),
+        "outline":{"originalIdea":original,"requirements":[{"id":"greet","sourceRoot":"original-fixture","sourceSpan":[0,16],"text":original,"kind":"responsibility"}]},
+        "decision":{"selected":{"name":"cohesive source unit"}},"behaviorExamples":{},"inferredDeclarations":{}});
+    let workshop=json!({"body":body,"digest":digest("control.product-dialogue",&body).unwrap()});
+    let tests="package app\nimport kotlin.test.Test\nimport kotlin.test.assertEquals\n";
+    let snapshot=json!({"repositoryId":"owner/source-contract-product","revision":"exact","files":[
+        {"path":"src/main/kotlin/app/Greeting.kt","source":"package app\nfun greeting(name: String): String = \"Hello \" + name"},
+        {"path":"src/test/kotlin/app/First.kt","source":format!("{tests}class First {{ @Test fun expect() {{ assertEquals(\"Hello Ada\", greeting(\"Ada\")); assertEquals(\"Hello Ben\", greeting(\"Ben\")) }} }}")},
+        {"path":"src/test/kotlin/app/Second.kt","source":format!("{tests}class Second {{ @Test fun expect() {{ assertEquals(\"Hello Kai\", greeting(\"Kai\")) }} }}")},
+        {"path":"src/test/kotlin/app/Third.kt","source":format!("{tests}class Third {{ @Test fun expect() {{ assertEquals(\"Hello Rin\", greeting(\"Rin\")) }} }}")}
+    ]});
+    let result=super::product_workshop_bridge::propose(&json!({"workshop":workshop,"snapshot":snapshot,"grant":{"work":1000,"memoryBytes":256<<20}}),&stop()).unwrap();
+    assert_eq!(result["state"],"workshop-design-proposed","{result}");
+    let row=&result["designRequest"]["components"][0];
+    assert_eq!(row["fit"].as_array().unwrap().len(),2);
+    assert_eq!(row["selection"].as_array().unwrap().len(),1);
+    assert_eq!(row["evaluation"].as_array().unwrap().len(),1);
+    let provenance=&row["declaration"]["sourceAuthoredBehavior"];
+    assert_eq!(provenance["entry"]["symbol"],"greeting");assert_eq!(provenance["ownerReviewRequired"],true);
+    assert_eq!(provenance["behaviorTransferEstablished"],false);
+    assert!(provenance["originalAssertions"].as_array().unwrap().iter().all(|row|row.get("input").is_none()&&row.get("output").is_none()));
+}

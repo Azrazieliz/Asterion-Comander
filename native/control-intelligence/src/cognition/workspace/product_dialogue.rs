@@ -32,13 +32,28 @@ pub(super) fn propose(s:&mut Interaction,structure:&control_language_structure::
     if s.meaning!=Value::Null{return Ok(false);}
     let result=control_language_structure::objective::formulate_document(structure,Some(semantic),Some(boundary),&s.text,&descriptors(),memory,cancel)?;
     let Some(top)=result["hypotheses"].as_array().and_then(|rows|rows.first())else{return Ok(false);};
-    if top["capability"]!="product.define"||top["readyForReview"]!=true{return Ok(false);}
+    if !matches!(top["capability"].as_str(),Some("product.define"|"product.construct")){return Ok(false);}
     // An actual high lexical/lemma predicate match to the registered design
     // operation is needed, not generic similarity to an arbitrary question.
     let matched=top["clauseEvidence"].as_array().into_iter().flatten().filter(|row|row["primary"]==true)
         .flat_map(|row|row["evidence"].as_array().into_iter().flatten()).any(|row|row["role"]=="predicate"&&
             matches!(row["basis"].as_str(),Some("exact-original-form"|"learned-original-lemma"))&&row["score"].as_f64().unwrap_or(0.)>=0.95);
     if !matched{return Ok(false);}
+    if top["capability"]=="product.construct"{
+        let Some(record)=s.discourse.get(FIELD).cloned()else{return Ok(false);};let body=&record["body"];
+        if body["schema"]!=SCHEMA||body["modelRevision"]!=s.model["revision"]||record["digest"]!=digest("control.product-dialogue",body)?||!body["decision"].is_object(){return Ok(false);}
+        if !s.objective_catalog["descriptors"].as_array().into_iter().flatten().any(|d|d["id"]=="product.workshop_design"){return Ok(false);}
+        // After the owner decides the product direction, an ordinary request
+        // to implement may inspect reviewed original repository contracts
+        // even before manually authored value examples exist. A recovered
+        // source contract remains a design hypothesis requiring approval.
+        let plan=json!({"kind":"local-work","capability":"product.workshop_design","inputs":{"objective":body["outline"]["originalIdea"],"workshopDigest":record["digest"]}});
+        s.meaning=json!({"act":"invoke","arguments":plan,"utteranceSource":s.source,"acquiredInvocation":true,"operandSources":body["sourceDependencies"]});
+        s.plan=plan;s.phase="awaiting-action".into();s.blocker=Value::Null;s.pending=None;
+        s.answers=json!({"status":"product-workshop-design-ready","architectureEstablished":false,"externalEffectsAuthorized":false});
+        return Ok(true);
+    }
+    if top["readyForReview"]!=true{return Ok(false);}
     let outline=super::super::engineering::execute_cancelable(&json!({"operation":"cognition.engineering.product.outline","idea":s.text,"sourceRoot":s.source,"grant":{"memoryBytes":memory}}),cancel)?;
     if outline["state"]!="architecture-hypotheses"||outline["architectureEstablished"]!=false||outline["externalEffectsAuthorized"]!=false{return Ok(false);}
     let choices=outline["alternatives"].as_array().into_iter().flatten().map(|row|row["name"].clone()).collect::<Vec<_>>();
