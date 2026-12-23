@@ -21,11 +21,12 @@ mod concept_input;
 mod work_results;
 mod selection;
 mod compound;
+mod semantic_choice;
 
 const SCHEMA:&str="asterion.control.interaction/1";
 const LEARNED_CONTEXT:&str="native-context-model/1";
 const SOURCE_REFERENCE:&str="exact-source-reference/1";
-fn read_only_context(meaning:&Value)->bool{matches!(meaning["composition"].as_str(),Some(LEARNED_CONTEXT|SOURCE_REFERENCE|"acquired-compound-goal/1"))}
+fn read_only_context(meaning:&Value)->bool{matches!(meaning["composition"].as_str(),Some(LEARNED_CONTEXT|SOURCE_REFERENCE|"acquired-compound-goal/1"|"owner-selected-acquired-meaning/1"))}
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]
 struct CapabilityExperience{invocations:u64,work:u64,resolved:u64,unresolved:u64,last_gap:Value,#[serde(default)] dependencies:BTreeSet<String>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -121,6 +122,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     sources.extend(s.evidence.roots().map(str::to_owned));
     sources.extend(goal_input::roots(s).map(str::to_owned));
     sources.extend(lexical_context::roots(s).map(str::to_owned));
+    sources.extend(semantic_choice::roots(s).map(str::to_owned));
     sources.extend(lexical_context::confirmed_roots(s).map(str::to_owned));
     sources.extend(work_results::roots(s).map(str::to_owned));
     for roots in [&s.meaning["operandSources"],&s.discourse["lastValueSources"],&s.discourse["lastGroundedValue"]["body"]["sourceDependencies"]]{
@@ -177,7 +179,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     // values. Retain only independently surviving source-backed knowledge.
     if compound::active(s)||s.meaning["act"]=="compound-comprehension"||s.meaning["composition"]=="acquired-compound-goal/1"{s.compound=Value::Null;s.meaning=Value::Null;}
     s.pending=None;s.interpretations=Value::Null;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.experiences.clear();
-    s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;
+    s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;semantic_choice::clear(s);
     s.learning=adaptation::Learning::default();s.context_learning_receipt=Value::Null;
     s.context_feedback_parent=None;
     // A computed source may contain a substituted operand copied from a
@@ -802,6 +804,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             contextual_receipt(s,receipt);
         },
         "parse-native"|"parse"=>{
+            if s.pending.is_none()&&semantic_choice::choose(s,grant)?{return Ok(());}
             if s.pending.is_none()&&lexical_context::interpret_pending(s,grant)?{return Ok(());}
             if s.pending.is_none()&&contextual_instruction(s)?{goal_input::clear(s);lexical_context::clear_pending(s);return Ok(());}
             if s.pending.is_none()&&goal_input::interpret(s,grant)?{lexical_context::clear_pending(s);return Ok(());}
@@ -881,6 +884,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     }
                 }
             }
+            else if result["state"]=="ambiguous"&&semantic_choice::offer(s,&result)?{}
             else{reject(s,"linguistic-evidence",result);}
         },
         "translate"=>{

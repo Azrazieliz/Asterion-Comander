@@ -491,6 +491,15 @@ public final class ControlCognitivePresentation {
             }
             message=choices!=null?focus+" "+choices+"\nReply with the choice or its number, for example “option 2”. You don’t need to retype the original request.":
                 focus+" Please restate the request with that reference made explicit.";
+        }else if("acquired-meaning-ambiguous".equals(status)&&"acquired-meaning-clarification".equals(kind)&&
+                INTERACTION.equals(result.opt("schema"))&&"unresolved".equals(result.opt("state"))&&Boolean.FALSE.equals(result.opt("objectiveComplete"))&&
+                answers!=null&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))){
+            JSONArray options=answers.optJSONArray("options");JSONObject plans=result.optJSONObject("capabilityPlans"),grounding=result.optJSONObject("grounding");
+            JSONArray retained=plans==null?null:plans.optJSONArray("pendingSemanticChoices");
+            if(options!=null&&options.length()>1&&retained!=null&&options.toString().equals(retained.toString())&&grounding!=null&&
+                Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))&&result.opt("answer") instanceof String reply&&!reply.isBlank())
+                return new Reply(inertAnswer(historyOff?reply.replace("You can reply with the option number or restate the request.","Please restate the request with the intended meaning; this conversation is not retained."):reply).replaceAll("(?im)(^|\\R)(\\h*)```(?:asterion_action|asterion_research|asterion_schedule)(?=\\s|$)","$1$2```text"),"unresolved");
+            message="I found multiple possible meanings, but couldn't match the retained choices. Please rephrase the request.";
         }else if("linguistic-ambiguity".equals(kind)&&blocker.optJSONObject("detail")!=null
                 &&"argument-role-ambiguity".equals(blocker.optJSONObject("detail").opt("kind"))){
             message="I couldn’t tell which part of the relationship you’re asking about. Please name who or what you mean, and what you want to find out.";

@@ -2163,3 +2163,25 @@ fn acquired_compound_ground_objectives_form_a_joint_verified_plan_without_effect
     assert_eq!(result["plan"]["compoundProposalOnly"],true);
     assert_eq!(result["objectiveComplete"],false);assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
 }
+
+#[test]
+fn exact_acquired_semantic_ambiguity_can_be_resolved_without_retyping_the_request(){
+    let extended=dispatch(json!({"operation":"cognition.language.extend_lexicon","model":model(),"observations":[{
+        "sourceWork":"independent-control-polysemy","sourceRoots":["original-meaning-example"],"text":"Control refers to the project here.","lexicalSpan":[0,7],
+        "lexeme":"en:entity:control","lemma":"Control","category":"entity","language":"en","features":{"language":"en"},"meaning":"control-project"
+    }]})).unwrap()["model"].clone();
+    let mut q=request("What does Control use?","utterance:polysemy/question");q["model"]=extended.clone();
+    q["facts"]=json!([fact("system-use","use",json!(["control","knowledge"]),false,"observed/system"),fact("project-use","use",json!(["control-project","nexus"]),false,"observed/project")]);
+    let first=finish(q,20000);assert_eq!(first["answers"]["status"],"acquired-meaning-ambiguous","{}",brief(&first));assert_eq!(first["objectiveComplete"],false);
+    let options=first["answers"]["options"].as_array().unwrap();assert_eq!(options.len(),2);
+    let chosen=options.iter().find(|row|row["label"].as_str().unwrap_or("").contains("control-project")).unwrap()["option"].as_u64().unwrap();
+    let mut next=request(&format!("option {chosen}"),"utterance:polysemy/selection");next["model"]=extended;
+    next["knowledge"]=first["context"]["knowledge"].clone();next["discourse"]=first["context"]["discourse"].clone();
+    let answer=finish(next,20000);assert_eq!(answer["state"],"answered","{}",brief(&answer));
+    assert_eq!(answer["answers"]["solutions"][0]["bindings"]["object"],"nexus");
+    assert_eq!(answer["grounding"]["worldEffectsExecuted"],false);
+    assert_eq!(answer["meaning"]["clarifiedBy"]["source"],"utterance:polysemy/question");
+    assert!(answer["context"]["discourse"].get("pendingAcquiredMeaning").is_none());
+    let deleted=dispatch_host(json!({"operation":"cognition.interact","checkpoint":first["checkpoint"],"removeSources":["original-meaning-example"]})).unwrap();
+    assert!(deleted["context"]["discourse"].get("pendingAcquiredMeaning").is_none());
+}

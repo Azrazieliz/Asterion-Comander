@@ -72,6 +72,28 @@ public final class ControlProjectKnowledgeJniTest{
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
         String project="Native project knowledge";
         if("1".equals(System.getenv("CONTROL_JNI_VISUAL_ONLY"))){verifyVisualRecognition(runtime,project);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","actual generated raster reading and compact image source evidence").put("generalVisualQualified",false));return;}
+        if("1".equals(System.getenv("CONTROL_JNI_SEMANTIC_CHOICE_ONLY"))){
+            JSONObject bootstrap=NativeControlKernel.callAuthenticatedContinuation(new JSONObject().put("operation","cognition.language.bootstrap")).getJSONObject("model");
+            JSONObject lexical=new JSONObject().put("sourceWork","actual-choice-polysemy").put("sourceRoots",new JSONArray().put("original-choice-sense")).put("text","Control refers to the project here.").put("lexicalSpan",new JSONArray().put(0).put(7)).put("lexeme","en:entity:control").put("lemma","Control").put("category","entity").put("language","en").put("features",new JSONObject().put("language","en")).put("meaning","control-project");
+            JSONObject model=NativeControlKernel.callAuthenticatedContinuation(new JSONObject().put("operation","cognition.language.extend_lexicon").put("model",bootstrap).put("observations",new JSONArray().put(lexical))).getJSONObject("model");
+            JSONArray facts=new JSONArray();
+            for(String[] pair:new String[][]{{"control","knowledge"},{"control-project","nexus"}})facts.put(new JSONObject().put("id",pair[0]).put("atom",new JSONObject().put("predicate","use").put("arguments",new JSONArray().put(pair[0]).put(pair[1])).put("negative",false)).put("epistemic","observed").put("sources",new JSONArray().put("original:"+pair[0])));
+            JSONObject grant=new JSONObject().put("work",20000).put("transitions",32).put("memoryBytes",268435456);
+            JSONObject request=new JSONObject().put("operation","cognition.interact").put("model",model).put("text","What does Control use?").put("sourceId","utterance:actual-choice-question").put("language","en").put("objectiveId","actual-choice-question").put("facts",facts).put("grant",grant);
+            JSONObject first=NativeControlKernel.callAuthenticatedContinuation(request);
+            while("suspended".equals(first.opt("state")))first=NativeControlKernel.callAuthenticatedContinuation(new JSONObject().put("operation","cognition.interact").put("checkpoint",first.getJSONObject("checkpoint")).put("grant",grant));
+            JSONArray options=first.getJSONObject("answers").getJSONArray("options");
+            String presented=ControlCognitivePresentation.interaction(first).text();
+            check(options.length()==2&&!first.getBoolean("objectiveComplete")&&presented.contains("control-project")&&presented.contains("option number"),"Ordinary Chat did not surface independently replayed ambiguous meanings");
+            int selected=0;for(int i=0;i<options.length();i++)if(options.getJSONObject(i).getString("label").contains("control-project"))selected=options.getJSONObject(i).getInt("option");
+            check(selected>0,"Original ambiguity choice identity lost");
+            JSONObject prior=first.getJSONObject("context");
+            JSONObject follow=new JSONObject().put("operation","cognition.interact").put("model",model).put("text","option "+selected).put("sourceId","utterance:actual-choice-selection").put("language","en").put("objectiveId","actual-choice-selection").put("knowledge",prior.getJSONObject("knowledge")).put("discourse",prior.getJSONObject("discourse")).put("grant",grant);
+            JSONObject answer=NativeControlKernel.callAuthenticatedContinuation(follow);
+            while("suspended".equals(answer.opt("state")))answer=NativeControlKernel.callAuthenticatedContinuation(new JSONObject().put("operation","cognition.interact").put("checkpoint",answer.getJSONObject("checkpoint")).put("grant",grant));
+            check(answer.getBoolean("objectiveComplete")&&"nexus".equals(answer.getJSONObject("answers").getJSONArray("solutions").getJSONObject(0).getJSONObject("bindings").opt("object"))&&!answer.getJSONObject("grounding").getBoolean("worldEffectsExecuted"),"Owner selection failed actual native meaning resolution or manufactured effects");
+            System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","host fixture exact acquired semantic ambiguity and native presentation"));return;
+        }
         if("1".equals(System.getenv("CONTROL_JNI_COMPOUND_ONLY"))){
             String chat="compound-comprehension";
             for(String text:new String[]{"Control uses Knowledge.","Nexus preserves source."}){
