@@ -3716,7 +3716,7 @@ public final class MainActivity extends Activity {
               return;
             }
             transferStatus("Verified transfer · "+receipt.optString("location")+"\nSHA-256: "+receipt.optString("sha256"));
-            if(!readOnly)offerVerifiedControlUpdate(receipt);
+            if(!readOnly){offerVerifiedControlUpdate(receipt);offerVerifiedTextTransfer(job,id);}
           }else if(state.equals("failed")||state.equals("cancelled")){
             releaseTransferMonitor(id);
             transferStatus("Transfer "+state+": "+job.optString("error",""));
@@ -3757,6 +3757,19 @@ public final class MainActivity extends Activity {
    * package installer. Large GGUF releases exceed ordinary GitHub raw limits;
    * this is NOT a second transfer engine or silent installation.
    */
+  private void offerVerifiedTextTransfer(JSONObject job,String id){
+    TransferTextPin pin=TransferTextPin.reviewed(job,id);
+    if(pin==null)return;
+    AssistantSession session=AssistantSession.INSTANCE;AssistantConversation owner=session.conversation;
+    if(session.busy())return;
+    AssistantConversation.Review review=owner.review();
+    new AlertDialog.Builder(this).setTitle("Verified text received")
+      .setMessage("Retain "+pin.name()+" as an encrypted source in the current Chat project, "+owner.project+"? The original transferred file remains unchanged. Nothing is sent.")
+      .setNegativeButton("Later",null).setPositiveButton("Review in Chat",(d,w)->{
+        if(!session.importVerifiedTransfer(this,review,pin)){toast("Chat or transfer source changed. Select the file again.");return;}
+        startActivity(new Intent(this,AssistantActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+      }).show();
+  }
   private void offerVerifiedControlUpdate(JSONObject receipt){
     String name=receipt.optString("name","");
     String sha=receipt.optString("sha256","");

@@ -532,6 +532,19 @@ final class TransferStore {
     return new JSONObject().put("id",id).put("received",job.written).put("total",job.size);
   }
 
+  /** Local review only. The existing completed receiver journal and current
+   * MediaStore owner row must match before and after the exact text read. */
+  ProjectSourceText reviewVerifiedText(TransferTextPin pin)throws Exception{
+    if(pin==null||!pin.matchesLocal(status(pin.phoneId())))throw new SecurityException("verified_transfer_receipt_changed");
+    Uri uri=Uri.parse(pin.uri());
+    PublicationIdentity before=publicationIdentity(uri,false);
+    if(!pin.name().equals(before.name))throw new SecurityException("verified_transfer_publication_changed");
+    ProjectSourceText source;
+    try(InputStream input=media.read(uri)){source=pin.read(input);}
+    if(!before.matches(publicationIdentity(uri,false))||!pin.matchesLocal(status(pin.phoneId())))
+      throw new SecurityException("verified_transfer_receipt_or_publication_changed");
+    return source;
+  }
   synchronized JSONObject status(String id)throws Exception {
     Job job=get(id);
     JSONObject response=new JSONObject().put("id",job.id)

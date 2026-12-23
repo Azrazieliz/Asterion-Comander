@@ -68,6 +68,13 @@ public final class AgentService extends Service {
   private android.net.ConnectivityManager networkManager;
   private volatile PairedLanRefresh lanRefresh;
   private volatile PhoneDisplayRelay displayRelay;
+  static ProjectSourceText reviewVerifiedTransferText(TransferTextPin pin)throws Exception{
+    AgentService owner=listenerOwner;
+    if(owner==null||!owner.alive)throw new IllegalStateException("original_transfer_owner_unavailable");
+    ProjectSourceText source=owner.transferStore().reviewVerifiedText(pin);
+    if(owner!=listenerOwner||!owner.alive)throw new SecurityException("original_transfer_owner_changed");
+    return source;
+  }
   static void refreshPairedAddress(){
     AgentService owner=listenerOwner;
     if(owner!=null&&owner.lanRefresh!=null)owner.lanRefresh.retryNow();

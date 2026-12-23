@@ -365,3 +365,18 @@ def test_large_progress_does_not_round_missing_bytes_to_completion(
     job.update(state="verifying", bytes_sent=size)
     _run_host(host_classes, "TransferMonitorLifecycleTest", ident,
               {"partial": partial, "full": native_transfer.transfer_status(ident)})
+
+
+def test_verified_transfer_text_source_uses_exact_local_receipt_and_source_bytes(tmp_path):
+    javac = os.environ.get("JAVAC") or shutil.which("javac")
+    java = os.environ.get("JAVA") or shutil.which("java")
+    jar = os.environ.get("CONTROL_JSON_JAR")
+    if not javac or not java or not jar or not Path(jar).is_file():
+        pytest.skip("JDK and CONTROL_JSON_JAR required")
+    sources = [SOURCE / (name + ".java") for name in
+               ("TransferReceiptCodec", "TransferCapacityPolicy", "ProjectSourceText", "TransferTextPin")]
+    subprocess.run([javac, "--release", "17", "-encoding", "UTF-8", "-cp", jar, "-d", str(tmp_path),
+                    *map(str, sources), str(HOST / "TransferTextPinTest.java")], check=True, timeout=60)
+    result = subprocess.run([java, "-cp", str(tmp_path) + os.pathsep + jar, "com.asterion.control.TransferTextPinTest"],
+                            check=True, text=True, capture_output=True, timeout=60)
+    assert "verified_transfer_text_source_passed" in result.stdout

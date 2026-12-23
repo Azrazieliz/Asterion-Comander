@@ -197,6 +197,39 @@ final class AssistantSession {
     /** Explicit research-board selection for the current conversation. Copy
      * no captured bytes; the reviewed source pipeline resolves the original
      * Browser-owned revisions when the person sends their question. */
+    /** An explicit project-retention choice from a completed local transfer.
+     * Keep all prior draft sources and do not send a question automatically. */
+    boolean importVerifiedTransfer(Context context,AssistantConversation.Review review,TransferTextPin pin){
+        if(pin==null||busy()||!review.matches(conversation))return false;
+        Context app=context.getApplicationContext();AssistantConversation owner=review.owner();String project=owner.project;
+        actionBusy=true;status="Rechecking the verified transferred text";changed();
+        try{work.execute(()->{
+            AssistantProjectSelection.Ref retained=null;
+            try{
+                ProjectSourceText source=AgentService.reviewVerifiedTransferText(pin);
+                String id=ControlAssistantMemory.importProjectSource(app,project,source);
+                if(!ControlAssistantMemory.projectSourceRevisionCurrent(app,project,id,source.digest))throw new SecurityException("retained_transfer_source_changed");
+                retained=new AssistantProjectSelection.Ref(id,source.name,source.digest,source.bytes);
+            }catch(Exception invalid){/* A changed or unreadable local file is not an admitted source. */}
+            final AssistantProjectSelection.Ref exact=retained;
+            main.post(()->{
+                actionBusy=false;
+                if(review.matches(conversation)){
+                    if(exact!=null){
+                        AssistantProjectSelection prior=owner.pendingReviewedSources;
+                        try{
+                            owner.pendingReviewedSources=AssistantProjectSelection.combine(prior,new AssistantProjectSelection(project,java.util.List.of(exact),java.util.List.of(),java.util.List.of()));
+                            owner.revision++;save(app);
+                            if(!persistenceIssue.isEmpty()){owner.pendingReviewedSources=prior;owner.revision++;status="Source retained, but its Chat selection could not be saved.";}
+                            else status="Verified transferred text attached to this project. Nothing sent.";
+                        }catch(Exception conflict){owner.pendingReviewedSources=prior;status="Source retained. Review the current attachments before selecting it.";}
+                    }else status="The transfer receipt or current text could not be verified. No source was attached.";
+                }
+                changed();
+            });
+        });}catch(java.util.concurrent.RejectedExecutionException unavailable){actionBusy=false;status="Source review could not start.";changed();return false;}
+        return true;
+    }
     boolean attachBrowserCaptures(Context context,AssistantConversation.Review review,java.util.List<AssistantProjectSelection.Ref> captures,String resumeReply){
         if(busy()||!review.matches(conversation)||captures==null||captures.isEmpty())return false;
         AssistantConversation owner=review.owner();AssistantProjectSelection previous=owner.pendingReviewedSources;String draft=owner.draft();
