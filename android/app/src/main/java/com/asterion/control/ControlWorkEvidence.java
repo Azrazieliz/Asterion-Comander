@@ -28,6 +28,18 @@ final class ControlWorkEvidence {
         }
     }
     record Admission(Lease lease,JSONObject evidence){}
+    /** A validated relational hypothesis is still not an executed action.
+     * Unlike ordinary computation receipts, this operation declares its
+     * boundary as hostAuthorityGranted rather than externalEffectsAuthorized. */
+    private static boolean transitionCandidate(JSONObject request,JSONObject result){
+        JSONObject operator=result.optJSONObject("operator");
+        return "cognition.plan.learn".equals(request.opt("operation"))&&operator!=null&&
+            "generalized-and-validated-on-supplied-evidence".equals(result.opt("state"))&&
+            Boolean.TRUE.equals(result.opt("complete"))&&Boolean.TRUE.equals(result.opt("allMatchingBindingsChecked"))&&
+            Boolean.TRUE.equals(result.opt("nativeConstructed"))&&Boolean.FALSE.equals(result.opt("hostAuthorityGranted"))&&
+            Boolean.FALSE.equals(result.opt("canonicalWrite"))&&Boolean.FALSE.equals(result.opt("causalNecessityEstablished"))&&
+            Boolean.FALSE.equals(operator.opt("independently_qualified"));
+    }
     static JSONObject selection(JSONObject task,String project,String conversation)throws Exception{
         JSONObject request=task==null?null:task.optJSONObject("request"),result=task==null?null:task.optJSONObject("result");
         if(request==null||result==null||!request.optString("operation").startsWith("cognition.")||
@@ -41,7 +53,7 @@ final class ControlWorkEvidence {
         JSONObject grounding=result.optJSONObject("grounding");
         boolean bounded=Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||
             Boolean.FALSE.equals(result.opt("publicationAuthorized"))||
-            grounding!=null&&Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"));
+            grounding!=null&&Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))||transitionCandidate(request,result);
         if(!bounded||Boolean.TRUE.equals(result.opt("ambientCodeExecuted")))return null;
         return new JSONObject().put("taskId",task.getString("id")).put("name",task.optString("objective","Native work"))
             .put("resultDigest",ControlCognitiveTasks.requestSha256(result)).put("state",result.optString("state","settled"));
@@ -130,11 +142,23 @@ final class ControlWorkEvidence {
         }
         if(Boolean.FALSE.equals(result.opt("publicationAuthorized")))observed(facts,root,"work_publication_authorized",false);
         if(answers!=null&&answers.optJSONObject("acquisitionObjective")!=null)observed(facts,root,"work_acquisition_objective",answers.getJSONObject("acquisitionObjective"));
-        String descriptor="Reviewed immutable native work result "+id+" at "+digest+". These facts describe the reported work, not independently established world outcomes.";
+        boolean transition=transitionCandidate(request,result);
+        String kind=transition?"reviewed-transition-work":"typed-observation";
+        String descriptor;
+        if(transition){
+            // Carry the original exact object, not a string reinterpreted as
+            // an instruction. The native planner binds the reviewed Work root
+            // as additional evidence and preserves independent qualification=false.
+            observed(facts,root,"work_transition_assessed",true);
+            observed(facts,root,"work_transition_independently_qualified",false);
+            descriptor=new JSONObject().put("schema","asterion.control.reviewed-transition-work/1")
+                .put("taskId",id).put("resultDigest",digest).put("sourceRoot",root)
+                .put("operator",result.getJSONObject("operator")).put("externalEffectsAuthorized",false).toString();
+        }else descriptor="Reviewed immutable native work result "+id+" at "+digest+". These facts describe the reported work, not independently established world outcomes.";
         byte[] bytes=java.security.MessageDigest.getInstance("SHA-256").digest(descriptor.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         StringBuilder sha=new StringBuilder(64);for(byte b:bytes)sha.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
         JSONObject evidence=new JSONObject().put("sourceRoot",root).put("sourceRevision",digest).put("sourceSha256",sha.toString())
-            .put("kind","typed-observation").put("text",descriptor).put("facts",facts);
+            .put("kind",kind).put("text",descriptor).put("facts",facts);
         if(!lease.current())throw new SecurityException("reviewed_work_result_revoked_or_changed");
         return new Admission(lease,evidence);
     }

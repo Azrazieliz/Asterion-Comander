@@ -64,7 +64,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     let model=if let Some(model)=q.get("model"){model.clone()}else{language::execute_cancelable(&json!({"operation":"cognition.language.bootstrap"}),cancel)?["model"].clone()};
     let knowledge=if let Some(k)=q.get("knowledge"){let s:ReasonState=decode(k,"host-owned semantic context")?;s.validate_resume()?;s}
         else{ReasonState::new(decode(q.get("facts").unwrap_or(&json!([])),"facts")?,decode(q.get("rules").unwrap_or(&json!([])),"rules")?)?};
-    let operators:Vec<planning::Operator>=decode(q.get("operators").unwrap_or(&json!([])),"acquired transitions")?;
+    let mut operators:Vec<planning::Operator>=decode(q.get("operators").unwrap_or(&json!([])),"acquired transitions")?;
     for op in &operators{planning::validate_operator(op)?;}
     let experiences=q.get("selfModel").map(|v|decode(v,"capability experiences")).transpose()?.unwrap_or_default();
     let id=q.get("objectiveId").map(|v|v.as_str().filter(|s|!s.is_empty()).map(str::to_owned).ok_or("E_TYPE: objectiveId")).transpose()?
@@ -73,6 +73,10 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     let learning=q.get("nativeLearning").map(|v|decode(v,"retained neural state")).transpose()?.unwrap_or_default();
     let context_feedback_parent=context_command(&text).and_then(|action|context_feedback_target(&discourse,action)).map(str::to_owned);
     let evidence=evidence::Evidence::open(q.get("reviewedSources"),&source,&model)?;
+    for operator in evidence.operators()?{
+        if operators.iter().any(|existing|existing.id==operator.id){return Err("E_EVIDENCE: duplicate reviewed transition identity".into());}
+        operators.push(operator);
+    }
     let mut initial=json!({"text":text,"sourceId":source,"language":language,"objectiveId":id,"time":time,"model":model,"knowledge":knowledge,
         "facts":knowledge.bases,"rules":knowledge.rules,"operators":operators,"selfModel":experiences,"discourse":discourse,"nativeLearning":learning});
     if let Some(sources)=q.get("reviewedSources"){initial["reviewedSources"]=sources.clone();}

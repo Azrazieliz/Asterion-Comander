@@ -98,7 +98,32 @@ public final class ControlLanguageTrialJniTest{
         JSONObject planRequest=planning.getJSONObject("request");check(!planRequest.has("operators"),"Original task specification contained untrusted transition bytes");
         refused=false;try{runtime.submit(new JSONObject().put("objective","Spoof transition selection").put("request",planRequest));}catch(SecurityException expected){refused=true;}
         check(refused,"Generic submission admitted host-owned retained transition pins");
+        // A selected Work result can now supply the same transition to the
+        // actual reviewed ordinary Chat, together with a separate condition.
+        String resultDigest=ControlCognitiveTasks.requestSha256(learnedResult);
+        ControlWorkEvidence.Admission reviewed=runtime.reviewedWork("Native trial","combined-transition-chat",learnedId,resultDigest);
+        check("reviewed-transition-work".equals(reviewed.evidence().opt("kind"))&&reviewed.lease().current(),"Assessed transition was not available as an exact reviewed Work source");
+        String conditionText="Owner-provided hypothetical availability of Nexus for this planning exercise.";
+        String conditionRoot=retain(runtime,"transition-independent-context",conditionText);
+        String conditionDigest=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(conditionText.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        JSONObject premise=new JSONObject().put("sourceRoot",conditionRoot).put("sourceRevision",conditionDigest).put("sourceSha256",conditionDigest)
+            .put("kind","typed-observation").put("text",conditionText).put("facts",new JSONArray().put(new JSONObject().put("id","separate-context-condition")
+                .put("atom",atom("available","nexus")).put("epistemic","hypothesis").put("sources",new JSONArray().put(conditionRoot))));
+        JSONObject chat=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project","Native trial").put("conversation_id","combined-transition-chat")
+            .put("objectiveId","combined-transition-objective").put("requestId","combined-transition-objective").put("language","en").put("text","Use Nexus.");
+        JSONObject combined=runtime.converseReviewedEvidence(chat,null,new JSONArray().put(reviewed.evidence()).put(premise),reviewed.lease()::current,false,()->false);
+        JSONObject combinedPlan=combined.getJSONObject("plan");
+        check("awaiting-action".equals(combined.opt("state"))&&combined.getJSONObject("answers").getBoolean("conditional")&&combinedPlan.getJSONObject("verification").getBoolean("verified")&&
+            "source-conditional".equals(combined.getJSONObject("answers").opt("planningProjection")),"Actual reviewed Chat did not combine acquired transition with distinct source condition: "+combined.opt("state")+" / "+combined.opt("blocker"));
+        JSONObject step=combinedPlan.getJSONArray("plan").getJSONObject(0);
+        check("nexus".equals(step.getJSONObject("action").opt("activate"))&&step.getJSONArray("sources").toString().contains(reviewed.evidence().getString("sourceRoot"))&&
+            !combined.getBoolean("externalEffectsAuthorized")&&!combined.getBoolean("objectiveComplete"),"Plan did not retain exact Work origin or remained falsely complete");
+        JSONObject without=runtime.converseReviewedEvidence(new JSONObject(chat.toString()).put("objectiveId","without-transition").put("requestId","without-transition"),null,new JSONArray().put(premise),()->true,false,()->false);
+        check(!"plan-proposal".equals(without.optJSONObject("answers")==null?"":without.getJSONObject("answers").opt("status")),"Chat invented a missing transition after it was not selected");
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",one));
+        check(!reviewed.lease().current(),"Original transition source revocation left the Work planning lease active");
+        refused=false;try{runtime.converseReviewedEvidence(chat,combined.getJSONObject("context"),new JSONArray().put(reviewed.evidence()).put(premise),reviewed.lease()::current,false,()->false);}catch(SecurityException expected){refused=true;}
+        check(refused,"Removed transition source remained usable in ordinary Chat");
         refused=false;try{work.task(planId);}catch(IllegalArgumentException expected){refused=true;}check(refused,"Revoked transition evidence left the derived plan accessible");
         System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true)
             .put("androidDeviceExecuted",false).put("generalIntelligenceQualified",false));

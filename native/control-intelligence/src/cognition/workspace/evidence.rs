@@ -16,6 +16,29 @@ struct Source{
     #[serde(default,skip_serializing_if="Vec::is_empty")] rules:Vec<Rule>,
 }
 impl Source{
+    // A selected, settled Work result may supply the original learned
+    // transition hypothesis. It contributes no factual effect and no host
+    // capability. Its scoped source root becomes part of every plan step.
+    fn transition(&self)->Result<Option<planning::Operator>,String>{
+        if self.kind!="reviewed-transition-work"{return Ok(None);}
+        let invalid=||"E_EVIDENCE: reviewed transition work identity or authority changed".to_owned();
+        let body:Value=serde_json::from_str(&self.text).map_err(|_|invalid())?;
+        if body.as_object().map_or(0,|v|v.len())!=6||body["schema"]!="asterion.control.reviewed-transition-work/1"||
+            body["sourceRoot"]!=self.source_root||body["resultDigest"]!=self.source_revision||
+            !self.source_root.starts_with("reviewed-work:")||self.source_revision.len()!=64||
+            !self.source_revision.bytes().all(|b|b.is_ascii_hexdigit())||
+            body["taskId"].as_str().is_none_or(str::is_empty)||body["externalEffectsAuthorized"]!=false||
+            body["operator"]["independently_qualified"]!=false||!self.rules.is_empty(){
+            return Err(invalid());
+        }
+        let mut operator:planning::Operator=decode(&body["operator"],"original reviewed transition hypothesis")?;
+        planning::validate_operator(&operator)?;
+        // Distinct exact Work receipts remain separate proposals even when
+        // their original learner assigned the same internal operator ID.
+        operator.id=digest("control.reviewed-work.transition",&json!({"root":self.source_root,"operator":body["operator"]}))?;
+        operator.sources.push(self.source_root.clone());operator.sources.sort();operator.sources.dedup();
+        Ok(Some(operator))
+    }
     // The browser specialist admits and validates the complete record. Bind
     // its original header to the already pinned body here; do not turn a
     // captured attributions claim into verified current web knowledge.
@@ -51,6 +74,11 @@ pub(super) struct Evidence{
 impl Evidence{
     pub(super) fn is_empty(&self)->bool{self.sources.is_empty()}
     pub(super) fn roots(&self)->impl Iterator<Item=&str>{self.sources.iter().map(|s|s.source_root.as_str())}
+    pub(super) fn operators(&self)->Result<Vec<planning::Operator>,String>{
+        let mut operators=Vec::new();
+        for source in &self.sources{if let Some(operator)=source.transition()?{operators.push(operator);}}
+        Ok(operators)
+    }
     pub(super) fn open(value:Option<&Value>,utterance:&str,model:&Value)->Result<Self,String>{
         let Some(value)=value else{return Ok(Self::default());};
         let sources:Vec<Source>=decode(value,"reviewed source evidence")?;
@@ -63,7 +91,7 @@ impl Evidence{
                 ||source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes()){
                 return Err("E_EVIDENCE: exact distinct reviewed source bytes required".into());
             }
-            source.browser_provenance()?;
+            source.browser_provenance()?;source.transition()?;
             if source.kind=="retained-conditional-document"{
                 let grammar=source.grammar_sources.iter().map(String::as_str).collect::<BTreeSet<_>>();
                 let valid=|roots:&[String]|roots.contains(&source.source_root)&&roots.iter().all(|root|root==&source.source_root||grammar.contains(root.as_str()));
@@ -189,14 +217,14 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: reviewed source integration".into());}
     let source=&s.evidence.sources[s.evidence.cursor];
     let (root,revision,sha,kind)=(source.source_root.clone(),source.source_revision.clone(),source.source_sha256.clone(),source.kind.clone());
-    if kind=="retained-conditional-document"||!source.facts.is_empty()||!source.rules.is_empty(){
+    if kind=="retained-conditional-document"||kind=="reviewed-transition-work"||!source.facts.is_empty()||!source.rules.is_empty(){
         let facts=source.facts.clone();let rules=source.rules.clone();let (nf,nr)=(facts.len(),rules.len());
         let unresolved=source.unresolved_spans;
         integrate(s,facts,rules)?;
         s.evidence.receipts.push(json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha,"kind":kind,
             "assertionCount":nf,"ruleCount":nr,"unresolvedSpans":unresolved,
-            "basis":if kind=="retained-conditional-document"{"exact retained conditional document claims"}else{"host-reviewed typed observation"},
-            "sourceTruthIndependentlyEstablished":false}));
+            "basis":if kind=="retained-conditional-document"{"exact retained conditional document claims"}else if kind=="reviewed-transition-work"{"exact reviewed Work transition hypothesis; conditional only"}else{"host-reviewed typed observation"},
+            "transitionHypothesisAdmitted":kind=="reviewed-transition-work","sourceTruthIndependentlyEstablished":false}));
         s.evidence.cursor+=1;s.total_work=s.total_work.saturating_add(1);s.blocker=Value::Null;return Ok(());
     }
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
