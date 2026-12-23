@@ -223,6 +223,20 @@ final class AssistantSession {
             });
         });return true;
     }
+    boolean attachLearnedWorkflow(Context context,AssistantConversation.Review review,AssistantConversation.Message message,JSONObject candidate){
+        if(busy()||!review.matches(conversation)||message==null||!message.reviewedEvidence||message.reviewedLocalWorkRoot.isBlank()||
+            candidate==null||!candidate.optBoolean("reviewable"))return false;
+        AssistantConversation owner=review.owner();if(!owner.messages.contains(message))return false;
+        AssistantProjectSelection previous=owner.pendingReviewedSources;
+        try{
+            var workRef=new AssistantProjectSelection.WorkRef(candidate.getString("taskId"),candidate.getString("name"),candidate.getString("resultDigest"));
+            owner.pendingReviewedSources=AssistantProjectSelection.combine(previous,new AssistantProjectSelection(owner.project,
+                java.util.List.of(),java.util.List.of(),java.util.List.of(workRef)));
+            owner.revision++;save(context);
+            if(!persistenceIssue.isEmpty()){owner.pendingReviewedSources=previous;owner.revision++;return false;}
+            clearReviewedAction(owner);status="Reviewed workflow hypothesis attached for the next objective. Nothing activated or executed.";changed();return true;
+        }catch(Exception invalid){owner.pendingReviewedSources=previous;return false;}
+    }
     /** Attach settled exact Work receipts to the original owner objective.
      * The next turn reopens each result through its native owner, so neither
      * historical text nor a queued-but-unfinished task becomes evidence. */
@@ -233,12 +247,20 @@ final class AssistantSession {
         AssistantProjectSelection previous=owner.pendingReviewedSources;String draft=owner.draft();
         try{
             java.util.ArrayList<AssistantProjectSelection.WorkRef> results=new java.util.ArrayList<>();
+            java.util.LinkedHashMap<String,AssistantProjectSelection.RepositoryRef> repositories=new java.util.LinkedHashMap<>();
             for(int i=0;i<rows.length();i++){
                 JSONObject row=rows.getJSONObject(i);if(!Boolean.TRUE.equals(row.opt("reviewable")))continue;
                 results.add(new AssistantProjectSelection.WorkRef(row.getString("taskId"),row.getString("name"),row.getString("resultDigest")));
+                JSONArray original=row.optJSONArray("originalSelectedRepositories");
+                for(int j=0;original!=null&&j<original.length();j++){
+                    JSONObject repository=original.getJSONObject(j);
+                    var ref=new AssistantProjectSelection.RepositoryRef(repository.getString("taskId"),repository.getString("name"),repository.getString("snapshotDigest"));
+                    var prior=repositories.putIfAbsent(ref.taskId(),ref);
+                    if(prior!=null&&!prior.equals(ref))throw new SecurityException("original_repository_selection_changed");
+                }
             }
             if(results.isEmpty())return false;
-            AssistantProjectSelection added=new AssistantProjectSelection(owner.project,java.util.List.of(),java.util.List.of(),results);
+            AssistantProjectSelection added=new AssistantProjectSelection(owner.project,java.util.List.of(),java.util.List.copyOf(repositories.values()),results);
             owner.pendingReviewedSources=AssistantProjectSelection.combine(previous,added);owner.revision++;
             if(draft.isBlank())owner.replaceDraft(owner.messages.get(index-1).text);
             save(context);

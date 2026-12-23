@@ -2247,18 +2247,26 @@ public final class AssistantActivity extends Activity {
                 if(!alive||!idle()||!review.matches(session.conversation)||!root.equals(message.reviewedLocalWorkRoot))return;
                 if(observed==null){notice("Engineering Work status could not be checked.");return;}
                 if(observed.length()==0){notice("No current engineering Work for that objective. The original source may have been withdrawn.");return;}
-                StringBuilder details=new StringBuilder();int ready=0;
+                StringBuilder details=new StringBuilder();int ready=0;JSONObject learning=null;
                 for(int i=0;i<observed.length();i++){
                     JSONObject row=observed.optJSONObject(i);if(row==null)continue;if(details.length()>0)details.append("\n\n");
                     details.append(row.optString("name")).append(": ").append(row.optString("status").replace('_',' '));
                     if(row.optBoolean("reviewable")){ready++;details.append(" · ").append(row.optString("reportedState"));}
+                    if(row.optJSONObject("workflowLearning")!=null)learning=row.optJSONObject("workflowLearning");
                 }
+                final JSONObject learned=learning;
+                if(learned!=null)details.append("\n\nWorkflow learning: ").append(learned.optString("status").replace('_',' '))
+                    .append(learned.optBoolean("reviewable")?" · assessed hypothesis available":"");
                 AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("Engineering Work progress").setMessage(details.toString()).setNegativeButton("Close",null);
                 if(ready>0)dialog.setPositiveButton("Use reviewed results",(d,w)->{
                     if(idle()&&session.attachLocalWorkResults(this,review,message,observed)){render();composer.requestFocus();}
                     else notice("The conversation or Work selection changed. Review it again.");
                 });
-                if(ready>=3)dialog.setNeutralButton("Learn workflow",(d,w)->{
+                if(learned!=null&&learned.optBoolean("reviewable"))dialog.setNeutralButton("Use learned workflow",(d,w)->{
+                    if(idle()&&session.attachLearnedWorkflow(this,review,message,learned)){render();composer.requestFocus();}
+                    else notice("The workflow candidate changed. Review it again.");
+                });
+                else if(learned==null&&ready>=3)dialog.setNeutralButton("Learn workflow",(d,w)->{
                     if(!idle()||!review.matches(session.conversation))return;
                     new AlertDialog.Builder(this).setTitle("Learn from actual Work results?")
                         .setMessage("Use independent original repository receipts to acquire a reusable workflow hypothesis. Hold one exact source-disjoint result out of learning for assessment. No files are modified, no model is activated, and no action is authorized by the candidate.")

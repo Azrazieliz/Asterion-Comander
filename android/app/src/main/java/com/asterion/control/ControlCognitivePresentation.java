@@ -401,6 +401,10 @@ public final class ControlCognitivePresentation {
                    certificate!=null&&Boolean.TRUE.equals(certificate.opt("certificate_recomputed")))
                     return new Reply(linear(exact,4000,"fr".equals(result.opt("responseLanguage"))),"completed");
             }
+            if("observed-selected-goal".equals(status)&&noEffects){
+                String witnessed=observedSelectedGoal(result,answers);
+                if(witnessed!=null)return new Reply(witnessed,"completed");
+            }
             if("grounded-concept-computed".equals(status)&&answer!=null&&meaning!=null&&"apply-concept".equals(meaning.opt("act"))&&
                 noEffects&&Boolean.TRUE.equals(answers.opt("executionObserved"))&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))&&
                 answers.opt("programDigest") instanceof String program&&!program.isBlank()&&program.equals(meaning.opt("programDigest"))&&
@@ -865,6 +869,35 @@ public final class ControlCognitivePresentation {
         if(!seen.equals(roots))return null;
         return inertAnswer(text.append("\nNo new Work was queued, no source publication was authorized, and overall project completion remains unestablished.").toString());
     }
+    private static String observedSelectedGoal(JSONObject result,JSONObject answers){
+        JSONObject meaning=result.optJSONObject("meaning"),context=result.optJSONObject("context");
+        if(meaning==null||context==null||!"goal".equals(meaning.opt("act"))||meaning.optJSONObject("selectionReceipt")==null||
+            !Boolean.TRUE.equals(answers.opt("selectedGoalOnly"))||!Boolean.TRUE.equals(answers.opt("closureComplete"))||
+            !Boolean.FALSE.equals(answers.opt("newWorkAuthorized"))||!Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))||
+            !Boolean.FALSE.equals(answers.opt("overallProjectCompletionEstablished")))return null;
+        try{
+            JSONArray goals=meaning.getJSONArray("atoms"),rows=answers.getJSONArray("observations"),dependencies=context.getJSONArray("sourceDependencies");
+            java.util.HashSet<String> roots=new java.util.HashSet<>(),expected=new java.util.HashSet<>(),seen=new java.util.HashSet<>();
+            for(int i=0;i<dependencies.length();i++)roots.add(dependencies.getString(i));
+            for(int i=0;i<goals.length();i++)expected.add(ControlCognitiveTasks.requestSha256(goals.getJSONObject(i)));
+            StringBuilder message=new StringBuilder("Current reviewed results establish the selected objective:");
+            for(int i=0;i<rows.length();i++){
+                JSONObject row=rows.getJSONObject(i),atom=row.getJSONObject("atom");JSONArray sources=row.getJSONArray("sourceRoots");
+                if(!"observed".equals(row.opt("epistemic"))||sources.length()==0||!seen.add(ControlCognitiveTasks.requestSha256(atom)))return null;
+                for(int j=0;j<sources.length();j++)if(!roots.contains(sources.getString(j)))return null;
+                String predicate=atom.getString("predicate");JSONArray args=atom.getJSONArray("arguments");
+                if(Boolean.FALSE.equals(atom.opt("negative"))&&"local_work_reported_state".equals(predicate)&&args.length()==4&&args.opt(0) instanceof String snapshot&&snapshot.matches("[0-9a-f]{64}")){
+                    JSONObject plan=new JSONObject().put("kind","local-work").put("capability",args.getString(1)).put("inputs",new JSONObject(args.getString(2)));
+                    ControlReviewedLocalWork.Capability capability=ControlReviewedLocalWork.capability(plan);
+                    if(capability==null)return null;
+                    message.append("\n• ").append(capability.title()).append(" on snapshot ").append(snapshot.substring(0,8))
+                        .append(": ").append(term(args.getString(3).replace('-',' ')));
+                }else message.append("\n• ").append(Boolean.TRUE.equals(atom.opt("negative"))?"Not ":"").append(term(predicate.replace('_',' '))).append(": ").append(render(args,1000));
+            }
+            if(expected.isEmpty()||!expected.equals(seen))return null;
+            return inertAnswer(message.append("\nNo new Work was queued, and overall project completion remains unestablished.").toString());
+        }catch(Exception invalid){return null;}
+    }
     /** Reuse one independently replayed native transition only as a review
      * proposal. Its selected repository and acquired Work witness stay fixed;
      * conditional source premises and empty plans cannot authorize Work. */
@@ -909,10 +942,19 @@ public final class ControlCognitivePresentation {
                 }
             }
             if(admissionRoots.isEmpty())return null;
+            java.util.TreeSet<String> referenceRoots=new java.util.TreeSet<>();
+            JSONObject selection=meaning.optJSONObject("selectionReceipt");JSONArray bindings=selection==null?null:selection.optJSONArray("bindings");
+            for(int i=0;bindings!=null&&i<bindings.length();i++){
+                JSONArray selected=bindings.getJSONObject(i).getJSONArray("sources");
+                for(int j=0;j<selected.length();j++){
+                    String root=selected.getString(j);if(!dependencies.contains(root))return null;
+                    referenceRoots.add(root);
+                }
+            }
             return new JSONObject().put("schema","asterion.control.reviewed-local-work/1").put("plan",localPlan)
                 .put("sourceRoot",source).put("modelRevision",revision).put("externalEffectsAuthorized",false)
                 .put("snapshotDigest",snapshot).put("admissionRoots",new JSONArray(admissionRoots))
-                .put("originalGoalAtoms",new JSONArray(meaning.getJSONArray("atoms").toString()))
+                .put("referenceSourceRoots",new JSONArray(referenceRoots)).put("originalGoalAtoms",new JSONArray(meaning.getJSONArray("atoms").toString()))
                 .put("nativePlanDigest",ControlCognitiveTasks.requestSha256(nativePlan));
         }catch(Exception invalid){return null;}
     }

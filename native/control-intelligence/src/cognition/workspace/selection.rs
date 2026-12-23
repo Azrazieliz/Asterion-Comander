@@ -79,3 +79,26 @@ pub(super) fn ground_goal(s:&mut Interaction,grant:&Value,time:Option<i64>,cance
     s.blocker=Value::Null;
     Ok(true)
 }
+
+// A predicted plan is not an observed outcome. When every selected typed
+// goal already has an exact current observed source, independently checked
+// semantic closure can establish that goal without proposing any new work.
+pub(super) fn observe_goal(s:&Interaction,initial:&[Atom],time:Option<i64>)->Result<Option<Value>,String>{
+    if !s.meaning["selectionReceipt"].is_object(){return Ok(None);}
+    let roots=s.evidence.roots().collect::<BTreeSet<_>>();
+    let goals=atoms(&s.meaning)?;
+    let admitted=initial.iter().map(Atom::key).collect::<BTreeSet<_>>();
+    let mut observations=Vec::new();
+    for goal in goals{
+        if !admitted.contains(&goal.key()){return Ok(None);}
+        let sources=s.knowledge.bases.iter().filter(|fact|fact.atom==goal&&fact.epistemic==Epistemic::Observed&&
+            fact.valid.contains(time)&&fact.sources.len()==1&&roots.contains(fact.sources[0].as_str()))
+            .map(|fact|fact.sources[0].clone()).collect::<BTreeSet<_>>();
+        if sources.is_empty(){return Ok(None);}
+        observations.push(json!({"atom":goal,"epistemic":"observed","sourceRoots":sources}));
+    }
+    Ok(Some(json!({"status":"observed-selected-goal","observations":observations,
+        "selectedGoalOnly":true,"closureComplete":true,"newWorkAuthorized":false,
+        "externalEffectsAuthorized":false,"predictedEffectUsed":false,
+        "overallProjectCompletionEstablished":false})))
+}

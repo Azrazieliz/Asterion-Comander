@@ -630,6 +630,7 @@ public final class ControlCognitionRuntime {
                     .put("conversation_id",conversation).put("reviewedLocalWorkObjective",offer.objective());
                 if(!project.equals(request.optString("project")))throw new SecurityException("reviewed_work_scope_changed");
                 bindReviewedRepositoryScope(request,admission);
+                if(!plannedSnapshot.isEmpty())bindPlannedRepositoryContext(request,context,offer.objective());
                 prepared.add(request);
             }catch(IllegalArgumentException|org.json.JSONException unavailable){
                 // An inapplicable entry on one exact repository does not
@@ -789,7 +790,20 @@ public final class ControlCognitionRuntime {
             .put("request",request),false,true);
     }
     JSONArray reviewedLocalWorkProgress(String project,String conversation,String root)throws Exception{
-        return ControlReviewedWorkProgress.read(tasks,project,conversation,root);
+        JSONArray rows=ControlReviewedWorkProgress.read(tasks,project,conversation,root);
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.getJSONObject(i);
+            for(JSONObject receipt:new JSONObject[]{row,row.optJSONObject("workflowLearning")}){
+                if(receipt==null||!receipt.optBoolean("reviewable"))continue;
+                try{
+                    var admitted=reviewedWork(project,conversation,receipt.getString("taskId"),receipt.getString("resultDigest"));
+                    if(!admitted.lease().current())throw new SecurityException("work_source_changed");
+                }catch(Exception revoked){
+                    receipt.put("reviewable",false).put("status","source unavailable");receipt.remove("resultDigest");
+                }
+            }
+        }
+        return rows;
     }
     synchronized String submitReviewedWorkflowLearning(String project,String conversation,String root,JSONArray choices)throws Exception{
         JSONObject request=ControlReviewedWorkflowLearning.request(tasks,cognition,project,conversation,root,choices);
@@ -1461,6 +1475,68 @@ public final class ControlCognitionRuntime {
                 ControlCognitiveTasks.requestSha256(answer.getJSONObject("context")),goal));
         else reviewedGoalOffers.remove(goalScope,pendingGoal);
         return answer;
+    }
+    /** Preserve every original reviewed repository condition used in the
+     * reasoning context without granting execution over any other repository.
+     * Only the exact first step is the new local Work target. */
+    private void bindPlannedRepositoryContext(JSONObject request,JSONObject context,JSONObject objective)throws Exception{
+        String project=request.getString("project"),target=request.getString("indexedFromTaskId");
+        java.util.TreeSet<String> expected=new java.util.TreeSet<>(),reference=new java.util.TreeSet<>(),covered=new java.util.TreeSet<>(),dependencies=new java.util.TreeSet<>();
+        JSONArray roots=context.getJSONArray("sourceDependencies"),selected=objective.getJSONArray("referenceSourceRoots"),original=request.getJSONArray("sourceDependencies");
+        for(int i=0;i<roots.length();i++){String root=roots.getString(i);if(root.startsWith("reviewed-repository:"))expected.add(root);}
+        for(int i=0;i<selected.length();i++)reference.add(selected.getString(i));
+        for(int i=0;i<original.length();i++)dependencies.add(original.getString(i));
+        JSONArray choices=reviewedRepositoryChoices(project),pins=new JSONArray();java.util.HashSet<String> digests=new java.util.HashSet<>();
+        // Prefer the actual owner-reviewed target index, not an equivalent
+        // independently submitted duplicate index.
+        java.util.ArrayList<JSONObject> ordered=new java.util.ArrayList<>();
+        for(int i=0;i<choices.length();i++)ordered.add(choices.getJSONObject(i));
+        ordered.sort(java.util.Comparator.comparing((JSONObject row)->!target.equals(row.opt("taskId"))).thenComparing(row->row.optString("taskId")));
+        boolean targetFound=false;
+        for(JSONObject choice:ordered){
+            String id=choice.getString("taskId"),digest=choice.getString("snapshotDigest");
+            if(digests.contains(digest))continue;
+            JSONObject index;try{index=tasks.task(id);}catch(IllegalArgumentException removed){continue;}
+            JSONArray refs=index.getJSONObject("request").getJSONArray("repositoryReferences");
+            java.util.TreeSet<String> sourceRoots=new java.util.TreeSet<>();
+            for(int i=0;i<refs.length();i++){
+                JSONObject ref=refs.getJSONObject(i);
+                sourceRoots.add("reviewed-repository:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("index",digest).put("source",ref.getString("sourceId")).put("path",ref.getString("path"))));
+            }
+            if(sourceRoots.isEmpty()||!expected.containsAll(sourceRoots))continue;
+            boolean selectedReference=!java.util.Collections.disjoint(sourceRoots,reference);
+            var admitted=reviewedRepository(project,id,digest);
+            if(!admitted.lease().current())throw new SecurityException("planned_repository_context_revoked");
+            for(int i=0;i<refs.length();i++)dependencies.add(refs.getJSONObject(i).getString("sourceId"));
+            pins.put(new JSONObject().put("taskId",id).put("snapshotDigest",digest).put("name",choice.getString("name"))
+                .put("selectedReference",selectedReference));
+            covered.addAll(sourceRoots);digests.add(digest);
+            targetFound|=target.equals(id)&&request.getString("retainedIndexDigest").equals(digest);
+        }
+        if(!targetFound||!covered.equals(expected))throw new SecurityException("planned_repository_context_not_reproducible");
+        request.put("reviewedPlannedRepositoryPins",pins).put("sourceDependencies",new JSONArray(dependencies));
+        validatePlannedRepositoryContext(request);
+    }
+    void validatePlannedRepositoryContext(JSONObject request)throws Exception{
+        JSONArray pins=request.optJSONArray("reviewedPlannedRepositoryPins");if(pins==null)return;
+        String project=request.getString("project");java.util.HashSet<String> ids=new java.util.HashSet<>(),dependencies=new java.util.HashSet<>();
+        JSONArray sources=request.getJSONArray("sourceDependencies");for(int i=0;i<sources.length();i++)dependencies.add(sources.getString(i));
+        boolean targetFound=false;
+        for(int i=0;i<pins.length();i++){
+            JSONObject pin=pins.getJSONObject(i);String id=pin.getString("taskId"),digest=pin.getString("snapshotDigest");
+            if(pin.length()!=4||!(pin.opt("selectedReference") instanceof Boolean)||!ids.add(id))throw new SecurityException("planned_repository_pin_changed");
+            JSONObject index=tasks.task(id),choice=ControlRepositoryEvidence.selection(index,project);
+            if(choice==null||!digest.equals(choice.opt("snapshotDigest"))||!choice.getString("name").equals(pin.opt("name")))
+                throw new SecurityException("planned_repository_context_revoked");
+            JSONObject indexRequest=index.getJSONObject("request");
+            var lease=new ControlRepositoryEvidence.Lease(tasks,cognition,id,digest,project,indexRequest);
+            if(!lease.current())throw new SecurityException("planned_repository_context_revoked");
+            JSONArray refs=indexRequest.getJSONArray("repositoryReferences");
+            for(int j=0;j<refs.length();j++)if(!dependencies.contains(refs.getJSONObject(j).getString("sourceId")))
+                throw new SecurityException("planned_repository_context_backing_changed");
+            targetFound|=id.equals(request.opt("indexedFromTaskId"))&&digest.equals(request.opt("retainedIndexDigest"));
+        }
+        if(!targetFound)throw new SecurityException("planned_repository_target_not_retained");
     }
     private boolean reviewedPlannedRepositoryCurrent(String project,JSONObject context,JSONObject objective)throws Exception{
         String snapshot=objective.getString("snapshotDigest");JSONObject plan=objective.getJSONObject("plan");

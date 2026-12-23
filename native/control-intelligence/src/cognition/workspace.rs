@@ -1558,6 +1558,14 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             if parent>=limit{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(1)});return Ok(());}
             let conditional=s.answers["planningProjection"]=="source-conditional";
             let (initial,evidence)=planning_context(s,time,conditional)?;
+            if !conditional{
+                if let Some(observed)=selection::observe_goal(s,&initial,time)?{
+                    s.answers=observed;s.plan=Value::Null;s.pending=None;s.blocker=Value::Null;
+                    s.responses.push(json!({"text":"The stated selected objective is established by current reviewed observations. No additional Work or project completion is implied.","state":"observed"}));
+                    experience(s,"semantic.selected-goal-observed",1,Some(true),Value::Null);
+                    s.phase="done".into();return Ok(());
+                }
+            }
             let mut request=json!({"operation":"cognition.plan.search","initial":initial,"goal":atoms(&s.meaning)?,"operators":s.operators,
                 "workGrant":grant["work"].as_u64().unwrap_or(10000),"memoryBytes":limit-parent});
             if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
@@ -1711,7 +1719,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             "Reviewed source claims (not independently established; contrary evidence also exists):"
         }else{"Reviewed source claims (not independently established):"});
     }
-    let completed=s.phase=="done"&&s.meaning["composition"]!=SOURCE_REFERENCE&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"|"linear-solved"|"learning-updated"|"translated"|"grounded-concept-computed"));
+    let completed=s.phase=="done"&&s.meaning["composition"]!=SOURCE_REFERENCE&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"|"linear-solved"|"learning-updated"|"translated"|"grounded-concept-computed"|"observed-selected-goal"));
     let status=match s.phase.as_str(){"done"=>"answered","blocked"=>"unresolved","awaiting-action"=>"awaiting-action","deleted"=>"deleted",_=>"suspended"};
     let sources=dependencies(&s);
     // A verified answer to a proposed query establishes the answer, not the

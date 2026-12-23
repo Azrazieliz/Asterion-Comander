@@ -816,6 +816,28 @@ public final class ControlRepositoryAcquisitionJniTest {
         check("maintenance-assessment-completed".equals(novelWork.getJSONObject("result").opt("state"))&&
             !novelWork.getJSONObject("result").getBoolean("publicationAuthorized"),
             "Reviewed learned plan did not produce an actual original-source Work assessment");
+        String novelWorkId=novelWork.getString("id"),novelWorkDigest=ControlCognitiveTasks.requestSha256(novelWork.getJSONObject("result"));
+        JSONArray novelProgress=runtime.reviewedLocalWorkProgress("Repository integration","reviewed-native-repo-chat",plannedGoal.getString("sourceRoot"));
+        check(novelProgress.length()==1&&novelProgress.getJSONObject(0).getJSONArray("originalSelectedRepositories").getJSONObject(0).getString("taskId").equals(novelIndex)&&
+            novelWork.getJSONObject("request").getJSONArray("reviewedPlannedRepositoryPins").length()==1,
+            "The original exact source selection was lost during actual planned Work");
+        var novelOutcome=runtime.reviewedWork("Repository integration","reviewed-native-repo-chat",novelWorkId,novelWorkDigest);
+        JSONArray resultEvidence=new JSONArray(novelEvidence.toString()).put(novelOutcome.evidence());
+        JSONObject observedSelected=runtime.converseReviewedEvidence(new JSONObject(selectedGoalRequest.toString()).put("objectiveId","novel-observed-goal").put("requestId","novel-observed-goal"),
+            selectedProposal.getJSONObject("context"),resultEvidence,()->novel.lease().current()&&workflowAdmission.lease().current()&&novelOutcome.lease().current()&&integratedModel.current(),false,()->false,integratedModel);
+        check("observed-selected-goal".equals(observedSelected.getJSONObject("answers").opt("status"))&&observedSelected.getBoolean("objectiveComplete")&&
+            !observedSelected.getJSONObject("answers").getBoolean("overallProjectCompletionEstablished")&&ControlCognitivePresentation.nativeLocalWorkGoal(observedSelected)==null,
+            "Actual settled Work did not close the selected typed objective without new Work: "+observedSelected.opt("state")+" / "+observedSelected.opt("answers")+" / "+observedSelected.opt("blocker"));
+        check("completed".equals(ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,observedSelected).state())&&
+            ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,observedSelected).text().contains("No new Work was queued"),
+            "Owner-facing result did not distinguish the observed selected objective from overall project completion");
+        JSONArray candidateProgress=runtime.reviewedLocalWorkProgress("Repository integration","reviewed-native-repo-chat",originalLocalRoot);
+        boolean candidateVisible=false;for(int i=0;i<candidateProgress.length();i++){
+            JSONObject row=candidateProgress.getJSONObject(i),candidate=row.optJSONObject("workflowLearning");
+            if(candidate!=null&&candidate.optBoolean("reviewable")&&workflowLearning.equals(candidate.opt("taskId")))candidateVisible=true;
+        }
+        check(candidateVisible,"The existing Chat Work progress did not expose the exact automatically acquired workflow hypothesis.");
+
 
 
         JSONObject forgedLocalResult=new JSONObject(observedWork.getJSONObject(0).toString());
@@ -1029,6 +1051,8 @@ public final class ControlRepositoryAcquisitionJniTest {
             "Revoked successor could be automatically recreated from its already consumed parent");
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",other.sourceId()));
         check(!workflowAdmission.lease().current(),"Withdrawing original Work source preserved the learned engineering transition lease");
+        check(!novelOutcome.lease().current(),"Withdrawing an original learned-work witness left the dependent reviewed plan's outcome available");
+
         removed=false;try{work.task(rustRepair);}catch(IllegalArgumentException expected){removed=true;}check(removed,"Revoked mixed snapshot unit left Rust repair accessible");
         check(!suggestion.current(runtime.snapshot()),"Withdrawn source left an exact Elysium suggestion current");
         check(!admitted.lease().current(),"Original source revocation left reviewed repository evidence available");
