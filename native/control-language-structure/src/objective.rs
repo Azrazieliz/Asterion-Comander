@@ -3,25 +3,26 @@
 //! No capability name or specific task wording is baked into the interpreter.
 //! Every proposed binding retains the complete original objective, including
 //! unresolved modifiers, and grants no effect authority.
-use super::{analyze,hash,StructureModel,Result,cancelled};
+use super::{analyze,hash,StructureModel,Result,cancelled,semantic_graph::{self,SemanticGraphModel}};
 use serde_json::{json,Value};
 use std::{collections::BTreeSet,sync::atomic::AtomicBool};
 #[derive(Clone,Debug)]
-struct Term{word:String,role:String,pos:String,span:Value}
+struct Term{word:String,role:String,pos:String,span:Value,semantic:Value}
 #[derive(Clone,Debug)]
-struct Clause{head:Term,terms:Vec<Term>,parent:usize,head_id:usize,relation:String,directive:bool,spans:Value}
-fn term(nodes:&[Value],id:usize,role:&str)->Option<Term>{let n=nodes.get(id.checked_sub(1)?)?;Some(Term{word:n["surface"].as_str()?.to_owned(),role:role.to_owned(),pos:n["partOfSpeech"].as_str()?.to_owned(),span:n["byteSpan"].clone()})}
+struct Clause{head:Term,terms:Vec<Term>,parent:usize,head_id:usize,relation:String,directive:bool,spans:Value,scope:Value}
+fn term(nodes:&[Value],semantic:&Value,id:usize,role:&str)->Option<Term>{let n=nodes.get(id.checked_sub(1)?)?;let hypothesis=semantic["semanticNodes"].as_array().and_then(|rows|rows.get(id-1)).filter(|row|row["id"]==json!(id)).map(|row|row["hypotheses"].clone()).unwrap_or_default();
+    Some(Term{word:n["surface"].as_str()?.to_owned(),role:role.to_owned(),pos:n["partOfSpeech"].as_str()?.to_owned(),span:n["byteSpan"].clone(),semantic:hypothesis})}
 fn content(term:&Term)->bool{matches!(term.pos.as_str(),"NOUN"|"PROPN"|"VERB"|"ADJ"|"ADV"|"PRON"|"NUM"|"X")}
-fn clauses(graph:&Value)->Result<Vec<Clause>>{
+fn clauses(graph:&Value,semantic:&Value)->Result<Vec<Clause>>{
     let nodes=graph["tokens"].as_array().ok_or("E_OBJECTIVE: original token graph")?;let frames=graph["frames"].as_array().ok_or("E_OBJECTIVE: original clause graph")?;
     let mut result=vec![];
     for frame in frames{let head_id=frame["head"].as_u64().and_then(|v|usize::try_from(v).ok()).ok_or("E_OBJECTIVE: clause head")?;
-        let head=term(nodes,head_id,"predicate").ok_or("E_OBJECTIVE: predicate span")?;let mut terms=vec![];let mut seen=BTreeSet::new();
+        let head=term(nodes,semantic,head_id,"predicate").ok_or("E_OBJECTIVE: predicate span")?;let mut terms=vec![];let mut seen=BTreeSet::new();
         for arg in frame["arguments"].as_array().ok_or("E_OBJECTIVE: argument graph")?{let role=arg["relation"].as_str().ok_or("E_OBJECTIVE: observed dependency role")?;
             for id in arg["tokens"].as_array().into_iter().flatten().filter_map(Value::as_u64).filter_map(|v|usize::try_from(v).ok()){
-                if seen.insert(id){if let Some(token)=term(nodes,id,role){if content(&token){terms.push(token);}}}
+                if seen.insert(id){if let Some(token)=term(nodes,semantic,id,role){if content(&token){terms.push(token);}}}
             }}
-        result.push(Clause{head,terms,parent:frame["parent"].as_u64().unwrap_or(0)as usize,head_id,relation:frame["parentRelation"].as_str().unwrap_or("").to_owned(),directive:frame["directiveMorphology"]==true,spans:frame["sourceSpans"].clone()});
+        result.push(Clause{head,terms,parent:frame["parent"].as_u64().unwrap_or(0)as usize,head_id,relation:frame["parentRelation"].as_str().unwrap_or("").to_owned(),directive:frame["directiveMorphology"]==true,spans:frame["sourceSpans"].clone(),scope:json!({"construction":semantic["constructionRoleHypotheses"].as_array().into_iter().flatten().filter(|row|row["roleToken"]==json!(head_id)).collect::<Vec<_>>(),"sourceRelations":semantic["relationalHypotheses"].as_array().into_iter().flatten().filter(|row|row["governorCandidate"]==json!(head_id)||row["objectCandidate"]==json!(head_id)).collect::<Vec<_>>()})});
     }Ok(result)
 }
 fn subwords(text:&str)->BTreeSet<String>{let s=format!("^{}$",text.to_lowercase());let chars=s.chars().collect::<Vec<_>>();let mut result=BTreeSet::new();for n in 2..=chars.len().min(4){for part in chars.windows(n){result.insert(part.iter().collect());}}result}
@@ -36,14 +37,29 @@ fn similarity(model:&StructureModel,a:&str,b:&str)->(f64,&'static str){
     let score=(0.60*contextual+0.40*shared).max(shared*0.78);
     (score.clamp(0.,0.95),if contextual>shared{"learned-original-context"}else{"subword-similarity"})
 }
+fn concept_support(a:&Term,b:&Term)->Option<Value>{
+    let left=&a.semantic["lexicalConcept"];let right=&b.semantic["lexicalConcept"];
+    let left_labels=left["labels"].as_array()?;let right_labels=right["labels"].as_array()?;
+    // Broad contextual classes are evidence for retrieval, not proof of
+    // equivalence. Equal labels cannot make unrelated words synonyms.
+    let common=left_labels.iter().filter(|label|right_labels.contains(label)).cloned().collect::<Vec<_>>();
+    (!common.is_empty()&&left["decisionMargin"].as_i64().unwrap_or(0)>0&&right["decisionMargin"].as_i64().unwrap_or(0)>0).then(||json!({"commonConcepts":common,"objectiveDecisionMargin":left["decisionMargin"],"descriptorDecisionMargin":right["decisionMargin"]}))
+}
+fn contextual_match(model:&StructureModel,a:&Term,b:&Term)->(f64,&'static str,Option<Value>){
+    let (score,basis)=similarity(model,&a.word,&b.word);let concept=concept_support(a,b);
+    // It can strengthen a retrieval hypothesis only where lexical/context
+    // evidence already exists. Original exact forms retain precedence.
+    let score=if concept.is_some()&&score>0.0&&score<0.95{(score+0.12*score*(1.-score)).min(0.95)}else{score};
+    (score,basis,concept)
+}
 fn frame_match(model:&StructureModel,objective:&Clause,descriptor:&Clause)->(f64,Value){
-    let(pred,pred_basis)=similarity(model,&objective.head.word,&descriptor.head.word);
-    let mut support=vec![json!({"objectiveSpan":objective.head.span,"descriptorTerm":descriptor.head.word,"score":pred,"basis":pred_basis,"role":"predicate"})];
+    let(pred,pred_basis,pred_concept)=contextual_match(model,&objective.head,&descriptor.head);
+    let mut support=vec![json!({"objectiveSpan":objective.head.span,"descriptorTerm":descriptor.head.word,"score":pred,"basis":pred_basis,"contextualConceptEvidence":pred_concept,"role":"predicate"})];
     let mut argument=0.;let mut count=0.;let mut core_best=0f64;
     for t in &objective.terms{let mut best=(0.,None::<(&Term,&str)>);
-        for d in &descriptor.terms{let(score,basis)=similarity(model,&t.word,&d.word);let role_factor=if t.role.split(':').next()==d.role.split(':').next(){1.0}else{0.87};let score=score*role_factor;
+        for d in &descriptor.terms{let(score,basis,_)=contextual_match(model,t,d);let role_factor=if t.role.split(':').next()==d.role.split(':').next(){1.0}else{0.87};let score=score*role_factor;
             if score>best.0{best=(score,Some((d,basis)));}}
-        if let Some((matched,basis))=best.1{if best.0>0.0{support.push(json!({"objectiveSpan":t.span,"objectiveRole":t.role,"descriptorTerm":matched.word,"descriptorRole":matched.role,"score":best.0,"basis":basis}));}}
+        if let Some((matched,basis))=best.1{if best.0>0.0{support.push(json!({"objectiveSpan":t.span,"objectiveRole":t.role,"descriptorTerm":matched.word,"descriptorRole":matched.role,"score":best.0,"basis":basis,"contextualConceptEvidence":concept_support(t,matched)}));}}
         let core=matches!(t.role.split(':').next().unwrap_or(""),"obj"|"iobj"|"nsubj"|"csubj");
         let weight=if core{2.0}else{0.4};argument+=weight*best.0;count+=weight;
         if core{core_best=core_best.max(best.0);}
@@ -53,7 +69,7 @@ fn frame_match(model:&StructureModel,objective:&Clause,descriptor:&Clause)->(f64
 }
 #[derive(Clone)]
 struct Descriptor{raw:Value,frames:Vec<Clause>}
-fn descriptor(model:&StructureModel,row:&Value,memory:u64,c:&AtomicBool)->Result<Descriptor>{
+fn descriptor(model:&StructureModel,semantic:Option<&SemanticGraphModel>,row:&Value,memory:u64,c:&AtomicBool)->Result<Descriptor>{
     let id=row["id"].as_str().filter(|s|!s.is_empty()).ok_or("E_OBJECTIVE: registered capability ID")?;
     let title=row["title"].as_str().filter(|s|!s.trim().is_empty()).ok_or("E_OBJECTIVE: actual capability title")?;
     let body=row["description"].as_str().filter(|s|!s.trim().is_empty()).ok_or("E_OBJECTIVE: actual capability description")?;
@@ -61,30 +77,45 @@ fn descriptor(model:&StructureModel,row:&Value,memory:u64,c:&AtomicBool)->Result
     if fields.iter().any(|v|v.as_str().is_none_or(str::is_empty)){return Err("E_OBJECTIVE: invalid owned capability field".into());}
     // The catalog is descriptive evidence. It does not grant permission to
     // execute even a capability that the owning host marks as pure.
-    let mut frames=clauses(&analyze(model,title,memory,c)?)?;frames.extend(clauses(&analyze(model,body,memory,c)?)?);
+    let mut frames=vec![];for original in [title,body]{let graph=analyze(model,original,memory,c)?;let annotation=annotate(model,semantic,original,&graph,memory,c)?;frames.extend(clauses(&graph,&annotation)?);}
     if frames.is_empty(){return Err(format!("E_OBJECTIVE: no structure in registered capability {id}"));}Ok(Descriptor{raw:row.clone(),frames})
 }
 /// Formulate a practical objective graph over an extensible, actual capability
 /// catalog. Candidate arguments are original source text, never invented
 /// repository revisions, paths, or effect permissions.
 pub fn formulate(model:&StructureModel,original:&str,catalog:&[Value],memory:u64,c:&AtomicBool)->Result<Value>{
-    let graph=analyze(model,original,memory,c)?;let parsed=clauses(&graph)?;
+    formulate_with_semantic(model,None,original,catalog,memory,c)
+}
+fn annotate(model:&StructureModel,semantic:Option<&SemanticGraphModel>,text:&str,graph:&Value,memory:u64,c:&AtomicBool)->Result<Value>{
+    if let Some(semantic)=semantic{semantic_graph::annotate_graph(semantic,model,text,graph,memory,c)}else{Ok(Value::Null)}
+}
+pub fn formulate_with_semantic(model:&StructureModel,semantic:Option<&SemanticGraphModel>,original:&str,catalog:&[Value],memory:u64,c:&AtomicBool)->Result<Value>{
+    let graph=analyze(model,original,memory,c)?;let semantics=annotate(model,semantic,original,&graph,memory,c)?;let parsed=clauses(&graph,&semantics)?;
     if parsed.is_empty(){return Err("E_OBJECTIVE: no clause structure".into());}
     let mut ids=BTreeSet::new();let mut descriptors=vec![];
-    for row in catalog{cancelled(c)?;let id=row["id"].as_str().ok_or("E_OBJECTIVE: registered capability identity")?;if !ids.insert(id){return Err("E_OBJECTIVE: duplicate capability identity".into());}descriptors.push(descriptor(model,row,memory,c)?);}
-    if descriptors.is_empty(){return Ok(json!({"schema":"asterion.control.objective-understanding/1","modelRevision":model.revision,"structure":graph,"hypotheses":[],"originalObjective":original,"meaningEstablished":false,"externalEffectsAuthorized":false}));}
+    for row in catalog{cancelled(c)?;let id=row["id"].as_str().ok_or("E_OBJECTIVE: registered capability identity")?;if !ids.insert(id){return Err("E_OBJECTIVE: duplicate capability identity".into());}descriptors.push(descriptor(model,semantic,row,memory,c)?);}
+    if descriptors.is_empty(){return Ok(json!({"schema":"asterion.control.objective-understanding/1","modelRevision":model.revision,"structure":graph,"semanticGraph":semantics,"hypotheses":[],"originalObjective":original,"meaningEstablished":false,"externalEffectsAuthorized":false}));}
     // Main objective and conjoined directive clauses are selected using the
     // model's observed dependency graph, not by recognizing English commands.
     // Embedded causal, condition and temporal clauses remain exact evidence
     // and may later become prerequisites; they cannot be silently dropped.
     let mut primary=BTreeSet::new();for cl in &parsed{if cl.parent==0||cl.relation.split(':').next()==Some("conj"){primary.insert(cl.head_id);}}
+    // A predicted syntactic attachment is not a proved scope. Coordinated
+    // branches can attach to the wrong head, particularly when a directive
+    // contains an embedded question. Keep all coordinated objective
+    // candidates instead of silently excluding a potentially intended task.
+    let objective_root=parsed.iter().find(|cl|cl.parent==0).map(|cl|cl.head_id);
+    let mut scope_candidates=vec![];
+    for cl in &parsed{if cl.relation.split(':').next()==Some("conj")&&Some(cl.parent)!=objective_root{
+        scope_candidates.push(json!({"clause":cl.head_id,"predictedParent":cl.parent,"alternativeObjectiveRoot":objective_root,"sourceSpans":cl.spans,"constructionHypotheses":cl.scope,"scopeEstablished":false}));
+    }}
     let mut hypotheses=vec![];
     for d in &descriptors{
         cancelled(c)?;let mut coverage=vec![];let mut sum=0.;let mut weights=0.;let mut primary_matches=0usize;
         for cl in &parsed{let main=primary.contains(&cl.head_id);let weight=if main{2.0}else{0.5};let mut best=(0.,Value::Null);
             for candidate in &d.frames{let (score,evidence)=frame_match(model,cl,candidate);if score>best.0{best=(score,evidence);}}
             sum+=weight*best.0;weights+=weight;if main&&best.0>0.0{primary_matches+=1;}
-            coverage.push(json!({"clause":cl.head_id,"predicate":cl.head.word,"relation":cl.relation,"parent":cl.parent,"primary":main,"directiveMorphology":cl.directive,"sourceSpans":cl.spans,"matchScore":best.0,"evidence":best.1}));
+            coverage.push(json!({"clause":cl.head_id,"predicate":cl.head.word,"relation":cl.relation,"parent":cl.parent,"primary":main,"directiveMorphology":cl.directive,"semanticScopeHypothesis":cl.scope,"predicateConceptHypothesis":cl.head.semantic["lexicalConcept"],"sourceSpans":cl.spans,"matchScore":best.0,"evidence":best.1}));
         }
         let mut inputs=serde_json::Map::new();let mut missing=vec![];for field in d.raw["inputFields"].as_array().unwrap(){let field=field.as_str().unwrap();
             // A registered free-text objective is intentionally not rebuilt
@@ -113,5 +144,5 @@ pub fn formulate(model:&StructureModel,original:&str,catalog:&[Value],memory:u64
     // Candidate retrieval is not evidence that the owner intended the highest
     // scoring operation. The host can request clarification or confirmation.
     Ok(json!({"schema":"asterion.control.objective-understanding/1","modelRevision":model.revision,"semanticRevision":model.semantic.as_ref().map(|space|&space.revision),"originalObjective":original,"originalSha256":hash(original.as_bytes()),
-        "structure":graph,"primaryClauses":primary,"hypotheses":hypotheses,"workflowHypothesis":workflow,"unresolvedSemanticContentPreserved":true,"meaningEstablished":false,"candidateSelectionRequired":true,"externalEffectsAuthorized":false,"generalIntelligenceQualified":false}))
+        "structure":graph,"semanticGraph":semantics,"primaryClauses":primary,"coordinationScopeAlternatives":scope_candidates,"hypotheses":hypotheses,"workflowHypothesis":workflow,"unresolvedSemanticContentPreserved":true,"meaningEstablished":false,"candidateSelectionRequired":true,"externalEffectsAuthorized":false,"generalIntelligenceQualified":false}))
 }

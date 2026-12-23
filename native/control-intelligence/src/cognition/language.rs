@@ -114,11 +114,21 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.language.solve_grounded_goal" => goal_search::solve(request,cancel),
         "cognition.language.reuse_grounded_goal" => goal_search::reuse(request,cancel),
         "cognition.language.learn" => learning::learn(request,cancel),
-        "cognition.language.general_structure_status"=>Ok(json!({"schema":"asterion.control.general-structure-status/1","modelRevision":control_language_structure::embedded::MODEL_REVISION,"residentBytes":control_language_structure::embedded::RESIDENT_BYTES,"minimumLoadMemoryBytes":control_language_structure::embedded::required_memory(),"loaded":control_language_structure::embedded::loaded(),"externalModelUsed":false,"generalIntelligenceQualified":false})),
+        "cognition.language.general_structure_status"=>Ok(json!({"schema":"asterion.control.general-structure-status/1","modelRevision":control_language_structure::embedded::MODEL_REVISION,"residentBytes":control_language_structure::embedded::RESIDENT_BYTES,"minimumLoadMemoryBytes":control_language_structure::embedded::required_memory(),"loaded":control_language_structure::embedded::loaded(),"contextualSemanticRevision":control_language_structure::embedded_semantic::MODEL_REVISION,"contextualSemanticResidentBytes":control_language_structure::embedded_semantic::RESIDENT_BYTES,"contextualSemanticMinimumLoadMemoryBytes":control_language_structure::embedded_semantic::required_memory(),"contextualSemanticLoaded":control_language_structure::embedded_semantic::loaded(),"externalModelUsed":false,"generalIntelligenceQualified":false})),
         "cognition.language.general_structure"|"cognition.language.formulate_objective"=>{
             let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
-            let model=control_language_structure::embedded::model(memory)?;let original=text(request,"text")?;
-            if let Some(catalog)=request["catalog"].as_array(){control_language_structure::objective::formulate(model,original,catalog,memory,cancel)}else{control_language_structure::analyze(model,original,memory,cancel)}
+            use control_language_structure::{embedded,embedded_semantic,semantic_graph};
+            let newly_loaded=if embedded::loaded(){0}else{embedded::RESIDENT_BYTES};
+            let model=embedded::model(memory)?;let original=text(request,"text")?;
+            let semantic=embedded_semantic::optional_model(model,memory.saturating_sub(newly_loaded))?;
+            if let Some(catalog)=request["catalog"].as_array(){
+                control_language_structure::objective::formulate_with_semantic(model,semantic,original,catalog,memory,cancel)
+            }else{
+                let mut graph=control_language_structure::analyze(model,original,memory,cancel)?;
+                if let Some(semantic)=semantic{graph["semanticGraph"]=semantic_graph::annotate_graph(semantic,model,original,&graph,memory,cancel)?;}
+                else{graph["semanticGraphAdmission"]=json!({"state":"deferred","minimumAdditionalMemoryBytes":embedded_semantic::required_memory(),"reason":"physical-memory-grant"});}
+                Ok(graph)
+            }
         },
         "cognition.language.integrate" if request.get("paraphrasePairs").is_some() => paraphrase::integrate_pairs(request,cancel),
         "cognition.language.integrate" => integration::integrate(request,cancel),

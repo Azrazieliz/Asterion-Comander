@@ -1,0 +1,141 @@
+{
+  "originalCandidateSha256": "f89e9c2941fc96774263a85736df261f76cd729e615152983b4e9fde9933e384",
+  "originalCandidateRevision": "35898376d903358a3c0037cb7959735f6aae8139d1ae0dfac0e3d42357544e88",
+  "packedRevision": "0010e27af8cacfbb4312eadf223581bd0b900018b711e0f222863c9120efcb2b",
+  "packedSha256": "31f545421ef3d71e0c5e220b5f50680a3d9e1e6aa77187b7c7b9e91179d2e56e",
+  "packedBytes": 7227929,
+  "decompressedBytes": 20197362,
+  "exactChannelWeightsSha256": "c795f8bbda04dcd1cbeb006311020ca4a17f910ff447925b478cdf8e795a591e",
+  "allLearnedWeightsPreserved": true,
+  "developmentReceiptExactDecimalStrings": true,
+  "heldParametersUpdated": false,
+  "schema": "asterion.control.contextual-semantic-component/1",
+  "sourceRepository": "UniversalDependencies/UD_English-EWT",
+  "sourceTag": "r2.19",
+  "sourceCommit": "6b021622f3ab7902730f313fa5955a8b8cdd52b8",
+  "sourceLicense": "CC BY-SA 4.0",
+  "sourceURL": "https://github.com/UniversalDependencies/UD_English-EWT/tree/6b021622f3ab7902730f313fa5955a8b8cdd52b8",
+  "annotationFamilies": [
+    {
+      "name": "STREUSLE",
+      "source": "https://github.com/nert-nlp/streusle",
+      "scope": "Original lexical semantic and preposition-role annotations in Reviews only"
+    },
+    {
+      "name": "UCxn",
+      "source": "https://github.com/LeonieWeissweiler/UCxn",
+      "scope": "Original released construction and construction-role annotations; some upstream labels rule-derived"
+    }
+  ],
+  "fitSha256": "fa6b2c9fc048273ee52f9609bcdc5880df366b6b72847e01a353259ea78c2a37",
+  "developmentSha256": "ebd876f58675824910a380e1c28145739856a0d595fc44851d577d0e7047f356",
+  "structuralPredecessorRevision": "0ea625a4887a9b8855ec37d744e16db44cb1f15ab4fe47e9bdbc77e21529ecde",
+  "independentAssessment": {
+    "channels": {
+      "construction": {
+        "annotatedTokens": 25094,
+        "exactAccuracy": 0.9872080975531999,
+        "matchedPositive": 236,
+        "positiveF1": 0.5566037735849056,
+        "positiveGold": 488,
+        "positivePrecision": 0.6555555555555556,
+        "positivePredicted": 360,
+        "positiveRecall": 0.48360655737704916,
+        "unseenGoldBundles": 6
+      },
+      "constructionRole": {
+        "annotatedTokens": 25094,
+        "exactAccuracy": 0.9910337132382243,
+        "matchedPositive": 235,
+        "positiveF1": 0.6456043956043956,
+        "positiveGold": 438,
+        "positivePrecision": 0.8103448275862069,
+        "positivePredicted": 290,
+        "positiveRecall": 0.5365296803652968,
+        "unseenGoldBundles": 5
+      },
+      "lexicalConcept": {
+        "annotatedTokens": 5381,
+        "exactAccuracy": 0.8267979929381156,
+        "matchedPositive": 1261,
+        "positiveF1": 0.6448478649961646,
+        "positiveGold": 2014,
+        "positivePrecision": 0.6647337901950449,
+        "positivePredicted": 1897,
+        "positiveRecall": 0.6261171797418074,
+        "unseenGoldBundles": 0
+      },
+      "relationCoding": {
+        "annotatedTokens": 5381,
+        "exactAccuracy": 0.9641330607693738,
+        "matchedPositive": 329,
+        "positiveF1": 0.6861313868613139,
+        "positiveGold": 485,
+        "positivePrecision": 0.6940928270042194,
+        "positivePredicted": 474,
+        "positiveRecall": 0.6783505154639176,
+        "unseenGoldBundles": 0
+      },
+      "relationScene": {
+        "annotatedTokens": 5381,
+        "exactAccuracy": 0.9500092919531685,
+        "matchedPositive": 251,
+        "positiveF1": 0.5273109243697479,
+        "positiveGold": 485,
+        "positivePrecision": 0.5374732334047109,
+        "positivePredicted": 467,
+        "positiveRecall": 0.5175257731958763,
+        "unseenGoldBundles": 0
+      }
+    },
+    "generalUnderstandingQualified": false,
+    "heldParametersUpdated": false,
+    "heldSentences": 2077,
+    "heldSha256": "5b5df91ca23677345b941dc58d81617753e0d2d8bee12094e2a25cead3c18973",
+    "heldTokens": 25094,
+    "modelRevision": "35898376d903358a3c0037cb7959735f6aae8139d1ae0dfac0e3d42357544e88",
+    "originalTokenization": true,
+    "predictedDependencyStructure": true
+  },
+  "residentBytesEstimate": 10396389,
+  "generalUnderstandingQualified": false,
+  "externalModelUsed": false,
+  "canonicalCognitiveModelActivationAuthorized": false,
+  "shards": [
+    {
+      "file": "contextual-semantic-000.gzpart",
+      "bytes": 1048576,
+      "sha256": "d26867da26b9fb3779465edb8b7fd0e0d86c8c795385c0bf7a7576a9d9276574"
+    },
+    {
+      "file": "contextual-semantic-001.gzpart",
+      "bytes": 1048576,
+      "sha256": "a06d1f886814f484f15a1478a6be4381753eae584b5c4996eaf3d1f0a192e531"
+    },
+    {
+      "file": "contextual-semantic-002.gzpart",
+      "bytes": 1048576,
+      "sha256": "ff1fd5a5c0ccdecf44f93d0a5d9421d6e9978256a14d1d2467d3e1b082665618"
+    },
+    {
+      "file": "contextual-semantic-003.gzpart",
+      "bytes": 1048576,
+      "sha256": "76d3e2b1342ee6fe2912c6b9eb03d0d5f3c61099062d3bfcaad227834cc4cba6"
+    },
+    {
+      "file": "contextual-semantic-004.gzpart",
+      "bytes": 1048576,
+      "sha256": "c502f1e89eb183a709088473906bf9ee133fc4c4a38e79080e6b44a7b0ec5a5d"
+    },
+    {
+      "file": "contextual-semantic-005.gzpart",
+      "bytes": 1048576,
+      "sha256": "98192768e7db42ab870b86071d80435af3d02c757b70da17e7b5d9c9b1401b0f"
+    },
+    {
+      "file": "contextual-semantic-006.gzpart",
+      "bytes": 936473,
+      "sha256": "2ae435b87a40efe682c549b1201c2444112527c2af8b9ac5e0d3d073fb822c95"
+    }
+  ]
+}

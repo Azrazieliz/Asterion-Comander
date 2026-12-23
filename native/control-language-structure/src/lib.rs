@@ -10,6 +10,8 @@ use std::{collections::{BTreeMap,BTreeSet,HashMap,VecDeque},io::{Read,Write},syn
 pub mod semantic;
 pub mod objective;
 pub mod embedded;
+pub mod semantic_graph;
+pub mod embedded_semantic;
 pub type Result<T>=std::result::Result<T,String>;
 const SCHEMA:&str="asterion.control.general-structure/1";
 const ROOT_TAG:&str="ROOT";
