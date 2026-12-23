@@ -325,6 +325,50 @@ pub(super) fn choose(s:&mut Interaction,grant:&Value)->Result<bool,String>{
     experience(s,"language.owner-source-semantic-clarification",1,Some(true),Value::Null);Ok(true)
 }
 
+/// Reuse an exact owner-confirmed active affirmative construction as lexical
+/// evidence in the existing synchronous generator. Only the original verb
+/// span is acquired, never an entire response or held answer. The model is
+/// scoped to response generation and is rebuilt from surviving evidence.
+pub(super) fn learned_generation_model(s:&Interaction,communicative:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+    if s.language!="en"||communicative["act"]!="assert"||s.answers["status"]!="supported"||s.answers["closureComplete"]!=true||
+        !s.answers["conflicts"].as_array().is_some_and(Vec::is_empty){return Ok(None);}
+    let target=atoms(communicative)?;
+    if target.is_empty()||target.iter().any(|a|a.validate(true).is_err()){return Ok(None);}
+    let known=s.model["grammar"]["lexemes"].as_array().into_iter().flatten().filter(|l|l["language"]=="en"&&l["category"]=="utterance"&&l["forms"].as_array().is_some_and(|forms|forms.iter().any(|f|f["features"]["construction"]=="assert"))).filter_map(|l|l["id"].as_str()).flat_map(|id|s.model["lexicalMeanings"][id].as_array().into_iter().flatten()).filter_map(|m|m["value"].as_str()).collect::<BTreeSet<_>>();
+    let needed=target.iter().filter(|atom|!atom.negative&&!known.contains(atom.predicate.as_str())).map(|a|a.predicate.as_str()).collect::<BTreeSet<_>>();
+    if needed.is_empty(){return Ok(None);}
+    fn exact_span(original:&str,role:&Value)->Option<(usize,usize)>{
+        let span=role["sourceSpan"].as_array().filter(|s|s.len()==2)?;
+        let a=usize::try_from(span[0].as_u64()?).ok()?;let b=usize::try_from(span[1].as_u64()?).ok()?;
+        if a>=b||original.get(a..b)!=role["originalSurface"].as_str(){return None;}Some((a,b))
+    }
+    let mut observations=vec![];
+    for row in s.learning.source_semantic.eligible(&s.model["revision"]){
+        if row["ownerMeaningConfirmed"]!=true||row["meaning"]["act"]!="assert"||row["hypothesis"]["meaningHypothesis"]!=row["meaning"]||
+            row["meaningDigest"]!=digest("control.source-semantic-choice-meaning",&row["meaning"])?{continue;}
+        let (Some(original),Some(source),Some(confirmation))=(row["originalText"].as_str(),row["originalSource"].as_str(),row["confirmationSource"].as_str())else{continue;};
+        if source==confirmation||!registered_utterance(source)||!registered_utterance(confirmation)||row["originalSha256"]!=asterion_store::persistence::hash(original.as_bytes()){continue;}
+        let Ok(statement)=atoms(&row["meaning"])else{continue;};if statement.len()!=1||statement[0].negative||statement[0].arguments.len()!=2||statement[0].validate(true).is_err()||!needed.contains(statement[0].predicate.as_str()){continue;}
+        let roles=&row["hypothesis"]["resolvedRoles"];let role=|pointer:&str,path:Value|->Option<&Value>{
+            let mut rows=roles.as_array()?.iter().filter(|r|r["pointer"]==pointer&&r["observedDependencyPath"]==path&&r["expectedDependencyPath"]==path);
+            let one=rows.next()?;if rows.next().is_some(){None}else{Some(one)}
+        };
+        let (Some(subject),Some(verb),Some(object))=(role("/atoms/0/arguments/0",json!([{"direction":"down","relation":"nsubj"}])),role("/atoms/0/predicate",json!([])),role("/atoms/0/arguments/1",json!([{"direction":"down","relation":"obj"}])))else{continue;};
+        if verb["value"]!=statement[0].predicate||subject["value"]!=json!(statement[0].arguments[0])||object["value"]!=json!(statement[0].arguments[1]){continue;}
+        let (Some((a,b)),Some((c,d)),Some((e,f)))=(exact_span(original,subject),exact_span(original,verb),exact_span(original,object))else{continue;};
+        if !(a<b&&b<c&&c<d&&d<e&&e<f)||!original[..a].trim().is_empty()||!original[b..c].trim().is_empty()||!original[d..e].trim().is_empty()||
+            !matches!(original[f..].trim(),""|"."){continue;}
+        let surface=&original[c..d];if !surface.chars().all(char::is_alphabetic){continue;}
+        let lemma=&statement[0].predicate;let onset=if lemma.to_lowercase().starts_with(['a','e','i','o','u']){"vowel"}else{"consonant"};
+        observations.push(json!({"sourceWork":source,"sourceRoots":[source,confirmation],"text":original,
+            "lexicalSpan":[original[..c].chars().count(),original[..d].chars().count()],"lexeme":format!("en:confirmed-predicate:{lemma}"),
+            "category":"utterance","language":"en","lemma":lemma,"features":{"construction":"assert","language":"en","onset":onset},"meaning":lemma}));
+    }
+    if observations.is_empty(){return Ok(None);}
+    let model=language::execute_cancelable(&json!({"operation":"cognition.language.extend_lexicon","model":s.model,"observations":observations}),cancel)?;
+    Ok(model.get("model").cloned())
+}
+
 /// A novel predicate may have verified symbolic meaning before the owned
 /// surface generator has learned a corresponding verb form. An exact owner
 /// assertion already present in the verified answer is independent original
@@ -421,4 +465,39 @@ pub(super) fn advance_source_learning(s:&mut Interaction,grant:&Value,cancel:&At
         }
     }
     s.phase="interpret".into();s.blocker=Value::Null;Ok(())
+}
+
+#[cfg(test)]
+mod generation_projection_tests{
+    use super::*;
+    #[test]
+    fn original_confirmed_verb_span_joins_native_grammar_for_new_ground_statement(){
+        let cancel=AtomicBool::new(false);
+        let source=format!("utterance:{}",asterion_store::persistence::hash(b"original statement"));
+        let confirmation=format!("utterance:{}",asterion_store::persistence::hash(b"original confirmation"));
+        let original="Nexus acquires Knowledge.";
+        let mut s=super::super::open(&json!({"text":"test response","sourceId":"fixture-generation-projection","language":"en"}),&cancel).unwrap();
+        let antecedent=json!({"act":"assert","atoms":[{"predicate":"acquire","arguments":["nexus","knowledge"],"negative":false}]});
+        let target=json!({"act":"assert","atoms":[{"predicate":"acquire","arguments":["control","memory"],"negative":false}]});
+        let subject_path=json!([{"direction":"down","relation":"nsubj"}]);let object_path=json!([{"direction":"down","relation":"obj"}]);
+        let row=json!({"originalSource":source,"confirmationSource":confirmation,"originalText":original,"originalSha256":asterion_store::persistence::hash(original.as_bytes()),"languageModelRevision":s.model["revision"],"ownerMeaningConfirmed":true,
+            "meaning":antecedent,"meaningDigest":digest("control.source-semantic-choice-meaning",&antecedent).unwrap(),
+            "hypothesis":{"meaningHypothesis":antecedent,"resolvedRoles":[
+                {"pointer":"/atoms/0/arguments/0","sourceSpan":[0,5],"originalSurface":"Nexus","value":"nexus","observedDependencyPath":subject_path,"expectedDependencyPath":subject_path},
+                {"pointer":"/atoms/0/predicate","sourceSpan":[6,14],"originalSurface":"acquires","value":"acquire","observedDependencyPath":[],"expectedDependencyPath":[]},
+                {"pointer":"/atoms/0/arguments/1","sourceSpan":[15,24],"originalSurface":"Knowledge","value":"knowledge","observedDependencyPath":object_path,"expectedDependencyPath":object_path}]}});
+        s.learning.source_semantic.order.push(source.clone());s.learning.source_semantic.observations.insert(source.clone(),row);
+        s.answers=json!({"status":"supported","closureComplete":true,"conflicts":[]});
+        let model_pin=s.model["revision"].clone();let derived=learned_generation_model(&s,&target,&cancel).unwrap().unwrap();
+        assert_ne!(derived["revision"],model_pin);assert_eq!(s.model["revision"],model_pin);
+        let mut q=json!({"model":derived,"meaning":target,"language":"en","grant":{"work":20000,"memoryBytes":128<<20}});
+        for _ in 0..50{let r=language::realize(&q,&cancel).unwrap();if r["state"]!="suspended"{
+            assert_eq!(r["state"],"realized","{r}");assert_eq!(r["text"],"Control acquires memory.");
+            assert_eq!(r["selected"]["meaning"],target);
+            let evidence=r["selected"]["evidence"].as_array().unwrap();assert!(evidence.contains(&json!(source))&&evidence.contains(&json!(confirmation)));
+            s.learning.source_semantic.observations.remove(&source);
+            assert!(learned_generation_model(&s,&target,&cancel).unwrap().is_none());return;
+        }q["generationCheckpoint"]=r["generationCheckpoint"].clone();}
+        panic!("source-scoped lexical generation never settled");
+    }
 }

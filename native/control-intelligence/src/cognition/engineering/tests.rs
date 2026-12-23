@@ -1522,3 +1522,35 @@ fn new_product_reuses_exact_original_mechanism_with_different_target_input_ident
         q["checkpoint"]=r["checkpoint"].clone();}
     panic!("distinct original target input projection was not available to the reusable source constructor");
 }
+
+#[test]
+fn product_constructor_adds_original_primitive_vocabulary_when_reviewed_source_is_insufficient(){
+    let original="Calculate the combined allocation.";
+    let original_core="package app.core\nfun identity(value: Int): Int = value";
+    let snapshot=json!({"repositoryId":"owner/mixed-product","revision":"exact","files":[{"path":"core/Identity.kt","source":original_core}]});
+    let ob=|id:&str,part:&str,a:i32,b:i32,c:i32|json!({"id":id,"sourceRoot":id,"partition":part,"input":{"first":a,"second":b,"scale":c},"output":(a+b)*c});
+    let component=json!({"id":"1","path":"src/main/kotlin/Allocation.kt","package":"app","name":"allocation","requirementIds":["allocation"],
+        "fit":[ob("mixed-fit-one","fit",2,3,7),ob("mixed-fit-two","fit",5,1,4),ob("mixed-fit-three","fit",1,8,2)],
+        "selection":[ob("mixed-selection","evaluation",6,3,5)],"evaluation":[ob("mixed-final","evaluation",10,7,3)],
+        "references":[{"scope":"base","entry":{"language":"kotlin","path":"core/Identity.kt","symbol":"identity","parameterTypes":["Int"]}}]});
+    let mut q=json!({"operation":"cognition.engineering.product.design","originalObjective":original,"snapshot":snapshot,
+        "requirements":[{"id":"allocation","sourceRoot":"original-idea","sourceSpan":[0,original.len()],"text":original,"kind":"responsibility"}],"components":[component],"grant":{"steps":256,"work":1000,"memoryBytes":256<<20}});
+    let design=execute_cancelable(&q,&stop()).unwrap();
+    q["operation"]=json!("cognition.engineering.product.construct");q["ownerApprovedDesign"]=json!(true);q["designDigest"]=design["designDigest"].clone();
+    for _ in 0..400{
+        let r=execute_cancelable(&q,&stop()).unwrap();
+        if r["complete"]==true{
+            assert_eq!(r["state"],"new-components-independently-assessed","{r}");
+            let component=&r["completedComponents"][0];let admission=&component["referenceAdmission"];
+            assert_eq!(admission["reviewedTotal"],1);assert_eq!(admission["admitted"],1);assert_eq!(admission["widenings"],1);
+            assert_eq!(admission["lastSourceRefinement"]["sourceExtended"],true);assert_eq!(admission["lastSourceRefinement"]["previousRejectedTrialsRevisited"],false);
+            assert_eq!(admission["lastSourceRefinement"]["previousFitObservationsReplayed"],0);assert!(admission["primitiveSourcesAdmitted"].as_u64().unwrap()>0);
+            assert_eq!(admission["independentPrimitiveFallback"]["applicationBehaviorPredefined"],false);
+            let source_root=format!("sha256:{}",asterion_store::persistence::hash(original_core.as_bytes()));
+            assert!(component["trainingRoots"].as_array().unwrap().iter().any(|root|root.as_str()==Some(source_root.as_str())));
+            assert_eq!(r["finalAssessments"][0]["relinkedSourceReceipt"]["passed"],true);
+            assert!(component["source"]["source"].as_str().unwrap().contains("fun allocation"));
+            return;
+        }q["checkpoint"]=r["checkpoint"].clone();
+    }panic!("mixed original source and primitive construction did not settle");
+}

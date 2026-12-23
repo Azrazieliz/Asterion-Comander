@@ -855,6 +855,37 @@ public final class ControlRepositoryAcquisitionJniTest {
         check(finished.getJSONObject("buildVerificationPlan").getBoolean("allComponentsMapped")&&!finished.getJSONObject("buildVerificationPlan").getBoolean("buildExecutionObserved"),"Greenfield build plan did not preserve actual module provenance");
         String output=System.getenv("CONTROL_JNI_PRODUCT_OUTPUT");if(output!=null&&!output.isBlank())Files.writeString(java.nio.file.Path.of(output),finished.toString());
     }
+    private static void mixedProductWorkshop(ControlCognitionRuntime runtime)throws Exception{
+        String project="Repository integration",chat="mixed-product-workshop";
+        var readme=source(runtime,"app/src/main/kotlin/app/mixed/Identity.kt","","package app.mixed\nfun identity(value: Int): Int = value");
+        var settings=source(runtime,"settings.gradle.kts","","include(\":app\")\n");
+        var build=source(runtime,"app/build.gradle.kts","","plugins { id(\"com.android.application\"); id(\"org.jetbrains.kotlin.android\") }\nandroid { namespace = \"app.mixed\" }");
+        ControlCognitiveTasks work=tasks(runtime);String index=runtime.submitRetainedRepository(project,"owner/mixed-product","v1",List.of(readme,settings,build));
+        JSONObject indexed=await(work,index).getJSONObject("result");String digest=indexed.getString("snapshotDigest");var admission=runtime.reviewedRepository(project,index,digest);
+        JSONObject request=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project).put("conversation_id",chat).put("language","en");
+        String[] messages={"Design a software product that calculates the combined allocation.","option 1","first=2, second=3, scale=7 → 35","first=5, second=1, scale=4 → 24","first=6, second=3, scale=5 → 45","first=10, second=7, scale=3 → 51"};
+        JSONObject latest=null;
+        for(int i=0;i<messages.length;i++){String key="mixed-product-"+i;
+            latest=runtime.converseReviewedEvidence(new JSONObject(request.toString()).put("objectiveId",key).put("requestId",key).put("text",messages[i]),latest==null?null:latest.getJSONObject("context"),admission.evidence(),()->admission.lease().current(),false,()->false);
+            String expected=i==0?"product-architecture-proposed":i==1?"product-architecture-direction-recorded":i<5?"product-behavior-example-recorded":"reviewable-local-work";
+            check(expected.equals(latest.getJSONObject("answers").opt("status")),"Original mixed dialogue did not reach "+expected+": "+latest.opt("answers")+" / "+latest.opt("blocker"));
+        }
+        JSONObject local=ControlCognitivePresentation.nativeLocalWorkGoal(latest);
+        check(local!=null&&"product.workshop_design".equals(local.getJSONObject("plan").opt("capability")),"Original mixed product did not enter reviewed construction pathway");
+        JSONObject queued=runtime.submitReviewedLocalWork(project,chat,new JSONArray().put(new JSONObject().put("taskId",index).put("snapshotDigest",digest)),latest.getJSONObject("context"),new JSONArray(),new JSONArray(),local.getJSONObject("plan"));
+        String taskId=queued.getJSONArray("queued").getJSONObject(0).getString("taskId");JSONObject result=await(work,taskId).getJSONObject("result");
+        check("workshop-design-proposed".equals(result.opt("state"))&&!result.getBoolean("publicationAuthorized"),"Mixed design did not establish source independent construction: "+result.opt("state"));
+        JSONObject component=result.getJSONObject("designRequest").getJSONArray("components").getJSONObject(0);
+        check(component.getJSONArray("references").length()==1&&component.getJSONArray("fit").length()==2,"Mixed component fabricated existing repository references or training examples");
+        check(component.getString("path").startsWith("app/src/main/kotlin/app/mixed/product/")&&component.getJSONObject("declaration").getJSONObject("sourceModulePlacement").getBoolean("conventionalSourceSetCandidate"),"Mixed module destination was not inferred from actual reviewed build configuration");
+        String construction=runtime.submitProductConstruction(taskId,ControlCognitiveTasks.requestSha256(result));JSONObject constructionTask=await(work,construction),finished=constructionTask.getJSONObject("result");
+        String diagnosticOutput=System.getenv("CONTROL_JNI_PRODUCT_OUTPUT");if(diagnosticOutput!=null&&!diagnosticOutput.isBlank())Files.writeString(java.nio.file.Path.of(diagnosticOutput),finished.toString());
+        check("new-components-independently-assessed".equals(finished.opt("state"))&&!finished.getBoolean("publicationAuthorized")&&!finished.getBoolean("originalSnapshotModified"),"Original mixed code did not independently verify: "+finished.opt("state")+" / "+finished.opt("blocker")+" / "+finished.opt("progress")+" / "+constructionTask.opt("status"));
+        JSONObject built=finished.getJSONArray("completedComponents").getJSONObject(0);
+        check(built.getJSONObject("referenceAdmission").getInt("reviewedTotal")==1&&built.getJSONObject("referenceAdmission").getInt("admitted")==1&&built.getJSONObject("referenceAdmission").getJSONObject("lastSourceRefinement").getBoolean("sourceExtended")&&!built.getJSONObject("referenceAdmission").getJSONObject("lastSourceRefinement").getBoolean("previousRejectedTrialsRevisited")&&built.getJSONObject("referenceAdmission").getJSONObject("independentPrimitiveFallback").getBoolean("originalGenericSyntax")&&built.getJSONObject("referenceAdmission").getInt("primitiveSourcesAdmitted")>0&&finished.getJSONArray("finalAssessments").getJSONObject(0).getJSONObject("relinkedSourceReceipt").getBoolean("passed"),"Native primitive composition or independent held source recheck missing");
+        check(finished.getJSONObject("buildVerificationPlan").getBoolean("allComponentsMapped")&&!finished.getJSONObject("buildVerificationPlan").getBoolean("buildExecutionObserved"),"Mixed build plan did not preserve actual module provenance");
+        String output=System.getenv("CONTROL_JNI_PRODUCT_OUTPUT");if(output!=null&&!output.isBlank())Files.writeString(java.nio.file.Path.of(output),finished.toString());
+    }
     private static void sourceAuthoredProductWorkshop(ControlCognitionRuntime runtime)throws Exception{
         String project="Repository integration",chat="source-authored-product-workshop";
         String tests="package app.ui\nimport kotlin.test.Test\nimport kotlin.test.assertEquals\n";
@@ -912,6 +943,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         if("1".equals(System.getenv("CONTROL_JNI_PRODUCT_DIALOGUE_ONLY"))){productDefinitionDialogue(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","ordinary persistent product definition, owner architecture direction and source-separated new Kotlin interface evidence"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_TARGET_INPUT_PRODUCT_ONLY"))){targetInputProductWorkshop(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","original reusable source and distinct owner-authored target input identity"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_GREENFIELD_RECORD_ONLY"))){greenfieldRecordWorkshop(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","greenfield original nested value inputs and source-shaped record construction"));return;}
+        if("1".equals(System.getenv("CONTROL_JNI_MIXED_PRODUCT_ONLY"))){mixedProductWorkshop(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","mixed reviewed original Kotlin source and independently acquired generic language primitives"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_GREENFIELD_PRODUCT_ONLY"))){greenfieldProductWorkshop(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","greenfield original dialogue and primitive-based source construction"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_OPEN_PREDICATE_ONLY"))){sourceSemanticTransfer(runtime,true);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","open original new predicate learning, actual source fact, new subject transfer and revocation"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_SOURCE_TRANSFER_ONLY"))){sourceSemanticTransfer(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","three source-confirmed questions, independent held semantic frame acquisition, and original remembered answers"));return;}

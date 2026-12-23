@@ -67,6 +67,21 @@ fn qualified_primitive_grammar(acquired:&Value,corpus:&Value)->Result<Value,Stri
     }
     result.productions=ordered.into_values().collect();result.functions.clear();result.validate()?;super::encode(&result)
 }
+/// Admit the qualified generic vocabulary without replacing the existing
+/// reviewed source derivations or changing the meaning of pending trials.
+fn append_primitive_grammar(prior:&Value,qualified:&Value)->Result<Value,String>{
+    let mut existing=grammar::Grammar::read(prior)?;let appended=grammar::Grammar::read(qualified)?;
+    for (root,pin) in appended.source_digests{
+        if existing.source_digests.insert(root,pin.clone()).is_some_and(|old|old!=pin){return Err("E_REVISION: original primitive acquisition source changed".into());}
+    }
+    for p in appended.productions{
+        if let Some(old)=existing.productions.iter_mut().find(|row|row.id==p.id){
+            if old.template!=p.template||old.result_type!=p.result_type||old.requires!=p.requires{return Err("E_REVISION: primitive production identity changed".into());}
+            let mut roots=old.source_roots.iter().cloned().collect::<BTreeSet<_>>();roots.extend(p.source_roots);old.source_roots=roots.into_iter().collect();
+        }else{existing.productions.push(p);}
+    }
+    existing.validate()?;super::encode(&existing)
+}
 fn fit_value_kind(values:&[&Value])->String{
     let kinds=values.iter().map(|value|{let v=super::analysis::scalar_type(value);if v=="integer"{"number".to_owned()}else{v}}).collect::<BTreeSet<_>>();
     if kinds.len()==1{kinds.into_iter().next().unwrap()}else{"any".into()}
@@ -150,9 +165,12 @@ fn reference_tier(reference:&Value)->Result<u64,String>{
 /// rejected terms, original fit results and the unresolved frontier.
 fn widen(state:&mut Value,component:&Value,search_result:&Value)->Result<bool,String>{
     let refs=arr(component,"references")?;let at=state["referenceIndex"].as_u64().ok_or("E_PRODUCT: reference cursor")?as usize;
-    let Some(next)=refs.get(at)else{return Ok(false);};
-    let next_tier=reference_tier(next)?;
-    if next_tier<=state["activeReferenceTier"].as_u64().unwrap_or(0){return Err("E_PRODUCT: reference admission did not advance".into());}
+    let primitive_fallback=at>=refs.len()&&!refs.is_empty()&&state["primitiveFallbackAdmitted"]!=true;
+    let next_tier=if let Some(next)=refs.get(at){
+        let tier=reference_tier(next)?;
+        if tier<=state["activeReferenceTier"].as_u64().unwrap_or(0){return Err("E_PRODUCT: reference admission did not advance".into());}tier
+    }else if primitive_fallback{state["activeReferenceTier"].as_u64().unwrap_or(0).saturating_add(1)}else{return Ok(false);};
+    if primitive_fallback{state["primitiveFallbackAdmitted"]=json!(true);state["primitiveIndex"]=json!(0);}
     state["widenSearch"]=search_result["checkpoint"].clone();state["tierStartExpanded"]=search_result["receipt"]["expandedTotal"].clone();
     state["activeReferenceTier"]=json!(next_tier);state["tierSchedulingWork"]=json!(0);
     state["widenings"]=json!(state["widenings"].as_u64().unwrap_or(0).saturating_add(1));
@@ -322,8 +340,8 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     match stage.as_str(){
         "references"=>{
             let component=component.unwrap();let refs=arr(component,"references")?;let at=state["referenceIndex"].as_u64().ok_or("E_PRODUCT: reference cursor")?as usize;
-            if refs.is_empty(){
-                if state["design"]["components"][index]["sourceIndependentVocabulary"]!=primitive_identity(){return Err("E_REVISION: original generic Kotlin vocabulary changed".into());}
+            if refs.is_empty()||state["primitiveFallbackAdmitted"]==true{
+                if refs.is_empty()&&state["design"]["components"][index]["sourceIndependentVocabulary"]!=primitive_identity(){return Err("E_REVISION: original generic Kotlin vocabulary changed".into());}
                 let primitive=state["primitiveIndex"].as_u64().unwrap_or(0)as usize;
                 if let Some(row)=primitive_row(primitive,&grant,&protected,cancel)?{
                     state["corpus"].as_array_mut().ok_or("E_PRODUCT: primitive source corpus")?.push(row);state["primitiveIndex"]=json!(primitive+1);
@@ -362,23 +380,28 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                     let outputs=component["fit"].as_array().unwrap().iter().map(|row|&row["output"]).collect::<Vec<_>>();fit_value_kind(&outputs)
                 }else{"any".into()};
                 let mut request=json!({"corpus":state["corpus"],"start":start,"grant":grant});
-                if state["widenSearch"].is_object(){request["prior"]=state["grammar"].clone();}request};
+                if state["widenSearch"].is_object()&&state["primitiveFallbackAdmitted"]!=true{request["prior"]=state["grammar"].clone();}request};
             let r=grammar::acquire_grammar(&request,cancel)?;
             if r["state"]!="acquired"{state["inner"]=r["checkpoint"].clone();return suspended(&state,child_blocker(&r,reserve));}
-            state["grammar"]=r["grammar"].clone();
-            if component.is_some_and(|c|c["references"].as_array().is_some_and(Vec::is_empty)){
-                state["grammar"]=qualified_primitive_grammar(&state["grammar"],&state["corpus"])?;
-            }
-            state["corpus"]=json!([]);phase(&mut state,if component.is_some_and(|c|c["references"].as_array().is_some_and(Vec::is_empty)){"primitive-seed"}else{"construct"});
+            let primitive_fallback=state["primitiveFallbackAdmitted"]==true;
+            let primitive_mode=primitive_fallback||component.is_some_and(|c|c["references"].as_array().is_some_and(Vec::is_empty));
+            if primitive_mode{
+                let qualified=qualified_primitive_grammar(&r["grammar"],&state["corpus"])?;
+                if primitive_fallback{
+                    state["grammar"]=append_primitive_grammar(&state["grammar"],&qualified)?;
+                    state["primitivePriorityGrammar"]=qualified;
+                }else{state["grammar"]=qualified;}
+            }else{state["grammar"]=r["grammar"].clone();}
+            state["corpus"]=json!([]);phase(&mut state,if primitive_mode{"primitive-seed"}else{"construct"});
             if state["widenSearch"].is_object(){
                 let old=state["widenSearch"].take();
                 let refined=search::refine(&json!({"checkpoint":old,"grammar":state["grammar"]}))?;
-                state["inner"]=refined["checkpoint"].clone();
+                if primitive_fallback{state["primitiveSearchCursor"]=refined["checkpoint"].clone();}else{state["inner"]=refined["checkpoint"].clone();}
                 state["lastSourceRefinement"]=json!({"sourceExtended":refined["sourceExtended"],"previousRejectedTrialsRevisited":refined["previousRejectedTrialsRevisited"],"previousFitObservationsReplayed":refined["previousFitObservationsReplayed"]});
             }
         },
         "primitive-seed"=>{
-            let component=component.unwrap();let seed=super::primitive_fit_search::resume(&state["grammar"],&component["fit"],state.get("inner"),&grant,cancel)?;
+            let component=component.unwrap();let priority=state.get("primitivePriorityGrammar").unwrap_or(&state["grammar"]);let seed=super::primitive_fit_search::resume(priority,&component["fit"],state.get("inner"),&grant,cancel)?;
             state["primitiveSeedAttempts"]=seed["attempted"].clone();state["primitiveSeedOutcome"]=seed["state"].clone();
             if seed["state"]=="suspended"{state["inner"]=seed["checkpoint"].clone();return suspended(&state,child_blocker(&seed,reserve));}
             phase(&mut state,"construct");
@@ -392,8 +415,9 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             let component=component.unwrap();
             let cursor=if let Some(c)=state.get("inner"){c.clone()}else{search::start_search(&json!({"operation":"cognition.engineering.construct","grammar":state["grammar"],"observations":component["fit"],"grant":grant}),false)?};
             let mut search_grant=grant.clone();
-            let pending_sources=state["referenceIndex"].as_u64().unwrap_or(0)<component["references"].as_array().map_or(0,Vec::len)as u64;
-            let quota=(state["grammar"]["productions"].as_array().map_or(1,Vec::len).max(1)as u64*4).max(32);
+            let reviewed_total=component["references"].as_array().map_or(0,Vec::len)as u64;
+            let pending_sources=state["referenceIndex"].as_u64().unwrap_or(0)<reviewed_total||reviewed_total>0&&state["primitiveFallbackAdmitted"]!=true;
+            let quota=(state["grammar"]["productions"].as_array().map_or(1,Vec::len).max(1)as u64*4).max(if state["referenceIndex"].as_u64().unwrap_or(0)>=reviewed_total{128}else{32});
             // Give the first source tier a bounded scheduling slice, using
             // the host's lower allowance when necessary. This does not prune
             // the search; the next tier extends its existing sealed frontier.
@@ -408,7 +432,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                     // after the initial grammar has received proportionate
                     // exploration; do not throw away previous search trials.
                     let explored=r["receipt"]["expandedTotal"].as_u64().unwrap_or(0).saturating_sub(state["tierStartExpanded"].as_u64().unwrap_or(0));
-                    let threshold=state["grammar"]["productions"].as_array().map_or(1,Vec::len).max(1)as u64*4;
+                    let threshold=quota;
                     if r["reason"]["kind"]=="work-grant"&&(explored>=threshold||state["tierSchedulingWork"].as_u64().unwrap_or(0)>=quota)&&widen(&mut state,component,&r)?{return suspended(&state,Value::Null);}
                     state["inner"]=r["checkpoint"].clone();return suspended(&state,child_blocker(&r,reserve));
                 },
@@ -448,12 +472,13 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 let program_digest=state["candidate"]["programDigest"].clone();state["rejections"].as_array_mut().unwrap().push(json!({"component":index,"programDigest":program_digest,"reason":"candidate source did not pass separate selection"}));
                 let cursor=state["searchCursor"].take();resume_after_candidate_rejection(&mut state,cursor);return suspended(&state,Value::Null);
             }
-            let generated=json!({"component":component["id"],"source":state["proposed"],"candidateProgram":state["candidate"]["program"],"trainingRoots":roots,
+            let mut generated=json!({"component":component["id"],"source":state["proposed"],"candidateProgram":state["candidate"]["program"],"trainingRoots":roots,
                 "linkedProgramDigest":state["linked"]["programDigest"],"selectionReceipt":r,"independentFinalEvaluationPending":true,
                 "referenceAdmission":{"admitted":state["referenceIndex"],"reviewedTotal":component["references"].as_array().map_or(0,Vec::len),"tier":state["activeReferenceTier"],"widenings":state["widenings"],"lastSourceRefinement":state["lastSourceRefinement"],"primitiveSourcesAdmitted":state["primitiveIndex"].as_u64().unwrap_or(0),"primitiveSeedAttempts":state["primitiveSeedAttempts"].as_u64().unwrap_or(0)}});
+            if state["primitiveFallbackAdmitted"]==true{generated["referenceAdmission"]["independentPrimitiveFallback"]=primitive_identity();}
             state["generated"].as_array_mut().unwrap().push(generated);
-            let next=index+1;state["index"]=json!(next);state["referenceIndex"]=json!(0);state["primitiveIndex"]=json!(0);state["targetInputProjectionsAdmitted"]=json!(false);state["primitiveSeedAttempts"]=json!(0);state["activeReferenceTier"]=json!(0);state["tierStartExpanded"]=json!(0);state["tierSchedulingWork"]=json!(0);state["widenings"]=json!(0);state["corpus"]=json!([]);state["linkedDependencies"]=json!([]);
-            for key in ["candidate","proposed","linked","grammar","searchCursor","widenSearch","lastSourceRefinement","primitiveSeedCursor","primitiveSearchCursor"]{state.as_object_mut().unwrap().remove(key);}
+            let next=index+1;state["index"]=json!(next);state["referenceIndex"]=json!(0);state["primitiveIndex"]=json!(0);state["primitiveFallbackAdmitted"]=json!(false);state["targetInputProjectionsAdmitted"]=json!(false);state["primitiveSeedAttempts"]=json!(0);state["activeReferenceTier"]=json!(0);state["tierStartExpanded"]=json!(0);state["tierSchedulingWork"]=json!(0);state["widenings"]=json!(0);state["corpus"]=json!([]);state["linkedDependencies"]=json!([]);
+            for key in ["candidate","proposed","linked","grammar","searchCursor","widenSearch","lastSourceRefinement","primitiveSeedCursor","primitiveSearchCursor","primitivePriorityGrammar"]{state.as_object_mut().unwrap().remove(key);}
             if next>=components.len(){state["index"]=json!(0);phase(&mut state,"final-candidate");}else{phase(&mut state,"references");}
         },
         "final-candidate"=>{

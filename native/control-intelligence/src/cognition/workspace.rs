@@ -1755,12 +1755,16 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                     return Ok(());
                 }
             }
-            let mut request=json!({"model":s.model,"meaning":s.response_meanings[s.response_index],"language":s.language,"grant":grant});
+            // The canonical language model remains unchanged. A source
+            // lexical projection can contribute to the existing native
+            // generator without replacing its independently verified grammar.
+            let learned_model=if s.pending.as_ref().is_some_and(|cp|cp["modelRevision"]==s.model["revision"]){None}else{joint_meaning::learned_generation_model(s,&s.response_meanings[s.response_index],cancel)?};
+            let mut request=json!({"model":learned_model.as_ref().unwrap_or(&s.model),"meaning":s.response_meanings[s.response_index],"language":s.language,"grant":grant});
             if let Some(cp)=&s.pending{request["generationCheckpoint"]=cp.clone();}
             let result=language::realize(&request,cancel)?;
             experience(s,"language.realize",result["progress"]["grantWork"].as_u64().unwrap_or(0),(result["state"]!="suspended").then_some(result["state"]=="realized"),s.response_meanings[s.response_index].clone());
             if result["state"]=="suspended"{s.pending=Some(result["generationCheckpoint"].clone());s.blocker=json!({"kind":result["suspension"],"detail":result["verificationDiagnostic"],"policyBoundary":result["policyBoundary"]});}
-            else if result["state"]=="realized"{s.responses.push(result);s.pending=None;s.response_index+=1;s.blocker=Value::Null;}
+            else if result["state"]=="realized"{let mut result=result;if learned_model.is_some(){result["basis"]=json!("source-lexical-projection-native-generation");result["canonicalModelChanged"]=json!(false);}s.responses.push(result);s.pending=None;s.response_index+=1;s.blocker=Value::Null;}
             else if let Some(clause)=dialogue::render(s).or_else(||joint_meaning::render_confirmed_original_statement(s,&s.response_meanings[s.response_index])){
                 s.responses.push(clause);s.pending=None;s.response_index+=1;s.blocker=Value::Null;
             }
