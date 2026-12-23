@@ -4,6 +4,7 @@
 use super::*;
 mod repository_compare;
 fn is_zero(value:&u64)->bool{*value==0}
+fn is_zero_usize(value:&usize)->bool{*value==0}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 struct Source{
@@ -95,6 +96,7 @@ impl Source{
 pub(super) struct Evidence{
     sources:Vec<Source>,cursor:usize,pending:Option<Value>,receipts:Vec<Value>,
     #[serde(default)] link_cursor:usize,#[serde(default)] cross_candidates:u64,
+    #[serde(default,skip_serializing_if="is_zero_usize")] visual_cursor:usize,
     #[serde(default,skip_serializing_if="Vec::is_empty")] supplemental:Vec<Value>,
     #[serde(default,skip_serializing_if="Option::is_none")] comparison:Option<repository_compare::Cursor>,
 }
@@ -209,7 +211,7 @@ impl Evidence{
                 return Err("E_EVIDENCE: typed reviewed observations cannot supply authority or other source roots".into());
             }
         }
-        Ok(Self{sources,cursor:0,pending:None,receipts:vec![],link_cursor:0,cross_candidates:0,supplemental:vec![],comparison:None})
+        Ok(Self{sources,cursor:0,pending:None,receipts:vec![],link_cursor:0,cross_candidates:0,visual_cursor:0,supplemental:vec![],comparison:None})
     }
     // Only conditionals that genuinely depend on currently reviewed
     // sources may be presented as source findings. Internal hypotheses or
@@ -255,11 +257,27 @@ impl Evidence{
         }
         result
     }
-    pub(super) fn valid_cursor(&self)->bool{self.cursor<=self.sources.len()&&self.receipts.len()==self.cursor&&self.comparison.as_ref().is_none_or(|cursor|cursor.valid())}
+    fn visual_text_rows(&self)->Vec<(String,String,String)>{
+        let mut rows=vec![];
+        for source in &self.sources{
+            if source.kind!="local-image-measurement"||!source.source_root.starts_with("reviewed-image:"){continue;}
+            let emitted=source.facts.iter().filter(|f|f.epistemic==Epistemic::Observed&&!f.atom.negative&&f.atom.predicate=="local_ocr_tentative_text"&&f.atom.arguments.len()==2)
+                .filter_map(|f|Some((f.atom.arguments[0].as_str()?,f.atom.arguments[1].as_str()?))).collect::<BTreeSet<_>>();
+            for fact in &source.facts{
+                if fact.epistemic!=Epistemic::Hypothesis||fact.atom.negative||fact.atom.predicate!="image_text_hypothesis"||fact.atom.arguments.len()!=2{continue;}
+                let (Some(entity),Some(text))=(fact.atom.arguments[0].as_str(),fact.atom.arguments[1].as_str())else{continue;};
+                if !entity.starts_with(&format!("{}:ocr-line:",source.source_root))||text.trim().is_empty(){continue;}
+                if emitted.contains(&(entity,text)){rows.push((source.source_root.clone(),entity.to_owned(),text.to_owned()));}
+            }
+        }
+        rows.sort();rows.dedup();rows
+    }
+    pub(super) fn valid_cursor(&self)->bool{self.cursor<=self.sources.len()&&self.receipts.len()==self.cursor&&self.visual_cursor<=self.visual_text_rows().len()&&self.comparison.as_ref().is_none_or(|cursor|cursor.valid())}
     pub(super) fn progress(&self)->Value{
         let mut report=json!({"sourcesTotal":self.sources.len(),"sourcesIntegrated":self.cursor,"sourceReceipts":self.receipts,
             "sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false,
             "crossSourceCallSitesProcessed":self.link_cursor,"crossSourceCandidates":self.cross_candidates});
+        let visual_total=self.visual_text_rows().len();if visual_total>0{report["visualTextSemanticAnalysis"]=json!({"processed":self.visual_cursor,"total":visual_total,"recognitionTruthEstablished":false,"externalEffectsAuthorized":false});}
         if !self.supplemental.is_empty(){report["supplementalObservations"]=json!(self.supplemental);}
         if let Some(comparison)=&self.comparison{
             if comparison.total()>0{report["reviewedSnapshotComparisons"]=json!({"completed":comparison.completed(),"total":comparison.total(),"wholeRepositoryQualification":false});}
@@ -269,7 +287,7 @@ impl Evidence{
         }
         report
     }
-    pub(super) fn reset(&mut self){self.cursor=0;self.pending=None;self.receipts.clear();self.link_cursor=0;self.cross_candidates=0;self.comparison=None;}
+    pub(super) fn reset(&mut self){self.cursor=0;self.pending=None;self.receipts.clear();self.link_cursor=0;self.cross_candidates=0;self.visual_cursor=0;self.comparison=None;}
 }
 
 fn integrate(s:&mut Interaction,facts:Vec<Fact>,rules:Vec<Rule>)->Result<(),String>{
@@ -358,9 +376,76 @@ fn link_reviewed_code(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
 pub(super) fn prepare_dependency_paths(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
     repository_compare::prepare_paths(s,grant,cancel)
 }
+/// Recognized image text is visual evidence, not an owner utterance.
+/// Interpret it using the same native learned language architecture, retain
+/// exact source attribution and uncertainty, never execute a visible command.
+fn interpret_visual_text(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+    let rows=s.evidence.visual_text_rows();
+    let Some((root,entity,text))=rows.get(s.evidence.visual_cursor).cloned()else{return Ok(true);};
+    if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: visual text context analysis".into());}
+    use control_language_structure::{embedded,embedded_semantic,embedded_boundary,discourse,embedded_meaning,meaning};
+    let parent=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);
+    let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let available=memory.saturating_sub(parent);
+    let resident=embedded::RESIDENT_BYTES.saturating_add(embedded_semantic::RESIDENT_BYTES);
+    let required=embedded::required_memory().max(embedded::RESIDENT_BYTES.saturating_add(embedded_semantic::required_memory()))
+        .max(resident.saturating_add(embedded_boundary::required_memory())).saturating_add((text.len()as u64).saturating_mul(64)).saturating_add(4<<20);
+    if available<required{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(required)});return Ok(false);}
+    let work=available.saturating_sub(resident);
+    let parsed=(||->Result<Vec<Fact>,String>{
+    let structure=embedded::model(available)?;
+    let semantic=embedded_semantic::model(structure,available.saturating_sub(embedded::RESIDENT_BYTES))?;
+    let boundary=embedded_boundary::model(available.saturating_sub(resident))?;
+    let graph=discourse::analyze_document(structure,boundary,&text,work,cancel)?;
+    let interpretation=discourse::annotate_document(semantic,structure,&text,&graph,work,cancel)?;
+    let mut facts=vec![];
+    let mut add=|predicate:&str,args:Vec<Value>,epistemic:Epistemic|->Result<(),String>{
+        let atom=Atom{predicate:predicate.into(),arguments:args,negative:false};
+        let id=digest("control.reviewed-image.semantic-hypothesis",&json!({"root":root,"atom":atom,"structure":graph["modelRevision"],"semantic":interpretation["modelRevision"]}))?;
+        facts.push(Fact{id,atom,epistemic,sources:vec![root.clone()],valid:Interval::default()});Ok(())
+    };
+    add("image_text_analysis_revision",vec![json!(entity),graph["modelRevision"].clone(),interpretation["modelRevision"].clone()],Epistemic::Observed)?;
+    // Native contextual roles and dependency evidence are scoped to this
+    // OCR candidate. Neither the text nor its interpretation is established.
+    for node in interpretation["semanticNodes"].as_array().into_iter().flatten(){
+        for concept in node["hypotheses"]["lexicalConcept"]["labels"].as_array().into_iter().flatten(){
+            add("image_text_concept_hypothesis",vec![json!(entity),node["surface"].clone(),concept.clone()],Epistemic::Hypothesis)?;
+        }
+    }
+    for relation in interpretation["relationalHypotheses"].as_array().into_iter().flatten(){
+        add("image_text_relation_hypothesis",vec![json!(entity),json!(serde_json::to_string(relation).map_err(|e|e.to_string())?)],Epistemic::Hypothesis)?;
+    }
+    if graph["sentenceRoots"].as_array().is_none_or(|rows|rows.len()<=1){
+        let bank=embedded_meaning::bank(structure)?;
+        let result=meaning::interpret_graph(structure,bank,&s.model,&text,&graph,&interpretation,work,cancel)?;
+        let top=result["jointHypotheses"].as_array().into_iter().flatten().filter(|row|row["allRolesBound"]==true)
+            .filter_map(|row|row["jointScore"].as_i64()).max();
+        if let Some(top)=top{for row in result["jointHypotheses"].as_array().into_iter().flatten().filter(|row|row["allRolesBound"]==true&&row["jointScore"].as_i64()==Some(top)){
+            // Quoted JSON keeps any variable- or action-shaped values inert.
+            let proof=json!({"meaning":row["meaningHypothesis"],"unrepresentedConstraints":row["unrepresentedConstraints"],"frame":row["frame"],"ownerIntentEstablished":false});
+            add("image_text_meaning_hypothesis",vec![json!(entity),json!(serde_json::to_string(&proof).map_err(|e|e.to_string())?)],Epistemic::Hypothesis)?;
+        }}
+    }
+        Ok(facts)
+    })();
+    let facts=match parsed{
+        Ok(facts)=>facts,
+        Err(error)if error.starts_with("E_CANCELLED")=>return Err(error),
+        Err(error)if error.starts_with("E_RESOURCE")=>{s.blocker=json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error});return Ok(false);}
+        Err(error)=>{
+            // A fragment or unrecognized language need not suppress exact
+            // visual observations or an otherwise answerable owner question.
+            let atom=Atom{predicate:"image_text_analysis_unresolved".into(),arguments:vec![json!(entity),json!(error)],negative:false};
+            let id=digest("control.reviewed-image.semantic-unresolved",&json!({"root":root,"atom":atom}))?;
+            vec![Fact{id,atom,epistemic:Epistemic::Observed,sources:vec![root.clone()],valid:Interval::default()}]
+        }
+    };
+    let needed=crate::cognition::engineering::resident_bytes(&encode(&facts)?)?.saturating_mul(8);
+    if needed>work{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(resident).saturating_add(needed)});return Ok(false);}
+    integrate(s,facts,vec![])?;s.evidence.visual_cursor+=1;s.total_work=s.total_work.saturating_add(1);s.blocker=Value::Null;Ok(false)
+}
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
     if s.evidence.cursor>=s.evidence.sources.len(){
-        if link_reviewed_code(s,grant,cancel)?&&repository_compare::advance(s,grant,cancel)?{s.phase="parse-native".into();s.blocker=Value::Null;}
+        if link_reviewed_code(s,grant,cancel)?&&repository_compare::advance(s,grant,cancel)?&&interpret_visual_text(s,grant,cancel)?{s.phase="parse-native".into();s.blocker=Value::Null;}
         return Ok(());
     }
     if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: reviewed source integration".into());}

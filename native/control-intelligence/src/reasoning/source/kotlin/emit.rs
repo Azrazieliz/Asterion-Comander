@@ -241,6 +241,38 @@ fn new_type(name:&str,records:&BTreeMap<String,Ty>,namespace:&str)->Result<Ty,St
     }
     resolve(Ty::parse_declared(name).ok_or("E_TYPE: new Kotlin value type")?,records,namespace)
 }
+/// Propose a single nominal contract owner when a previous component's
+/// original fitting outputs actually recur as this component's fitting
+/// input values, and the independently inferred complete record shapes
+/// agree. Mere coincidentally equal field names are not enough.
+pub(crate) fn unify_product_input_contract(declaration:&Value,parameter:&str,producer:&Value)->Result<Option<Value>,String>{
+    let lookup=|d:&Value|->Result<BTreeMap<String,Ty>,String>{
+        d["dataClasses"].as_array().into_iter().flatten().map(|row|{
+            let ty:Ty=serde_json::from_value(row["type"].clone()).map_err(|e|e.to_string())?;
+            Ok((ty.name(),ty))
+        }).collect()
+    };
+    let consumer_types=lookup(declaration)?;let producer_types=lookup(producer)?;
+    let fields=declaration["parameters"].as_array().ok_or("E_PRODUCT: consumer parameter contracts")?;
+    let Some(index)=fields.iter().position(|row|row["name"]==parameter)else{return Ok(None);};
+    let Some(local)=fields[index]["type"].as_str().and_then(|name|consumer_types.get(name))else{return Ok(None);};
+    let Some(owner)=producer["returnType"].as_str().and_then(|name|producer_types.get(name))else{return Ok(None);};
+    if !matches!(local,Ty::Record{..})||!matches!(owner,Ty::Record{..})||local.projection()!=owner.projection()||local.name()==owner.name(){return Ok(None);}
+    let mut obsolete=BTreeSet::new();local.record_names(&mut obsolete);
+    // Keep types still owned by any separate consumer parameter or output.
+    let mut retained=BTreeSet::new();for (i,row)in fields.iter().enumerate(){if i==index{continue;}
+        let name=row["type"].as_str().ok_or("E_PRODUCT: consumer input type")?;
+        let ty=new_type(name,&consumer_types,declaration["package"].as_str().unwrap_or(""))
+            .or_else(|_|Ty::parse_declared(name).ok_or_else(||String::from("E_PRODUCT: consumer input type")))?;ty.record_names(&mut retained);
+    }
+    let ty=new_type(declaration["returnType"].as_str().ok_or("E_PRODUCT: consumer output type")?,&consumer_types,declaration["package"].as_str().unwrap_or(""))?;ty.record_names(&mut retained);
+    let mut proposed=declaration.clone();proposed["parameters"][index]["type"]=json!(owner.name());
+    proposed["dataClasses"].as_array_mut().ok_or("E_PRODUCT: consumer nominal declarations")?.retain(|row|{
+        let name=row["type"]["Record"]["qualified"].as_str().unwrap_or("");
+        !obsolete.contains(name)||retained.contains(name)
+    });
+    Ok(Some(proposed))
+}
 /// Emit a genuinely NEW Kotlin declaration from a native constructed typed
 /// program, not a fictional old source patch. The same source compiler
 /// renders expressions and lexical bindings. Owned dependencies are actual

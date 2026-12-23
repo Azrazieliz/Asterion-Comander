@@ -63,6 +63,14 @@ public final class ControlProjectKnowledgeJniTest{
             if("local_ocr_model_revision".equals(atom.opt("predicate"))&&textFixture.result().modelRevision().equals(arguments.optString(1)))pinModel=true;
         }
         check(candidateText&&hypothesisText&&pinModel,"Actual visual candidate lost its uncertainty, model identity or shared source provenance");
+        JSONObject visualAnalysis=textVisual.getJSONObject("reviewedEvidence").optJSONObject("visualTextSemanticAnalysis");
+        check(visualAnalysis!=null&&visualAnalysis.getInt("processed")==visualAnalysis.getInt("total")&&visualAnalysis.getInt("processed")>0&&!visualAnalysis.getBoolean("recognitionTruthEstablished"),"Native learned semantic analysis did not process actual recognized source text");
+        boolean interpreted=false,conditional=true;
+        for(int i=0;i<textFacts.length();i++){JSONObject f=textFacts.getJSONObject(i),atom=f.getJSONObject("atom");String predicate=atom.optString("predicate");
+            if(predicate.equals("image_text_analysis_revision"))interpreted=true;
+            if(java.util.Set.of("image_text_concept_hypothesis","image_text_relation_hypothesis","image_text_meaning_hypothesis").contains(predicate)&&!f.optString("epistemic").equals("hypothesis"))conditional=false;
+        }
+        check(interpreted&&conditional,"The native language model failed to interpret actual OCR or promoted it into world truth");
 
         var panelFixture=ControlVisualTextLinesTest.mixedPanels();
         String panelPin=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(panelFixture.pixels()));

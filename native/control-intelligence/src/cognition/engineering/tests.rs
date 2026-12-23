@@ -1255,3 +1255,78 @@ fn kotlin_original_mutable_local_transition_is_typed_and_scope_bound(){
         assert!(execute_cancelable(&json!({"operation":"cognition.engineering.repository.import","snapshot":snapshot,"entry":entry(symbol,json!(["Int"]))}),&stop()).is_err());
     }
 }
+
+#[test]
+fn product_components_share_one_actual_nominal_state_owner_across_sources(){
+    use crate::reasoning::source::kotlin::{infer_new_declaration,emit_new,unify_product_input_contract};
+    let producer_fit=vec![
+        json!({"partition":"fit","input":{"name":"Nexus"},"output":{"name":"Nexus","ready":true}}),
+        json!({"partition":"fit","input":{"name":"Control"},"output":{"name":"Control","ready":true}})
+    ];
+    let consumer_fit=vec![
+        json!({"partition":"fit","input":{"state":{"name":"Nexus","ready":true}},"output":"Nexus"}),
+        json!({"partition":"fit","input":{"state":{"name":"Control","ready":true}},"output":"Control"})
+    ];
+    let producer=infer_new_declaration("model/State.kt","app.model","createState",&producer_fit).unwrap();
+    let original=infer_new_declaration("ui/Display.kt","app.ui","displayState",&consumer_fit).unwrap();
+    let consumer=unify_product_input_contract(&original,"state",&producer).unwrap().unwrap();
+    assert_eq!(consumer["parameters"][0]["type"],producer["returnType"]);
+    assert_eq!(consumer["dataClasses"],json!([]));
+    let creator=super::program(json!({"op":"record","fields":{"name":{"op":"input","path":"/name"},"ready":{"op":"const","value":true}}}),&std::collections::BTreeMap::new());
+    let owner=emit_new(&producer,&creator,&[]).unwrap();
+    let mut snapshot=json!({"repositoryId":"owner/shared-product-contract","revision":"exact","files":[{"path":owner["path"],"source":owner["source"]}]});
+    let linked=execute_cancelable(&json!({"operation":"cognition.engineering.repository.import","snapshot":snapshot,"entry":owner["entry"]}),&stop()).unwrap();
+    let show=super::program(json!({"op":"get","value":{"op":"input","path":"/state"},"path":"/name"}),&std::collections::BTreeMap::new());
+    let view=emit_new(&consumer,&show,&[linked]).unwrap();
+    assert!(owner["source"].as_str().unwrap().contains("data class CreateStateResult"));
+    assert!(!view["source"].as_str().unwrap().contains("data class"));
+    assert!(view["source"].as_str().unwrap().contains("app.model.CreateStateResult"));
+    snapshot["files"].as_array_mut().unwrap().push(json!({"path":view["path"],"source":view["source"]}));
+    let mut q=json!({"operation":"cognition.engineering.repository.execute_workflow","snapshot":snapshot,"entry":view["entry"],"input":{"state":{"name":"Astra","ready":false}},"grant":{"steps":128,"memoryBytes":256<<20}});
+    for _ in 0..100{let result=execute_cancelable(&q,&stop()).unwrap();if result["complete"]==true{
+        assert_eq!(result["state"],"repository-computed","{result}");assert_eq!(result["result"],"Astra");return;
+    }q["checkpoint"]=result["checkpoint"].clone();}
+    panic!("shared new product state did not settle");
+}
+
+#[test]
+fn product_workshop_discovers_shared_source_owner_only_from_disjoint_fit_values(){
+    use crate::reasoning::source::kotlin::infer_new_declaration;
+    let original="Create state. Display state.";
+    let sample=|id:&str,part:&str,input:Value,output:Value|{let text=format!("{id}: {input} => {output}");json!({"id":id,"sourceRoot":id,"partition":part,"originalText":text,"originalSha256":asterion_store::persistence::hash(text.as_bytes()),"input":input,"output":output})};
+    let create=vec![
+        sample("create-fit-a","fit",json!({"name":"Nexus"}),json!({"name":"Nexus","ready":true})),
+        sample("create-fit-b","fit",json!({"name":"Control"}),json!({"name":"Control","ready":true})),
+        sample("create-select","candidate-selection",json!({"name":"Files"}),json!({"name":"Files","ready":true})),
+        sample("create-final","final-evaluation",json!({"name":"Astra"}),json!({"name":"Astra","ready":true}))
+    ];
+    let display=vec![
+        sample("display-fit-a","fit",json!({"state":{"name":"Nexus","ready":true}}),json!("Nexus")),
+        sample("display-fit-b","fit",json!({"state":{"name":"Control","ready":true}}),json!("Control")),
+        sample("display-select","candidate-selection",json!({"state":{"name":"Files","ready":true}}),json!("Files")),
+        sample("display-final","final-evaluation",json!({"state":{"name":"Astra","ready":true}}),json!("Astra"))
+    ];
+    let produce=infer_new_declaration("model/State.kt","app.model","createState",&create[..2]).unwrap();
+    let consume=infer_new_declaration("ui/Display.kt","app.ui","displayState",&display[..2]).unwrap();
+    let body=json!({"schema":"asterion.control.product-definition-dialogue/1","originalTextSha256":asterion_store::persistence::hash(original.as_bytes()),
+        "outline":{"originalIdea":original,"requirements":[
+            {"id":"create","sourceRoot":"original-fixture","sourceSpan":[0,13],"text":"Create state.","kind":"responsibility"},
+            {"id":"display","sourceRoot":"original-fixture","sourceSpan":[14,28],"text":"Display state.","kind":"responsibility"}
+        ]},
+        "decision":{"selected":{"components":[{"component":1,"responsibilities":["create"]},{"component":2,"responsibilities":["display"]}]}},
+        "behaviorExamples":{"1":create,"2":display},"inferredDeclarations":{"1":produce,"2":consume}});
+    let workshop=json!({"body":body,"digest":digest("control.product-dialogue",&body).unwrap()});
+    let snapshot=json!({"repositoryId":"owner/shared-workshop","revision":"exact","files":[
+        {"path":"core/Owned.kt","source":"package app.core\nfun echo(name: String): String = name\nfun available(): Boolean = true"}
+    ]});
+    let result=super::product_workshop_bridge::propose(&json!({"workshop":workshop,"snapshot":snapshot,"grant":{"work":1000,"memoryBytes":256<<20}}),&stop()).unwrap();
+    assert_eq!(result["state"],"workshop-design-proposed","{result}");
+    let rows=result["designRequest"]["components"].as_array().unwrap();
+    let shared=&rows[1]["declaration"]["sharedValueContracts"][0];
+    assert_eq!(shared["producerComponent"],"1");
+    assert_eq!(shared["fitSourceWitnesses"].as_array().unwrap().len(),2);
+    assert_eq!(rows[1]["declaration"]["parameters"][0]["type"],rows[0]["declaration"]["returnType"]);
+    assert!(rows[1]["references"].as_array().unwrap().iter().any(|r|r["scope"]=="draft"&&r["entry"]["path"]=="model/State.kt"));
+    assert_eq!(shared["ownerReviewRequired"],true);
+    assert_eq!(shared["runtimeDataflowEstablished"],false);
+}
