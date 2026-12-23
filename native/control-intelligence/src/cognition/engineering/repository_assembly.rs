@@ -184,7 +184,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             "originalContractCompatibilityOnly":true}))?;suspended(&state,Value::Null)
     }else{
         state["inner"]=result["checkpoint"].clone();let mut blocked=result["blocker"].clone();
-        if let Some(needed)=blocked["minimumMemoryBytes"].as_u64(){blocked["minimumMemoryBytes"]=json!(needed.saturating_add(reserve));}
+        super::include_parent_memory(&mut blocked,reserve);
         suspended(&state,blocked)
     }
 }

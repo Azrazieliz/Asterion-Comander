@@ -54,7 +54,14 @@ final class ElysiumInitiative {
         String operation=row.optString("operation"),state=result.optString("state"),title,detail;
         JSONObject assessment=result.optJSONObject("detail"),answers=result.optJSONObject("answers"),
             gap=answers==null?null:answers.optJSONObject("evidenceGap"),acquisition=answers==null?null:answers.optJSONObject("acquisitionObjective"),plans=result.optJSONObject("capabilityPlans");
-        if("cognition.engineering.repository.repair_workflow".equals(operation)&&"repository-revision-assessed".equals(state)&&
+        ControlReviewedGoalOutcome.State outcome=ControlReviewedGoalOutcome.classify(result);
+        if(outcome==ControlReviewedGoalOutcome.State.ESTABLISHED){
+            title="A candidate solved your original objective";
+            detail="The native model candidate independently replayed the exact typed goal. It is ready to review, not automatically activated.";
+        }else if(outcome==ControlReviewedGoalOutcome.State.UNESTABLISHED){
+            title="The original objective still needs evidence";
+            detail="The actual source acquisition and renewed goal search are recorded. The result remains unresolved; no model was activated.";
+        }else if("cognition.engineering.repository.repair_workflow".equals(operation)&&"repository-revision-assessed".equals(state)&&
             assessment!=null&&Boolean.TRUE.equals(assessment.opt("declaredCasesPassed"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))){
             title="A source repair is ready to review";detail="The retained candidate passed its supplied native checks. It has not been published or fully qualified.";
         }else if(gap!=null&&"asterion.control.evidence-gap/1".equals(gap.opt("schema"))&&

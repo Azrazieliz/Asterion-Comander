@@ -278,7 +278,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     if result["complete"]!=true{
         s.evidence.pending=Some(result["checkpoint"].clone());
         s.blocker=result["blocker"].clone();
-        if let Some(needed)=s.blocker["minimumMemoryBytes"].as_u64(){s.blocker["minimumMemoryBytes"]=json!(needed.saturating_add(parent));}
+        crate::cognition::engineering::include_parent_memory(&mut s.blocker,parent);
         if !result["policyBoundary"].is_null(){s.blocker["policyBoundary"]=result["policyBoundary"].clone();}
         return Ok(());
     }

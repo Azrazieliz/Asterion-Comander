@@ -1017,7 +1017,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             experience(s,"language.grounded-concept",if completed{used.max(1)}else{used},(!suspended).then_some(completed),Value::Null);
             if suspended{
                 s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();
-                if let Some(needed)=s.blocker["minimumMemoryBytes"].as_u64(){s.blocker["minimumMemoryBytes"]=json!(needed.saturating_add(parent));}
+                crate::cognition::engineering::include_parent_memory(&mut s.blocker,parent);
             }else if completed&&result["programDigest"]==program&&result["evidenceDigest"]==evidence&&result["externalEffectsAuthorized"]==false{
                 s.pending=None;
                 let value=result["result"].clone();let roots=result["sourceEvidence"].as_array().ok_or("E_EVIDENCE: grounded concept source evidence")?;
@@ -1050,7 +1050,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if suspended{
                 s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();
                 if s.blocker.is_null(){s.blocker=json!({"kind":"renewable-work-grant"});}
-                if let Some(needed)=s.blocker["minimumMemoryBytes"].as_u64(){s.blocker["minimumMemoryBytes"]=json!(needed.saturating_add(parent));}
+                crate::cognition::engineering::include_parent_memory(&mut s.blocker,parent);
             }else if completed{
                 s.pending=None;let value=result["result"].clone();let roots=result["sourceEvidence"].as_array().ok_or("E_EVIDENCE: composition source evidence")?;
                 s.meaning["compositionDigest"]=result["compositionDigest"].clone();
@@ -1104,7 +1104,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if result["state"]=="suspended"{
                 s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();
                 if s.blocker.is_null(){s.blocker=json!({"kind":"renewable-work-grant"});}
-                if let Some(n)=s.blocker["minimumMemoryBytes"].as_u64(){s.blocker["minimumMemoryBytes"]=json!(n.saturating_add(parent));}
+                crate::cognition::engineering::include_parent_memory(&mut s.blocker,parent);
             }else if complete&&result["independentReplayVerified"]==true&&result["externalEffectsAuthorized"]==false{
                 s.pending=None;let value=result["result"].clone();let roots=result["sourceEvidence"].as_array().ok_or("E_EVIDENCE: grounded goal source evidence")?;
                 let answers=json!({"status":"grounded-concept-computed","result":value,"discoveredComposition":result["discoveredComposition"],
@@ -1165,7 +1165,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             }else if result["state"]=="suspended"{
                 s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();
                 if s.blocker.is_null(){s.blocker=json!({"kind":"renewable-work-grant"});}
-                if let Some(n)=s.blocker["minimumMemoryBytes"].as_u64(){s.blocker["minimumMemoryBytes"]=json!(n.saturating_add(held));}
+                crate::cognition::engineering::include_parent_memory(&mut s.blocker,held);
             }else{s.pending=None;reject(s,"hypothetical-proof",result["blocker"].clone());}
         },
         "causal-evaluate"=>{
@@ -1197,7 +1197,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             }else if result["state"]=="suspended"{
                 s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();
                 if s.blocker.is_null(){s.blocker=json!({"kind":"renewable-work-grant"});}
-                if let Some(n)=s.blocker["minimumMemoryBytes"].as_u64(){s.blocker["minimumMemoryBytes"]=json!(n.saturating_add(held));}
+                crate::cognition::engineering::include_parent_memory(&mut s.blocker,held);
             }else{s.pending=None;reject(s,"causal-model-evidence",result);}
         },
         "interpret"=>{

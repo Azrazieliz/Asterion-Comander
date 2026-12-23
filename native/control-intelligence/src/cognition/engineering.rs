@@ -57,6 +57,18 @@ pub(crate) fn program(body: Value, functions: &BTreeMap<String, Value>) -> Value
         "functions":functions,"body":body})
 }
 
+/// Rebase both a measured lower bound and an adaptive requested grant from
+/// the child's remaining memory to the enclosing computation's total grant.
+/// Keeping the distinction avoids declaring a child-relative number already
+/// satisfied by the parent's larger reservation.
+pub(crate) fn include_parent_memory(blocker:&mut Value,reserved:u64){
+    for field in ["minimumMemoryBytes","requestedMemoryBytes"]{
+        if let Some(needed)=blocker[field].as_u64(){blocker[field]=json!(needed.saturating_add(reserved));}
+    }
+}
+pub(crate) fn memory_need(blocker:&Value)->Option<u64>{
+    ["minimumMemoryBytes","requestedMemoryBytes"].into_iter().filter_map(|field|blocker[field].as_u64()).max()
+}
 /// A conservative live-JSON estimate, independent of serialized byte length.
 /// Transport and state copies require additional room in the trusted host.
 pub(crate) fn resident_bytes(value: &Value) -> Result<u64, String> {

@@ -365,7 +365,7 @@ pub(super) fn solve(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     };
     let steps=request["grant"]["steps"].as_u64().unwrap_or(4096);let execution=request["grant"]["executionSteps"].as_u64().unwrap_or(512);let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
     if steps==0||execution==0||memory==0{return Err("E_RESOURCE: positive native goal grants required".into());}
-    let start=state.work;let mut blocker=Value::Null;let mut exhausted=false;
+    let start=state.work;let mut blocker=Value::Null;let mut child_blocked=false;let mut exhausted=false;
     while state.work-start<steps&&state.verified.is_null(){
         if cancel.load(Ordering::Acquire){blocker=json!({"kind":"interrupted"});break;}
         let resident=(serde_json::to_vec(&state).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
@@ -382,7 +382,7 @@ pub(super) fn solve(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
                     let native=result["progress"]["nativeStepsTotal"].as_u64().unwrap_or(state.replay_native_steps);
                     state.native_steps=state.native_steps.saturating_add(native.checked_sub(state.replay_native_steps).ok_or("E_INVARIANT: goal replay work counter regressed")?);state.replay_native_steps=native;
                     if result["complete"]==true{result.as_object_mut().unwrap().remove("checkpoint");state.replayed=result;}
-                    else if result["state"]=="suspended"{state.replay=Some(result["checkpoint"].clone());blocker=result["blocker"].clone();break;}
+                    else if result["state"]=="suspended"{state.replay=Some(result["checkpoint"].clone());blocker=result["blocker"].clone();child_blocked=true;break;}
                     else{return Err("E_EVIDENCE: independently replayed composition did not complete".into());}
                 }
             }
@@ -408,7 +408,7 @@ pub(super) fn solve(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             let q=criterion.request(&model,actual,json!({"steps":execution,"memoryBytes":memory-resident}),state.criterion_replay.as_ref());
             let result=super::grounding::apply(&q,cancel)?;
             state.native_steps=state.native_steps.saturating_add(result["receipt"]["stepsThisGrant"].as_u64().unwrap_or(0));
-            if result["state"]=="suspended"{state.criterion_replay=Some(result["checkpoint"].clone());blocker=result["blocker"].clone();break;}
+            if result["state"]=="suspended"{state.criterion_replay=Some(result["checkpoint"].clone());blocker=result["blocker"].clone();child_blocked=true;break;}
             if !criterion.satisfied(&result){return Err("E_EVIDENCE: independently replayed value fails acquired goal criterion".into());}
             state.criterion_replay_receipts.push(criterion_receipt(&result));state.criterion_replay=None;state.criterion_replay_index+=1;
             if state.criterion_replay_index<goal.criteria().len(){continue;}
@@ -423,7 +423,7 @@ pub(super) fn solve(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             let criterion=goal.criterion(check.criterion)?;
             let q=criterion.request(&model,state.reference(check.reference)?,json!({"steps":execution,"memoryBytes":memory-resident}),check.pending.as_ref());
             let result=super::grounding::apply(&q,cancel)?;state.native_steps=state.native_steps.saturating_add(result["receipt"]["stepsThisGrant"].as_u64().unwrap_or(0));
-            if result["state"]=="suspended"{check.pending=Some(result["checkpoint"].clone());state.check=Some(check);blocker=result["blocker"].clone();break;}
+            if result["state"]=="suspended"{check.pending=Some(result["checkpoint"].clone());state.check=Some(check);blocker=result["blocker"].clone();child_blocked=true;break;}
             if criterion.satisfied(&result){
                 check.receipts.push(criterion_receipt(&result));check.criterion+=1;check.pending=None;
                 if check.criterion==goal.criteria().len(){state.found=Some(check.reference);state.criterion_first=if check.receipts.len()==1{check.receipts.remove(0)}else{json!(check.receipts)};}
@@ -453,7 +453,7 @@ pub(super) fn solve(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             if let Some(cp)=&trial.pending{q["checkpoint"]=cp.clone();}
             let result=super::grounding::apply(&q,cancel)?;
             state.native_steps=state.native_steps.saturating_add(result["receipt"]["stepsThisGrant"].as_u64().unwrap_or(0));
-            if result["state"]=="suspended"{trial.pending=Some(result["checkpoint"].clone());state.trial=Some(trial);blocker=result["blocker"].clone();break;}
+            if result["state"]=="suspended"{trial.pending=Some(result["checkpoint"].clone());state.trial=Some(trial);blocker=result["blocker"].clone();child_blocked=true;break;}
             state.trials=state.trials.saturating_add(1);
             if result["state"]=="completed"&&result["externalEffectsAuthorized"]==false{
                 let value=result["result"].clone();let key=raw_key(&value)?;
@@ -463,7 +463,7 @@ pub(super) fn solve(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if !state.next_trial()?{exhausted=true;break;}
     }
     let complete=!state.verified.is_null();let plan=state.found.map(|found|state.replay_steps(found)).transpose()?.unwrap_or_default();
-    if let Some(needed)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(needed.saturating_add((serde_json::to_vec(&state).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8)));}
+    if child_blocked{engineering::include_parent_memory(&mut blocker,(serde_json::to_vec(&state).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8));}
     let value=if complete&&!goal.outputs().is_empty(){state.verified["result"].clone()}else if complete{state.reference(state.found.ok_or("E_INVARIANT: achieved goal reference")?)?.clone()}else{Value::Null};
     let mut sources=state.verified["sourceEvidence"].as_array().cloned().unwrap_or_default();let root=request["sourceRoot"].clone();if !sources.contains(&root){sources.push(root);}
     if exhausted{if let Some(partial)=&state.best_partial{
@@ -603,7 +603,7 @@ pub(super) fn reuse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let execution=request["grant"]["executionSteps"].as_u64().unwrap_or(512);
     let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
     if limit==0||execution==0||memory==0{return Err("E_RESOURCE: positive renewable template replay grant required".into());}
-    let start=state.work;let mut blocker=Value::Null;let mut verified=false;
+    let start=state.work;let mut blocker=Value::Null;let mut child_blocked=false;let mut verified=false;
     while state.work-start<limit{
         if cancel.load(Ordering::Acquire){blocker=json!({"kind":"interrupted"});break;}
         let resident=(serde_json::to_vec(&state).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
@@ -616,7 +616,7 @@ pub(super) fn reuse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             let mut result=super::grounding::compose(&q,cancel)?;
             let native=result["progress"]["nativeStepsTotal"].as_u64().unwrap_or(state.compose_progress);
             state.native_steps=state.native_steps.saturating_add(native.checked_sub(state.compose_progress).ok_or("E_INVARIANT: reuse native work regression")?);state.compose_progress=native;
-            if result["state"]=="suspended"{state.pending=Some(result["checkpoint"].clone());blocker=result["blocker"].clone();break;}
+            if result["state"]=="suspended"{state.pending=Some(result["checkpoint"].clone());blocker=result["blocker"].clone();child_blocked=true;break;}
             if result["complete"]!=true||result["externalEffectsAuthorized"]!=false{return Ok(reuse_unresolved("rebound source composition did not complete",state.work-start,state.native_steps));}
             result.as_object_mut().unwrap().remove("checkpoint");
             if multi{
@@ -640,7 +640,7 @@ pub(super) fn reuse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             let q=criterion.request(&model,actual,json!({"steps":execution,"memoryBytes":memory-resident}),state.pending.as_ref());
             let result=super::grounding::apply(&q,cancel)?;
             state.native_steps=state.native_steps.saturating_add(result["receipt"]["stepsThisGrant"].as_u64().unwrap_or(0));
-            if result["state"]=="suspended"{state.pending=Some(result["checkpoint"].clone());blocker=result["blocker"].clone();break;}
+            if result["state"]=="suspended"{state.pending=Some(result["checkpoint"].clone());blocker=result["blocker"].clone();child_blocked=true;break;}
             if !criterion.satisfied(&result){return Ok(reuse_unresolved("rebound composition does not satisfy the new acquired criterion",state.work-start,state.native_steps));}
             let receipt=criterion_receipt(&result);
             if first{state.first_criteria.push(receipt);}else{state.replay_criteria.push(receipt);}
@@ -667,7 +667,7 @@ pub(super) fn reuse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             "goalCriteriaIndependentlyReplayed":goal.criteria().len(),"externalEffectsAuthorized":false,
             "generalConceptualUnderstandingQualified":false,"progress":{"workThisGrant":state.work-start,"workTotal":state.work,"nativeStepsTotal":state.native_steps}}));
     }
-    if let Some(needed)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(needed.saturating_add((serde_json::to_vec(&state).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8)));}
+    if child_blocked{engineering::include_parent_memory(&mut blocker,(serde_json::to_vec(&state).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8));}
     state.seal()?;
     Ok(json!({"state":"suspended","complete":false,"objectiveComplete":false,"checkpoint":state,"blocker":blocker,
         "externalEffectsAuthorized":false,"progress":{"workThisGrant":state.work-start,"workTotal":state.work,"nativeStepsTotal":state.native_steps}}))

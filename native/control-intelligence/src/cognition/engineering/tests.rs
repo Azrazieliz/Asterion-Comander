@@ -747,8 +747,8 @@ fn repository_learning_acquires_original_mechanisms_with_one_prospective_source_
     let mut request=json!({"operation":"cognition.language.acquire_repository","snapshot":snapshot,"entries":[one,two,bad],"language":"en",
         "reviewedGoal":{"schema":"asterion.control.reviewed-goal-replay-request/1","predecessorRevision":base["model"]["revision"],
             "sourceRoot":"owner/original-reviewed-goal","objective":{"inputs":["delta"],"target":{"name":"delta","valid":false}}},
-        "grant":{"steps":32,"executionSteps":128,"memoryBytes":256<<20}});
-    let mut count=0;let mut assigned=false;let mut original_pin_checked=false;
+        "grant":{"steps":32,"executionSteps":128,"memoryBytes":4<<20}});
+    let mut count=0;let mut assigned=false;let mut original_pin_checked=false;let mut memory_renewals=0;
     let result=loop{
         let r=crate::cognition::language::execute_cancelable(&request,&stop()).unwrap();
         if r["complete"]==true{break r;}
@@ -757,6 +757,11 @@ fn repository_learning_acquires_original_mechanisms_with_one_prospective_source_
             assert_eq!(state["partition"].as_object().unwrap().len(),2);assigned=true;
         }
         request["checkpoint"]=r["checkpoint"].clone();
+        if let Some(needed)=super::memory_need(&r["blocker"]){
+            let previous=request["grant"]["memoryBytes"].as_u64().unwrap();
+            assert!(needed>previous,"a child-relative memory demand escaped to the parent: {}, grant {}",r["blocker"],previous);
+            request["grant"]["memoryBytes"]=json!(needed);memory_renewals+=1;
+        }
         if !original_pin_checked{
             let mut changed=request.clone();changed["reviewedGoal"]["objective"]["target"]["name"]=json!("changed");
             assert!(crate::cognition::language::execute_cancelable(&changed,&stop()).unwrap_err().starts_with("E_REVISION"));
@@ -764,7 +769,7 @@ fn repository_learning_acquires_original_mechanisms_with_one_prospective_source_
         }
         count+=1;assert!(count<1000,"{}",r["progress"]);
     };
-    assert!(assigned&&original_pin_checked);
+    assert!(assigned&&original_pin_checked&&memory_renewals>0);
     assert_eq!(result["state"],"grounded-within-repository-contracts");
     let replay=&result["reviewedGoalReplay"];
     assert_eq!(replay["sourceRoot"],"owner/original-reviewed-goal");

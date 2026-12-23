@@ -29,10 +29,12 @@ public final class ControlRepositoryAcquisitionJniTest {
         long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(90);JSONObject task=null;
         while(System.nanoTime()<until){task=work.task(id);String status=task.optString("status");
             JSONObject result=task.optJSONObject("result");
-            boolean integrationRenewal="cognition.language.integrate".equals(task.opt("operation"))&&"blocked".equals(status)&&result!=null&&"suspended".equals(result.opt("state"))&&
-                "resource-admission".equals(result.opt("blockKind"))&&result.optJSONObject("blocker")!=null&&
-                (result.getJSONObject("blocker").has("minimumMemoryBytes")||result.getJSONObject("blocker").has("requestedPrimitiveWork"));
-            if("completed".equals(status)||"failed".equals(status)||("blocked".equals(status)&&task.has("result")&&!integrationRenewal))return task;
+            boolean nativeRenewal=java.util.Set.of("cognition.language.integrate",ControlRepositoryAcquisition.BULK_GROUND_OPERATION).contains(task.optString("operation"))&&
+                "blocked".equals(status)&&result!=null&&"suspended".equals(result.opt("state"))&&
+                "resource-admission".equals(result.opt("blockKind"))&&result.optBoolean("continuationInTaskCheckpoint")&&result.optJSONObject("blocker")!=null&&
+                (result.getJSONObject("blocker").has("minimumMemoryBytes")||result.getJSONObject("blocker").has("requestedPrimitiveWork")||
+                    result.getJSONObject("blocker").has("requestedMemoryBytes")||result.getJSONObject("blocker").has("requestedWorkspaceWork"));
+            if("completed".equals(status)||"failed".equals(status)||("blocked".equals(status)&&task.has("result")&&!nativeRenewal))return task;
             Thread.sleep(10);}
         throw new AssertionError("Retained native work did not settle: "+task);
     }
@@ -61,12 +63,16 @@ public final class ControlRepositoryAcquisitionJniTest {
             .put("tree",new JSONObject().put("root","objective").put("nodes",new JSONArray().put(entity).put(root)));
     }
     private static JSONObject alignedGoal(String id,String item,String partition,JSONObject concept)throws Exception{
-        JSONObject row=alignedOperation(id,"Achieve",item,"integration-goal:achieve",concept,partition);
+        return alignedGoal(id,"Achieve",item,"ready","unavailable",partition,concept);
+    }
+    private static JSONObject alignedGoal(String id,String verb,String item,String field,Object expected,String partition,JSONObject concept)throws Exception{
+        String kind=verb.toLowerCase(java.util.Locale.ROOT);
+        JSONObject row=alignedOperation(id,verb,item,"integration-goal:"+kind,concept,partition);
         String value=item.toLowerCase(java.util.Locale.ROOT);
         JSONObject root=row.getJSONObject("tree").getJSONArray("nodes").getJSONObject(1);
-        root.put("lexicalMeaning","achieve").put("meaning",new JSONObject().put("act","discover-composition")
-            .put("objectiveKind","achieve").put("inputs",new JSONArray().put(value))
-            .put("target",new JSONObject().put("name",value).put("ready","unavailable")));
+        root.put("lexicalMeaning",kind).put("meaning",new JSONObject().put("act","discover-composition")
+            .put("objectiveKind",kind).put("inputs",new JSONArray().put(value))
+            .put("target",new JSONObject().put("name",value).put(field,expected)));
         root.put("semanticAlignment",new JSONObject().put("/objectiveKind","$lexical").put("/inputs/0","object").put("/target/name","object"));
         return row;
     }
@@ -500,7 +506,10 @@ public final class ControlRepositoryAcquisitionJniTest {
             .put(alignedOperation("held","BuildRecord","Beta",buildLexeme,buildConcept,"selection"))
             .put(alignedGoal("goal-fit-a","Alpha","fit",buildConcept))
             .put(alignedGoal("goal-fit-b","Gamma","fit",buildConcept))
-            .put(alignedGoal("goal-held","Beta","selection",buildConcept));
+            .put(alignedGoal("goal-held","Beta","selection",buildConcept))
+            .put(alignedGoal("positive-goal-fit-a","PrepareGoal","Alpha","valid",false,"fit",buildConcept))
+            .put(alignedGoal("positive-goal-fit-b","PrepareGoal","Gamma","valid",false,"fit",buildConcept))
+            .put(alignedGoal("positive-goal-held","PrepareGoal","Beta","valid",false,"selection",buildConcept));
         JSONArray retention=new JSONArray().put(new JSONObject().put("id","baseline-retained").put("sourceRoot","independent:retention-language")
             .put("text","Control uses Knowledge.").put("language","en").put("meaning",new JSONObject().put("act","assert")
                 .put("atoms",new JSONArray().put(new JSONObject().put("predicate","use").put("arguments",new JSONArray().put("control").put("knowledge")).put("negative",false)))));
@@ -556,6 +565,59 @@ public final class ControlRepositoryAcquisitionJniTest {
             "Native Work did not replay the exact original unresolved objective against its actual candidate without claiming success");
         check(ControlCognitivePresentation.repositoryLearningPreview(acquisitionResult,2000).contains("remains unestablished"),
             "Work presentation lost the outcome of independently rechecking the original goal");
+        ControlAffect.EventAppraisal unresolvedAppraisal=ControlAffect.appraise(acquiredTask.getString("operation"),acquisitionResult,new JSONObject(),1000,true);
+        check(unresolvedAppraisal.dimensions().getJSONObject("dimensions").getInt("reviewed_goal_replayed_unestablished")==1&&
+            unresolvedAppraisal.dimensions().getJSONObject("dimensions").getInt("unresolved_objective")==1,
+            "Elysium appraisal turned an independently replayed unresolved objective into completion");
+        ElysiumInitiative.Proposal unresolvedInitiative=ElysiumInitiative.select(new JSONObject().put("tasks",new JSONArray().put(acquiredTask)),null,false);
+        check(unresolvedInitiative!=null&&unresolvedInitiative.title().contains("still needs evidence"),
+            "Elysium could not notice the actual unresolved source-acquisition Work");
+        var positiveSource=source(runtime,"positive-goal/source.py","positive_goal.source","def prepare(name):\n    return {'name': name, 'valid': False}\n");
+        var positiveFit=source(runtime,"positive-goal/test_fit.py","positive_goal.test_fit","from positive_goal.source import prepare\ndef test_fit():\n    assert prepare('alpha') == {'name':'alpha','valid':False}\n");
+        var positiveHeld=source(runtime,"positive-goal/test_held.py","positive_goal.test_held","from positive_goal.source import prepare\ndef test_held():\n    assert prepare('beta') == {'name':'beta','valid':False}\n");
+        String positiveIndex=runtime.submitRetainedRepository("Repository integration","owner/goal-outcome","original",
+            List.of(positiveSource,positiveFit,positiveHeld));
+        JSONObject positiveIndexed=await(work,positiveIndex).getJSONObject("result");
+        ControlRepositoryEvidence.Admission positiveAdmission=runtime.reviewedRepository("Repository integration",positiveIndex,positiveIndexed.getString("snapshotDigest"));
+        JSONObject positiveGoal=runtime.converseReviewedEvidence(new JSONObject(reviewedRequest.toString()).put("text","PrepareGoal Beta.")
+            .put("objectiveId","reviewed-positive-unmet").put("requestId","reviewed-positive-unmet"),ordinaryMechanism.getJSONObject("context"),
+            positiveAdmission.evidence(),()->positiveAdmission.lease().current()&&integratedModel.current(),false,()->false,integratedModel);
+        check(ControlCognitivePresentation.nativeMechanismAcquisitionNeeded(positiveGoal),
+            "Original positive goal was not actually unresolved before acquiring its missing source mechanism: "+positiveGoal.opt("answers"));
+        String positiveTaskId=runtime.submitReviewedMechanismAcquisition("Repository integration","reviewed-native-repo-chat",positiveIndex,
+            positiveIndexed.getString("snapshotDigest"),positiveGoal.getJSONObject("context"));
+        JSONObject positiveTask=await(work,positiveTaskId),positive=positiveTask.getJSONObject("result");
+        check(ControlReviewedGoalOutcome.classify(positive)==ControlReviewedGoalOutcome.State.ESTABLISHED,
+            "Actual positive source-acquired candidate goal replay did not have independently checked outcome: "+positive.opt("state")+
+            " / "+positive.opt("blockKind")+" / "+positive.opt("blocker")+" / "+positive.opt("reviewedGoalReplay"));
+        ControlAffect.EventAppraisal successfulAppraisal=ControlAffect.appraise(ControlRepositoryAcquisition.BULK_GROUND_OPERATION,positive,new JSONObject(),1000,true);
+        check(successfulAppraisal.dimensions().getJSONObject("dimensions").getInt("reviewed_goal_candidate_established")==1&&
+            successfulAppraisal.dimensions().getJSONObject("dimensions").getInt("unresolved_objective")==1&&
+            successfulAppraisal.dimensions().getDouble("progress")>unresolvedAppraisal.dimensions().getDouble("progress"),
+            "Elysium appraisal did not distinguish real candidate progress from original objective completion");
+        ElysiumInitiative.Proposal successfulInitiative=ElysiumInitiative.select(new JSONObject().put("tasks",new JSONArray().put(positiveTask)),null,false);
+        check(successfulInitiative!=null&&successfulInitiative.title().contains("solved your original objective")&&
+            ElysiumInitiative.select(new JSONObject().put("tasks",new JSONArray().put(positiveTask)),successfulInitiative.reviewed(null),false)==null,
+            "Elysium did not express the actual independently replayed candidate as one reviewable outcome");
+        JSONObject unhosted=new JSONObject(positiveTask.toString());unhosted.getJSONObject("result").remove("ok");
+        check(ElysiumInitiative.select(new JSONObject().put("tasks",new JSONArray().put(unhosted)),null,false)==null,
+            "An unhosted result bypassed the settled Work receipt boundary");
+        boolean persistentGoalSuccess=false,persistentGoalUnresolved=false;
+        JSONObject experience=runtime.snapshot().getJSONObject("records");
+        for(var keys=experience.keys();keys.hasNext();){
+            JSONObject row=experience.optJSONObject(keys.next());
+            if(row==null||!row.optBoolean("active",true)||!"repository.goal_replay".equals(row.opt("topic")))continue;
+            JSONObject appraisal=row.optJSONObject("appraisal"),dimensions=appraisal==null?null:appraisal.optJSONObject("dimensions");
+            if(dimensions!=null){
+                persistentGoalSuccess|=dimensions.optInt("reviewed_goal_candidate_established")==1;
+                persistentGoalUnresolved|=dimensions.optInt("reviewed_goal_replayed_unestablished")==1;
+            }
+        }
+        check(persistentGoalSuccess&&persistentGoalUnresolved,"Actual Work outcomes were not persisted in the common Elysium experience store");
+        JSONObject alteredCandidate=new JSONObject(positive.toString());
+        alteredCandidate.getJSONObject("reviewedGoalReplay").put("evaluatedModelRevision","unrelated");
+        check(ControlReviewedGoalOutcome.classify(alteredCandidate)==ControlReviewedGoalOutcome.State.NONE,
+            "A relabelled candidate result could change appraisal or initiative");
         boolean repeatedOffer=false;
         try{runtime.submitReviewedMechanismAcquisition("Repository integration","reviewed-native-repo-chat",rustIndex,
             rustIndexResult.getString("snapshotDigest"),unmet.getJSONObject("context"));}
@@ -577,7 +639,24 @@ public final class ControlRepositoryAcquisitionJniTest {
         JSONObject snapshot=runtime.snapshot();
         ElysiumInitiative.Proposal suggestion=ElysiumInitiative.select(snapshot,new JSONObject(),false);
         check(suggestion!=null&&rustRepair.equals(suggestion.id())&&suggestion.current(snapshot),"Elysium did not propose the actual retained repair");
-        check(ElysiumInitiative.select(snapshot,suggestion.reviewed(null),false)==null&&ElysiumInitiative.select(snapshot,null,true)==null,"Reviewed or quiet initiative was repeated");
+        JSONObject reviewedAll=suggestion.reviewed(null);java.util.HashSet<String> seenSuggestions=new java.util.HashSet<>();
+        seenSuggestions.add(suggestion.id());
+        for(ElysiumInitiative.Proposal next=ElysiumInitiative.select(snapshot,reviewedAll,false);next!=null;
+            next=ElysiumInitiative.select(snapshot,reviewedAll,false)){
+            check(seenSuggestions.add(next.id())&&next.current(snapshot),"A reviewed initiative repeated or lost its exact result");
+            reviewedAll=next.reviewed(reviewedAll);
+        }
+        check(seenSuggestions.contains(positiveTaskId)&&ElysiumInitiative.select(snapshot,reviewedAll,false)==null&&
+            ElysiumInitiative.select(snapshot,null,true)==null,"Distinct Work outcomes were lost, repeated, or exposed in quiet state");
+        runtime.execute(new JSONObject().put("operation","source.delete").put("id",positiveHeld.sourceId()));
+        JSONObject survivingExperience=runtime.snapshot().getJSONObject("records");boolean staleSuccess=false;
+        for(var keys=survivingExperience.keys();keys.hasNext();){
+            JSONObject row=survivingExperience.optJSONObject(keys.next());
+            if(row==null||!row.optBoolean("active",true)||!"repository.goal_replay".equals(row.opt("topic")))continue;
+            JSONObject appraisal=row.optJSONObject("appraisal"),dimensions=appraisal==null?null:appraisal.optJSONObject("dimensions");
+            staleSuccess|=dimensions!=null&&dimensions.optInt("reviewed_goal_candidate_established")==1;
+        }
+        check(!staleSuccess,"Revoked original held source retained an independently assessed Elysium success appraisal");
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",other.sourceId()));
         removed=false;try{work.task(rustRepair);}catch(IllegalArgumentException expected){removed=true;}check(removed,"Revoked mixed snapshot unit left Rust repair accessible");
         check(!suggestion.current(runtime.snapshot()),"Withdrawn source left an exact Elysium suggestion current");

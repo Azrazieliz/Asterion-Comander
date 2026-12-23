@@ -26,7 +26,10 @@ public final class ControlAffect {
         boolean cognitive=operation.startsWith("cognition."),objective=completed&&result.optBoolean("objectiveComplete",!cognitive);
         JSONObject answers=result.optJSONObject("answers"),meaning=result.optJSONObject("meaning"),plan=result.optJSONObject("plan"),detail=result.optJSONObject("detail");
         String state=result.optString("state",""),status=answers==null?"":answers.optString("status",""),act=meaning==null?"":meaning.optString("act","");
-        String topic=operation;
+        ControlReviewedGoalOutcome.State reviewedGoal=ControlReviewedGoalOutcome.classify(result);
+        boolean reviewedSolved=reviewedGoal==ControlReviewedGoalOutcome.State.ESTABLISHED,
+            reviewedUnresolved=reviewedGoal==ControlReviewedGoalOutcome.State.UNESTABLISHED;
+        String topic=reviewedSolved||reviewedUnresolved?"repository.goal_replay":operation;
         if(("cognition.interact".equals(operation)||"cognition.converse".equals(operation))&&act.matches("[A-Za-z][A-Za-z0-9_-]{0,63}"))topic="conversation."+act;
         int prior=0;for(Iterator<String> it=records.keys();it.hasNext();){JSONObject row=records.optJSONObject(it.next());if(row!=null&&"experience".equals(row.optString("category"))&&row.optBoolean("active",true)&&topic.equals(row.optString("topic")))prior++;}
         double novelty=1.0/(1.0+Math.sqrt(prior));
@@ -45,17 +48,22 @@ public final class ControlAffect {
         boolean conditional=proposed&&(answers==null||Boolean.TRUE.equals(answers.opt("conditional")))||
             answers!=null&&Boolean.TRUE.equals(answers.opt("hypotheticalComputationComplete"));
         boolean refuted="repository-revision-rejected".equals(state)||"hypothesis-refuted".equals(state);
-        double progress=!completed?-.5:objective?1:assessed?.7:candidate?.6:proposed?.45:inquiry?.2:partialMeaning?.15:refuted?-.25:0;
-        double uncertainty=!completed?1:nativeGoal?.12:conditional?.72:proposed?.55:assessed||candidate?.45:nativeValue||nativeQuery||explicitProof?.22:inquiry||partialMeaning?.9:1;
+        double progress=!completed?-.5:objective?1:reviewedSolved?.8:reviewedUnresolved?(result.optInt("acquiredConcepts")>0?.25:.12):
+            assessed?.7:candidate?.6:proposed?.45:inquiry?.2:partialMeaning?.15:refuted?-.25:0;
+        double uncertainty=!completed?1:nativeGoal?.12:reviewedSolved?.2:reviewedUnresolved?.85:conditional?.72:proposed?.55:
+            assessed||candidate?.45:nativeValue||nativeQuery||explicitProof?.22:inquiry||partialMeaning?.9:1;
         if(!cognitive&&objective&&explicitProof)uncertainty=.05;
         JSONObject nativeProgress=result.optJSONObject("progress");long work=nativeProgress==null?0:Math.max(nativeProgress.optLong("workTotal",0),nativeProgress.optLong("nativeStepsTotal",0));
         double effort=Math.min(1,Math.max(Math.log1p(Math.max(0,elapsed))/Math.log1p(3600000),Math.log1p(Math.max(0,work))/Math.log1p(1000000)));
-        double agency=!completed?.1:objective||nativeValue||nativeGoal?1:assessed||candidate?.75:proposed?.6:inquiry||partialMeaning?.35:.3;
+        double agency=!completed?.1:objective||nativeValue||nativeGoal?1:reviewedSolved?.8:reviewedUnresolved?.45:
+            assessed||candidate?.75:proposed?.6:inquiry||partialMeaning?.35:.3;
         // Independent failure after a fit is new contradictory evidence, not
         // a negative interaction with the owner. Never manufacture feedback.
         double surprise=refuted?.65:0;
-        JSONObject extra=new JSONObject().put("verified_computation",nativeGoal||nativeValue||nativeQuery||explicitProof?1:0)
-            .put("conditional_plan",conditional?1:0).put("evidence_gap",inquiry?1:0).put("unresolved_objective",objective?0:1);
+        JSONObject extra=new JSONObject().put("verified_computation",nativeGoal||nativeValue||nativeQuery||explicitProof||reviewedSolved?1:0)
+            .put("conditional_plan",conditional?1:0).put("evidence_gap",inquiry?1:0).put("unresolved_objective",objective?0:1)
+            .put("reviewed_goal_candidate_established",completed&&reviewedSolved?1:0)
+            .put("reviewed_goal_replayed_unestablished",completed&&reviewedUnresolved?1:0);
         return new EventAppraisal(topic,new JSONObject().put("progress",progress).put("uncertainty",uncertainty).put("effort",effort)
             .put("agency",agency).put("novelty",novelty).put("surprise",surprise).put("dimensions",extra));
     }
@@ -208,4 +216,35 @@ public final class ControlAffect {
     private static double clamp(double value,double min,double max){return Math.max(min,Math.min(max,value));}
     private static void accumulate(Map<String,Double> state,String key,double value){state.put(key,state.getOrDefault(key,0.0)+value);}
     private static void adapt(Map<String,Double> traits,String key,double target,double rate){traits.put(key,clamp(traits.get(key)+(clamp(target,0,1)-traits.get(key))*rate,0,1));}
+}
+
+
+// One typed outcome boundary for Work display, persistent appraisal and
+// Elysium initiative; no independent truth or activation authority is added.
+final class ControlReviewedGoalOutcome{
+    enum State{NONE,ESTABLISHED,UNESTABLISHED}
+    private ControlReviewedGoalOutcome(){}
+    static State classify(JSONObject result){
+        if(result==null||!"asterion.control.repository-concept-acquisition/1".equals(result.opt("schema"))||
+            !Boolean.TRUE.equals(result.opt("complete"))||!Boolean.FALSE.equals(result.opt("objectiveComplete"))||
+            !Boolean.TRUE.equals(result.opt("candidateDerivedFromOriginalSource"))||
+            !Boolean.TRUE.equals(result.opt("sourceRolesAssignedBeforeCandidateExecution"))||
+            !Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(result.opt("activationAuthorized")))return State.NONE;
+        JSONObject replay=result.optJSONObject("reviewedGoalReplay"),model=result.optJSONObject("model");
+        if(replay==null||model==null||!"asterion.control.reviewed-goal-replay/1".equals(replay.opt("schema"))||
+            !(replay.opt("sourceRoot") instanceof String source)||source.isBlank()||
+            !(model.opt("revision") instanceof String revision)||revision.isBlank()||!revision.equals(replay.opt("evaluatedModelRevision"))||
+            !(result.opt("predecessorRevision") instanceof String predecessor)||predecessor.isBlank()||!predecessor.equals(replay.opt("predecessorRevision"))||
+            replay.optJSONObject("objective")==null||replay.optJSONObject("objective").optJSONArray("inputs")==null||
+            !Boolean.FALSE.equals(replay.opt("activationAuthorized"))||!Boolean.FALSE.equals(replay.opt("externalEffectsAuthorized")))return State.NONE;
+        if(Boolean.TRUE.equals(replay.opt("goalEstablishedWithinCandidate"))&&"goal-achieved".equals(replay.opt("state"))&&
+            replay.has("result")&&replay.optJSONObject("replayEvidence")!=null){
+            JSONArray roots=replay.optJSONArray("sourceEvidence");
+            for(int i=0;roots!=null&&i<roots.length();i++)if(source.equals(roots.opt(i)))return State.ESTABLISHED;
+            return State.NONE;
+        }
+        if(Boolean.FALSE.equals(replay.opt("goalEstablishedWithinCandidate"))&&"unresolved".equals(replay.opt("state"))&&replay.isNull("result"))
+            return State.UNESTABLISHED;
+        return State.NONE;
+    }
 }

@@ -111,7 +111,7 @@ pub(super) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if !complete{
             blocker=result["blocker"].clone();
             if blocker.is_null()&&result["suspensionReason"]=="memory-grant"{blocker=json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2)});}
-            else if let Some(needed)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(needed.saturating_add(resident));}
+            else{crate::cognition::engineering::include_parent_memory(&mut blocker,resident);}
             break;
         }
         branch.pending=None;

@@ -20,11 +20,12 @@ fn suspended(state:&Value,blocker:Value)->Result<Value,String>{
 }
 pub(crate) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if q.get("candidates").is_some(){return Err("E_SCOPE: original repository grounding constructs its candidate from exact source only".into());}
+    let bootstrap;
     let model=match q.get("model"){
-        Some(model)=>model.clone(),
-        None=>language::execute_cancelable(&json!({"operation":"cognition.language.bootstrap"}),cancel)?["model"].clone()
+        Some(model)=>model,
+        None=>{bootstrap=language::execute_cancelable(&json!({"operation":"cognition.language.bootstrap"}),cancel)?["model"].clone();&bootstrap}
     };
-    let pin=binding(q,&model)?;
+    let pin=binding(q,model)?;
     let mut state=if let Some(cursor)=q.get("checkpoint"){
         let state=required(cursor,"state")?;
         if cursor["digest"]!=digest("control.engineering.repository-grounding-cursor",state)?||state["binding"]!=pin||
@@ -37,7 +38,8 @@ pub(crate) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     };
     if cancel.load(Ordering::Acquire){return suspended(&state,json!({"kind":"interrupted"}));}
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
-    let reserve=resident_bytes(q)?.saturating_mul(2).saturating_add(resident_bytes(&state)?.saturating_mul(2)).saturating_add(resident_bytes(&model)?.saturating_mul(2));
+    let owned_model=if q.get("model").is_none(){resident_bytes(model)?.saturating_mul(2)}else{0};
+    let reserve=resident_bytes(q)?.saturating_mul(2).saturating_add(resident_bytes(&state)?.saturating_mul(2)).saturating_add(owned_model);
     let Some(available)=memory.checked_sub(reserve).filter(|v|*v>0)else{return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":reserve.saturating_add(1)}));};
     let mut grant=q.get("grant").cloned().unwrap_or_else(||json!({}));grant["memoryBytes"]=json!(available);
     state["quanta"]=json!(state["quanta"].as_u64().ok_or("E_CHECKPOINT: repository grounding progress")?.checked_add(1).ok_or("E_RESOURCE: repository grounding work counter")?);
@@ -87,7 +89,7 @@ pub(crate) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut result=language::execute_cancelable(&request,cancel)?;
     if result["state"]=="suspended"{
         state["inner"]=result["checkpoint"].clone();let mut blocker=result["blocker"].clone();
-        if let Some(needed)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(needed.saturating_add(reserve));}
+        super::include_parent_memory(&mut blocker,reserve);
         return suspended(&state,blocker);
     }
     result["schema"]=json!("asterion.control.repository-grounded-concept/1");

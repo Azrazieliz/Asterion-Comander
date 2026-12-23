@@ -292,6 +292,6 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         },
         _=>return Err("E_CHECKPOINT: unknown repository engineering stage".into()),
     }
-    if let Some(needed)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(needed.saturating_add(reserve));}
+    super::include_parent_memory(&mut blocker,reserve);
     suspended(&state,blocker)
 }

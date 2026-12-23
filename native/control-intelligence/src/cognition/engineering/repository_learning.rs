@@ -122,9 +122,11 @@ fn observations(job:&Value,partition:&Value)->Result<(Vec<Value>,Vec<Value>),Str
     Ok((fit,held))
 }
 pub(crate) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
-    let base=match q.get("model"){Some(v)=>v.clone(),None=>language::execute_cancelable(&json!({"operation":"cognition.language.bootstrap"}),cancel)?["model"].clone()};
-    let reviewed_goal=original_goal(q,&base)?;
-    let pin=binding(q,&base)?;
+    let bootstrap;
+    let base=match q.get("model"){Some(v)=>v,None=>{
+        bootstrap=language::execute_cancelable(&json!({"operation":"cognition.language.bootstrap"}),cancel)?["model"].clone();&bootstrap}};
+    let reviewed_goal=original_goal(q,base)?;
+    let pin=binding(q,base)?;
     let mut s=if let Some(cursor)=q.get("checkpoint"){
         let state=required(cursor,"state")?;
         if cursor["digest"]!=digest("control.engineering.repository-learning-cursor",state)?||state["binding"]!=pin||state["schema"]!="asterion.control.repository-learning-cursor/1"{
@@ -139,7 +141,10 @@ pub(crate) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     };
     if cancel.load(Ordering::Acquire){return suspend(&s,json!({"kind":"interrupted"}));}
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
-    let reserve=resident_bytes(q)?.saturating_mul(2).saturating_add(resident_bytes(&s)?.saturating_mul(2)).saturating_add(resident_bytes(&base)?.saturating_mul(2));
+    // The supplied model is already resident inside q. Borrow it rather
+    // than cloning it and charging the same base twice per cooperative slice.
+    let owned_base=if q.get("model").is_none(){resident_bytes(base)?.saturating_mul(2)}else{0};
+    let reserve=resident_bytes(q)?.saturating_mul(2).saturating_add(resident_bytes(&s)?.saturating_mul(2)).saturating_add(owned_base);
     let Some(available)=memory.checked_sub(reserve).filter(|m|*m>0)else{return suspend(&s,json!({"kind":"memory","minimumMemoryBytes":reserve.saturating_add(1)}));};
     let mut grant=q.get("grant").cloned().unwrap_or_else(||json!({}));grant["memoryBytes"]=json!(available);
     let jobs=s["jobs"].as_array().ok_or("E_CHECKPOINT: repository learning jobs")?;let total=jobs.len();
@@ -148,17 +153,18 @@ pub(crate) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if s["phase"]=="scan"{
         let active=(0..total).map(|offset|(cursor+offset)%total).filter(|&i|jobs[i]["phase"]=="scan").collect::<Vec<_>>();
         if active.is_empty(){
-            let partition=match roles(jobs,&base,cancel){Ok(v)=>v,Err(e) if e.starts_with("E_CANCELLED:")=>return suspend(&s,json!({"kind":"interrupted"})),Err(e)=>return Err(e)};
+            let partition=match roles(jobs,base,cancel){Ok(v)=>v,Err(e) if e.starts_with("E_CANCELLED:")=>return suspend(&s,json!({"kind":"interrupted"})),Err(e)=>return Err(e)};
             s["partition"]=json!(partition);s["phase"]=json!("acquire");s["cursor"]=json!(0);return suspend(&s,Value::Null);
         }
         let available_primitive=grant["primitiveWork"].as_u64().unwrap_or(1_000_000);
-        let selected=active.iter().copied().find(|&i|jobs[i]["blocker"]["minimumMemoryBytes"].as_u64().is_none_or(|m|m<=available)&&
+        let selected=active.iter().copied().find(|&i|super::memory_need(&jobs[i]["blocker"]).is_none_or(|m|m<=available)&&
             jobs[i]["blocker"]["requestedPrimitiveWork"].as_u64().is_none_or(|m|m<=available_primitive));
         let Some(index)=selected else{
-            let minimum=active.iter().filter_map(|&i|jobs[i]["blocker"]["minimumMemoryBytes"].as_u64()).min();
+            let memory_blocker=active.iter().filter_map(|&i|super::memory_need(&jobs[i]["blocker"]).map(|need|(need,&jobs[i]["blocker"])))
+                .min_by_key(|(need,_)|*need);
             let work=active.iter().filter_map(|&i|jobs[i]["blocker"]["requestedPrimitiveWork"].as_u64()).min();
-            let mut blocker=json!({"kind":if minimum.is_some(){"memory"}else{"primitive-grant"}});
-            if let Some(min)=minimum{blocker["minimumMemoryBytes"]=json!(reserve.saturating_add(min));}
+            let mut blocker=memory_blocker.map(|(_,b)|b.clone()).unwrap_or_else(||json!({"kind":"primitive-grant"}));
+            super::include_parent_memory(&mut blocker,reserve);
             if let Some(work)=work{blocker["requestedPrimitiveWork"]=json!(work);}
             return suspend(&s,blocker);
         };
@@ -181,12 +187,10 @@ pub(crate) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if s["phase"]!="acquire"{return Err("E_CHECKPOINT: unknown repository concept acquisition stage".into());}
     if cursor==total{
         let count=s["acquired"].as_u64().ok_or("E_CHECKPOINT: repository acquired count")?;
-        let model=s.get("model").unwrap_or(&base);
-        let mut result=json!({"schema":"asterion.control.repository-concept-acquisition/1","state":if count>0{"grounded-within-repository-contracts"}else{"unresolved"},
-            "complete":true,"objectiveComplete":false,"model":model,"predecessorRevision":base["revision"],"entries":jobs,"acquiredConcepts":count,
-            "sourcePartition":s["partition"],"sourceRolesAssignedBeforeCandidateExecution":true,"sourceIdentifiersNotNaturalLanguageQualification":true,
-            "candidateDerivedFromOriginalSource":true,"generalLanguageQualified":false,"generalConceptualUnderstandingQualified":false,
-            "externalEffectsAuthorized":false,"activationAuthorized":false});
+        let model=s.get("model").unwrap_or(base);
+        // A suspended goal replay does not need a duplicate final report,
+        // full model or original contract array resident beside its cursor.
+        let mut goal_result=None;
         if let Some(goal)=reviewed_goal{
             // Replay the identical typed objective against the acquired
             // candidate, using the existing independent native goal solver.
@@ -198,29 +202,35 @@ pub(crate) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             match language::execute_cancelable(&query,cancel){
                 Ok(replay) if replay["state"]=="suspended"=>{
                     let mut blocker=replay["blocker"].clone();
-                    if let Some(needed)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(needed.saturating_add(reserve));}
+                    super::include_parent_memory(&mut blocker,reserve);
                     s["goalReplayCursor"]=replay["checkpoint"].clone();s["goalReplayProgress"]=replay["progress"].clone();
                     return suspend(&s,blocker);
                 },
                 Ok(replay)=>{
                     let established=replay["state"]=="goal-achieved"&&replay["independentReplayVerified"]==true&&replay["externalEffectsAuthorized"]==false;
-                    result["reviewedGoalReplay"]=json!({"schema":"asterion.control.reviewed-goal-replay/1",
+                    goal_result=Some(json!({"schema":"asterion.control.reviewed-goal-replay/1",
                         "sourceRoot":goal["sourceRoot"],"predecessorRevision":base["revision"],"evaluatedModelRevision":model["revision"],
                         "state":replay["state"],"goalEstablishedWithinCandidate":established,"result":if established{replay["result"].clone()}else{Value::Null},
                         "replayEvidence":replay["replayEvidence"],"sourceEvidence":replay["sourceEvidence"],
                         "acquisitionObjective":replay["acquisitionObjective"],"objective":goal["objective"],
-                        "activationAuthorized":false,"externalEffectsAuthorized":false});
+                        "activationAuthorized":false,"externalEffectsAuthorized":false}));
                 },
                 Err(e) if e.starts_with("E_RESOURCE:")||e.starts_with("E_CANCELLED:")=>return suspend(&s,resource(&e,memory)),
                 Err(e) if unavailable(&e)||e.starts_with("E_REVISION:")=>{
-                    result["reviewedGoalReplay"]=json!({"schema":"asterion.control.reviewed-goal-replay/1",
+                    goal_result=Some(json!({"schema":"asterion.control.reviewed-goal-replay/1",
                         "sourceRoot":goal["sourceRoot"],"predecessorRevision":base["revision"],"evaluatedModelRevision":model["revision"],
                         "state":"unresolved","goalEstablishedWithinCandidate":false,"reason":e,"objective":goal["objective"],
-                        "activationAuthorized":false,"externalEffectsAuthorized":false});
+                        "activationAuthorized":false,"externalEffectsAuthorized":false}));
                 },
                 Err(e)=>return Err(e),
             }
         }
+        let mut result=json!({"schema":"asterion.control.repository-concept-acquisition/1","state":if count>0{"grounded-within-repository-contracts"}else{"unresolved"},
+            "complete":true,"objectiveComplete":false,"model":model,"predecessorRevision":base["revision"],"entries":jobs,"acquiredConcepts":count,
+            "sourcePartition":s["partition"],"sourceRolesAssignedBeforeCandidateExecution":true,"sourceIdentifiersNotNaturalLanguageQualification":true,
+            "candidateDerivedFromOriginalSource":true,"generalLanguageQualified":false,"generalConceptualUnderstandingQualified":false,
+            "externalEffectsAuthorized":false,"activationAuthorized":false});
+        if let Some(replay)=goal_result{result["reviewedGoalReplay"]=replay;}
         return Ok(result);
     }
     let mut job=jobs[cursor].clone();
@@ -230,7 +240,7 @@ pub(crate) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         job["phase"]=json!("settled");job["state"]=json!("source-separated-contract-evidence-required");
         s["jobs"][cursor]=job;s["cursor"]=json!(cursor+1);return suspend(&s,Value::Null);
     }
-    let model=s.get("model").unwrap_or(&base);
+    let model=s.get("model").unwrap_or(base);
     let mut request=json!({"snapshot":q["snapshot"],"entry":job["entry"],"model":model,
         "expectedSourceIdentity":{"entry":job["entry"],"snapshotDigest":job["snapshotDigest"],"closureDigest":job["closureDigest"],"programDigest":job["programDigest"]},
         "lexicalEvidence":source_label(q,&job)?,"observations":fit,"evaluation":held,"grant":grant});
@@ -248,7 +258,7 @@ pub(crate) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         },
         Ok(result)=>{
             let mut blocker=result["blocker"].clone();
-            if let Some(min)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(min.saturating_add(reserve));}
+            super::include_parent_memory(&mut blocker,reserve);
             job["inner"]=result["checkpoint"].clone();s["jobs"][cursor]=job;suspend(&s,blocker)
         },
         Err(e) if e.starts_with("E_RESOURCE:")||e.starts_with("E_CANCELLED:")=>suspend(&s,resource(&e,memory)),

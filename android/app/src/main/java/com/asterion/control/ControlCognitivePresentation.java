@@ -29,13 +29,11 @@ public final class ControlCognitivePresentation {
         int count=result.optInt("acquiredConcepts");
         JSONArray entries=result.optJSONArray("entries");int total=entries==null?0:entries.length();
         String label=count+" reusable original source mechanisms acquired from "+total+" mapped entries. One source-separated contract partition was assigned before execution. The candidate is not activated; unrestricted language or engineering competence remains unqualified.";
-        JSONObject replay=result.optJSONObject("reviewedGoalReplay");
-        if(replay!=null&&"asterion.control.reviewed-goal-replay/1".equals(replay.opt("schema"))&&
-            Boolean.FALSE.equals(replay.opt("activationAuthorized"))&&Boolean.FALSE.equals(replay.opt("externalEffectsAuthorized"))){
-            label+=Boolean.TRUE.equals(replay.opt("goalEstablishedWithinCandidate"))&&"goal-achieved".equals(replay.opt("state"))?
-                " The original typed objective was independently replayed successfully within the candidate model.":
-                " The original typed objective was replayed but remains unestablished. No candidate was activated.";
-        }
+        ControlReviewedGoalOutcome.State outcome=ControlReviewedGoalOutcome.classify(result);
+        if(outcome==ControlReviewedGoalOutcome.State.ESTABLISHED)
+            label="The original typed objective was independently replayed successfully within the candidate model. "+label;
+        else if(outcome==ControlReviewedGoalOutcome.State.UNESTABLISHED)
+            label="The original typed objective was replayed but remains unestablished. "+label;
         return limitText(label,budget);
     }
     static String repositoryAssemblyPreview(JSONObject result,int budget){

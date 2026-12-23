@@ -69,7 +69,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     state["nativeSteps"]=result["receipt"]["totalSteps"].clone();
     if result["state"]=="suspended"{
         state["vm"]=result["checkpoint"].clone();let mut blocker=result["blocker"].clone();
-        if let Some(needed)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(needed.saturating_add(held));}
+        super::include_parent_memory(&mut blocker,held);
         return suspended(&state,blocker);
     }
     let complete=result["state"]=="completed";

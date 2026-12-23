@@ -128,7 +128,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     // A resource-starved entry cannot monopolize the queue. Try another
     // independent job under the same renewable grant.
     let primitive=grant["primitiveWork"].as_u64().unwrap_or(1_000_000);
-    let runnable=|i:usize|jobs[i]["blocker"]["minimumMemoryBytes"].as_u64().is_none_or(|needed|needed<=available)&&
+    let runnable=|i:usize|super::memory_need(&jobs[i]["blocker"]).is_none_or(|needed|needed<=available)&&
         jobs[i]["blocker"]["requestedPrimitiveWork"].as_u64().is_none_or(|needed|needed<=primitive);
     // Gather all currently reachable caller contracts before fitting a
     // change. Resource-starved discovery still cannot stall other jobs.
@@ -140,10 +140,11 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let selected=active.iter().copied().find(|&i|selectable(i)&&!waiting_on_dependency(i))
         .or_else(||active.iter().copied().find(|&i|selectable(i)));
     let Some(index)=selected else{
-        let min=active.iter().filter_map(|&i|jobs[i]["blocker"]["minimumMemoryBytes"].as_u64()).min();
+        let memory_blocker=active.iter().filter_map(|&i|super::memory_need(&jobs[i]["blocker"]).map(|need|(need,&jobs[i]["blocker"])))
+            .min_by_key(|(need,_)|*need);
         let work=active.iter().filter_map(|&i|jobs[i]["blocker"]["requestedPrimitiveWork"].as_u64()).min();
-        let mut blocker=json!({"kind":if min.is_some(){"memory"}else{"primitive-grant"},"detail":"every remaining independent entry needs a renewed grant"});
-        if let Some(min)=min{blocker["minimumMemoryBytes"]=json!(reserve.saturating_add(min));}
+        let mut blocker=memory_blocker.map(|(_,b)|b.clone()).unwrap_or_else(||json!({"kind":"primitive-grant","detail":"every remaining independent entry needs a renewed grant"}));
+        super::include_parent_memory(&mut blocker,reserve);
         if let Some(work)=work{blocker["requestedPrimitiveWork"]=json!(work);}
         return suspended(&state,blocker);
     };
