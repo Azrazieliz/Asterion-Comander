@@ -1,0 +1,1786 @@
+{
+  "counts": {
+    "fit:documents": 296,
+    "fit:senseAnnotations": 191115,
+    "fit:sentences": 31237,
+    "held:documents": 28,
+    "held:senseAnnotations": 16906,
+    "held:sentences": 3094,
+    "selection:documents": 28,
+    "selection:senseAnnotations": 18668,
+    "selection:sentences": 2845
+  },
+  "documents": {
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g01.yaml": {
+      "category": "belles_lettres",
+      "partition": "fit",
+      "sha256": "f166da7c37eb4f2d933ab1266087246b606dba8031d7138773d500297843932d"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g02.yaml": {
+      "category": "belles_lettres",
+      "partition": "fit",
+      "sha256": "22c0307d0d770077bc2f2daf99ed0a1998e9405158f9654bbccca4958b0e0d48"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g03.yaml": {
+      "category": "belles_lettres",
+      "partition": "fit",
+      "sha256": "232e363e30ae6451cbda3d7a6d14ade09faef8182c858d327d3ec129e4c74f00"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g04.yaml": {
+      "category": "belles_lettres",
+      "partition": "held",
+      "sha256": "b238b17408b829dd6980fd4a85e473223896ea079e134f2831c82d045267efa2"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g05.yaml": {
+      "category": "belles_lettres",
+      "partition": "fit",
+      "sha256": "9fd4238963be484aa4aaca60c255c9c1f8d257622f949b5c6559699794e769a1"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g06.yaml": {
+      "category": "belles_lettres",
+      "partition": "fit",
+      "sha256": "2de1adbf4ee82bee353a4d664f4c487aca6b07b89ff63ce717768d0829137eca"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g07.yaml": {
+      "category": "belles_lettres",
+      "partition": "fit",
+      "sha256": "6011f13982c40a58c1390cb558d85ef63d34e7ee4ca529d3584fcb971ea9d4f1"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g08.yaml": {
+      "category": "belles_lettres",
+      "partition": "fit",
+      "sha256": "6d3b33a6c29cc560dc5909eb58c27b39825bdfcf214abaa8584633430f41e29e"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g09.yaml": {
+      "category": "belles_lettres",
+      "partition": "fit",
+      "sha256": "84a4326d6afbc91aa1780bbbd09b507ccc4ea57cbe52cb79c4f1ca2bc1af1a5d"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g10.yaml": {
+      "category": "belles_lettres",
+      "partition": "fit",
+      "sha256": "8ae15653bcc5d79aa1aae3b8c83f981f64930e46956bfcff260adee44359a694"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g11.yaml": {
+      "category": "belles_lettres",
+      "partition": "selection",
+      "sha256": "2d6f1443ef63e1bbf4b34a984c2180f4c4ced79ac6ac35945f82f7db1af0c1e4"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g12.yaml": {
+      "category": "belles_lettres",
+      "partition": "selection",
+      "sha256": "10caf899962a5a9c3619205295202c27e353b0ac36ea172b9c3141d6c87fbb54"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g13.yaml": {
+      "category": "belles_lettres",
+      "partition": "fit",
+      "sha256": "d1cb7b63a1d16a2ce434b6c47d5ecb2fefbf346a1b82efca4a74aec11880d0e0"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g14.yaml": {
+      "category": "belles_lettres",
+      "partition": "fit",
+      "sha256": "e0f7bc881bb235cda5e789b4230f84a6fdc1e3925bd9a09eb152c08baaf9941b"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g15.yaml": {
+      "category": "belles_lettres",
+      "partition": "fit",
+      "sha256": "f9b8c28e6f019897a4653a73603af86d97252038198c9060da1b06640bfc844f"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g16.yaml": {
+      "category": "belles_lettres",
+      "partition": "fit",
+      "sha256": "739d739378c24c0095b0b50936f3c5c43fe9960554ba7824a1acde7722086ed0"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g17.yaml": {
+      "category": "belles_lettres",
+      "partition": "fit",
+      "sha256": "3413a13677afc76a23f1cb6cb5d6600fad7f916d3cd094f72de9465512bfc414"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g18.yaml": {
+      "category": "belles_lettres",
+      "partition": "fit",
+      "sha256": "13626540e7ace728267346c531635b35011977a9a8269d798c6ea11a8c0cff5a"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g19.yaml": {
+      "category": "belles_lettres",
+      "partition": "fit",
+      "sha256": "c0c335a5b65ec53e803e40e408260b46a4056f189e2aef9832f571ca7e74229f"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g20.yaml": {
+      "category": "belles_lettres",
+      "partition": "fit",
+      "sha256": "aed0cca36ed6fe910c2e33a68278f9d6b55cd4deb65154e78620443f68de475d"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g21.yaml": {
+      "category": "belles_lettres",
+      "partition": "fit",
+      "sha256": "a73774b072ae88d2d39254375e6f08368ed01898f917cc791bd9759783e921ed"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g22.yaml": {
+      "category": "belles_lettres",
+      "partition": "held",
+      "sha256": "ff9984a4388cc0441877df8b7958caf4e2adfb4043d1f2226bd042fccffe6171"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g23.yaml": {
+      "category": "belles_lettres",
+      "partition": "fit",
+      "sha256": "17dd2f3dc545318175d02a77a334da71f1d5a628da879db0804679961a2ed971"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g28.yaml": {
+      "category": "belles_lettres",
+      "partition": "fit",
+      "sha256": "6b7c8374ed73662ab6a6d8905ab72789586f5cabb51cb3d1903f43a3ca2d23f7"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g31.yaml": {
+      "category": "belles_lettres",
+      "partition": "fit",
+      "sha256": "afab64b901bc4a818c4ec9ea6d1f4188722556d625bb673f1d7eda2f8dde25c3"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g39.yaml": {
+      "category": "belles_lettres",
+      "partition": "fit",
+      "sha256": "6f2d6280c3a542b0d8c7504568c709b7ca28ed7d1f6b12ce735fd7379f7ec707"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g43.yaml": {
+      "category": "belles_lettres",
+      "partition": "fit",
+      "sha256": "95e7ce92f05dc56732be886dfa2acb20a016ec1a57ad3ac03be38ddcc720f1a9"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/belles_lettres/br-g44.yaml": {
+      "category": "belles_lettres",
+      "partition": "fit",
+      "sha256": "88d3c41e9d010b7c2a7e1cb4399e6c163d92e1cfe5edfb341dfc18138c6bdac4"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_adventure/br-n01.yaml": {
+      "category": "fiction_adventure",
+      "partition": "held",
+      "sha256": "16b16204262bfd4472c9b2e455e389703eb9704d96e082ce7b8c8ac3543cad4e"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_adventure/br-n02.yaml": {
+      "category": "fiction_adventure",
+      "partition": "selection",
+      "sha256": "329cbe1e8ffdac4d516b5021a232dca53f45003fd3643d8c219265c1ecd76c08"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_adventure/br-n03.yaml": {
+      "category": "fiction_adventure",
+      "partition": "fit",
+      "sha256": "73b2cad806cc733b6665a935516cebd851d107a633f66407be9fcbc863c8dd33"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_adventure/br-n04.yaml": {
+      "category": "fiction_adventure",
+      "partition": "fit",
+      "sha256": "3001f5f1edf334f60ba03624390ebcb89081793e6701521a1fef41e93e350a7d"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_adventure/br-n05.yaml": {
+      "category": "fiction_adventure",
+      "partition": "fit",
+      "sha256": "3fb308980c16bae0f4cbdd0d5f3c53f27bb39a9a759361dbcf5b5a1068335139"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_adventure/br-n06.yaml": {
+      "category": "fiction_adventure",
+      "partition": "fit",
+      "sha256": "4076438fb86c570d7851882775e51c3e83b35883a80e85b7d7d9bee9a51823db"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_adventure/br-n07.yaml": {
+      "category": "fiction_adventure",
+      "partition": "fit",
+      "sha256": "2a2672922b917440976fbb287dd904a7d71ec85c163103444dd2df5cda355209"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_adventure/br-n08.yaml": {
+      "category": "fiction_adventure",
+      "partition": "fit",
+      "sha256": "7721b8799451122023cc875fa3ced6adda616dcf5bde6d94e4084d0b01107374"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_adventure/br-n09.yaml": {
+      "category": "fiction_adventure",
+      "partition": "fit",
+      "sha256": "343ec0c9e7f80762f73bcdd1cf1557ae24c814e7058174f1d0ba2d02cd782fdf"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_adventure/br-n10.yaml": {
+      "category": "fiction_adventure",
+      "partition": "fit",
+      "sha256": "8a1898ca932811a6a5b47a984819e2ab85b4841f27a8f4242a395b5d5536535d"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_adventure/br-n11.yaml": {
+      "category": "fiction_adventure",
+      "partition": "fit",
+      "sha256": "7bfaae297bdd397cb4c414e8c83e12cd98b0b413d9aeefa9a8bcdaf3cf6cbe00"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_adventure/br-n12.yaml": {
+      "category": "fiction_adventure",
+      "partition": "fit",
+      "sha256": "7c3e4f36483c5ecd2c813a17883ed2d3ff3f2b51ad8a5487006e39d11b2931f6"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_adventure/br-n14.yaml": {
+      "category": "fiction_adventure",
+      "partition": "fit",
+      "sha256": "0aa66f822082f48104b630aa80b2a3bf1a7cafefe7974e7b3d058fd16f5f31e3"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_adventure/br-n15.yaml": {
+      "category": "fiction_adventure",
+      "partition": "fit",
+      "sha256": "d2e310f8c2e3d5ec825bbcebf2151010bebd6e8bfc1ace7c774d7113b3f2268c"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_adventure/br-n16.yaml": {
+      "category": "fiction_adventure",
+      "partition": "fit",
+      "sha256": "5da275c2c2f7d6933ba434452779248ff92004f8d230c470041e99364fc53c3f"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_adventure/br-n17.yaml": {
+      "category": "fiction_adventure",
+      "partition": "fit",
+      "sha256": "631a59dcf03909ec4747be5fb6c529e23042a5071a3da5c100c1c2030508b520"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_adventure/br-n20.yaml": {
+      "category": "fiction_adventure",
+      "partition": "fit",
+      "sha256": "1e6eb73961fa3a3b7f7d512104ce1e7a48f55c88755c3edc0ec4f11ef9ba4b98"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k01.yaml": {
+      "category": "fiction_general",
+      "partition": "held",
+      "sha256": "5cb94d1936d39a831e8c1d3e0c50205b3b9f294e6eca057067ec4f59f4a8c8b0"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k02.yaml": {
+      "category": "fiction_general",
+      "partition": "fit",
+      "sha256": "a8eaa6a07233336517ca438dc40c374fe3f4249ac54a08d19342cb41d4dbf218"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k03.yaml": {
+      "category": "fiction_general",
+      "partition": "fit",
+      "sha256": "68b8e8e9cf37524590593c2f58a06a5fa0cfaccc9c1b8df7b4672f7ebf995c33"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k04.yaml": {
+      "category": "fiction_general",
+      "partition": "selection",
+      "sha256": "eee45ddbf3240c6c60968261ed9839f2423d0226ef6f4d89df6b3ce0f74312b6"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k05.yaml": {
+      "category": "fiction_general",
+      "partition": "fit",
+      "sha256": "2f633106c790c131b06fb902cce8fcb6486b101ae0924041ca92ce6d512c22f9"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k06.yaml": {
+      "category": "fiction_general",
+      "partition": "fit",
+      "sha256": "56c707abebe0354ea173992e9c5533bda82b3890a32248deab0cf1fff9f3dbe5"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k07.yaml": {
+      "category": "fiction_general",
+      "partition": "held",
+      "sha256": "5bd0304ad0bed9177bf20e22f29a1ffb560c12cada32171fb2c09b307e6147e9"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k08.yaml": {
+      "category": "fiction_general",
+      "partition": "fit",
+      "sha256": "0390b40011831e94d893118f012d49273c234c4d2533646bf25f0469aff8fe5a"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k09.yaml": {
+      "category": "fiction_general",
+      "partition": "fit",
+      "sha256": "c364f0445136ad8239d5881506534c7a3680e312977f6adef45a0039cdf2a2a1"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k10.yaml": {
+      "category": "fiction_general",
+      "partition": "fit",
+      "sha256": "793484f43d6fae2fef495fad48e93aba206995ebeb0b339d78300fd882046639"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k11.yaml": {
+      "category": "fiction_general",
+      "partition": "fit",
+      "sha256": "c5a37602825e4bbc6e6e370c15eaffb63c07d5a897fb0a70d0eb0f6e7f4a7b11"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k12.yaml": {
+      "category": "fiction_general",
+      "partition": "fit",
+      "sha256": "946b55dbbb16edd00b9c4bd0164e10c53f45ac0148822835a03c23f896c3be0a"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k13.yaml": {
+      "category": "fiction_general",
+      "partition": "fit",
+      "sha256": "326a00d978c117a8b67e3a1fb8c3178843a33ab87f9bc5f8a10685f9e96b415b"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k14.yaml": {
+      "category": "fiction_general",
+      "partition": "fit",
+      "sha256": "043186567585863cb4687aa16c1aa25c6874a414c9f93456d1c30eb6e5cdcbfc"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k15.yaml": {
+      "category": "fiction_general",
+      "partition": "fit",
+      "sha256": "31f413dcfb976f196d58baf17fcd8edcae742b66bc331e64b85c9c36af3ea320"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k16.yaml": {
+      "category": "fiction_general",
+      "partition": "fit",
+      "sha256": "673099e905b9911a56d2a07924d6e7b670ff7e7c8a14389785bd721c3e555637"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k17.yaml": {
+      "category": "fiction_general",
+      "partition": "fit",
+      "sha256": "10a46e52c78b3f9b48616e982f2e3925fb1d740ff9374118c189d991dfec3260"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k18.yaml": {
+      "category": "fiction_general",
+      "partition": "fit",
+      "sha256": "4f58908ed354d4cd3cca92f39ec461259fe12b025c05329c42185f93dac86958"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k19.yaml": {
+      "category": "fiction_general",
+      "partition": "fit",
+      "sha256": "622b26e26aa4a9ae82f78fb33d95df24baaa96ff41d02a3f51fae8df50cc69ef"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k20.yaml": {
+      "category": "fiction_general",
+      "partition": "fit",
+      "sha256": "3775ae25e046ce6da39133593095d6b95f6ce4466d28f84458d7d6d1de708364"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k21.yaml": {
+      "category": "fiction_general",
+      "partition": "fit",
+      "sha256": "adb90b0ea03836c9007267da721e2bcef18c7425fe85c531dc5862ddc5e85875"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k22.yaml": {
+      "category": "fiction_general",
+      "partition": "fit",
+      "sha256": "c3a8ff9533b2b07f1e5ffb3284e0fadbc09bd33f97acdcf5eeb481bf39da8b81"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k23.yaml": {
+      "category": "fiction_general",
+      "partition": "fit",
+      "sha256": "413fb576a76a1d357dcd5580062c9855446ba7cd3638042eb8b7f67d9e99bc52"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k24.yaml": {
+      "category": "fiction_general",
+      "partition": "fit",
+      "sha256": "690d282b26280f9c29362c4e53c7647a7823317eab65bb7e9cb3ce4b453d7cce"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k25.yaml": {
+      "category": "fiction_general",
+      "partition": "selection",
+      "sha256": "2798d25c2d9478b4d7bef39d13183e69232d91cd73fcc59554b6ce91bfafe526"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k26.yaml": {
+      "category": "fiction_general",
+      "partition": "fit",
+      "sha256": "923cf7b123d084998a5bc1f2207fcf251b9f8ffceee8837640994ef260b0d68b"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k27.yaml": {
+      "category": "fiction_general",
+      "partition": "fit",
+      "sha256": "d68c48eebbf882e7643cf4d53748b8cc25f07abc364a95f74be9b338f516fb33"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k28.yaml": {
+      "category": "fiction_general",
+      "partition": "fit",
+      "sha256": "35ffc1c124f3b1660a305512a48e7517480e1aed06ee78020e763e42e5e75668"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_general/br-k29.yaml": {
+      "category": "fiction_general",
+      "partition": "fit",
+      "sha256": "af5d592338dc16cf5632df97b2c8901f35f0821fa64a1e0fef10475b433e3504"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_mystery/br-l01.yaml": {
+      "category": "fiction_mystery",
+      "partition": "fit",
+      "sha256": "82c0ae510c174178e6116fdda4a320f7f26fe42b2a81d93e3793b93194a5274c"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_mystery/br-l02.yaml": {
+      "category": "fiction_mystery",
+      "partition": "fit",
+      "sha256": "08cee0da61e6290a2e1020c91c987330dd9153826e5431af9ad2254f64de2c05"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_mystery/br-l03.yaml": {
+      "category": "fiction_mystery",
+      "partition": "fit",
+      "sha256": "246a28de952d2cfbc213663f5706d772c9cbf69cf2808b2197dc725b8c76b706"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_mystery/br-l04.yaml": {
+      "category": "fiction_mystery",
+      "partition": "fit",
+      "sha256": "e9cd15ef839572cc85d5d5bb154a9448ef86c6f303bda22d8913d9011f50e920"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_mystery/br-l05.yaml": {
+      "category": "fiction_mystery",
+      "partition": "fit",
+      "sha256": "d26c88a5f63c13ad413acaaecb030f1d007634513338192172e652dfb17e6059"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_mystery/br-l06.yaml": {
+      "category": "fiction_mystery",
+      "partition": "fit",
+      "sha256": "3662d27fd1532b6ee4dc51770e360ad9ccd099a333c2da43a8c3e154a050bc41"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_mystery/br-l07.yaml": {
+      "category": "fiction_mystery",
+      "partition": "held",
+      "sha256": "f942f50e2c5c47fb8257311f932d408237d4117e4a0fbce544bb38a2a0d54ccc"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_mystery/br-l08.yaml": {
+      "category": "fiction_mystery",
+      "partition": "selection",
+      "sha256": "033999d284d45ae91339cee54f146d4c41cc9a482242eec1e813b4914d67fea3"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_mystery/br-l09.yaml": {
+      "category": "fiction_mystery",
+      "partition": "fit",
+      "sha256": "31d3873cc7d6f8a0c7b2253d672a182ee6d2b76171c0131058caa50a317cf8b4"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_mystery/br-l10.yaml": {
+      "category": "fiction_mystery",
+      "partition": "fit",
+      "sha256": "8aaffb461cd22fe6fdbdd5b79c120edbc51f3865d174d842baf598bc2b43b263"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_mystery/br-l11.yaml": {
+      "category": "fiction_mystery",
+      "partition": "fit",
+      "sha256": "79d236fdd90f0077f474fb60ae5e875510e4fd6d8d32582a049dc74463a22c2e"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_mystery/br-l12.yaml": {
+      "category": "fiction_mystery",
+      "partition": "fit",
+      "sha256": "1f8eedd644854632ffc0d511ac7c3a5eaa77074cd51e7f8c36643ff738fcbd15"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_mystery/br-l13.yaml": {
+      "category": "fiction_mystery",
+      "partition": "fit",
+      "sha256": "449c39b3d38b904a3d7529603d9c982029f36ca1a8147849f4b8996977f1d5c7"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_mystery/br-l14.yaml": {
+      "category": "fiction_mystery",
+      "partition": "fit",
+      "sha256": "9d322a9c717cb07aaf024549ac5333770c91a54d65027505acb5385cc6074353"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_mystery/br-l15.yaml": {
+      "category": "fiction_mystery",
+      "partition": "fit",
+      "sha256": "79a0d89c26f9e0011da08c6245dacadbf633c1a123d72d7cd162eafb0f2b4ca4"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_mystery/br-l16.yaml": {
+      "category": "fiction_mystery",
+      "partition": "fit",
+      "sha256": "e4f0f67611ec8e7ef455c8d73c60a0e8575f270ee27e9ec0e34f0ee54f46af8e"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_mystery/br-l17.yaml": {
+      "category": "fiction_mystery",
+      "partition": "fit",
+      "sha256": "5378db691164d6c81c14c78494f7517443cf237b2c4e26aa0ffe7321fb2f7d15"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_mystery/br-l18.yaml": {
+      "category": "fiction_mystery",
+      "partition": "fit",
+      "sha256": "cfc0237038cd16559ae5657bb237527337cf372791de7c7fdb00c48451248ba6"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_romance/br-p01.yaml": {
+      "category": "fiction_romance",
+      "partition": "fit",
+      "sha256": "9662ecd635284862969bf8f149cec8da13c43d33084e0393331d091ce2fe73ca"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_romance/br-p02.yaml": {
+      "category": "fiction_romance",
+      "partition": "selection",
+      "sha256": "2d4685f2be1f5498901e13b37a33aed6b53f2407d5694d8b6edd530fafffbd2c"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_romance/br-p03.yaml": {
+      "category": "fiction_romance",
+      "partition": "fit",
+      "sha256": "927a372fe7fba08ba5b429cdb21541fcc0cfc0f397b58a696b967a32b3bcb2ec"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_romance/br-p04.yaml": {
+      "category": "fiction_romance",
+      "partition": "fit",
+      "sha256": "9be96a8da6624e496a34325e81eb2846e7087976c81418e2a654a586541d6a3d"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_romance/br-p05.yaml": {
+      "category": "fiction_romance",
+      "partition": "fit",
+      "sha256": "d02d429806a50a037cbdefedf488f86435d513c0c8c0265d8c9d247db59ce037"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_romance/br-p06.yaml": {
+      "category": "fiction_romance",
+      "partition": "held",
+      "sha256": "466a8efd85f31d3a6dd026c710069b207888a042887cbef808808fd963d81b23"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_romance/br-p07.yaml": {
+      "category": "fiction_romance",
+      "partition": "fit",
+      "sha256": "a6d3286bfd02a11d5bb489c9fb1db2bc02846cafa75622f27dbeb0ca5cf9794a"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_romance/br-p08.yaml": {
+      "category": "fiction_romance",
+      "partition": "fit",
+      "sha256": "c481920c463f8548bcad4a814a8da8399b85cb449cfda954b47db28d3c52e5e5"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_romance/br-p09.yaml": {
+      "category": "fiction_romance",
+      "partition": "fit",
+      "sha256": "66411f0dfc0f7bd0f45d626b6125f7d5f47c7fcad6a5bb21027fef9adffd9aef"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_romance/br-p10.yaml": {
+      "category": "fiction_romance",
+      "partition": "fit",
+      "sha256": "ff8aebed0f1b4216feef8426b95bc0ac5b36b67b864501326546fb67ff69096a"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_romance/br-p12.yaml": {
+      "category": "fiction_romance",
+      "partition": "fit",
+      "sha256": "bf24c69e265478d307e5d23819caf7e60350eec26b5ecd593f1c92adb63a3c5f"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_romance/br-p24.yaml": {
+      "category": "fiction_romance",
+      "partition": "fit",
+      "sha256": "11f7ad7057b298778688740c23bf485e3abf71c5f9ea240cadc5683396665d30"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_science/br-m01.yaml": {
+      "category": "fiction_science",
+      "partition": "fit",
+      "sha256": "d48c72efd3efceecaeb4bfed9b4245febabd00a5eb7053cd830308f7b722db70"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_science/br-m02.yaml": {
+      "category": "fiction_science",
+      "partition": "fit",
+      "sha256": "3f12cb7562e3c09ef1d0df4a79f960cb718a8ee83be4861a61c3eb4d97e27cb0"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_science/br-m03.yaml": {
+      "category": "fiction_science",
+      "partition": "selection",
+      "sha256": "63ec51924932d664096576cb76c5604a46e4ff5e8ae05956686080e8b20721fc"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_science/br-m04.yaml": {
+      "category": "fiction_science",
+      "partition": "fit",
+      "sha256": "de619f9fef916768ce7ddfed51a3c22f69cb318f28c404cf2b4ff34493df7f4a"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_science/br-m05.yaml": {
+      "category": "fiction_science",
+      "partition": "fit",
+      "sha256": "7c9a682c4d68ec44062b8807403a14d6c066195aee2f47395f19c0062fa3ab2d"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/fiction_science/br-m06.yaml": {
+      "category": "fiction_science",
+      "partition": "held",
+      "sha256": "32057e94b1a6c5819c07b25ae931462702e8ac3bbb1d1c5825b556e2afe948ec"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/humor/br-r01.yaml": {
+      "category": "humor",
+      "partition": "fit",
+      "sha256": "8924401b467f42ae8f3644035c529c411dc03f9a0759c2eacdf40ca71dbee1ba"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/humor/br-r02.yaml": {
+      "category": "humor",
+      "partition": "selection",
+      "sha256": "c962d0aa4fbcb5878a8af278c36ce667f84c3f35d55f6a4e40ed2b191eea4521"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/humor/br-r03.yaml": {
+      "category": "humor",
+      "partition": "fit",
+      "sha256": "ba306ff8936fffa8422115fe7c0fe19eeba02d5f13475c9203ed0b776365a6c8"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/humor/br-r04.yaml": {
+      "category": "humor",
+      "partition": "fit",
+      "sha256": "d9e0e070ba9fdae0ea0b68daaab95b905cad8890fb050ca45c49344089a52b37"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/humor/br-r05.yaml": {
+      "category": "humor",
+      "partition": "fit",
+      "sha256": "3886adc50b6e629bdc018f117546bf0dad161c4f6933a5197b3a87b5770d8f59"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/humor/br-r06.yaml": {
+      "category": "humor",
+      "partition": "fit",
+      "sha256": "02a704ced2b77d569e74616c25cbf4fc74698c7d9c8c5e8fc4306a89f9519a98"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/humor/br-r07.yaml": {
+      "category": "humor",
+      "partition": "held",
+      "sha256": "3e1359c8c6f724652ee550922a81946bc86337f0c5ce66a861671dfb15781598"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/humor/br-r08.yaml": {
+      "category": "humor",
+      "partition": "fit",
+      "sha256": "33fe3b1c7e22436302451dfb416fa1c805ba2ffc28a9afd7f59cb3945e76ed1f"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/humor/br-r09.yaml": {
+      "category": "humor",
+      "partition": "fit",
+      "sha256": "119fc184b931ce1000459c7fb4830720badb0d475cbb4a7b67a3ad5f4c3d03f5"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j01.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "295de9183048d5bd5094124faded1ba292c790d3488e0262734c5d592e1e00d0"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j02.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "b5a788a768044d2426b9a577d5f902e382595f6980d3efe62b7d0cb598cdc1dc"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j03.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "fcba6ee0a3fc93bb12ff0005c301286ce8e87d43f92f42b44d37223572d8d212"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j04.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "264751acfcd82cd5d1400c31cfe3a61a49f66e5ca38b31c2712be32fc983b9f1"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j05.yaml": {
+      "category": "learned",
+      "partition": "held",
+      "sha256": "5cd3c4390e7390f244ce77131f4681b713bd15d765b0e2f43b4fb08651274513"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j06.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "8c6eb5a521582ca31a4faff74ebfe5b2ee3a26d6b0e61f769e3dbb10fec2bc60"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j07.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "02f0b916b736d82bbad105a13c985b8d005bcdfbbb0cd04b0b9b701e72e1a520"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j08.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "a9abefd4576c3b0e726ddb24887677809e85fcb5982b3df4ded74bb17fa7eeea"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j09.yaml": {
+      "category": "learned",
+      "partition": "selection",
+      "sha256": "3879d8e230698b5293d67f276915256f1cdb53a9ecba8915ca34596c816b23ec"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j10.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "12046722f5ebdb5428a802d66e5b193d1cddd36ad54c5b7684c5825a25b1627f"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j11.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "45482ff08f840191fab4dc951f2b0f17cd0ff5572d340fc7f47d78771eca9834"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j12.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "7baffe194487d6b1ca0e59705dce500909a86530a50e97d0d9524db7c058c767"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j13.yaml": {
+      "category": "learned",
+      "partition": "selection",
+      "sha256": "5e6ad1b1160fc5c2da6cf941ab9bb272382d59d8b32e47386d430b6c582e432e"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j14.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "7b885ba69d0b2dd89767d6313e1897139c5ee5405e024b4a57be44afebf3885c"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j15.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "18fee60a9cf22514e4546ffccef941ba14c3c364579bd15814b3515554b510d9"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j16.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "0afe566c3fc7e183e34e5125850b4052a109ef5c8e7be3e911d977b763c9353d"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j17.yaml": {
+      "category": "learned",
+      "partition": "selection",
+      "sha256": "99423cd6a692f7eca83e5af3b5403b81c34714bcefe78f21ea8167846980e466"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j18.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "a543167a5f98c6a741962ce804eff5cf66ca0290fa3c0b6d3ec08cd55b7d120f"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j19.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "9c2d0d1250c5c380a3a863316d8cd586cf682328a0a67dfc7edf809b798c313b"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j20.yaml": {
+      "category": "learned",
+      "partition": "selection",
+      "sha256": "40eb77287fafb12182a450991cc144c03f1ac94ed8f247041f1a1c743f6f0d15"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j21.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "3812d014dbf3f8b7ccd84c722cb646d9046c6a6fa31eb7f463e71d5b2633868f"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j22.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "f696f1f696e8354757d381fb033eb1aa76954cbb7173cfb3a6a7b951e49a31d9"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j23.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "ade06341a0b0e69eabff85751e778b118a81936a508a34be892f7201f9bfd6cc"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j24.yaml": {
+      "category": "learned",
+      "partition": "held",
+      "sha256": "e5ce5983edc5773108b425e1ffc6740c274d688f19f5a685d10ba53b67e584e1"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j25.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "521a105d54afb25dd702eec66cedc089b2fc0e8a5aac1917e800cf03e5fa69bf"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j26.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "3957f7f4e1cad502e057f16bbc7542711e851df05a2d92b35fdf068007047afd"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j27.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "35291e5781b2eca7e5974c353b8c609036fba2f4c09bba4fd7eb6a8c756bef15"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j28.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "817808aa5252eb37c88ca5d3d250a4202ff26ec423a027beb03f7554a453efbc"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j29.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "0fedd39589560cc03eb6e4ebd5e0121ce700920ed00978c0327f77ed058a01c9"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j30.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "7523c7cd35ea93322ee1343ff984d79415ad4faeccf84e57213544169f7f0db6"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j31.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "9cf3d0225771d80569a3bc34310ba2311782b92ac3c7d81b877355be158ecc23"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j32.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "b7ac0f51f50cda54a288116c0530697c78b1e8c5caa511094f384c2886d52a0d"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j33.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "054cbb0cd008c86a1e1886e68844f8b5ceb8e9cec9f4575270f7cc55b655ff9c"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j34.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "397f1584a3bb3e1e1705f73b3d179ca009ac65b9f5676e58720c66733d404bbd"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j35.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "278fa6180f17909615427c9a318b923500bf3e234d18e5b447b55c15fb30df15"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j37.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "62537be859354f8c7a54d28833fa2a43f9a5895132d3e0dc83cb5fa3aa7198f0"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j38.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "b3d5de80b498852efed80274afcb985511c4d685ff705c4d2b3d2df04f3a30c1"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j41.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "dda9e2fc675aad8ef79faaa59dc1a5f3e783ae279072290ddada930661c57014"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j42.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "6ac6744457fcd9f04eeaaf1508b400b33ebbfe115bfe9bc92c77eb0aa7d80f48"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j52.yaml": {
+      "category": "learned",
+      "partition": "held",
+      "sha256": "a5125cb0af7519afa426d59d227d3ed5190f6198490e42221f46a586034014ba"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j53.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "7fef0907f31c534b0a16d33e345f3d9725edd1daff138a3774c28d567bb9617e"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j54.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "70071401227213a2e2fd4b86879b90b3c33ac02a7d0f8b6317c399b0167f3771"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j55.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "41bdcb68700d197630d08050a4e02e03c0b4f7c3860b9a93b6c15de568dde670"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j56.yaml": {
+      "category": "learned",
+      "partition": "held",
+      "sha256": "2de9f887a03e39bbfc8404c0e66d7927dd368c720159f7861a304a9b8846968f"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j57.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "c3bf89073281ed064f37f40cd2e07b8f778a5fef7ce5b8ecc78bbb922cf4cde7"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j58.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "a0524e708f67b9ba1a14ef2621ae52973b15fbe2a1ec56122b23727026c4c493"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j59.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "fd3dd327b9809a024be1798075e2a815be684a89849b151e076861287dde7dce"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j60.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "19ea971fc88dcdf076e103c05423377f987f55a82ac1de763edf633008c37762"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/learned/br-j70.yaml": {
+      "category": "learned",
+      "partition": "fit",
+      "sha256": "b043ce2b02b61650012de1ad76156b306a1c050692b3409c68a4f98e700625d2"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/miscellaneous/br-h01.yaml": {
+      "category": "miscellaneous",
+      "partition": "fit",
+      "sha256": "97c96db02c76f217bd049e5f978c2e63ceb4507b4ffe167b9cdcf207dcce847f"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/miscellaneous/br-h02.yaml": {
+      "category": "miscellaneous",
+      "partition": "held",
+      "sha256": "4c5e473a7bb4cb0135cab9790a113feddc630f173256f139b19627e45f9baa5e"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/miscellaneous/br-h03.yaml": {
+      "category": "miscellaneous",
+      "partition": "fit",
+      "sha256": "a1b83a7bc14343e1744dc1b1238c397387ebb0c8e24057174e787f30b3cbcc9b"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/miscellaneous/br-h04.yaml": {
+      "category": "miscellaneous",
+      "partition": "fit",
+      "sha256": "ad8d03c9d605f1621b40cb27bc1ab88afe0beee9c3c560f8719051704e1294eb"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/miscellaneous/br-h05.yaml": {
+      "category": "miscellaneous",
+      "partition": "fit",
+      "sha256": "b6584a40bd93fa9465632e2ea6b50b2c590b30a7fee2cff0960d654310d6647d"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/miscellaneous/br-h06.yaml": {
+      "category": "miscellaneous",
+      "partition": "fit",
+      "sha256": "6f16e15a7ac0f95d566ade24487de42714348dd7a7b03784005d40f1597c8351"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/miscellaneous/br-h07.yaml": {
+      "category": "miscellaneous",
+      "partition": "selection",
+      "sha256": "210f54d75cc32d046b678d715e12510c47b8e488fb4599f95d1648f5a6da59ec"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/miscellaneous/br-h08.yaml": {
+      "category": "miscellaneous",
+      "partition": "fit",
+      "sha256": "6ba54c9a6f4b85727026a8d5e385d6603b904c0d72fa1fb407fa339f16efe3e9"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/miscellaneous/br-h09.yaml": {
+      "category": "miscellaneous",
+      "partition": "fit",
+      "sha256": "7f680bd528d1c4bb472863b893d0018ad9fcfc0c43035ff19ad7eb537933f562"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/miscellaneous/br-h10.yaml": {
+      "category": "miscellaneous",
+      "partition": "fit",
+      "sha256": "934192f78b200a21a0ec7729a6273a55a3027e8f24fa8c94a1af808bba08931b"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/miscellaneous/br-h11.yaml": {
+      "category": "miscellaneous",
+      "partition": "fit",
+      "sha256": "ae2a8028ee865f531fed3e70354b8f4a6a602ea781d8d40f423a6aa86e477774"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/miscellaneous/br-h12.yaml": {
+      "category": "miscellaneous",
+      "partition": "fit",
+      "sha256": "a7db313b6222291af1df90570bf2719ba0619e9885c3bb05c9f50921445fbfa2"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/miscellaneous/br-h13.yaml": {
+      "category": "miscellaneous",
+      "partition": "fit",
+      "sha256": "40ef5f3f8b25979e5d7a9935b6a2cf8b823be62ee0df87c733089a30a416d7a5"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/miscellaneous/br-h14.yaml": {
+      "category": "miscellaneous",
+      "partition": "fit",
+      "sha256": "ca7c1b23fa0e333817ce29bb94f8f6f498bd6f459bf11e09b13055920049144b"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/miscellaneous/br-h15.yaml": {
+      "category": "miscellaneous",
+      "partition": "fit",
+      "sha256": "110a44da48beb90efcab22c78be7c5952bb6cba29ece486559aef2822915394f"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/miscellaneous/br-h16.yaml": {
+      "category": "miscellaneous",
+      "partition": "fit",
+      "sha256": "959eef8ddfb125d2492374740101ba5f122ec2acc7b80bce4db51e12602a6704"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/miscellaneous/br-h17.yaml": {
+      "category": "miscellaneous",
+      "partition": "fit",
+      "sha256": "48bdb03d6f76d886beb528e48fb08ad526618cf71fb56d39b3ecc59e725bbb70"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/miscellaneous/br-h18.yaml": {
+      "category": "miscellaneous",
+      "partition": "fit",
+      "sha256": "db3eeaf49b050d25acae6bb12478b4e545b2c10196c616bff3123216caa7ca96"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/miscellaneous/br-h21.yaml": {
+      "category": "miscellaneous",
+      "partition": "selection",
+      "sha256": "dcf1189a62aa6859172e5e6a853e2efa55403f6da145474a3328bcc98d5b7716"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/miscellaneous/br-h24.yaml": {
+      "category": "miscellaneous",
+      "partition": "held",
+      "sha256": "071c9ab43bbfd4c7efa7f751b66ac0b3a02373ef63108b1c706a367a0da3785f"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f01.yaml": {
+      "category": "popular_lore",
+      "partition": "fit",
+      "sha256": "5d1d3d066b7d1aa498777abc357812e3923c3653f0c30084319da6b85f09ea45"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f02.yaml": {
+      "category": "popular_lore",
+      "partition": "fit",
+      "sha256": "e7bc8388232cba9572f6d0075853e30e938120a237539de068f06d891a1fd175"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f03.yaml": {
+      "category": "popular_lore",
+      "partition": "fit",
+      "sha256": "66aa42452a1aad9d7e74bb4140848891fe867292e647a9f164d18a28c8735da5"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f04.yaml": {
+      "category": "popular_lore",
+      "partition": "fit",
+      "sha256": "5a3ab4c2950e1900c933d8ee01e91d89adbbb023c88b9653d4ea5e6b58271936"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f05.yaml": {
+      "category": "popular_lore",
+      "partition": "fit",
+      "sha256": "994c2f950d02ea590311832fe6b59e34d0c926b53f2d5e4eda3d4c3920527fdf"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f06.yaml": {
+      "category": "popular_lore",
+      "partition": "fit",
+      "sha256": "5ab674868f9b34156dadfd70b1b153031ff4390c85b03923a960d2549388cbf7"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f07.yaml": {
+      "category": "popular_lore",
+      "partition": "fit",
+      "sha256": "66e46b6c4896f34f029b261d9280985b4cf424a83d926587d372e0cde4bac008"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f08.yaml": {
+      "category": "popular_lore",
+      "partition": "fit",
+      "sha256": "37b1a7d352e89b33e1506ec4f728b4ab902e9368667aa8ca23ef0f051c0b0065"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f09.yaml": {
+      "category": "popular_lore",
+      "partition": "fit",
+      "sha256": "adf25a1e076673f1d3314e09603cbceeec350526d042ac584201b9f8cf8bd606"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f10.yaml": {
+      "category": "popular_lore",
+      "partition": "fit",
+      "sha256": "9105791c243887251a10f596fdaeead5045ca6442af50400044b43509b579bbd"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f11.yaml": {
+      "category": "popular_lore",
+      "partition": "selection",
+      "sha256": "1c6db5466f04e7c9f0ee8cd15d4d2ebf47cc25f32289dd756f341feb12d64791"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f12.yaml": {
+      "category": "popular_lore",
+      "partition": "fit",
+      "sha256": "c992f4766ac5648a5dcd27cd0477edaeb10cc5f94bdda8169c5c29b2ca637695"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f13.yaml": {
+      "category": "popular_lore",
+      "partition": "fit",
+      "sha256": "0498cf96afc7792e1729f18c5c65ad6b963e7a822b3051631395ed78ea44b3ff"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f14.yaml": {
+      "category": "popular_lore",
+      "partition": "fit",
+      "sha256": "f98b5bb52e78b333aa26ec062558e3f8cbb10e29a9cd99f557fc0fdf6e880d14"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f15.yaml": {
+      "category": "popular_lore",
+      "partition": "fit",
+      "sha256": "e3d81af5defb27a5cb8843b6905761ba5130a8bfeb4d71c407c9944d0d4f958f"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f16.yaml": {
+      "category": "popular_lore",
+      "partition": "held",
+      "sha256": "a4108d6b47485c4185c51dac830d9cb4a962e7e805c27307a6438b1755a4969f"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f17.yaml": {
+      "category": "popular_lore",
+      "partition": "fit",
+      "sha256": "1de354226805dda44ccb9d4212fefe7fdc1242c64850f380cc9b2ccc6315ce14"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f18.yaml": {
+      "category": "popular_lore",
+      "partition": "fit",
+      "sha256": "c7c1cc574cc4c9f69faf5ac3e902574b9237c94841b64e7058f0878671e7a044"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f19.yaml": {
+      "category": "popular_lore",
+      "partition": "fit",
+      "sha256": "fa9fbb7fdf0b6f18662f99293165478675d2012f25916f547a7fe307f29745fb"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f20.yaml": {
+      "category": "popular_lore",
+      "partition": "fit",
+      "sha256": "e604747b05fced35b0013b019580e9e83c29480f0664cb108e07d762102947b0"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f21.yaml": {
+      "category": "popular_lore",
+      "partition": "fit",
+      "sha256": "e2fecd9994bb229c2e79d662b07757b2230ad812c86e8ebad7701a87f103d2d3"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f22.yaml": {
+      "category": "popular_lore",
+      "partition": "fit",
+      "sha256": "b6a439954778ce0ac32a6b7135fef4ba0ae5e7b98060db1eb2d071b506e90c51"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f23.yaml": {
+      "category": "popular_lore",
+      "partition": "fit",
+      "sha256": "beb55e6fc68a9649a15da7a46187016090d78fc907ba328b643d260141def94c"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f24.yaml": {
+      "category": "popular_lore",
+      "partition": "fit",
+      "sha256": "509c1f2601ba623ab7f8569b95330621ebec0e1641e56cfe13950ac65acea556"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f25.yaml": {
+      "category": "popular_lore",
+      "partition": "fit",
+      "sha256": "8102301f1cdb3e33128aae04ef3f6ac52a0c6a6c860a5cd3f7d3f97bb463a092"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f33.yaml": {
+      "category": "popular_lore",
+      "partition": "held",
+      "sha256": "95d4c2262f8d6edadeb6a94a44077b7ef2a83cfd0c7ba8bc6f7b37d36fb3c6ba"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f43.yaml": {
+      "category": "popular_lore",
+      "partition": "fit",
+      "sha256": "15cd24e4832019b60d98a8236cbc64ea1ed71f0bc86cc91cef8889160c7ead2b"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/popular_lore/br-f44.yaml": {
+      "category": "popular_lore",
+      "partition": "selection",
+      "sha256": "82a44e6d555a5a64db3a554e6805cc84601a99a11cc2be88c1c7233b40f893d0"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b01.yaml": {
+      "category": "press_editorial",
+      "partition": "fit",
+      "sha256": "6c3f1f08ade7cc7125d5c6a70c941d8fb1b69854a2e0222c74ffac7b6384031b"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b02.yaml": {
+      "category": "press_editorial",
+      "partition": "fit",
+      "sha256": "22c3e29d55a758b7af724b89f96dfea79aa050c2a30c40c60fee046395ca07bb"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b03.yaml": {
+      "category": "press_editorial",
+      "partition": "fit",
+      "sha256": "6e57613afa0651e5e40d2f0845bc43dade2268fc440aca7cf5ccfb0f98c44a6a"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b04.yaml": {
+      "category": "press_editorial",
+      "partition": "fit",
+      "sha256": "7fd61bd1a1dc4cf42da40cdd45bd33d294caff2ead1e5a780819a3573a3d4d2f"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b05.yaml": {
+      "category": "press_editorial",
+      "partition": "fit",
+      "sha256": "c2beb311c26507679c8727d7fefdd28615fb408c59857081d74932995a853223"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b06.yaml": {
+      "category": "press_editorial",
+      "partition": "fit",
+      "sha256": "0fe05ca45c816b365d944c4ea2971c8a4e2dd2da4d051caa9b4d98b3284db339"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b07.yaml": {
+      "category": "press_editorial",
+      "partition": "fit",
+      "sha256": "9d1867b7ffed3137dc392fd6786125d118d9a3ab3f21f663e0faf6badb791917"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b08.yaml": {
+      "category": "press_editorial",
+      "partition": "fit",
+      "sha256": "2f806510981168481e57233ce48a4b664849b3ff68e4590b7e10129e62cc882d"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b09.yaml": {
+      "category": "press_editorial",
+      "partition": "fit",
+      "sha256": "09db2a62bc2146163c0f80ed36dc707a7a7a523820ba61d766da7d08c00d723c"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b10.yaml": {
+      "category": "press_editorial",
+      "partition": "fit",
+      "sha256": "b52131e38e8711fecfc1a65a85a243d048c270afbd827b51c48e1b58c8d1176e"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b11.yaml": {
+      "category": "press_editorial",
+      "partition": "selection",
+      "sha256": "23e274e283fe80fddf6ca422b295dace372a7a2676e2a7261a65748a8de5544a"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b12.yaml": {
+      "category": "press_editorial",
+      "partition": "selection",
+      "sha256": "a693f64ea0b5b666c91238d49693cd38cd2864c1a615c9cc856cc201a689c7f1"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b13.yaml": {
+      "category": "press_editorial",
+      "partition": "fit",
+      "sha256": "76c8ff388a75968d0b763a41246ba46b0920547fcd5b21e122371eccbf31fcea"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b14.yaml": {
+      "category": "press_editorial",
+      "partition": "fit",
+      "sha256": "29848712daae849077b1d3fc1ad75b03a8bf86e0de75d2826e7f4951b0712549"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b15.yaml": {
+      "category": "press_editorial",
+      "partition": "fit",
+      "sha256": "d7a8803893a80ef0eab8b0123ca33cd54c2e06abb9ce0301d4222fd67d1e0cf4"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b16.yaml": {
+      "category": "press_editorial",
+      "partition": "fit",
+      "sha256": "e438736e527147c7b628653976a6c7b2a0d475fe14d14c926c965bb5c48318c9"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b17.yaml": {
+      "category": "press_editorial",
+      "partition": "fit",
+      "sha256": "5023a0c6c5908d154b8a17fa039ccad21478a8a38be1001724f90c657c608eb3"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b18.yaml": {
+      "category": "press_editorial",
+      "partition": "fit",
+      "sha256": "feebc1f9e99a7775a20761a1aae5fcf24fa491d8b8d8ddcb116be8449345e1bf"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b19.yaml": {
+      "category": "press_editorial",
+      "partition": "fit",
+      "sha256": "af8f7d98ef4e557c7f1376bb8e29b871514e25db2e6910bf16b34c8200644a91"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b20.yaml": {
+      "category": "press_editorial",
+      "partition": "fit",
+      "sha256": "f84170c74017243eb78a7f8e65ec35f458391c3f8e9b24afe695331c08bba638"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b21.yaml": {
+      "category": "press_editorial",
+      "partition": "held",
+      "sha256": "1ce7588fb8456ca909c350df2e7db9befa538315759d9e72f6e8d8af38f77d70"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b22.yaml": {
+      "category": "press_editorial",
+      "partition": "fit",
+      "sha256": "ee8a82b09585a2437f2b3bae5695b15cdfc1e5454828b6d11926f96340016b05"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b23.yaml": {
+      "category": "press_editorial",
+      "partition": "fit",
+      "sha256": "f1c6e7f475e432491186cb1e86c53ccde5e18689a6e0824fbd4b4809778b9ee9"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b24.yaml": {
+      "category": "press_editorial",
+      "partition": "fit",
+      "sha256": "99040631d47330dc22fd3a91f1d22c2d299ebe974ecff452e92bdc17388d5d82"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b25.yaml": {
+      "category": "press_editorial",
+      "partition": "fit",
+      "sha256": "43424c030182cd042a03f047dd685586071c64c4a5c29521ff0033cb754d0948"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b26.yaml": {
+      "category": "press_editorial",
+      "partition": "fit",
+      "sha256": "51d7ddda4d53eadcc76bc0277726fb7b9692667d84415ae7890defbe12d30e68"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_editorial/br-b27.yaml": {
+      "category": "press_editorial",
+      "partition": "held",
+      "sha256": "730a4ff17185a45dcc73e8d207896820049ee55ebf9b7c2cc3b2eb2410cfe44b"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a01.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "1cf35120fe0f9cb35785a9c6d0f854d67a3dbd333bf70ccf6a832a564e7ff2fc"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a02.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "dd8fdb5d66cf65a55cede6f0d3da5b3b4c088ef9b3a0081029da67f68cae6af7"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a03.yaml": {
+      "category": "press_reportage",
+      "partition": "held",
+      "sha256": "ab9856d6ecb2f24c67d16d6275ace5f13c7945ca1dbc8877bb9732e156cde2d7"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a04.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "023f25adc284502fb057e4ec347323f214eb7b08c6f0d540d962418fcec5dd01"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a05.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "28771344373445c6d3c74c0e7db4c3d24ab72518c276425b072e7c726b9c14f7"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a06.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "053cabaa7324f135c4fd0f5e3f5dd1d83ab1180f5d56358ba39a5a7e63a08b4a"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a07.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "f2b9db1dff55f47949ae556b81d898d0f7800f0293de327843f4e8b43dcc36a4"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a08.yaml": {
+      "category": "press_reportage",
+      "partition": "held",
+      "sha256": "dbe5a3ea5bad2da737ff48b9882c3cc5938206cfca893e3236402a15e7d67c9a"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a09.yaml": {
+      "category": "press_reportage",
+      "partition": "selection",
+      "sha256": "5dbcb7836263f1024f60e8cfd469e42fa2b9b43514226d835d923636c8d711aa"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a10.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "e9343ffe3836e4ba548890a4d6e4977ae804c0b8fc7b5187e9b29a79596b6cc2"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a11.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "9059dff1f521d7adc721bc7da94d12d9863776a5c23de6c128f6552c6f73628d"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a12.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "23855b9c8b23e77cce1521b188ca6854f5da645e61e3c366221190e98c1c194c"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a13.yaml": {
+      "category": "press_reportage",
+      "partition": "selection",
+      "sha256": "6c8ada5ca60f1922528d5adf68237faee73ffaad238a8dc653f583b8f0d74b80"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a14.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "f7320f60a7ab6ff95b90f4029ca0b9548e047052457b3569a3da5985262e8edc"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a15.yaml": {
+      "category": "press_reportage",
+      "partition": "held",
+      "sha256": "1baa5b45cec55876db9c78726baf1770388b66294668129ee7fa6ce2b2c661f0"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a16.yaml": {
+      "category": "press_reportage",
+      "partition": "selection",
+      "sha256": "24465026b796bd9874b0cd97fbe88a84e6044b59243d5f3cf655034a055a421b"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a17.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "3839333f4fb1171239a72e315aca235648d2341a80244b624b59936b0c56d13a"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a18.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "6dff4bc5a1768fe99b9a27bb3f0b19e9946f2ecded62b77bac15b7c869e096b4"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a19.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "01ffa7ffb9bb8923e311426ebd60519e0adbf4766ca986da14430c1f97efbb15"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a20.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "dc1e18e4df92d7cc02149d2ac3bca0b154e60cdd8320aa6a0dda1c2b585edd89"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a21.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "4bf6d4877a0fda0533f4cc74e2f7436ce32055b3c318bde1b82fba0406468db8"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a22.yaml": {
+      "category": "press_reportage",
+      "partition": "held",
+      "sha256": "c9ff10a3d18d47e20ba4d0f23fdf68685837f2ed0a9c0a1e6ecaf5065be72366"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a23.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "fdba38d5fbc653eee612160671a29e6546fb34e8b915057e029c12be88b7bcea"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a24.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "834275e553d9330cf628326cb0176b101f238c31b7dc6298f1dad718a7d2639a"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a25.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "d2bd3a257dabc2cb496f7621b2685facd637efe0e2c27d6a8fee2825f8e959ec"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a26.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "fdbe4c6d3dcaf22451c728f11180719284dc2dbc7cc62beca4b7d2c0d95e5a0a"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a27.yaml": {
+      "category": "press_reportage",
+      "partition": "selection",
+      "sha256": "f7186a9ee6107c719ff573ef4cf2c6bfaeb34338abb4c84da920585a5ece7946"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a28.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "985bdede38096ab35a46df3f64fda511c24d975126fdeb30753f558ec6954e0f"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a29.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "a92cb17cad00202798544b3ae2eb5b73f702a4d72d515e81403e3511fdf28a39"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a30.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "70cf5fab78bb0ad19ebf625d158ae7e63c87f781f277ceadf49bc781cd8daab5"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a31.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "3c773780380134bffe66cce3c2fe178cd6edfd1ae9868cc6df9662e883bfde2f"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a32.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "6376ae505e77224c84d5f5fac0173e40e7ed7c71bc853578bb707ef38b32b591"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a33.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "4fdd1986bafbb38944c67b6cc3e6a73219a86437b629b33a91f62b60c02d73fd"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a34.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "5b60933745855d4ed7857c773e57552135f3431504615f5d8dc41f76f0c42357"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a35.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "71ea1c648cc8fcec9e6d0c8de1ed744baba325a18e4687082f46474b8592237b"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a36.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "574b6f77e5a42f5a351ff80869badcfc5508986437e633bb33bd5074d162df9f"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a37.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "7555f860dec32865c3debad0b033a6126f9fd9d77f7e58aff5de59938a68ac44"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a38.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "8aa9294a6a840141aca7634c1090f36b99ff7174aa4efc8b2e6c118608de0885"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a39.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "75a1834392965d9ea3181e009d27089ee71faca75d1f5ed087b466e6c633475a"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a40.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "30796099fe60c1d031e3cf76406d7e26e66e164c2df3d058fe2cd183872ce9fc"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a41.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "d7873e93a3fa311a3523bc1e69b2492cbe146eca638175c4a5e5e3247c2e4cc1"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a42.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "51a09f868800b3e983bf78641b7747cc2002f44163b5eb60fdb4bbd15c288078"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a43.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "b01db1e0dc7ac9a787a09d3a0558e6c97fe05c14db4df75802989e564191e279"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reportage/br-a44.yaml": {
+      "category": "press_reportage",
+      "partition": "fit",
+      "sha256": "21aef42891bf6a926f383f8993daa6e47e3a27925803996729af2866b59819d1"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reviews/br-c01.yaml": {
+      "category": "press_reviews",
+      "partition": "fit",
+      "sha256": "9963db12c9e03a9697f3d89f1f254472fccc0d1c0881e8ebef322f2c8c367f30"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reviews/br-c02.yaml": {
+      "category": "press_reviews",
+      "partition": "fit",
+      "sha256": "1618894d775c2d879b5ba19cfe1147da6bbf74c2f1577b75da919ea3d4b5ece0"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reviews/br-c03.yaml": {
+      "category": "press_reviews",
+      "partition": "held",
+      "sha256": "7df62fd7386f0f639e7e74bc6ca602285afe25ca441b35fccb44b57b531ddce5"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reviews/br-c04.yaml": {
+      "category": "press_reviews",
+      "partition": "selection",
+      "sha256": "acb305a2edbc32cc96ecb24eb537de07bf0a926e943cbf0a09dc77a69e10ba05"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reviews/br-c05.yaml": {
+      "category": "press_reviews",
+      "partition": "fit",
+      "sha256": "96919cfce2f9020a69e744170e53c32e327685d4209e8869531b15ae4debfa31"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reviews/br-c06.yaml": {
+      "category": "press_reviews",
+      "partition": "fit",
+      "sha256": "7dcd05cfa2513562586235947fdd2700035a7320354e04e4a84beb3b4309a9d4"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reviews/br-c07.yaml": {
+      "category": "press_reviews",
+      "partition": "fit",
+      "sha256": "5ce80a68801e129df7455b36054e87e96203a81dbdcd140831c995c3164dc178"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reviews/br-c08.yaml": {
+      "category": "press_reviews",
+      "partition": "fit",
+      "sha256": "a8734b8cd749246939391de5a565336078847ff1c5e7147cc8f16e8ac9132fe7"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reviews/br-c09.yaml": {
+      "category": "press_reviews",
+      "partition": "fit",
+      "sha256": "7a989ab1fccd59aa4ed0ddb587aef98edcaa08ad35ee0c582b54d7eb12508e20"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reviews/br-c10.yaml": {
+      "category": "press_reviews",
+      "partition": "fit",
+      "sha256": "885b90fa438c10c06d3cedac1f3c5fd186ada7881709550ca324af73231b4d8a"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reviews/br-c11.yaml": {
+      "category": "press_reviews",
+      "partition": "fit",
+      "sha256": "b47ebda02ea43e97933ab1e9f0a8ec3b9708f280aa24e9754d0c62bdf5ebb935"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reviews/br-c12.yaml": {
+      "category": "press_reviews",
+      "partition": "fit",
+      "sha256": "aa97e76aa871af70155f54b73de4cf3242005132a19cc73ac4660aa01bc3a988"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reviews/br-c13.yaml": {
+      "category": "press_reviews",
+      "partition": "fit",
+      "sha256": "ae60a1e31cb3c475c69973d172604c66863d6f38e1037dea283a3a5adad7899d"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reviews/br-c14.yaml": {
+      "category": "press_reviews",
+      "partition": "fit",
+      "sha256": "09583462b596ae61bcc6d493a5f486d260e9760b4b0f280d374b11247206713e"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reviews/br-c15.yaml": {
+      "category": "press_reviews",
+      "partition": "fit",
+      "sha256": "7b75e8bfbd25390826367be2da296463738af6d19f621309eb5c1547de0ebe44"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reviews/br-c16.yaml": {
+      "category": "press_reviews",
+      "partition": "fit",
+      "sha256": "9040ecfc6275c50ed821f1fa31ca848ae3118f9c880259e3003b0c4e323987a5"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/press_reviews/br-c17.yaml": {
+      "category": "press_reviews",
+      "partition": "fit",
+      "sha256": "eae9601cd26895c7dc4ee5ce542ffce43df066951e77e0bce49cdbeacacb21fc"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/religion/br-d01.yaml": {
+      "category": "religion",
+      "partition": "fit",
+      "sha256": "74568917c7a848298ad394001060d08ca79df529516662ef365b1e3fc27e3e18"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/religion/br-d02.yaml": {
+      "category": "religion",
+      "partition": "fit",
+      "sha256": "00a9fc4f87b1a04fea2935d29f866d28e00e52a0ba1b231ab45f9657224a9d48"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/religion/br-d03.yaml": {
+      "category": "religion",
+      "partition": "fit",
+      "sha256": "d7fb40c516765493815d81c4dee791f68a6ba1835f7ea533daed7fe946d664a7"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/religion/br-d04.yaml": {
+      "category": "religion",
+      "partition": "fit",
+      "sha256": "b2c3d4364c2b0fe58d20f5d328ebec263c15fecd213d09f359e1de7b1dc39daa"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/religion/br-d05.yaml": {
+      "category": "religion",
+      "partition": "fit",
+      "sha256": "57040d40d41de8717df6ae5aa0ccc147b00418b69767452f158c5fa296756b0a"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/religion/br-d06.yaml": {
+      "category": "religion",
+      "partition": "fit",
+      "sha256": "f524112df941ec10a0754d592862c38dd545f30d2913572ded568abe44de5bcf"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/religion/br-d07.yaml": {
+      "category": "religion",
+      "partition": "fit",
+      "sha256": "bf188ae34ac4111a5d45e181c924e2aa8da907c7dcaf30cdaf18234386d39859"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/religion/br-d08.yaml": {
+      "category": "religion",
+      "partition": "fit",
+      "sha256": "1e8cb6cedfbbb644573f77051c4caaecb96c6d26b600361c72af4e55d8c0fd34"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/religion/br-d09.yaml": {
+      "category": "religion",
+      "partition": "selection",
+      "sha256": "b261f10737692e7b3812666fa43c5dec5522a5e329e3db642759d1c506c82d38"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/religion/br-d10.yaml": {
+      "category": "religion",
+      "partition": "fit",
+      "sha256": "774182c17d390e36fe293cd8658a6221e282bb62bde9447f8cfa66cac916728e"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/religion/br-d11.yaml": {
+      "category": "religion",
+      "partition": "fit",
+      "sha256": "53f26064dbceed817a41e556701cb571a24017640949781493e654b70917319b"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/religion/br-d12.yaml": {
+      "category": "religion",
+      "partition": "held",
+      "sha256": "ebcd5aa88e2a03f801a6b9e3e2652454a1da8c05ccde11578b215cdffdd9c975"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/religion/br-d13.yaml": {
+      "category": "religion",
+      "partition": "fit",
+      "sha256": "c8dbde85875e3b8613d230453f04f4e772c96c7dd66734976de369e5377e9269"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/religion/br-d14.yaml": {
+      "category": "religion",
+      "partition": "fit",
+      "sha256": "a9074cde1e49cbd5b382b7578f2e653660a0870fe3e8bd6e3fa578facbad5d8f"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/religion/br-d15.yaml": {
+      "category": "religion",
+      "partition": "fit",
+      "sha256": "4ad359c05eb1feb0fef15d872afd94f94ad3f471f79eb72053567ddab78f9898"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/religion/br-d16.yaml": {
+      "category": "religion",
+      "partition": "fit",
+      "sha256": "6402829a7387df256008881fcfcb3319833fe0069f843796d9ad3817ffa7b7bf"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/religion/br-d17.yaml": {
+      "category": "religion",
+      "partition": "fit",
+      "sha256": "909971cc9ab0c19b52515e8776046b673ed93ce404946d61a70569df3452c1e1"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e01.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "fit",
+      "sha256": "6953b1efc9d09ce9d7e4b33bec3d3be7fac169669ea7640084c2b8c20ce5b5d7"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e02.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "selection",
+      "sha256": "6ff8da61b67c7a66a40c89d317ed9c31acfb05a8092b66c5b3e4017853e3e79e"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e03.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "fit",
+      "sha256": "9b0d5a886189bee05184fc228355689d66318ee3b7583f35051f383bb21907ff"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e04.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "fit",
+      "sha256": "54f4a5f1ecd6332887baae885b19ece9c3de0f41cae0a435f9c2a3ccaffa529b"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e05.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "fit",
+      "sha256": "2cc6d66176a9875d9d8358b167d69deba388c0e5943955ed82f1a689b9d5034b"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e06.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "selection",
+      "sha256": "04853efacd2f0ff018a901908414136dfc4ee951ea629dbb590090bc890ed047"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e07.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "fit",
+      "sha256": "35bc759a0f1eab4440fe800d15f819961545caad37a6bb29ce4ba97c9365f04e"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e08.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "fit",
+      "sha256": "ddc93cb2504a4c1256a12c2360de066644a5302a58027a30e674c4304d1ccccc"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e09.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "fit",
+      "sha256": "61db9cd2d98ddba5251703f002eda6003e4acc443bd90a2d4a85be15ecbb8004"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e10.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "fit",
+      "sha256": "c673aef79f6a171b15f7efb336e031d759dead61eb81c1e38e48f7fb9c1e571b"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e11.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "fit",
+      "sha256": "2c9f52a4cfbfc3583dc80bdcf8e86e3a44bcaade7825065f5e2094d26e3beb97"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e12.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "fit",
+      "sha256": "109f0f30c1f40256c6060c79a6dd3fda39185f88f0a968f385ace85010a3b8fd"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e13.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "held",
+      "sha256": "4cf73b1eadf16d24ccf641bcc7e019b89b7a0ebf9d1336e49608602aa223f479"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e14.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "fit",
+      "sha256": "ce25485f8c0472affa3754805ae75b627cb53e8c1fe3e8148b3159e612633ee4"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e15.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "fit",
+      "sha256": "8661056baac35eca2dfe19d0d51e3336538e66661ab35e158b640ec88b8771f9"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e16.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "fit",
+      "sha256": "d3360c71c4982ddb9babfb0e4baf323b538230046afa27a31f41c0ec5ec91584"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e17.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "fit",
+      "sha256": "b5fdd4442a2920e4ace35191fd347a270b88407070f8f0e347347e307c6074fb"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e18.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "fit",
+      "sha256": "3b95f529b98ba37624cd2dcaa65d14fd86fab26f0e4a3488492576f382530b0f"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e19.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "fit",
+      "sha256": "fbc3ffe04f7e80385fca189af3585b3317ce1f46e3ceafce67ee2d79a7958d09"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e20.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "fit",
+      "sha256": "75bdd2c722d6810a4e230ff6ccaebc8a1c29a4c61de37aeebe0cfce32f80f815"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e21.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "selection",
+      "sha256": "0da5de6e50bf7edc57524277bce535afd984a5a391606a03a3eba99ea809b48a"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e22.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "fit",
+      "sha256": "0db1f6d865d3b3e0437dc509709b906bac21892240fd26d08b59dafe87458623"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e23.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "fit",
+      "sha256": "06785dfe8ab15b5a6d4bc5087a60bdad588b091b7056a2ac28f96e13eb59d4ee"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e24.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "fit",
+      "sha256": "65c3c08257b02f2ffa492025f2eb87b4b8c1f1fdd15e5b79a44e69b963e78ef3"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e25.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "held",
+      "sha256": "d3f2e73e4a461cd36ae09b33d7bcf77667f7682e36736b8e333eca0d9fc48d62"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e26.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "fit",
+      "sha256": "48131c12d41272663656581c22dfe0d8fb9df18e5510cb2802a544e4cf004c77"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e27.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "fit",
+      "sha256": "9dcdffff90c6c9d8c804c6d0da00d0445175b0a1800f000184a68ed4a6722fad"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e28.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "held",
+      "sha256": "aeee07571d13bc6b261c242e1c0e4f3db725d70642eb29e6dd2a2a487903a052"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e29.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "fit",
+      "sha256": "93a56140b1df2393d8e015a185f09354d77c5da01fedd12b7283786ad322dcf8"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e30.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "fit",
+      "sha256": "b5905b696e03b0366df06597a3aa8cd17da187da10d465bc8328ed790b2809d8"
+    },
+    "semcor-8512d600358e22e383a777d22872b42f4487bcaf/data/skill_and_hobbies/br-e31.yaml": {
+      "category": "skill_and_hobbies",
+      "partition": "fit",
+      "sha256": "b0ab37ff066366961946d58cfeb9a887dbd0ab7b10285e090c40712f1026751a"
+    }
+  },
+  "excluded": {
+    "notInOriginal2026": 2882
+  },
+  "externalModel": false,
+  "lexicalArchiveSha256": "126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+  "originalArchiveSha256": "9315f7bbd0515b7e75dc51c915ab05da736346968d4466f9e93bba9f1eaf5cac",
+  "originalCommit": "8512d600358e22e383a777d22872b42f4487bcaf",
+  "originalSource": "https://github.com/globalwordnet/semcor",
+  "partitionBy": "whole source documents within original genre, SHA-256 deterministic order",
+  "rawTextRedistributed": false,
+  "schema": "asterion.control.original-contextual-sense-partition/1"
+}

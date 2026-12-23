@@ -167,6 +167,11 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.language.lexical_knowledge" => control_language_structure::lexical_knowledge::lookup(
             text(request,"word")?,request["partOfSpeech"].as_str(),request["context"].as_str().unwrap_or(""),
             request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20),cancel),
+        "cognition.language.contextual_sense" => {
+            let words=array(request,"contextTokens")?.iter().map(|row|row.as_str().map(str::to_owned).ok_or("E_LEXICAL_INPUT: original context token".to_owned())).collect::<Result<Vec<_>,String>>()?;
+            let target=request["targetIndex"].as_u64().and_then(|n|usize::try_from(n).ok()).ok_or("E_LEXICAL_INPUT: original target index")?;
+            control_language_structure::contextual_sense::rank(text(request,"lemma")?,text(request,"partOfSpeech")?,&words,target,request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20),cancel)
+        },
         "cognition.language.acquire_morphology" => acquisition::acquire_morphology(request, cancel),
         "cognition.language.import_conllu" => corpus::import(request, cancel),
         "cognition.language.import_corpus_lexical" => corpus::import_lexical(request, cancel),

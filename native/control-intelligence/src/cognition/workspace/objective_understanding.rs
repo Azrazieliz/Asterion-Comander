@@ -173,6 +173,14 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         else{let graph=discourse::analyze_document(model,boundary,&s.text,analyzer_memory,cancel)?;
             let annotation=discourse::annotate_document(semantic,model,&s.text,&graph,analyzer_memory,cancel)?;
             json!({"schema":"asterion.control.objective-understanding/1","modelRevision":model.revision,"structure":graph,"semanticGraph":annotation,"hypotheses":[],"originalObjective":s.text,"meaningEstablished":false,"externalEffectsAuthorized":false})};
+    // Retain original source-token sense hypotheses from the independently
+    // assessed native contextual learner alongside the existing structural
+    // and semantic graph, never as asserted user intent.
+    match control_language_structure::contextual_sense::annotate_graph(model,&result["structure"],analyzer_memory/3,cancel){
+        Ok(graph)=>result["originalContextualSenseGraph"]=graph,
+        Err(error)if error.starts_with("E_RESOURCE")=>result["originalContextualSenseGraph"]=json!({"state":"deferred","reason":"physical-memory-grant","detail":error,"contextualMeaningEstablished":false}),
+        Err(error)=>return Err(error),
+    }
     let old=s.objective_analysis.clone();
     if old["acquiredCompoundReceipt"].is_object(){result["priorAcquiredCompoundEvidence"]=old["acquiredCompoundReceipt"].clone();}
     s.objective_analysis=result.clone();experience(s,"language.general-objective-analysis",1,None,Value::Null);

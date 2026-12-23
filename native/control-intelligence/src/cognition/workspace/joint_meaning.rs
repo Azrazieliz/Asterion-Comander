@@ -141,6 +141,8 @@ pub(super) fn source_aliases(s:&Interaction,model:&control_language_structure::S
     let max=labels.iter().map(|label|label.len()).max().unwrap_or(0);
     let mut aliases=vec![];
     let mut lexical_bank=control_language_structure::lexical_knowledge::Bank::new(memory/4);
+    let mut contextual_bank=control_language_structure::contextual_sense::Bank::new(memory/4);
+    let words=nodes.iter().map(|n|n["surface"].as_str().unwrap_or("").to_owned()).collect::<Vec<_>>();
     let mut owned=BTreeSet::<String>::new();
     for entry in s.model["grammar"]["lexemes"].as_array().into_iter().flatten().filter(|v|v["language"]=="en"&&v["category"]=="utterance"){
         if let Some(id)=entry["id"].as_str(){for meaning in s.model["lexicalMeanings"][id].as_array().into_iter().flatten(){
@@ -150,6 +152,7 @@ pub(super) fn source_aliases(s:&Interaction,model:&control_language_structure::S
         if node["partOfSpeech"]!="VERB"||node["relation"]!="root"{continue;}
         let(Some(a),Some(b),Some(token))=(node["byteSpan"][0].as_u64().and_then(|v|usize::try_from(v).ok()),node["byteSpan"][1].as_u64().and_then(|v|usize::try_from(v).ok()),node["id"].as_u64())else{continue;};
         let Some(surface)=text.get(a..b).filter(|v|!v.is_empty()&&v.chars().all(char::is_alphabetic))else{continue;};
+        let Some(target_index)=nodes.iter().position(|row|row["id"].as_u64()==Some(token))else{continue;};
         let confirmed=confirmed_predicates(s,surface);
         if !confirmed.is_empty(){for(value,roots)in confirmed{aliases.push(json!({"kind":"owner-confirmed-predicate","surface":surface,"sourceSpan":[a,b],"sourceTokens":[token],"meaning":value,"sourceRoots":roots}));}}
         else if let Some(space)=&model.semantic{
@@ -171,14 +174,25 @@ pub(super) fn source_aliases(s:&Interaction,model:&control_language_structure::S
             for lemma in candidates{
                 if owned.contains(&lemma){continue;}
                 let lookup=match lexical_bank.lookup(&lemma,Some("VERB"),text,cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)};
-                for sense in lookup["senses"].as_array().into_iter().flatten(){
+                let mut senses=lookup["senses"].as_array().cloned().unwrap_or_default();
+                let ranking=match contextual_bank.rank(&lemma,"VERB",&words,target_index,cancel){
+                    Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>Value::Null,Err(e)=>return Err(e)};
+                // Original lexical senses remain available. Contextual
+                // ranking orders the corresponding explanations only, never
+                // discards other senses or certifies this source's meaning.
+                let ranked=ranking["rankings"].as_array().into_iter().flatten().enumerate().filter_map(|(i,r)|r["synset"].as_str().map(|id|(id,i))).collect::<BTreeMap<_,_>>();
+                senses.sort_by_key(|row|row["lexicalSense"]["synset"].as_str().and_then(|id|ranked.get(id).copied()).unwrap_or(usize::MAX));
+                for sense in &senses{
                     let (Some(original_lemma),Some(synset))=(sense["lexicalSense"]["lemma"].as_str(),sense["lexicalSense"]["synset"].as_str())else{continue;};
                     for member in sense["originalSynset"]["members"].as_array().into_iter().flatten().filter_map(Value::as_str){
                         let member=member.to_lowercase();if member==lemma||!owned.contains(&member)||!member.chars().all(char::is_alphabetic)||!proposed.insert(member.clone()){continue;}
-                        let proof=json!({"schema":"asterion.control.original-lexical-synset-hypothesis/1","originalSurface":surface,"lemma":original_lemma,"member":member,"synset":synset,
+                        let mut proof=json!({"schema":"asterion.control.original-lexical-synset-hypothesis/1","originalSurface":surface,"lemma":original_lemma,"member":member,"synset":synset,
                             "sourceRoot":control_language_structure::lexical_knowledge::SOURCE_ROOT,"originalArchiveSha256":control_language_structure::lexical_knowledge::ORIGINAL_SHA256,
                             "originalLexicalFileSha256":sense["originalLexicalFileSha256"],"originalSynsetFileSha256":sense["originalSynsetFileSha256"],
                             "contextScore":sense["contextScore"],"contextualMeaningEstablished":false});
+                        if let Some(position)=ranked.get(synset){proof["sourceContextualSense"]=json!({"sourceRoot":ranking["sourceRoot"],"modelSourceSha256":ranking["modelSourceSha256"],"assessmentSha256":ranking["assessmentSha256"],
+                            "rank":position+1,"originalSenseCount":ranking["rankings"].as_array().map_or(0,Vec::len),"candidate":ranking["rankings"][*position],
+                            "independentAggregateImprovement":true,"contextualMeaningEstablished":false});}
                         aliases.push(json!({"kind":"source-predicate-synset-hypothesis","surface":surface,"sourceSpan":[a,b],"sourceTokens":[token],"meaning":member,"sourceRoots":[s.source],
                             "sourceLexicalRelationEvidence":proof,"lexicalMeaningAcquired":false}));
                     }
@@ -186,6 +200,7 @@ pub(super) fn source_aliases(s:&Interaction,model:&control_language_structure::S
             }
         }
     }
+    drop(lexical_bank);drop(contextual_bank);
     if labels.is_empty(){return Ok(aliases);}
     let index=semantic::BaseFactIndex::build(&s.knowledge.bases,memory/4,cancel)?;
     for (i,node)in nodes.iter().enumerate(){if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: current source aliases".into());}

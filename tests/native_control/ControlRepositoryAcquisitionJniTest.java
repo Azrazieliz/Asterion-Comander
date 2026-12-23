@@ -597,6 +597,8 @@ public final class ControlRepositoryAcquisitionJniTest {
     private static void originalLexicalSource(ControlCognitionRuntime runtime)throws Exception{
         JSONObject source=NativeControlKernel.call(new JSONObject().put("operation","cognition.language.lexical_knowledge").put("requestId","original-lexical-source-lookup").put("word","employ").put("partOfSpeech","VERB").put("context","Control uses a tool").put("grant",new JSONObject().put("memoryBytes",64L<<20)));
         check(!source.getBoolean("externalModel")&&!source.getBoolean("contextRankingQualified")&&source.getInt("synsets")==107535&&source.getJSONArray("senses").length()>0,"Actual native original word-sense bank unavailable or unqualified rank treated as established");
+        JSONObject ranked=NativeControlKernel.call(new JSONObject().put("operation","cognition.language.contextual_sense").put("requestId","original-contextual-sense-lookup").put("lemma","bank").put("partOfSpeech","NOUN").put("contextTokens",new JSONArray().put("The").put("bank").put("approved").put("the").put("loan").put(".")).put("targetIndex",1).put("grant",new JSONObject().put("memoryBytes",64L<<20)));
+        check("ranked".equals(ranked.opt("state"))&&ranked.getInt("heldCorrectCandidate")==11429&&ranked.getInt("heldCorrectBaseline")==11125&&ranked.getInt("heldTotal")==16906&&!ranked.getBoolean("contextualMeaningEstablished"),"Actual packed native contextual sense model failed independent assessment identity");
         String project="Native source-grounded semantics",chat="original-lexical-source-chat";
         JSONObject request=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project).put("conversation_id",chat).put("language","en");
         JSONObject statement=runtime.converse(new JSONObject(request.toString()).put("objectiveId","lexical-source-original-fact").put("requestId","lexical-source-original-fact").put("text","Control uses memory."),()->false);
@@ -605,11 +607,15 @@ public final class ControlRepositoryAcquisitionJniTest {
         String diagnostic=System.getenv("CONTROL_JNI_LEXICAL_OUTPUT");if(diagnostic!=null&&!diagnostic.isBlank())Files.writeString(java.nio.file.Path.of(diagnostic),novel.toString());
         check("source-semantic-hypothesis".equals(novel.optJSONObject("answers")==null?null:novel.getJSONObject("answers").opt("status")),"Original synonym did not produce source semantic hypotheses: "+novel.opt("answers")+" / "+novel.opt("blocker"));
         JSONArray choices=novel.getJSONObject("context").getJSONObject("discourse").getJSONObject("pendingSourceSemanticHypothesis").getJSONObject("body").getJSONArray("choices");
+        JSONObject graph=novel.getJSONObject("generalObjectiveAnalysis").getJSONObject("originalContextualSenseGraph");
+        check(graph.getInt("rankedTokens")>0&&graph.getBoolean("independentAggregateImprovement")&&!graph.getBoolean("contextualMeaningEstablished"),"Actual native ordinary language did not retain original contextual sense graph");
+        boolean originalRootRank=false;for(int z=0;z<graph.getJSONArray("originalTokens").length();z++){JSONObject row=graph.getJSONArray("originalTokens").getJSONObject(z);if("employ".equals(row.opt("originalSurface"))&&row.getJSONArray("lemmaCandidates").length()>0)originalRootRank=true;}
+        check(originalRootRank,"Original source verb lacked native learned context-sense evidence");
         int selected=-1;
         for(int i=0;i<choices.length();i++){JSONObject h=choices.getJSONObject(i).getJSONObject("hypothesis"),meaning=h.getJSONObject("meaningHypothesis");JSONObject atom=meaning.getJSONArray("atoms").getJSONObject(0);
             if(!"query".equals(meaning.opt("act"))||!"use".equals(atom.opt("predicate"))||!"control".equals(atom.getJSONArray("arguments").optString(0)))continue;
             JSONArray roles=h.getJSONArray("resolvedRoles");for(int k=0;k<roles.length();k++){JSONObject role=roles.getJSONObject(k);JSONObject p=role.optJSONObject("sourceLexicalRelationEvidence");
-                if("source-predicate-synset-hypothesis".equals(role.opt("basis"))&&p!=null&&"employ".equals(p.opt("lemma"))&&"use".equals(p.opt("member"))&&!p.getBoolean("contextualMeaningEstablished"))selected=i+1;}
+                if("source-predicate-synset-hypothesis".equals(role.opt("basis"))&&p!=null&&"employ".equals(p.opt("lemma"))&&"use".equals(p.opt("member"))&&!p.getBoolean("contextualMeaningEstablished")&&p.optJSONObject("sourceContextualSense")!=null&&p.getJSONObject("sourceContextualSense").getBoolean("independentAggregateImprovement"))selected=i+1;}
         }
         check(selected>0,"Original lexical relation was absent from actual native ordinary question proposal: "+choices);
         JSONObject confirmed=runtime.converse(new JSONObject(request.toString()).put("objectiveId","lexical-source-original-confirmation").put("requestId","lexical-source-original-confirmation").put("text","option "+selected),()->false);
