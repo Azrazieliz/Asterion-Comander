@@ -62,6 +62,10 @@ public final class ControlProjectKnowledgeJniTest{
         check(claims(second,root)==claims(first,root),"A new same-project conversation did not reuse native Knowledge");
         JSONObject repeated=question(runtime,project,"knowledge-one");
         check(claims(repeated,root)==claims(first,root),"Repeated same-project query duplicated source claims");
+        check("conditional".equals(first.getJSONObject("answers").opt("status"))&&
+            "conditional".equals(repeated.getJSONObject("answers").opt("status"))&&
+            repeated.getJSONObject("reviewedEvidence").optInt("sourcesIntegrated")==1,
+            "Ordinary saved project continuation lost its exact source attribution");
         JSONObject foreign=question(runtime,"Separate project","knowledge-foreign");
         check(claims(foreign,root)==0,"Project knowledge crossed scope");
         JSONObject mixedRequest=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project)
@@ -80,6 +84,23 @@ public final class ControlProjectKnowledgeJniTest{
         JSONObject mixedAgain=runtime.converseReviewedEvidence(new JSONObject(mixedRequest.toString()).put("objectiveId","reviewed-project-next")
             .put("requestId","reviewed-project-next"),mixedPrior,new JSONArray(),()->true,true,()->false);
         check(claims(mixedAgain,root)==claims(first,root),"Reviewed project follow-up duplicated or lost conditional claims");
+        check("conditional".equals(mixedAgain.getJSONObject("answers").opt("status"))&&
+            mixedAgain.getJSONObject("reviewedEvidence").optInt("sourcesIntegrated")==1,
+            "Reviewed follow-up treated existing live source knowledge as an unattributed guess");
+        JSONObject extra=runtime.execute(new JSONObject().put("operation","source.acquire").put("project",project)
+            .put("content","Nexus reads Knowledge.").put("title","New specification.txt").put("uri","fixture:new-specification").put("retention","project"));
+        String extraRoot=extra.getString("source_id");
+        JSONObject extraAcquired=terminal(tasks(runtime),extra.getString("analysis_task_id")).getJSONObject("result");
+        check(extraAcquired.optBoolean("conditionalClaimsRetained"),"History-off comparison did not have a new eligible source");
+        JSONObject historyOff=runtime.converseReviewedEvidence(new JSONObject(mixedRequest.toString()).put("objectiveId","reviewed-history-off")
+            .put("requestId","reviewed-history-off"),mixedPrior,new JSONArray(),()->true,false,()->false);
+        check("conditional".equals(historyOff.getJSONObject("answers").opt("status"))&&claims(historyOff,root)==claims(first,root)&&
+            claims(historyOff,extraRoot)==0&&historyOff.getJSONObject("reviewedEvidence").optInt("sourcesIntegrated")==1,
+            "History-off source continuation either lost live attribution or opened a new saved source");
+        JSONObject savedAgain=runtime.converseReviewedEvidence(new JSONObject(mixedRequest.toString()).put("objectiveId","reviewed-saved-new")
+            .put("requestId","reviewed-saved-new"),mixedPrior,new JSONArray(),()->true,true,()->false);
+        check(claims(savedAgain,extraRoot)>0&&savedAgain.getJSONObject("reviewedEvidence").optInt("sourcesIntegrated")==2,
+            "The same new source was not admitted when authorized history was enabled");
         JSONObject pinned=cognition(runtime).reviewedContext(project,"knowledge-one");
         check(pinned!=null&&pinned.has("reviewedCanonicalRecord"),"Reviewed canonical context did not retain an exact lease");
         boolean refused=false;try{

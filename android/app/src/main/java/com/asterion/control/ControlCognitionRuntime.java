@@ -965,9 +965,15 @@ public final class ControlCognitionRuntime {
                 throw new SecurityException("reviewed_project_knowledge_model_changed");
             if(priorProjectPins==null&&context!=null&&projectModelRevision.equals(context.opt("modelRevision")))
                 priorProjectPins=context.optJSONArray("projectKnowledgePins");
-            if(useSavedContext){
-                ControlProjectKnowledge.Admission knowledge=ControlProjectKnowledge.prepareReviewed(cognition.metadataSnapshot(),project,projectModelRevision,
-                    ControlNativeCognition.languageSources(model),priorProjectPins,modelTaskId,modelResultDigest,modelDigest);
+            if(useSavedContext||priorProjectPins!=null){
+                // History-off can reuse only pins from the already-live
+                // context. It may not discover any newly saved project source.
+                JSONObject snapshot=cognition.metadataSnapshot();
+                ControlProjectKnowledge.Admission knowledge=useSavedContext?
+                    ControlProjectKnowledge.prepareReviewed(snapshot,project,projectModelRevision,ControlNativeCognition.languageSources(model),
+                        priorProjectPins,modelTaskId,modelResultDigest,modelDigest):
+                    ControlProjectKnowledge.priorReviewed(snapshot,project,projectModelRevision,ControlNativeCognition.languageSources(model),
+                        priorProjectPins,modelTaskId,modelResultDigest,modelDigest);
                 adoptedPins=knowledge.pins();
                 JSONArray combined=new JSONArray();java.util.HashSet<String> roots=new java.util.HashSet<>();
                 for(JSONArray lane:new JSONArray[]{sources,knowledge.evidence()})for(int i=0;lane!=null&&i<lane.length();i++){
@@ -975,11 +981,6 @@ public final class ControlCognitionRuntime {
                     if(roots.add(evidence.getString("sourceRoot")))combined.put(evidence);
                 }
                 request.put("reviewedSources",combined);
-            }else if(priorProjectPins!=null){
-                // History-off may continue its already-live context, but no
-                // additional saved project sources are opened on that basis.
-                ControlProjectKnowledge.validateReviewedPins(cognition.metadataSnapshot(),priorProjectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
-                adoptedPins=priorProjectPins;
             }
         }
         final JSONArray projectPins=adoptedPins;

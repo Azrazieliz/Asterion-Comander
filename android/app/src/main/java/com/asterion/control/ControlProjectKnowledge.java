@@ -105,19 +105,34 @@ final class ControlProjectKnowledge{
     }
     static Admission prepareReviewed(JSONObject snapshot,String project,String modelRevision,Set<String> grammar,JSONArray prior,
                                      String modelTaskId,String resultDigest,String modelDigest)throws Exception{
+        return prepareScoped(snapshot,project,modelRevision,grammar,prior,modelTaskId,resultDigest,modelDigest,true);
+    }
+    static Admission priorReviewed(JSONObject snapshot,String project,String modelRevision,Set<String> grammar,JSONArray prior,
+                                   String modelTaskId,String resultDigest,String modelDigest)throws Exception{
+        return prepareScoped(snapshot,project,modelRevision,grammar,prior,modelTaskId,resultDigest,modelDigest,false);
+    }
+    private static Admission prepareScoped(JSONObject snapshot,String project,String modelRevision,Set<String> grammar,JSONArray prior,
+                                           String modelTaskId,String resultDigest,String modelDigest,boolean admitNew)throws Exception{
         Set<String> roots=validateReviewedPins(snapshot,prior,project,modelRevision,modelTaskId,resultDigest,modelDigest);
         JSONArray newPins=new JSONArray(),evidence=new JSONArray();
-        JSONObject records=snapshot.getJSONObject("records");ArrayList<String> ids=new ArrayList<>();
-        records.keys().forEachRemaining(ids::add);ids.sort(String::compareTo);
+        JSONObject records=snapshot.getJSONObject("records");
         Set<String> priorRecords=new HashSet<>();
         for(int i=0;prior!=null&&i<prior.length();i++)priorRecords.add(prior.getJSONObject(i).getString("recordId"));
+        ArrayList<String> ids=new ArrayList<>();
+        if(admitNew)records.keys().forEachRemaining(ids::add);else ids.addAll(priorRecords);
+        ids.sort(String::compareTo);
         for(String id:ids){
             JSONObject row=records.optJSONObject(id),value=row==null?null:row.optJSONObject("value");
             if(row==null||value==null||!row.optBoolean("active",true)||!PREDICATE.equals(row.opt("predicate"))||
                 !project.equals(row.opt("project"))||!modelRevision.equals(value.opt("modelRevision"))||
-                !("project:"+project).equals(row.opt("scope"))||priorRecords.contains(id)||!modelScope(value,modelTaskId,resultDigest,modelDigest))continue;
+                !("project:"+project).equals(row.opt("scope"))||!modelScope(value,modelTaskId,resultDigest,modelDigest))continue;
             JSONObject pin=verifyRecord(snapshot,row,project,modelRevision);String root=pin.getString("sourceRoot");
-            if(!roots.add(root))throw new SecurityException("conflicting_project_claim_revisions");
+            boolean alreadyPinned=priorRecords.contains(id);
+            if(alreadyPinned?!roots.contains(root):!roots.add(root))throw new SecurityException("conflicting_project_claim_revisions");
+            // Refresh exact conditional witnesses from the validated prior
+            // record as well as newly selected records. Native identity checks
+            // deduplicate facts; a follow-up retains attribution instead of
+            // mistaking its already-known source claims for internal guesses.
             JSONArray facts=value.getJSONArray("facts"),rules=value.getJSONArray("rules");
             validateClaims(facts,root,grammar);validateClaims(rules,root,grammar);
             String descriptor="Retained conditional document claim record "+id+" at "+pin.getString("recordDigest");
@@ -125,7 +140,7 @@ final class ControlProjectKnowledge{
                 .put("sourceSha256",hash(descriptor)).put("kind","retained-conditional-document").put("text",descriptor)
                 .put("grammarSources",new JSONArray(grammar)).put("facts",facts).put("rules",rules)
                 .put("unresolvedSpans",value.optInt("unresolvedSegments",0)));
-            newPins.put(pin);
+            if(!alreadyPinned)newPins.put(pin);
         }
         JSONArray pins=combinePins(prior,newPins);
         return new Admission(evidence,pins,recordIds(pins),Set.copyOf(roots));
