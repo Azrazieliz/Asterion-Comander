@@ -1090,3 +1090,36 @@ val current: State<Entry?> = State(null)
     assert!(links.iter().any(|r|r["kind"]=="kotlin-type-reference"&&r["owner"]==card["id"]&&r["target"]=="Entry"&&r["candidateSymbols"].as_array().is_some_and(|rows|rows.iter().any(|row|row["path"]=="core/Entry.kt"))));
     assert_eq!(indexed["runtimeBindingEstablished"],false);
 }
+
+#[test]
+fn kotlin_nested_collection_values_execute_source_owned_lambda_transforms_and_contracts(){
+    let snapshot=json!({"repositoryId":"owner/kotlin-structured-values","revision":"exact","files":[
+        {"path":"src/main/kotlin/core/Items.kt","source":"package core\nfun clean(names: List<String?>): List<String> = names.filter { it != null }.map { it ?: \"unknown\" }\nfun count(names: List<String?>): Int = names.filter { it != null }.size\nfun first(names: List<String>): String? = names.firstOrNull()\nfun nested(flags: List<List<Boolean>>): List<Boolean> = flags.map { row -> row.contains(true) }\nfun active(values: List<Int>): List<Int> = values.filter { it > 0 }.map { it + 1 }\nfun defaults(): List<String> = listOf(\"ready\", \"pending\")\nfun vacant(): List<String> = emptyList<String>()\n"},
+        {"path":"src/main/kotlin/app/Caller.kt","source":"package app\nimport core.clean as cleanNames\nfun render(names: List<String?>): List<String> = cleanNames(names)\n"},
+        {"path":"src/test/kotlin/core/ItemsTest.kt","source":"package core\nimport kotlin.test.Test\nimport kotlin.test.assertEquals\nclass ItemsTest { @Test fun exact() { assertEquals(listOf(\"B\"), clean(listOf(null, \"B\"))); assertEquals(listOf(\"Q\", \"R\"), clean(listOf(\"Q\", null, \"R\"))) } }\n"}
+    ]});
+    let entry=|path:&str,symbol:&str,types:Value|json!({"language":"kotlin","path":path,"symbol":symbol,"parameterTypes":types});
+    let core=|symbol:&str,types:Value|entry("src/main/kotlin/core/Items.kt",symbol,types);
+    let execute=|entry:Value,input:Value|{let mut q=json!({"operation":"cognition.engineering.repository.execute_workflow","snapshot":snapshot,"entry":entry,"input":input,"grant":{"steps":128,"memoryBytes":256<<20}});for _ in 0..100{let result=execute_cancelable(&q,&stop()).unwrap();if result["complete"]==true{return result;}q["checkpoint"]=result["checkpoint"].clone();}panic!("Structured Kotlin did not settle")};
+    for (entry,input,want) in [
+        (entry("src/main/kotlin/app/Caller.kt","render",json!(["List<String?>"])),json!({"names":[null,"Nexus",null,"Control"]}),json!(["Nexus","Control"])),
+        (core("count",json!(["List<String?>"])),json!({"names":[null,"Nexus",null,"Control"]}),json!(2)),
+        (core("first",json!(["List<String>"])),json!({"names":[]}),Value::Null),
+        (core("first",json!(["List<String>"])),json!({"names":["Files","Nexus"]}),json!("Files")),
+        (core("nested",json!(["List<List<Boolean>>"])),json!({"flags":[[false,true],[],[false]]}),json!([true,false,false])),
+        (core("active",json!(["List<Int>"])),json!({"values":[0,3,-2,7]}),json!([4,8])),
+        (core("defaults",json!([])),json!({}),json!(["ready","pending"])),
+        (core("vacant",json!([])),json!({}),json!([]))
+    ]{let r=execute(entry,input);assert_eq!(r["state"],"repository-computed","{r}");assert_eq!(r["result"],want);}
+    let invalid=execute(core("clean",json!(["List<String?>"])),json!({"names":[12]}));assert_eq!(invalid["sourceExecutionObserved"],false);
+    let mut scan=json!({"operation":"cognition.engineering.repository.contracts","snapshot":snapshot,"entry":core("clean",json!(["List<String?>"])),"grant":{"memoryBytes":256<<20}});
+    let contracts=loop{let r=execute_cancelable(&scan,&stop()).unwrap();if r["complete"]==true{break r;}scan["checkpoint"]=r["checkpoint"].clone();};
+    assert_eq!(contracts["contracts"].as_array().unwrap().len(),2,"{contracts}");
+    let target=core("clean",json!(["List<String?>"]));let linked=execute_cancelable(&json!({"operation":"cognition.engineering.repository.import","snapshot":snapshot,"entry":target}),&stop()).unwrap();
+    let proposal=crate::reasoning::source::kotlin::emit(&linked["originalEntryBinding"],snapshot["files"][0]["source"].as_str().unwrap(),&linked["program"],&linked,&target).unwrap();
+    let reconstructed=proposal["replacementSource"].as_str().unwrap();assert!(reconstructed.contains(".filter")&&reconstructed.contains(".map"));
+    let mut revised=snapshot.clone();revised["revision"]=json!("reconstructed");revised["files"][0]["source"]=json!(reconstructed);
+    let mut replay=json!({"operation":"cognition.engineering.repository.execute_workflow","snapshot":revised,"entry":target,"input":{"names":[null,"held",null,"other"]},"grant":{"steps":128,"memoryBytes":256<<20}});
+    let replayed=loop{let r=execute_cancelable(&replay,&stop()).unwrap();if r["complete"]==true{break r;}replay["checkpoint"]=r["checkpoint"].clone();};
+    assert_eq!(replayed["state"],"repository-computed","{replayed}");assert_eq!(replayed["result"],json!(["held","other"]));
+}

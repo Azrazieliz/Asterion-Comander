@@ -13,18 +13,30 @@ use crate::cognition::engineering::{digest,program,analyze_program,nonempty,requ
 use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 const UNSUPPORTED:&str="E_UNSUPPORTED: outside admitted original Kotlin value semantics";
-#[derive(Clone,Copy,Debug,Eq,PartialEq,Ord,PartialOrd)]
-enum Ty { String, Boolean, Int, NullableString, NullableBoolean, NullableInt, Null }
+#[derive(Clone,Debug,Eq,PartialEq,Ord,PartialOrd)]
+enum Ty { String, Boolean, Int, Null, Nullable(Box<Ty>), List(Box<Ty>) }
 impl Ty {
-    fn parse(x:&str)->Option<Self>{match x{"String"=>Some(Self::String),"Boolean"=>Some(Self::Boolean),"Int"=>Some(Self::Int),"String?"=>Some(Self::NullableString),"Boolean?"=>Some(Self::NullableBoolean),"Int?"=>Some(Self::NullableInt),"Nothing?"=>Some(Self::Null),_=>None}}
-    fn name(self)->&'static str{match self{Self::String=>"String",Self::Boolean=>"Boolean",Self::Int=>"Int",Self::NullableString=>"String?",Self::NullableBoolean=>"Boolean?",Self::NullableInt=>"Int?",Self::Null=>"Nothing?"}}
-    fn nullable(self)->Self{match self{Self::String|Self::NullableString=>Self::NullableString,Self::Boolean|Self::NullableBoolean=>Self::NullableBoolean,Self::Int|Self::NullableInt=>Self::NullableInt,Self::Null=>Self::Null}}
-    fn nonnull(self)->Option<Self>{Some(match self{Self::NullableString=>Self::String,Self::NullableBoolean=>Self::Boolean,Self::NullableInt=>Self::Int,Self::Null=>return None,other=>other})}
-    fn accepts(self,actual:Self)->bool{self==actual||self.nullable()==self&&(actual==Self::Null||self.nonnull()==Some(actual))}
-    fn join(self,other:Self)->Option<Self>{if self.accepts(other){Some(self)}else if other.accepts(self){Some(other)}else if self==Self::Null{Some(other.nullable())}else if other==Self::Null{Some(self.nullable())}else{None}}
-    fn projection(self)->Value{match self{Self::String=>json!({"kind":"string"}),Self::Boolean=>json!({"kind":"boolean"}),Self::Int=>json!({"kind":"integer","minimum":i32::MIN,"maximum":i32::MAX}),Self::Null=>json!({"kind":"null"}),next=>json!({"kind":"union","options":[{"kind":"null"},next.nonnull().unwrap().projection()]})}}
+    fn parse(x:&str)->Option<Self>{
+        if x=="Nothing?"{return Some(Self::Null);}
+        if let Some(inner)=x.strip_suffix('?'){return Some(Self::parse(inner)?.nullable());}
+        if let Some(inner)=x.strip_prefix("List<").and_then(|v|v.strip_suffix('>')){return Some(Self::List(Box::new(Self::parse(inner)?)));}
+        match x{"String"=>Some(Self::String),"Boolean"=>Some(Self::Boolean),"Int"=>Some(Self::Int),_=>None}
+    }
+    fn name(&self)->String{match self{Self::String=>"String".into(),Self::Boolean=>"Boolean".into(),Self::Int=>"Int".into(),Self::Null=>"Nothing?".into(),Self::Nullable(inner)=>format!("{}?",inner.name()),Self::List(inner)=>format!("List<{}>",inner.name())}}
+    fn nullable(&self)->Self{if matches!(self,Self::Nullable(_)|Self::Null){self.clone()}else{Self::Nullable(Box::new(self.clone()))}}
+    fn nonnull(&self)->Option<Self>{Some(match self{Self::Nullable(inner)=>(**inner).clone(),Self::Null=>return None,other=>other.clone()})}
+    fn accepts(&self,actual:&Self)->bool{self==actual||match(self,actual){(Self::Nullable(_),Self::Null)=>true,(Self::Nullable(expected),Self::Nullable(provided))=>expected.accepts(provided),(Self::Nullable(expected),other)=>expected.accepts(other),(Self::List(expected),Self::List(provided))=>expected.accepts(provided),_=>false}}
+    fn join(&self,other:&Self)->Option<Self>{
+        if self.accepts(other){Some(self.clone())}else if other.accepts(self){Some(other.clone())}else if *self==Self::Null{Some(other.nullable())}else if *other==Self::Null{Some(self.nullable())}
+        else if let(Self::List(a),Self::List(b))=(self,other){Some(Self::List(Box::new(a.join(b)?)))}
+        else if matches!(self,Self::Nullable(_))||matches!(other,Self::Nullable(_)){Some(self.nonnull()?.join(&other.nonnull()?)?.nullable())}else{None}
+    }
+    fn projection(&self)->Value{match self{Self::String=>json!({"kind":"string"}),Self::Boolean=>json!({"kind":"boolean"}),Self::Int=>json!({"kind":"integer","minimum":i32::MIN,"maximum":i32::MAX}),Self::Null=>json!({"kind":"null"}),Self::Nullable(inner)=>json!({"kind":"union","options":[{"kind":"null"},inner.projection()]}),Self::List(inner)=>json!({"kind":"array","items":inner.projection()})}}
 }
-fn type_tokens(t:&[Token],at:&mut usize)->Option<Ty>{let mut ty=Ty::parse(word(t,*at))?;*at+=1;if word(t,*at)=="?"{ty=ty.nullable();*at+=1;}Some(ty)}
+fn type_tokens(t:&[Token],at:&mut usize)->Option<Ty>{fn parse(t:&[Token],at:&mut usize,depth:usize)->Option<Ty>{if depth>=256{return None;}
+    let mut ty=if word(t,*at)=="List"&&word(t,*at+1)=="<"{*at+=2;let item=parse(t,at,depth+1)?;if word(t,*at)!=">"{return None;}*at+=1;Ty::List(Box::new(item))}
+        else{let ty=Ty::parse(word(t,*at))?;*at+=1;ty};
+    if word(t,*at)=="?"{ty=ty.nullable();*at+=1;}Some(ty)}parse(t,at,0)}
 #[derive(Clone)]struct Signature { params:Vec<(String,Ty)>, result:Option<Ty>, body:usize,end:usize,block:bool,private:bool,admitted:bool }
 #[derive(Clone)]struct Decl { name:String, index:usize,start:usize,end:usize, top:bool, sig:Option<Signature> }
 #[derive(Clone)]struct Namespace {package:String, imports:Vec<(String,Option<String>,bool)> }
@@ -75,7 +87,8 @@ fn signature(t:&[Token],p:&BTreeMap<usize,usize>,i:usize,top:bool)->Option<(Decl
     // pure linker. Kotlin effectful annotations/receiver/init semantics are
     // not silently treated as ordinary functions.
     let annotated=(0..prefix).rev().take_while(|&j|t[j].line+1>=t[prefix].line&&!matches!(word(t,j),"}"|";"|"fun"|"package"|"import")).any(|j|word(t,j)=="@");
-    let sig=Signature{params,result,body,end,block,private,admitted:top&&supported&&safe_mods&&!annotated&&(!block||result.is_some())&&body<end};
+    let admitted=top&&supported&&safe_mods&&!annotated&&(!block||result.is_some())&&body<end;
+    let sig=Signature{params,result,body,end,block,private,admitted};
     let last=if block{end}else{end.saturating_sub(1).max(close)};Some((Decl{name:n,index,start:prefix,end:last,top,sig:Some(sig)},if block{end+1}else{end}))
 }
 fn declarations(t:&[Token],p:&BTreeMap<usize,usize>)->Vec<Decl>{
@@ -84,7 +97,7 @@ fn declarations(t:&[Token],p:&BTreeMap<usize,usize>)->Vec<Decl>{
         if matches!(word(t,i),"{"|"("|"["){depth+=1;}else if matches!(word(t,i),"}"|")"|"]"){depth=depth.saturating_sub(1);}
     }out
 }
-fn metadata(d:&Decl,ns:&Namespace)->Option<Value>{let sig=d.sig.as_ref().filter(|s|s.admitted)?;Some(json!({"package":ns.package,"parameterTypes":sig.params.iter().map(|(_,ty)|ty.name()).collect::<Vec<_>>(),"parameters":sig.params.iter().map(|(name,ty)|json!({"name":name,"type":ty.name()})).collect::<Vec<_>>(),"returnType":sig.result.map(Ty::name),"topLevel":d.top,"bodyLowered":false}))}
+fn metadata(d:&Decl,ns:&Namespace)->Option<Value>{let sig=d.sig.as_ref().filter(|s|s.admitted)?;Some(json!({"package":ns.package,"parameterTypes":sig.params.iter().map(|(_,ty)|ty.name()).collect::<Vec<_>>(),"parameters":sig.params.iter().map(|(name,ty)|json!({"name":name,"type":ty.name()})).collect::<Vec<_>>(),"returnType":sig.result.as_ref().map(Ty::name),"topLevel":d.top,"bodyLowered":false}))}
 fn declared_name(ns:&Namespace,written:&str)->(Option<String>,&'static str){
     let first=written.split('.').next().unwrap_or("");let suffix=written.strip_prefix(first).unwrap_or("");let imports=ns.imports.iter().filter(|(target,alias,wildcard)|!*wildcard&&alias.as_deref().unwrap_or_else(||target.rsplit('.').next().unwrap_or(""))==first).map(|(target,_,_)|format!("{target}{suffix}")).collect::<BTreeSet<_>>();
     if imports.len()==1{return (imports.into_iter().next(),"explicit-import");}if imports.is_empty()&&written.contains('.')&&first.chars().next().is_some_and(char::is_lowercase){return(Some(written.into()),"written-qualified");}(None,"unresolved")
@@ -152,12 +165,12 @@ pub(super) fn analyze(source:&str,path:&str,revision:Option<&Value>,memory:u64,c
             calls.push(json!({"caller":owner.id,"target":t[i].word,"qualifier":qualifier,"path":path,"line":t[i].line,"evidence":"original Kotlin invocation syntax","resolution":"unresolved"}));}
     }
     let imports=ns.imports.iter().map(|(target,alias,wildcard)|json!({"target":target,"alias":alias,"wildcard":wildcard})).collect::<Vec<_>>();
-    Ok((json!({"path":path,"language":"kotlin","source_sha256":asterion_store::persistence::hash(source.as_bytes()),"revision_claim":revision,"lines":source.lines().count(),"tokens":t.len(),"symbols":rows,"kotlinNamespace":{"package":ns.package,"imports":imports,"compilerBindingEstablished":false},"kotlinSemanticProfile":4,"kotlinTypeReferences":references,"parser":"native Kotlin token/owned declaration and signature analysis","lexicalOnly":false,"semanticQualification":false}),calls,deps))
+    Ok((json!({"path":path,"language":"kotlin","source_sha256":asterion_store::persistence::hash(source.as_bytes()),"revision_claim":revision,"lines":source.lines().count(),"tokens":t.len(),"symbols":rows,"kotlinNamespace":{"package":ns.package,"imports":imports,"compilerBindingEstablished":false},"kotlinSemanticProfile":5,"kotlinTypeReferences":references,"parser":"native Kotlin token/owned declaration and signature analysis","lexicalOnly":false,"semanticQualification":false}),calls,deps))
 }
 #[derive(Clone)]struct Unit<'a>{path:String,sha:String,source:&'a str,ns:Namespace}
 #[derive(Clone)]struct Function{unit:usize,decl:Decl,id:String}
 #[derive(Clone)]struct Expr{ty:Ty,code:Value}
-impl Expr{fn new(ty:Ty,code:Value)->Self{Self{ty,code}}fn expect(self,ty:Ty)->Result<Value,String>{if ty.accepts(self.ty){Ok(self.code)}else{Err("E_TYPE: Kotlin source value type mismatch".into())}}}
+impl Expr{fn new(ty:Ty,code:Value)->Self{Self{ty,code}}fn expect(self,ty:Ty)->Result<Value,String>{if ty.accepts(&self.ty){Ok(self.code)}else{Err("E_TYPE: Kotlin source value type mismatch".into())}}}
 fn constant(value:Value)->Value{json!({"op":"const","value":value})}
 // Guard refinement is valid only for exact immutable lexical values, never
 // arbitrary properties, mutable state, virtual calls or aliased storage.
@@ -185,20 +198,20 @@ fn wrap_int(value:Value,id:&str)->Value{let var=json!({"op":"var","name":id});js
 struct Linker<'a>{units:Vec<Unit<'a>>,functions:Vec<Function>,compiled:BTreeMap<String,Value>,types:BTreeMap<usize,Ty>,active:BTreeSet<usize>,reached:BTreeSet<usize>,routes:Vec<Value>,memory:u64,resident:u64,serial:u64,cancel:&'a AtomicBool}
 impl<'a> Linker<'a>{
     fn compile(&mut self,idx:usize)->Result<Ty,String>{
-        check(self.cancel)?;if let Some(ty)=self.types.get(&idx){return Ok(*ty);}
+        check(self.cancel)?;if let Some(ty)=self.types.get(&idx){return Ok(ty.clone());}
         let f=self.functions[idx].clone();let sig=f.decl.sig.as_ref().filter(|s|s.admitted).ok_or(UNSUPPORTED)?.clone();
         if !self.active.insert(idx){return sig.result.ok_or("E_SCOPE: Kotlin recursive inferred return type requires independent compiler binding".into());}
         let unit=&self.units[f.unit];let source=unit.source;let need=(source.len()as u64).saturating_mul(64);if self.resident.saturating_add(need)>self.memory{return Err("E_RESOURCE: reached Kotlin source syntax memory admission".into());}
         let t=tokens(source,"kotlin",self.cancel)?;if sig.end>t.len()||sig.body>=sig.end{return Err("E_INVARIANT: Kotlin function source span changed".into());}
         self.resident=self.resident.saturating_add(need);
-        let env=sig.params.iter().map(|(name,ty)|(name.clone(),Expr::new(*ty,json!({"op":"var","name":name})))).collect();
+        let env=sig.params.iter().map(|(name,ty)|(name.clone(),Expr::new(ty.clone(),json!({"op":"var","name":name})))).collect();
         let mut parser=Parser{linker:self,idx,t:&t,source,at:sig.body,end:sig.end};
         let expr=if sig.block{parser.sequence(env,true,0)?}else{parser.expr(&env,0,0)?};if parser.at!=sig.end{return Err("E_UNSUPPORTED: unparsed Kotlin source function body".into());}
-        if sig.result.is_some_and(|ty|!ty.accepts(expr.ty)){return Err("E_TYPE: Kotlin declared return type mismatch".into());}
-        let ty=sig.result.unwrap_or(expr.ty);let function=json!({"parameters":sig.params.iter().map(|(name,_)|name).collect::<Vec<_>>(),"body":expr.code});
+        if sig.result.as_ref().is_some_and(|ty|!ty.accepts(&expr.ty)){return Err("E_TYPE: Kotlin declared return type mismatch".into());}
+        let ty=sig.result.clone().unwrap_or_else(||expr.ty.clone());let function=json!({"parameters":sig.params.iter().map(|(name,_)|name).collect::<Vec<_>>(),"body":expr.code});
         self.resident=self.resident.saturating_sub(need).saturating_add(resident_bytes(&function)?.saturating_mul(4));
         if self.resident>self.memory{return Err("E_RESOURCE: Kotlin reached program memory admission".into());}
-        self.compiled.insert(f.id,function);self.types.insert(idx,ty);self.active.remove(&idx);self.reached.insert(idx);Ok(ty)
+        self.compiled.insert(f.id,function);self.types.insert(idx,ty.clone());self.active.remove(&idx);self.reached.insert(idx);Ok(ty)
     }
     fn call(&mut self,caller:usize,target:&str,args:Vec<Expr>)->Result<Expr,String>{
         check(self.cancel)?;let own=self.functions[caller].unit;let ns=&self.units[own].ns;
@@ -212,8 +225,8 @@ impl<'a> Linker<'a>{
         let mut matched=vec![];let mut exact=vec![];for (i,f) in self.functions.iter().enumerate(){if !f.decl.top{continue;}let u=&self.units[f.unit];let qualified=if u.ns.package.is_empty(){f.decl.name.clone()}else{format!("{}.{}",u.ns.package,f.decl.name)};
             if !targets.contains(&qualified){continue;}let Some(sig)=&f.decl.sig else{return Err("E_SCOPE: unresolved Kotlin overload signature".into());};
             if sig.private&&f.unit!=own{continue;}if !sig.admitted{return Err("E_SCOPE: unresolved original Kotlin overload semantics".into());}
-            if sig.params.len()==args.len()&&sig.params.iter().zip(&args).all(|((_,ty),arg)|ty.accepts(arg.ty)){
-                matched.push(i);if sig.params.iter().zip(&args).all(|((_,ty),arg)|*ty==arg.ty){exact.push(i);}
+            if sig.params.len()==args.len()&&sig.params.iter().zip(&args).all(|((_,ty),arg)|ty.accepts(&arg.ty)){
+                matched.push(i);if sig.params.iter().zip(&args).all(|((_,ty),arg)|ty==&arg.ty){exact.push(i);}
             }
         }
         if !exact.is_empty(){matched=exact;}
@@ -222,11 +235,10 @@ impl<'a> Linker<'a>{
         self.routes.push(json!({"fromPath":self.units[from.unit].path,"fromSymbol":from.decl.name,"originalCall":target,"targetPath":self.units[f.unit].path,"targetSymbol":f.decl.name,"qualifiedSymbol":f.id}));
         Ok(Expr::new(ty,json!({"op":"call","name":f.id,"args":args.into_iter().map(|a|a.code).collect::<Vec<_>>() })))
     }
-    fn standard_string_extension(&self,idx:usize,method:&str)->Result<(),String>{
-        if method=="isEmpty"{return Ok(());}
-        let caller=&self.units[self.functions[idx].unit];let standard=format!("kotlin.text.{method}");
+    fn standard_extension(&self,idx:usize,method:&str,package:&str)->Result<(),String>{
+        let caller=&self.units[self.functions[idx].unit];let standard=format!("{package}.{method}");
         for(path,alias,wildcard)in &caller.ns.imports{
-            if *wildcard{if path!="kotlin.text"&&path!="kotlin"{return Err("E_SCOPE: Kotlin extension binding under unresolved wildcard import".into());}}
+            if *wildcard{if path!=package&&path!="kotlin"{return Err("E_SCOPE: Kotlin extension binding under unresolved wildcard import".into());}}
             else if alias.as_deref().unwrap_or_else(||path.rsplit('.').next().unwrap_or(""))==method&&path!=&standard{return Err("E_SCOPE: source-owned Kotlin extension shadows standard value extension".into());}
         }
         for unit in self.units.iter().filter(|u|u.ns.package==caller.ns.package){
@@ -245,6 +257,17 @@ impl<'a> Linker<'a>{
                 }
             }
         }Ok(())
+    }
+    fn standard_list_factory(&self,idx:usize,target:&str)->Option<&'static str>{
+        let ns=&self.units[self.functions[idx].unit].ns;
+        let mut selected=target.to_owned();
+        if !target.contains('.') {for(path,alias,wildcard)in &ns.imports{
+            if *wildcard{if path!="kotlin.collections"&&path!="kotlin"{return None;}}
+            else if alias.as_deref().unwrap_or_else(||path.rsplit('.').next().unwrap_or(""))==target{selected=path.clone();}
+        }}
+        let kind=match selected.as_str(){"listOf"|"kotlin.collections.listOf"=>"listOf","emptyList"|"kotlin.collections.emptyList"=>"emptyList",_=>return None};
+        if self.functions.iter().any(|f|f.decl.name==kind&&(self.units[f.unit].ns.package==ns.package||self.units[f.unit].ns.package=="kotlin.collections")){return None;}
+        Some(kind)
     }
     fn unique(&mut self)->Result<String,String>{self.serial=self.serial.checked_add(1).ok_or("E_RESOURCE: Kotlin lexical binding identity")?;Ok(format!("kotlin-local:{}",self.serial))}
 }
@@ -271,7 +294,7 @@ impl Parser<'_,'_>{
     }
     fn primary(&mut self,env:&BTreeMap<String,Expr>,depth:usize)->Result<Expr,String>{
         self.check(depth)?;
-        if self.take("if"){self.must("(")?;let cond=self.expr(env,0,depth+1)?.expect(Ty::Boolean)?;self.must(")")?;let yes=self.branch(&refined_env(env,&cond,true),depth+1)?;self.must("else")?;let no=self.branch(&refined_env(env,&cond,false),depth+1)?;let ty=yes.ty.join(no.ty).ok_or("E_TYPE: Kotlin branch types have no admitted common value type")?;return Ok(Expr::new(ty,json!({"op":"if","condition":cond,"then":yes.expect(ty)?,"else":no.expect(ty)?})));}
+        if self.take("if"){self.must("(")?;let cond=self.expr(env,0,depth+1)?.expect(Ty::Boolean)?;self.must(")")?;let yes=self.branch(&refined_env(env,&cond,true),depth+1)?;self.must("else")?;let no=self.branch(&refined_env(env,&cond,false),depth+1)?;let ty=yes.ty.join(&no.ty).ok_or("E_TYPE: Kotlin branch types have no admitted common value type")?;return Ok(Expr::new(ty.clone(),json!({"op":"if","condition":cond,"then":yes.expect(ty.clone())?,"else":no.expect(ty)?})));}
         if self.take("("){let value=self.expr(env,0,depth+1)?;self.must(")")?;return Ok(value);}
         if self.take("!"){return Ok(Expr::new(Ty::Boolean,json!({"op":"not","value":self.postfix(env,depth+1)?.expect(Ty::Boolean)?})));}
         if self.take("-"){if let Some(n)=self.digits()?{let value=i32::try_from(-n).map_err(|_|"E_TYPE: Kotlin Int literal range")?;return Ok(Expr::new(Ty::Int,constant(json!(value))));}let value=self.postfix(env,depth+1)?.expect(Ty::Int)?;let id=self.linker.unique()?;return Ok(Expr::new(Ty::Int,wrap_int(int("sub",constant(json!(0)),value),&id)));}
@@ -280,26 +303,71 @@ impl Parser<'_,'_>{
         if self.take("null"){return Ok(Expr::new(Ty::Null,constant(Value::Null)));}
         if self.peek()=="<literal>"{return self.string(env);}
         let mut id=self.ident()?;if env.contains_key(&id){return Ok(env.get(&id).unwrap().clone());}while self.take("."){id.push('.');id.push_str(&self.ident()?);}
+        let factory=self.linker.standard_list_factory(self.idx,&id);let explicit=if factory.is_some()&&self.take("<"){let ty=type_tokens(self.t,&mut self.at).ok_or(UNSUPPORTED)?;self.must(">")?;Some(ty)}else{None};
         if self.take("("){if id.split('.').next().is_some_and(|name|env.contains_key(name)){return Err("E_SCOPE: Kotlin member dispatch not admitted as a top-level function".into());}
-            let mut args=vec![];if !self.take(")"){loop{args.push(self.expr(env,0,depth+1)?);if self.take(")"){break;}self.must(",")?;if self.take(")"){break;}}}return self.linker.call(self.idx,&id,args);}
+            let mut args=vec![];if !self.take(")"){loop{args.push(self.expr(env,0,depth+1)?);if self.take(")"){break;}self.must(",")?;if self.take(")"){break;}}}
+            if let Some(factory)=factory{
+                if factory=="emptyList"&&!args.is_empty(){return Err("E_TYPE: Kotlin emptyList arguments".into());}
+                let item=if let Some(explicit)=explicit{explicit}else{let mut kinds=args.iter().map(|arg|arg.ty.clone());let mut inferred=kinds.next().ok_or("E_UNSUPPORTED: empty Kotlin collection needs an admitted explicit element type")?;for next in kinds{inferred=inferred.join(&next).ok_or("E_TYPE: Kotlin collection elements have no admitted common type")?;}inferred};
+                if args.iter().any(|arg|!item.accepts(&arg.ty)){return Err("E_TYPE: Kotlin collection element type mismatch".into());}
+                return Ok(Expr::new(Ty::List(Box::new(item)),json!({"op":"array","items":args.into_iter().map(|arg|arg.code).collect::<Vec<_>>()})));
+            }
+            return self.linker.call(self.idx,&id,args);}
         env.get(&id).cloned().ok_or_else(||format!("E_SCOPE: Kotlin unbound source value {id}"))
     }
     fn null_test(code:Value)->Value{json!({"op":"compare","operator":"in","args":[code,{"op":"array","items":[constant(Value::Null)]}]})}
     fn postfix(&mut self,env:&BTreeMap<String,Expr>,depth:usize)->Result<Expr,String>{
         let mut value=self.primary(env,depth+1)?;
-        loop{let safe=self.peek()=="?"&&word(self.t,self.at+1)==".";if safe{self.at+=2;}else if !self.take("."){break;}
-            let method=self.ident()?;self.must("(")?;self.must(")")?;
-            if !matches!(method.as_str(),"isEmpty"|"isNotEmpty"|"isNullOrEmpty"){return Err("E_UNSUPPORTED: Kotlin member is not an admitted original value operation".into());}
-            self.linker.standard_string_extension(self.idx,&method)?;
-            let base=value.ty.nonnull().ok_or(UNSUPPORTED)?;if base!=Ty::String{return Err("E_TYPE: Kotlin String member receiver".into());}
-            if !safe&&value.ty==Ty::NullableString&&method!="isNullOrEmpty"{return Err("E_TYPE: nullable Kotlin receiver requires safe access".into());}
+        loop{
+            if self.take("["){
+                let Ty::List(item)=&value.ty else{return Err("E_TYPE: Kotlin indexed receiver must be an admitted immutable List".into());};
+                let item=(**item).clone();let index=self.expr(env,0,depth+1)?.expect(Ty::Int)?;self.must("]")?;
+                value=Expr::new(item,json!({"op":"at","value":value.code,"key":index}));continue;
+            }
+            let safe=self.peek()=="?"&&word(self.t,self.at+1)==".";if safe{self.at+=2;}else if !self.take("."){break;}
+            let method=self.ident()?;let base=value.ty.nonnull().ok_or(UNSUPPORTED)?;
+            if !safe&&value.ty!=base&&!(base==Ty::String&&method=="isNullOrEmpty"){return Err("E_TYPE: nullable Kotlin receiver requires safe access".into());}
             let id=self.linker.unique()?;let var=json!({"op":"var","name":id});
-            let empty=json!({"op":"compare","operator":"in","args":[var.clone(),{"op":"array","items":[constant(json!(""))]}]});
-            let action=if method=="isNotEmpty"{json!({"op":"not","value":empty})}else{empty};
-            let body=if safe{json!({"op":"if","condition":Self::null_test(var),"then":constant(Value::Null),"else":action})}
-                else if method=="isNullOrEmpty"&&value.ty==Ty::NullableString{json!({"op":"if","condition":Self::null_test(var),"then":constant(json!(true)),"else":action})}
-                else{action};
-            value=Expr::new(if safe{Ty::NullableBoolean}else{Ty::Boolean},json!({"op":"let","bindings":[{"name":id,"value":value.code}],"body":body}));
+            let (result,action)=match base{
+                Ty::String=>{
+                    if !matches!(method.as_str(),"isEmpty"|"isNotEmpty"|"isNullOrEmpty"){return Err("E_UNSUPPORTED: Kotlin String member not admitted".into());}
+                    if method!="isEmpty"{self.linker.standard_extension(self.idx,&method,"kotlin.text")?;}
+                    self.must("(")?;self.must(")")?;
+                    let empty=json!({"op":"compare","operator":"in","args":[var.clone(),{"op":"array","items":[constant(json!(""))]}]});
+                    let action=if method=="isNotEmpty"{json!({"op":"not","value":empty})}else{empty};
+                    let body=if !safe&&method=="isNullOrEmpty"&&value.ty!=Ty::String{json!({"op":"if","condition":Self::null_test(var.clone()),"then":constant(json!(true)),"else":action})}else{action};
+                    (Ty::Boolean,body)
+                },
+                Ty::List(item)=>{
+                    let length=json!({"op":"length","value":var.clone()});
+                    let empty=json!({"op":"compare","operator":"eq","numeric":"exact-real","args":[length.clone(),constant(json!(0))]});
+                    match method.as_str(){
+                        "size"=>(Ty::Int,length),
+                        "isEmpty"=>{self.must("(")?;self.must(")")?;(Ty::Boolean,empty)},
+                        "isNotEmpty"=>{self.linker.standard_extension(self.idx,&method,"kotlin.collections")?;self.must("(")?;self.must(")")?;(Ty::Boolean,json!({"op":"not","value":empty}))},
+                        "get"=>{self.must("(")?;let index=self.expr(env,0,depth+1)?.expect(Ty::Int)?;self.must(")")?;((*item).clone(),json!({"op":"at","value":var.clone(),"key":index}))},
+                        "contains"=>{self.must("(")?;let argument=self.expr(env,0,depth+1)?.expect((*item).clone())?;self.must(")")?;(Ty::Boolean,json!({"op":"compare","operator":"in","args":[argument,var.clone()]}))},
+                        "firstOrNull"|"lastOrNull"=>{
+                            self.linker.standard_extension(self.idx,&method,"kotlin.collections")?;self.must("(")?;self.must(")")?;
+                            let index=if method=="firstOrNull"{constant(json!(0))}else{int("sub",length,constant(json!(1)))};
+                            (item.nullable(),json!({"op":"if","condition":empty,"then":constant(Value::Null),"else":{"op":"at","value":var.clone(),"key":index}}))
+                        },
+                        "map"|"filter"=>{
+                            self.linker.standard_extension(self.idx,&method,"kotlin.collections")?;
+                            let paren=self.take("(");self.must("{")?;
+                            let parameter=if self.t.get(self.at).is_some_and(|token|token.identifier)&&word(self.t,self.at+1)=="-"&&word(self.t,self.at+2)==">"{let name=self.ident()?;self.at+=2;name}else{"it".into()};
+                            let binding=self.linker.unique()?;let mut local=env.clone();local.insert(parameter,Expr::new((*item).clone(),json!({"op":"var","name":binding})));
+                            let body=self.sequence(local,false,depth+1)?;self.must("}")?;if paren{self.must(")")?;}
+                            if method=="filter"{(Ty::List(item),json!({"op":"filter","value":var.clone(),"itemName":binding,"body":body.expect(Ty::Boolean)?}))}
+                            else{(Ty::List(Box::new(body.ty.clone())),json!({"op":"map","value":var.clone(),"itemName":binding,"body":body.code}))}
+                        },
+                        _=>return Err("E_UNSUPPORTED: Kotlin List operation not admitted".into()),
+                    }
+                },
+                _=>return Err("E_UNSUPPORTED: Kotlin member receiver type".into()),
+            };
+            let body=if safe{json!({"op":"if","condition":Self::null_test(var),"then":constant(Value::Null),"else":action})}else{action};
+            value=Expr::new(if safe{result.nullable()}else{result},json!({"op":"let","bindings":[{"name":id,"value":value.code}],"body":body}));
         }Ok(value)
     }
     fn operator(&mut self)->Option<(&'static str,u8)>{let a=self.peek();let b=if self.at+1<self.end{word(self.t,self.at+1)}else{""};let (op,priority,len)=match(a,b){
@@ -309,8 +377,8 @@ impl Parser<'_,'_>{
         loop{let save=self.at;let Some((op,priority))=self.operator()else{break;};if priority<min{self.at=save;break;}let refined=match op{"and"=>Some(refined_env(env,&left.code,true)),"or"=>Some(refined_env(env,&left.code,false)),_=>None};let right=self.expr(refined.as_ref().unwrap_or(env),if op=="elvis"{priority}else{priority+1},depth+1)?;
             left=match op{
                 "and"|"or"=>Expr::new(Ty::Boolean,json!({"op":"if","condition":left.expect(Ty::Boolean)?,"then":if op=="and"{right.clone().expect(Ty::Boolean)?}else{constant(json!(true))},"else":if op=="or"{right.expect(Ty::Boolean)?}else{constant(json!(false))}})),
-                "elvis"=>{let ty=if left.ty==Ty::Null{right.ty}else{left.ty.nonnull().ok_or(UNSUPPORTED)?.join(right.ty).ok_or("E_TYPE: Kotlin Elvis operands have no admitted common type")?};let id=self.linker.unique()?;let var=json!({"op":"var","name":id});Expr::new(ty,json!({"op":"let","bindings":[{"name":id,"value":left.code}],"body":{"op":"if","condition":Self::null_test(var.clone()),"then":right.code,"else":var}}))},
-                "eq"|"ne"=>{let ty=left.ty.join(right.ty).ok_or("E_TYPE: Kotlin comparison has no admitted common type")?;let a=left.expect(ty)?;let b=right.expect(ty)?;let cmp=json!({"op":"compare","operator":"in","args":[a,{"op":"array","items":[b]}]});Expr::new(Ty::Boolean,if op=="eq"{cmp}else{json!({"op":"not","value":cmp})})},
+                "elvis"=>{let ty=if left.ty==Ty::Null{right.ty.clone()}else{left.ty.nonnull().ok_or(UNSUPPORTED)?.join(&right.ty).ok_or("E_TYPE: Kotlin Elvis operands have no admitted common type")?};let id=self.linker.unique()?;let var=json!({"op":"var","name":id});Expr::new(ty,json!({"op":"let","bindings":[{"name":id,"value":left.code}],"body":{"op":"if","condition":Self::null_test(var.clone()),"then":right.code,"else":var}}))},
+                "eq"|"ne"=>{let ty=left.ty.join(&right.ty).ok_or("E_TYPE: Kotlin comparison has no admitted common type")?;let a=left.expect(ty.clone())?;let b=right.expect(ty)?;let cmp=json!({"op":"compare","operator":"in","args":[a,{"op":"array","items":[b]}]});Expr::new(Ty::Boolean,if op=="eq"{cmp}else{json!({"op":"not","value":cmp})})},
                 "lt"|"le"|"gt"|"ge"=>Expr::new(Ty::Boolean,json!({"op":"compare","operator":op,"numeric":"exact-real","args":[left.expect(Ty::Int)?,right.expect(Ty::Int)?]})),
                 "add" if left.ty==Ty::String&&right.ty==Ty::String=>Expr::new(Ty::String,json!({"op":"concat","args":[left.code,right.code]})),
                 "rem"=>{let a=left.expect(Ty::Int)?;let b=right.expect(Ty::Int)?;let aid=self.linker.unique()?;let bid=self.linker.unique()?;let av=json!({"op":"var","name":aid});let bv=json!({"op":"var","name":bid});Expr::new(Ty::Int,json!({"op":"let","bindings":[{"name":aid,"value":a},{"name":bid,"value":b}],"body":int("sub",av.clone(),int("mul",int("div",av,bv.clone()),bv))}))},
@@ -320,9 +388,9 @@ impl Parser<'_,'_>{
     fn branch(&mut self,env:&BTreeMap<String,Expr>,depth:usize)->Result<Expr,String>{if self.take("{"){let value=self.sequence(env.clone(),false,depth+1)?;self.must("}")?;Ok(value)}else{self.expr(env,0,depth+1)}}
     fn sequence(&mut self,mut env:BTreeMap<String,Expr>,return_required:bool,depth:usize)->Result<Expr,String>{self.check(depth)?;
         if self.take("val"){let name=self.ident()?;if env.contains_key(&name){return Err("E_SCOPE: Kotlin local shadowing requires exact lexical binding".into());}let declared=if self.take(":"){Some(type_tokens(self.t,&mut self.at).ok_or(UNSUPPORTED)?)}else{None};self.must("=")?;let value=self.expr(&env,0,depth+1)?;
-            if declared.is_some_and(|ty|!ty.accepts(value.ty)){return Err("E_TYPE: Kotlin immutable binding type mismatch".into());}
+            if declared.as_ref().is_some_and(|ty|!ty.accepts(&value.ty)){return Err("E_TYPE: Kotlin immutable binding type mismatch".into());}
             if !self.take(";")&&self.at>0&&self.at<self.end&&self.t[self.at].line==self.t[self.at-1].line{return Err("E_SOURCE: Kotlin local statement boundary".into());}
-            let native=self.linker.unique()?;let ty=declared.unwrap_or(value.ty);env.insert(name,Expr::new(ty,json!({"op":"var","name":native})));let rest=self.sequence(env,return_required,depth+1)?;return Ok(Expr::new(rest.ty,json!({"op":"let","bindings":[{"name":native,"value":value.code}],"body":rest.code})));}
+            let native=self.linker.unique()?;let ty=declared.unwrap_or_else(||value.ty.clone());env.insert(name,Expr::new(ty,json!({"op":"var","name":native})));let rest=self.sequence(env,return_required,depth+1)?;return Ok(Expr::new(rest.ty,json!({"op":"let","bindings":[{"name":native,"value":value.code}],"body":rest.code})));}
         let has_return=self.take("return");if return_required&&!has_return{return Err("E_UNSUPPORTED: Kotlin block-bodied value function needs an explicit return".into());}if !return_required&&has_return{return Err("E_UNSUPPORTED: nonlocal return inside Kotlin value expression".into());}
         let v=self.expr(&env,0,depth+1)?;self.take(";");Ok(v)
     }
@@ -336,14 +404,14 @@ pub(crate) fn import(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if row.get("sha256").is_some_and(|pin|pin!=&json!(sha)){return Err("E_REVISION: original Kotlin source bytes changed".into());}manifest.push(json!({"path":source_path,"sourceSha256":sha}));if !source_path.ends_with(".kt"){continue;}
         let need=(source.len()as u64).saturating_mul(64);if resident.saturating_add(need)>memory{return Err("E_RESOURCE: Kotlin source namespace admission".into());}
         let t=tokens(source,"kotlin",cancel)?;let p=pairs(&t)?;let ns=namespace(&t)?;
-        if ns.imports.iter().any(|(path,alias,wildcard)|!wildcard&&Ty::parse(alias.as_deref().unwrap_or_else(||path.rsplit('.').next().unwrap_or(""))).is_some()&&!matches!(path.as_str(),"kotlin.String"|"kotlin.Boolean"|"kotlin.Int"))||
-            t.iter().enumerate().any(|(i,tok)|matches!(tok.word.as_str(),"class"|"interface"|"object"|"typealias")&&Ty::parse(word(&t,i+1)).is_some()){
+        if ns.imports.iter().any(|(path,alias,wildcard)|!wildcard&&(Ty::parse(alias.as_deref().unwrap_or_else(||path.rsplit('.').next().unwrap_or(""))).is_some()||alias.as_deref().unwrap_or_else(||path.rsplit('.').next().unwrap_or(""))=="List")&&!matches!(path.as_str(),"kotlin.String"|"kotlin.Boolean"|"kotlin.Int"|"kotlin.collections.List"))||
+            t.iter().enumerate().any(|(i,tok)|matches!(tok.word.as_str(),"class"|"interface"|"object"|"typealias")&&(Ty::parse(word(&t,i+1)).is_some()||word(&t,i+1)=="List")){
             return Err("E_SCOPE: Kotlin built-in value type ownership shadowed in selected source".into());
         }
         let unit=units.len();for d in declarations(&t,&p){if !d.top{continue;}let id=format!("kotlin:{}:{}:{}",source_path,t[d.index].byte,d.name);functions.push(Function{unit,decl:d,id});}
         resident=resident.saturating_add((t.len()as u64).saturating_mul(4));if resident>memory{return Err("E_RESOURCE: Kotlin declarations memory admission".into());}units.push(Unit{path:source_path,sha,source,ns});
     }
-    manifest.sort_by_key(|row|row["path"].as_str().unwrap_or("").to_owned());let selected=functions.iter().enumerate().filter(|(_,f)|units[f.unit].path==path&&f.decl.name==symbol_name&&f.decl.sig.as_ref().is_some_and(|sig|sig.admitted&&sig.params.iter().map(|(_,ty)|*ty).eq(params.iter().copied()))).map(|(i,_)|i).collect::<Vec<_>>();
+    manifest.sort_by_key(|row|row["path"].as_str().unwrap_or("").to_owned());let selected=functions.iter().enumerate().filter(|(_,f)|units[f.unit].path==path&&f.decl.name==symbol_name&&f.decl.sig.as_ref().is_some_and(|sig|sig.admitted&&sig.params.iter().map(|(_,ty)|ty.clone()).eq(params.iter().cloned()))).map(|(i,_)|i).collect::<Vec<_>>();
     if selected.len()!=1{return Err("E_SCOPE: unique exact admitted Kotlin source entry required".into());}let root=selected[0];let f=functions[root].clone();let sig=f.decl.sig.as_ref().unwrap().clone();let mut linker=Linker{units,functions,compiled:BTreeMap::new(),types:BTreeMap::new(),active:BTreeSet::new(),reached:BTreeSet::new(),routes:vec![],memory,resident,serial:0,cancel};
     let declaration_bindings=linker.functions.iter().map(|f|{let u=&linker.units[f.unit];let sig=f.decl.sig.as_ref();json!({"path":u.path,"sourceSha256":u.sha,"symbol":f.decl.name,"qualified":if u.ns.package.is_empty(){f.decl.name.clone()}else{format!("{}.{}",u.ns.package,f.decl.name)},"private":sig.is_some_and(|s|s.private),"admitted":sig.is_some_and(|s|s.admitted),"parameterTypes":sig.map(|s|s.params.iter().map(|(_,ty)|ty.name()).collect::<Vec<_>>()),"parameters":sig.map(|s|s.params.iter().map(|(name,ty)|json!({"name":name,"type":ty.name()})).collect::<Vec<_>>())})}).collect::<Vec<_>>();
     if linker.resident.saturating_add(resident_bytes(&json!(declaration_bindings))?.saturating_mul(4))>memory{return Err("E_RESOURCE: Kotlin declaration binding catalog admission".into());}

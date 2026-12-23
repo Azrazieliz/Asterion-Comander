@@ -1067,13 +1067,14 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut state=if let Some(cp)=request.get("checkpoint"){
         if cp["digest"]!=digest("control.engineering.repository-index-checkpoint",&cp["state"])?{return Err("E_INTEGRITY: repository index checkpoint".into());}
         let mut state:RepositoryIndex=serde_json::from_value(cp["state"].clone()).map_err(|e|format!("E_CHECKPOINT: repository index: {e}"))?;
+        let gradle_available_before=state.units.iter().any(|unit|unit["file"]["gradleStructure"]["kind"]=="settings");
         if state.schema!="asterion.control.repository-index/1"||state.snapshot_digest!=snapshot_digest||state.manifest!=manifest
             ||state.repository_id!=repository_id||state.revision!=revision||state.cursor>manifest.len()
             ||state.units.len()!=state.cursor||state.links.len()!=state.link_cursor
             ||state.work!=(state.cursor.saturating_add(state.link_cursor) as u64).saturating_add(state.reindexed_units)
             ||state.kotlin_reindex.windows(2).any(|pair|pair[0]>=pair[1])||state.kotlin_reindex.iter().any(|&i|i>=state.cursor)
             ||state.units.iter().zip(&state.manifest).any(|(unit,pin)|unit["path"]!=pin["path"]||unit["sourceSha256"]!=pin["sourceSha256"]||unit["language"]!=pin["language"]||unit["module"]!=pin["module"])
-            ||state.link_cursor>state.units.iter().map(|u|index_links(u,state.units.iter().any(|unit|unit["file"]["gradleStructure"]["kind"]=="settings")).count()).sum::<usize>()
+            ||state.link_cursor>state.units.iter().map(|u|index_links(u,gradle_available_before).count()).sum::<usize>()
             ||(state.cursor<manifest.len()&&state.link_cursor!=0){
             return Err("E_REVISION: repository index continuation inputs changed".into());
         }
@@ -1120,9 +1121,15 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             if state.units.iter().any(|u|u["file"]["gradleStructure"]["kind"]=="settings"){
                 state.prior_legacy_work=state.prior_legacy_work.saturating_add(state.link_cursor as u64);state.work=state.work.saturating_sub(state.link_cursor as u64);state.link_cursor=0;state.links.clear();
             }state.structural_profile=8;
-        }else if state.structural_profile!=8{return Err("E_REVISION: unsupported repository structural index profile".into());}
+        }
+        if state.structural_profile==8{
+            let stale=state.units.iter().enumerate().filter(|(_,u)|u["language"]=="kotlin"&&u["file"]["kotlinSemanticProfile"]!=5).map(|(i,_)|i).collect::<Vec<_>>();
+            state.kotlin_reindex.extend(stale);state.kotlin_reindex.sort_unstable();state.kotlin_reindex.dedup();
+            if !state.kotlin_reindex.is_empty(){state.prior_legacy_work=state.prior_legacy_work.saturating_add(state.link_cursor as u64);state.work=state.work.saturating_sub(state.link_cursor as u64);state.link_cursor=0;state.links.clear();}
+            state.structural_profile=9;
+        }else if state.structural_profile!=9{return Err("E_REVISION: unsupported repository structural index profile".into());}
         state
-    }else{RepositoryIndex{schema:"asterion.control.repository-index/1".into(),repository_id,revision,snapshot_digest,manifest,cursor:0,units:vec![],link_cursor:0,links:vec![],work:0,structural_profile:8,prior_legacy_work:0,kotlin_reindex:vec![],reindexed_units:0}};
+    }else{RepositoryIndex{schema:"asterion.control.repository-index/1".into(),repository_id,revision,snapshot_digest,manifest,cursor:0,units:vec![],link_cursor:0,links:vec![],work:0,structural_profile:9,prior_legacy_work:0,kotlin_reindex:vec![],reindexed_units:0}};
     let start=state.work;let reindexed_before=state.reindexed_units;let mut blocker=Value::Null;
     let mut resident=super::resident_bytes(&serde_json::to_value(&state).map_err(|e|e.to_string())?)?.saturating_mul(4).saturating_add(snapshot_bytes);
     // Only the incompatible Kotlin units are reacquired; previously

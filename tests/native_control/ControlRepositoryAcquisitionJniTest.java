@@ -384,7 +384,7 @@ public final class ControlRepositoryAcquisitionJniTest {
     }
     private static void retainedKotlinSource(ControlCognitionRuntime runtime)throws Exception{
         var core=source(runtime,"src/main/kotlin/core/Policy.kt","","package app.core\nfun step(count: Int): Int = count + 1\n");
-        var state=source(runtime,"src/main/kotlin/ui/State.kt","","package app.ui\nimport app.core.step as advance\nfun next(count: Int): Int = advance(count)\nfun tag(ready: Boolean, name: String): String {\n val prefix = if (ready) \"Ready: \" else \"Wait: \"\n return \"$prefix$name\"\n}\nfun display(value: String?): String = value ?: \"Missing\"\n");
+        var state=source(runtime,"src/main/kotlin/ui/State.kt","","package app.ui\nimport app.core.step as advance\nfun next(count: Int): Int = advance(count)\nfun tag(ready: Boolean, name: String): String {\n val prefix = if (ready) \"Ready: \" else \"Wait: \"\n return \"$prefix$name\"\n}\nfun display(value: String?): String = value ?: \"Missing\"\nfun cleaned(values: List<String?>): List<String> = values.filter { it != null }.map { it ?: \"missing\" }\n");
         ControlCognitiveTasks work=tasks(runtime);String index=runtime.submitRetainedRepository("Repository integration","owner/kotlin-app","original-kotlin",List.of(core,state));
         JSONObject indexed=await(work,index).getJSONObject("result");String digest=indexed.getString("snapshotDigest");
         JSONObject entry=new JSONObject().put("language","kotlin").put("path",state.path()).put("symbol","next").put("parameterTypes",new JSONArray().put("Int"));
@@ -399,6 +399,12 @@ public final class ControlRepositoryAcquisitionJniTest {
         check(nullableParams!=null&&"String?".equals(nullableParams.getJSONObject(0).opt("type")),"Native Work lost the original Kotlin nullable type");
         String nullRun=runtime.submitRepositoryExecution(index,digest,nullable,new JSONObject().put("value",JSONObject.NULL));JSONObject nullResult=await(work,nullRun).getJSONObject("result");
         check("repository-computed".equals(nullResult.opt("state"))&&"Missing".equals(nullResult.opt("result"))&&!nullResult.getBoolean("ambientCodeExecuted"),"Actual retained Kotlin null/Elvis semantics did not execute");
+        JSONObject collection=new JSONObject().put("language","kotlin").put("path",state.path()).put("symbol","cleaned").put("parameterTypes",new JSONArray().put("List<String?>"));
+        JSONArray collectionParams=ControlRepositoryAcquisition.typedEntryParameters(indexed,collection);
+        check(collectionParams!=null&&"List<String?>".equals(collectionParams.getJSONObject(0).opt("type")),"Native Work lost typed original Kotlin collection shape");
+        String collectionRun=runtime.submitRepositoryExecution(index,digest,collection,new JSONObject().put("values",new JSONArray().put("Nexus").put(JSONObject.NULL).put("Files")));
+        JSONObject collectionResult=await(work,collectionRun).getJSONObject("result");
+        check("repository-computed".equals(collectionResult.opt("state"))&&new JSONArray().put("Nexus").put("Files").toString().equals(collectionResult.getJSONArray("result").toString())&&!collectionResult.getBoolean("ambientCodeExecuted"),"Actual retained Kotlin collection lambda computation failed");
         JSONObject tag=new JSONObject().put("language","kotlin").put("path",state.path()).put("symbol","tag").put("parameterTypes",new JSONArray().put("Boolean").put("String"));
         String labelRun=runtime.submitRepositoryExecution(index,digest,tag,new JSONObject().put("ready",true).put("name","Nexus"));JSONObject label=await(work,labelRun).getJSONObject("result");
         check("repository-computed".equals(label.opt("state"))&&"Ready: Nexus".equals(label.opt("result")),"Actual Kotlin source local values, conditional selection and string template were not computed");
@@ -434,7 +440,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         var coreBuild=source(runtime,"core/build.gradle.kts","","plugins { id(\"org.jetbrains.kotlin.jvm\") }\n");
         var work=tasks(runtime);String index=runtime.submitRetainedRepository("Repository integration","owner/android-kotlin-app","declared-original",List.of(settings,build,main,core,coreBuild,model,bundle));
         JSONObject indexed=await(work,index).getJSONObject("result");
-        check(indexed.getBoolean("complete")&&indexed.getJSONObject("progress").getInt("structuralProfile")==8,"Native Android structure did not finish exact source indexing");
+        check(indexed.getBoolean("complete")&&indexed.getJSONObject("progress").getInt("structuralProfile")==9,"Native Android structure did not finish exact source indexing");
         var reviewed=runtime.reviewedRepository("Repository integration",index,indexed.getString("snapshotDigest"));
         String evidence=reviewed.evidence().toString();
         check(evidence.contains("gradle_android_setting")&&evidence.contains("gradle_project_dependency")&&evidence.contains("gradle_includes_module"),"Original Gradle module and Android declarations did not reach reviewed Work evidence");
