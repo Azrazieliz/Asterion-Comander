@@ -157,8 +157,29 @@ final class DetachHost {
             check(original.equals(research.researchOriginalQuestion("proposal",digest)),"Capture preparation replaced the original objective with an option label");
             check("Option 1".equals(research.researchOriginalQuestion("proposal","")),"Legacy adjacent direct question was not preserved");
             check(research.researchOriginalQuestion("different",digest)==null,"Stale reply could resume a different research target");
+            var proposal=research.messages.get(3);proposal.reviewedEvidence=true;proposal.reviewedResearchQuery="Control observed objects";proposal.reviewedResearchQuestionSha256=digest;
+            check(!research.prepareResearchDraft("different",digest)&&research.draft().isEmpty(),"Stale proposal installed a replay draft");
+            check(research.prepareResearchDraft("proposal",digest)&&research.preparedResearchMessage()==proposal&&original.equals(research.draft()),"Exact research reply and original objective were not bound to the prepared draft");
+            proposal.reviewedResearchQuery="";
+            check(research.preparedResearchMessage()==null&&!research.preparedResearchReply.isEmpty(),"Revoked source anchor became an ordinary draft");
+            proposal.reviewedResearchQuery="Control observed objects";
+            research.replaceDraft("A different question");
+            check(research.preparedResearchReply.isEmpty()&&research.preparedResearchMessage()==null,"Deliberately edited draft retained old research authority");
+            research.replaceDraft("");
+            check(research.prepareResearchDraft("proposal",digest),"Unable to prepare exact objective again");
             research.messages.remove(0);
+            check(research.preparedResearchMessage()==null&&!research.preparedResearchReply.isEmpty(),"Deleted original objective lost its fail-closed replay anchor");
             check(research.researchOriginalQuestion("proposal",digest)==null,"Deleted original question was silently replaced");
+            AssistantConversation direct=new AssistantConversation();
+            String question="What changed in the documentation?";
+            direct.messages.add(new AssistantConversation.Message("direct-user","user",question,"completed"));
+            var directReply=new AssistantConversation.Message("direct-reply","assistant","Search proposed.\n```asterion_research\nquery|documentation changes\n```","unresolved");
+            direct.messages.add(directReply);
+            check(directResearchReply(direct,directReply)&&direct.prepareResearchDraft(directReply.id,"")&&direct.preparedResearchMessage()==directReply&&question.equals(direct.draft()),"Direct research proposal could not prepare the original owner question");
+            directReply.reviewedEvidence=true;
+            check(!directResearchReply(direct,directReply)&&direct.preparedResearchMessage()==null,"Revoked reviewed source prose acquired a direct research fallback");
+            directReply.reviewedEvidence=false;direct.messages.get(0).sourceId="a source";
+            check(!directResearchReply(direct,directReply),"Document source output acquired direct research fallback");
             String originalGoal="transient:"+"a".repeat(64),baseId=UUID.randomUUID().toString(),
                 candidateId="draft-index:"+"b".repeat(64),assemblyId="draft-assembly:"+"c".repeat(64);
             org.json.JSONObject assessed=new org.json.JSONObject().put("schema","asterion.control.reviewed-draft-progress/1")
@@ -179,8 +200,11 @@ final class DetachHost {
     }
 }
 """, encoding="utf-8")
+    session=(src / "AssistantSession.java").read_text()
+    direct=session[session.index("    static boolean directResearchReply("):session.index("    boolean attachBrowserCaptures(")]
+    source.write_text(source.read_text().replace("final class DetachHost {", "final class DetachHost {\n"+direct),encoding="utf-8")
     classes = [src / f"{name}.java" for name in ("AssistantConversation", "AssistantActionRecord",
-                "AssistantInterfaceState", "AssistantProjectSelection", "ControlTaskIdentity", "AssistantResearchSelection", "BrowserResearchText", "InferenceGate")]
+                "AssistantInterfaceState", "AssistantProjectSelection", "ControlTaskIdentity", "AssistantResearchSelection", "BrowserResearchText", "InferenceGate", "AssistantResearchPlan", "AssistantStructured")]
     subprocess.run([java, "-m", "jdk.compiler/com.sun.tools.javac.Main", "-encoding", "UTF-8", "-cp", jar,
                     "-d", tmp_path, source, *classes], check=True, timeout=30)
     subprocess.run([java, "-cp", os.pathsep.join((str(tmp_path), jar)), "com.asterion.control.DetachHost"],

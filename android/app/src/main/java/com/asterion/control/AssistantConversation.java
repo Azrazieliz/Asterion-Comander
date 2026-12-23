@@ -122,6 +122,21 @@ final class AssistantConversation {
     }
     static final int MAX_DRAFT_CHARS=Integer.MAX_VALUE; // Java string indexing boundary.
     private String draft="";
+    // A prepared research replay is not a new unrelated draft. Keep its exact
+    // previous reply anchor until sent or deliberately edited by the owner.
+    String preparedResearchReply="";
+    boolean prepareResearchDraft(String replyId,String questionSha256){
+        String original=researchOriginalQuestion(replyId,questionSha256);
+        if(original==null||!draft.isBlank())return false;
+        replaceDraft(original);preparedResearchReply=replyId;return true;
+    }
+    Message preparedResearchMessage(){
+        if(preparedResearchReply.isEmpty()||messages.isEmpty())return null;
+        Message reply=messages.get(messages.size()-1);
+        if(!reply.id.equals(preparedResearchReply)||reply.reviewedEvidence&&reply.reviewedResearchQuery.isBlank())return null;
+        String original=researchOriginalQuestion(reply.id,reply.reviewedEvidence?reply.reviewedResearchQuestionSha256:"");
+        return original!=null&&original.equals(draft)?reply:null;
+    }
     private long draftVersion=0;
     private boolean draftDirty=false;
     String draft(){return draft;}
@@ -130,7 +145,7 @@ final class AssistantConversation {
     boolean recoverable(){return titleCustomized||!"General".equals(project)||!messages.isEmpty()||!pendingSourceId.isEmpty()||!draft.isEmpty()||researchSelection!=null||pendingReviewedSources!=null||pinnedReviewedSources!=null||selectedNativeModel!=null;}
     void replaceDraft(String value){
         if(value==null)throw new IllegalArgumentException("draft_size");
-        if(!value.equals(draft)){draft=value;draftVersion++;draftDirty=true;}
+        if(!value.equals(draft)){draft=value;preparedResearchReply="";draftVersion++;draftDirty=true;}
     }
     void restoreDraft(String value){replaceDraft(value);draftDirty=false;}
     void markDraftSaved(long persistedVersion){if(draftVersion==persistedVersion)draftDirty=false;}

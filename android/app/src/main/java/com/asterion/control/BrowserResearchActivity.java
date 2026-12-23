@@ -138,7 +138,8 @@ public final class BrowserResearchActivity extends Activity {
             AssistantConversation.Message last=owner.messages.isEmpty()?null:owner.messages.get(owner.messages.size()-1);
             AssistantSession.ReviewedResearchLease lease=last==null?null:session.reviewedResearchLease(owner,last);
             boolean emptyDraft=owner.draft().isBlank();String replyId=last==null?"":last.id;
-            boolean originalAvailable=lease!=null&&owner.researchOriginalQuestion(replyId,lease.questionSha256())!=null;
+            boolean direct=last!=null&&AssistantSession.directResearchReply(owner,last);
+            boolean originalAvailable=(lease!=null||direct)&&owner.researchOriginalQuestion(replyId,lease==null?"":lease.questionSha256())!=null;
             status.setText("Verifying selected encrypted captures…");
             io.execute(()->{
                 try{
@@ -146,7 +147,7 @@ public final class BrowserResearchActivity extends Activity {
                     for(JSONObject row:selected){String id=row.getString("id"),digest=row.getString("sha256");String text=ControlAssistantMemory.readProjectSource(this,BrowserResearchText.PROJECT,id);
                         BrowserResearchText.validateCapture(text);if(!digest.equals(ControlReviewedEvidence.sha(text))||!ControlAssistantMemory.projectSourceRevisionCurrent(this,BrowserResearchText.PROJECT,id,digest))throw new SecurityException("captured_source_changed");
                         refs.add(new AssistantProjectSelection.Ref(id,row.getString("name"),digest,text.getBytes(StandardCharsets.UTF_8).length));}
-                    boolean resume=emptyDraft&&originalAvailable&&lease.current(getApplicationContext());
+                    boolean resume=emptyDraft&&originalAvailable&&(direct||lease!=null&&lease.current(getApplicationContext()));
                     runOnUiThread(()->{
                         if(!alive||session.busy()||!review.matches(session.conversation)){status.setText("The original conversation changed. Nothing attached.");return;}
                         AlertDialog.Builder confirm=new AlertDialog.Builder(this).setTitle("Use captured evidence in Chat").setMessage("Attach "+refs.size()+" exact Browser Research capture(s) to “"+owner.title+"” in "+owner.project+"? The original captures remain in Browser Research. No query is sent automatically.")

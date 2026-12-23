@@ -573,7 +573,7 @@ final class ControlAssistantMemory {
             long draftVersion=conversation.draftVersion();
             JSONObject record=new JSONObject().put("title",conversation.title).put("title_customized",conversation.titleCustomized).put("project",conversation.project)
                 .put("pending_source",conversation.pendingSourceId).put("pending_source_name",conversation.pendingSourceName)
-                .put("draft",conversation.draft()).put("messages",messages);
+                .put("draft",conversation.draft()).put("prepared_research_reply",conversation.preparedResearchReply).put("messages",messages);
             JSONObject reviewedContinuation=conversation.reviewedContinuation();
             if(conversation.selectedNativeModel!=null){
                 AssistantProjectSelection.WorkRef model=conversation.selectedNativeModel;
@@ -822,6 +822,9 @@ final class ControlAssistantMemory {
                         }
                     }catch(Exception invalid){out.savedReviewedContinuation=null;}
                 }
+                // Keep even a now-revoked anchor so a restored draft cannot
+                // silently become an ungrounded retry of the original question.
+                out.preparedResearchReply=saved.optString("prepared_research_reply","");
                 out.recover();return out;
             }finally{helper.close();}
         }

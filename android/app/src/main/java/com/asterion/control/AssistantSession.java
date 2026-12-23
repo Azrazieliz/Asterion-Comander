@@ -231,22 +231,34 @@ final class AssistantSession {
         });}catch(java.util.concurrent.RejectedExecutionException unavailable){actionBusy=false;status="Source review could not start.";changed();return false;}
         return true;
     }
+    // A direct, unsourced search proposal has no reviewed native lease.
+    // It may prepare its adjacent owner question, never source prose or a
+    // reviewed reply whose native lease has since been revoked.
+    static boolean directResearchReply(AssistantConversation owner,AssistantConversation.Message response){
+        int n=owner.messages.size();
+        if(n<2||response!=owner.messages.get(n-1)||response.reviewedEvidence||response.visual||response.captureComparison||
+            !java.util.Set.of("completed","unresolved").contains(response.state))return false;
+        AssistantConversation.Message question=owner.messages.get(n-2);
+        if(!"user".equals(question.role)||!question.sourceId.isEmpty()||question.reviewedSources!=null)return false;
+        try{return AssistantResearchPlan.parse(response.text)!=null;}catch(IllegalArgumentException invalid){return false;}
+    }
     boolean attachBrowserCaptures(Context context,AssistantConversation.Review review,java.util.List<AssistantProjectSelection.Ref> captures,String resumeReply){
         if(busy()||!review.matches(conversation)||captures==null||captures.isEmpty())return false;
         AssistantConversation owner=review.owner();AssistantProjectSelection previous=owner.pendingReviewedSources;String draft=owner.draft();
-        String restored=null;
+        String restored=null;ReviewedResearchLease replay=null;
         if(resumeReply!=null&&!resumeReply.isEmpty()){
             int n=owner.messages.size();if(n<2||!draft.isBlank())return false;
             AssistantConversation.Message response=owner.messages.get(n-1),question=owner.messages.get(n-2);
             ReviewedResearchLease research=reviewedResearchLease(owner,response);
-            if(!resumeReply.equals(response.id)||!"user".equals(question.role)||research==null)return false;
-            restored=owner.researchOriginalQuestion(response.id,research.questionSha256());
+            if(!resumeReply.equals(response.id)||!"user".equals(question.role)||research==null&&!directResearchReply(owner,response))return false;
+            restored=owner.researchOriginalQuestion(response.id,research==null?"":research.questionSha256());
             if(restored==null)return false;
+            replay=research;
         }
         try{
             AssistantProjectSelection selection=new AssistantProjectSelection(owner.project,java.util.List.of(),java.util.List.of(),java.util.List.of(),captures);
             owner.pendingReviewedSources=AssistantProjectSelection.combine(previous,selection);owner.revision++;
-            if(restored!=null)owner.replaceDraft(restored);
+            if(restored!=null&&!owner.prepareResearchDraft(resumeReply,replay==null?"":replay.questionSha256()))throw new SecurityException("research_replay_scope_changed");
             save(context);
             if(!persistenceIssue.isEmpty()){owner.pendingReviewedSources=previous;if(restored!=null)owner.replaceDraft(draft);owner.revision++;return false;}
             clearReviewedAction(owner);
@@ -392,6 +404,8 @@ final class AssistantSession {
         if(busy())return false;
         Context app=context.getApplicationContext();
         final AssistantConversation target=conversation;
+        final boolean researchReplay=!target.preparedResearchReply.isEmpty();
+        if(researchReplay&&!consumeDraft){status="Send or edit the prepared research question before another input.";changed();return false;}
         final AssistantResearchSelection captures=target.researchSelection;
         if(captures!=null&&!BrowserResearchText.PROJECT.equals(target.project))return false;
         String reviewedTurnScope=target.id+"/"+target.project;
@@ -403,6 +417,12 @@ final class AssistantSession {
         // Refresh a previous live task-state observation if its underlying
         // state changed; never present the old snapshot as current.
         if(reviewedValidation!=null&&reviewedValidation.statusObservation()&&!reviewedValidation.statusStillCurrent())clearReviewedContext(target);
+        final AssistantConversation.Message preparedReply=researchReplay?target.preparedResearchMessage():null;
+        final ReviewedResearchLease replayLease=preparedReply!=null&&preparedReply.reviewedEvidence?reviewedResearchLease(target,preparedReply):null;
+        final boolean directReplay=preparedReply!=null&&directResearchReply(target,preparedReply);
+        if(researchReplay&&(replayLease==null&&!directReplay||target.pendingReviewedSources==null||target.pendingReviewedSources.captures.isEmpty())){
+            status="Original research evidence is no longer available. Edit the question or review the original sources before sending.";changed();return false;
+        }
         final JSONObject priorReviewed=reviewedCognition;
         final ControlReviewedEvidence.Validation priorValidation=reviewedValidation;
         final JSONObject savedReviewed=retain&&priorReviewed==null?target.reviewedContinuation():null;
@@ -455,6 +475,9 @@ final class AssistantSession {
             boolean retainedCallStarted=false,reviewedPath=reviewedTurn;
             try{
                 nativeRequests.begin(request);
+                // A captured web source supplements, but cannot replace, the
+                // exact original reviewed evidence/model behind the question.
+                if(replayLease!=null&&!replayLease.current(app))throw new SecurityException("research_replay_context_revoked");
                 // Resolve the very same reviewed context before optional
                 // source/Work lookup and before the actual native turn.
                 // A selected acquired model must not be interpreted by an
@@ -478,7 +501,7 @@ final class AssistantSession {
                     try{priorCurrent=ControlCognitionRuntime.get(app).reviewedResearchContextCurrent(project,target.id,admittedPrior);}
                     catch(Exception unavailable){priorCurrent=false;}
                 }
-                if(reviewedFollowup&&!priorCurrent)throw new SecurityException("reviewed_source_revision_revoked");
+                if((reviewedFollowup||replayLease!=null)&&!priorCurrent)throw new SecurityException("reviewed_source_revision_revoked");
                 final JSONObject retrievalContext=priorCurrent?admittedPrior:previousContext;
                 final boolean retrievalUsesSavedContext=!priorCurrent&&retain;
                 ControlAssistantMemory.ProjectSearch retrieved=null;
