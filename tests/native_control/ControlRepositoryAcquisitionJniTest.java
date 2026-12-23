@@ -625,6 +625,8 @@ public final class ControlRepositoryAcquisitionJniTest {
         String project="Native source transfer",chat="ordinary-source-transfer-chat";
         JSONObject request=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project).put("conversation_id",chat).put("language","en");
         String[][] cases={{"Control stores memory.","What is stored by Control?","store","control","memory"},{"Nexus preserves source.","What is preserved by Nexus?","preserve","nexus","source"},{"Astra reads Knowledge.","What is read by Astra?","read","astra","knowledge"}};
+        JSONObject unrelated=runtime.converse(new JSONObject(request.toString()).put("objectiveId","unrelated-first-source").put("requestId","unrelated-first-source").put("text","Nexus stores data."),()->false);
+        String unrelatedSource=unrelated.getJSONObject("grounding").getString("utteranceSource"),revokedConfirmation="";
         JSONObject latest=null;
         for(int i=0;i<cases.length;i++){String[] row=cases[i];String key="source-transfer-"+i;
             JSONObject statement=runtime.converse(new JSONObject(request.toString()).put("objectiveId",key+"-statement").put("requestId",key+"-statement").put("text",row[0]),()->false);
@@ -636,6 +638,7 @@ public final class ControlRepositoryAcquisitionJniTest {
                 JSONObject atom=atoms.getJSONObject(0);JSONArray args=atom.getJSONArray("arguments");if(row[2].equals(atom.opt("predicate"))&&row[3].equals(args.opt(0))&&args.optJSONObject(1)!=null&&"object".equals(args.getJSONObject(1).opt("var")))selected=j+1;}
             check(selected>0,"Original-source candidate omitted intended role graph");
             latest=runtime.converse(new JSONObject(request.toString()).put("objectiveId",key+"-confirmation").put("requestId",key+"-confirmation").put("text","option "+selected),()->false);
+            revokedConfirmation=latest.getJSONObject("grounding").getString("utteranceSource");
             check("answered".equals(latest.opt("state"))&&row[4].equals(latest.getJSONObject("answers").getJSONArray("solutions").getJSONObject(0).getJSONObject("bindings").opt("object"))&&
                 Boolean.FALSE.equals(latest.getJSONObject("grounding").opt("worldEffectsExecuted")),"Confirmed passive question did not retrieve actual remembered owner statement: "+latest.opt("answers"));
         }
@@ -651,6 +654,18 @@ public final class ControlRepositoryAcquisitionJniTest {
         JSONObject inferred=novel.optJSONObject("contextInterpretation");
         check(inferred!=null&&"independently-learned-source-frame".equals(inferred.opt("basis"))&&inferred.getBoolean("symbolicallyVerified")&&!novel.getBoolean("objectiveComplete")&&"knowledge".equals(novel.getJSONObject("answers").getJSONArray("solutions").getJSONObject(0).getJSONObject("bindings").opt("object")),"A new question with the independently learned construction did not retrieve actual evidence without another teaching turn: "+novel.opt("answers")+" / "+novel.opt("blocker"));
         check(novel.getJSONObject("context").getJSONObject("nativeLearning").getJSONObject("sourceSemantic").getJSONObject("observations").length()==3,"Automatic read-only interpretation was incorrectly used as owner-confirmed training data");
+        check(runtime.execute(new JSONObject().put("operation","source.delete").put("id",unrelatedSource)).getBoolean("ok"),"Unrelated original evidence deletion did not settle");
+        JSONObject postDelete=runtime.converse(new JSONObject(request.toString()).put("objectiveId","restored-independent-source").put("requestId","restored-independent-source").put("text","Control reads Knowledge."),()->false);
+        check(postDelete.getJSONObject("context").getJSONObject("nativeLearning").getJSONObject("sourceSemantic").getJSONObject("observations").length()==3,"Unrelated source removal erased independently supported learned frames");
+        JSONObject restored=runtime.converse(new JSONObject(request.toString()).put("objectiveId","restored-independent-question").put("requestId","restored-independent-question").put("text","What is read by Control?"),()->false);
+        check("independently-learned-source-frame".equals(restored.getJSONObject("contextInterpretation").opt("basis"))&&"knowledge".equals(restored.getJSONObject("answers").getJSONArray("solutions").getJSONObject(0).getJSONObject("bindings").opt("object")),"Independently learned construction was not restored after an unrelated deletion");
+        check(runtime.execute(new JSONObject().put("operation","source.delete").put("id",revokedConfirmation)).getBoolean("ok"),"Actual confirmation revocation did not settle");
+        JSONObject afterRevocation=runtime.converse(new JSONObject(request.toString()).put("objectiveId","revoked-source-fact").put("requestId","revoked-source-fact").put("text","Control reads Knowledge."),()->false);
+        JSONObject remaining=afterRevocation.getJSONObject("context").getJSONObject("nativeLearning").optJSONObject("sourceSemantic");
+        check(remaining==null||remaining.getJSONObject("observations").length()<3,"Revoked confirmation remained in independent learning");
+        JSONObject notRestored=runtime.converse(new JSONObject(request.toString()).put("objectiveId","revoked-source-question").put("requestId","revoked-source-question").put("text","What is read by Control?"),()->false);
+        check("source-semantic-hypothesis".equals(notRestored.getJSONObject("answers").opt("status")),"Revoked independently qualified frame still automatically interpreted a question");
+
     }
     private static void productDefinitionDialogue(ControlCognitionRuntime runtime)throws Exception{
         JSONObject request=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project","Product workshop").put("conversation_id","ordinary-new-product-chat").put("language","en");

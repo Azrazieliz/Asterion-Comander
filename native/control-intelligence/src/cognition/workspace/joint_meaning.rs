@@ -38,6 +38,20 @@ impl Feedback{
         self.observations.values().flat_map(|row|[&row["originalSource"],&row["confirmationSource"],&row["context"]["source"]])
         .filter_map(Value::as_str).filter(|id|registered_utterance(id)).map(str::to_owned)
     }
+    /// A frame's proof includes lexical and construction evidence, not just
+    /// the two owner utterances. Preserve every root needed for requalification.
+    pub(super) fn provenance(&self)->BTreeSet<String>{
+        let mut roots=self.sources().collect::<BTreeSet<_>>();
+        for row in self.observations.values(){
+            let proof=&row["hypothesis"];
+            roots.extend(["sourceRoots","sourceWorks"].into_iter().flat_map(|key|proof[key].as_array().into_iter().flatten()).filter_map(Value::as_str).map(str::to_owned));
+            for role in proof["resolvedRoles"].as_array().into_iter().flatten(){
+                roots.extend(role["lexicalEvidence"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+            }
+        }
+        roots
+    }
+
 }
 pub(super) fn clear(s:&mut Interaction){if let Some(row)=s.discourse.as_object_mut(){row.remove(FIELD);}}
 pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{

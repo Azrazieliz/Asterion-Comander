@@ -12,6 +12,7 @@ final class ControlNativeCognition {
     static final String SCHEMA="asterion.control.host-cognition/1";
     static final String OPERATION="cognition.converse";
     private static final String CONTEXT="native_semantic_context";
+    static final String SOURCE_LEARNING="native_source_semantic_learning";
     interface Kernel { JSONObject call(JSONObject request)throws Exception; }
     private final ControlCognitiveStore store;
     ControlNativeCognition(ControlCognitiveStore store){this.store=store;}
@@ -27,7 +28,7 @@ final class ControlNativeCognition {
         return invocation;
     }
     static void requirePublicRecord(JSONObject row){
-        if(CONTEXT.equals(row.optString("predicate")))throw new SecurityException("native_semantic_context_is_host_owned");
+        if(CONTEXT.equals(row.optString("predicate"))||SOURCE_LEARNING.equals(row.optString("predicate")))throw new SecurityException("native_semantic_context_is_host_owned");
         if(RETAINED_EXECUTABLE.equals(row.optString("predicate")))throw new SecurityException("native_executable_invocation_is_host_owned");
         if(ControlProjectKnowledge.PREDICATE.equals(row.optString("predicate"))||ControlProjectKnowledge.SCHEMA.equals(row.optString("native_origin")))
             throw new SecurityException("retained_native_document_claims_are_host_owned");
@@ -127,6 +128,51 @@ final class ControlNativeCognition {
             throw new SecurityException("retained_native_language_source_changed");
         return model;
     }
+    private static JSONObject learningHead(JSONObject snapshot,String project,String conversation)throws Exception{
+        JSONObject records=snapshot.getJSONObject("records"),head=null;
+        for(java.util.Iterator<String> it=records.keys();it.hasNext();){JSONObject row=records.getJSONObject(it.next());
+            if(!row.optBoolean("active",true)||!SOURCE_LEARNING.equals(row.optString("predicate"))||!conversation.equals(row.optString("subject"))||
+                !project.equals(row.optString("project"))||!("conversation:"+conversation).equals(row.optString("scope")))continue;
+            if(head!=null||!SCHEMA.equals(row.optString("native_origin"))||!"memory".equals(row.optString("category")))throw new SecurityException("untrusted_or_ambiguous_source_semantic_learning");
+            head=row;
+        }return head;
+    }
+    private static boolean sameModelPins(JSONObject a,JSONObject b){
+        for(String key:new String[]{"modelRevision","retainedLanguageModelSource","retainedLanguageModelDigest","retainedLanguageModelTextSha256"})
+            if(!a.has(key)||!a.optString(key).equals(b.optString(key)))return false;
+        return true;
+    }
+    /** Independent learning is neither recalled as a fact nor rebuilt from a
+     * deleted conversation context. Only an exact, current evidence set can
+     * restore its source-confirmed observations and independently assessed bank. */
+    private JSONObject independentLearningPublication(JSONObject state,JSONObject context,JSONObject snapshot)throws Exception{
+        JSONObject learning=context.optJSONObject("nativeLearning"),semantic=learning==null?null:learning.optJSONObject("sourceSemantic");
+        JSONArray nativeRoots=context.optJSONArray("sourceSemanticDependencies");
+        if(semantic==null||nativeRoots==null||nativeRoots.length()==0)return null;
+        TreeSet<String> roots=new TreeSet<>(),grammar=new TreeSet<>();JSONArray grammarRoots=state.getJSONArray("grammarSources");
+        for(int i=0;i<grammarRoots.length();i++)grammar.add(grammarRoots.getString(i));
+        String device=state.getString("deviceSource"),model=state.getString("retainedLanguageModelSource");
+        roots.add(device);roots.add(model);
+        JSONObject known=snapshot.getJSONObject("sources");
+        for(int i=0;i<nativeRoots.length();i++){
+            String root=nativeRoots.getString(i);if(grammar.contains(root)){roots.add(device);continue;}
+            JSONObject row=known.optJSONObject(root);
+            // Cross-project aliases remain canonical-context dependent; do not
+            // detach a model whose full supporting claim cannot be carried here.
+            if(row==null||!state.getString("project").equals(row.optString("project"))||!state.getString("conversation").equals(row.optString("conversation_id")))return null;
+            roots.add(root);
+        }
+        JSONObject value=new JSONObject().put("sourceSemantic",semantic).put("sourceDependencies",new JSONArray(roots));
+        for(String key:new String[]{"modelRevision","retainedLanguageModelSource","retainedLanguageModelDigest","retainedLanguageModelTextSha256"})value.put(key,state.get(key));
+        String project=state.getString("project"),conversation=state.getString("conversation");
+        JSONObject prior=learningHead(snapshot,project,conversation);
+        if(prior!=null&&ControlCognitiveTasks.requestSha256(prior.getJSONObject("value")).equals(ControlCognitiveTasks.requestSha256(value)))return null;
+        String priorId=prior==null?"":prior.getString("id");
+        String id="native-source-learning:"+hash(project+"\n"+conversation+"\n"+priorId+"\n"+ControlCognitiveTasks.requestSha256(value));
+        return new JSONObject().put("id",id).put("project",project).put("subject",conversation).put("predicate",SOURCE_LEARNING)
+            .put("native_origin",SCHEMA).put("value",value).put("epistemic","inference").put("source_ids",new JSONArray(roots))
+            .put("supersedes",prior==null?new JSONArray():new JSONArray().put(priorId));
+    }
     private JSONObject prepare(JSONObject request,Kernel kernel)throws Exception{
         for(String forbidden:new String[]{"checkpoint","rebaseContext","knowledge","selfModel","sourceId","facts","rules","operators","model","discourse","nativeLearning","reviewedSources","reviewedSourcePins","appendReviewedObservation","objectiveCatalog","objectiveAnalysisAuthorized"})
             if(request.has(forbidden))throw new SecurityException("conversation_context_is_host_owned:"+forbidden);
@@ -193,6 +239,15 @@ final class ControlNativeCognition {
             .put("retainedLanguageModelSource",modelSource).put("retainedLanguageModelDigest",modelDigest).put("retainedLanguageModelTextSha256",modelTextPin)
             .put("sourceId",sourceId).put("sourceDependencies",new JSONArray(dependencies)).put("priorRecord",priorId).put("nativeRequest",nativeRequest);
         if(projectKnowledge.pins().length()>0)state.put("projectKnowledgePins",projectKnowledge.pins()).put("native_evidence_records",projectKnowledge.recordIds());
+        JSONObject learner=learningHead(snapshot,project,conversation);
+        if(learner!=null){JSONObject value=learner.getJSONObject("value"),learning=nativeRequest.optJSONObject("nativeLearning");
+            JSONObject earlier=learning==null?null:learning.optJSONObject("sourceSemantic"),restored=value.getJSONObject("sourceSemantic");
+            if(sameModelPins(state,value)&&(earlier==null||earlier.getJSONObject("observations").length()<restored.getJSONObject("observations").length())){
+                JSONArray roots=value.getJSONArray("sourceDependencies");for(int i=0;i<roots.length();i++)dependencies.add(roots.getString(i));
+                state.put("sourceDependencies",new JSONArray(dependencies));
+                nativeRequest.put("nativeLearning",(learning==null?new JSONObject():learning).put("sourceSemantic",restored));
+            }
+        }
         validateSources(state,store.evidenceMetadata());return state;
     }
     private void validateSources(JSONObject state,JSONObject snapshot)throws Exception{
@@ -318,6 +373,18 @@ final class ControlNativeCognition {
     }
     static JSONArray dependentRecords(JSONObject snapshot,String root)throws Exception{
         java.util.LinkedHashSet<String> ids=new java.util.LinkedHashSet<>();ids.add(root);JSONObject rows=snapshot.getJSONObject("records");boolean more;
+        JSONObject target=rows.optJSONObject(root);
+        if(target!=null&&(CONTEXT.equals(target.optString("predicate"))||SOURCE_LEARNING.equals(target.optString("predicate")))){
+            JSONObject value=target.optJSONObject("value");JSONObject learning=value==null?null:SOURCE_LEARNING.equals(target.optString("predicate"))?value:value.optJSONObject("nativeLearning");
+            JSONObject semantic=learning==null?null:learning.optJSONObject("sourceSemantic"),observations=semantic==null?null:semantic.optJSONObject("observations");
+            if(observations!=null)for(java.util.Iterator<String> it=rows.keys();it.hasNext();){String id=it.next();JSONObject row=rows.getJSONObject(id);
+                if(!(CONTEXT.equals(row.optString("predicate"))||SOURCE_LEARNING.equals(row.optString("predicate")))||!target.optString("scope").equals(row.optString("scope"))||
+                    !target.optString("project").equals(row.optString("project"))||!target.optString("subject").equals(row.optString("subject")))continue;
+                JSONObject candidate=row.optJSONObject("value"),candidateLearning=candidate==null?null:SOURCE_LEARNING.equals(row.optString("predicate"))?candidate:candidate.optJSONObject("nativeLearning");
+                JSONObject candidateSemantic=candidateLearning==null?null:candidateLearning.optJSONObject("sourceSemantic"),candidateObservations=candidateSemantic==null?null:candidateSemantic.optJSONObject("observations");
+                if(candidateObservations!=null)for(java.util.Iterator<String> keys=observations.keys();keys.hasNext();)if(candidateObservations.has(keys.next())){ids.add(id);break;}
+            }
+        }
         do{more=false;for(java.util.Iterator<String> it=rows.keys();it.hasNext();){String id=it.next();JSONObject row=rows.getJSONObject(id),value=row.optJSONObject("value");
             boolean descendant=CONTEXT.equals(row.optString("predicate"))&&value!=null&&ids.contains(value.optString("predecessorContextRecord",""));
             boolean experience=SCHEMA.equals(row.optString("native_origin"))&&"experience".equals(row.optString("category"))&&ids.contains(row.optString("native_context_record",""));
@@ -436,7 +503,8 @@ final class ControlNativeCognition {
                         execution.checkpointCompletedQuantum(envelope);
                         JSONObject committed=recoverPublishedContext(state,snapshot);
                         if(committed==null){
-                            store.apply("memory.put",publication,"conversation:"+state.getString("conversation"));
+                            JSONObject independent=independentLearningPublication(state,result.getJSONObject("context"),snapshot);
+                            store.apply("native.context.publish",new JSONObject().put("context",publication).put("learning",independent),"conversation:"+state.getString("conversation"));
                             committed=recoverPublishedContext(state,store.evidenceMetadata());
                         }
                         if(committed==null)throw new IllegalStateException("native_context_publication_not_retained");

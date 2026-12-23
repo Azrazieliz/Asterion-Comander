@@ -359,6 +359,7 @@ struct RollbackEvidence{
     later_feedback:BTreeMap<String,Observation>,
 }
 #[derive(Clone,Default,Serialize,Deserialize,Debug)]
+#[serde(default)]
 pub(super) struct Learning{
     active:Revision,
     previous:Option<Revision>,

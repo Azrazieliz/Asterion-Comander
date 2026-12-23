@@ -135,6 +135,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     let mut sources=s.knowledge.bases.iter().flat_map(|f|f.sources.iter()).chain(s.knowledge.rules.iter().flat_map(|r|r.sources.iter()))
         .chain(s.operators.iter().flat_map(|o|o.sources.iter())).cloned().collect::<BTreeSet<_>>();
     sources.extend(s.learning.sources());
+    sources.extend(s.learning.source_semantic.provenance());
     sources.extend(s.evidence.roots().map(str::to_owned));
     sources.extend(goal_input::roots(s).map(str::to_owned));
     sources.extend(lexical_context::roots(s).map(str::to_owned));
@@ -190,6 +191,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     let rules:BTreeSet<String>=decode(q.get("removeRules").unwrap_or(&json!([])),"retracted rule identities")?;
     if removed.is_empty()&&rules.is_empty(){return Ok(());}
     let receipt=s.knowledge.revise(&removed,&rules,vec![],vec![])?;
+    let prior_language_revision=s.model["revision"].clone();
     let language=if s.model.is_null(){json!({"invalidated":true,"model":null})}else{language::retract(&json!({"model":s.model,"removeSources":removed}))?};
     s.model=language["model"].clone();s.operators.retain(|op|!op.sources.iter().any(|source|removed.contains(source)));
     let reference_revoked=[&s.discourse["clarification"],&s.meaning["clarifiedBy"],&s.discourse["meaning"]["clarifiedBy"]]
@@ -200,7 +202,10 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     s.pending=None;s.interpretations=Value::Null;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.experiences.clear();
     s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;semantic_choice::clear(s);joint_meaning::clear(s);product_dialogue::clear(s);objective_understanding::clear(s);s.objective_parent=None;
     if s.objective_catalog["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|root|removed.contains(root)){s.objective_catalog=Value::Null;}
-    s.learning=adaptation::Learning::default();s.context_learning_receipt=Value::Null;s.paraphrase_receipt=Value::Null;s.paraphrase_parent=None;
+    let surviving_semantics=if prior_language_revision==s.model["revision"]&&language["invalidated"]!=true&&rules.is_empty()&&s.learning.source_semantic.provenance().is_disjoint(&removed){
+        std::mem::take(&mut s.learning.source_semantic)
+    }else{joint_meaning::Feedback::default()};
+    s.learning=adaptation::Learning::default();s.learning.source_semantic=surviving_semantics;s.context_learning_receipt=Value::Null;s.paraphrase_receipt=Value::Null;s.paraphrase_parent=None;
     s.context_feedback_parent=None;
     // A computed source may contain a substituted operand copied from a
     // revoked turn. Reparse only the original text, never the expanded form.
@@ -2038,7 +2043,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 "twoAnswerRoles":s.meaning["contextModel"]["twoAnswerRoles"]==true,
                 "factorizedComposition":s.meaning["contextModel"]["factorizedComposition"]==true,
                 "groundedRoleTransfer":s.meaning["contextModel"]["groundedRoleTransfer"]==true})
-        }else{Value::Null},"context":{"knowledge":s.knowledge,"nativeLearning":s.learning,"discourse":discourse,"selfModel":s.experiences,"modelRevision":s.model["revision"],"sourceDependencies":sources},
+        }else{Value::Null},"context":{"knowledge":s.knowledge,"nativeLearning":s.learning,"discourse":discourse,"selfModel":s.experiences,"modelRevision":s.model["revision"],"sourceDependencies":sources,"sourceSemanticDependencies":s.learning.source_semantic.provenance()},
         "progress":{"workThisGrant":s.total_work-before,"workTotal":s.total_work,"transitions":transitions,"revision":s.turn,"zeroProgress":zero_progress,"previousComputationalWorkReplayed":0},
         "grounding":{"utteranceSource":s.source,"worldEffectsExecuted":false,"independentRetentionApproved":false,
             "assertionAuthority":"source-attributed owner statement, not an external observation"},

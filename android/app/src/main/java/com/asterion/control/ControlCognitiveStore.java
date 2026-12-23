@@ -103,6 +103,22 @@ public final class ControlCognitiveStore {
                 switch(kind) {
                     case "source.put": affected.put(putSource(next,payload,scope,now));break;
                     case "memory.put": affected.put(putRecord(image,next,payload,scope,now,"memory"));break;
+                    case "native.context.publish": {
+                        JSONObject context=payload.getJSONObject("context"),learning=payload.optJSONObject("learning");
+                        // Both records become durable together; a concurrent publisher
+                        // may not resurrect an earlier learner or fork either head.
+                        for(JSONObject publication:new JSONObject[]{context,learning}){
+                            if(publication==null)continue;JSONObject records=next.getJSONObject("records");
+                            String prior="";JSONArray chain=publication.getJSONArray("supersedes");
+                            if(chain.length()>1)throw new SecurityException("ambiguous_native_publication_parent");
+                            if(chain.length()==1)prior=chain.getString(0);
+                            String current="";for(String id:keys(records)){JSONObject row=records.getJSONObject(id);
+                                if(row.optBoolean("active",true)&&scope.equals(row.optString("scope"))&&slot(row).equals(slot(publication))){
+                                    if(!current.isEmpty())throw new SecurityException("ambiguous_native_publication_head");current=id;}}
+                            if(!prior.equals(current))throw new SecurityException("native_publication_head_changed");
+                            affected.put(putRecord(image,next,publication,scope,now,"memory"));
+                        }break;
+                    }
                     case "world.observe": affected.put(putRecord(image,next,payload,scope,now,"world"));break;
                     case "experience": affected.put(putRecord(image,next,payload,scope,now,"experience"));break;
                     case "preferences": {
@@ -334,7 +350,7 @@ public final class ControlCognitiveStore {
                     if(!row.optBoolean("active",true)||"experience".equals(row.optString("category")))continue;
                     // Discourse cursors and neural weights are host state,
                     // not free-text memories to surface in other conversations.
-                    if("native_semantic_context".equals(row.optString("predicate")))continue;
+                    if("native_semantic_context".equals(row.optString("predicate"))||ControlNativeCognition.SOURCE_LEARNING.equals(row.optString("predicate")))continue;
                     String scope=row.optString("scope");
                     if(!conversation.isEmpty()&&scope.startsWith("conversation:")&&
                         (!scope.equals("conversation:"+conversation)||!project.equals(row.optString("project","General"))))continue;
