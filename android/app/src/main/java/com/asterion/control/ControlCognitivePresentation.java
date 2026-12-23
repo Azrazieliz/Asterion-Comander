@@ -709,8 +709,10 @@ public final class ControlCognitivePresentation {
                 ||!(marker.opt("utteranceSource") instanceof String source)||source.isBlank()
                 ||!source.equals(grounding.opt("utteranceSource"))||!"query".equals(meaning.opt("act")))
             return "I couldn’t establish an interpretation of this request.";
-        boolean ownerSelected="owner-selected-contextual-reference".equals(marker.opt("basis"));
-        StringBuilder text=new StringBuilder(ownerSelected?"I used your selected reference to recheck the original question. This does not install a new learned meaning.":
+        boolean recalled="owner-confirmed-contextual-alias".equals(marker.opt("basis"));
+        boolean ownerSelected=recalled||"owner-selected-contextual-reference".equals(marker.opt("basis"));
+        StringBuilder text=new StringBuilder(recalled?"I reused the reference you clarified in this conversation. The language model has not changed.":
+            ownerSelected?"I used your selected reference to recheck the original question. This does not install a new learned meaning.":
             "exact-source-reference".equals(marker.opt("basis"))?
             "I matched the unfamiliar written reference to actual source evidence, but the interpretation is still conditional.":
             "explicit-source-alias".equals(marker.opt("basis"))?

@@ -123,7 +123,7 @@ public final class ControlProjectKnowledgeJniTest{
         // the next reviewed turn has an unfamiliar French reference, and the
         // owner's short clarification must recheck the same original query.
         String referenceConversation="contextual-reference-chat";
-        for(String statement:java.util.List.of("Control reads source.","Nexus reads Knowledge.")){
+        for(String statement:java.util.List.of("Control reads source.","Nexus reads Knowledge.","Control preserves Knowledge.")){
             JSONObject assertion=runtime.converse(new JSONObject().put("objectiveId","reference-assert:"+java.util.UUID.randomUUID())
                 .put("conversation_id",referenceConversation).put("project",project).put("language","en").put("text",statement),()->false);
             check(assertion.optBoolean("objectiveComplete"),"Original native owner assertion did not become available");
@@ -145,6 +145,18 @@ public final class ControlProjectKnowledgeJniTest{
         ControlCognitivePresentation.Reply referenceReply=ControlCognitivePresentation.interaction(selectedReference);
         check(referenceReply.text().contains("selected reference")&&referenceReply.text().contains("source")&&
             !selectedReference.getBoolean("objectiveComplete"),"Actual source-grounded temporary interpretation was not accurately presented to Chat");
+        JSONObject reusedReference=runtime.converseReviewedEvidence(new JSONObject(referenceRequest.toString()).put("objectiveId","contextual-reference-reused")
+            .put("requestId","contextual-reference-reused").put("language","fr").put("text","Quels objets préserve Nova ?"),
+            selectedReference.getJSONObject("context"),new JSONArray(),()->true,false,()->false);
+        check("owner-confirmed-contextual-alias".equals(reusedReference.getJSONObject("contextInterpretation").opt("basis"))&&
+            "supported".equals(reusedReference.getJSONObject("answers").opt("status"))&&!reusedReference.getBoolean("externalEffectsAuthorized")&&
+            reusedReference.getJSONObject("context").optString("modelRevision").equals(selectedReference.getJSONObject("context").optString("modelRevision")),
+            "Actual later Chat question did not reuse the owner's scoped source-backed clarification");
+        ControlCognitivePresentation.Reply reusedReply=ControlCognitivePresentation.interaction(reusedReference);
+        check(reusedReply.text().contains("reused the reference")&&reusedReply.text().toLowerCase(java.util.Locale.ROOT).contains("knowledge")&&
+            !reusedReference.getBoolean("objectiveComplete"),
+            "Actual reused context was not distinguished from general acquired language in Chat");
+
         // A selected image is translated by its real measurement code into
         // typed observations in exactly the same native workspace as other sources.
         byte[] sample={0,0,0,-1,-1,-1,0,0,0,-1,-1,-1};

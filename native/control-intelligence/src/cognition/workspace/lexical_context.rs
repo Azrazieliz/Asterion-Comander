@@ -63,6 +63,79 @@ fn alias_support(s:&Interaction,index:Option<&semantic::BaseFactIndex>,surface:&
     }
     Ok((targets.len()==1&&targets.contains(target)&&!roots.is_empty()).then_some((roots,ids)))
 }
+const CONFIRMED:&str="confirmedContextualReferences";
+const CONFIRMED_SCHEMA:&str="asterion.control.owner-context-reference/1";
+pub(super) fn confirmed_roots(s:&Interaction)->impl Iterator<Item=&str>{
+    s.discourse[CONFIRMED].as_array().into_iter().flatten()
+        .flat_map(|record|record["body"]["referenceSources"].as_array().into_iter().flatten().filter_map(Value::as_str))
+}
+/// Exact current original observations and transition evidence support the
+/// selected reference; neither a newly guessed target nor a stale source can
+/// stand in for the owner's earlier choice.
+fn current_reference_roots(s:&Interaction,choice:&Value,time:Option<i64>)->Result<Option<BTreeSet<String>>,String>{
+    let facts=choice["matchedFacts"].as_array().ok_or("E_EVIDENCE: contextual reference support")?;
+    let mut roots=BTreeSet::new();
+    for id in facts{
+        let Some(witness)=s.knowledge.bases.iter().find(|f|id.as_str()==Some(f.id.as_str())&&f.valid.contains(time)&&!f.epistemic.conditional())else{return Ok(None);};
+        roots.extend(witness.sources.iter().cloned());
+    }
+    for pin in choice["transitionPins"].as_array().into_iter().flatten(){
+        let mut current=false;
+        for operator in &s.operators{
+            if pin["operator"]==operator.id&&pin["digest"]==digest("control.contextual-transition-pin",&json!(operator))?&&pin["sources"]==json!(operator.sources){
+                roots.extend(operator.sources.iter().cloned());current=true;break;}
+        }
+        if !current{return Ok(None);}
+    }
+    let expected:BTreeSet<String>=decode(&choice["sourceRoots"],"contextual reference roots")?;
+    Ok((!roots.is_empty()&&roots==expected).then_some(roots))
+}
+fn remember_owner_references(s:&mut Interaction,choice:&Value,reference_sources:&BTreeSet<String>,original:&str)->Result<(),String>{
+    let mut prior=s.discourse[CONFIRMED].as_array().cloned().unwrap_or_default();
+    for reference in choice["references"].as_array().into_iter().flatten(){
+        let (Some(surface),Some(value))=(reference["surface"].as_str(),reference["candidateMeaning"].as_str())else{continue;};
+        if reference["category"]!="entity"||surface.is_empty()||value.is_empty(){continue;}
+        let body=json!({"schema":CONFIRMED_SCHEMA,"surface":surface,"category":reference["category"],"candidateMeaning":value,
+            "modelRevision":s.model["revision"],"originalSource":original,"ownerSelectionSource":s.source,"referenceSources":reference_sources,
+            "evidence":{"sourceRoots":choice["sourceRoots"],"matchedFacts":choice["matchedFacts"],"transitionPins":choice["transitionPins"]}});
+        let pin=digest("control.owner-context-reference",&body)?;
+        // A later explicit owner choice for this exact reference supersedes
+        // the earlier temporary binding. Neither becomes a world alias fact.
+        prior.retain(|record|record["body"]["surface"]!=surface||record["body"]["category"]!=reference["category"]);
+        prior.push(json!({"body":body,"digest":pin}));
+    }
+    if !prior.is_empty(){if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[CONFIRMED]=json!(prior);}
+    Ok(())
+}
+fn owner_context_alias(s:&Interaction,surface:&str,category:&Value,candidate:&Value)->Result<Option<(BTreeSet<String>,Vec<String>)>,String>{
+    if category!="entity"{return Ok(None);}
+    let mut selected=None;
+    for record in s.discourse[CONFIRMED].as_array().into_iter().flatten(){
+        let body=&record["body"];
+        if body["surface"]!=surface||body["category"]!=*category{continue;}
+        if selected.is_some(){return Ok(None);}
+        selected=Some(record);
+    }
+    let Some(record)=selected else{return Ok(None);};let body=&record["body"];
+    if body["schema"]!=CONFIRMED_SCHEMA||body["candidateMeaning"]!=*candidate||body["modelRevision"]!=s.model["revision"]||
+        record["digest"]!=digest("control.owner-context-reference",body)?{return Ok(None);}
+    let Some(actual)=current_reference_roots(s,&body["evidence"],s.time)?else{return Ok(None);};
+    let roots:BTreeSet<String>=decode(&body["referenceSources"],"owner contextual reference roots")?;
+    if !actual.is_subset(&roots)||!roots.contains(body["ownerSelectionSource"].as_str().unwrap_or(""))||
+        !roots.contains(body["originalSource"].as_str().unwrap_or("")){return Ok(None);}
+    let ids:Vec<String>=decode(&body["evidence"]["matchedFacts"],"owner contextual reference facts")?;
+    Ok(Some((roots,ids)))
+}
+fn has_explicit_alias(s:&Interaction,index:Option<&semantic::BaseFactIndex>,surface:&str)->Result<bool,String>{
+    for negative in [false,true]{
+        let pattern=json!({"predicate":"alias_of","arguments":[surface,{"var":"_alias_target"}],"negative":negative});let mut at=0;
+        while let Some(i)=next_base(s,index,&pattern,&Bindings::new(),at)?{
+            at=i+1;let fact=&s.knowledge.bases[i];
+            if !fact.epistemic.conditional()&&fact.valid.contains(s.time)&&fact.atom.predicate=="alias_of"&&fact.atom.arguments.len()==2&&
+                fact.atom.arguments[0]==surface&&fact.atom.negative==negative{return Ok(true);}
+        }
+    }Ok(false)
+}
 impl Search{
     fn seal(&mut self)->Result<(),String>{self.digest.clear();self.digest=digest("control.interaction.lexical-context",&serde_json::to_value(&*self).map_err(|e|e.to_string())?)?;Ok(())}
     fn start(s:&Interaction,hypotheses:&Value)->Result<Self,String>{
@@ -145,20 +218,24 @@ impl Search{
                                 output["confirmableReadOnlyQuery"]=candidate;
                             }
                         }
-                        let mut exact=Bindings::new();let mut alias_roots=BTreeSet::new();let mut alias_ids=vec![];let mut resolved=true;
+                        let mut exact=Bindings::new();let mut alias_roots=BTreeSet::new();let mut alias_ids=vec![];let mut resolved=true;let mut owner_alias=false;
                         for (name,original) in &template.references{
                             let Some(surface)=original["surface"].as_str()else{resolved=false;break;};
                             let candidate=semantic::substitute(&json!({"var":name}),&frame.bindings)?;
                             if candidate.as_str()!=Some(surface){
                                 if let Some((roots,ids))=alias_support(s,index,surface,&candidate)?{alias_roots.extend(roots);alias_ids.extend(ids);}
-                                else{resolved=false;break;}
+                                else if !has_explicit_alias(s,index,surface)?{
+                                    if let Some((roots,ids))=owner_context_alias(s,surface,&original["category"],&candidate)?{
+                                        alias_roots.extend(roots);alias_ids.extend(ids);owner_alias=true;
+                                    }else{resolved=false;break;}
+                                }else{resolved=false;break;}
                             }
                             exact.insert(name.clone(),candidate);
                         }
                         if resolved{
                             let query=template.patterns.iter().map(|atom|semantic::substitute(atom,&exact)).collect::<Result<Vec<_>,_>>()?;
                             output["exactReferenceQuery"]=json!(query);
-                            output["referenceAuthority"]=json!(if alias_roots.is_empty(){"exact-written-identifier"}else{"explicit-source-alias"});
+                            output["referenceAuthority"]=json!(if owner_alias{"owner-confirmed-contextual-alias"}else if alias_roots.is_empty(){"exact-written-identifier"}else{"explicit-source-alias"});
                             if !alias_roots.is_empty(){
                                 let mut all=sources.clone();all.extend(alias_roots);
                                 output["sourceRoots"]=json!(all);output["aliasFactIds"]=json!(alias_ids);
@@ -240,23 +317,9 @@ pub(super) fn interpret_pending(s:&mut Interaction,grant:&Value)->Result<bool,St
         clear_pending(s);reject(s,"contextual-reference-revoked",json!({"originalReferenceStillCurrent":false,"needsNewRequest":true}));return Ok(true);
     }
     let choice=&choices[index];let time:Option<i64>=decode(&body["time"],"original reference time")?;
-    let facts=choice["matchedFacts"].as_array().ok_or("E_EVIDENCE: contextual reference support")?;
-    let mut roots=BTreeSet::new();
-    for id in facts{
-        let witness=s.knowledge.bases.iter().find(|f|id.as_str()==Some(f.id.as_str())&&f.valid.contains(time)&&!f.epistemic.conditional());
-        let Some(witness)=witness else{clear_pending(s);reject(s,"contextual-reference-revoked",json!({"originalReferenceStillCurrent":false,"needsNewRequest":true}));return Ok(true);};
-        roots.extend(witness.sources.iter().cloned());
-    }
-    for pin in choice["transitionPins"].as_array().into_iter().flatten(){
-        let mut current=false;
-        for operator in &s.operators{
-            if pin["operator"]==operator.id&&pin["digest"]==digest("control.contextual-transition-pin",&json!(operator))?&&pin["sources"]==json!(operator.sources){
-                roots.extend(operator.sources.iter().cloned());current=true;break;}
-        }
-        if !current{clear_pending(s);reject(s,"contextual-reference-revoked",json!({"originalReferenceStillCurrent":false,"needsNewRequest":true}));return Ok(true);}
-    }
-    let expected:BTreeSet<String>=decode(&choice["sourceRoots"],"contextual reference roots")?;
-    if roots.is_empty()||roots!=expected{clear_pending(s);reject(s,"contextual-reference-revoked",json!({"originalReferenceStillCurrent":false}));return Ok(true);}
+    let Some(mut roots)=current_reference_roots(s,choice,time)?else{
+        clear_pending(s);reject(s,"contextual-reference-revoked",json!({"originalReferenceStillCurrent":false,"needsNewRequest":true}));return Ok(true);
+    };
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
     let needed=crate::cognition::engineering::resident_bytes(&json!(s))?.saturating_mul(8).saturating_add(crate::cognition::engineering::resident_bytes(choice)?.saturating_mul(4));
     if needed>memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":needed});return Ok(true);}
@@ -269,6 +332,7 @@ pub(super) fn interpret_pending(s:&mut Interaction,grant:&Value)->Result<bool,St
     if goal{meaning["utteranceSource"]=json!(s.source);}
     meaning["clarifiedBy"]=json!({"source":original,"referenceSources":roots,"ownerSelectionSource":s.source,
         "choice":choice["label"],"choiceDigest":record["digest"],"lexicalMeaningAcquired":false,"externalEffectsAuthorized":false});
+    remember_owner_references(s,choice,&roots,&original)?;
     s.time=time;if let Some(language)=body["language"].as_str(){s.language=language.into();}
     s.meaning=meaning.clone();s.interpretations=json!([{"meaning":meaning,"utteranceSource":s.source,"interpretationAuthority":"owner-selected-source-reference"}]);
     s.capability_plans=if goal{json!({"contextualMeaningIsAcquired":false,"ownerSelectedContextualGoal":{
@@ -283,12 +347,13 @@ pub(super) fn interpret_pending(s:&mut Interaction,grant:&Value)->Result<bool,St
 struct GoalGrounding{
     schema:String,knowledge_revision:String,operator_revision:String,templates:Vec<Template>,cursor:usize,
     candidates:Vec<Value>,regression:Option<Value>,digest:String,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] failures:Vec<Value>,
 }
 impl GoalGrounding{
     fn seal(&mut self)->Result<(),String>{self.digest.clear();self.digest=digest("control.interaction.contextual-goal-grounding",&json!(self))?;Ok(())}
     fn start(s:&Interaction,templates:Vec<Template>,candidates:Vec<Value>)->Result<Value,String>{
         let mut state=Self{schema:"asterion.control.contextual-goal-grounding/1".into(),knowledge_revision:s.knowledge.revision.clone(),
-            operator_revision:digest("control.contextual-operators",&json!(s.operators))?,templates,cursor:0,candidates,regression:None,digest:String::new()};
+            operator_revision:digest("control.contextual-operators",&json!(s.operators))?,templates,cursor:0,candidates,regression:None,digest:String::new(),failures:vec![]};
         state.seal()?;encode(&state)
     }
     fn restore(s:&Interaction)->Result<Self,String>{
@@ -325,6 +390,15 @@ pub(super) fn advance_goal(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->
     let result=planning::symbolic_requirements(&request,cancel)?;
     let work=result["progress"]["workThisGrant"].as_u64().unwrap_or(0);
     experience(s,"language.contextual-goal-regression",work,(result["complete"]==true).then_some(false),Value::Null);
+    if result["state"]=="blocked"{
+        state.failures.push(json!({"template":state.cursor,"blocker":result["blocker"]}));
+        state.cursor+=1;state.regression=None;
+        if state.cursor<state.templates.len(){state.seal()?;s.pending=Some(encode(&state)?);s.blocker=Value::Null;return Ok(());}
+        s.pending=None;s.capability_plans["contextualMeaningCandidates"]=json!(state.candidates);
+        s.capability_plans["contextualGoalGroundingComplete"]=json!(false);s.capability_plans["contextualGoalGroundingFailures"]=json!(state.failures);
+        remember(s,&state.candidates)?;
+        reject(s,"linguistic-acquisition-required",json!({"actualMeaningKnown":false,"contextualGoalGroundingComplete":false}));return Ok(());
+    }
     if result["complete"]!=true{
         state.regression=Some(result["checkpoint"].clone());state.seal()?;s.pending=Some(encode(&state)?);
         let mut blocker=result["blocker"].clone();crate::cognition::engineering::include_parent_memory(&mut blocker,held);
@@ -365,7 +439,8 @@ pub(super) fn advance_goal(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->
     state.cursor+=1;state.regression=None;
     if state.cursor<state.templates.len(){state.seal()?;s.pending=Some(encode(&state)?);s.blocker=Value::Null;return Ok(());}
     s.pending=None;s.capability_plans["contextualMeaningCandidates"]=json!(state.candidates);
-    s.capability_plans["contextualGoalGroundingComplete"]=json!(true);
+    s.capability_plans["contextualGoalGroundingComplete"]=json!(state.failures.is_empty());
+    if !state.failures.is_empty(){s.capability_plans["contextualGoalGroundingFailures"]=json!(state.failures);}
     remember(s,&state.candidates)?;
     reject(s,"linguistic-acquisition-required",json!({"learningObjectiveCount":s.answers["learningObjectiveCount"],"contextualCandidateCount":state.candidates.len(),"actualMeaningKnown":false}));Ok(())
 }

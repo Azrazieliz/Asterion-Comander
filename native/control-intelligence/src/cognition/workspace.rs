@@ -117,6 +117,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     sources.extend(s.evidence.roots().map(str::to_owned));
     sources.extend(goal_input::roots(s).map(str::to_owned));
     sources.extend(lexical_context::roots(s).map(str::to_owned));
+    sources.extend(lexical_context::confirmed_roots(s).map(str::to_owned));
     sources.extend(work_results::roots(s).map(str::to_owned));
     for roots in [&s.meaning["operandSources"],&s.discourse["lastValueSources"]]{
         sources.extend(roots.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
@@ -1799,6 +1800,9 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if let Some(earlier)=s.discourse.get("earlierGoalTemplates"){discourse["earlierGoalTemplates"]=earlier.clone();}
     }
     if let Some(body)=discourse.as_object_mut(){
+        if let Some(confirmed)=s.discourse.get("confirmedContextualReferences"){
+            body.entry("confirmedContextualReferences").or_insert_with(||confirmed.clone());
+        }
         body.remove("contextLearningExample");
         body.remove("contextFailedQuestion");body.remove("contextCorrectionExample");
         if updates_discourse{
@@ -1865,6 +1869,8 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 "basis":if s.meaning["composition"]==SOURCE_REFERENCE{
                     if s.capability_plans["contextualExactReferenceInterpretation"]["referenceAuthorities"].as_array().is_some_and(|rows|rows.iter().any(|r|r=="owner-selected-contextual-reference")){
                         "owner-selected-contextual-reference"
+                    }else if s.capability_plans["contextualExactReferenceInterpretation"]["referenceAuthorities"].as_array().is_some_and(|rows|rows.iter().any(|r|r=="owner-confirmed-contextual-alias")){
+                        "owner-confirmed-contextual-alias"
                     }else if s.capability_plans["contextualExactReferenceInterpretation"]["referenceAuthorities"].as_array().is_some_and(|rows|rows.iter().any(|r|r=="explicit-source-alias")){
                         "explicit-source-alias"
                     }else{"exact-source-reference"}

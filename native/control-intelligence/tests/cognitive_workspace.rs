@@ -1214,7 +1214,8 @@ fn written_unfamiliar_identifier_can_support_read_only_source_reference_reasonin
 fn explicit_owner_reference_choice_rechecks_original_query_without_learning_its_unknown_word(){
     let mut q=request("Quels objets lit Nova ?","context/owner-reference-original");q["language"]=json!("fr");
     q["facts"]=json!([fact("other-read","read",json!(["Other","source"]),false,"project/other-reference"),
-        fact("spare-read","read",json!(["Spare","knowledge"]),false,"project/spare-reference")]);
+        fact("spare-read","read",json!(["Spare","knowledge"]),false,"project/spare-reference"),
+        fact("other-preserve","preserve",json!(["Other","knowledge"]),false,"project/other-preservation")]);
     let first=finish(q,20000);
     assert_eq!(first["state"],"unresolved","{}",brief(&first));
     let choices=first["capabilityPlans"]["pendingReferenceChoices"].as_array().expect("native structural candidates must offer the original query reference");
@@ -1228,9 +1229,20 @@ fn explicit_owner_reference_choice_rechecks_original_query_without_learning_its_
     let solutions=answer["answers"]["solutions"].as_array().unwrap();assert_eq!(solutions.len(),1);
     assert!(solutions[0]["evidence"].as_array().unwrap().iter().any(|row|row["atom"]["arguments"]==json!(["Other","source"])));
     assert_eq!(answer["context"]["modelRevision"],first["context"]["modelRevision"]);
-    assert_eq!(answer["context"]["knowledge"]["bases"].as_array().unwrap().len(),2);
+    assert_eq!(answer["context"]["knowledge"]["bases"].as_array().unwrap().len(),3);
     assert_eq!(answer["grounding"]["worldEffectsExecuted"],false);
     assert_eq!(answer["objectiveComplete"],false,"temporary reference selection does not qualify acquired language");
+    let mut another=request("Quels objets préserve Nova ?","context/owner-reference-reused");another["language"]=json!("fr");
+    another["knowledge"]=answer["context"]["knowledge"].clone();another["discourse"]=answer["context"]["discourse"].clone();
+    let reused=finish(another.clone(),20000);
+    assert_eq!(reused["contextInterpretation"]["basis"],"owner-confirmed-contextual-alias","{}",brief(&reused));
+    assert_eq!(reused["answers"]["status"],"supported");
+    assert!(reused["answers"]["solutions"][0]["evidence"].as_array().unwrap().iter().any(|row|row["atom"]["arguments"]==json!(["Other","knowledge"])));
+    assert_eq!(reused["context"]["modelRevision"],first["context"]["modelRevision"]);
+    assert_eq!(reused["context"]["knowledge"]["bases"].as_array().unwrap().len(),3);
+    another["removeSources"]=json!(["project/other-reference"]);
+    let lost=finish(another,20000);
+    assert_ne!(lost["contextInterpretation"]["basis"],"owner-confirmed-contextual-alias");
     selected["removeSources"]=json!(["project/other-reference"]);
     let revoked=finish(selected,20000);
     assert_ne!(revoked["contextInterpretation"]["basis"],"owner-selected-contextual-reference");
