@@ -115,6 +115,25 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.language.reuse_grounded_goal" => goal_search::reuse(request,cancel),
         "cognition.language.learn" => learning::learn(request,cancel),
         "cognition.language.general_structure_status"=>Ok(json!({"schema":"asterion.control.general-structure-status/1","modelRevision":control_language_structure::embedded::MODEL_REVISION,"residentBytes":control_language_structure::embedded::RESIDENT_BYTES,"minimumLoadMemoryBytes":control_language_structure::embedded::required_memory(),"loaded":control_language_structure::embedded::loaded(),"contextualSemanticRevision":control_language_structure::embedded_semantic::MODEL_REVISION,"contextualSemanticResidentBytes":control_language_structure::embedded_semantic::RESIDENT_BYTES,"contextualSemanticMinimumLoadMemoryBytes":control_language_structure::embedded_semantic::required_memory(),"contextualSemanticLoaded":control_language_structure::embedded_semantic::loaded(),"externalModelUsed":false,"generalIntelligenceQualified":false})),
+        "cognition.language.fit_structural_meaning"=>{
+            let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
+            let structure=control_language_structure::embedded::model(memory)?;
+            let model=read_model(request)?;
+            let bank=control_language_structure::meaning::learn(structure,&json!(model),array(request,"observations")?,memory,cancel)?;
+            Ok(json!({"bank":bank,"canonicalWrite":false,"activationAuthorized":false,"externalEffectsAuthorized":false}))
+        },
+        "cognition.language.general_meaning_hypotheses"=>{
+            let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
+            let structure=control_language_structure::embedded::model(memory)?;
+            let model=if request.get("model").is_some(){json!(read_model(request)?)}else{bootstrap::model(cancel)?};
+            if let Some(value)=request.get("bank"){
+                let bank:control_language_structure::meaning::Bank=serde_json::from_value(value.clone()).map_err(|e|e.to_string())?;
+                control_language_structure::meaning::interpret(structure,&bank,&model,text(request,"text")?,memory,cancel)
+            }else{
+                let bank=control_language_structure::embedded_meaning::bank(structure)?;
+                control_language_structure::meaning::interpret(structure,bank,&model,text(request,"text")?,memory,cancel)
+            }
+        },
         "cognition.language.rank_source_vocabulary"=>{
             let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
             let structure=control_language_structure::embedded::model(memory)?;

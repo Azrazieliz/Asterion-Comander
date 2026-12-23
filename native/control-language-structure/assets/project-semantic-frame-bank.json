@@ -1,0 +1,1212 @@
+{
+  "fitObservations": 22,
+  "frames": [
+    {
+      "functionalWitnesses": [
+        [
+          "cop",
+          "does"
+        ],
+        [
+          "nsubj",
+          "what"
+        ],
+        [
+          "punct",
+          "?"
+        ]
+      ],
+      "id": "07c9ce4356fa03972bd7730aeb88d8474889976e9705ad60365c49ccf50d8a2b",
+      "interrogative": true,
+      "polarity": false,
+      "question": true,
+      "rootMood": "",
+      "rootPos": "NOUN",
+      "slots": [
+        {
+          "category": "entity",
+          "observedPos": "PROPN",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "down",
+              "relation": "compound"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/0",
+          "position": -1
+        },
+        {
+          "category": "utterance",
+          "observedPos": "NOUN",
+          "originalType": "string",
+          "path": [],
+          "pointer": "/atoms/0/predicate",
+          "position": 0
+        }
+      ],
+      "sourceRoots": [
+        "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+        "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff"
+      ],
+      "sourceWorks": [
+        "control-linguistic-bootstrap:en:developer-annotations/1"
+      ],
+      "template": {
+        "act": "query",
+        "atoms": [
+          {
+            "arguments": [
+              {
+                "$structuralRole": 0
+              },
+              {
+                "var": "object"
+              }
+            ],
+            "negative": false,
+            "predicate": {
+              "$structuralRole": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "functionalWitnesses": [
+        [
+          "punct",
+          "."
+        ]
+      ],
+      "id": "0a873b41f2a5d7c7d25fa059bbe82743ef0470ecff342b16109c417653e7b0e1",
+      "interrogative": false,
+      "polarity": false,
+      "question": false,
+      "rootMood": "",
+      "rootPos": "DET",
+      "slots": [
+        {
+          "category": "entity",
+          "observedPos": "PROPN",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "up",
+              "relation": "det"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/1",
+          "position": 1
+        },
+        {
+          "category": "utterance",
+          "observedPos": "DET",
+          "originalType": "string",
+          "path": [],
+          "pointer": "/atoms/0/predicate",
+          "position": 0
+        }
+      ],
+      "sourceRoots": [
+        "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+        "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff"
+      ],
+      "sourceWorks": [
+        "control-linguistic-bootstrap:en:developer-annotations/1"
+      ],
+      "template": {
+        "act": "goal",
+        "atoms": [
+          {
+            "arguments": [
+              "control",
+              {
+                "$structuralRole": 0
+              }
+            ],
+            "negative": false,
+            "predicate": {
+              "$structuralRole": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "functionalWitnesses": [
+        [
+          "punct",
+          "."
+        ]
+      ],
+      "id": "28e5228cb92a3231993fcf04d58cb0adfb403a485949ac0c553e8e7de5f5ded0",
+      "interrogative": false,
+      "polarity": false,
+      "question": false,
+      "rootMood": "",
+      "rootPos": "NOUN",
+      "slots": [
+        {
+          "category": "entity",
+          "observedPos": "NOUN",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "up",
+              "relation": "compound"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/1",
+          "position": 1
+        },
+        {
+          "category": "utterance",
+          "observedPos": "NOUN",
+          "originalType": "string",
+          "path": [],
+          "pointer": "/atoms/0/predicate",
+          "position": 0
+        }
+      ],
+      "sourceRoots": [
+        "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+        "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff"
+      ],
+      "sourceWorks": [
+        "control-linguistic-bootstrap:en:developer-annotations/1"
+      ],
+      "template": {
+        "act": "goal",
+        "atoms": [
+          {
+            "arguments": [
+              "control",
+              {
+                "$structuralRole": 0
+              }
+            ],
+            "negative": false,
+            "predicate": {
+              "$structuralRole": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "functionalWitnesses": [
+        [
+          "punct",
+          "."
+        ]
+      ],
+      "id": "3c7e89e48e4c57a0c071e347aaa354b4b358f811ec9d50c14aad979c429d326e",
+      "interrogative": false,
+      "polarity": false,
+      "question": false,
+      "rootMood": "",
+      "rootPos": "NOUN",
+      "slots": [
+        {
+          "category": "entity",
+          "observedPos": "PROPN",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "up",
+              "relation": "compound"
+            },
+            {
+              "direction": "down",
+              "relation": "compound"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/0",
+          "position": -1
+        },
+        {
+          "category": "entity",
+          "observedPos": "NOUN",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "up",
+              "relation": "compound"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/1",
+          "position": 1
+        },
+        {
+          "category": "utterance",
+          "observedPos": "NOUN",
+          "originalType": "string",
+          "path": [],
+          "pointer": "/atoms/0/predicate",
+          "position": 0
+        }
+      ],
+      "sourceRoots": [
+        "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+        "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff"
+      ],
+      "sourceWorks": [
+        "control-linguistic-bootstrap:en:developer-annotations/1"
+      ],
+      "template": {
+        "act": "assert",
+        "atoms": [
+          {
+            "arguments": [
+              {
+                "$structuralRole": 0
+              },
+              {
+                "$structuralRole": 1
+              }
+            ],
+            "negative": false,
+            "predicate": {
+              "$structuralRole": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "functionalWitnesses": [
+        [
+          "advmod",
+          "not"
+        ],
+        [
+          "aux",
+          "does"
+        ],
+        [
+          "punct",
+          "."
+        ]
+      ],
+      "id": "40d141d33f4776c14144cb0edf40559a5c1379119356def8e99de7bc7348b386",
+      "interrogative": false,
+      "polarity": true,
+      "question": false,
+      "rootMood": "",
+      "rootPos": "VERB",
+      "slots": [
+        {
+          "category": "entity",
+          "observedPos": "PROPN",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "down",
+              "relation": "nsubj"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/0",
+          "position": -1
+        },
+        {
+          "category": "entity",
+          "observedPos": "NOUN",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "down",
+              "relation": "obj"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/1",
+          "position": 1
+        },
+        {
+          "category": "utterance",
+          "observedPos": "VERB",
+          "originalType": "string",
+          "path": [],
+          "pointer": "/atoms/0/predicate",
+          "position": 0
+        }
+      ],
+      "sourceRoots": [
+        "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+        "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff"
+      ],
+      "sourceWorks": [
+        "control-linguistic-bootstrap:en:developer-annotations/1"
+      ],
+      "template": {
+        "act": "assert",
+        "atoms": [
+          {
+            "arguments": [
+              {
+                "$structuralRole": 0
+              },
+              {
+                "$structuralRole": 1
+              }
+            ],
+            "negative": true,
+            "predicate": {
+              "$structuralRole": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "functionalWitnesses": [
+        [
+          "advmod",
+          "not"
+        ],
+        [
+          "aux",
+          "does"
+        ],
+        [
+          "punct",
+          "."
+        ]
+      ],
+      "id": "42489d2af62e19f0ebcd54d18dc1e2f7e921ea211971ce3c8cb9dd87d87af159",
+      "interrogative": false,
+      "polarity": true,
+      "question": false,
+      "rootMood": "",
+      "rootPos": "VERB",
+      "slots": [
+        {
+          "category": "entity",
+          "observedPos": "PROPN",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "down",
+              "relation": "nsubj"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/0",
+          "position": -1
+        },
+        {
+          "category": "entity",
+          "observedPos": "PROPN",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "down",
+              "relation": "obj"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/1",
+          "position": 1
+        },
+        {
+          "category": "utterance",
+          "observedPos": "VERB",
+          "originalType": "string",
+          "path": [],
+          "pointer": "/atoms/0/predicate",
+          "position": 0
+        }
+      ],
+      "sourceRoots": [
+        "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+        "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff"
+      ],
+      "sourceWorks": [
+        "control-linguistic-bootstrap:en:developer-annotations/1"
+      ],
+      "template": {
+        "act": "assert",
+        "atoms": [
+          {
+            "arguments": [
+              {
+                "$structuralRole": 0
+              },
+              {
+                "$structuralRole": 1
+              }
+            ],
+            "negative": true,
+            "predicate": {
+              "$structuralRole": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "functionalWitnesses": [
+        [
+          "punct",
+          "."
+        ]
+      ],
+      "id": "5691849210e3909d8ef8938a8851172a5605edb2062cebca2cae5c35457062fc",
+      "interrogative": false,
+      "polarity": false,
+      "question": false,
+      "rootMood": "Mood=Ind",
+      "rootPos": "VERB",
+      "slots": [
+        {
+          "category": "entity",
+          "observedPos": "PROPN",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "down",
+              "relation": "nsubj"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/0",
+          "position": -1
+        },
+        {
+          "category": "entity",
+          "observedPos": "PROPN",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "down",
+              "relation": "obj"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/1",
+          "position": 1
+        },
+        {
+          "category": "utterance",
+          "observedPos": "VERB",
+          "originalType": "string",
+          "path": [],
+          "pointer": "/atoms/0/predicate",
+          "position": 0
+        }
+      ],
+      "sourceRoots": [
+        "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+        "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff"
+      ],
+      "sourceWorks": [
+        "control-linguistic-bootstrap:en:developer-annotations/1"
+      ],
+      "template": {
+        "act": "assert",
+        "atoms": [
+          {
+            "arguments": [
+              {
+                "$structuralRole": 0
+              },
+              {
+                "$structuralRole": 1
+              }
+            ],
+            "negative": false,
+            "predicate": {
+              "$structuralRole": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "functionalWitnesses": [
+        [
+          "aux",
+          "does"
+        ],
+        [
+          "obj",
+          "what"
+        ],
+        [
+          "punct",
+          "?"
+        ]
+      ],
+      "id": "801e458926f4d4da37bd3e2acd6f074c6d1556b33b8dd9556e0d0a9a8daa1cd3",
+      "interrogative": true,
+      "polarity": false,
+      "question": true,
+      "rootMood": "",
+      "rootPos": "VERB",
+      "slots": [
+        {
+          "category": "entity",
+          "observedPos": "PROPN",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "down",
+              "relation": "nsubj"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/0",
+          "position": -1
+        },
+        {
+          "category": "utterance",
+          "observedPos": "VERB",
+          "originalType": "string",
+          "path": [],
+          "pointer": "/atoms/0/predicate",
+          "position": 0
+        }
+      ],
+      "sourceRoots": [
+        "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+        "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff"
+      ],
+      "sourceWorks": [
+        "control-linguistic-bootstrap:en:developer-annotations/1"
+      ],
+      "template": {
+        "act": "query",
+        "atoms": [
+          {
+            "arguments": [
+              {
+                "$structuralRole": 0
+              },
+              {
+                "var": "object"
+              }
+            ],
+            "negative": false,
+            "predicate": {
+              "$structuralRole": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "functionalWitnesses": [
+        [
+          "punct",
+          "."
+        ]
+      ],
+      "id": "8a72a717d6f8b8dc2f5cf7acf25d9011845210ac55efac2e23d4ec26fcc142fd",
+      "interrogative": false,
+      "polarity": false,
+      "question": false,
+      "rootMood": "Mood=Imp",
+      "rootPos": "VERB",
+      "slots": [
+        {
+          "category": "entity",
+          "observedPos": "PROPN",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "down",
+              "relation": "obj"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/1",
+          "position": 1
+        },
+        {
+          "category": "utterance",
+          "observedPos": "VERB",
+          "originalType": "string",
+          "path": [],
+          "pointer": "/atoms/0/predicate",
+          "position": 0
+        }
+      ],
+      "sourceRoots": [
+        "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+        "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff"
+      ],
+      "sourceWorks": [
+        "control-linguistic-bootstrap:en:developer-annotations/1"
+      ],
+      "template": {
+        "act": "goal",
+        "atoms": [
+          {
+            "arguments": [
+              "control",
+              {
+                "$structuralRole": 0
+              }
+            ],
+            "negative": false,
+            "predicate": {
+              "$structuralRole": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "functionalWitnesses": [
+        [
+          "aux",
+          "does"
+        ],
+        [
+          "punct",
+          "?"
+        ]
+      ],
+      "id": "9efa10da7dc250b060126cc6a67f04e3717e8447a373c8ae1de70ee7bbc93750",
+      "interrogative": false,
+      "polarity": false,
+      "question": true,
+      "rootMood": "",
+      "rootPos": "VERB",
+      "slots": [
+        {
+          "category": "entity",
+          "observedPos": "PROPN",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "down",
+              "relation": "nsubj"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/0",
+          "position": -1
+        },
+        {
+          "category": "entity",
+          "observedPos": "PROPN",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "down",
+              "relation": "obj"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/1",
+          "position": 1
+        },
+        {
+          "category": "utterance",
+          "observedPos": "VERB",
+          "originalType": "string",
+          "path": [],
+          "pointer": "/atoms/0/predicate",
+          "position": 0
+        }
+      ],
+      "sourceRoots": [
+        "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+        "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff"
+      ],
+      "sourceWorks": [
+        "control-linguistic-bootstrap:en:developer-annotations/1"
+      ],
+      "template": {
+        "act": "query",
+        "atoms": [
+          {
+            "arguments": [
+              {
+                "$structuralRole": 0
+              },
+              {
+                "$structuralRole": 1
+              }
+            ],
+            "negative": false,
+            "predicate": {
+              "$structuralRole": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "functionalWitnesses": [
+        [
+          "aux",
+          "does"
+        ],
+        [
+          "punct",
+          "?"
+        ]
+      ],
+      "id": "a751fa10de90dbe2e5711f1a3c8e699dc497a2be2abb8a08bc9904c9f301ed6c",
+      "interrogative": false,
+      "polarity": false,
+      "question": true,
+      "rootMood": "",
+      "rootPos": "NOUN",
+      "slots": [
+        {
+          "category": "entity",
+          "observedPos": "PROPN",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "down",
+              "relation": "compound"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/0",
+          "position": -1
+        },
+        {
+          "category": "entity",
+          "observedPos": "NOUN",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "up",
+              "relation": "compound"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/1",
+          "position": 1
+        },
+        {
+          "category": "utterance",
+          "observedPos": "NOUN",
+          "originalType": "string",
+          "path": [],
+          "pointer": "/atoms/0/predicate",
+          "position": 0
+        }
+      ],
+      "sourceRoots": [
+        "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+        "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff"
+      ],
+      "sourceWorks": [
+        "control-linguistic-bootstrap:en:developer-annotations/1"
+      ],
+      "template": {
+        "act": "query",
+        "atoms": [
+          {
+            "arguments": [
+              {
+                "$structuralRole": 0
+              },
+              {
+                "$structuralRole": 1
+              }
+            ],
+            "negative": false,
+            "predicate": {
+              "$structuralRole": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "functionalWitnesses": [
+        [
+          "punct",
+          "."
+        ]
+      ],
+      "id": "a8961eedf6fba3b043edfd608db565839859ca4a7e0913cbde4a3c5460679b51",
+      "interrogative": false,
+      "polarity": false,
+      "question": false,
+      "rootMood": "Mood=Imp",
+      "rootPos": "VERB",
+      "slots": [
+        {
+          "category": "entity",
+          "observedPos": "NOUN",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "down",
+              "relation": "obj"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/1",
+          "position": 1
+        },
+        {
+          "category": "utterance",
+          "observedPos": "VERB",
+          "originalType": "string",
+          "path": [],
+          "pointer": "/atoms/0/predicate",
+          "position": 0
+        }
+      ],
+      "sourceRoots": [
+        "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+        "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff"
+      ],
+      "sourceWorks": [
+        "control-linguistic-bootstrap:en:developer-annotations/1"
+      ],
+      "template": {
+        "act": "goal",
+        "atoms": [
+          {
+            "arguments": [
+              "control",
+              {
+                "$structuralRole": 0
+              }
+            ],
+            "negative": false,
+            "predicate": {
+              "$structuralRole": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "functionalWitnesses": [
+        [
+          "aux",
+          "does"
+        ],
+        [
+          "punct",
+          "?"
+        ]
+      ],
+      "id": "d08c987312015ba7405541e6de2bb2d371bb88857897458a9ecad83caefcc324",
+      "interrogative": false,
+      "polarity": false,
+      "question": true,
+      "rootMood": "",
+      "rootPos": "VERB",
+      "slots": [
+        {
+          "category": "entity",
+          "observedPos": "PROPN",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "down",
+              "relation": "nsubj"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/0",
+          "position": -1
+        },
+        {
+          "category": "entity",
+          "observedPos": "NOUN",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "down",
+              "relation": "obj"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/1",
+          "position": 1
+        },
+        {
+          "category": "utterance",
+          "observedPos": "VERB",
+          "originalType": "string",
+          "path": [],
+          "pointer": "/atoms/0/predicate",
+          "position": 0
+        }
+      ],
+      "sourceRoots": [
+        "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+        "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff"
+      ],
+      "sourceWorks": [
+        "control-linguistic-bootstrap:en:developer-annotations/1"
+      ],
+      "template": {
+        "act": "query",
+        "atoms": [
+          {
+            "arguments": [
+              {
+                "$structuralRole": 0
+              },
+              {
+                "$structuralRole": 1
+              }
+            ],
+            "negative": false,
+            "predicate": {
+              "$structuralRole": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "functionalWitnesses": [
+        [
+          "advmod",
+          "not"
+        ],
+        [
+          "aux",
+          "does"
+        ],
+        [
+          "punct",
+          "."
+        ]
+      ],
+      "id": "d57f3d869a935ab73556c3e3e536721da363cfcd4550b75753b9cdd17de5f369",
+      "interrogative": false,
+      "polarity": true,
+      "question": false,
+      "rootMood": "",
+      "rootPos": "VERB",
+      "slots": [
+        {
+          "category": "entity",
+          "observedPos": "NOUN",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "down",
+              "relation": "nsubj"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/0",
+          "position": -1
+        },
+        {
+          "category": "entity",
+          "observedPos": "PROPN",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "down",
+              "relation": "obj"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/1",
+          "position": 1
+        },
+        {
+          "category": "utterance",
+          "observedPos": "VERB",
+          "originalType": "string",
+          "path": [],
+          "pointer": "/atoms/0/predicate",
+          "position": 0
+        }
+      ],
+      "sourceRoots": [
+        "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+        "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff"
+      ],
+      "sourceWorks": [
+        "control-linguistic-bootstrap:en:developer-annotations/1"
+      ],
+      "template": {
+        "act": "assert",
+        "atoms": [
+          {
+            "arguments": [
+              {
+                "$structuralRole": 0
+              },
+              {
+                "$structuralRole": 1
+              }
+            ],
+            "negative": true,
+            "predicate": {
+              "$structuralRole": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "functionalWitnesses": [
+        [
+          "punct",
+          "."
+        ]
+      ],
+      "id": "e61e09b02230f76486ca7e88c581497f0915032cecd6f0eca5510eb92e1737a9",
+      "interrogative": false,
+      "polarity": false,
+      "question": false,
+      "rootMood": "",
+      "rootPos": "NOUN",
+      "slots": [
+        {
+          "category": "entity",
+          "observedPos": "ADJ",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "up",
+              "relation": "compound"
+            },
+            {
+              "direction": "down",
+              "relation": "amod"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/0",
+          "position": -1
+        },
+        {
+          "category": "entity",
+          "observedPos": "NOUN",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "up",
+              "relation": "compound"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/1",
+          "position": 1
+        },
+        {
+          "category": "utterance",
+          "observedPos": "NOUN",
+          "originalType": "string",
+          "path": [],
+          "pointer": "/atoms/0/predicate",
+          "position": 0
+        }
+      ],
+      "sourceRoots": [
+        "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+        "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff"
+      ],
+      "sourceWorks": [
+        "control-linguistic-bootstrap:en:developer-annotations/1"
+      ],
+      "template": {
+        "act": "assert",
+        "atoms": [
+          {
+            "arguments": [
+              {
+                "$structuralRole": 0
+              },
+              {
+                "$structuralRole": 1
+              }
+            ],
+            "negative": false,
+            "predicate": {
+              "$structuralRole": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "functionalWitnesses": [
+        [
+          "punct",
+          "."
+        ]
+      ],
+      "id": "f79d86f608515608f4cd2be154cbdba32390bddb3baa01750e62aa42ca3bc560",
+      "interrogative": false,
+      "polarity": false,
+      "question": false,
+      "rootMood": "Mood=Ind",
+      "rootPos": "VERB",
+      "slots": [
+        {
+          "category": "entity",
+          "observedPos": "NOUN",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "down",
+              "relation": "nsubj"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/0",
+          "position": -1
+        },
+        {
+          "category": "entity",
+          "observedPos": "NOUN",
+          "originalType": "string",
+          "path": [
+            {
+              "direction": "down",
+              "relation": "obj"
+            }
+          ],
+          "pointer": "/atoms/0/arguments/1",
+          "position": 1
+        },
+        {
+          "category": "utterance",
+          "observedPos": "VERB",
+          "originalType": "string",
+          "path": [],
+          "pointer": "/atoms/0/predicate",
+          "position": 0
+        }
+      ],
+      "sourceRoots": [
+        "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6"
+      ],
+      "sourceWorks": [
+        "Azrazieliz/Asterion-Comander:OWNER_REQUIREMENTS.md@12a39f23599886aac90057ddeb67ca71d9558f3d"
+      ],
+      "template": {
+        "act": "assert",
+        "atoms": [
+          {
+            "arguments": [
+              {
+                "$structuralRole": 0
+              },
+              {
+                "$structuralRole": 1
+              }
+            ],
+            "negative": false,
+            "predicate": {
+              "$structuralRole": 2
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "independentSelection": {
+    "activationAuthorized": false,
+    "exactWithinSuppliedObservations": true,
+    "generalUnderstandingQualified": false,
+    "results": [
+      {
+        "allContentGroundedCount": 2,
+        "candidateCount": 2,
+        "exact": true,
+        "sourceWork": "control-linguistic-bootstrap:selection-en-unseen:withheld-composition/1"
+      }
+    ],
+    "selectionParametersUpdated": false
+  },
+  "revision": "b7c374f0fbcfb1b293572d904af23bd99574334ee1db47e0ef9167a99ebfcee2",
+  "schema": "asterion.control.dependency-semantic-frame-bank/1",
+  "structureRevision": "0ea625a4887a9b8855ec37d744e16db44cb1f15ab4fe47e9bdbc77e21529ecde",
+  "unresolvedObservations": 1
+}

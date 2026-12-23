@@ -532,6 +532,15 @@ public final class ControlCognitivePresentation {
             }
             message=choices!=null?focus+" "+choices+"\nReply with the choice or its number, for example “option 2”. You don’t need to retype the original request.":
                 focus+" Please restate the request with that reference made explicit.";
+        }else if("source-semantic-hypothesis".equals(status)&&"source-semantic-clarification".equals(kind)&&
+                INTERACTION.equals(result.opt("schema"))&&"unresolved".equals(result.opt("state"))&&Boolean.FALSE.equals(result.opt("objectiveComplete"))&&
+                answers!=null&&Boolean.FALSE.equals(answers.opt("meaningEstablished"))&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))){
+            JSONArray options=answers.optJSONArray("options");JSONObject plans=result.optJSONObject("capabilityPlans"),grounding=result.optJSONObject("grounding");
+            JSONArray retained=plans==null?null:plans.optJSONArray("pendingSemanticChoices");
+            if(options!=null&&options.length()>0&&retained!=null&&options.toString().equals(retained.toString())&&grounding!=null&&
+                Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))&&result.opt("answer") instanceof String reply&&!reply.isBlank())
+                return new Reply(inertAnswer(reply),"unresolved");
+            message="I found a possible reading, but couldn't verify the retained question. Please rephrase.";
         }else if("acquired-meaning-ambiguous".equals(status)&&"acquired-meaning-clarification".equals(kind)&&
                 INTERACTION.equals(result.opt("schema"))&&"unresolved".equals(result.opt("state"))&&Boolean.FALSE.equals(result.opt("objectiveComplete"))&&
                 answers!=null&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))){

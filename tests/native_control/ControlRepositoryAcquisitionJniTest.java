@@ -591,11 +591,30 @@ public final class ControlRepositoryAcquisitionJniTest {
         check("draft-contracts-assessed".equals(draft.opt("state"))&&draft.getBoolean("compatibilityChecksPassed")&&draft.getInt("assessedEntries")>=2&&!draft.getBoolean("publicationAuthorized"),"Actual Kotlin retained draft did not independently re-execute both original target and caller: "+draft.opt("state"));
 
     }
+    private static void sourceSemanticQuestion(ControlCognitionRuntime runtime)throws Exception{
+        String project="Native source-grounded semantics",chat="ordinary-source-semantic-chat";
+        JSONObject request=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project).put("conversation_id",chat).put("language","en");
+        String fact="Nexus owns media/storage/provider operations and the shared Library.";
+        JSONObject statement=runtime.converse(new JSONObject(request.toString()).put("objectiveId","source-meaning-original").put("requestId","source-meaning-original").put("text",fact),()->false);
+        check("answered".equals(statement.opt("state"))&&Boolean.FALSE.equals(statement.getJSONObject("grounding").opt("worldEffectsExecuted"))&&"trusted".equals(statement.getJSONObject("answers").getJSONArray("solutions").getJSONObject(0).getJSONArray("evidence").getJSONObject(0).opt("epistemic")),"Actual ordinary owner statement did not become trusted context: "+statement.opt("blocker"));
+        String unfamiliar="Nexus owns what?";
+        JSONObject result=runtime.converse(new JSONObject(request.toString()).put("objectiveId","source-meaning-question").put("requestId","source-meaning-question").put("text",unfamiliar),()->false);
+        JSONObject answers=result.getJSONObject("answers");
+        check("source-semantic-hypothesis".equals(answers.opt("status"))&&answers.getJSONArray("options").length()==1&&!answers.getBoolean("meaningEstablished"),"Actual ordinary unfamiliar question did not produce source-grounded joint meaning: "+result.opt("blocker")+" / "+answers);
+        JSONObject history=result.getJSONObject("context").getJSONObject("discourse").getJSONObject("pendingSourceSemanticHypothesis").getJSONObject("body");
+        check(history.getJSONArray("choices").getJSONObject(0).getJSONObject("hypothesis").getJSONObject("meaningHypothesis").getJSONArray("atoms").getJSONObject(0).getString("predicate").equals("own")&&
+            !history.getJSONArray("choices").getJSONObject(0).getJSONObject("hypothesis").getBoolean("independentOriginalSurfaceReplay"),"New meaning was manufactured as exact surface evidence");
+        JSONObject confirmed=runtime.converse(new JSONObject(request.toString()).put("objectiveId","source-meaning-confirmation").put("requestId","source-meaning-confirmation").put("text","yes"),()->false);
+        JSONObject solution=confirmed.getJSONObject("answers").getJSONArray("solutions").getJSONObject(0);
+        check("answered".equals(confirmed.opt("state"))&&"media-storage-library".equals(solution.getJSONObject("bindings").opt("object"))&&
+            Boolean.FALSE.equals(confirmed.getJSONObject("grounding").opt("worldEffectsExecuted"))&&!confirmed.getJSONArray("interpretations").getJSONObject(0).optBoolean("surfaceReplayed",true)&&confirmed.getJSONArray("interpretations").getJSONObject(0).optBoolean("ownerConfirmedSourceHypothesis"),"Confirmed unfamiliar meaning did not resolve from original ordinary context: "+confirmed.opt("answers")+" / "+confirmed.opt("blocker"));
+    }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual Rust JNI library is unavailable");
         Security.addProvider(new ControlRuntimeNativeJniTest.TestProvider());
         Context context=new Context(Files.createTempDirectory("native-repository-index-").toFile());
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
+        if("1".equals(System.getenv("CONTROL_JNI_JOINT_MEANING_ONLY"))){sourceSemanticQuestion(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","ordinary previously unparsed question to source-grounded meaning clarification and remembered evidence"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_GENERAL_OBJECTIVE_ONLY"))){retainedKotlinRepair(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","source-trained native structural-semantic objective to reviewed repository maintenance and isolated correction"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_PARAPHRASE_WORK_ONLY"))){retainedTypedGoalContinuation(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","owner confirmed ordinary wording pairs through retained native Work candidate qualification and reviewed Chat"));return;}
         retainedKotlinSource(runtime);retainedKotlinRepair(runtime);retainedKotlinAndroidStructure(runtime);retainedKotlinRecords(runtime);

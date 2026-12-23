@@ -4,10 +4,10 @@
 use super::*;
 const FIELD:&str="pendingAcquiredMeaning";
 const SCHEMA:&str="asterion.control.acquired-meaning-clarification/1";
-fn admissible(meaning:&Value)->bool{
+pub(super) fn admissible(meaning:&Value)->bool{
     matches!(meaning["act"].as_str(),Some("query"|"count-query"|"alternative-query"))&&atoms(meaning).is_ok()
 }
-fn label(meaning:&Value)->Result<String,String>{
+pub(super) fn label(meaning:&Value)->Result<String,String>{
     let rows=atoms(meaning)?;let mut parts=vec![];
     for atom in rows{
         let roles=atom.arguments.iter().map(|arg|{

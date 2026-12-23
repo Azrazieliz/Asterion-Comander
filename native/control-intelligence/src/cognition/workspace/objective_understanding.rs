@@ -36,6 +36,35 @@ pub(super) fn begin(s:&mut Interaction,reviewed_first:bool)->bool{
     s.objective_analysis=json!({"state":"preparing","priorBlocker":s.blocker,"reviewedFirst":reviewed_first});
     s.phase="objective-understand".into();s.pending=None;s.blocker=Value::Null;true
 }
+/// An unverified relational-discourse reading can misinterpret a question
+/// marker as an ordinary entity. Reconsider only an actually unresolved
+/// read-only query; keep its complete earlier result to restore if the
+/// source-bound joint mechanism cannot improve it.
+pub(super) fn begin_reconsideration(s:&mut Interaction)->bool{
+    if !s.objective_analysis_authorized||!s.objective_analysis.is_null()||!root_source(&s.source)||
+        s.phase!="blocked"||s.blocker["kind"]!="expressive-knowledge"||s.answers["status"]!="unknown"||
+        s.meaning["act"]!="query"||s.meaning["composition"]!="relational-discourse/1"||
+        s.interpretations.as_array().is_some_and(|rows|rows.iter().any(|row|row["surfaceReplayed"]==true)){return false;}
+    let prior=json!({"meaning":s.meaning,"interpretations":s.interpretations,"answers":s.answers,"blocker":s.blocker,"responses":s.responses,
+        "responseMeanings":s.response_meanings,"responseIndex":s.response_index});
+    s.objective_analysis=json!({"state":"preparing","reconsideration":prior,"reviewedFirst":false});
+    s.meaning=Value::Null;s.interpretations=Value::Null;s.answers=Value::Null;s.responses.clear();s.response_meanings.clear();s.response_index=0;
+    s.phase="objective-understand".into();s.pending=None;s.blocker=Value::Null;true
+}
+fn has_question_role_confusion(prior:&Value,result:&Value)->bool{
+    let literal_arguments=prior["meaning"]["atoms"].as_array().into_iter().flatten().flat_map(|atom|atom["arguments"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str).map(str::to_lowercase).collect::<BTreeSet<_>>();
+    result["structure"]["tokens"].as_array().into_iter().flatten().any(|token|{
+        token["surface"].as_str().is_some_and(|surface|literal_arguments.contains(&surface.to_lowercase()))&&
+        (token["tag"].as_str().is_some_and(|tag|tag.contains("PronType=Int"))||
+            result["semanticGraph"]["constructionRoleHypotheses"].as_array().into_iter().flatten().any(|r|r["roleToken"]==token["id"]&&r["role"]=="WHWord"))
+    })
+}
+fn restore_reconsideration(s:&mut Interaction,prior:&Value)->Result<(),String>{
+    s.meaning=prior["meaning"].clone();s.interpretations=prior["interpretations"].clone();s.answers=prior["answers"].clone();s.blocker=prior["blocker"].clone();
+    s.responses=decode(&prior["responses"],"earlier query responses")?;s.response_meanings=decode(&prior["responseMeanings"],"earlier query response meanings")?;
+    s.response_index=decode(&prior["responseIndex"],"earlier query response index")?;s.phase="blocked".into();Ok(())
+}
 pub(super) fn parent(text:&str,discourse:&Value)->Result<Option<String>,String>{
     let Some(record)=discourse.get(PENDING)else{return Ok(None);};let options=labels(record);
     if dialogue::select_option(text,&options).is_some()||confirm(text)&&options.len()==1{Ok(Some(digest("control.general-objective-parent",record)?))}else{Ok(None)}
@@ -70,7 +99,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     if required>available{s.blocker=json!({"kind":"memory","minimumMemoryBytes":required,"requestBasis":"measured resident native structure component and original objective workspace"});return Ok(());}
     use control_language_structure::{embedded,embedded_semantic,semantic_graph};
     let model_resident=if embedded::loaded(){0}else{embedded::RESIDENT_BYTES};
-    let catalog=catalog(s)?.cloned();let analyzer_memory=available.saturating_sub(crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2));
+    let reconsideration=s.objective_analysis.get("reconsideration").cloned();let catalog=if reconsideration.is_some(){None}else{catalog(s)?.cloned()};let analyzer_memory=available.saturating_sub(crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2));
     let model=embedded::model(analyzer_memory)?;
     let semantic=embedded_semantic::model(model,analyzer_memory.saturating_sub(model_resident))?;
     let result=if let Some(catalog)=&catalog{control_language_structure::objective::formulate_with_semantic(model,Some(semantic),&s.text,catalog["descriptors"].as_array().unwrap(),analyzer_memory,cancel)?}
@@ -94,6 +123,19 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
             reject(s,"native-objective-confirmation",json!({"originalObjectivePreserved":true,"structureRevision":model.revision}));return Ok(());
         }
     }
+    // A broad structural graph can be wrong even when original lexical
+    // meanings remain available. Joint source-role inference proposes a
+    // read-only semantic reading from acquired original annotations, not
+    // a fabricated parse of the owner's new utterance.
+    if matches!(s.language.as_str(),"en"|"auto")&&reconsideration.as_ref().is_none_or(|prior|has_question_role_confusion(prior,&result)) {
+        let bank=control_language_structure::embedded_meaning::bank(model)?;
+        match control_language_structure::meaning::interpret_graph(model,bank,&s.model,&s.text,&result["structure"],&result["semanticGraph"],analyzer_memory,cancel){
+            Ok(mut readings)=>{if let Some(prior)=&reconsideration{if let Some(rows)=readings["jointHypotheses"].as_array_mut(){rows.retain(|row|row["meaningHypothesis"]["act"]!=prior["meaning"]["act"]||row["meaningHypothesis"]["atoms"]!=prior["meaning"]["atoms"]);}}s.objective_analysis["sourceSemanticHypotheses"]=readings.clone();if joint_meaning::offer(s,&readings)?{return Ok(());}},
+            Err(error) if error.starts_with("E_RESOURCE")=>{s.objective_analysis["sourceSemanticAdmission"]=json!({"state":"deferred","reason":"physical-memory-grant","detail":error});},
+            Err(error)=>return Err(error),
+        }
+    }
+    if let Some(prior)=reconsideration{restore_reconsideration(s,&prior)?;return Ok(());}
     // Analysis is useful evidence even without a reviewed capability scope;
     // preserve any exact prior gap rather than advertising semantic mastery.
     if old["reviewedFirst"]==true{
