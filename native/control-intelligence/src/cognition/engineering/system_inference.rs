@@ -22,7 +22,7 @@ fn tokens(original:&str,a:usize,b:usize)->Vec<(String,usize,usize)>{
   else if let Some(s)=start.take(){result.push((text[s..i].to_lowercase(),a+s,a+i));}}
  if let Some(s)=start{result.push((text[s..].to_lowercase(),a+s,b));}result
 }
-fn action(w:&str)->bool{matches!(w,"create"|"add"|"register"|"update"|"edit"|"modify"|"rename"|"delete"|"remove"|"list"|"show"|"find"|"retrieve"|"lookup"|"mark"|"preserve"|"persist"|"save"|"store")}
+fn action(w:&str)->bool{matches!(w,"create"|"add"|"register"|"update"|"edit"|"modify"|"rename"|"delete"|"remove"|"list"|"show"|"find"|"retrieve"|"lookup"|"count"|"mark"|"preserve"|"persist"|"save"|"store")}
 fn span_rows(text:&str)->Vec<(usize,usize)>{
  let mut rows=vec![];let mut start=0;
  for(i,c)in text.char_indices(){if matches!(c,','|';'|'.'|'\n'){
@@ -43,7 +43,7 @@ fn add_field(spec:&mut Spec,entity:&str,name:&str,kind:&str,initial:Option<Value
 }
 fn add_op(spec:&mut Spec,entity:&str,kind:&str,field:Option<String>,source:&str){
  if spec.operations.iter().any(|v|v.kind==kind&&v.entity==entity&&v.field==field){return;}
- spec.operations.push(Operation{kind:kind.into(),entity:entity.into(),field,source:source.into()});
+ spec.operations.push(Operation{kind:kind.into(),entity:entity.into(),field,source:source.into(),aggregate:None});
 }
 fn relation(spec:&mut Spec,child:&str,parent:&str,source:&str)->Result<String,String>{
  add_entity(spec,child,source);add_entity(spec,parent,source);
@@ -111,7 +111,7 @@ pub(super) fn infer(text:&str,root:&str,c:&AtomicBool)->Result<Option<Spec>,Stri
     },
     "delete"|"remove"=>{let entity=name(&w[1..]).ok_or("E_PRODUCT: unresolved original removal owner")?;add_entity(&mut spec,&entity,&id);add_op(&mut spec,&entity,"delete",None,&id);Ok("state-operation")},
     "update"|"edit"|"modify"=>{let entity=name(&w[1..]).ok_or("E_PRODUCT: unresolved original mutable entity")?;add_entity(&mut spec,&entity,&id);add_op(&mut spec,&entity,"update",None,&id);Ok("state-operation")},
-    "list"|"show"|"find"|"retrieve"|"lookup"=>{queries.push((w.clone(),source.clone(),id.clone()));Ok("query-later")},
+    "list"|"show"|"find"|"retrieve"|"lookup"|"count"=>{queries.push((w.clone(),source.clone(),id.clone()));Ok("query-later")},
     "preserve"|"persist"|"save"|"store"=>{
      if w.iter().any(|v|matches!(v.as_str(),"restart"|"restarts"|"durably"|"disk"|"persistent")){
       spec.persistent=true;spec.persistence_source=Some(id.clone());Ok("durable-store")
@@ -123,7 +123,7 @@ pub(super) fn infer(text:&str,root:&str,c:&AtomicBool)->Result<Option<Spec>,Stri
   match result{Ok(role)if role!="query-later"=>spec.requirements.push(json!({"source":source,"role":role})),Ok(_)=>{},Err(error)=>spec.unresolved.push(json!({"source":source,"reason":error}))}
  }
  for (w,source,id)in queries{
-  let split=w.iter().position(|v|v=="by");let Some(entity)=name(&w[1..split.unwrap_or(w.len())])else{spec.unresolved.push(source);continue;};
+  let split=w.iter().position(|v|v=="by");let count=w[0]=="count"||w.get(1..4).is_some_and(|r|r==["the","number","of"])||w.get(1..3).is_some_and(|r|r==["number","of"]);let start=if w.get(1..4).is_some_and(|r|r==["the","number","of"]){4}else if w.get(1..3).is_some_and(|r|r==["number","of"]){3}else{1};let Some(entity)=w.get(start..split.unwrap_or(w.len())).and_then(name)else{spec.unresolved.push(source);continue;};
   let Some(owner)=spec.entities.get(&entity)else{spec.unresolved.push(json!({"source":source,"reason":"query owner not derived from original state requirements"}));continue;};
   let field=if let Some(i)=split{
    let Some(target)=name(&w[i+1..])else{spec.unresolved.push(source);continue;};
@@ -131,7 +131,7 @@ pub(super) fn infer(text:&str,root:&str,c:&AtomicBool)->Result<Option<Spec>,Stri
     let Some(rel)=spec.relations.iter().find(|r|r.entity==entity&&r.target==target)else{spec.unresolved.push(json!({"source":source,"reason":"query relation not derived from original source"}));continue;};Some(rel.field.clone())
    }
   }else if matches!(w[0].as_str(),"find"|"retrieve"|"lookup"){Some(owner.key.clone())}else{None};
-  let kind=if matches!(w[0].as_str(),"find"|"retrieve"|"lookup"){"find"}else{"list"};
+  let kind=if count{"count"}else if matches!(w[0].as_str(),"find"|"retrieve"|"lookup"){"find"}else{"list"};
   add_op(&mut spec,&entity,kind,field,&id);spec.requirements.push(json!({"source":source,"role":"state-query"}));
  }
  // A reference without creation semantics has an explicit independent

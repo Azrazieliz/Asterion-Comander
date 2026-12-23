@@ -116,6 +116,7 @@ final class ControlImageEvidence {
         StringBuilder text=new StringBuilder("Local visual layout hypotheses (not established scene truth):");
         for(var c:layout.candidates())text.append("\n• ").append(c.label().replace('_',' ')).append(" · sample bounds (").append(c.bounds().left()).append(',').append(c.bounds().top()).append(")–(").append(c.bounds().right()).append(',').append(c.bounds().bottom()).append(')');
         for(var chart:layout.charts())text.append("\n• Candidate ").append(chart.proposedKind().replace('_',' ')).append(": ").append(chart.relativeGeometry().replace('_',' ')).append(" in sampled coordinates; chart values and axis scales are not established.");
+        for(var change:ControlVisualChartAnalysis.orderChanges(layout.charts()))text.append("\n• Two candidate traces change relative vertical order between sampled x=").append(change.left()).append(" and ").append(change.right()).append("; series labels and numeric values remain unresolved.");
         for(var diagram:layout.diagrams()){
             text.append("\n• Diagram candidate: ").append(diagram.nodes().size()).append(" outline nodes and ").append(diagram.edges().size()).append(" visible connector candidates; ").append(diagram.edges().stream().mapToInt(edge->edge.arrowheads().size()).sum()).append(" arrowhead candidates; logical dependency is not established.");
             var paths=ControlVisualDiagramPaths.inspect(diagram);var labels=uniqueNodeLabels(diagram,recognition);
@@ -174,13 +175,22 @@ final class ControlImageEvidence {
             if(recognition!=null){int i=0;for(var text:recognition.lines()){i++;if(contains(b,text.left(),text.top(),text.right(),text.bottom()))relation(facts,root,"image_layout_contains_candidate_bounds",entity,root+":ocr-line:"+i);}}
             if(icons!=null){int i=0;for(var symbol:icons.icons()){i++;if(contains(b,symbol.left(),symbol.top(),symbol.right(),symbol.bottom()))relation(facts,root,"image_layout_contains_candidate_bounds",entity,root+":visual-symbol:"+i);}}
         }
+        int seriesOrdinal=0;
         for(var chart:layout.charts()){
+            seriesOrdinal++;
             if(chart.panelIndex()<1||chart.panelIndex()>layout.candidates().size())throw new IllegalArgumentException("invalid_visual_chart_panel");
-            String entity=root+":visual-layout:"+chart.panelIndex();JSONArray marks=new JSONArray(),trace=new JSONArray();
+            String panel=root+":visual-layout:"+chart.panelIndex(),entity=panel+":chart-series:"+seriesOrdinal;JSONArray marks=new JSONArray(),trace=new JSONArray();
+            relation(facts,root,"image_chart_series_candidate",panel,entity);
             for(var m:chart.marks())marks.put(new JSONArray().put(m.first()).put(m.left()).put(m.top()).put(m.right()).put(m.bottom()).put(m.pixels()));
             for(var t:chart.trace())trace.put(new JSONArray().put(t.left()).put(t.right()).put(t.sampleY()).put(t.pixels()));
             relation(facts,root,"image_chart_candidate_sample_geometry",entity,marks,trace);
-            JSONObject hypothesis=observed(root,"chart-relative-geometry:"+chart.panelIndex(),"image_chart_relative_pattern_hypothesis",new JSONArray().put(entity).put(chart.proposedKind()).put(chart.relativeGeometry()));
+            JSONObject hypothesis=observed(root,"chart-relative-geometry:"+chart.panelIndex()+":"+seriesOrdinal,"image_chart_relative_pattern_hypothesis",new JSONArray().put(entity).put(chart.proposedKind()).put(chart.relativeGeometry()));
+            hypothesis.put("epistemic","hypothesis");facts.put(hypothesis);
+        }
+        for(var change:ControlVisualChartAnalysis.orderChanges(layout.charts())){
+            String panel=root+":visual-layout:"+change.panelIndex(),first=panel+":chart-series:"+change.firstSeries(),second=panel+":chart-series:"+change.secondSeries();
+            relation(facts,root,"image_chart_relative_order_sample_support",first,second,change.left(),change.right(),change.earlierDifference(),change.laterDifference());
+            JSONObject hypothesis=observed(root,"chart-order-change:"+change.panelIndex()+":"+change.firstSeries()+":"+change.secondSeries()+":"+change.left(),"image_chart_relative_order_change_hypothesis",new JSONArray().put(panel).put(first).put(second).put(change.left()).put(change.right()));
             hypothesis.put("epistemic","hypothesis");facts.put(hypothesis);
         }
         if(recognition!=null)for(var region:recognition.interiorRegions())relation(facts,root,"image_ocr_diagram_interior_region",root+":visual-layout:"+region.panelIndex()+":diagram-node:"+region.nodeIndex(),region.left(),region.top(),region.right(),region.bottom(),region.lineCandidates(),region.resourceAdmitted());

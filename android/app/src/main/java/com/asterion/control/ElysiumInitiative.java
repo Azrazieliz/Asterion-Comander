@@ -65,6 +65,21 @@ final class ElysiumInitiative {
         }else if("cognition.engineering.repository.repair_workflow".equals(operation)&&"repository-revision-assessed".equals(state)&&
             assessment!=null&&Boolean.TRUE.equals(assessment.opt("declaredCasesPassed"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))){
             title="A source repair is ready to review";detail="The retained candidate passed its supplied native checks. It has not been published or fully qualified.";
+        }else if(ControlRepositoryAcquisition.PROBE_OPERATION.equals(operation)&&"source-probes-observed".equals(state)&&
+            "asterion.control.original-source-behavior-probes/1".equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("complete"))&&
+            Boolean.FALSE.equals(result.opt("observedOutputsEstablishIntendedCorrectness"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&
+            Boolean.FALSE.equals(result.opt("ambientCodeExecuted"))&&result.optJSONArray("sourceEntries")!=null){
+            JSONArray entries=result.optJSONArray("sourceEntries");int unresolved=0;
+            for(int i=0;i<entries.length();i++){JSONObject source=entries.optJSONObject(i);if(source==null||!"observed".equals(source.opt("status")))unresolved++;}
+            int observations=result.optInt("originalComputationObservations",0);
+            title=observations>0?"I explored original repository behavior":"Original repository behavior remains unresolved";
+            detail=observations+" source executions were observed across "+entries.length()+" functions; "+unresolved+" could not be explored. The original intent still needs evidence before a correctness claim.";
+        }else if(ControlRepositoryAcquisition.PRODUCT_CONSTRUCTION_OPERATION.equals(operation)&&"isolated-interconnected-system-source-constructed".equals(state)&&
+            "asterion.control.complete-system-source-draft/1".equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("complete"))&&
+            Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("originalSnapshotModified"))&&
+            result.optJSONArray("files")!=null&&result.optJSONArray("files").length()>0){
+            title="I constructed the isolated software project";
+            detail=result.optJSONArray("files").length()+" source and build files are ready to inspect. Independent build and behavioral validation remain necessary before a release.";
         }else if(gap!=null&&"asterion.control.evidence-gap/1".equals(gap.opt("schema"))&&
             Boolean.FALSE.equals(gap.opt("observationEstablished"))&&Boolean.FALSE.equals(gap.opt("externalEffectsAuthorized"))){
             title="I found missing evidence";detail="An unresolved objective has a specific observation to investigate. No external search has been started.";

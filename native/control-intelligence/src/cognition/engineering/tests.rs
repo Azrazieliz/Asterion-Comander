@@ -1772,3 +1772,24 @@ fn original_repository_without_tests_generates_disjoint_typed_behavior_observati
     assert_eq!(reports[1]["cases"].as_array().unwrap().len(),2);
     assert!(r["typeCompatibleCompositionHypotheses"].as_array().unwrap().iter().any(|link|link["producer"]["symbol"]=="canReserve"&&link["consumer"]["symbol"]=="decision"&&link["consumerParameter"]=="active"&&link["actualRuntimeDependencyEstablished"]==false));
 }
+#[test]
+fn product_contract_derives_grouped_read_only_analytics_after_transactions(){
+    let idea="Build an Android app. Each warehouse has a unique string id. Each shipment has a unique string id, a string warehouseId and an integer quantity. Each shipment warehouseId references warehouse id. Create and list warehouses. Create and update and list shipments. Count shipments by warehouseId. Sum quantity in shipments by warehouseId. Persist all records across restarts.";
+    let report=execute_cancelable(&json!({"operation":"cognition.engineering.system.design","idea":idea,"sourceRoot":"original-warehouse-analytics","grant":{"memoryBytes":128<<20}}),&stop()).unwrap();
+    assert_eq!(report["state"],"executable-system-contract-proposed","{report}");
+    let operations=report["body"]["specification"]["operations"].as_array().unwrap();
+    assert!(operations.iter().any(|op|op["kind"]=="sum"&&op["aggregate"]=="quantity"&&op["field"]=="warehouseid"));
+    assert!(operations.iter().any(|op|op["kind"]=="count"&&op["field"]=="warehouseid"));
+    let held=report["body"]["scenarioSuite"].as_array().unwrap().iter().filter(|case|case["partition"]=="final-evaluation").collect::<Vec<_>>();
+    for case in held{
+        let steps=case["steps"].as_array().unwrap();let counts=steps.iter().filter(|step|step["command"]["action"]=="count"&&step["expected"]["ok"]==true).map(|step|step["expected"]["value"].as_i64().unwrap()).collect::<std::collections::BTreeSet<_>>();
+        assert!(counts.contains(&0)&&counts.contains(&1)&&counts.contains(&2),"{counts:?}");
+        assert!(steps.iter().any(|step|step["command"]["action"]=="sum"&&step["expected"]["ok"]==true&&step["expected"]["value"].is_number()));
+        assert!(steps.iter().any(|step|step["command"]["action"]=="sum"&&step["expected"]["error"]=="unknown-operation"));
+        for step in steps.iter().filter(|step|matches!(step["command"]["action"].as_str(),Some("sum"|"count"))){assert_eq!(step["stateBeforeSha256"],step["stateAfterSha256"]);}
+    }
+    let natural="Build a project manager where people can create projects, add tasks to projects, count tasks by project, and preserve the data across restarts.";
+    let generated=execute_cancelable(&json!({"operation":"cognition.engineering.system.design","idea":natural,"sourceRoot":"original-ordinary-analytics","grant":{"memoryBytes":128<<20}}),&stop()).unwrap();
+    assert_eq!(generated["state"],"executable-system-contract-proposed","{}",generated["body"]["specification"]["unresolved"]);
+    assert!(generated["body"]["specification"]["operations"].as_array().unwrap().iter().any(|op|op["kind"]=="count"&&op["field"]=="project_id"));
+}

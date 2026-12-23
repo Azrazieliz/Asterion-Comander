@@ -60,8 +60,18 @@ public final class DomainEngine {
         String entityName=command.optString("entity",""),action=command.optString("action","");
         Schema.Entity entity=Schema.ENTITIES.get(entityName);if(entity==null)return no(original,"unknown-entity");
         String filter=command.has("field")?command.optString("field",""):null;
-        if(!Schema.permits(action,entityName,filter))return no(original,"unknown-operation");
+        String aggregate=command.has("aggregateField")?command.optString("aggregateField",""):null;
+        if(!Schema.permits(action,entityName,filter,aggregate))return no(original,"unknown-operation");
         TreeMap<String,JSONObject> prior=index(original,entity);
+        if(action.equals("count")||action.equals("sum")){
+            Object expected=command.opt("value");
+            if(filter!=null&&!valid(entity.fields.get(filter),expected))return no(original,"invalid-type");
+            long total=0L;
+            try{for(JSONObject row:prior.values())if(filter==null||equal(row.get(filter),expected)){
+                total=Math.addExact(total,action.equals("count")?1L:row.getLong(aggregate));
+            }}catch(ArithmeticException overflow){return no(original,"aggregate-overflow");}
+            return new Result(success().put("value",total),original,false);
+        }
         if(action.equals("list")||action.equals("find")){
             Object expected=command.opt("value");
             if(filter!=null&&!valid(entity.fields.get(filter),expected))return no(original,"invalid-type");

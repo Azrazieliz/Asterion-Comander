@@ -34,7 +34,7 @@ public final class MainActivity extends Activity {
         ArrayList<String> labels=new ArrayList<>();
         if("Workflows".equals(selected.toString())){for(Schema.Workflow workflow:Schema.WORKFLOWS.values()){workflows.add(workflow);labels.add(workflow.name);}
             actions.setAdapter(adapter(labels));if(!workflows.isEmpty()){currentWorkflow=workflows.get(0);showFields();}return;}
-        for(Schema.Operation op:Schema.OPERATIONS)if(op.entity.equals(selected.toString())){available.add(op);labels.add(op.kind+(op.field==null?"":" by "+op.field));}
+        for(Schema.Operation op:Schema.OPERATIONS)if(op.entity.equals(selected.toString())){available.add(op);labels.add(op.kind+(op.aggregate==null?"":" "+op.aggregate)+(op.field==null?"":" by "+op.field));}
         actions.setAdapter(adapter(labels));if(!available.isEmpty()){current=available.get(0);showFields();}
     }
     private void field(String slot,Schema.Field field,boolean patch){
@@ -73,6 +73,7 @@ public final class MainActivity extends Activity {
                 else if(slot.equals("query"))request.put("field",current.field).put("value",typed(entity.fields.get(current.field),raw));
                 else {String name=slot.substring("value:".length());values.put(name,typed(entity.fields.get(name),raw));}
             }
+            if(current.aggregate!=null)request.put("aggregateField",current.aggregate);
             if(current.kind.equals("create")||current.kind.equals("update"))request.put("values",values);
             JSONObject result=service.execute(request);
             output.setText(result.toString(2)+"\n\nCurrent state:\n"+service.snapshot().toString(2));

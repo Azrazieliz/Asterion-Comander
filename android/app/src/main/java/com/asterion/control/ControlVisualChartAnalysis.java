@@ -56,7 +56,7 @@ final class ControlVisualChartAnalysis {
      * including strokes separated by antialiasing. A shared color alone is
      * not a series: reject background, axis/grid concentration and colors
      * occupying multiple vertically separated values at a typical column. */
-    private static Chart line(int panel,ControlVisualLayoutModel.Box p,List<Mark> all,int w,int h,byte[] rgb,BooleanSupplier cancelled)throws InterruptedException{
+    private static List<Chart> line(int panel,ControlVisualLayoutModel.Box p,List<Mark> all,int w,int h,byte[] rgb,BooleanSupplier cancelled)throws InterruptedException{
         int[] count=new int[4096],minX=new int[4096],minY=new int[4096],maxX=new int[4096],maxY=new int[4096],first=new int[4096];
         Arrays.fill(minX,w);Arrays.fill(minY,h);Arrays.fill(maxX,-1);Arrays.fill(maxY,-1);Arrays.fill(first,-1);
         for(int y=p.top();y<p.bottom();y++){ControlVisualRaster.check(cancelled);
@@ -79,15 +79,51 @@ final class ControlVisualChartAnalysis {
             var trace=new ArrayList<Trace>();for(int i=0;i<5;i++){if(sections[i]==0){trace.clear();break;}trace.add(new Trace(minX[c]+i*sw/5,minX[c]+(i+1)*sw/5,(double)sumY[i]/sections[i],sections[i]));}
             if(trace.size()==5)found.add(new Chart(panel,"visible_color_series_trace",List.of(new Mark(first[c],minX[c],minY[c],maxX[c]+1,maxY[c]+1,count[c])),trace,geometry(trace.stream().map(t->-t.sampleY).toList())));
         }
-        // Multiple plausible series are retained as separate geometry
-        // candidates rather than incorrectly merging their trajectories.
-        // This bounded first interpretation only admits a unique series.
-        return found.size()==1?found.get(0):null;
+        // Adjacent antialias bins can describe the same measured stroke.
+        // Consolidate near-coincident trajectories, not unrelated colors
+        // or series that merely touch at a crossing. Retain every distinct
+        // geometrical candidate without pretending its legend is known.
+        found.sort(Comparator.comparingInt((Chart chart)->chart.marks().get(0).pixels()).reversed());
+        var distinct=new ArrayList<Chart>();
+        for(Chart candidate:found){ControlVisualRaster.check(cancelled);
+            boolean duplicate=false;for(Chart existing:distinct)if(coincident(existing,candidate)){duplicate=true;break;}
+            if(!duplicate)distinct.add(candidate);
+        }
+        distinct.sort(Comparator.comparingInt(chart->chart.marks().get(0).first()));
+        return List.copyOf(distinct);
+    }
+    record OrderChange(int panelIndex,int firstSeries,int secondSeries,int left,int right,double earlierDifference,double laterDifference){}
+    private static boolean coincident(Chart a,Chart b){
+        int compared=0,close=0;for(Trace x:a.trace())for(Trace y:b.trace()){
+            int common=Math.min(x.right,y.right)-Math.max(x.left,y.left);
+            if(common*2<Math.min(x.right-x.left,y.right-y.left)||common<=0)continue;
+            compared++;if(Math.abs(x.sampleY-y.sampleY)<=3.0)close++;
+        }
+        return compared>=3&&close==compared;
+    }
+    /** A sign change over shared sampled x ranges is evidence of relative
+     * vertical order change, not exact intersection coordinates or chart
+     * values. The ordinal is the retained global chart-candidate index. */
+    static List<OrderChange> orderChanges(List<Chart> charts){
+        var out=new ArrayList<OrderChange>();
+        for(int i=0;i<charts.size();i++)for(int j=i+1;j<charts.size();j++){
+            Chart a=charts.get(i),b=charts.get(j);if(a.panelIndex()!=b.panelIndex()||a.trace().isEmpty()||b.trace().isEmpty())continue;
+            int previousSign=0,previousLeft=0;double previousDifference=0;
+            for(Trace x:a.trace())for(Trace y:b.trace()){
+                int left=Math.max(x.left,y.left),right=Math.min(x.right,y.right);
+                if(right-left<=0||(right-left)*2<Math.min(x.right-x.left,y.right-y.left))continue;
+                double diff=y.sampleY-x.sampleY;int sign=diff>3?1:diff< -3?-1:0;
+                if(sign==0)continue;
+                if(previousSign!=0&&sign!=previousSign)out.add(new OrderChange(a.panelIndex(),i+1,j+1,previousLeft,right,previousDifference,diff));
+                previousSign=sign;previousLeft=left;previousDifference=diff;
+            }
+        }
+        return List.copyOf(out);
     }
     static List<Chart> inspect(int w,int h,byte[] rgb,ControlImageMeasurements.Result image,List<ControlVisualLayoutModel.Candidate> panels,BooleanSupplier cancelled)throws InterruptedException{
         var rows=measured(image);var out=new ArrayList<Chart>();int i=0;for(var panel:panels){i++;ControlVisualRaster.check(cancelled);
-            Chart candidate=switch(panel.label()){case "bar_chart"->bars(i,panel.bounds(),rows,cancelled);case "line_chart"->line(i,panel.bounds(),rows,w,h,rgb,cancelled);default->null;};
-            if(candidate!=null)out.add(candidate);
+            if("line_chart".equals(panel.label()))out.addAll(line(i,panel.bounds(),rows,w,h,rgb,cancelled));
+            else if("bar_chart".equals(panel.label())){Chart candidate=bars(i,panel.bounds(),rows,cancelled);if(candidate!=null)out.add(candidate);}
         }return List.copyOf(out);
     }
 }

@@ -130,6 +130,29 @@ public final class ControlProjectKnowledgeJniTest{
         boolean chartPattern=false;
         for(int i=0;i<resultFacts.length();i++){JSONObject f=resultFacts.getJSONObject(i),atom=f.getJSONObject("atom");if("image_chart_relative_pattern_hypothesis".equals(atom.opt("predicate"))){chartPattern="hypothesis".equals(f.opt("epistemic"))&&"mixed_visible_heights".equals(atom.getJSONArray("arguments").getString(2));}}
         check(chartPattern,"Actual chart geometry was not retained as a scoped semantic hypothesis");
+        // Add two visibly distinct opposing traces to the complete chart
+        // panel of the actual raster. No expected series metadata is given
+        // to the learned layout model or native semantic source path.
+        var multiImage=new java.awt.image.BufferedImage(sw,sh,java.awt.image.BufferedImage.TYPE_INT_RGB);
+        var traceGraphics=multiImage.createGraphics();traceGraphics.drawImage(scene,0,0,null);
+        var plot=complex.candidates().get(chart.panelIndex()-1).bounds();
+        int x0=plot.left()+plot.width()/10,x1=plot.right()-plot.width()/10,y0=plot.top()+plot.height()/7,y1=plot.bottom()-plot.height()/7;
+        traceGraphics.setStroke(new java.awt.BasicStroke(3f));traceGraphics.setColor(new java.awt.Color(25,75,220));traceGraphics.drawLine(x0,y0,x1,y1);
+        traceGraphics.setColor(new java.awt.Color(220,35,45));traceGraphics.drawLine(x0,y1,x1,y0);traceGraphics.dispose();
+        byte[] multiPixels=new byte[sw*sh*3];for(int y=0;y<sh;y++)for(int x=0;x<sw;x++){int value=multiImage.getRGB(x,y),at=(y*sw+x)*3;multiPixels[at]=(byte)(value>>>16);multiPixels[at+1]=(byte)(value>>>8);multiPixels[at+2]=(byte)value;}
+        var multiMeasured=ControlImageMeasurements.inspect("Analyze this visual layout and compare the traces",sw,sh,sw,sh,multiPixels,()->false);
+        var multi=layoutModel.inspect(sw,sh,multiPixels,multiMeasured,null,()->false);
+        var changes=ControlVisualChartAnalysis.orderChanges(multi.charts());
+        var pairs=new java.util.HashSet<Integer>();for(var ch:multi.charts()){if(ch.trace().isEmpty())continue;int i=ch.marks().get(0).first()*3;int bin=((multiPixels[i]&255)>>4)<<8|((multiPixels[i+1]&255)>>4)<<4|((multiPixels[i+2]&255)>>4);pairs.add(bin);}
+        check(pairs.contains(0x14d)&&pairs.contains(0xd22)&&!changes.isEmpty(),"Complex visual traces did not remain distinct through actual learned chart layout and geometry: "+multi.charts());
+        String multiPin=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(multiPixels));
+        JSONObject multiSource=ControlImageEvidence.source(multiPin,sw,sh,sw,sh,multiMeasured,null,null,multi);
+        JSONObject multiRequest=new JSONObject(complexRequest.toString()).put("objectiveId","reviewed-multiseries-chart").put("requestId","reviewed-multiseries-chart").put("conversation_id","reviewed-multiseries-chart").put("text","How do the chart traces relate?");
+        JSONObject multiAnswer=runtime.converseReviewedEvidence(multiRequest,null,new JSONArray().put(multiSource),()->true,false,()->false);
+        JSONArray multiFacts=multiAnswer.getJSONObject("context").getJSONObject("knowledge").getJSONArray("bases");boolean compared=false;
+        for(int i=0;i<multiFacts.length();i++){JSONObject f=multiFacts.getJSONObject(i),atom=f.getJSONObject("atom");if("image_chart_relative_order_change_hypothesis".equals(atom.opt("predicate")))compared|="hypothesis".equals(f.opt("epistemic"))&&multiSource.getString("sourceRoot").equals(f.getJSONArray("sources").getString(0));}
+        check(compared,"Relative trace order change was not retained as a native source-grounded visual meaning hypothesis");
+
         int diagramLinks=0;for(int i=0;i<resultFacts.length();i++){JSONObject fact=resultFacts.getJSONObject(i),atom=fact.getJSONObject("atom");if("image_diagram_undirected_connection_hypothesis".equals(atom.opt("predicate"))){
             check("hypothesis".equals(fact.opt("epistemic"))&&complexImage.getString("sourceRoot").equals(fact.getJSONArray("sources").getString(0)),"Diagram connection escaped original source or became an asserted direction");diagramLinks++;}}
         check(diagramLinks==5,"Measured diagram connection hypotheses did not reach actual native semantic reasoning");

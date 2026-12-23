@@ -81,8 +81,8 @@ public final class Schema {{
   Relation(String e,String f,String t,String k){{entity=e;field=f;target=t;targetKey=k;}}
  }}
  public static final class Operation {{
-  public final String kind,entity,field;
-  Operation(String k,String e,String f){{kind=k;entity=e;field=f;}}
+  public final String kind,entity,field,aggregate;
+  Operation(String k,String e,String f,String a){{kind=k;entity=e;field=f;aggregate=a;}}
  }}
  public static final class Binding {{
   public final String parameter,entity,key;
@@ -120,7 +120,7 @@ public final class Schema {{
  schema.push_str("  ENTITIES=Collections.unmodifiableMap(entities);\n  ArrayList<Relation> relations=new ArrayList<>();\n");
  for r in &spec.relations{schema.push_str(&format!("  relations.add(new Relation({},{},{},{}));\n",java_string(&r.entity),java_string(&r.field),java_string(&r.target),java_string(&r.target_key)));}
  schema.push_str("  RELATIONS=Collections.unmodifiableList(relations);\n  ArrayList<Operation> operations=new ArrayList<>();\n");
- for op in &spec.operations{schema.push_str(&format!("  operations.add(new Operation({},{},{}));\n",java_string(&op.kind),java_string(&op.entity),op.field.as_ref().map(|v|java_string(v)).unwrap_or("null".into())));}
+ for op in &spec.operations{schema.push_str(&format!("  operations.add(new Operation({},{},{},{}));\n",java_string(&op.kind),java_string(&op.entity),op.field.as_ref().map(|v|java_string(v)).unwrap_or("null".into()),op.aggregate.as_ref().map(|v|java_string(v)).unwrap_or("null".into())));}
  schema.push_str("  OPERATIONS=Collections.unmodifiableList(operations);\n  LinkedHashMap<String,Workflow> workflows=new LinkedHashMap<>();\n");
  for f in spec.workflows.values(){
   let fields=f.inputs.values().map(|v|format!("new Field({},{},false)",java_string(&v.name),java_string(&v.kind))).collect::<Vec<_>>();
@@ -129,7 +129,7 @@ public final class Schema {{
   let effects=f.effects.iter().map(|e|format!("new Effect({},{},{},{},{},{})",java_string(&e.kind),java_string(&e.reference),java_string(&e.field),java_string(&e.operand),e.constant.is_some(),e.constant.as_ref().map(java_scalar).unwrap_or("null".into()))).collect::<Vec<_>>();
   schema.push_str(&format!("  workflows.put({}, new Workflow({},new Field[]{{{}}},new Binding[]{{{}}},new Guard[]{{{}}},new Effect[]{{{}}}));\n",java_string(&f.name),java_string(&f.name),fields.join(","),bindings.join(","),guards.join(","),effects.join(",")));
  }
- schema.push_str("  WORKFLOWS=Collections.unmodifiableMap(workflows);\n }\n public static boolean permits(String kind,String entity,String field){for(Operation op:OPERATIONS)if(op.kind.equals(kind)&&op.entity.equals(entity)&&java.util.Objects.equals(op.field,field))return true;return false;}\n public static JSONObject normalize(String entity,JSONObject row)throws Exception{switch(entity){\n");
+ schema.push_str("  WORKFLOWS=Collections.unmodifiableMap(workflows);\n }\n public static boolean permits(String kind,String entity,String field,String aggregate){for(Operation op:OPERATIONS)if(op.kind.equals(kind)&&op.entity.equals(entity)&&java.util.Objects.equals(op.field,field)&&java.util.Objects.equals(op.aggregate,aggregate))return true;return false;}\n public static JSONObject normalize(String entity,JSONObject row)throws Exception{switch(entity){\n");
  for name in spec.entities.keys(){schema.push_str(&format!("  case {}: return {}.from(row).toJson();\n",java_string(name),type_label(name)));}
  schema.push_str("  default: throw new IllegalArgumentException(\"unknown entity codec\");\n }}\n}\n");
  files.push(unit(&format!("{base}/Schema.java"),schema,"runtime-domain-contract"));

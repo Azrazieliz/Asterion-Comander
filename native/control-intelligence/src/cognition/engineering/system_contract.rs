@@ -13,7 +13,7 @@ pub(super) struct Entity{pub name:String,pub fields:BTreeMap<String,Field>,pub k
 #[derive(Clone,Debug,Serialize,Deserialize)]
 pub(super) struct Relation{pub entity:String,pub field:String,pub target:String,pub target_key:String,pub source:String}
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
-pub(super) struct Operation{pub kind:String,pub entity:String,pub field:Option<String>,pub source:String}
+pub(super) struct Operation{pub kind:String,pub entity:String,pub field:Option<String>,pub source:String,#[serde(default,skip_serializing_if="Option::is_none")]pub aggregate:Option<String>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 pub(super) struct Spec{pub entities:BTreeMap<String,Entity>,pub relations:Vec<Relation>,pub operations:Vec<Operation>,pub workflows:BTreeMap<String,super::system_workflows::Workflow>,pub persistent:bool,pub persistence_source:Option<String>,pub original_root:String,pub original_sha:String,pub requirements:Vec<Value>,pub unresolved:Vec<Value>,#[serde(default,skip_serializing_if="Vec::is_empty")]pub assumptions:Vec<Value>}
 fn hash(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
@@ -64,8 +64,24 @@ fn operation_clause(w:&[String],entities:&BTreeMap<String,Entity>,source:&str)->
   if field.is_some()&&!matches!(*kind,"list"|"find"){return None;}
   let field=if *kind=="find"&&field.is_none(){Some(entities[&entity].key.clone())}else{field.clone()};
   if field.as_ref().is_some_and(|f|!entities[&entity].fields.contains_key(f)){return None;}
-  out.push(Operation{kind:(*kind).into(),entity:entity.clone(),field,source:source.into()});
+  out.push(Operation{kind:(*kind).into(),entity:entity.clone(),field,source:source.into(),aggregate:None});
  }}Some(out)
+}
+// Aggregate contracts use an explicitly requested typed field and optional
+// group filter. No sum is inferred from an unidentified numeric attribute.
+fn aggregate_clause(w:&[String],entities:&BTreeMap<String,Entity>,source:&str)->Option<Operation>{
+ let kind=w.first()?.as_str();if !matches!(kind,"count"|"sum"){return None;}
+ let by=w.iter().position(|v|v=="by").unwrap_or(w.len());
+ let (entity,aggregate)=if kind=="count"{
+  if by!=2{return None;}(entity_key(&w[1],entities)?,None)
+ }else{
+  if by!=4||!matches!(w[2].as_str(),"in"|"of"){return None;}
+  let entity=entity_key(&w[3],entities)?;
+  if entities[&entity].fields.get(&w[1])?.kind!="integer"{return None;}
+  (entity,Some(w[1].clone()))
+ };
+ let field=if by<w.len(){if by+2!=w.len()||!entities[&entity].fields.contains_key(&w[by+1]){return None;}Some(w[by+1].clone())}else{None};
+ Some(Operation{kind:kind.into(),entity,field,source:source.into(),aggregate})
 }
 pub(super) fn derive(original:&str,root:&str,c:&AtomicBool)->Result<Spec,String>{
  let mut spec=Spec{entities:BTreeMap::new(),relations:vec![],operations:vec![],workflows:BTreeMap::new(),persistent:false,persistence_source:None,original_root:root.into(),original_sha:hash(original),requirements:vec![],unresolved:vec![],assumptions:vec![]};
@@ -94,6 +110,10 @@ pub(super) fn derive(original:&str,root:&str,c:&AtomicBool)->Result<Spec,String>
    let field=&w[i+1];let target_key=&w[i+4];
    if target_key!=&spec.entities[&target].key||spec.entities[&entity].fields.get(field).zip(spec.entities[&target].fields.get(target_key)).is_none_or(|(a,b)|a.kind!=b.kind){spec.unresolved.push(row);continue;}
    spec.relations.push(Relation{entity,field:field.clone(),target,target_key:target_key.clone(),source});spec.requirements.push(json!({"source":row,"role":"referential-integrity"}));continue;
+  }
+  if let Some(op)=aggregate_clause(&w,&spec.entities,&source){
+   if !spec.operations.iter().any(|old|old.kind==op.kind&&old.entity==op.entity&&old.field==op.field&&old.aggregate==op.aggregate){spec.operations.push(op);}
+   spec.requirements.push(json!({"source":row,"role":"derived-state-summary"}));continue;
   }
   if let Some(ops)=operation_clause(&w,&spec.entities,&source){
    for op in ops{if !spec.operations.iter().any(|old|old.kind==op.kind&&old.entity==op.entity&&old.field==op.field){spec.operations.push(op);}}
@@ -130,6 +150,15 @@ fn oracle(spec:&Spec,state:&mut State,command:&Value)->Value{
  let Some(entity)=command["entity"].as_str().and_then(|n|spec.entities.get(n))else{return error("unknown-entity");};let action=command["action"].as_str().unwrap_or("");let field=command["field"].as_str();
  if !matching_operation(spec,&entity.name,action,field){return error("unknown-operation");}
  let rows=&state[&entity.name];
+ if matches!(action,"count"|"sum"){
+  let aggregate=command["aggregateField"].as_str();
+  if !spec.operations.iter().any(|op|op.entity==entity.name&&op.kind==action&&op.field.as_deref()==field&&op.aggregate.as_deref()==aggregate){return error("unknown-operation");}
+  if let Some(f)=field{if !entity.fields.get(f).is_some_and(|d|valid(d,&command["value"])){return error("invalid-type");}}
+  let mut total=0i64;for record in rows.values().filter(|r|field.is_none_or(|f|r[f]==command["value"])){
+   let value=if action=="count"{1}else{record[aggregate.unwrap()].as_i64().unwrap()};let Some(sum)=total.checked_add(value)else{return error("aggregate-overflow");};total=sum;
+  }
+  return json!({"ok":true,"value":total});
+ }
  if matches!(action,"list"|"find"){
   if let Some(f)=field{if !entity.fields.get(f).is_some_and(|d|valid(d,&command["value"])){return error("invalid-type");}}
   let found=rows.values().filter(|r|field.is_none_or(|f|r[f]==command["value"])).cloned().collect::<Vec<_>>();
@@ -198,6 +227,36 @@ fn case(spec:&Spec,ordered:&[String],part:&str,serial:u64,c:&AtomicBool)->Result
    let mut query=json!({"action":op.kind,"entity":name});if let Some(field)=&op.field{query["field"]=json!(field);query["value"]=record[field].clone();}commands.push(query);
   }
  }
+ // Evaluate actual derived summaries against a second record in the same
+ // grouping, another group when a referential target exists, and no match.
+ for (index,op) in spec.operations.iter().filter(|op|matches!(op.kind.as_str(),"count"|"sum")).enumerate(){
+  let entity=&spec.entities[&op.entity];let row=&rows[&op.entity];let mut same=row.clone();
+  same[&entity.key]=sample(&entity.fields[&entity.key],seed+4000+index as u64*13);
+  if let Some(a)=&op.aggregate{same[a]=sample(&entity.fields[a],seed+4100+index as u64);}
+  let mut query=json!({"action":op.kind,"entity":op.entity});if let Some(a)=&op.aggregate{query["aggregateField"]=json!(a);}
+  if let Some(f)=&op.field{query["field"]=json!(f);query["value"]=row[f].clone();}
+  commands.push(query.clone());
+  if matching_operation(spec,&entity.name,"create",None){
+   commands.push(json!({"action":"create","entity":entity.name,"values":same}));commands.push(query.clone());
+  }
+  if let Some(f)=&op.field{
+   if let Some(rel)=spec.relations.iter().find(|r|r.entity==entity.name&&r.field==*f){
+    let target=&spec.entities[&rel.target];let mut group=rows[&rel.target].clone();
+    group[&rel.target_key]=sample(&target.fields[&rel.target_key],seed+6000+index as u64*19);
+    let mut other=row.clone();other[&entity.key]=sample(&entity.fields[&entity.key],seed+7000+index as u64*19);other[f]=group[&rel.target_key].clone();
+    if let Some(a)=&op.aggregate{other[a]=sample(&entity.fields[a],seed+8000+index as u64);}
+    if group[&rel.target_key]!=rows[&rel.target][&rel.target_key]&&other[&entity.key]!=row[&entity.key]&&other[&entity.key]!=same[&entity.key]{
+     commands.push(json!({"action":"create","entity":target.name,"values":group}));
+     commands.push(json!({"action":"create","entity":entity.name,"values":other}));
+     commands.push(query.clone());let mut alternative=query.clone();alternative["value"]=group[&rel.target_key].clone();commands.push(alternative);
+    }
+   }
+   let mut no_match=query.clone();no_match["value"]=sample(&entity.fields[f],seed+5000+index as u64);
+   if no_match["value"]!=row[f]{commands.push(no_match);}
+   let mut bad=query.clone();bad["value"]=Value::Null;commands.push(bad);
+  }
+  if op.kind=="sum"{let mut bad=query.clone();bad["aggregateField"]=json!(entity.key);if bad!=query{commands.push(bad);}}
+ }
  // Generate prospective multi-record workflows from the source bindings
  // and preconditions. Secondary referenced records are distinct original
  // spec-derived values, and all final expected states come from the oracle.
@@ -257,6 +316,12 @@ fn case(spec:&Spec,ordered:&[String],part:&str,serial:u64,c:&AtomicBool)->Result
    }}
  }
  if spec.persistent{commands.push(json!({"action":"restart"}));}
+ for op in spec.operations.iter().filter(|op|matches!(op.kind.as_str(),"count"|"sum")){
+  let mut query=json!({"action":op.kind,"entity":op.entity});
+  if let Some(a)=&op.aggregate{query["aggregateField"]=json!(a);}
+  if let Some(f)=&op.field{query["field"]=json!(f);query["value"]=rows[&op.entity][f].clone();}
+  commands.push(query);
+ }
  for r in &spec.relations{if matching_operation(spec,&r.target,"delete",None){let row=&rows[&r.target];commands.push(json!({"action":"delete","entity":r.target,"key":row[&r.target_key]}));}}
  for name in ordered.iter().rev(){let entity=&spec.entities[name];let row=&rows[name];
   if matching_operation(spec,name,"delete",None){if let Some(extra)=secondary.get(name){if extra[&entity.key]!=row[&entity.key]{commands.push(json!({"action":"delete","entity":name,"key":extra[&entity.key]}));}}
