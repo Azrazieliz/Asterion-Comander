@@ -1598,6 +1598,62 @@ fn exact_source_argument_projections_survive_native_grounding_and_successor_mode
     }
 }
 #[test]
+fn missing_typed_goal_value_continues_exact_original_owner_objective(){
+    let annotated=|id:&str,verb:&str,item:&str,partition:&str|{
+        let text=format!("{verb} {item}.");let entity=item.to_ascii_lowercase();let end=text.chars().count();let ve=verb.chars().count();
+        let features=json!({"language":"en","number":"singular"});
+        json!({"id":id,"sourceWork":format!("input-goal-utterance-{id}"),"sourceRoots":[format!("input-goal-original-{id}")],
+            "partition":partition,"language":"en","text":text,"events":[],"tree":{"root":"objective","nodes":[
+            {"id":"entity","category":"entity","features":features,"children":[],"lexeme":format!("input-entity:{entity}"),"lemma":item,"language":"en",
+                "lexicalFeatures":features,"lexicalSpan":[ve+1,end-1],"spans":[[ve+1,end-1]],"meaning":entity,"lexicalMeaning":entity},
+            {"id":"objective","category":"utterance","features":features,"children":[{"role":"object","id":"entity"}],
+                "lexeme":format!("input-goal:{}",verb.to_lowercase()),"lemma":verb.to_lowercase(),"language":"en","lexicalFeatures":features,
+                "lexicalSpan":[0,ve],"spans":[[0,end]],"meaning":{"act":"discover-composition","inputs":[entity],"target":"ready"},
+                "lexicalMeaning":"ready","semanticAlignment":{"/inputs/0":"object","/target":"$lexical"}}]}})
+    };
+    let acquired=dispatch(json!({"operation":"cognition.language.acquire","observations":[annotated("a","FinishGoal","Alpha","fit"),
+        annotated("b","PrepareGoal","Beta","fit"),annotated("held","FinishGoal","Beta","selection")],
+        "policy":{"maximumObservations":20,"minimumFitWorks":2,"minimumSelectionWorks":1,"maximumRules":100,"maximumLexemes":100,
+            "costScale":1000,"minimumSelectionExactFraction":1.0,"grammarLimits":{"maximumNodes":512,"maximumStatesPerNode":1000,
+            "maximumCombinations":1000000,"maximumSegments":8,"maximumTextBytes":65536}}})).unwrap();
+    assert!(acquired["semanticSelection"].as_array().unwrap().iter().all(|row|row["exact"]==true));
+    let source=json!({"repositoryId":"owner/source-input-continuation","revision":"exact","files":[
+        {"path":"app/Gate.java","source":"package app; class Gate { static String choose(boolean flag){return flag?\"ready\":\"waiting\";} }"}]});
+    let entry=json!({"language":"java","path":"app/Gate.java","type":"app.Gate","symbol":"choose","parameterTypes":["boolean"]});
+    let mut ground=json!({"operation":"cognition.language.ground_repository","snapshot":source,"entry":entry,"model":acquired["model"],
+        "lexicalEvidence":[{"sourceWork":"source/choose","sourceRoots":["source/choose"],"text":"Choose","lexicalSpan":[0,6],
+            "lexeme":"repo:typed-choose","lemma":"choose","language":"en","category":"utterance","features":{"language":"en"}}],
+        "observations":[{"id":"fit","sourceRoot":"fit/choose","partition":"fit","input":{"flag":true},"output":"ready"}],
+        "evaluation":[{"id":"held","sourceRoot":"held/choose","partition":"evaluation","input":{"flag":false},"output":"waiting"}],
+        "grant":{"steps":8,"executionSteps":128,"memoryBytes":256<<20}});
+    let m=loop{let r=dispatch(ground.clone()).unwrap();if r["complete"]==true{assert_eq!(r["state"],"grounded-within-observations");break r["model"].clone();}ground["checkpoint"]=r["checkpoint"].clone();};
+    let mut first=request("FinishGoal Beta.","owner/original-typed-goal");first["model"]=m.clone();
+    let first=finish(first,20000);
+    assert_eq!(first["answers"]["status"],"operational-goal-evidence-required","{}",brief(&first));
+    assert!(!first["answers"]["acquisitionObjective"]["typedArgumentNeeds"].as_array().unwrap().is_empty());
+    assert_eq!(first["context"]["discourse"]["pendingGroundedGoalInput"]["body"]["originalSource"],"owner/original-typed-goal");
+    let follow=|text:&str,source:&str,prior:&Value|{
+        let mut q=request(text,source);q["model"]=m.clone();
+        for field in ["knowledge","discourse","selfModel","nativeLearning"]{q[field]=prior["context"][field].clone();}
+        finish(q,20000)
+    };
+    let wrong=follow("12","owner/wrong-input",&first);
+    assert_eq!(wrong["answers"]["goalInputMismatch"],true,"{}",brief(&wrong));
+    assert_eq!(wrong["context"]["discourse"]["pendingGroundedGoalInput"],first["context"]["discourse"]["pendingGroundedGoalInput"]);
+    let answer=follow("true","owner/provided-flag",&wrong);
+    assert_eq!(answer["answers"]["status"],"grounded-concept-computed","{}",brief(&answer));
+    assert_eq!(answer["answers"]["result"],"ready");assert_eq!(answer["answers"]["independentReplayVerified"],true);
+    let roots=answer["answers"]["sourceEvidence"].as_array().unwrap();
+    assert!(roots.contains(&json!("owner/original-typed-goal"))&&roots.contains(&json!("owner/provided-flag")));
+    assert!(!roots.contains(&json!("owner/wrong-input")));
+    assert_eq!(answer["grounding"]["worldEffectsExecuted"],false);
+    assert!(answer["context"]["discourse"].get("pendingGroundedGoalInput").is_none());
+    let replacement=follow("What does Nexus read?","owner/new-request",&first);
+    assert!(replacement["context"]["discourse"].get("pendingGroundedGoalInput").is_none());
+    let revoked=dispatch(json!({"operation":"cognition.interact","checkpoint":first["checkpoint"],"removeSources":["owner/original-typed-goal"]})).unwrap();
+    assert!(revoked["context"]["discourse"].get("pendingGroundedGoalInput").is_none());
+}
+#[test]
 fn typed_acquired_source_argument_domains_drive_resumable_unfamiliar_goal_search(){
     let source=json!({"repositoryId":"owner/typed-goal","revision":"original","files":[{"path":"app/Label.java","source":"package app; class Label { static String join(boolean flag,String a,String b){return flag?a+b:b+a;} }"}]});
     let entry=json!({"language":"java","path":"app/Label.java","type":"app.Label","symbol":"join","parameterTypes":["boolean","String","String"]});

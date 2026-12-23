@@ -16,6 +16,7 @@ mod calculation;
 mod equations;
 mod evidence;
 mod lexical_context;
+mod goal_input;
 
 const SCHEMA:&str="asterion.control.interaction/1";
 const LEARNED_CONTEXT:&str="native-context-model/1";
@@ -108,6 +109,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
         .chain(s.operators.iter().flat_map(|o|o.sources.iter())).cloned().collect::<BTreeSet<_>>();
     sources.extend(s.learning.sources());
     sources.extend(s.evidence.roots().map(str::to_owned));
+    sources.extend(goal_input::roots(s).map(str::to_owned));
     for roots in [&s.meaning["operandSources"],&s.discourse["lastValueSources"]]{
         sources.extend(roots.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
     }
@@ -782,6 +784,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         },
         "parse-native"|"parse"=>{
             if s.pending.is_none()&&contextual_instruction(s)?{return Ok(());}
+            if s.pending.is_none()&&goal_input::interpret(s,grant)?{return Ok(());}
             if s.pending.is_none(){
                 if let Some((source,french,explicit))=equations::surface(&s.text,&s.language){
                     // Explicit solve requests are interpreted as formal math.
@@ -1065,7 +1068,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             let parent=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
             if parent>=limit{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(1)});return Ok(());}
             let mut request=json!({"operation":"cognition.language.solve_grounded_goal","model":s.model,"inputs":s.meaning["inputs"],
-                "sourceRoot":s.source,"grant":{"steps":grant["work"].as_u64().unwrap_or(10000),"memoryBytes":limit-parent}});
+                "sourceRoot":goal_input::source(s),"grant":{"steps":grant["work"].as_u64().unwrap_or(10000),"memoryBytes":limit-parent}});
             for field in ["target","criterion","criteria","targets"]{if let Some(value)=s.meaning.get(field){request[field]=value.clone();}}
             let catalog=goal_template_catalog(&s.discourse);
             let reuse_pending=s.pending.as_ref().is_some_and(|p|p["schema"]=="asterion.control.grounded-goal-reuse/1");
@@ -1106,19 +1109,22 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 if s.blocker.is_null(){s.blocker=json!({"kind":"renewable-work-grant"});}
                 crate::cognition::engineering::include_parent_memory(&mut s.blocker,parent);
             }else if complete&&result["independentReplayVerified"]==true&&result["externalEffectsAuthorized"]==false{
-                s.pending=None;let value=result["result"].clone();let roots=result["sourceEvidence"].as_array().ok_or("E_EVIDENCE: grounded goal source evidence")?;
+                s.pending=None;let value=result["result"].clone();
+                if result["sourceEvidence"].as_array().is_none(){return Err("E_EVIDENCE: grounded goal source evidence".into());}
+                let roots=goal_input::sources(s,&result);
                 let answers=json!({"status":"grounded-concept-computed","result":value,"discoveredComposition":result["discoveredComposition"],
                     "replayEvidence":result["replayEvidence"],"sourceEvidence":roots,"resultEstablished":true,"independentReplayVerified":true,
                     "reusedTemplate":result["reusedTemplate"],"reusableTemplate":result["reusableTemplate"],
                     "executionObserved":result["discoveredComposition"].as_array().is_some_and(|p|!p.is_empty()),"externalEffectsAuthorized":false});
-                grounded_output(s,value,roots,answers)?;
+                grounded_output(s,value,&roots,answers)?;
                 if matches!(result["reusableTemplate"]["schema"].as_str(),Some("asterion.control.grounded-goal-template/1"|"asterion.control.grounded-goal-template/2")){
                     retain_goal_template(&mut s.discourse,&result["reusableTemplate"]);
                 }
             }else{
                 s.pending=None;
                 if result["acquisitionObjective"]["schema"]=="asterion.control.grounded-goal-acquisition/1"{
-                    s.meaning["operandSources"]=result["sourceEvidence"].clone();
+                    s.meaning["operandSources"]=json!(goal_input::sources(s,&result));
+                    goal_input::remember(s,&result["acquisitionObjective"])?;
                     s.answers=json!({"status":"operational-goal-evidence-required","acquisitionObjective":result["acquisitionObjective"],"externalEffectsAuthorized":false});
                     s.capability_plans=json!({"kind":"operational-acquisition","objective":result["acquisitionObjective"]});
                 }

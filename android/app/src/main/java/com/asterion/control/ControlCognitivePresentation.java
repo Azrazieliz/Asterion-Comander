@@ -467,7 +467,9 @@ public final class ControlCognitivePresentation {
             message=hypothetical;
         }else if("operational-goal-evidence".equals(kind)&&answers!=null&&answers.optJSONObject("acquisitionObjective")!=null){
             JSONObject need=answers.optJSONObject("acquisitionObjective"),partial=need.optJSONObject("bestObservedPrefix");
-            message="I exhausted the currently acquired mechanisms without establishing this goal. I need additional source-grounded mechanisms or evidence.";
+            message=Boolean.TRUE.equals(answers.opt("goalInputMismatch"))?
+                "That value does not match a missing source argument, or is already available. The original goal is still retained.":
+                "I exhausted the currently acquired mechanisms without establishing this goal. I need additional source-grounded mechanisms or evidence.";
             if(partial!=null&&Boolean.FALSE.equals(partial.opt("candidateSatisfiesGoal"))){
                 int prefix=partial.optInt("satisfiedPrefixCount",-1);
                 JSONObject failed=partial.optJSONObject("actualCriterionObservation");
@@ -484,7 +486,8 @@ public final class ControlCognitivePresentation {
                 String name=row.optString("parameterPath"),type=switch(shape.optString("kind")) {case "string"->"text";case "boolean"->"true-or-false value";case "integer","unsignedInteger","number"->"number";case "record","array"->"structured value";default->"matching source value";};
                 if(!name.isBlank())required.add(type+" for "+term(name));
             }
-            if(!required.isEmpty())message+=" Retained source mechanisms still lack "+String.join(", ",required)+".";
+            if(!required.isEmpty())message+=" Retained source mechanisms still lack "+String.join(", ",required)+
+                ". Reply with a matching value (true or false, a number, or quoted text) to continue the same goal.";
             message+=" This does not establish that the goal is impossible. No external action was performed.";
         }else if("linguistic-acquisition-required".equals(kind)){
             JSONObject plan=result.optJSONObject("capabilityPlans");JSONArray objectives=plan==null?null:plan.optJSONArray("learningObjectives");
@@ -795,6 +798,15 @@ public final class ControlCognitivePresentation {
     }
     /** A typed native evidence-gap receipt, never a marker parsed from document or image text. */
     static String nativeResearchQuery(JSONObject result){return result==null?null:verifiedResearchGap(result,result.optJSONObject("answers"));}
+    private static boolean ownerContinuedGoal(JSONObject result,String original,Object current){
+        JSONObject meaning=result.optJSONObject("meaning"),receipt=meaning==null?null:meaning.optJSONObject("goalInputContinuation");
+        if(receipt==null||!"asterion.control.owner-goal-input/1".equals(receipt.opt("schema"))||
+            !original.equals(receipt.opt("originalSource"))||!java.util.Objects.equals(current,receipt.opt("ownerValueSource"))||
+            !Boolean.TRUE.equals(receipt.opt("observationEstablished"))||!Boolean.FALSE.equals(receipt.opt("externalEffectsAuthorized")))return false;
+        JSONArray roots=receipt.optJSONArray("sourceDependencies");boolean earlier=false,latest=false;
+        for(int i=0;roots!=null&&i<roots.length();i++){earlier|=original.equals(roots.opt(i));latest|=java.util.Objects.equals(current,roots.opt(i));}
+        return earlier&&latest;
+    }
     static JSONObject nativeMechanismAcquisitionGoal(JSONObject result){
         if(!nativeMechanismAcquisitionNeeded(result))return null;
         JSONObject meaning=result.optJSONObject("meaning"),context=result.optJSONObject("context");
@@ -822,7 +834,7 @@ public final class ControlCognitivePresentation {
             Boolean.FALSE.equals(need.opt("unrestrictedImpossibilityEstablished"))&&Boolean.FALSE.equals(need.opt("observationEstablished"))&&
             Boolean.FALSE.equals(need.opt("externalEffectsAuthorized"))&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))&&
             Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))&&need.opt("sourceRoot") instanceof String source&&!source.isBlank()&&
-            source.equals(grounding.opt("utteranceSource"));
+            (source.equals(grounding.opt("utteranceSource"))||ownerContinuedGoal(result,source,grounding.opt("utteranceSource")));
     }
     private static String verifiedResearchGap(JSONObject result,JSONObject answers){
         if(answers==null||!"unknown".equals(answers.opt("status"))||!Boolean.FALSE.equals(answers.opt("hypothesesAreFacts"))||

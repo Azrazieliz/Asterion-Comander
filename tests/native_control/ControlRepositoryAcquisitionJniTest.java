@@ -144,11 +144,58 @@ public final class ControlRepositoryAcquisitionJniTest {
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",service.sourceId()));
         check(!admission.lease().current()&&!runtime.repositoryGroundingBases("Repository integration").toString().contains(learnedId),"Revoking a Java source retained its reviewed namespace or acquired mechanism lease");
     }
+    private static void retainedTypedGoalContinuation(ControlCognitionRuntime runtime)throws Exception{
+        var gate=source(runtime,"typed-goal/Gate.java",null,"package app; class Gate { static String choose(boolean flag){return flag?\"ready\":\"waiting\";} }");
+        var fit=source(runtime,"typed-goal/Fit.java",null,"package app; import org.junit.Test; import static org.junit.Assert.assertEquals; class Fit { @Test public void actual(){assertEquals(\"ready\",Gate.choose(true));} }");
+        var held=source(runtime,"typed-goal/Held.java",null,"package app; import org.junit.Test; import static org.junit.Assert.assertEquals; class Held { @Test public void actual(){assertEquals(\"waiting\",Gate.choose(false));} }");
+        ControlCognitiveTasks work=tasks(runtime);
+        String index=runtime.submitRetainedRepository("Repository integration","owner/typed-goal","exact",List.of(gate,fit,held));
+        JSONObject snapshot=await(work,index).getJSONObject("result");
+        String snapshotDigest=snapshot.getString("snapshotDigest");
+        JSONObject entry=new JSONObject().put("language","java").put("path",gate.path()).put("type","app.Gate").put("symbol","choose").put("parameterTypes",new JSONArray().put("boolean"));
+        String contracts=runtime.submitRepositoryContracts(index,snapshotDigest,entry);
+        JSONObject contract=await(work,contracts).getJSONObject("result");
+        String grounding=runtime.submitContractGrounding(contracts,ControlCognitiveTasks.requestSha256(contract),contract.getJSONArray("contracts").getJSONObject(0).getString("sourceRoot"),"ChooseFlag","en","","");
+        JSONObject learnedTask=await(work,grounding),learned=learnedTask.getJSONObject("result"),learnedModel=learned.getJSONObject("model");
+        check("grounded-within-observations".equals(learned.opt("state")),"Actual original typed Java source failed grounding");
+        String lexeme=learnedTask.getJSONObject("request").getJSONArray("lexicalEvidence").getJSONObject(0).getString("lexeme");
+        JSONObject concept=learnedModel.getJSONObject("lexicalMeanings").getJSONArray(lexeme).getJSONObject(0).getJSONObject("value");
+        JSONArray aligned=new JSONArray();
+        for(String[] row:List.of(new String[]{"a","FinishReady","Alpha","fit"},new String[]{"b","PrepareReady","Beta","fit"},new String[]{"held","FinishReady","Beta","selection"})){
+            JSONObject annotated=alignedOperation("typed-goal-"+row[0],row[1],row[2],"typed-goal:"+row[1].toLowerCase(java.util.Locale.ROOT),concept,row[3]);
+            JSONObject root=annotated.getJSONObject("tree").getJSONArray("nodes").getJSONObject(1);
+            root.put("lexicalMeaning","ready").put("meaning",new JSONObject().put("act","discover-composition").put("inputs",new JSONArray().put(row[2].toLowerCase(java.util.Locale.ROOT))).put("target","ready"))
+                .put("semanticAlignment",new JSONObject().put("/inputs/0","object").put("/target","$lexical"));
+            aligned.put(annotated);
+        }
+        JSONArray retention=new JSONArray().put(new JSONObject().put("id","typed-baseline").put("sourceRoot","independent:typed-retention")
+            .put("text","Control uses Knowledge.").put("language","en").put("meaning",new JSONObject().put("act","assert")
+                .put("atoms",new JSONArray().put(new JSONObject().put("predicate","use").put("arguments",new JSONArray().put("control").put("knowledge")).put("negative",false)))));
+        JSONObject limits=new JSONObject().put("maximumNodes",512).put("maximumStatesPerNode",1000).put("maximumCombinations",1000000).put("maximumSegments",8).put("maximumTextBytes",65536);
+        JSONObject policy=new JSONObject().put("maximumObservations",20).put("minimumFitWorks",2).put("minimumSelectionWorks",1).put("maximumRules",100).put("maximumLexemes",100).put("costScale",1000).put("minimumSelectionExactFraction",1.0).put("grammarLimits",limits);
+        String integration=runtime.submitLanguageIntegration(grounding,learnedModel.getString("revision"),ControlCognitiveTasks.requestSha256(learned),aligned,retention,policy);
+        JSONObject integrated=await(work,integration).getJSONObject("result");
+        check("integrated-within-observations".equals(integrated.opt("state")),"Native typed objective syntax integration failed: "+integrated.opt("state")+" / "+integrated.opt("blocker"));
+        var model=runtime.reviewedNativeModel("Repository integration","typed-goal-chat",integration,ControlCognitiveTasks.requestSha256(integrated),integrated.getJSONObject("model").getString("revision"));
+        var admission=runtime.reviewedRepository("Repository integration",index,snapshotDigest);
+        JSONObject req=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project","Repository integration").put("conversation_id","typed-goal-chat")
+            .put("language","en").put("objectiveId","typed-goal-original").put("requestId","typed-goal-original").put("text","FinishReady Beta.");
+        JSONObject first=runtime.converseReviewedEvidence(req,null,admission.evidence(),()->admission.lease().current()&&model.current(),false,()->false,model);
+        JSONObject gap=first.getJSONObject("answers");
+        check("operational-goal-evidence-required".equals(gap.opt("status"))&&gap.getJSONObject("acquisitionObjective").getJSONArray("typedArgumentNeeds").length()>0,"Actual Chat did not retain missing typed source input: "+gap.opt("status"));
+        String ownerRoot=first.getJSONObject("context").getJSONObject("discourse").getJSONObject("pendingGroundedGoalInput").getJSONObject("body").getString("originalSource");
+        JSONObject wrong=runtime.converseReviewedEvidence(new JSONObject(req.toString()).put("text","12").put("objectiveId","typed-goal-wrong").put("requestId","typed-goal-wrong"),first.getJSONObject("context"),admission.evidence(),()->admission.lease().current()&&model.current(),false,()->false,model);
+        check(wrong.getJSONObject("answers").optBoolean("goalInputMismatch")&&wrong.getJSONObject("context").getJSONObject("discourse").getJSONObject("pendingGroundedGoalInput").getString("digest").equals(first.getJSONObject("context").getJSONObject("discourse").getJSONObject("pendingGroundedGoalInput").getString("digest")),"Mismatched owner input replaced the original objective");
+        JSONObject resumed=runtime.converseReviewedEvidence(new JSONObject(req.toString()).put("text","true").put("objectiveId","typed-goal-value").put("requestId","typed-goal-value"),wrong.getJSONObject("context"),admission.evidence(),()->admission.lease().current()&&model.current(),false,()->false,model);
+        JSONObject answers=resumed.getJSONObject("answers");
+        check("grounded-concept-computed".equals(answers.opt("status"))&&"ready".equals(answers.opt("result"))&&answers.optBoolean("independentReplayVerified"),"Actual Chat did not replay the original goal on the newly supplied input: "+answers.opt("status")+" / "+answers.opt("result"));
+        check(answers.getJSONArray("sourceEvidence").toString().contains(ownerRoot)&&!resumed.getBoolean("externalEffectsAuthorized")&&!resumed.getJSONObject("context").getJSONObject("discourse").has("pendingGroundedGoalInput"),"Completed owner input did not retain original provenance or exceeded native authority");
+    }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual Rust JNI library is unavailable");
         Security.addProvider(new ControlRuntimeNativeJniTest.TestProvider());
         Context context=new Context(Files.createTempDirectory("native-repository-index-").toFile());
-        ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();retainedJavaNamespace(runtime);
+        ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();retainedJavaNamespace(runtime);retainedTypedGoalContinuation(runtime);
         String marker="PRIVATE_REPOSITORY_TEXT_SENTINEL";
         String code="# "+marker+"\nfrom .policy import factor\ndef compute(value):\n    return ["+
             String.join(",",java.util.Collections.nCopies(80,"factor(value)"))+"]\n";
