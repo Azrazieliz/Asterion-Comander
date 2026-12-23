@@ -57,6 +57,19 @@ public final class ControlCognitiveStore {
     private final Path directory,snapshotFile,lockFile;
     private final SecretKey key;
     private final Object processLock;
+    /** Bound by the owner of this exact native store before recovered Work
+     * is admitted. No global Activity/runtime lookup and no fallback grant. */
+    @FunctionalInterface interface ReviewedGoalValidator{void validate(JSONObject request)throws Exception;}
+    private volatile ReviewedGoalValidator reviewedGoalValidator;
+    synchronized void bindReviewedGoalValidator(ReviewedGoalValidator validator){
+        if(validator==null||reviewedGoalValidator!=null)throw new IllegalStateException("reviewed_goal_validator_binding");
+        reviewedGoalValidator=validator;
+    }
+    void validateReviewedGoalDependencies(JSONObject request)throws Exception{
+        ReviewedGoalValidator validator=reviewedGoalValidator;
+        if(validator==null)throw new SecurityException("reviewed_goal_specialist_store_unavailable");
+        validator.validate(request);
+    }
 
     public ControlCognitiveStore(File directory,SecretKey key) throws Exception {
         if(directory==null||key==null||!"AES".equalsIgnoreCase(key.getAlgorithm()))

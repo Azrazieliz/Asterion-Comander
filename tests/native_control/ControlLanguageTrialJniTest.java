@@ -126,10 +126,15 @@ public final class ControlLanguageTrialJniTest{
         JSONObject historyPins=new JSONObject().put("project",new JSONArray()).put("repositories",new JSONArray())
             .put("work",missing.getJSONObject("context").getJSONArray("reviewedTransitionPins")).put("backing",new JSONArray().put(one).put(two).put(held));
         JSONObject durable=ControlReviewedContinuation.create("Native trial","combined-transition-chat","delivered-reply",
-            missing.getJSONObject("context"),historyPins);
+            missing.getJSONObject("context"),historyPins,missing);
         check(durable!=null&&!durable.getJSONObject("body").getJSONObject("context").has("model")&&ControlReviewedContinuation.dependencies(durable).contains(one)&&
             ControlReviewedContinuation.dependencies(durable).contains(learnedId),"History continuation duplicated model bytes or omitted underlying source/Work dependency");
         JSONObject restored=ControlReviewedContinuation.validate(new JSONObject(durable.toString()),"Native trial","combined-transition-chat","delivered-reply");
+        check(restored!=null&&research.equals(restored.opt("researchQuery")),"The actual native evidence gap lost its reviewed search terms during encrypted-history recovery");
+        JSONObject tamperedSearch=new JSONObject(durable.toString());tamperedSearch.getJSONObject("body").put("researchQuery","unrelated search");
+        check(ControlReviewedContinuation.validate(tamperedSearch,"Native trial","combined-transition-chat","delivered-reply")==null,"An altered search proposal escaped the exact history digest");
+        JSONObject unrelatedSearch=ControlReviewedContinuation.create("Native trial","combined-transition-chat","delivered-reply",missing.getJSONObject("context"),historyPins,forged);
+        check(unrelatedSearch!=null&&!unrelatedSearch.getJSONObject("body").has("researchQuery"),"A fabricated native gap became a durable research proposal");
         check(restored!=null&&ControlReviewedContinuation.validate(durable,"Native trial","another-conversation","delivered-reply")==null&&
             ControlReviewedContinuation.validate(durable,"Native trial","combined-transition-chat","edited-reply")==null,"Continuation escaped encrypted conversation or delivered reply scope");
         JSONObject visual=new JSONObject(missing.getJSONObject("context").toString());

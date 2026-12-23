@@ -587,9 +587,7 @@ final class ControlRepositoryAcquisition {
         if(bytes!=request.getLong("repositoryBytes")||largest!=request.getLong("largestRepositorySourceBytes"))
             throw new SecurityException("retained_repository_extent_changed");
         if(request.has("reviewedGoalProjectPins")||request.has("reviewedGoalWorkPins")||request.has("reviewedPlannedRepositoryPins")){
-            ControlCognitionRuntime runtime=ControlCognitionRuntime.existing();
-            if(runtime==null)throw new SecurityException("reviewed_goal_specialist_store_unavailable");
-            runtime.validateReviewedGoalProjectPins(request);runtime.validateReviewedGoalWorkPins(request);runtime.validatePlannedRepositoryContext(request);
+            store.validateReviewedGoalDependencies(request);
         }
     }
     static JSONObject hydrate(ControlCognitiveStore store,JSONObject request)throws Exception{

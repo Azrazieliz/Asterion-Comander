@@ -41,6 +41,11 @@ final class ControlReviewedContinuation {
         return true;
     }
     static JSONObject create(String project,String conversation,String reply,JSONObject context,JSONObject pins)throws Exception{
+        return create(project,conversation,reply,context,pins,null);
+    }
+    /** The optional search proposal is a verified native consequence of the
+     * exact delivered context, not a parsed quotation or execution grant. */
+    static JSONObject create(String project,String conversation,String reply,JSONObject context,JSONObject pins,JSONObject nativeResult)throws Exception{
         if(context==null||pins==null||project==null||project.isBlank()||conversation==null||conversation.isBlank()||reply==null||reply.isBlank()||
             context.optJSONObject("knowledge")==null||context.optJSONObject("selfModel")==null||context.optString("modelRevision").isBlank()||!covered(context,pins))return null;
         JSONObject retained=new JSONObject(context.toString());
@@ -48,6 +53,12 @@ final class ControlReviewedContinuation {
         retained.remove("model");
         JSONObject body=new JSONObject().put("schema",SCHEMA).put("project",project).put("conversation",conversation).put("replyId",reply)
             .put("context",retained).put("pins",new JSONObject(pins.toString()));
+        if(nativeResult!=null){
+            String research=ControlCognitivePresentation.nativeResearchQuery(nativeResult);
+            JSONObject actual=nativeResult.optJSONObject("context");
+            if(research!=null&&actual!=null&&ControlCognitiveTasks.requestSha256(context).equals(ControlCognitiveTasks.requestSha256(actual)))
+                body.put("researchQuery",AssistantResearchPlan.query(research));
+        }
         return new JSONObject().put("body",body).put("digest",ControlCognitiveTasks.requestSha256(body));
     }
     /** The encrypted context's reverse-dependency index uses only opaque
@@ -83,9 +94,12 @@ final class ControlReviewedContinuation {
     static JSONObject validate(JSONObject record,String project,String conversation,String reply)throws Exception{
         if(record==null||record.length()!=2)return null;
         JSONObject body=record.optJSONObject("body");
-        if(body==null||body.length()!=6||!SCHEMA.equals(body.opt("schema"))||!project.equals(body.opt("project"))||
+        if(body==null||body.length()!=(body.has("researchQuery")?7:6)||!SCHEMA.equals(body.opt("schema"))||!project.equals(body.opt("project"))||
             !conversation.equals(body.opt("conversation"))||!reply.equals(body.opt("replyId"))||
             !(record.opt("digest") instanceof String digest)||!digest.equals(ControlCognitiveTasks.requestSha256(body)))return null;
+        if(body.has("researchQuery"))try{
+            if(!(body.opt("researchQuery") instanceof String search)||!search.equals(AssistantResearchPlan.query(search)))return null;
+        }catch(IllegalArgumentException invalid){return null;}
         JSONObject context=body.optJSONObject("context"),pins=body.optJSONObject("pins");
         if(context==null||context.has("model")||pins==null||context.optJSONObject("knowledge")==null||
             context.optJSONObject("selfModel")==null||context.optString("modelRevision").isBlank()||!covered(context,pins))return null;

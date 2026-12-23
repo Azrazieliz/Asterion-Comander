@@ -673,7 +673,12 @@ final class ControlAssistantMemory {
                     if(anchored==null)out.savedReviewedContinuation=null;
                     else try{
                         JSONObject body=anchored.optJSONObject("body");
-                        if(body==null||ControlReviewedContinuation.validate(anchored,out.project,out.id,body.optString("replyId"))==null)out.savedReviewedContinuation=null;
+                        JSONObject validated=body==null?null:ControlReviewedContinuation.validate(anchored,out.project,out.id,body.optString("replyId"));
+                        if(validated==null)out.savedReviewedContinuation=null;
+                        else if(validated.opt("researchQuery") instanceof String search){
+                            for(AssistantConversation.Message message:out.messages)
+                                if(message.id.equals(validated.opt("replyId"))&&message.reviewedEvidence)message.reviewedResearchQuery=search;
+                        }
                     }catch(Exception invalid){out.savedReviewedContinuation=null;}
                 }
                 out.recover();return out;

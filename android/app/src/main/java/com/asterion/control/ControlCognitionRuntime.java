@@ -82,6 +82,9 @@ public final class ControlCognitionRuntime {
         });
         nativeState=NativeControlKernel.availability();
         try{
+            cognition.bindReviewedGoalValidator(request->{
+                validateReviewedGoalProjectPins(request);validateReviewedGoalWorkPins(request);validatePlannedRepositoryContext(request);
+            });
             tasks.setObserver(()->{changed();scheduleDeletionRecovery();scheduleReviewedGoalRecovery();});
             tasks.setStorageWake(this::scheduleStorageRecovery);
             tasks.setMemoryEstimator(this::resourceReservation);

@@ -85,16 +85,33 @@ final class AssistantSession {
             (queued?"Source acquisition queued":"Source acquisition not started");changed();
     }
     record ReviewedResearchLease(String project,String conversation,String messageId,String query,
-                                  ControlReviewedEvidence.Validation validation,JSONObject nativeContext){
+                                  ControlReviewedEvidence.Validation validation,JSONObject nativeContext,JSONObject history){
         boolean current(Context app){
-            try{return validation.current()&&ControlCognitionRuntime.get(app).reviewedResearchContextCurrent(project,conversation,nativeContext);}
-            catch(Exception unavailable){return false;}
+            try{
+                ControlCognitionRuntime runtime=ControlCognitionRuntime.get(app);
+                if(history==null)return validation!=null&&validation.current()&&runtime.reviewedResearchContextCurrent(project,conversation,nativeContext);
+                String digest=history.getString("digest");
+                JSONObject retained=ControlReviewedContinuation.validate(history,project,conversation,messageId);
+                if(retained==null||!query.equals(retained.opt("researchQuery"))||
+                    !ControlAssistantMemory.reviewedContinuationCurrent(app,project,conversation,messageId,digest))return false;
+                ControlReviewedEvidence.Validation restored=ControlReviewedEvidence.restore(app,project,conversation,retained.getJSONObject("pins"));
+                return restored.current()&&runtime.reviewedResearchContextCurrent(project,conversation,retained.getJSONObject("context"))&&
+                    ControlAssistantMemory.reviewedContinuationCurrent(app,project,conversation,messageId,digest);
+            }catch(Exception unavailable){return false;}
         }
     }
     ReviewedResearchLease reviewedResearchLease(AssistantConversation owner,AssistantConversation.Message message){
-        if(conversation!=owner||!owner.messages.contains(message)||message.reviewedResearchQuery.isEmpty()||
-            !reviewedScope.equals(owner.id+"/"+owner.project)||!reviewedResearchMessageId.equals(message.id)||reviewedValidation==null||reviewedCognition==null)return null;
-        return new ReviewedResearchLease(owner.project,owner.id,message.id,message.reviewedResearchQuery,reviewedValidation,reviewedCognition);
+        if(conversation!=owner||!owner.messages.contains(message)||message.reviewedResearchQuery.isEmpty()||!message.reviewedEvidence)return null;
+        if(reviewedScope.equals(owner.id+"/"+owner.project)&&reviewedResearchMessageId.equals(message.id)&&reviewedValidation!=null&&reviewedCognition!=null)
+            return new ReviewedResearchLease(owner.project,owner.id,message.id,message.reviewedResearchQuery,reviewedValidation,reviewedCognition,null);
+        // Keep the exact history anchor only; reopen and recheck all source
+        // and model leases on the worker before any reviewed search or retry.
+        JSONObject history=owner.reviewedContinuation();
+        JSONObject body=history==null?null:history.optJSONObject("body");
+        if(body!=null&&owner.project.equals(body.opt("project"))&&owner.id.equals(body.opt("conversation"))&&
+            message.id.equals(body.opt("replyId"))&&message.reviewedResearchQuery.equals(body.opt("researchQuery")))
+            return new ReviewedResearchLease(owner.project,owner.id,message.id,message.reviewedResearchQuery,null,null,history);
+        return null;
     }
     void clearReviewedAction(AssistantConversation owner){
         if(reviewedAction!=null&&owner.id.equals(reviewedAction.conversation()))reviewedAction=null;
@@ -453,7 +470,7 @@ final class AssistantSession {
                         .filter(repository->plannedSnapshot.isEmpty()||plannedSnapshot.equals(repository.snapshotDigest())).collect(java.util.stream.Collectors.toList());
                     JSONObject retainedCandidate=null;
                     if(retain&&nativeReturned&&!request.isCancelled()&&nextContext!=null&&!"suspended".equals(result.opt("state"))&&validation.current()){
-                        try{retainedCandidate=ControlReviewedContinuation.create(project,target.id,response.id,nextContext,validation.durableContinuationPins());}
+                        try{retainedCandidate=ControlReviewedContinuation.create(project,target.id,response.id,nextContext,validation.durableContinuationPins(),result);}
                         catch(Exception invalid){retainedCandidate=null;}
                     }
                     final JSONObject savedCandidate=retainedCandidate;
