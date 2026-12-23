@@ -74,7 +74,6 @@ fn expand_sources(state:&mut Value,cursor:u64,total:u64){
     state["phase"]=json!("link");
 }
 pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
-    if q["entry"]["language"]=="java"{return Err("E_UNSUPPORTED: Java repair workflow requires typed source reconstruction".into());}
     let input_pin=binding(q)?;
     let mut state=if let Some(cursor)=q.get("checkpoint"){
         let state=required(cursor,"state")?;
@@ -141,7 +140,10 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                             state["linkIndex"]=json!(cursor+1);
                             return suspended(&state,Value::Null);
                         }
-                        if *role=="target"{state["snapshotDigest"]=linked["snapshotDigest"].clone();state["baseProgram"]=linked["program"].clone();}
+                        if *role=="target"{
+                            if entry["language"]=="java"{for case in super::observations(required(q,"observations")?,true)?{crate::reasoning::source::java_values::validate_input(&linked["originalEntryBinding"],&case.input)?;}}
+                            state["snapshotDigest"]=linked["snapshotDigest"].clone();state["baseProgram"]=linked["program"].clone();
+                        }
                         let row=json!({"sourceRoot":root,"sourceDigest":linked["programDigest"],"sourceLineage":lineage,"program":linked["program"]});
                         if state["corpus"].is_null(){state["corpus"]=json!([]);}
                         if state["referenceDiscovery"].is_null(){state["referenceDiscovery"]=json!([]);}

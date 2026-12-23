@@ -769,7 +769,7 @@ public final class ControlCognitionActivity extends Activity {
             addAction(actions,"Run function locally",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryExecutionTask(id,report);});
             addAction(actions,"Recover test contracts",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryContractsTask(id,report);});
             addAction(actions,"Maintain from original tests",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryMaintenanceTask(id,report);});
-            addAction(actions,"Learn repository mechanisms",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryConceptTask(id,task,report);});
+            if(!repositoryEntries(report).isEmpty())addAction(actions,"Learn repository mechanisms",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryConceptTask(id,task,report);});
         }
         if(ControlRepositoryAcquisition.MAINTENANCE_OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject maintenance&&
             "maintenance-assessment-completed".equals(maintenance.opt("state"))&&Boolean.TRUE.equals(maintenance.opt("complete"))&&maintenance.optInt("assessedRevisionProposals")>0){
@@ -778,15 +778,16 @@ public final class ControlCognitionActivity extends Activity {
         if(ControlRepositoryAcquisition.CONTRACT_OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject contracts&&
             "contracts-discovered".equals(contracts.opt("state"))&&Boolean.TRUE.equals(contracts.opt("complete"))&&contracts.optJSONArray("contracts")!=null&&contracts.optJSONArray("contracts").length()>1){
             addAction(actions,"Repair from test contracts",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repairFromContracts(id,contracts);});
-            addAction(actions,"Learn source mechanism",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)
-                chooseContractFit(contracts,"Choose fitting source for mechanism",root->repositoryMechanismGrounding(task,contracts,root));});
+            if(contracts.optJSONObject("entry")==null||!"java".equals(contracts.optJSONObject("entry").opt("language")))
+                addAction(actions,"Learn source mechanism",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)
+                    chooseContractFit(contracts,"Choose fitting source for mechanism",root->repositoryMechanismGrounding(task,contracts,root));});
         }
         if(ControlRepositoryAcquisition.EXECUTE_OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject computation&&
             "completed".equals(status)&&"repository-computed".equals(computation.opt("state"))&&Boolean.TRUE.equals(computation.opt("sourceExecutionObserved"))&&
-            Boolean.FALSE.equals(computation.opt("ambientCodeExecuted"))&&request!=null&&
-            (request.optJSONObject("entry")==null||!"java".equals(request.optJSONObject("entry").opt("language")))){
+            Boolean.FALSE.equals(computation.opt("ambientCodeExecuted"))&&request!=null){
             addAction(actions,"Correct this behavior",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryExecutionCorrection(task,computation);});
-            addAction(actions,"Learn reusable mechanism",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryExecutionGrounding(task,computation);});
+            if(request.optJSONObject("entry")==null||!"java".equals(request.optJSONObject("entry").opt("language")))
+                addAction(actions,"Learn reusable mechanism",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryExecutionGrounding(task,computation);});
         }
         addAction(actions,"Evidence",()->{
             if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)showEvidence(objective,task,new WorkEvidence(index));
@@ -1986,7 +1987,7 @@ public final class ControlCognitionActivity extends Activity {
             }).show();
     }
     private void repositoryContractsTask(String indexId,JSONObject index){
-        java.util.List<RepositoryEntry> entries=repositoryEntries(index);
+        java.util.List<RepositoryEntry> entries=repositoryEntries(index,true);
         ArrayList<RepositoryEntry> supported=new ArrayList<>(entries);
         if(supported.isEmpty()){showNotice("No mapped source function in the currently admitted static assertion profile.");return;}
         String[] names=new String[supported.size()];for(int i=0;i<names.length;i++)names[i]=supported.get(i).label();
@@ -2051,10 +2052,10 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void repositoryRepairTask(String indexTaskId,JSONObject index){
         LinearLayout form=form();form.addView(text("Use the exact indexed project sources to acquire mechanisms, find a repair from observed failures, reconstruct the original source and independently assess the revised function and its callers. Nothing is written to the repository.",14,DesignSystem.MUTED,false));
-        java.util.List<RepositoryEntry> entries=repositoryEntries(index);
+        java.util.List<RepositoryEntry> entries=repositoryEntries(index,true);
         ArrayList<String> functions=new ArrayList<>();ArrayList<JSONObject> sourceEntries=new ArrayList<>();
         for(RepositoryEntry entry:entries){functions.add(entry.label());sourceEntries.add(entry.entry());}
-        if(functions.isEmpty()){showNotice("This index has no mapped Python or owned Rust function available for native repair yet.");return;}
+        if(functions.isEmpty()){showNotice("This index has no mapped Python, Rust or Java value function available for native repair yet.");return;}
         String[] names=functions.toArray(String[]::new);final int[] selected={0};
         TextView target=text("Target: "+names[0],14,DesignSystem.TEXT,true);form.addView(target);
         form.addView(button("Choose target function",()->new AlertDialog.Builder(this).setTitle("Target function").setSingleChoiceItems(names,selected[0],(d,i)->{selected[0]=i;target.setText("Target: "+names[i]);d.dismiss();}).setNegativeButton("Cancel",null).show()));

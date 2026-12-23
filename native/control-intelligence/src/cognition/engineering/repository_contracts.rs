@@ -245,14 +245,14 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     // deliberately not guessed). Batch inexpensive exclusions under a
     // renewable scan grant instead of rehydrating the snapshot per file.
     let symbol=nonempty(&q["entry"],"symbol")?;
-    let rust=q["entry"]["language"]=="rust";
+    let rust=q["entry"]["language"]=="rust";let java=q["entry"]["language"]=="java";
     let scan_grant=q["grant"]["steps"].as_u64().unwrap_or(4096);
     let mut skipped=0u64;let mut staged=0u64;
     while index<source_units.len()&&skipped<scan_grant{
         if cancel.load(Ordering::Acquire){return suspended(&state,json!({"kind":"interrupted"}));}
         let row=source_units[index];let path=nonempty(row,"path")?;
         let source=row["source"].as_str().ok_or("E_SOURCE: original contract source bytes")?;
-        let matching_language=if rust{path.ends_with(".rs")}else{path.ends_with(".py")&&row["module"].is_string()};
+        let matching_language=if rust{path.ends_with(".rs")}else if java{path.ends_with(".java")}else{path.ends_with(".py")&&row["module"].is_string()};
         let status=if !matching_language||state["targetBinding"]["sourcePath"]==path{"outside-admitted-static-contract-profile"}
             else if symbol.is_ascii()&&source.is_ascii()&&!source.contains(&symbol){"original-ascii-symbol-absent"}
             else{break;};
@@ -273,7 +273,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let available=available.saturating_sub(staged);
     let row=source_units[index];let path=nonempty(row,"path")?;
     let mut found=vec![];let mut status="outside-admitted-static-contract-profile".to_string();
-    if q["entry"]["language"]!="rust"&&path.ends_with(".py")&&state["targetBinding"]["sourcePath"]!=path{
+    if !rust&&!java&&path.ends_with(".py")&&state["targetBinding"]["sourcePath"]!=path{
         if let Some(module)=row["module"].as_str(){
             match python_contracts(row["source"].as_str().ok_or("E_SOURCE: original contract bytes")?,&path,module,&q["entry"],&state["targetBinding"],available,cancel){
                 Ok(cases)=>{found=cases;status="scanned-static-assertions".into();},
@@ -290,6 +290,15 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             Err(error) if error.starts_with("E_CANCELLED:")=>return suspended(&state,json!({"kind":"interrupted"})),
             Err(error) if error.starts_with("E_RESOURCE:")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":reserve.saturating_add(available.saturating_mul(2)),"detail":error})),
             Err(error) if error.starts_with("E_SYNTAX:")||error.starts_with("E_DEPENDENCY:")||error.starts_with("E_SCOPE:")=>{status=format!("source-contract-route-unresolved: {error}");},
+            Err(error)=>return Err(error),
+        }
+    }
+    if java&&path.ends_with(".java")&&state["targetBinding"]["sourcePath"]!=path{
+        match crate::reasoning::source::java_values::contracts(row["source"].as_str().ok_or("E_SOURCE: original Java contract bytes")?,&path,&q["entry"],&state["targetBinding"],available,cancel){
+            Ok(cases)=>{found=cases;status="scanned-static-java-value-assertions".into();},
+            Err(error) if error.starts_with("E_CANCELLED:")=>return suspended(&state,json!({"kind":"interrupted"})),
+            Err(error) if error.starts_with("E_RESOURCE:")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":reserve.saturating_add(available.saturating_mul(2)),"detail":error})),
+            Err(error) if error.starts_with("E_SOURCE:")||error.starts_with("E_SCOPE:")=>{status=format!("source-contract-route-unresolved: {error}");},
             Err(error)=>return Err(error),
         }
     }

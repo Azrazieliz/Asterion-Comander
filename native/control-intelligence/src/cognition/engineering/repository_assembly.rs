@@ -96,7 +96,7 @@ fn closure_paths(value:&Value)->BTreeSet<String>{
     value["sourceClosure"].as_array().into_iter().flatten().filter_map(|row|row["path"].as_str().map(str::to_owned)).collect()
 }
 fn owned_symbols(value:&Value)->BTreeSet<String>{
-    value["resolvedSymbols"].as_array().into_iter().flatten().map(|r|json!({"module":r["module"],"path":r["path"],"symbol":r["symbol"]}).to_string()).collect()
+    value["resolvedSymbols"].as_array().into_iter().flatten().map(|r|json!({"module":r["module"],"path":r["path"],"symbol":r["symbol"],"type":r["type"],"parameterTypes":r["parameterTypes"]}).to_string()).collect()
 }
 fn cases(snapshot:&Value,row:&Value)->Result<Vec<Value>,String>{
     let mut cases=vec![];
@@ -171,6 +171,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         let cases=cases(&q["snapshot"],row)?;
         if cases.is_empty(){settle(&mut state,json!({"entry":entry,"state":"linked-no-contracts","programDigest":new["programDigest"]}))?;return suspended(&state,Value::Null);}
         if entry["language"]=="rust"{super::rust_repository::validate_inputs(&snapshot,entry,cases.iter().map(|case|&case["input"]))?;}
+        if entry["language"]=="java"{for case in &cases{crate::reasoning::source::java_values::validate_input(&new["originalEntryBinding"],&case["input"])?;}}
         // This is compatibility with original source requirements, including
         // earlier fit and held roots. It is not a new independent trial.
         state["inner"]=evaluation::start_evaluation(&json!({"program":new["program"],"cases":cases,"trainingRoots":[]}))?;

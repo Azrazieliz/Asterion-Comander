@@ -202,7 +202,7 @@ pub(crate) fn import(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         let mut parser=Parser{units:&units,methods:&methods,tokens:t,current:index,at:sig.body+1,end:sig.end,pending:&mut pending,serial:0,cancel};
         let body=parser.sequence(env,sig.result,0)?;if parser.at!=sig.end{return Err("E_UNSUPPORTED: unparsed Java method statements".into());}
         compiled.insert(m.id.clone(),json!({"parameters":(0..sig.params.len()).map(|i|format!("arg{i}")).collect::<Vec<_>>(),"body":body}));paths.insert(m.unit);
-        reached.push(json!({"path":u.path,"sourceSha256":u.sha,"symbol":m.name,"type":m.owner,"sourceSymbol":m.source_id,"definitionStartByte":m.byte,"parameterTypes":sig.params.iter().map(|(_,t)|t.name()).collect::<Vec<_>>() }));
+        reached.push(json!({"path":u.path,"sourceSha256":u.sha,"symbol":m.name,"type":m.owner,"sourceSymbol":m.source_id,"qualifiedSymbol":m.id,"definitionStartByte":m.byte,"parameterTypes":sig.params.iter().map(|(_,t)|t.name()).collect::<Vec<_>>(),"returnType":sig.result.name() }));
     }
     let sig=root_method.signature.as_ref().unwrap();let u=&units[root_method.unit];let t=&reached_syntax[&root_method.unit];let parameters=sig.params.iter().map(|(name,ty)|json!({"name":name,"type":ty.name()})).collect::<Vec<_>>();
     let args=sig.params.iter().map(|(name,_)|json!({"op":"input","path":format!("/{name}")})).collect::<Vec<_>>();
@@ -213,7 +213,7 @@ pub(crate) fn import(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let program_digest=digest("control.engineering.source",&program)?;
     Ok(json!({"schema":"asterion.control.repository-semantics/1","state":"linked","repositoryId":repo,"revision":revision,"entry":entry,
         "snapshotDigest":snapshot_id,"closureDigest":closure_id,"programDigest":program_digest,"sourceUnits":manifest,"sourceClosure":closure,"resolvedSymbols":reached,
-        "program":program,"semantics":semantics,"originalEntryBinding":{"sourcePath":path,"sourceSha256":u.sha,"entry":name,"type":owner,"parameters":parameters,"returnType":sig.result.name(),"bodyStartByte":t[sig.body].byte,"bodyEndByte":t[sig.end].end},
+        "program":program,"semantics":semantics,"originalEntryBinding":{"sourcePath":path,"sourceSha256":u.sha,"entry":name,"type":owner,"parameters":parameters,"returnType":sig.result.name(),"signature":{"type":owner,"symbol":name,"parameters":parameters,"returnType":sig.result.name()},"bodyStartByte":t[sig.body].byte,"bodyEndByte":t[sig.end].end},
         "parserAuthority":"native exact original Java lexical source; typed pure string and boolean expressions, lexical static calls, immutable locals and conditional returns",
         "ambientModuleCodeExecuted":false,"publicationAuthorized":false,"generalRepositoryComprehension":false,"runtimeEquivalenceEstablished":false}))
 }
@@ -223,4 +223,179 @@ pub(crate) fn validate_input(binding:&Value,input:&Value)->Result<Value,String>{
     for p in params{let name=nonempty(p,"name")?;let v=args.get(&name).ok_or("E_TYPE: missing original Java argument")?;
         match p["type"].as_str(){Some("String")if v.is_string()=>{},Some("boolean")if v.is_boolean()=>{},_=>return Err("E_TYPE: Java pure projection requires non-null String or primitive boolean".into())}}
     Ok(json!({"validated":true,"parameters":params,"scope":"exact non-null Java String and primitive boolean values"}))
+}
+
+#[derive(Clone)]struct Rendered{ty:Ty,text:String}
+impl Rendered{fn expect(self,ty:Ty)->Result<String,String>{if self.ty==ty{Ok(self.text)}else{Err("E_SCOPE: reconstructed Java value type differs from source projection".into())}}}
+fn quote_java(s:&str)->String{
+    let mut out=String::from("\"");for c in s.chars(){match c{'"'=>out.push_str("\\\""),'\\'=>out.push_str("\\134"),'\n'=>out.push_str("\\n"),'\r'=>out.push_str("\\r"),'\t'=>out.push_str("\\t"),'\x08'=>out.push_str("\\b"),'\x0c'=>out.push_str("\\f"),v if (v as u32)<32||v=='\x7f'=>out.push_str(&format!("\\{:03o}",v as u32)),v=>out.push(v)}}out.push('"');out
+}
+struct Emitter<'a>{program:&'a Value,original:&'a Value,inputs:BTreeMap<String,Rendered>,stack:BTreeSet<String>,serial:u64,prefix:String,target:&'a Value}
+impl<'a> Emitter<'a>{
+    fn slot(&mut self)->Result<String,String>{self.serial=self.serial.checked_add(1).ok_or("E_RESOURCE: native Java emission binding identity")?;Ok(format!("{}{}",self.prefix,self.serial))}
+    fn expr(&mut self,node:&Value,env:&BTreeMap<String,Rendered>,depth:usize)->Result<Rendered,String>{
+        if depth>256{return Err("E_RESOURCE: Java source reconstruction stack admission".into());}
+        let code=match node["op"].as_str().ok_or(UNSUPPORTED)?{
+            "input"=>{let path=node["path"].as_str().ok_or(UNSUPPORTED)?;return self.inputs.get(path).cloned().ok_or("E_SCOPE: reconstructed Java input is not a named original parameter".into());},
+            "var"=>return env.get(node["name"].as_str().ok_or(UNSUPPORTED)?).cloned().ok_or("E_SCOPE: unbound native Java reconstruction value".into()),
+            "const"=>if let Some(s)=node["value"].as_str(){Rendered{ty:Ty::String,text:quote_java(s)}}else if let Some(b)=node["value"].as_bool(){Rendered{ty:Ty::Bool,text:b.to_string()}}else{return Err(UNSUPPORTED.into());},
+            "concat"=>{let args=node["args"].as_array().filter(|v|!v.is_empty()).ok_or(UNSUPPORTED)?;let mut parts=vec![];for a in args{parts.push(self.expr(a,env,depth+1)?.expect(Ty::String)?);}Rendered{ty:Ty::String,text:format!("({})",parts.join(" + "))}},
+            "compare"=>{let args=node["args"].as_array().filter(|v|v.len()==2).ok_or(UNSUPPORTED)?;let a=self.expr(&args[0],env,depth+1)?;let ty=a.ty;let b=self.expr(&args[1],env,depth+1)?.expect(ty)?;
+                let same=match node["operator"].as_str(){Some("eq")=>true,Some("ne")=>false,_=>return Err(UNSUPPORTED.into())};
+                let text=if ty==Ty::String{format!("{}({}).equals({})",if same{""}else{"!"},a.text,b)}else{format!("({} {} {})",a.text,if same{"=="}else{"!="},b)};
+                Rendered{ty:Ty::Bool,text}},
+            "and"|"or"=>{let is_and=node["op"]=="and";let args=node["items"].as_array().ok_or(UNSUPPORTED)?;let mut parts=vec![];for a in args{parts.push(self.expr(a,env,depth+1)?.expect(Ty::Bool)?);}Rendered{ty:Ty::Bool,text:if parts.is_empty(){is_and.to_string()}else{format!("({})",parts.join(if is_and{" && "}else{" || "}))}}},
+            "not"=>Rendered{ty:Ty::Bool,text:format!("!({})",self.expr(&node["value"],env,depth+1)?.expect(Ty::Bool)?)},
+            "if"=>{let guard=self.expr(&node["condition"],env,depth+1)?.expect(Ty::Bool)?;let yes=self.expr(&node["then"],env,depth+1)?;let ty=yes.ty;let no=self.expr(&node["else"],env,depth+1)?.expect(ty)?;Rendered{ty,text:format!("({guard} ? {} : {no})",yes.text)}},
+            "call"=>{
+                let name=nonempty(node,"name")?;let args=node["args"].as_array().ok_or(UNSUPPORTED)?;let mut values=vec![];for a in args{values.push(self.expr(a,env,depth+1)?);}
+                if let Some(helper)=self.source_helper(&name,&values)?{return Ok(helper);}
+                let function=self.program["functions"].get(&name).cloned().ok_or("E_SCOPE: absent reconstructed owned callable")?;
+                let params=function["parameters"].as_array().filter(|p|p.len()==values.len()).ok_or(UNSUPPORTED)?;
+                if !self.stack.insert(name.clone()){return Err("E_UNSUPPORTED: recursive Java candidate source reconstruction".into());}
+                let local=params.iter().zip(values).map(|(p,v)|Ok((p.as_str().ok_or(UNSUPPORTED)?.to_owned(),v))).collect::<Result<BTreeMap<_,_>,String>>()?;
+                let value=self.expr(&function["body"],&local,depth+1);self.stack.remove(&name);value?
+            },
+            _=>return Err(UNSUPPORTED.into())};Ok(code)
+    }
+    fn source_helper(&self,name:&str,values:&[Rendered])->Result<Option<Rendered>,String>{
+        if self.original["program"]["functions"].get(name)!=self.program["functions"].get(name){return Ok(None);}
+        let Some(m)=self.original["resolvedSymbols"].as_array().into_iter().flatten().find(|r|r["qualifiedSymbol"]==name)else{return Ok(None)};
+        let is_target=m["path"]==self.target["path"]&&m["type"]==self.target["type"]&&m["symbol"]==self.target["symbol"]&&m["parameterTypes"]==self.target["parameterTypes"];
+        if is_target{return Ok(None);}
+        let types=m["parameterTypes"].as_array().filter(|v|v.len()==values.len()).ok_or(UNSUPPORTED)?;
+        if !values.iter().zip(types).all(|(value,ty)|ty.as_str()==Some(value.ty.name())){return Err("E_SCOPE: original Java helper projection changed".into());}
+        let ty=m["returnType"].as_str().and_then(Ty::parse).ok_or(UNSUPPORTED)?;
+        Ok(Some(Rendered{ty,text:format!("{}.{}({})",nonempty(m,"type")?,nonempty(m,"symbol")?,values.iter().map(|v|v.text.as_str()).collect::<Vec<_>>().join(", "))}))
+    }
+    fn body(&mut self,node:&Value,mut env:BTreeMap<String,Rendered>,result:Ty,indent:&str,out:&mut String,depth:usize)->Result<(),String>{
+        if depth>256{return Err("E_RESOURCE: Java source reconstruction stack admission".into());}
+        match node["op"].as_str(){
+            Some("let")=>{let rows=node["bindings"].as_array().ok_or(UNSUPPORTED)?;
+                // WP09 let bindings are evaluated in declaration order. The
+                // fresh Java names preserve earlier values and lexical scope.
+                for row in rows{let name=nonempty(row,"name")?;let value=self.expr(&row["value"],&env,depth+1)?;let slot=self.slot()?;
+                    out.push_str(&format!("{indent}final {} {slot} = {};\n",value.ty.name(),value.text));env.insert(name,Rendered{ty:value.ty,text:slot});}
+                self.body(&node["body"],env,result,indent,out,depth+1)},
+            Some("if")=>{let guard=self.expr(&node["condition"],&env,depth+1)?.expect(Ty::Bool)?;out.push_str(&format!("{indent}if ({guard}) {{\n"));let nested=format!("{indent}    ");
+                self.body(&node["then"],env.clone(),result,&nested,out,depth+1)?;out.push_str(&format!("{indent}}} else {{\n"));self.body(&node["else"],env,result,&nested,out,depth+1)?;out.push_str(&format!("{indent}}}\n"));Ok(())},
+            Some("call")=>{let name=nonempty(node,"name")?;let args=node["args"].as_array().ok_or(UNSUPPORTED)?;let mut values=vec![];for a in args{values.push(self.expr(a,&env,depth+1)?);}
+                if let Some(helper)=self.source_helper(&name,&values)?{out.push_str(&format!("{indent}return {};\n",helper.expect(result)?));return Ok(());}
+                let function=self.program["functions"].get(&name).cloned().ok_or("E_SCOPE: absent reconstructed owned callable")?;let params=function["parameters"].as_array().filter(|p|p.len()==values.len()).ok_or(UNSUPPORTED)?;
+                if !self.stack.insert(name.clone()){return Err("E_UNSUPPORTED: recursive Java candidate source reconstruction".into());}
+                let mut local=BTreeMap::new();for(p,value)in params.iter().zip(values){let slot=self.slot()?;out.push_str(&format!("{indent}final {} {slot} = {};\n",value.ty.name(),value.text));local.insert(p.as_str().ok_or(UNSUPPORTED)?.to_owned(),Rendered{ty:value.ty,text:slot});}
+                let emitted=self.body(&function["body"],local,result,indent,out,depth+1);self.stack.remove(&name);emitted},
+            _=>{let expr=self.expr(node,&env,depth+1)?.expect(result)?;out.push_str(&format!("{indent}return {expr};\n"));Ok(())}
+        }
+    }
+}
+pub(crate) fn emit(binding:&Value,source:&str,program:&Value,original:&Value,entry:&Value)->Result<Value,String>{
+    let sha=asterion_store::persistence::hash(source.as_bytes());if binding["sourceSha256"]!=sha{return Err("E_REVISION: original Java source changed before reconstruction".into());}
+    let start=binding["bodyStartByte"].as_u64().ok_or("E_SOURCE: exact Java body start")? as usize;let end=binding["bodyEndByte"].as_u64().ok_or("E_SOURCE: exact Java body end")? as usize;
+    if start>=end||end>source.len()||!source.is_char_boundary(start)||!source.is_char_boundary(end)||!source[start..end].starts_with('{')||!source[start..end].ends_with('}') {return Err("E_REVISION: exact Java original body extent".into());}
+    let parameters=binding["parameters"].as_array().ok_or(UNSUPPORTED)?;let mut inputs=BTreeMap::new();let mut max=0;
+    for p in parameters{let name=nonempty(p,"name")?;max=max.max(name.len());let ty=p["type"].as_str().and_then(Ty::parse).ok_or(UNSUPPORTED)?;inputs.insert(format!("/{name}"),Rendered{ty,text:name});}
+    let result=binding["returnType"].as_str().and_then(Ty::parse).ok_or(UNSUPPORTED)?;
+    let line=source[..start].rfind('\n').map_or(0,|i|i+1);let indent=source[line..start].chars().take_while(|c|matches!(c,' '| '\t')).collect::<String>();
+    let mut body=String::from("{\n");let mut emitter=Emitter{program,original,inputs,stack:BTreeSet::new(),serial:0,prefix:format!("{}asterionValue", "a".repeat(max+1)),target:entry};
+    emitter.body(&program["body"],BTreeMap::new(),result,&format!("{indent}    "),&mut body,0)?;body.push_str(&indent);body.push('}');
+    let replacement=format!("{}{}{}",&source[..start],body,&source[end..]);
+    Ok(json!({"state":"source-proposed","language":"java","sourcePath":binding["sourcePath"],"entry":binding["entry"],"beforeSha256":sha,
+        "afterSha256":asterion_store::persistence::hash(replacement.as_bytes()),"replacementSource":replacement,"patch":{"startByte":start,"endByte":end,"before":&source[start..end],"after":body},
+        "nativeAuthoredSource":true,"helperInsertion":null,"programDigest":digest("control.engineering.source",program)?,"retainedSignature":binding["signature"],"importsAdded":false,
+        "written":false,"publicationAuthorized":false,"verificationRequired":["relink exact revised source with the original Java pure value frontend","independent behavioral replay","original downstream source retention"],"generalJavaEngineeringQualified":false}))
+}
+fn contract_literal(t:&[Token],source:&str,locals:&BTreeMap<String,Value>)->Option<Value>{
+    if t.len()!=1{return None;}let token=&t[0];match token.word.as_str(){"true"=>Some(json!(true)),"false"=>Some(json!(false)),"<literal>"=>string_literal(source.get(token.byte..token.end)?).ok().map(|v|json!(v)),name=>locals.get(name).cloned()}
+}
+fn contract_call(t:&[Token],p:&BTreeMap<usize,usize>,start:usize,end:usize)->Option<(String,Vec<(usize,usize)>)>{
+    let open=(start..end).find(|&i|t[i].word=="(")?;let close=*p.get(&open)?;if close+1!=end{return None;}
+    let name=super::java_path(&t[start..open],false)?;let mut args=vec![];let mut at=open+1;let mut first=at;
+    while at<close{match t[at].word.as_str(){"("|"["|"{"=>{at=p.get(&at)?.checked_add(1)?;},","=>{if at==first{return None;}args.push((first,at));at+=1;first=at;},_=>at+=1}}
+    if first<close{args.push((first,close));}else if !args.is_empty(){return None;}Some((name,args))
+}
+fn explicit_type(ns:&Value,qualified:&str,expected:&str,package:&str)->bool{
+    if qualified==expected{return true;}
+    let first=qualified.split('.').next().unwrap_or("");
+    if ns["types"].as_array().into_iter().flatten().any(|row|row["simpleName"]==first&&row["name"].as_str().is_some_and(|name|name!=expected&&!expected.starts_with(&format!("{name}.")))){return false;}
+    let mut admitted=BTreeSet::<String>::new();let same=if package.is_empty(){qualified.to_owned()}else{format!("{package}.{qualified}")};
+    if same==expected{admitted.insert(same);}
+    for i in ns["imports"].as_array().into_iter().flatten().filter(|i|i["static"]==false){if let Some(target)=i["target"].as_str(){
+        // An on-demand type import can be shadowed by classes outside the
+        // retained input. Source contracts require a direct explicit route.
+        if !target.ends_with(".*")&&target.rsplit('.').next()==Some(qualified){admitted.insert(target.into());}
+    }}admitted.len()==1&&admitted.contains(expected)
+}
+fn explicit_static(ns:&Value,name:&str,owner:&str)->bool{
+    let imports=ns["imports"].as_array().into_iter().flatten().filter(|i|i["static"]==true&&i["member"].as_str().is_some_and(|v|v==name||v=="*")).collect::<Vec<_>>();
+    imports.len()==1&&imports[0]["declaringType"]==owner
+}
+fn contract_route(ns:&Value,call:&str,owner:&str,name:&str,locals:&BTreeMap<String,Value>,shadow:&BTreeSet<String>,methods:&BTreeSet<String>)->bool{
+    let first=call.split('.').next().unwrap_or("");if locals.contains_key(first)||shadow.contains(first){return false;}
+    let package=ns["package"].as_str().unwrap_or("");
+    if let Some((q,n))=call.rsplit_once('.') {n==name&&explicit_type(ns,q,owner,package)}else{call==name&&!methods.contains(name)&&explicit_static(ns,name,owner)}
+}
+fn junit_method(ns:&Value,t:&[Token],s:&Symbol)->bool{
+    let mut start=s.index;while start>0&&!matches!(t[start-1].word.as_str(),"{"|"}"|";"){start-=1;}
+    for i in start..s.index{if t[i].word!="@"{continue;}let mut j=i+1;if !t.get(j).is_some_and(|tok|tok.identifier){continue;}
+        j+=1;while j+1<s.index&&t[j].word=="."&&t[j+1].identifier{j+=2;}
+        if t.get(j).is_some_and(|v|v.word=="("){continue;}
+        let Some(name)=super::java_path(&t[i+1..j],false)else{continue;};let pkg=ns["package"].as_str().unwrap_or("");
+        if ["org.junit.Test","org.junit.jupiter.api.Test"].iter().any(|owner|explicit_type(ns,&name,owner,pkg)){return true;}
+    }false
+}
+/// Exact source-authored JUnit assertions for the already linked Java value
+/// signature. They remain attributed requirements, never an executed pass.
+pub(crate) fn contracts(source:&str,path:&str,entry:&Value,binding:&Value,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+    if (source.len()as u64).saturating_mul(96)>memory{return Err("E_RESOURCE: native Java contract syntax memory admission".into());}
+    let t=tokens(source,"java",cancel)?;let p=pairs(&t)?;let starts=std::iter::once(0).chain(source.match_indices('\n').map(|(i,_)|i+1)).collect::<Vec<_>>();let ss=symbols(&t,&p,"java",path,&starts);
+    let(ns,_,owners)=java_namespace(source,&t,&ss,path);if ns["state"]!="lexical"{return Ok(vec![]);}
+    let names=ss.iter().filter(|m|m.kind=="function").map(|m|m.name.clone()).collect::<BTreeSet<_>>();
+    let Some(params)=binding["parameters"].as_array()else{return Err("E_SCOPE: original Java value binding".into());};
+    let target_owner=nonempty(entry,"type")?;let target_name=nonempty(entry,"symbol")?;let sha=asterion_store::persistence::hash(source.as_bytes());let mut result=vec![];
+    for f in ss.iter().filter(|s|s.kind=="function"){
+        if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native Java contract scan".into());}
+        if !junit_method(&ns,&t,f)||f.index<1||t[f.index-1].word!="void"||p.get(&(f.index+1))!=Some(&(f.index+2)){continue;}
+        let Some(body)=f.body else{continue};let Some(owner)=owners.get(&f.id)else{continue;};
+        let Some(class)=ns["types"].as_array().into_iter().flatten().find(|row|row["name"]==*owner).and_then(|row|ss.iter().find(|s|row["symbol"]==s.id))else{continue;};
+        let Some(class_body)=class.body else{continue};if t[class.start..class_body].iter().any(|tok|matches!(tok.word.as_str(),"extends"|"implements")){continue;}
+        // Static routes cannot be taken from an object/field with the same
+        // spelling. Conservatively exclude declared class/lexical members.
+        let mut shadow=BTreeSet::new();for i in class_body+1..class.end{
+            if ss.iter().any(|s|s.kind=="function"&&s.start<=i&&i<=s.end){continue;}
+            if t[i].identifier&&t.get(i+1).is_some_and(|n|matches!(n.word.as_str(),"="|";"|","|"[")){shadow.insert(t[i].word.clone());}
+        }
+        let mut locals=BTreeMap::new();let mut staged=vec![];let mut i=body+1;let mut admitted=true;
+        while i<f.end{
+            if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: original Java test method scan".into());}
+            let start=i;let mut end=i;while end<f.end&&t[end].word!=";"{if matches!(t[end].word.as_str(),"("|"["|"{"){let Some(close)=p.get(&end)else{admitted=false;break;};end=*close+1;}else{end+=1;}}
+            if !admitted||end>=f.end{admitted=false;break;}i=end+1;
+            let mut first=start;if t[first].word=="final"{first+=1;}
+            if let Some(ty)=Ty::parse(&t[first].word){
+                if first+3>=end||!t[first+1].identifier||t[first+2].word!="="{admitted=false;break;}
+                let Some(v)=contract_literal(&t[first+3..end],source,&locals)else{admitted=false;break;};
+                if ty==Ty::String&&!v.is_string()||ty==Ty::Bool&&!v.is_boolean()||locals.insert(t[first+1].word.clone(),v).is_some(){admitted=false;break;}continue;
+            }
+            let Some((assertion,args))=contract_call(&t,&p,start,end)else{admitted=false;break;};let assertion_name=assertion.rsplit('.').next().unwrap_or("");
+            // A standalone recognized assertion about another source is not
+            // a namespace mutation, but never becomes this target's contract.
+            if !matches!(assertion_name,"assertEquals"|"assertTrue"|"assertFalse")||!["org.junit.Assert","org.junit.jupiter.api.Assertions"].iter().any(|owner|contract_route(&ns,&assertion,owner,assertion_name,&locals,&shadow,&names)){admitted=false;break;}
+            let (actual,expected)=match(assertion_name,args.as_slice()){
+                ("assertEquals",[expected,actual])=>{let Some(value)=contract_literal(&t[expected.0..expected.1],source,&locals)else{continue;};(*actual,value)},
+                ("assertTrue",[actual])=>(*actual,json!(true)),("assertFalse",[actual])=>(*actual,json!(false)),_=>continue};
+            let Some((call,arguments))=contract_call(&t,&p,actual.0,actual.1)else{continue;};
+            if !contract_route(&ns,&call,&target_owner,&target_name,&locals,&shadow,&names)||arguments.len()!=params.len(){continue;}
+            let Some(values)=arguments.iter().map(|&(a,b)|contract_literal(&t[a..b],source,&locals)).collect::<Option<Vec<_>>>()else{continue;};
+            let input=Value::Object(params.iter().zip(values).map(|(p,v)|Ok((nonempty(p,"name")?,v))).collect::<Result<_,String>>()?);
+            if validate_input(binding,&input).is_err(){continue;}
+            if binding["returnType"]=="String"&&!expected.is_string()||binding["returnType"]=="boolean"&&!expected.is_boolean(){continue;}
+            let a=t[start].byte;let b=t[end].end;let assertion_sha=asterion_store::persistence::hash(source[a..b].as_bytes());
+            let id=digest("control.engineering.original-assertion",&json!({"path":path,"sourceSha256":sha,"startByte":a,"endByte":b,"entry":entry,"input":input,"output":expected}))?;
+            staged.push(json!({"id":id,"sourceRoot":format!("sha256:{sha}"),"sourcePath":path,"sourceSha256":sha,"assertionSha256":assertion_sha,
+                "startByte":a,"endByte":b,"sourceFunction":f.name,"entry":entry,"input":input,"output":expected,
+                "authority":"exact original static Java JUnit expected-value assertion under lexical source route; not an observed pass",
+                "runtimeBindingEstablished":false,"observedPass":false,"publicationAuthorized":false}));
+        }
+        if admitted{result.extend(staged);}
+    }Ok(result)
 }

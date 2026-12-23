@@ -515,3 +515,61 @@ fn exact_java_value_source_links_across_owned_modules_and_executes_native_contro
     let bad=json!({"language":"java","path":"app/Main.java","type":"app.Main","symbol":"same","parameterTypes":["String","String"]});
     assert!(engineering::execute_cancelable(&json!({"operation":"cognition.engineering.repository.import","snapshot":source,"entry":bad}),&cancel).is_err());
 }
+#[test]
+fn native_java_value_candidate_reconstructs_original_body_and_relinks_caller_retention(){
+    let source=json!({"repositoryId":"owner/native-java-revision","revision":"original","files":[
+        {"path":"app/Main.java","source":"package app; class Main { static String tag(boolean ready, String name){ final String intro=Labels.prefix(ready); if(name.isEmpty()) return intro.concat(\"unknown\"); return intro+name; } static String show(boolean ready,String name){return tag(ready,name);} }"},
+        {"path":"app/Labels.java","source":"package app; class Labels { static String prefix(boolean ready){return ready?\"active:\":\"paused:\";} }"}
+    ]});
+    let entry=json!({"language":"java","path":"app/Main.java","type":"app.Main","symbol":"tag","parameterTypes":["boolean","String"]});
+    let mut caller=entry.clone();caller["symbol"]=json!("show");let cancel=AtomicBool::new(false);
+    let before=engineering::execute_cancelable(&json!({"operation":"cognition.engineering.repository.import","snapshot":source,"entry":entry}),&cancel).unwrap();
+    let mut program=before["program"].clone();
+    fn edit(v:&mut Value){if v["op"]=="const"&&v["value"]=="unknown"{v["value"]=json!("unnamed");return;}match v{Value::Array(a)=>a.iter_mut().for_each(edit),Value::Object(o)=>o.values_mut().for_each(edit),_=>{}}}
+    edit(&mut program);let digest=asterion_store::operative::digest("control.engineering.source",&program).unwrap();
+    let candidate=json!({"program":program,"programDigest":digest,"trainingRoots":["fit/source"],"sourceProposal":{"beforeDigest":before["programDigest"],"afterDigest":digest,"replacementProgram":program,"nativeAuthoredReplacement":true}});
+    let checks=json!([{"entry":entry,"cases":[{"id":"target-new","sourceRoot":"held/new","partition":"evaluation","input":{"ready":false,"name":""},"output":"paused:unnamed"}]},
+        {"entry":caller,"cases":[{"id":"retain","sourceRoot":"held/retention","partition":"retention","input":{"ready":true,"name":"Nexus"},"output":"active:Nexus"}]}]);
+    let proposal=engineering::execute_cancelable(&json!({"operation":"cognition.engineering.repository.propose_repair","snapshot":source,"entry":entry,"snapshotDigest":before["snapshotDigest"],"candidate":candidate,"checks":checks}),&cancel).unwrap();
+    let replacement=proposal["patch"]["replacementSource"].as_str().unwrap();assert!(replacement.contains("unnamed"));assert!(replacement.contains("app.Labels.prefix"));assert!(replacement.contains("static String show(boolean ready,String name){return tag(ready,name);}"));
+    assert_eq!(proposal["originalSnapshotModified"],false);assert_eq!(proposal["publicationAuthorized"],false);
+    for job in proposal["assessmentJobs"].as_array().unwrap(){let mut cp=job["relinkedBehavior"].clone();loop{
+        let r=engineering::resume_evaluation(&cp,&json!({"work":1000,"steps":1000,"memoryBytes":256<<20}),&cancel).unwrap();if r["complete"]==true{assert_eq!(r["passed"],true);break;}cp=r["checkpoint"].clone();
+    }}
+}
+
+#[test]
+fn native_java_original_junit_contracts_drive_repository_maintenance_without_running_the_tests(){
+    let source=json!({"repositoryId":"owner/java-contracts","revision":"original","files":[
+        {"path":"app/Label.java","source":"package app; class Label { static String label(boolean on){return on?\"active\":\"paused\";} }"},
+        {"path":"test/Fit.java","source":"package app; import org.junit.Test; import static org.junit.Assert.assertEquals; class Fit { @Test public void actual(){ final boolean yes=true; assertEquals(\"active\",Label.label(yes)); } }"},
+        {"path":"test/Held.java","source":"package app; import org.junit.jupiter.api.Test; import static org.junit.jupiter.api.Assertions.assertEquals; class Held { @Test void actual(){assertEquals(\"paused\",app.Label.label(false));} }"},
+        {"path":"other/Decoy.java","source":"package other; import org.junit.Test; import static org.junit.Assert.assertEquals; class Decoy { @Test public void actual(){assertEquals(\"wrong\",Label.label(true));} }"}
+    ]});
+    let entry=json!({"language":"java","path":"app/Label.java","type":"app.Label","symbol":"label","parameterTypes":["boolean"]});let cancel=AtomicBool::new(false);
+    let drive=|mut request:Value|{for _ in 0..200{let r=engineering::execute_cancelable(&request,&cancel).unwrap();if r["complete"]==true{return r;}request["checkpoint"]=r["checkpoint"].clone();}panic!("finite original Java contract fixture did not settle")};
+    let recovered=drive(json!({"operation":"cognition.engineering.repository.contracts","snapshot":source,"entry":entry,"grant":{"work":64,"steps":64,"memoryBytes":256<<20}}));
+    let cases=recovered["contracts"].as_array().unwrap();assert_eq!(cases.len(),2,"{}",recovered);assert!(cases.iter().all(|c|c["observedPass"]==false&&c["runtimeBindingEstablished"]==false));
+    assert_ne!(cases[0]["sourceRoot"],cases[1]["sourceRoot"]);
+    let maintained=drive(json!({"operation":"cognition.engineering.repository.maintain","snapshot":source,"entries":[entry],"referenceEntries":[],"grant":{"work":1000,"steps":1000,"memoryBytes":256<<20}}));
+    assert_eq!(maintained["entries"][0]["state"],"original-contracts-assessed","{}",maintained["entries"][0]["detail"]);
+    assert_eq!(maintained["publicationAuthorized"],false);assert_eq!(maintained["assessedRevisionProposals"],0);
+}
+
+#[test]
+fn native_java_maintenance_acquires_an_original_mechanism_and_repairs_from_disjoint_source_contracts(){
+    let source=json!({"repositoryId":"owner/java-maintenance-repair","revision":"original","files":[
+        {"path":"app/Label.java","source":"package app; class Label { static String label(boolean on,String name){return on?\"active:\"+name:\"wrong:\"+name;} }"},
+        {"path":"app/Reference.java","source":"package app; class Reference { static String label(boolean on,String name){return on?\"active:\"+name:\"paused:\"+name;} }"},
+        {"path":"test/Fit.java","source":"package app; import org.junit.Test; import static org.junit.Assert.assertEquals; class Fit { @Test public void actual(){assertEquals(\"active:a\",Label.label(true,\"a\")); assertEquals(\"paused:b\",Label.label(false,\"b\"));} }"},
+        {"path":"test/Held.java","source":"package app; import org.junit.Test; import static org.junit.Assert.assertEquals; class Held { @Test public void actual(){assertEquals(\"paused:c\",Label.label(false,\"c\")); assertEquals(\"active:d\",Label.label(true,\"d\"));} }"}
+    ]});
+    let entry=json!({"language":"java","path":"app/Label.java","type":"app.Label","symbol":"label","parameterTypes":["boolean","String"]});
+    let reference=json!({"language":"java","path":"app/Reference.java","type":"app.Reference","symbol":"label","parameterTypes":["boolean","String"]});
+    let cancel=AtomicBool::new(false);let mut q=json!({"operation":"cognition.engineering.repository.maintain","snapshot":source,"entries":[entry],"referenceEntries":[reference],"grant":{"work":2000,"steps":2000,"memoryBytes":256<<20}});
+    let result=loop{let r=engineering::execute_cancelable(&q,&cancel).unwrap();if r["complete"]==true{break r;}
+        q["checkpoint"]=r["checkpoint"].clone();};
+    let row=&result["entries"][0];assert_eq!(row["state"],"revision-proposed-and-assessed","{}",row["detail"]);
+    assert_eq!(row["detail"]["detail"]["declaredCasesPassed"],true);assert_eq!(result["publicationAuthorized"],false);
+    assert!(row["detail"]["proposal"]["patch"]["replacementSource"].as_str().unwrap().contains("paused:"));
+}

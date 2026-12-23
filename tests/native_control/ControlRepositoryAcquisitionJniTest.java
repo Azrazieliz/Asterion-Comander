@@ -64,7 +64,9 @@ public final class ControlRepositoryAcquisitionJniTest {
         var main=source(runtime,"java/app/Main.java",null,"package app;\nimport actual.pkg.\n Service;\nclass Main { int run(){ return Service.resolve(2); } static String tag(boolean ready,String name){ final String base=Service.label(ready); if(name.isEmpty()) return base.concat(\"unknown\"); return base+name; } }");
         var service=source(runtime,"java/source/Service.java",null,"package actual.pkg; public class Service { static int resolve(int n){return n;} static long resolve(long n){return n;} public static String label(boolean on){return on?\"on:\":\"off:\";} }");
         var other=source(runtime,"java/other/Service.java",null,"package other.pkg; class Service { static int resolve(int n){return n;} }");
-        String id=runtime.submitRetainedRepository("Repository integration","owner/java-native","java-original",List.of(main,service,other));
+        var fit=source(runtime,"java/test/Fit.java",null,"package app; import org.junit.Test; import static org.junit.Assert.assertEquals; class Fit { @Test public void actual(){assertEquals(\"on:Nexus\",Main.tag(true,\"Nexus\"));} }");
+        var held=source(runtime,"java/test/Held.java",null,"package app; import org.junit.jupiter.api.Test; import static org.junit.jupiter.api.Assertions.assertEquals; class Held { @Test void actual(){assertEquals(\"off:unknown\",Main.tag(false,\"\"));} }");
+        String id=runtime.submitRetainedRepository("Repository integration","owner/java-native","java-original",List.of(main,service,other,fit,held));
         JSONObject result=await(tasks(runtime),id).getJSONObject("result");
         JSONArray links=result.getJSONArray("links");boolean imported=false,scoped=false;
         for(int i=0;i<links.length();i++){JSONObject row=links.getJSONObject(i);
@@ -81,6 +83,14 @@ public final class ControlRepositoryAcquisitionJniTest {
         JSONObject computed=await(tasks(runtime),execution).getJSONObject("result");
         check("repository-computed".equals(computed.opt("state"))&&"on:Nexus".equals(computed.opt("result"))&&computed.getJSONObject("javaInputProjection").getBoolean("validated"),"Actual JNI Work Java value source computation did not execute the original owned source: "+computed.optJSONObject("blocker"));
         check(!computed.getBoolean("ambientCodeExecuted")&&!computed.getBoolean("externalEffectsAuthorized"),"Source projection incorrectly authorized ambient operations");
+        String contracts=runtime.submitRepositoryContracts(id,result.getString("snapshotDigest"),entry);
+        JSONObject recovered=await(tasks(runtime),contracts).getJSONObject("result");JSONArray cases=recovered.getJSONArray("contracts");
+        check(cases.length()==2&&!cases.getJSONObject(0).getBoolean("observedPass")&&!cases.getJSONObject(0).getString("sourceRoot").equals(cases.getJSONObject(1).getString("sourceRoot")),"Actual Java Work contract recovery did not retain separate original source expectations");
+        String maintenance=runtime.submitRepositoryMaintenance(id,result.getString("snapshotDigest"));
+        JSONObject maintained=await(tasks(runtime),maintenance).getJSONObject("result");boolean assessed=false;
+        JSONArray entries=maintained.getJSONArray("entries");for(int i=0;i<entries.length();i++){JSONObject item=entries.getJSONObject(i);
+            if("tag".equals(item.getJSONObject("entry").opt("symbol")))assessed="original-contracts-assessed".equals(item.opt("state"));}
+        check(assessed&&!maintained.getBoolean("publicationAuthorized"),"Actual JNI Java maintenance failed to assess original source: "+maintained.optJSONArray("entries"));
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",service.sourceId()));
         check(!admission.lease().current(),"Revoking a Java source retained its reviewed namespace lease");
     }

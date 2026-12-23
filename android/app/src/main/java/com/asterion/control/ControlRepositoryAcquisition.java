@@ -96,11 +96,11 @@ final class ControlRepositoryAcquisition {
             JSONObject ref=originalRefs.getJSONObject(i);String module=ref.optString("module",""),path=ref.getString("path");
             if(!module.isEmpty())modules.add(module);if(path.endsWith(".rs"))rustPaths.add(path);
         }
-        validateEntry(entry,modules,rustPaths);
-        for(int i=0;i<references.length();i++)validateEntry(references.getJSONObject(i),modules,rustPaths);
+        validateIndexedEntry(entry,result,modules,rustPaths);
+        for(int i=0;i<references.length();i++)validateIndexedEntry(references.getJSONObject(i),result,modules,rustPaths);
         boolean target=false;
         for(int i=0;i<checks.length();i++){
-            JSONObject row=checks.getJSONObject(i),selected=row.getJSONObject("entry");validateEntry(selected,modules,rustPaths);
+            JSONObject row=checks.getJSONObject(i),selected=row.getJSONObject("entry");validateIndexedEntry(selected,result,modules,rustPaths);
             if(ControlCognitiveTasks.requestSha256(selected).equals(ControlCognitiveTasks.requestSha256(entry)))target=true;
             if(row.getJSONArray("cases").length()==0)throw new IllegalArgumentException("Every selected assessment entry needs independent cases");
         }
@@ -133,45 +133,32 @@ final class ControlRepositoryAcquisition {
             JSONObject ref=originalRefs.getJSONObject(i);String module=ref.optString("module",""),path=ref.getString("path");
             if(!module.isEmpty())modules.add(module);if(path.endsWith(".rs"))rustPaths.add(path);
         }
-        if("java".equals(entry.opt("language"))){
-            // Java execution selects the exact retained source-owned signature,
-            // not a string guessed from a file path or a runtime method handle.
-            if(entry.length()!=5||!moduleName(entry.getString("symbol"))||entry.getString("symbol").contains(".")||!moduleName(entry.getString("type")))
-                throw new IllegalArgumentException("Choose a named retained Java value method");
-            boolean found=false;JSONArray units=parent.getJSONObject("result").getJSONArray("units");
-            for(int i=0;i<units.length();i++){
-                JSONObject unit=units.getJSONObject(i);if(!"java".equals(unit.opt("language"))||!"indexed".equals(unit.opt("status"))||!entry.getString("path").equals(unit.opt("path")))continue;
-                JSONArray symbols=unit.getJSONObject("file").optJSONArray("symbols");for(int k=0;symbols!=null&&k<symbols.length();k++){
-                    JSONObject symbol=symbols.getJSONObject(k),signature=symbol.optJSONObject("javaValueSignature");
-                    if(signature!=null&&entry.getString("symbol").equals(symbol.opt("name"))&&entry.getString("type").equals(signature.opt("owner"))&&
-                        entry.getJSONArray("parameterTypes").toString().equals(signature.getJSONArray("parameterTypes").toString()))found=true;
-                }
-            }
-            if(!found)throw new IllegalArgumentException("The exact Java value signature is no longer available in this repository index");
-        }else validateEntry(entry,modules,rustPaths);
+        validateIndexedEntry(entry,parent.getJSONObject("result"),modules,rustPaths);
         JSONObject execution=new JSONObject();
         for(String field:new String[]{"retainedRepository","ownerRepositoryPermission","project","repositoryId","repositoryRevision","repositoryReferences","repositoryBytes","largestRepositorySourceBytes","sourceDependencies"})
             execution.put(field,request.get(field));
         return new JSONObject(execution.toString()).put("operation",EXECUTE_OPERATION).put("indexedFromTaskId",indexTaskId).put("retainedIndexDigest",indexDigest)
             .put("entry",new JSONObject(entry.toString())).put("input",input==null?JSONObject.NULL:input);
     }
-    static JSONObject maintenanceRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest)throws Exception{
+    static JSONObject maintenanceRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest)throws Exception{return maintenanceRequest(tasks,store,indexId,digest,true);}
+    private static JSONObject maintenanceRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,boolean includeJava)throws Exception{
         JSONObject parent=requireIndex(tasks,store,indexId,digest),prior=parent.getJSONObject("request"),index=parent.getJSONObject("result");
         JSONArray units=index.getJSONArray("units"),entries=new JSONArray();Set<String> seen=new HashSet<>();
         for(int i=0;i<units.length();i++){
             JSONObject unit=units.getJSONObject(i);
             if(!"indexed".equals(unit.opt("status")))continue;
-            boolean rust="rust".equals(unit.opt("language")),python="python".equals(unit.opt("language"));
-            if(!rust&&!python)continue;
+            boolean rust="rust".equals(unit.opt("language")),python="python".equals(unit.opt("language")),javaValue=includeJava&&"java".equals(unit.opt("language"));
+            if(!rust&&!python&&!javaValue)continue;
             String module=unit.optString("module",""),path=unit.optString("path","");
-            if(!rust&&module.isBlank())continue;
+            if(python&&module.isBlank())continue;
             JSONObject file=unit.optJSONObject("file");JSONArray symbols=file==null?null:file.optJSONArray("symbols");
             for(int j=0;symbols!=null&&j<symbols.length();j++){
                 JSONObject symbol=symbols.getJSONObject(j);
-                if(!"function".equals(symbol.opt("kind"))||symbol.optString("name","").isBlank()||!symbol.isNull("parent"))continue;
-                if(rust&&!Boolean.TRUE.equals(symbol.opt("has_body")))continue;
+                if(!"function".equals(symbol.opt("kind"))||symbol.optString("name","").isBlank()||!javaValue&&!symbol.isNull("parent"))continue;
+                if((rust||javaValue)&&!Boolean.TRUE.equals(symbol.opt("has_body")))continue;
                 JSONObject entry=new JSONObject().put("symbol",symbol.getString("name"));
-                if(rust)entry.put("language","rust").put("path",path);else entry.put("module",module);
+                if(javaValue){JSONObject sig=symbol.optJSONObject("javaValueSignature");if(sig==null)continue;entry.put("language","java").put("path",path).put("type",sig.getString("owner")).put("parameterTypes",new JSONArray(sig.getJSONArray("parameterTypes").toString()));}
+                else if(rust)entry.put("language","rust").put("path",path);else entry.put("module",module);
                 if(seen.add(ControlCognitiveTasks.requestSha256(entry)))entries.put(entry);
             }
         }
@@ -358,12 +345,12 @@ final class ControlRepositoryAcquisition {
     }
     static JSONObject bulkGroundingRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,String language,String baseTaskId,String baseRevision)throws Exception{
         if(language==null||!language.matches("[a-z]{2,3}"))throw new IllegalArgumentException("Select the source identifier language, or und");
-        JSONObject request=maintenanceRequest(tasks,store,indexId,digest);request.remove("referenceEntries");
+        JSONObject request=maintenanceRequest(tasks,store,indexId,digest,false);request.remove("referenceEntries");
         request.put("operation",BULK_GROUND_OPERATION).put("language",language);
         return attachGroundingBase(tasks,store,request,baseTaskId,baseRevision);
     }
     private static JSONObject predecessorBulkGrounding(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
-        JSONObject index=maintenanceRequest(tasks,store,request.getString("indexedFromTaskId"),request.getString("retainedIndexDigest"));
+        JSONObject index=maintenanceRequest(tasks,store,request.getString("indexedFromTaskId"),request.getString("retainedIndexDigest"),false);
         for(String field:new String[]{"project","repositoryId","repositoryRevision","repositoryReferences","entries"}){
             String a=ControlCognitiveTasks.requestSha256(new JSONObject().put("value",request.get(field)));
             String b=ControlCognitiveTasks.requestSha256(new JSONObject().put("value",index.get(field)));
@@ -440,15 +427,17 @@ final class ControlRepositoryAcquisition {
         String targetPath=target.optString("path"),targetModule=target.optString("module");
         for(int i=0;units!=null&&i<units.length();i++){
             JSONObject unit=units.optJSONObject(i);if(unit==null||!"indexed".equals(unit.opt("status")))continue;
-            String path=unit.optString("path"),module=unit.optString("module");boolean rust="rust".equals(unit.opt("language"));
-            if(rust?!rustPaths.contains(path):!modules.contains(module))continue;
+            String path=unit.optString("path"),module=unit.optString("module");boolean rust="rust".equals(unit.opt("language")),javaValue="java".equals(unit.opt("language"))&&"java".equals(target.opt("language"));
+            if(!javaValue&&(rust?!rustPaths.contains(path):!modules.contains(module)))continue;
             JSONObject file=unit.optJSONObject("file");JSONArray symbols=file==null?null:file.optJSONArray("symbols");
             for(int j=0;symbols!=null&&j<symbols.length();j++){
                 JSONObject symbol=symbols.optJSONObject(j);if(symbol==null||!"function".equals(symbol.opt("kind")))continue;
                 if(rust&&(!symbol.isNull("parent")||!Boolean.TRUE.equals(symbol.opt("has_body"))))continue;
                 JSONObject entry=new JSONObject().put("symbol",symbol.optString("name"));
-                if(rust)entry.put("language","rust").put("path",path);else entry.put("module",module);
-                try{validateEntry(entry,modules,rustPaths);}catch(IllegalArgumentException invalid){continue;}
+                if(javaValue){JSONObject signature=symbol.optJSONObject("javaValueSignature");if(signature==null||!Boolean.TRUE.equals(symbol.opt("has_body")))continue;
+                    entry.put("language","java").put("path",path).put("type",signature.getString("owner")).put("parameterTypes",new JSONArray(signature.getJSONArray("parameterTypes").toString()));
+                }else if(rust)entry.put("language","rust").put("path",path);else entry.put("module",module);
+                try{validateIndexedEntry(entry,index,modules,rustPaths);}catch(IllegalArgumentException invalid){continue;}
                 String key=ControlCognitiveTasks.requestSha256(entry);
                 if(!seen.add(key))continue;
                 int proximity=path.equals(targetPath)||!module.isEmpty()&&module.equals(targetModule)?0:
@@ -458,6 +447,23 @@ final class ControlRepositoryAcquisition {
         }
         candidates.sort(java.util.Comparator.comparingInt(Reference::proximity).thenComparing(Reference::key));
         JSONArray out=new JSONArray();for(Reference candidate:candidates)out.put(candidate.entry());return out;
+    }
+    private static void validateIndexedEntry(JSONObject entry,JSONObject index,Set<String> modules,Set<String> rustPaths)throws Exception{
+        if(!"java".equals(entry.opt("language"))){validateEntry(entry,modules,rustPaths);return;}
+            // Java execution selects the exact retained source-owned signature,
+            // not a string guessed from a file path or a runtime method handle.
+            if(entry.length()!=5||!moduleName(entry.getString("symbol"))||entry.getString("symbol").contains(".")||!moduleName(entry.getString("type")))
+                throw new IllegalArgumentException("Choose a named retained Java value method");
+            boolean found=false;JSONArray units=index.getJSONArray("units");
+            for(int i=0;i<units.length();i++){
+                JSONObject unit=units.getJSONObject(i);if(!"java".equals(unit.opt("language"))||!"indexed".equals(unit.opt("status"))||!entry.getString("path").equals(unit.opt("path")))continue;
+                JSONArray symbols=unit.getJSONObject("file").optJSONArray("symbols");for(int k=0;symbols!=null&&k<symbols.length();k++){
+                    JSONObject symbol=symbols.getJSONObject(k),signature=symbol.optJSONObject("javaValueSignature");
+                    if(signature!=null&&entry.getString("symbol").equals(symbol.opt("name"))&&entry.getString("type").equals(signature.opt("owner"))&&
+                        entry.getJSONArray("parameterTypes").toString().equals(signature.getJSONArray("parameterTypes").toString()))found=true;
+                }
+            }
+            if(!found)throw new IllegalArgumentException("The exact Java value signature is no longer available in this repository index");
     }
     private static void validateEntry(JSONObject entry,Set<String> modules,Set<String> rustPaths)throws Exception{
         String symbol=entry.getString("symbol");

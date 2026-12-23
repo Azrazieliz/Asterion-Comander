@@ -53,7 +53,7 @@ fn partition(contracts:&[Value])->Result<Option<(Value,Value,Value)>,String>{
 // Other jobs' expected outputs are reserved as final assessment only.
 fn linked_dependency(caller:&Value,target:&Value)->bool{
     caller["entry"]!=target["entry"]&&caller["resolvedSymbols"].as_array().is_some_and(|symbols|symbols.iter().any(|row|{
-        let entry=&target["entry"];row["symbol"]==entry["symbol"]&&if entry["language"]=="rust"{row["path"]==entry["path"]}else{row["module"]==entry["module"]}
+        let entry=&target["entry"];row["symbol"]==entry["symbol"]&&if entry["language"]=="rust"{row["path"]==entry["path"]}else if entry["language"]=="java"{row["path"]==entry["path"]&&row["type"]==entry["type"]&&row["parameterTypes"]==entry["parameterTypes"]}else{row["module"]==entry["module"]}
     }))
 }
 fn caller_checks(job:&mut Value,jobs:&[Value],available:u64)->Result<(),String>{

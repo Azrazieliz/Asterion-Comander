@@ -12,8 +12,12 @@ fn link(snapshot:&Value,entry:&Value,memory:u64,cancel:&AtomicBool)->Result<Valu
 fn checkpoint(program:&Value,cases:&Value,roots:&Value)->Result<Value,String>{
     evaluation::start_evaluation(&json!({"program":program,"cases":cases,"trainingRoots":roots}))
 }
-fn symbols(link:&Value)->BTreeSet<(String,String)>{
-    link["resolvedSymbols"].as_array().into_iter().flatten().filter_map(|row|Some((row["module"].as_str()?.to_owned(),row["symbol"].as_str()?.to_owned()))).collect()
+fn symbols(link:&Value)->BTreeSet<String>{
+    link["resolvedSymbols"].as_array().into_iter().flatten().filter_map(|row|{
+        if link["entry"]["language"]=="java"{
+            Some(json!([row["path"],row["type"],row["symbol"],row["parameterTypes"]]).to_string())
+        }else{Some(json!([row["module"].as_str()?,row["symbol"].as_str()?]).to_string())}
+    }).collect()
 }
 
 // A candidate-level source refusal is distinct from a stale revision,
@@ -24,7 +28,6 @@ pub(super) fn candidate_error(error:String)->String{
 }
 
 pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
-    if q["entry"]["language"]=="java"{return Err("E_UNSUPPORTED: Java source reconstruction is not yet admitted".into());}
     if q["entry"]["language"]=="rust"{return super::rust_repository::propose(q,cancel);}
     let original=required(q,"snapshot")?;
     let entry=required(q,"entry")?;
@@ -48,12 +51,13 @@ pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }
     let binding=&before["originalEntryBinding"];
     let path=nonempty(binding,"sourcePath")?;
-    let module=nonempty(binding,"module")?;
+    let java=entry["language"]=="java";
+    let module=if java{None}else{Some(nonempty(binding,"module")?)};
     let mut revised=original.clone();
     let files=revised["files"].as_array_mut().ok_or("E_SOURCE: revision source units")?;
-    let file=files.iter_mut().find(|row|row["path"]==path&&row["module"]==module).ok_or("E_INVARIANT: original entry module missing")?;
+    let file=files.iter_mut().find(|row|row["path"]==path&&module.as_ref().is_none_or(|module|row["module"]==*module)).ok_or("E_INVARIANT: original entry module missing")?;
     let source=nonempty(file,"source")?;
-    let emitted=python_source::emit(&json!({"binding":binding,"source":source,"program":program})).map_err(candidate_error)?;
+    let emitted=if java{crate::reasoning::source::java_values::emit(binding,&source,program,&before,entry)}else{python_source::emit(&json!({"binding":binding,"source":source,"program":program}))}.map_err(candidate_error)?;
     // The expression backend may inline selected dependencies. Do not silently
     // flatten a cross-file architecture: preserve reached source symbols and
     // modules below, or refuse to make this revision candidate.
@@ -80,6 +84,7 @@ pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if old["originalEntryBinding"]["signature"]!=new["originalEntryBinding"]["signature"]||!symbols(&old).is_subset(&symbols(&new)){
             return Err("E_SCOPE: downstream entry signature or reached source symbol changed unexpectedly".into());
         }
+        if observed_entry["language"]=="java"{for case in super::observations(cases,false)?{crate::reasoning::source::java_values::validate_input(&old["originalEntryBinding"],&case.input)?;crate::reasoning::source::java_values::validate_input(&new["originalEntryBinding"],&case.input)?;}}
         if target{target_evaluated=true;}
         let result=json!({"entry":observed_entry,"originalProgramDigest":old["programDigest"],"revisedProgramDigest":new["programDigest"],
             "originalClosureDigest":old["closureDigest"],"revisedClosureDigest":new["closureDigest"],
