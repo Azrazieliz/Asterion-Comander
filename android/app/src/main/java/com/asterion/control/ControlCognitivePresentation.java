@@ -658,6 +658,8 @@ public final class ControlCognitivePresentation {
             return "I couldn’t establish an interpretation of this request.";
         StringBuilder text=new StringBuilder("exact-source-reference".equals(marker.opt("basis"))?
             "I matched the unfamiliar written reference to actual source evidence, but the interpretation is still conditional.":
+            "explicit-source-alias".equals(marker.opt("basis"))?
+            "I matched the reference using an explicitly attested source alias, but the interpretation is still conditional.":
             "I’m not certain I understood the question.");
         InterpretedQuestion interpreted=interpretedQuestion(meaning);
         if(interpreted!=null)text.append("\n").append(interpreted.text());

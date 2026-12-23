@@ -1183,9 +1183,14 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 s.pending=None;
                 let outcomes=result["distribution"].as_array().ok_or("E_CAUSAL: model distribution missing")?.iter()
                     .map(|row|json!({"values":row["values"],"probability":row["probability"]})).collect::<Vec<_>>();
-                let answer=format!("Under the supplied structural model and original background cases: {}. These are conditional model outcomes, not an independently established causal relationship.",json!(outcomes));
+                let factual=result["factualDistribution"].as_array().ok_or("E_CAUSAL: factual model distribution missing")?.iter()
+                    .map(|row|json!({"values":row["values"],"probability":row["probability"]})).collect::<Vec<_>>();
+                let answer=format!("Under the supplied structural model: factual outcomes {}; after intervention {}. Across the same background cases, changed probabilities are {}. These are conditional model outcomes, not an independently established causal relationship.",json!(factual),json!(outcomes),result["changedProbabilities"]);
                 s.answers=json!({"status":"causal-model-evaluated","hypotheticalComputationComplete":true,
-                    "distribution":result["distribution"],"factualEvidenceMass":result["factualEvidenceMass"],
+                    "distribution":result["distribution"],"factualDistribution":result["factualDistribution"],
+                    "pairedContrasts":result["pairedContrasts"],"changedProbabilities":result["changedProbabilities"],
+                    "backgroundInterventions":result["backgroundInterventions"],"backgroundCaseIdentityPreserved":result["backgroundCaseIdentityPreserved"],
+                    "mechanismSourceRoots":result["mechanismSourceRoots"],"factualEvidenceMass":result["factualEvidenceMass"],
                     "causalIdentificationEstablished":false,"interventionIsObservation":false,"externalEffectsAuthorized":false});
                 s.responses.push(json!({"state":"conditional","text":answer}));s.blocker=Value::Null;s.phase="done".into();
             }else if result["state"]=="suspended"{
