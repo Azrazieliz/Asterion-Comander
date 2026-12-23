@@ -938,7 +938,8 @@ fun Screen() { Text(formatTitle("example")) }
     let mut old=first["checkpoint"]["state"].clone();old["structuralProfile"]=json!(4);
     let mut stale=0;let mut original_java=Value::Null;
     for unit in old["units"].as_array_mut().unwrap(){
-        if unit["file"]["gradleStructure"].is_object(){unit["file"]["gradleStructure"]["schema"]=json!("asterion.control.gradle-kotlin-declarations/1");stale+=1;}
+        if unit["file"]["gradleStructure"].is_object(){unit["file"]["gradleStructure"]["schema"]=json!("asterion.control.gradle-kotlin-declarations/1");}
+        if unit["language"]=="kotlin"{unit["file"]["kotlinSemanticProfile"]=json!(2);unit["file"].as_object_mut().unwrap().remove("kotlinTypeReferences");stale+=1;}
         if unit["language"]=="java"{original_java=unit.clone();}
     }
     assert!(stale>0&&original_java.is_object());
@@ -1043,4 +1044,44 @@ fn kotlin_original_nullable_contracts_elvis_safe_calls_and_immutable_smart_casts
     let linked=execute_cancelable(&json!({"operation":"cognition.engineering.repository.import","snapshot":snapshot,"entry":core("title")}),&stop()).unwrap();
     let proposal=crate::reasoning::source::kotlin::emit(&linked["originalEntryBinding"],snapshot["files"][0]["source"].as_str().unwrap(),&linked["program"],&linked,&core("title")).unwrap();
     assert!(proposal["replacementSource"].as_str().unwrap().contains("?:"));
+}
+
+#[test]
+fn kotlin_declared_types_recover_actual_android_lifecycle_generic_and_compose_source_relationships(){
+    let snapshot=json!({"repositoryId":"owner/kotlin-type-graph","revision":"exact","files":[
+        {"path":"app/MainActivity.kt","source":r#"package app
+import android.app.Activity
+import android.os.Bundle
+import androidx.compose.runtime.Composable
+import app.core.Entry
+import app.core.State
+class MainActivity : Activity() {
+ override fun onCreate(savedInstanceState: Bundle?) { setContent { Card(null, emptyList()) { } } }
+}
+@Composable
+fun <T> Card(model: Entry?, items: List<T>, onClick: (Entry) -> Unit): Unit { Text("card") }
+fun State< Entry >.present(): Entry? = value
+val current: State<Entry?> = State(null)
+"#},
+        {"path":"core/Entry.kt","source":"package app.core\ndata class Entry(val id: String, val values: List<Int?>)\nclass State<T>(val value: T)\n"},
+        {"path":"support/Bundle.java","source":"package android.os; public class Bundle {}"}
+    ]});
+    let mut q=json!({"operation":"cognition.engineering.repository.index","snapshot":snapshot,"grant":{"work":128,"memoryBytes":256<<20}});
+    let mut indexed=Value::Null;for _ in 0..100{let r=execute_cancelable(&q,&stop()).unwrap();if r["complete"]==true{indexed=r;break;}q["checkpoint"]=r["checkpoint"].clone();}
+    assert_eq!(indexed["state"],"indexed","{indexed}");
+    let units=indexed["units"].as_array().unwrap();let main=units.iter().find(|row|row["path"]=="app/MainActivity.kt").unwrap();
+    let symbols=main["file"]["symbols"].as_array().unwrap();
+    let on_create=symbols.iter().find(|r|r["name"]=="onCreate"&&r["kotlinDeclarationEvidence"]=="exact-source-declaration").unwrap();
+    let bundle=&on_create["kotlinDeclaredTypeHeader"]["parameters"][0]["type"];
+    assert_eq!(bundle["qualifiedName"],"android.os.Bundle");assert_eq!(bundle["nullable"],true);
+    let card=symbols.iter().find(|r|r["name"]=="Card"&&r["kotlinDeclarationEvidence"]=="exact-source-declaration").unwrap();
+    let header=&card["kotlinDeclaredTypeHeader"];assert_eq!(header["parameters"][0]["type"]["qualifiedName"],"app.core.Entry");
+    assert_eq!(header["parameters"][1]["type"]["arguments"][0]["type"]["typeParameter"],true);
+    assert_eq!(header["parameters"][2]["type"]["kind"],"function");assert_eq!(header["parameters"][2]["type"]["parameters"][0]["type"]["qualifiedName"],"app.core.Entry");
+    let extension=symbols.iter().find(|r|r["name"]=="present").unwrap();assert_eq!(extension["kotlinDeclaredTypeHeader"]["receiverType"]["qualifiedName"],"app.core.State");
+    let property=symbols.iter().find(|r|r["name"]=="current").unwrap();assert_eq!(property["kotlinDeclaredTypeHeader"]["type"]["arguments"][0]["type"]["nullable"],true);
+    let links=indexed["links"].as_array().unwrap();
+    assert!(links.iter().any(|r|r["kind"]=="kotlin-type-reference"&&r["owner"]==on_create["id"]&&r["target"]=="Bundle"&&r["candidateSymbols"].as_array().is_some_and(|rows|rows.iter().any(|row|row["path"]=="support/Bundle.java"))));
+    assert!(links.iter().any(|r|r["kind"]=="kotlin-type-reference"&&r["owner"]==card["id"]&&r["target"]=="Entry"&&r["candidateSymbols"].as_array().is_some_and(|rows|rows.iter().any(|row|row["path"]=="core/Entry.kt"))));
+    assert_eq!(indexed["runtimeBindingEstablished"],false);
 }

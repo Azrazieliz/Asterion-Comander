@@ -5,6 +5,7 @@ use super::{Token,tokens,pairs,symbol,symbols};
 mod contracts;
 mod emit;
 mod index;
+mod type_graph;
 pub(crate) use index::Index as KotlinSourceIndex;
 pub(crate) use contracts::scan as contract_cases;
 pub(crate) use emit::emit;
@@ -118,25 +119,40 @@ pub(super) fn analyze(source:&str,path:&str,revision:Option<&Value>,memory:u64,c
     if (source.len()as u64).saturating_mul(64)>memory{return Err("E_RESOURCE: Kotlin source syntax admission".into());}
     let t=tokens(source,"kotlin",cancel)?;let p=pairs(&t)?;let ns=namespace(&t)?;let declarations=declarations(&t,&p);
     let starts=std::iter::once(0).chain(source.match_indices('\n').map(|(i,_)|i+1)).collect::<Vec<_>>();
-    let mut found=symbols(&t,&p,"kotlin",path,&starts);
+    let mut found=symbols(&t,&p,"kotlin",path,&starts);let mut headers=BTreeMap::new();
+    for header in type_graph::function_headers(source,&t,&p,&ns,path,cancel)?.into_iter().chain(type_graph::class_headers(source,&t,&p,&ns,path,cancel)?).chain(type_graph::property_headers(source,&t,&ns,path,cancel)?){
+        let index=header.symbol.index;headers.insert(index,header.metadata);
+        if let Some(existing)=found.iter_mut().find(|row|row.kind==header.symbol.kind&&row.index==index){*existing=header.symbol;}else{found.push(header.symbol);}
+    }
     for d in &declarations{if let Some(existing)=found.iter_mut().find(|s|s.kind=="function"&&s.index==d.index){*existing=symbol(&t[d.index],"function",d.index,d.start,d.end,d.sig.as_ref().map(|s|s.body),path);}else{
         found.push(symbol(&t[d.index],"function",d.index,d.start,d.end,d.sig.as_ref().map(|s|s.body),path));}}
-    let mut rows=vec![];let mut calls=vec![];let mut deps=vec![];
-    for s in &found{check(cancel)?;let parent=found.iter().filter(|p|p.id!=s.id&&p.start<s.start&&s.end<=p.end).min_by_key(|p|p.end-p.start);
+    let exact_function=|symbol:&super::Symbol|symbol.kind!="function"||headers.contains_key(&symbol.index)||declarations.iter().any(|d|d.index==symbol.index);
+    let mut rows=vec![];let mut calls=vec![];let mut deps=vec![];let mut references=vec![];
+    for s in &found{check(cancel)?;let parent=found.iter().filter(|p|exact_function(p)&&p.id!=s.id&&p.start<s.start&&s.end<=p.end).min_by_key(|p|p.end-p.start);
         let mut row=json!({"id":s.id,"name":s.name,"kind":s.kind,"path":path,"line":t[s.start].line,"end_line":t[s.end].line,"byte_start":t[s.start].byte,"byte_end":t[s.end].end,"parent":parent.map(|p|p.id.clone()),"has_body":s.body.is_some()});
         if let Some(d)=declarations.iter().find(|d|d.index==s.index){row["kotlinTopLevel"]=json!(d.top);row["kotlinPackage"]=json!(ns.package);if let Some(sig)=metadata(d,&ns){row["kotlinValueSignature"]=sig;}}
-        row["kotlinAnnotations"]=json!(annotations(&t,&p,s.start,&ns));if matches!(s.kind,"class"|"object"|"interface"){row["kotlinSupertypes"]=json!(supertypes(&t,&p,s,&ns));}rows.push(row);
+        row["kotlinDeclarationEvidence"]=json!(if exact_function(s){"exact-source-declaration"}else{"lexical-unconfirmed"});
+        if let Some(header)=headers.get(&s.index){
+            let mut inherited=BTreeSet::new();for scope in found.iter().filter(|scope|exact_function(scope)&&scope.id!=s.id&&scope.start<s.start&&s.end<=scope.end){
+                if let Some(header)=headers.get(&scope.index){for ty in header["typeParameters"].as_array().into_iter().flatten().filter_map(Value::as_str){inherited.insert(ty.to_owned());}}
+            }
+            let mut header=header.clone();type_graph::bind_inherited_type_parameters(&mut header,&inherited);
+            type_graph::type_references(&header,"header",&s.id,path,t[s.start].line,&mut references);row["kotlinDeclaredTypeHeader"]=header;
+            if s.kind=="function"&&row.get("kotlinTopLevel").is_none(){row["kotlinTopLevel"]=json!(parent.is_none());row["kotlinPackage"]=json!(ns.package);}
+        }
+        row["kotlinAnnotations"]=json!(annotations(&t,&p,s.start,&ns));if matches!(s.kind,"class"|"object"|"interface"){row["kotlinSupertypes"]=json!(supertypes(&t,&p,s,&ns));
+        }rows.push(row);
     }
     let mut import_lines=t.iter().filter(|token|token.word=="import").map(|token|token.line);
     for (target,alias,wildcard) in &ns.imports{deps.push(json!({"path":path,"line":import_lines.next(),"target":target,"kind":"import","kotlinImport":true,"alias":alias,"wildcard":wildcard,"evidence":"exact Kotlin import declaration","runtimeBindingEstablished":false}));}
-    let names=found.iter().map(|s|s.index).collect::<BTreeSet<_>>();
+    let names=found.iter().filter(|s|exact_function(s)).map(|s|s.index).collect::<BTreeSet<_>>();
     for i in 0..t.len().saturating_sub(1){check(cancel)?;if !t[i].identifier||!matches!(word(&t,i+1),"("|"{")||names.contains(&i)||matches!(word(&t,i),"if"|"when"|"while"|"for"|"catch"|"return"|"try"|"else"|"finally"|"init"|"do"){continue;}
-        if let Some(owner)=found.iter().filter(|s|s.kind=="function"&&s.start<i&&i<=s.end).min_by_key(|s|s.end-s.start){
+        if let Some(owner)=found.iter().filter(|s|s.kind=="function"&&exact_function(s)&&s.start<i&&i<=s.end).min_by_key(|s|s.end-s.start){
             let qualifier=if i>=2&&word(&t,i-1)=="."{let mut start=i-2;while start>=2&&word(&t,start-1)=="."&&t[start-2].identifier{start-=2;}Some(t[start..i-1].iter().map(|t|t.word.as_str()).collect::<String>())}else{None};
             calls.push(json!({"caller":owner.id,"target":t[i].word,"qualifier":qualifier,"path":path,"line":t[i].line,"evidence":"original Kotlin invocation syntax","resolution":"unresolved"}));}
     }
     let imports=ns.imports.iter().map(|(target,alias,wildcard)|json!({"target":target,"alias":alias,"wildcard":wildcard})).collect::<Vec<_>>();
-    Ok((json!({"path":path,"language":"kotlin","source_sha256":asterion_store::persistence::hash(source.as_bytes()),"revision_claim":revision,"lines":source.lines().count(),"tokens":t.len(),"symbols":rows,"kotlinNamespace":{"package":ns.package,"imports":imports,"compilerBindingEstablished":false},"kotlinSemanticProfile":3,"parser":"native Kotlin token/owned declaration and signature analysis","lexicalOnly":false,"semanticQualification":false}),calls,deps))
+    Ok((json!({"path":path,"language":"kotlin","source_sha256":asterion_store::persistence::hash(source.as_bytes()),"revision_claim":revision,"lines":source.lines().count(),"tokens":t.len(),"symbols":rows,"kotlinNamespace":{"package":ns.package,"imports":imports,"compilerBindingEstablished":false},"kotlinSemanticProfile":4,"kotlinTypeReferences":references,"parser":"native Kotlin token/owned declaration and signature analysis","lexicalOnly":false,"semanticQualification":false}),calls,deps))
 }
 #[derive(Clone)]struct Unit<'a>{path:String,sha:String,source:&'a str,ns:Namespace}
 #[derive(Clone)]struct Function{unit:usize,decl:Decl,id:String}
@@ -215,9 +231,15 @@ impl<'a> Linker<'a>{
         }
         for unit in self.units.iter().filter(|u|u.ns.package==caller.ns.package){
             check(self.cancel)?;if self.resident.saturating_add((unit.source.len()as u64).saturating_mul(64))>self.memory{return Err("E_RESOURCE: Kotlin extension ownership scan".into());}
-            let t=tokens(unit.source,"kotlin",self.cancel)?;
+            let t=tokens(unit.source,"kotlin",self.cancel)?;let p=pairs(&t)?;
+            let headers=type_graph::function_headers(unit.source,&t,&p,&unit.ns,&unit.path,self.cancel)?;
+            if headers.iter().any(|header|header.symbol.name==method&&!header.metadata["receiverType"].is_null()){
+                return Err("E_SCOPE: original Kotlin extension ownership requires full resolution".into());}
+            // Also conservatively catch a named extension whose receiver
+            // signature could not be represented by the structural parser.
             for(i,tok)in t.iter().enumerate(){if tok.word!="fun"{continue;}let mut j=i+1;
-                while j<t.len()&&t[j].line<=tok.line+1&&!matches!(word(&t,j),"("|"{"|";"|"="){
+                while j<t.len()&&!matches!(word(&t,j),"("|"{"|"}"|";"|"="){
+                    if j>i+1&&t[j].line>t[j-1].line&&matches!(word(&t,j),"fun"|"val"|"var"|"class"|"interface"|"object"){break;}
                     if word(&t,j)==method&&j>i+1&&word(&t,j-1)=="."&&word(&t,j+1)=="("{return Err("E_SCOPE: original Kotlin extension ownership requires full resolution".into());}
                     j+=1;
                 }

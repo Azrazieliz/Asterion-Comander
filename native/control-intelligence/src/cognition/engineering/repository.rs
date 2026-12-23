@@ -1010,6 +1010,7 @@ fn index_links(unit:&Value)->impl Iterator<Item=(&'static str,&Value)>{
         .chain(unit["dependencies"].as_array().into_iter().flatten().map(|r|("import",r)))
         .chain(unit["file"]["gradleStructure"]["declarations"].as_array().into_iter().flatten()
             .filter(|r|r["kind"]=="included-project"||r["kind"]=="dependency"&&r["dependency"]["kind"]=="project").map(|r|("gradle-project-link",r)))
+        .chain(unit["file"]["kotlinTypeReferences"].as_array().into_iter().flatten().map(|r|("kotlin-type-reference",r)))
 }
 fn indexed_import(manifest:&[Value],row:&Value,unit:&Value,java:&crate::reasoning::source::JavaSourceIndex,kotlin:&crate::reasoning::source::kotlin::KotlinSourceIndex)->Value{
     let mut candidates=BTreeSet::new();
@@ -1107,9 +1108,15 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             state.kotlin_reindex.extend(stale);state.kotlin_reindex.sort_unstable();state.kotlin_reindex.dedup();
             if !state.kotlin_reindex.is_empty(){state.prior_legacy_work=state.prior_legacy_work.saturating_add(state.link_cursor as u64);state.work=state.work.saturating_sub(state.link_cursor as u64);state.link_cursor=0;state.links.clear();}
             state.structural_profile=6;
-        }else if state.structural_profile!=6{return Err("E_REVISION: unsupported repository structural index profile".into());}
+        }
+        if state.structural_profile==6{
+            let stale=state.units.iter().enumerate().filter(|(_,u)|u["language"]=="kotlin"&&u["file"]["kotlinSemanticProfile"]!=4).map(|(i,_)|i).collect::<Vec<_>>();
+            state.kotlin_reindex.extend(stale);state.kotlin_reindex.sort_unstable();state.kotlin_reindex.dedup();
+            if !state.kotlin_reindex.is_empty(){state.prior_legacy_work=state.prior_legacy_work.saturating_add(state.link_cursor as u64);state.work=state.work.saturating_sub(state.link_cursor as u64);state.link_cursor=0;state.links.clear();}
+            state.structural_profile=7;
+        }else if state.structural_profile!=7{return Err("E_REVISION: unsupported repository structural index profile".into());}
         state
-    }else{RepositoryIndex{schema:"asterion.control.repository-index/1".into(),repository_id,revision,snapshot_digest,manifest,cursor:0,units:vec![],link_cursor:0,links:vec![],work:0,structural_profile:6,prior_legacy_work:0,kotlin_reindex:vec![],reindexed_units:0}};
+    }else{RepositoryIndex{schema:"asterion.control.repository-index/1".into(),repository_id,revision,snapshot_digest,manifest,cursor:0,units:vec![],link_cursor:0,links:vec![],work:0,structural_profile:7,prior_legacy_work:0,kotlin_reindex:vec![],reindexed_units:0}};
     let start=state.work;let reindexed_before=state.reindexed_units;let mut blocker=Value::Null;
     let mut resident=super::resident_bytes(&serde_json::to_value(&state).map_err(|e|e.to_string())?)?.saturating_mul(4).saturating_add(snapshot_bytes);
     // Only the incompatible Kotlin units are reacquired; previously
@@ -1174,7 +1181,9 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         while state.work-start<work_grant&&state.link_cursor<total_links{
             if cancel.load(Ordering::Acquire){blocker=json!({"kind":"interrupted"});break;}
             let (unit,kind,row)=rows[state.link_cursor];
-            let link=if kind=="import"{indexed_import(&state.manifest,row,unit,&java,&kotlin)}else if kind=="gradle-project-link"{gradle.link(unit,row)}else{
+            let link=if kind=="import"{indexed_import(&state.manifest,row,unit,&java,&kotlin)}else if kind=="gradle-project-link"{gradle.link(unit,row)}else if kind=="kotlin-type-reference"{
+                let scope=kotlin.type_scope(unit["path"].as_str().unwrap_or(""),row);json!({"kind":"kotlin-type-reference","path":row["path"],"line":row["line"],"owner":row["owner"],"role":row["role"],"target":row["writtenName"],"qualifiedName":row["qualifiedName"],"nullable":row["nullable"],"candidateSymbols":scope["candidateSymbols"],"resolution":scope["state"],"runtimeBindingEstablished":false})
+            }else{
                 let target=row["target"].as_str().unwrap_or("");
                 let kotlin_scope=if unit["language"]=="kotlin"{kotlin.call_scope(unit["path"].as_str().unwrap_or(""),row)}else{Value::Null};
                 let candidates=if unit["language"]=="kotlin"{kotlin_scope["candidateSymbols"].as_array().map(Vec::as_slice).unwrap_or(&[])}else{symbols.get(target).map(Vec::as_slice).unwrap_or(&[])};

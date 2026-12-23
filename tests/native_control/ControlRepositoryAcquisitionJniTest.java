@@ -426,12 +426,15 @@ public final class ControlRepositoryAcquisitionJniTest {
     private static void retainedKotlinAndroidStructure(ControlCognitionRuntime runtime)throws Exception{
         var settings=source(runtime,"settings.gradle.kts","","rootProject.name = \"Example\"\ninclude(\":app\", \":core\")\n");
         var build=source(runtime,"app/build.gradle.kts","","plugins { id(\"com.android.application\") }\nandroid {\n namespace = \"app.ui\"\n compileSdk = 36\n buildFeatures { compose = true }\n}\ndependencies { implementation(project(\":core\")) }\n");
-        var main=source(runtime,"app/src/Main.kt","","package app.ui\nimport androidx.compose.runtime.Composable\nimport androidx.activity.ComponentActivity\nimport app.core.format as formatTitle\nclass MainActivity : ComponentActivity() { fun onCreate() { setContent { Screen() } } }\n@Composable\nfun Screen() { Text(formatTitle(\"example\")) }\n");
+        var main=source(runtime,"app/src/Main.kt","","package app.ui\nimport androidx.compose.runtime.Composable\nimport androidx.activity.ComponentActivity\nimport android.os.Bundle\nimport app.core.State\nimport app.core.format as formatTitle\nclass MainActivity : ComponentActivity() { override fun onCreate(savedInstanceState: Bundle?) { setContent { Screen(emptyList()) } } }\n@Composable\nfun Screen(items: List<State?>) { Text(formatTitle(\"example\")) }\n");
         var core=source(runtime,"core/Format.kt","","package app.core\nfun format(title: String): String = title\n");
+        var model=source(runtime,"core/Model.kt","","package app.core\ndata class State(val id: String)\n");
+        var bundle=source(runtime,"support/Bundle.java","","package android.os; public class Bundle {}");
+
         var coreBuild=source(runtime,"core/build.gradle.kts","","plugins { id(\"org.jetbrains.kotlin.jvm\") }\n");
-        var work=tasks(runtime);String index=runtime.submitRetainedRepository("Repository integration","owner/android-kotlin-app","declared-original",List.of(settings,build,main,core,coreBuild));
+        var work=tasks(runtime);String index=runtime.submitRetainedRepository("Repository integration","owner/android-kotlin-app","declared-original",List.of(settings,build,main,core,coreBuild,model,bundle));
         JSONObject indexed=await(work,index).getJSONObject("result");
-        check(indexed.getBoolean("complete")&&indexed.getJSONObject("progress").getInt("structuralProfile")==6,"Native Android structure did not finish exact source indexing");
+        check(indexed.getBoolean("complete")&&indexed.getJSONObject("progress").getInt("structuralProfile")==7,"Native Android structure did not finish exact source indexing");
         var reviewed=runtime.reviewedRepository("Repository integration",index,indexed.getString("snapshotDigest"));
         String evidence=reviewed.evidence().toString();
         check(evidence.contains("gradle_android_setting")&&evidence.contains("gradle_project_dependency")&&evidence.contains("gradle_includes_module"),"Original Gradle module and Android declarations did not reach reviewed Work evidence");
@@ -440,6 +443,12 @@ public final class ControlRepositoryAcquisitionJniTest {
         check(exactModule,"Exact Gradle project source candidate missing or runtime resolution was manufactured");
         check(evidence.contains("kotlin_declared_annotation")&&evidence.contains("androidx.compose.runtime.Composable")&&evidence.contains("kotlin_declared_supertype")&&evidence.contains("ComponentActivity"),"Kotlin original UI and activity declaration relationships did not reach Work evidence");
         check(evidence.contains("kotlin_declared_invocation")&&evidence.contains("formatTitle")&&evidence.contains("setContent"),"Actual Kotlin calls did not reach Work evidence");
+        check(evidence.contains("kotlin_declared_parameter_type")&&evidence.contains("candidate_kotlin_type_source")&&evidence.contains("android.os.Bundle")&&evidence.contains("app.core.State"),"Exact Kotlin generic and cross-language type candidates did not reach shared Work evidence");
+        boolean linkedBundle=false,linkedState=false;for(int i=0;i<links.length();i++){JSONObject link=links.getJSONObject(i);if(!"kotlin-type-reference".equals(link.opt("kind")))continue;String candidates=link.getJSONArray("candidateSymbols").toString();
+            linkedBundle|="Bundle".equals(link.opt("target"))&&link.getBoolean("nullable")&&candidates.contains("support/Bundle.java");
+            linkedState|="State".equals(link.opt("target"))&&link.getBoolean("nullable")&&candidates.contains("core/Model.kt");}
+        check(linkedBundle&&linkedState,"Native Kotlin declared types did not link exact Kotlin and Java source candidates");
+
         check(!indexed.getBoolean("runtimeBindingEstablished")&&!indexed.getBoolean("ambientCodeExecuted"),"Source-only architecture incorrectly granted runtime effects");
     }
     private static void retainedKotlinRepair(ControlCognitionRuntime runtime)throws Exception{

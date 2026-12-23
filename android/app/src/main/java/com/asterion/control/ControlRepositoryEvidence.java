@@ -145,11 +145,20 @@ final class ControlRepositoryEvidence {
             JSONArray symbols=file.optJSONArray("symbols"),dependencies=unit.optJSONArray("dependencies"),calls=unit.optJSONArray("calls");
             for(int j=0;symbols!=null&&j<symbols.length();j++){
                 JSONObject row=symbols.getJSONObject(j);String name=row.optString("name"),kind=row.optString("kind");
-                if(!name.isBlank()&&!kind.isBlank())fact(facts,seen,root,unresolvedJava?"raw_candidate_declaration":"declares",unresolvedJava?"hypothesis":"observed",name,kind);
+                boolean lexicalKotlin="lexical-unconfirmed".equals(row.opt("kotlinDeclarationEvidence"));
+                if(!name.isBlank()&&!kind.isBlank())fact(facts,seen,root,unresolvedJava||lexicalKotlin?"raw_candidate_declaration":"declares",unresolvedJava||lexicalKotlin?"hypothesis":"observed",name,kind);
                 String owner=row.optString("javaOwner");if(!name.isBlank()&&!owner.isBlank())fact(facts,seen,root,"declares_owned_method","observed",owner,name);
-                if(kotlinNamespace!=null&&row.opt("id") instanceof String declaration&&!declaration.isBlank()){
+                if(kotlinNamespace!=null&&!lexicalKotlin&&row.opt("id") instanceof String declaration&&!declaration.isBlank()){
                     String entity=root+":declaration:"+declaration;binary(facts,seen,root,"file_declaration",root,entity);binary(facts,seen,root,"declaration_name",entity,name);
                     if(row.opt("parent") instanceof String parent&&!parent.isBlank())binary(facts,seen,root,"declaration_owner",entity,root+":declaration:"+parent);
+                    JSONObject header=row.optJSONObject("kotlinDeclaredTypeHeader");
+                    if(header!=null&&Boolean.FALSE.equals(header.opt("compilerBindingEstablished"))){
+                        binary(facts,seen,root,"kotlin_declared_type_header",entity,header);
+                        for(String key:new String[]{"parameters","primaryConstructorParameters"}){JSONArray declared=header.optJSONArray(key);for(int k=0;declared!=null&&k<declared.length();k++){
+                            JSONObject parameter=declared.getJSONObject(k);binary(facts,seen,root,"kotlin_declared_parameter_type",entity,parameter);
+                        }}
+                        for(String field:new String[]{"returnType","receiverType","type","aliasedType"}){JSONObject type=header.optJSONObject(field);if(type!=null)binary(facts,seen,root,"kotlin_declared_type",entity,new JSONObject().put("role",field).put("type",type));}
+                    }
                     for(String field:new String[]{"kotlinAnnotations","kotlinSupertypes"}){
                         JSONArray labels=row.optJSONArray(field);for(int k=0;labels!=null&&k<labels.length();k++){
                             JSONObject item=labels.getJSONObject(k);if(!Boolean.FALSE.equals(item.opt("runtimeBindingEstablished")))continue;
@@ -200,6 +209,13 @@ final class ControlRepositoryEvidence {
                 if(settings!=null)fact(pathFacts.get(path),pathSeen.get(path),root,"gradle_project_settings_source","observed",target,settings);
                 JSONArray candidates=link.optJSONArray("candidateSourcePaths");for(int j=0;candidates!=null&&j<candidates.length();j++){
                     String other=roots.get(candidates.optString(j));if(other!=null)fact(pathFacts.get(path),pathSeen.get(path),root,"candidate_gradle_project_build","hypothesis",target,other);
+                }continue;
+            }
+            if("kotlin-type-reference".equals(link.opt("kind"))){
+                String owner=root+":declaration:"+link.optString("owner");binary(pathFacts.get(path),pathSeen.get(path),root,"kotlin_declared_type_reference",owner,new JSONObject().put("name",target).put("qualifiedName",link.opt("qualifiedName")).put("role",link.opt("role")).put("nullable",link.opt("nullable")));
+                JSONArray candidates=link.optJSONArray("candidateSymbols");for(int j=0;candidates!=null&&j<candidates.length();j++){
+                    JSONObject candidate=candidates.getJSONObject(j);String other=roots.get(candidate.optString("path"));if(other!=null&&candidate.opt("symbol") instanceof String symbol&&!symbol.isBlank())
+                        fact(pathFacts.get(path),pathSeen.get(path),root,"candidate_kotlin_type_source","hypothesis",target,other,symbol);
                 }continue;
             }
             if(!"call-site".equals(link.opt("kind")))continue;

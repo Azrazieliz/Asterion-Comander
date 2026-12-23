@@ -12,7 +12,7 @@ impl Index{
             let path=file["path"].as_str().unwrap_or("");let language=file["language"].as_str().unwrap_or("");
             if language=="java"{
                 let ns=&file["javaNamespace"];
-                for ty in ns["types"].as_array().into_iter().flatten(){if let Some(name)=ty["name"].as_str(){result.by_qualified.entry(name.into()).or_default().push(json!({"path":path,"symbol":ty["name"],"sourceName":name,"kind":"java-type"}));}}
+                for ty in ns["types"].as_array().into_iter().flatten(){if let Some(name)=ty["name"].as_str(){result.by_qualified.entry(name.into()).or_default().push(json!({"path":path,"symbol":ty["symbol"],"sourceName":ty["simpleName"],"qualifiedName":name,"kind":"java-type"}));}}
                 for method in file["symbols"].as_array().into_iter().flatten(){if let(Some(owner),Some(name))=(method["javaOwner"].as_str(),method["name"].as_str()){
                     result.by_qualified.entry(format!("{owner}.{name}")).or_default().push(json!({"path":path,"symbol":method["id"],"sourceName":name,"kind":"java-method","owner":owner}));}}
                 continue;
@@ -22,7 +22,7 @@ impl Index{
             let mut types=BTreeMap::new();let rows=file["symbols"].as_array().into_iter().flatten().collect::<Vec<_>>();
             // Top-level type ownership precedes member lookup; nested types
             // inherit a path only from an already observed lexical parent.
-            let mut pending=rows.iter().copied().filter(|row|matches!(row["kind"].as_str(),Some("class"|"object"|"interface"|"enum"))).collect::<Vec<_>>();
+            let mut pending=rows.iter().copied().filter(|row|matches!(row["kind"].as_str(),Some("class"|"object"|"interface"|"enum"|"typealias"))).collect::<Vec<_>>();
             loop{let before=pending.len();pending.retain(|row|{
                 let(Some(id),Some(name))=(row["id"].as_str(),row["name"].as_str())else{return false;};let qualified=if let Some(parent)=row["parent"].as_str(){let Some(owner)=types.get(parent)else{return true;};format!("{owner}.{name}")}
                     else if package.is_empty(){name.into()}else{format!("{package}.{name}")};
@@ -39,6 +39,19 @@ impl Index{
     pub(crate) fn import_paths(&self,row:&Value)->BTreeSet<String>{let mut paths=BTreeSet::new();let target=row["target"].as_str().unwrap_or("");if row["wildcard"]==true{
         let prefix=format!("{target}.");for(_,values)in self.by_qualified.range(prefix.clone()..).take_while(|(key,_)|key.starts_with(&prefix)){for row in values{if let Some(path)=row["path"].as_str(){paths.insert(path.into());}}}
     }else if let Some(values)=self.by_qualified.get(target){for row in values{if let Some(path)=row["path"].as_str(){paths.insert(path.into());}}}paths}
+    pub(crate) fn type_scope(&self,path:&str,row:&Value)->Value{
+        let Some(scope)=self.scopes.get(path)else{return Value::Null;};let written=row["writtenName"].as_str().unwrap_or("");let mut names=BTreeSet::new();
+        if let Some(qualified)=row["qualifiedName"].as_str(){names.insert(qualified.to_owned());}
+        else{
+            let first=written.split('.').next().unwrap_or("");let suffix=written.strip_prefix(first).unwrap_or("");
+            let mut explicit=false;for(import,alias,wildcard)in &scope.imports{if !wildcard&&alias.as_deref().unwrap_or_else(||import.rsplit('.').next().unwrap_or(""))==first{names.insert(format!("{import}{suffix}"));explicit=true;}}
+            if !explicit{names.insert(if scope.package.is_empty(){written.into()}else{format!("{}.{written}",scope.package)});if written.contains('.') {names.insert(written.into());}
+                for(import,_,wildcard)in &scope.imports{if *wildcard{names.insert(format!("{import}.{written}"));}}}
+        }
+        let mut candidates=BTreeMap::new();for name in &names{for candidate in self.by_qualified.get(name).into_iter().flatten(){if !matches!(candidate["kind"].as_str(),Some("kotlin-type"|"java-type")){continue;}
+            candidates.insert((candidate["path"].as_str().unwrap_or(""),candidate["symbol"].as_str().unwrap_or("")),candidate.clone());}}
+        let rows=candidates.into_values().collect::<Vec<_>>();json!({"state":if rows.is_empty(){"unresolved"}else if rows.len()==1{"lexical-source-candidate"}else{"ambiguous"},"candidateSymbols":rows,"runtimeBindingEstablished":false})
+    }
     pub(crate) fn call_scope(&self,path:&str,row:&Value)->Value{
         let Some(scope)=self.scopes.get(path)else{return Value::Null;};let target=row["target"].as_str().unwrap_or("");let mut qualified=BTreeSet::new();
         let qualify=|name:&str,out:&mut BTreeSet<String>|{let first=name.split('.').next().unwrap_or("");let suffix=name.strip_prefix(first).unwrap_or("");let mut explicit=false;
