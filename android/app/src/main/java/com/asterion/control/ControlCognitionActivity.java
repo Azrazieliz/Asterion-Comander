@@ -1859,16 +1859,18 @@ public final class ControlCognitionActivity extends Activity {
         }));
         dialog.show();
     }
-    private record ParaphraseEditor(EditText inner,EditText outer,android.widget.CheckBox assessment){}
+    private record ParaphraseEditor(EditText inner,EditText outer,android.widget.Spinner purpose){}
     private void learnParaphraseModel(String taskId,String revision,JSONObject report){
-        LinearLayout form=form();form.addView(text("Give Control equivalent ways of saying a request. Separate examples check whether the new phrasing transfers. Earlier independently assessed language must still work; no model is activated automatically.",14,DesignSystem.MUTED,false));
+        LinearLayout form=form();form.addView(text("Give Control equivalent ways of saying a request. Separate examples check whether the new phrasing transfers. An additional unfamiliar combination checks meaning without requiring an annotated syntax tree. Earlier independently assessed language must still work; no model is activated automatically.",14,DesignSystem.MUTED,false));
         EditText language=editor("Language",false);language.setText("en");form.addView(language);
         LinearLayout rows=DesignSystem.vertical(this);form.addView(rows);ArrayList<ParaphraseEditor> examples=new ArrayList<>();
         java.util.function.Consumer<Boolean> append=assessment->{
             LinearLayout row=DesignSystem.vertical(this);row.addView(text("Equivalent wording",14,DesignSystem.TEXT,true));
             EditText inner=editor("Previously understood request",true),outer=editor("New way to say the same thing",true);
-            row.addView(inner);row.addView(outer);android.widget.CheckBox held=new android.widget.CheckBox(this);held.setText("Keep separate for assessment");held.setTextColor(DesignSystem.TEXT);held.setChecked(assessment);row.addView(held);
-            ParaphraseEditor pair=new ParaphraseEditor(inner,outer,held);examples.add(pair);row.addView(button("Remove example",()->{examples.remove(pair);rows.removeView(row);}));rows.addView(row);gap(rows,10);
+            row.addView(inner);row.addView(outer);android.widget.Spinner purpose=new android.widget.Spinner(this);
+            android.widget.ArrayAdapter<String> purposes=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Learning example","Separate assessment","Additional unfamiliar combination"});
+            purpose.setAdapter(purposes);purpose.setSelection(assessment?1:0);row.addView(purpose);
+            ParaphraseEditor pair=new ParaphraseEditor(inner,outer,purpose);examples.add(pair);row.addView(button("Remove example",()->{examples.remove(pair);rows.removeView(row);}));rows.addView(row);gap(rows,10);
         };
         append.accept(false);append.accept(false);append.accept(true);
         form.addView(button("Add example",()->append.accept(false)));ScrollView scroll=new ScrollView(this);scroll.addView(form);
@@ -1877,7 +1879,7 @@ public final class ControlCognitionActivity extends Activity {
             try{
                 JSONArray entered=new JSONArray();String locale=language.getText().toString().strip();
                 for(ParaphraseEditor pair:examples)entered.put(new JSONObject().put("innerText",pair.inner().getText().toString()).put("outerText",pair.outer().getText().toString()).put("language",locale)
-                    .put("partition",pair.assessment().isChecked()?"selection":"fit").put("confirmedEquivalent",true));
+                    .put("partition",switch(pair.purpose().getSelectedItemPosition()){case 1->"selection";case 2->"evaluation";default->"fit";}).put("confirmedEquivalent",true));
                 String digest=ControlCognitiveTasks.requestSha256(report);dialog.dismiss();
                 perform(()->new JSONObject().put("id",runtime.submitParaphraseIntegration(taskId,revision,digest,entered)),r->{select("Work");toast("Native phrasing acquisition queued");refresh();});
             }catch(Exception invalid){showNotice("Provide independently confirmed equivalent wording and separate assessment examples.");}

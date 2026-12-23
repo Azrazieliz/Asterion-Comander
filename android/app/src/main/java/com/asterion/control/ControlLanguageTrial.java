@@ -73,6 +73,7 @@ final class ControlLanguageTrial {
                 Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))&&Boolean.FALSE.equals(result.opt("generalLanguageQualified"));
         return "asterion.control.language-integration/1".equals(result.opt("schema"))&&"integrated-within-observations".equals(result.opt("state"))&&
             Boolean.TRUE.equals(result.opt("independentRetentionPassed"))&&Boolean.TRUE.equals(result.opt("independentSelectionPassed"))&&
+            (!result.has("independentTransferPassed")||Boolean.TRUE.equals(result.opt("independentTransferPassed")))&&
             Boolean.FALSE.equals(result.opt("activationAuthorized"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"));
     }
     static void validateModelLineage(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
@@ -162,7 +163,7 @@ final class ControlLanguageTrial {
             }
             JSONArray priorPairs=parent.optJSONArray("paraphrasePairs"),receipts=result.optJSONArray("paraphraseDerivationReceipts");
             for(int i=0;priorPairs!=null&&i<priorPairs.length();i++){
-                JSONObject pair=priorPairs.getJSONObject(i);if(!"selection".equals(pair.opt("partition")))continue;String root=pair.optString("outerSource");
+                JSONObject pair=priorPairs.getJSONObject(i);if(!"selection".equals(pair.opt("partition"))&&!("evaluation".equals(pair.opt("partition"))&&Boolean.TRUE.equals(result.opt("independentTransferPassed"))))continue;String root=pair.optString("outerSource");
                 if(!independentProjectSource(metadata,project,root,fitted)||retained.contains(root))continue;
                 for(int j=0;receipts!=null&&j<receipts.length();j++){JSONObject receipt=receipts.getJSONObject(j);if(pair.opt("id").equals(receipt.opt("id"))&&!receipt.isNull("verifiedMeaning")){
                     retained.add(root);retention.put(new JSONObject().put("id","retained:"+pair.getString("id")).put("sourceRoot",root).put("text",pair.getString("outerText")).put("language",pair.getString("language")).put("meaning",receipt.get("verifiedMeaning")));break;
@@ -173,7 +174,7 @@ final class ControlLanguageTrial {
             for(int i=0;i<examples.length();i++){
                 JSONObject row=examples.getJSONObject(i);String inner=row.getString("innerText"),outer=row.getString("outerText"),language=row.getString("language"),partition=row.getString("partition");
                 if(inner.isBlank()||outer.isBlank()||language.isBlank()||!distinct.add(outer)||!Boolean.TRUE.equals(row.opt("confirmedEquivalent")))throw new IllegalArgumentException("Original independently confirmed equivalent wording is required.");
-                if("fit".equals(partition))fit++;else if("selection".equals(partition))held++;else throw new IllegalArgumentException("Unknown evidence partition.");
+                if("fit".equals(partition))fit++;else if("selection".equals(partition))held++;else if(!"evaluation".equals(partition))throw new IllegalArgumentException("Unknown evidence partition.");
                 characters=Math.addExact(characters,Math.addExact(inner.codePointCount(0,inner.length()),outer.codePointCount(0,outer.length())));
                 maxText=Math.max(maxText,outer.getBytes(StandardCharsets.UTF_8).length);
             }

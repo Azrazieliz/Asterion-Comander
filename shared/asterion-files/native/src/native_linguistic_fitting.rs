@@ -21,6 +21,58 @@ fn identity(rows:&Value,policy:&Value)->Result<String>{
     criteria.as_object_mut().unwrap().retain(|key,_|!key.starts_with("maximum")&&key!="grammarLimits");
     crate::operative::digest_borrowed_object("linguistic-fitting-input",&[("observations",rows),("criteria",&criteria)])
 }
+/// Replaying a held original sentence is not a request for the most
+/// probable canonical expression. A lower-cost acquired lexical alternative
+/// or yield order can win ordinary generation while the original is fully
+/// representable. Pin only existing fit-acquired rules and exact forms that
+/// the held source actually witnesses, in a temporary grammar view.
+fn source_replay(grammar:&Value,row:&Value,budget:&mut Budget,c:&AtomicBool)->Result<Option<Value>>{
+    let literal=text(&row["text"])?;let characters=literal.chars().collect::<Vec<_>>();
+    let nodes=array(&row["tree"]["nodes"])?;
+    if nodes.is_empty()||row["tree"]["root"]!=nodes.last().unwrap()["id"]||spans(nodes.last().unwrap(),characters.len())?!=vec![(0,characters.len())]{return Ok(None);}
+    let rule_domain=object(&grammar["featureDomains"])?;
+    let mut feature="native-source-replay-rule".to_owned();
+    while rule_domain.contains_key(&feature){budget.charge(1,c)?;feature.push('_');}
+    let original_rules=array(&grammar["rules"])?;let original_lexemes=array(&grammar["lexemes"])?;
+    let mut anchors=Vec::new();let mut selected_rules=BTreeSet::new();let mut fixed_lexemes=BTreeMap::<String,Value>::new();
+    for (index,node) in nodes.iter().enumerate(){
+        budget.charge(1,c)?;
+        let lexical_features=if node["lexeme"].is_null(){json!({})}else{node["lexicalFeatures"].clone()};
+        let(requires,children,lexical_features)=signatures(nodes,index,&lexical_features)?;
+        let shape=json!({"category":node["category"],"requires":requires,"children":children,"lexicalFeatures":lexical_features,"exports":requires,"segments":yield_rule(nodes,index,&characters,budget,c)?});
+        let id=crate::operative::digest("induced-synchronous-rule",&shape)?;
+        if !original_rules.iter().any(|rule|rule["id"]==id){return Ok(None);}
+        selected_rules.insert(id.clone());
+        let mut anchor=json!({"node":node["id"],"rule":id});
+        if !node["lexeme"].is_null(){
+            let lexeme=name(&node["lexeme"])?;
+            let Some(original)=original_lexemes.iter().find(|row|row["id"]==lexeme)else{return Ok(None);};
+            let(a,z)=interval(&node["lexicalSpan"],characters.len())?;let observed=characters[a..z].iter().collect::<String>();
+            let Some(form)=array(&original["forms"])?.iter().filter(|form|form["text"]==observed&&form["features"]==node["lexicalFeatures"]).min_by(|a,b|a["id"].as_str().cmp(&b["id"].as_str()))else{return Ok(None);};
+            let alias=format!("source-replay:{}",crate::operative::digest("native-selection-form",&json!({"lexeme":lexeme,"form":form}))?);
+            if original_lexemes.iter().any(|entry|entry["id"]==alias){return Err("E_IDENTITY: source replay alias collision".into());}
+            let mut fixed=original.clone();fixed["id"]=json!(alias);fixed["lemma"]=Value::Null;fixed["forms"]=json!([form]);
+            fixed_lexemes.entry(alias.clone()).or_insert(fixed);
+            anchor["lexeme"]=json!(lexeme);anchor["form"]=form["id"].clone();anchor["surface"]=json!(observed);anchor["alias"]=json!(alias);
+        }
+        measure(&anchor,budget)?;anchors.push(anchor);
+    }
+    let mut view=grammar.clone();let mut tree=row["tree"].clone();
+    view["featureDomains"][&feature]=json!(selected_rules);
+    let rules=view["rules"].as_array_mut().ok_or("E_TYPE: replay grammar rules")?;
+    rules.retain(|rule|rule["id"].as_str().is_some_and(|id|selected_rules.contains(id)));
+    for rule in rules{let id=rule["id"].clone();rule["requires"][&feature]=id.clone();rule["exports"][&feature]=id;}
+    view["lexemes"]=json!(fixed_lexemes.into_values().collect::<Vec<_>>());
+    for (node,anchor) in tree["nodes"].as_array_mut().ok_or("E_TYPE: replay tree")?.iter_mut().zip(&anchors){
+        node["features"][&feature]=anchor["rule"].clone();if anchor["alias"].is_string(){node["lexeme"]=anchor["alias"].clone();}
+    }
+    view["revision"]=json!(crate::operative::digest("native-original-selection-replay-view",&view)?);
+    measure(&view,budget)?;measure(&tree,budget)?;
+    let mut result=super::super::grammar::realize(&view,&tree,&row["events"],budget,c)?;
+    result["originalFittedGrammarRevision"]=grammar["revision"].clone();
+    result["sourceReplayView"]=json!({"scope":"exact-original-annotated-witnesses-in-existing-fit-grammar","rulesAndForms":anchors,"heldoutParametersUpdated":false,"canonicalWrite":false});
+    Ok(Some(result))
+}
 impl GrammarFit {
     pub fn start(rows:&Value,policy:&Value,budget:&mut Budget,c:&AtomicBool)->Result<Self>{
         let input_digest=identity(rows,policy)?;
@@ -156,7 +208,7 @@ impl GrammarFit {
         };
         let row=rows.get(index).ok_or("E_INTEGRITY: linguistic selection cursor")?;
         let grammar=self.grammar.as_ref().ok_or("E_INVARIANT: missing fitted grammar")?;
-        let result=match budget.with_live_scope(|b|super::super::grammar::realize(grammar,&row["tree"],&row["events"],b,c)){
+        let mut result=match budget.with_live_scope(|b|super::super::grammar::realize(grammar,&row["tree"],&row["events"],b,c)){
             Ok(result)=>result,
             Err(error)=>{
                 let diagnostic=error.to_string();
@@ -167,6 +219,11 @@ impl GrammarFit {
                 }else{return Err(error);}
             }
         };
+        if result["state"]!="realized"||result["text"]!=row["text"]{
+            if let Some(mut replayed)=budget.with_live_scope(|b|source_replay(grammar,row,b,c))?{
+                replayed["canonicalAlternative"]=json!({"state":result["state"],"text":result["text"]});result=replayed;
+            }
+        }
         let exact=result["state"]=="realized"&&result["text"]==row["text"];
         let comparison=json!({"observation":row["id"],"sourceWork":row["sourceWork"],"exactSurface":exact,"result":result});
         measure(&comparison,budget)?;
