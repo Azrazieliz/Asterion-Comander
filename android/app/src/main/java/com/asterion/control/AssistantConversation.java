@@ -12,6 +12,8 @@ final class AssistantConversation {
         final String id,role;
         String text,state;
         String sourceId="",sourceName="",sourceProject="";
+        // An immutable owner objective identity, not copies of task results.
+        String reviewedLocalWorkRoot="";
         AssistantProjectSelection reviewedSources;
         String nativeTaskId="";
         int omittedContextMessages=0,omittedReferenceBlocks=0;

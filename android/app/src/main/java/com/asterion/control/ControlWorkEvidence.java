@@ -40,6 +40,20 @@ final class ControlWorkEvidence {
             Boolean.FALSE.equals(result.opt("canonicalWrite"))&&Boolean.FALSE.equals(result.opt("causalNecessityEstablished"))&&
             Boolean.FALSE.equals(operator.opt("independently_qualified"));
     }
+    private static JSONObject localGoal(JSONObject request)throws Exception{
+        JSONObject goal=request.optJSONObject("reviewedLocalWorkObjective");
+        if(goal==null||!"asterion.control.reviewed-local-work/1".equals(goal.opt("schema"))||
+            !Boolean.FALSE.equals(goal.opt("externalEffectsAuthorized"))||
+            !(goal.opt("sourceRoot") instanceof String source)||!source.matches("transient:[0-9a-f]{64}")||
+            !request.optString("retainedIndexDigest").matches("[a-f0-9]{64}"))return null;
+        JSONObject plan=goal.optJSONObject("plan");
+        ControlReviewedLocalWork.Capability capability=ControlReviewedLocalWork.capability(plan);
+        if(capability==null||!capability.operation().equals(request.opt("operation")))return null;
+        JSONObject inputs=plan.getJSONObject("inputs");
+        if(inputs.has("entry")&&(!request.has("entry")||!ControlCognitiveTasks.requestSha256(inputs.getJSONObject("entry")).equals(ControlCognitiveTasks.requestSha256(request.getJSONObject("entry")))))return null;
+        if(inputs.has("input")&&(!request.has("input")||!ControlCognitiveTasks.requestSha256(new JSONObject().put("value",inputs.get("input"))).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("value",request.get("input"))))))return null;
+        return goal;
+    }
     static JSONObject selection(JSONObject task,String project,String conversation)throws Exception{
         JSONObject request=task==null?null:task.optJSONObject("request"),result=task==null?null:task.optJSONObject("result");
         if(request==null||result==null||!request.optString("operation").startsWith("cognition.")||
@@ -143,9 +157,16 @@ final class ControlWorkEvidence {
         if(Boolean.FALSE.equals(result.opt("publicationAuthorized")))observed(facts,root,"work_publication_authorized",false);
         if(answers!=null&&answers.optJSONObject("acquisitionObjective")!=null)observed(facts,root,"work_acquisition_objective",answers.getJSONObject("acquisitionObjective"));
         boolean transition=transitionCandidate(request,result);
-        String kind=transition?"reviewed-transition-work":"typed-observation";
+        JSONObject goal=localGoal(request);
+        String kind=transition?"reviewed-transition-work":goal!=null?"reviewed-local-work-result":"typed-observation";
         String descriptor;
-        if(transition){
+        if(goal!=null){
+            String snapshot=request.getString("retainedIndexDigest");
+            observedArguments(facts,root,"work_local_goal",new JSONArray().put(root).put(goal.getString("sourceRoot")).put(goal.getJSONObject("plan").toString()).put(snapshot));
+            observedArguments(facts,root,"work_repository_snapshot",new JSONArray().put(root).put(request.getString("repositoryId")).put(request.getString("repositoryRevision")).put(snapshot));
+            descriptor=new JSONObject().put("schema","asterion.control.reviewed-local-work-result/1").put("taskId",id).put("resultDigest",digest)
+                .put("sourceRoot",root).put("objective",goal).put("snapshotDigest",snapshot).put("externalEffectsAuthorized",false).toString();
+        }else if(transition){
             // Carry the original exact object, not a string reinterpreted as
             // an instruction. The native planner binds the reviewed Work root
             // as additional evidence and preserves independent qualification=false.

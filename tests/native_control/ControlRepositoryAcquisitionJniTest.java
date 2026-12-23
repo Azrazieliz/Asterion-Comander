@@ -657,6 +657,34 @@ public final class ControlRepositoryAcquisitionJniTest {
             actualRepair|=settled.optInt("assessedRevisionProposals",0)>0;
         }
         check(actualRepair,"Native learned Chat engineering Work did not reach a real original-contract repair assessment");
+        String originalLocalRoot=ControlCognitivePresentation.nativeLocalWorkGoal(localProposal).getString("sourceRoot");
+        JSONArray progress=runtime.reviewedLocalWorkProgress("Repository integration","reviewed-native-repo-chat",originalLocalRoot);
+        check(progress.length()==2,"Durable Chat objective did not recover its actual independent Work identities");
+        JSONArray observedWork=new JSONArray();java.util.ArrayList<ControlWorkEvidence.Lease> localLeases=new java.util.ArrayList<>();
+        for(int i=0;i<progress.length();i++){
+            JSONObject row=progress.getJSONObject(i);
+            check(row.getBoolean("reviewable")&&"maintenance-assessment-completed".equals(row.opt("reportedState")),"Local objective progress falsely treated an unfinished task as evidence");
+            ControlWorkEvidence.Admission resultSource=runtime.reviewedWork("Repository integration","reviewed-native-repo-chat",row.getString("taskId"),row.getString("resultDigest"));
+            check("reviewed-local-work-result".equals(resultSource.evidence().opt("kind")),"Exact original engineering result was not an attributed native Work source");
+            observedWork.put(resultSource.evidence());localLeases.add(resultSource.lease());
+        }
+        JSONObject completedLocal=runtime.converseReviewedEvidence(new JSONObject(reviewedRequest.toString()).put("text","StartWork Maintenance.")
+            .put("objectiveId","reviewed-local-engineering-results").put("requestId","reviewed-local-engineering-results"),localProposal.getJSONObject("context"),
+            observedWork,()->localLeases.stream().allMatch(ControlWorkEvidence.Lease::current),false,()->false,integratedModel);
+        JSONObject reviewedResults=completedLocal.getJSONObject("answers");
+        check("reviewed-local-work-results".equals(reviewedResults.opt("status"))&&reviewedResults.getJSONArray("sourceEvidence").length()==2&&
+            !reviewedResults.getBoolean("newWorkAuthorized")&&!completedLocal.getBoolean("objectiveComplete")&&!completedLocal.getBoolean("externalEffectsAuthorized")&&
+            ControlCognitivePresentation.nativeLocalWorkGoal(completedLocal)==null,
+            "The original learned objective queued itself again or failed to reason over the actual two engineering Work receipts: "+completedLocal.opt("answers")+" / "+completedLocal.opt("blocker"));
+        ControlCognitivePresentation.Reply localReply=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,completedLocal);
+        check(localReply.text().contains("assessed repair proposals")&&localReply.text().contains("No new Work was queued"),"The owner-facing Chat did not describe the actual grounded engineering result honestly");
+        JSONObject forgedLocalResult=new JSONObject(observedWork.getJSONObject(0).toString());
+        JSONObject forgedLocalDescriptor=new JSONObject(forgedLocalResult.getString("text"));forgedLocalDescriptor.put("snapshotDigest","0".repeat(64));
+        forgedLocalResult.put("text",forgedLocalDescriptor.toString());
+        boolean falseLocalReceipt=false;try{runtime.converseReviewedEvidence(new JSONObject(reviewedRequest.toString()).put("text","StartWork Maintenance.")
+            .put("objectiveId","forged-local-results").put("requestId","forged-local-results"),completedLocal.getJSONObject("context"),new JSONArray().put(forgedLocalResult),()->true,false,()->false,integratedModel);}
+        catch(SecurityException expected){falseLocalReceipt=true;}
+        check(falseLocalReceipt,"A modified source snapshot was accepted as an actual engineering result");
         boolean workReplayed=false;try{runtime.submitReviewedLocalWork("Repository integration","reviewed-native-repo-chat",approvedMaintenance,
             localProposal.getJSONObject("context"),new JSONArray(),new JSONArray(),localProposal.getJSONObject("plan"));}catch(SecurityException expected){workReplayed=true;}
         check(workReplayed,"The exact owner-approved local Work offer could be replayed");

@@ -39,6 +39,30 @@ impl Source{
         operator.sources.push(self.source_root.clone());operator.sources.sort();operator.sources.dedup();
         Ok(Some(operator))
     }
+    fn local_work_result(&self)->Result<(),String>{
+        let facts=self.facts.iter().filter(|f|f.atom.predicate=="work_local_goal").collect::<Vec<_>>();
+        if self.kind!="reviewed-local-work-result"{
+            if !facts.is_empty(){return Err("E_EVIDENCE: local Work origin requires an exact reviewed receipt".into());}
+            return Ok(());
+        }
+        let invalid=||"E_EVIDENCE: reviewed local Work receipt changed".to_owned();
+        let body:Value=serde_json::from_str(&self.text).map_err(|_|invalid())?;
+        let goal=&body["objective"];
+        if body.as_object().map_or(0,|v|v.len())!=7||body["schema"]!="asterion.control.reviewed-local-work-result/1"||
+            body["sourceRoot"]!=self.source_root||body["resultDigest"]!=self.source_revision||
+            !self.source_root.starts_with("reviewed-work:")||self.source_revision.len()!=64||
+            !self.source_revision.bytes().all(|b|b.is_ascii_hexdigit())||body["taskId"].as_str().is_none_or(str::is_empty)||
+            body["snapshotDigest"].as_str().is_none_or(|v|v.len()!=64||!v.bytes().all(|b|b.is_ascii_hexdigit()))||
+            body["externalEffectsAuthorized"]!=false||goal["schema"]!="asterion.control.reviewed-local-work/1"||
+            goal["sourceRoot"].as_str().is_none_or(str::is_empty)||goal["plan"]["kind"]!="local-work"||
+            goal["externalEffectsAuthorized"]!=false||facts.len()!=1||!self.rules.is_empty(){return Err(invalid());}
+        let fact=facts[0];let args=&fact.atom.arguments;
+        if fact.epistemic!=Epistemic::Observed||fact.atom.negative||args.len()!=4||args[0]!=self.source_root||args[1]!=goal["sourceRoot"]||
+            args[3]!=body["snapshotDigest"]||args[2].as_str().and_then(|encoded|serde_json::from_str::<Value>(encoded).ok()).as_ref()!=Some(&goal["plan"]){
+            return Err(invalid());
+        }
+        Ok(())
+    }
     // The browser specialist admits and validates the complete record. Bind
     // its original header to the already pinned body here; do not turn a
     // captured attributions claim into verified current web knowledge.
@@ -74,6 +98,7 @@ pub(super) struct Evidence{
 impl Evidence{
     pub(super) fn is_empty(&self)->bool{self.sources.is_empty()}
     pub(super) fn roots(&self)->impl Iterator<Item=&str>{self.sources.iter().map(|s|s.source_root.as_str())}
+    pub(super) fn local_work_roots(&self)->impl Iterator<Item=&str>{self.sources.iter().filter(|s|s.kind=="reviewed-local-work-result").map(|s|s.source_root.as_str())}
     pub(super) fn operators(&self)->Result<Vec<planning::Operator>,String>{
         let mut operators=Vec::new();
         for source in &self.sources{if let Some(operator)=source.transition()?{operators.push(operator);}}
@@ -91,7 +116,7 @@ impl Evidence{
                 ||source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes()){
                 return Err("E_EVIDENCE: exact distinct reviewed source bytes required".into());
             }
-            source.browser_provenance()?;source.transition()?;
+            source.browser_provenance()?;source.transition()?;source.local_work_result()?;
             if source.kind=="retained-conditional-document"{
                 let grammar=source.grammar_sources.iter().map(String::as_str).collect::<BTreeSet<_>>();
                 let valid=|roots:&[String]|roots.contains(&source.source_root)&&roots.iter().all(|root|root==&source.source_root||grammar.contains(root.as_str()));
@@ -223,7 +248,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         integrate(s,facts,rules)?;
         s.evidence.receipts.push(json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha,"kind":kind,
             "assertionCount":nf,"ruleCount":nr,"unresolvedSpans":unresolved,
-            "basis":if kind=="retained-conditional-document"{"exact retained conditional document claims"}else if kind=="reviewed-transition-work"{"exact reviewed Work transition hypothesis; conditional only"}else{"host-reviewed typed observation"},
+            "basis":if kind=="retained-conditional-document"{"exact retained conditional document claims"}else if kind=="reviewed-transition-work"{"exact reviewed Work transition hypothesis; conditional only"}else if kind=="reviewed-local-work-result"{"exact local engineering Work result; no source publication"}else{"host-reviewed typed observation"},
             "transitionHypothesisAdmitted":kind=="reviewed-transition-work","sourceTruthIndependentlyEstablished":false}));
         s.evidence.cursor+=1;s.total_work=s.total_work.saturating_add(1);s.blocker=Value::Null;return Ok(());
     }

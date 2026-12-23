@@ -9,7 +9,7 @@ import org.json.JSONObject;
  * The existing specialist repository engine owns all actual work. */
 final class ControlReviewedLocalWork {
     private ControlReviewedLocalWork(){}
-    record Capability(String id,String title,String description,String[] fields){
+    record Capability(String id,String operation,String title,String description,String[] fields){
         boolean accepts(JSONObject values){
             if(values==null||values.length()!=fields.length)return false;
             for(String field:fields)if(!values.has(field))return false;
@@ -22,9 +22,9 @@ final class ControlReviewedLocalWork {
         }
     }
     private static final java.util.List<Capability> CAPABILITIES=java.util.List.of(
-        new Capability("repository.maintain","Assess and repair original contracts","Assess mapped source entries against original tests and construct conditional repair proposals.",new String[]{}),
-        new Capability("repository.contracts","Recover original test contracts","Recover exact source-authored contracts for the selected entry.",new String[]{"entry"}),
-        new Capability("repository.compute","Compute from original source","Purely evaluate a selected source entry with supplied typed input; no ambient code.",new String[]{"entry","input"}));
+        new Capability("repository.maintain",ControlRepositoryAcquisition.MAINTENANCE_OPERATION,"Assess and repair original contracts","Assess mapped source entries against original tests and construct conditional repair proposals.",new String[]{}),
+        new Capability("repository.contracts",ControlRepositoryAcquisition.CONTRACT_OPERATION,"Recover original test contracts","Recover exact source-authored contracts for the selected entry.",new String[]{"entry"}),
+        new Capability("repository.compute",ControlRepositoryAcquisition.EXECUTE_OPERATION,"Compute from original source","Purely evaluate a selected source entry with supplied typed input; no ambient code.",new String[]{"entry","input"}));
     static Capability capability(JSONObject plan){
         if(plan==null||plan.length()!=3||!"local-work".equals(plan.opt("kind"))||!(plan.opt("capability") instanceof String id))return null;
         for(Capability capability:CAPABILITIES)if(capability.id().equals(id)&&capability.accepts(plan.optJSONObject("inputs")))return capability;

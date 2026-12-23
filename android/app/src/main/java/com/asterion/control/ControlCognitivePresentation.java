@@ -350,6 +350,10 @@ public final class ControlCognitivePresentation {
             String proposal=reviewableProposal(result,answers);
             if(proposal!=null)return new Reply(proposal,"completed");
             message="I couldn’t match the proposed details to the signed action. Nothing was submitted. Ask for the action again.";
+        }else if("reviewed-local-work-results".equals(status)){
+            String reviewed=reviewedLocalWorkResults(result,answers);
+            if(reviewed!=null)return new Reply(reviewed,"completed");
+            message="The exact local Work observations could not be matched. No new Work was queued.";
         }else if(taskState(result,"awaiting-action")&&"reviewable-local-work".equals(status)&&nativeLocalWorkGoal(result)!=null){
             ControlReviewedLocalWork.Capability capability=ControlReviewedLocalWork.capability(result.optJSONObject("plan"));
             message=capability.title()+". Select the exact reviewed repository work to start. No source has been modified or published.";
@@ -820,6 +824,46 @@ public final class ControlCognitivePresentation {
         JSONArray roots=receipt.optJSONArray("sourceDependencies");boolean earlier=false,latest=false;
         for(int i=0;roots!=null&&i<roots.length();i++){earlier|=original.equals(roots.opt(i));latest|=java.util.Objects.equals(current,roots.opt(i));}
         return earlier&&latest;
+    }
+    private static String reviewedLocalWorkResults(JSONObject result,JSONObject answers){
+        if(!INTERACTION.equals(result.opt("schema"))||!"answered".equals(result.opt("state"))||
+            !Boolean.FALSE.equals(result.opt("objectiveComplete"))||answers==null||
+            !Boolean.FALSE.equals(answers.opt("originalGoalEstablished"))||!Boolean.FALSE.equals(answers.opt("publicationAuthorized"))||
+            !Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(answers.opt("newWorkAuthorized")))return null;
+        JSONArray groups=answers.optJSONArray("objectives"),evidence=answers.optJSONArray("sourceEvidence");
+        if(groups==null||groups.length()==0||evidence==null)return null;
+        java.util.HashSet<String> roots=new java.util.HashSet<>();for(int i=0;i<evidence.length();i++)if(evidence.opt(i) instanceof String root)roots.add(root);else return null;
+        java.util.HashSet<String> seen=new java.util.HashSet<>();
+        StringBuilder text=new StringBuilder("Observed local engineering Work (not a production release):");
+        for(int i=0;i<groups.length();i++){
+            JSONObject group=groups.optJSONObject(i);JSONArray receipts=group==null?null:group.optJSONArray("receipts");
+            if(group==null||group.optString("originalGoalSource").isBlank()||receipts==null||receipts.length()==0)return null;
+            for(int j=0;j<receipts.length();j++){
+                JSONObject receipt=receipts.optJSONObject(j);if(receipt==null)return null;
+                String root=receipt.optString("sourceRoot"),snapshot=receipt.optString("snapshotDigest");
+                JSONArray rows=receipt.optJSONArray("observations");
+                if(!roots.contains(root)||!seen.add(root)||!snapshot.matches("[a-f0-9]{64}")||rows==null)return null;
+                String title="Snapshot "+snapshot.substring(0,8),state="";java.util.ArrayList<String> details=new java.util.ArrayList<>();
+                for(int k=0;k<rows.length();k++){
+                    JSONObject row=rows.optJSONObject(k),atom=row==null?null:row.optJSONObject("atom");JSONArray args=atom==null?null:atom.optJSONArray("arguments");
+                    if(row==null||!root.equals(row.opt("sourceRoot"))||!"observed".equals(row.opt("epistemic"))||atom==null||
+                        !Boolean.FALSE.equals(atom.opt("negative"))||args==null||args.length()<2||!root.equals(args.opt(0))||!atom.optString("predicate").startsWith("work_"))return null;
+                    String predicate=atom.optString("predicate");
+                    if("work_repository_snapshot".equals(predicate)&&args.length()==4&&snapshot.equals(args.opt(3)))title=term(String.valueOf(args.opt(1)))+" @ "+term(String.valueOf(args.opt(2)));
+                    else if("work_reported_state".equals(predicate)&&args.opt(1) instanceof String value)state=term(value.replace('-',' '));
+                    else if("work_maintenance_entries_assessed".equals(predicate)&&args.opt(1) instanceof Number count)details.add(count+" entries assessed");
+                    else if("work_maintenance_assessed_proposals".equals(predicate)&&args.opt(1) instanceof Number count)details.add(count+" assessed repair proposals");
+                    else if("work_declared_cases_passed".equals(predicate)&&args.opt(1) instanceof Boolean passed)details.add(passed?"declared cases passed":"declared cases did not pass");
+                    else if("work_native_computed_value".equals(predicate))details.add("computed value: "+render(args.opt(1),1000));
+                    else if("work_publication_authorized".equals(predicate)&&!Boolean.FALSE.equals(args.opt(1)))return null;
+                }
+                if(state.isBlank())return null;
+                text.append("\n• ").append(title).append(": ").append(state);
+                if(!details.isEmpty())text.append("; ").append(String.join(", ",details));
+            }
+        }
+        if(!seen.equals(roots))return null;
+        return inertAnswer(text.append("\nNo new Work was queued, no source publication was authorized, and overall project completion remains unestablished.").toString());
     }
     static JSONObject nativeLocalWorkGoal(JSONObject result){
         if(result==null||!INTERACTION.equals(result.opt("schema"))||!"awaiting-action".equals(result.opt("state"))||

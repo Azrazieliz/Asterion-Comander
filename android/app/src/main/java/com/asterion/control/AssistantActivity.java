@@ -606,6 +606,8 @@ public final class AssistantActivity extends Activity {
                             var workOffer=session.reviewedAcquisitionLease(c,m);
                             if(workOffer!=null)
                                 secondary.add(new TurnAction(workOffer.localWork()?"Queue local engineering Work":"Acquire source mechanisms",()->reviewMechanismAcquisition(c,m)));
+                            if(!m.reviewedLocalWorkRoot.isBlank())
+                                secondary.add(new TurnAction("Review engineering progress",()->reviewLocalWorkProgress(c,m)));
                             if(session.reviewedResearchLease(c,m)!=null){
                                 String query=m.reviewedResearchQuery;secondary.add(new TurnAction("Review search",()->reviewResearch(c,m,query)));
                             }else if(!m.visual&&!sourced){
@@ -2232,6 +2234,33 @@ public final class AssistantActivity extends Activity {
             catch(RuntimeException invalid){stopDictation();notice("Android returned invalid speech data. Draft unchanged.");}
         }
 
+    }
+    private void reviewLocalWorkProgress(AssistantConversation owner,AssistantConversation.Message message){
+        if(!idle()||session.conversation!=owner||!owner.messages.contains(message)||message.reviewedLocalWorkRoot.isBlank())return;
+        AssistantConversation.Review review=owner.review();String root=message.reviewedLocalWorkRoot,project=owner.project;
+        session.work.execute(()->{
+            JSONArray rows=null;
+            try{rows=ControlCognitionRuntime.get(this).reviewedLocalWorkProgress(project,owner.id,root);}
+            catch(Exception unavailable){/* exact original Work is unavailable */}
+            final JSONArray observed=rows;
+            runOnUiThread(()->{
+                if(!alive||!idle()||!review.matches(session.conversation)||!root.equals(message.reviewedLocalWorkRoot))return;
+                if(observed==null){notice("Engineering Work status could not be checked.");return;}
+                if(observed.length()==0){notice("No current engineering Work for that objective. The original source may have been withdrawn.");return;}
+                StringBuilder details=new StringBuilder();int ready=0;
+                for(int i=0;i<observed.length();i++){
+                    JSONObject row=observed.optJSONObject(i);if(row==null)continue;if(details.length()>0)details.append("\n\n");
+                    details.append(row.optString("name")).append(": ").append(row.optString("status").replace('_',' '));
+                    if(row.optBoolean("reviewable")){ready++;details.append(" · ").append(row.optString("reportedState"));}
+                }
+                AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("Engineering Work progress").setMessage(details.toString()).setNegativeButton("Close",null);
+                if(ready>0)dialog.setPositiveButton("Use reviewed results",(d,w)->{
+                    if(idle()&&session.attachLocalWorkResults(this,review,message,observed)){render();composer.requestFocus();}
+                    else notice("The conversation or Work selection changed. Review it again.");
+                });
+                dialog.show();
+            });
+        });
     }
     private void reviewMechanismAcquisition(AssistantConversation owner,AssistantConversation.Message message){
         if(!idle())return;

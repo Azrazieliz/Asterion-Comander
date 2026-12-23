@@ -17,6 +17,7 @@ mod equations;
 mod evidence;
 mod lexical_context;
 mod goal_input;
+mod work_results;
 
 const SCHEMA:&str="asterion.control.interaction/1";
 const LEARNED_CONTEXT:&str="native-context-model/1";
@@ -114,6 +115,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     sources.extend(s.learning.sources());
     sources.extend(s.evidence.roots().map(str::to_owned));
     sources.extend(goal_input::roots(s).map(str::to_owned));
+    sources.extend(work_results::roots(s).map(str::to_owned));
     for roots in [&s.meaning["operandSources"],&s.discourse["lastValueSources"]]{
         sources.extend(roots.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
     }
@@ -1236,7 +1238,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 "apply-concept"=>{match concept_reference(&s.model,&s.meaning,false){Ok(_)=>s.phase="grounded-concept".into(),Err(e)=>reject(s,"operational-concept-evidence",json!({"detail":e}))}},
                 "compose-concepts"=>s.phase="grounded-composition".into(),
                 "discover-composition"=>s.phase="grounded-goal".into(),
-                "invoke"=>calls::interpret_acquired(s),
+                "invoke"=>calls::interpret_acquired(s)?,
                 "counterfactual-query"=>{atoms(&s.meaning)?;s.phase="counterfactual".into();},
                 "causal-query"=>s.phase="causal-evaluate".into(),
                 _=>reject(s,"semantic-speech-act",s.meaning.clone()),

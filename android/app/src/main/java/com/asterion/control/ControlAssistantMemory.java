@@ -422,7 +422,7 @@ final class ControlAssistantMemory {
                 JSONObject entry=new JSONObject().put("id",m.id).put("role",m.role).put("text",m.text).put("state",m.state)
                     .put("omitted_context_messages",m.omittedContextMessages).put("omitted_reference_blocks",m.omittedReferenceBlocks)
                     .put("capture_comparison",m.captureComparison).put("reviewed_evidence",m.reviewedEvidence).put("visual",m.visual).put("visual_evidence",m.visualEvidence)
-                    .put("native_task_id",m.nativeTaskId)
+                    .put("native_task_id",m.nativeTaskId).put("reviewed_local_work_root",m.reviewedLocalWorkRoot)
                     .put("source_id",m.sourceId).put("source_name",m.sourceName).put("source_project",m.sourceProject);
                 if(m.reviewedSources!=null)entry.put("reviewed_sources",encodeReviewedSelection(m.reviewedSources));
                 if(m.interfaceState!=null)entry.put("interface_state",AssistantInterface.saveState(m.interfaceState));
@@ -645,6 +645,8 @@ final class ControlAssistantMemory {
                     loaded.visual=m.optBoolean("visual",false);
                     loaded.visualEvidence=m.optString("visual_evidence","");
                     loaded.nativeTaskId=m.optString("native_task_id","");
+                    String localRoot=m.optString("reviewed_local_work_root","");
+                    if(loaded.reviewedEvidence&&localRoot.matches("transient:[0-9a-f]{64}"))loaded.reviewedLocalWorkRoot=localRoot;
                     if(loaded.visualEvidence.length()>2048)throw new IllegalStateException("invalid_visual_evidence");
                     JSONObject interfaceState=m.optJSONObject("interface_state");
                     if(interfaceState!=null)loaded.interfaceState=AssistantInterface.loadState(interfaceState);

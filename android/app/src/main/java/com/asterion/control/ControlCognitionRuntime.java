@@ -753,6 +753,9 @@ public final class ControlCognitionRuntime {
         return submit(new JSONObject().put("objective","Continue original native goal across another reviewed repository")
             .put("request",request),false,true);
     }
+    JSONArray reviewedLocalWorkProgress(String project,String conversation,String root)throws Exception{
+        return ControlReviewedWorkProgress.read(tasks,project,conversation,root);
+    }
     String submitRepositoryMaintenance(String indexId,String digest)throws Exception{
         JSONObject request=ControlRepositoryAcquisition.maintenanceRequest(tasks,cognition,indexId,digest);
         return submit(new JSONObject().put("objective","Maintain indexed original repository from actual test contracts").put("request",request),false,true);
@@ -1220,6 +1223,15 @@ public final class ControlCognitionRuntime {
         // supply an operator merely by imitating a reviewed result descriptor.
         for(int i=0;supplied!=null&&i<supplied.length();i++){
             JSONObject row=supplied.getJSONObject(i);
+            if("reviewed-local-work-result".equals(row.opt("kind"))){
+                JSONObject descriptor=new JSONObject(row.getString("text"));String task=descriptor.getString("taskId"),digest=descriptor.getString("resultDigest");
+                ControlWorkEvidence.Admission original=reopenReviewedTransition(project,conversation,task,digest);
+                JSONObject exact=original.evidence();
+                if(!"reviewed-local-work-result".equals(exact.opt("kind"))||
+                    !ControlCognitiveTasks.requestSha256(row).equals(ControlCognitiveTasks.requestSha256(exact))||!roots.add(exact.getString("sourceRoot")))
+                    throw new SecurityException("reviewed_local_work_result_changed");
+                combined.put(exact);leases.add(original.lease());continue;
+            }
             if(!"reviewed-transition-work".equals(row.opt("kind"))){combined.put(row);roots.add(row.getString("sourceRoot"));continue;}
             JSONObject descriptor=new JSONObject(row.getString("text"));String task=descriptor.getString("taskId"),digest=descriptor.getString("resultDigest");
             ControlWorkEvidence.Admission original=opened.get(task);

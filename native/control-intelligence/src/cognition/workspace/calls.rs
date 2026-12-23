@@ -220,9 +220,9 @@ fn skill_target(name:&str,args:&str,prior:&Value)->Option<Value>{
 /// interface as the old explicit-call syntax. Only argument data is admitted:
 /// no learned meaning may assert a live revision, permission or execution
 /// outcome. The owning application still resolves the capability.
-pub(super) fn interpret_acquired(s:&mut Interaction){
+pub(super) fn interpret_acquired(s:&mut Interaction)->Result<(),String>{
     let input=&s.meaning["arguments"];
-    let Some(fields)=input.as_object()else{reject(s,"invocation",json!("The learned invocation requires typed arguments."));return;};
+    let Some(fields)=input.as_object()else{reject(s,"invocation",json!("The learned invocation requires typed arguments."));return Ok(());};
     let exact=|names:&[&str]|fields.len()==names.len()&&names.iter().all(|name|fields.contains_key(*name));
     let name=|key:&str|input[key].as_str().filter(|v|identifier(v));
     let plan=match input["kind"].as_str(){
@@ -238,9 +238,10 @@ pub(super) fn interpret_acquired(s:&mut Interaction){
             input.get("request_id").is_none_or(|v|v.as_str().and_then(|id|id.strip_prefix("assistant-")).is_some_and(|id|id.len()==36&&id.bytes().all(|b|b.is_ascii_hexdigit()||b==b'-')))=>Some(input.clone()),
         _=>None,
     };
-    let Some(plan)=plan else{reject(s,"invocation",json!("The learned invocation does not match an available host argument interface."));return;};
+    let Some(plan)=plan else{reject(s,"invocation",json!("The learned invocation does not match an available host argument interface."));return Ok(());};
+    if plan["kind"]=="local-work"&&work_results::observe_or_remember(s,&plan)?{return Ok(());}
     s.meaning=json!({"act":"invoke","arguments":plan,"utteranceSource":s.source,"acquiredInvocation":true});
-    s.plan=plan;s.phase="awaiting-action".into();s.blocker=Value::Null;
+    s.plan=plan;s.phase="awaiting-action".into();s.blocker=Value::Null;Ok(())
 }
 pub(super) fn interpret(s:&mut Interaction)->bool{
     let Some(plan)=parse(s)else{return false;};

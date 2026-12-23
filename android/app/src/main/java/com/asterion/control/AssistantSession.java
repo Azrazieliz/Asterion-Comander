@@ -3,6 +3,7 @@ package com.asterion.control;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -199,6 +200,29 @@ final class AssistantSession {
             status=restored==null?"Reviewed browser evidence attached. Nothing sent.":"Original question prepared with reviewed captures. Send when ready.";changed();return true;
         }catch(Exception invalid){owner.pendingReviewedSources=previous;if(restored!=null&&!owner.draft().equals(draft))owner.replaceDraft(draft);return false;}
     }
+    /** Attach settled exact Work receipts to the original owner objective.
+     * The next turn reopens each result through its native owner, so neither
+     * historical text nor a queued-but-unfinished task becomes evidence. */
+    boolean attachLocalWorkResults(Context context,AssistantConversation.Review review,AssistantConversation.Message message,JSONArray rows){
+        if(busy()||!review.matches(conversation)||message==null||!message.reviewedEvidence||message.reviewedLocalWorkRoot.isBlank()||rows==null)return false;
+        AssistantConversation owner=review.owner();int index=owner.messages.indexOf(message);
+        if(index<1||!"user".equals(owner.messages.get(index-1).role))return false;
+        AssistantProjectSelection previous=owner.pendingReviewedSources;String draft=owner.draft();
+        try{
+            java.util.ArrayList<AssistantProjectSelection.WorkRef> results=new java.util.ArrayList<>();
+            for(int i=0;i<rows.length();i++){
+                JSONObject row=rows.getJSONObject(i);if(!Boolean.TRUE.equals(row.opt("reviewable")))continue;
+                results.add(new AssistantProjectSelection.WorkRef(row.getString("taskId"),row.getString("name"),row.getString("resultDigest")));
+            }
+            if(results.isEmpty())return false;
+            AssistantProjectSelection added=new AssistantProjectSelection(owner.project,java.util.List.of(),java.util.List.of(),results);
+            owner.pendingReviewedSources=AssistantProjectSelection.combine(previous,added);owner.revision++;
+            if(draft.isBlank())owner.replaceDraft(owner.messages.get(index-1).text);
+            save(context);
+            if(!persistenceIssue.isEmpty()){owner.pendingReviewedSources=previous;owner.replaceDraft(draft);owner.revision++;return false;}
+            clearReviewedAction(owner);status="Reviewed local Work results attached. Send when ready.";changed();return true;
+        }catch(Exception invalid){owner.pendingReviewedSources=previous;if(!owner.draft().equals(draft))owner.replaceDraft(draft);return false;}
+    }
     boolean send(Context context,String prompt){return send(context,prompt,"",null,false);}
     boolean sendDraft(Context context,AssistantConversation owner,String exactDraft){
         if(busy()||conversation!=owner||!owner.draft().equals(exactDraft)||exactDraft.trim().isEmpty())return false;
@@ -387,6 +411,7 @@ final class AssistantSession {
                                 reviewedResearchMessageId=response.reviewedResearchQuery.isEmpty()?"":response.id;
                                 if(!response.visual&&!actionDigest.isEmpty()&&"completed".equals(deliveryState))
                                     reviewedAction=new ReviewedActionLease(project,target.id,response.id,target.revision,actionDigest,validation,nextContext);
+                                if(localWorkGoal!=null)response.reviewedLocalWorkRoot=localWorkGoal.optString("sourceRoot","");
                                 if(needsAcquisition&&!acquisitionRepositories.isEmpty()&&"unresolved".equals(deliveryState))
                                     reviewedAcquisition=new ReviewedAcquisitionLease(project,target.id,response.id,target.revision,acquisitionRepositories,validation,nextContext,localWorkPlan);
                             }else reviewedResearchMessageId="";
