@@ -1,0 +1,78 @@
+{
+  "externalModel": false,
+  "featureCollisionCount": 0,
+  "featureCount": 124406,
+  "featureRowsPerPart": 35000,
+  "generalMeaningQualified": false,
+  "goldLemmaOrPosAtInference": false,
+  "heldJoint": {
+    "baselineCorrect": 245,
+    "baselineCovered": 294,
+    "boundaryAdmittedTrueSpans": 434,
+    "originalAnnotatedMultiwordTargets": 1208,
+    "senseCorrect": 351,
+    "senseCovered": 428
+  },
+  "heldParametersUpdated": false,
+  "lexicalArchiveSha256": "126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+  "modelBytes": 1551348,
+  "modelSha256": "ec1e308524beab0064e20088bb0c95f769b89341f1a4e86f07274aa0821f72b0",
+  "originalBoundaryAssessmentSha256": "43cbae90f8c8912b6313017e26b8160834238d71e5a124bfba25a946da7e4d71",
+  "originalBoundaryModelSha256": "92eefeb7fc195d3317790811faa22755941927c7eb1ac3572298e4af2bc18f49",
+  "originalSenseFitAssessmentSha256": "4510e10950506791f64350ea3be1026cab5dbb870214edc52f180a49614e3bc0",
+  "originalSourceArchiveSha256": "9315f7bbd0515b7e75dc51c915ab05da736346968d4466f9e93bba9f1eaf5cac",
+  "parts": [
+    {
+      "bytes": 168616,
+      "file": "original-phrase-sense-part-0.bin",
+      "sha256": "518d12a0a4d3debf74da6094e162e72fc3d429c282077ea3daac6944eff43930"
+    },
+    {
+      "bytes": 138672,
+      "file": "original-phrase-sense-part-1.bin",
+      "sha256": "cc9e621751d7d8af4cb9762966df064afd6ce30dba2da596f3adf5b11df50a93"
+    },
+    {
+      "bytes": 350000,
+      "file": "original-phrase-sense-part-2.bin",
+      "sha256": "e8908ef9de4e365ca492dcb3cf821f1413c5a88c3f4fd79ebf6607b910354833"
+    },
+    {
+      "bytes": 350000,
+      "file": "original-phrase-sense-part-3.bin",
+      "sha256": "bc0fa3bc512f96e1f9d289753614ba979e83320230dd7826b66b46341369c712"
+    },
+    {
+      "bytes": 350000,
+      "file": "original-phrase-sense-part-4.bin",
+      "sha256": "09bca52247fb8a70648880cb6a47485ee800028b6372533415b1c3c9f44b17d4"
+    },
+    {
+      "bytes": 194060,
+      "file": "original-phrase-sense-part-5.bin",
+      "sha256": "ab1426509ac315db66f47a66ca7e089a8762b887fb71c73c9a0c77d8c29e065f"
+    }
+  ],
+  "phraseCount": 7025,
+  "qualified": true,
+  "schema": "asterion.control.original-phrase-sense-joint-assessment/1",
+  "selectionJoint": {
+    "baselineCorrect": 259,
+    "baselineCovered": 309,
+    "boundaryAdmittedTrueSpans": 457,
+    "originalAnnotatedMultiwordTargets": 1152,
+    "senseCorrect": 360,
+    "senseCovered": 442
+  },
+  "selectionParameters": {
+    "alpha": 0.25,
+    "beta": 2,
+    "correct": 642,
+    "covered": 759,
+    "lambdaWeight": 32,
+    "novelSurface": 582,
+    "total": 1152
+  },
+  "senseCount": 8667,
+  "sourcePartitionSha256": "786e028e4c36dc477ae045a2c2b7b73021fe75fd6e5f35f7929a715fe8b2c94e"
+}

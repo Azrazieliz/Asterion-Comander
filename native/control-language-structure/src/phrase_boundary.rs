@@ -109,22 +109,38 @@ fn receipt(bank:&Bank,rows:Vec<Value>)->Value{
  json!({"schema":"asterion.control.original-phrase-boundary-hypotheses/1","modelSha256":bank.assessment["modelSha256"],"assessmentSha256":hash(ASSESSMENT.as_bytes()),"originalSourceArchiveSha256":bank.assessment["sourceArchiveSha256"],"sourcePartitionSha256":bank.assessment["sourcePartitionSha256"],
  "held":bank.assessment["held"],"heldBaseline":bank.assessment["heldBaseline"],"candidates":rows,"heldParametersUpdated":false,"externalModel":false,"meaningEstablished":false,"generalUnderstandingQualified":false})
 }
+fn sense_admission(memory:u64)->(u64,Option<u64>){
+ let available=memory.saturating_sub(MODEL_GRANT);
+ if available>=crate::phrase_sense::MEMORY.saturating_add(512<<10){(memory-crate::phrase_sense::MEMORY,Some(crate::phrase_sense::MEMORY))}else{(memory,None)}
+}
+fn attach_sense(row:&mut Value,words:&[String],memory:Option<u64>,c:&AtomicBool)->Result<()>{
+ let a=row["startToken"].as_u64().ok_or("E_SOURCE: phrase sense candidate start")?as usize;
+ let e=row["endTokenExclusive"].as_u64().ok_or("E_SOURCE: phrase sense candidate end")?as usize;
+ row["sourceSenseHypotheses"]=if let Some(memory)=memory{
+  match crate::phrase_sense::rank(words,a,e,memory,c){Ok(mut value)=>{
+    // The full independent assessment remains retained in the model
+    // receipt. Avoid repeating large metadata for each source candidate.
+    if let Some(fields)=value.as_object_mut(){fields.remove("heldJoint");}value
+   },Err(error)if error.starts_with("E_RESOURCE")=>json!({"state":"deferred","reason":"physical-memory-grant","detail":error,"meaningEstablished":false}),Err(error)=>return Err(error)}
+ }else{json!({"state":"deferred","reason":"physical-memory-grant","meaningEstablished":false})};Ok(())
+}
 pub fn rank(tokens:&[String],memory:u64,c:&AtomicBool)->Result<Value>{
  let bytes=tokens.iter().map(|s|s.len()as u64).sum::<u64>();
  if bytes.saturating_mul(8)>memory.saturating_sub(MODEL_GRANT){return Err("E_RESOURCE: original phrase source token bytes".into());}
- let b=bank(memory)?;let words=tokens.iter().flat_map(|t|normalize(t)).collect::<Vec<_>>();Ok(receipt(b,rank_words(b,&words,memory,c)?))
+ let b=bank(memory)?;let words=tokens.iter().flat_map(|t|normalize(t)).collect::<Vec<_>>();let(working,sense)=sense_admission(memory);
+ let mut rows=rank_words(b,&words,working,c)?;let mut output=0u64;for row in &mut rows{attach_sense(row,&words,sense,c)?;output=output.saturating_add(serde_json::to_vec(row).map_err(|e|e.to_string())?.len()as u64*4);if output>working.saturating_sub(MODEL_GRANT){return Err("E_RESOURCE: native phrase meaning evidence".into());}}Ok(receipt(b,rows))
 }
 pub fn annotate_graph(graph:&Value,original:&str,memory:u64,c:&AtomicBool)->Result<Value>{
  let b=bank(memory)?;let tokens=graph["tokens"].as_array().ok_or("E_SOURCE: original phrase-boundary graph tokens")?;
  if graph["originalSha256"]!=hash(original.as_bytes()){return Err("E_SOURCE: original phrase-boundary text identity".into());}
- let mut rows=vec![];let mut resident=0u64;let mut segments=vec![];
+ let mut rows=vec![];let mut resident=0u64;let mut segments=vec![];let(working,sense)=sense_admission(memory);
  if let Some(parts)=graph["sentenceSegments"].as_array(){for part in parts{let count=part["tokenCount"].as_u64().unwrap_or(0)as usize;if count==0{continue;}let offset=part["tokenOffset"].as_u64().ok_or("E_SOURCE: phrase-boundary segment offset")?as usize;let end=offset.checked_add(count).ok_or("E_RESOURCE: phrase-boundary segment extent")?;segments.push((offset,end));}}
  else{segments.push((0,tokens.len()));}
  for (start,end) in segments{cancelled(c)?;let slice=tokens.get(start..end).ok_or("E_SOURCE: phrase-boundary segment extent")?;
   let mut words=vec![];let mut owners=vec![];
   for (i,t) in slice.iter().enumerate(){let surface=t["surface"].as_str().ok_or("E_SOURCE: phrase-boundary original token surface")?;
    for word in normalize(surface){words.push(word);owners.push(i);}}
-  let candidates=rank_words(b,&words,memory.saturating_sub(resident),c)?;
+  let candidates=rank_words(b,&words,working.saturating_sub(resident),c)?;
   for mut row in candidates{
    let a=row["startToken"].as_u64().ok_or("E_SOURCE: phrase candidate start")?as usize;let e=row["endTokenExclusive"].as_u64().ok_or("E_SOURCE: phrase candidate end")?as usize;
    let first=owners[a];let last=owners[e-1];
@@ -136,9 +152,9 @@ pub fn annotate_graph(graph:&Value,original:&str,memory:u64,c:&AtomicBool)->Resu
    let source=original.get(from..to).ok_or("E_SOURCE: original phrase byte span")?;
    row["sourceSpan"]=json!([from,to]);row["originalSurface"]=json!(source);
    row["sourceTokenIds"]=json!(slice[first..=last].iter().map(|r|&r["id"]).collect::<Vec<_>>());
-   row["sentenceTokenOffset"]=json!(start);
+   row["sentenceTokenOffset"]=json!(start);attach_sense(&mut row,&words,sense,c)?;
    resident=resident.saturating_add(serde_json::to_vec(&row).map_err(|e|e.to_string())?.len()as u64*4);
-   if resident>memory.saturating_sub(MODEL_GRANT){return Err("E_RESOURCE: original phrase-boundary graph evidence".into());}rows.push(row);
+   if resident>working.saturating_sub(MODEL_GRANT){return Err("E_RESOURCE: original phrase-boundary graph evidence".into());}rows.push(row);
   }
  }Ok(receipt(b,rows))
 }

@@ -1,0 +1,140 @@
+//! Explore original source behavior where owner-authored tests are absent.
+//! The exact typed source projection drives new boundary/pairwise inputs;
+//! the original linked implementation, never a synthesized candidate,
+//! supplies observed outputs. These are behavior observations, not proof
+//! that the original implementation is correct.
+use super::{analysis,digest,repository,required,resident_bytes};
+use crate::cognition::continuation;
+use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
+fn pin(q:&Value)->Result<String,String>{digest("control.repository.probe.source-input",&json!({"snapshot":required(q,"snapshot")?,"entries":required(q,"entries")?}))}
+fn suspended(state:&Value,blocker:Value)->Result<Value,String>{Ok(json!({"schema":"asterion.control.original-source-behavior-probes/1","state":"suspended","complete":false,"objectiveComplete":false,
+"checkpoint":{"state":state,"digest":digest("control.repository.probe.cursor",state)?},"blocker":blocker,"progress":{"entry":state["index"],"input":state["at"],"stage":state["phase"],"observedEntries":state["reports"].as_array().map_or(0,Vec::len)},"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
+fn distinct(rows:&mut Vec<Value>,seen:&mut BTreeSet<String>,v:Value){if seen.insert(v.to_string()){rows.push(v);}}
+fn check_mem(v:&Value,memory:u64)->Result<(),String>{let need=resident_bytes(v)?.saturating_mul(2);if need>memory{Err(format!("E_RESOURCE: source probe generation requires {need} bytes"))}else{Ok(())}}
+fn samples(shape:&Value,memory:u64,depth:usize,c:&AtomicBool)->Result<Vec<Value>,String>{
+ if c.load(Ordering::Acquire){return Err("E_CANCELLED: original source probe values".into());}if depth>256{return Err("E_RESOURCE: original source probe shape nesting".into());}
+ let mut out=vec![];let mut seen=BTreeSet::new();match shape["kind"].as_str(){
+  Some("integer")=>{let min=shape["minimum"].as_i64().unwrap_or(i64::MIN);let max=shape["maximum"].as_i64().unwrap_or(i64::MAX);if min>max{return Err("E_TYPE: original integer projection".into());}
+   for n in [0,1,-1,min,max,min.saturating_add(1),max.saturating_sub(1),min/2,max/2,2,-2,7,-7,42]{if n>=min&&n<=max{distinct(&mut out,&mut seen,json!(n));}}},
+  Some("unsignedInteger")=>{let min=shape["minimum"].as_u64().unwrap_or(0);let max=shape["maximum"].as_u64().unwrap_or(u64::MAX);for n in [0,1,2,min,max,min.saturating_add(1),max.saturating_sub(1),max/2,7,42]{if n>=min&&n<=max{distinct(&mut out,&mut seen,json!(n));}}},
+  Some("number")=>out=vec![json!(0),json!(1),json!(-1),json!(0.5),json!(-0.5),json!(1.25),json!(1000.0)],
+  Some("boolean")=>out=vec![json!(false),json!(true)],
+  Some("string")=>out=["","a","A"," ","αβ","hello world","line\nbreak"," punctuation! ","0123"].into_iter().map(|v|json!(v)).collect(),
+  Some("null")=>out.push(Value::Null),
+  Some("any")=>out=vec![Value::Null,json!(false),json!(true),json!(0),json!(-1),json!(1.25),json!(""),json!("value"),json!([]),json!([1,"value"]),json!({}),json!({"value":true})],
+  Some("union")=>for shape in shape["options"].as_array().ok_or("E_TYPE: original union options")?{for value in samples(shape,memory,depth+1,c)?{distinct(&mut out,&mut seen,value);}},
+  Some("array")=>{let data=samples(&shape["items"],memory,depth+1,c)?;out.push(json!([]));for value in &data{distinct(&mut out,&mut seen,json!([value]));}
+   if let Some(first)=data.first(){for value in &data{distinct(&mut out,&mut seen,json!([first,value]));distinct(&mut out,&mut seen,json!([value,first]));distinct(&mut out,&mut seen,json!([value,value]));}}
+   if data.len()>2{distinct(&mut out,&mut seen,json!(data.iter().take(6).collect::<Vec<_>>()));distinct(&mut out,&mut seen,json!(data.iter().rev().take(6).collect::<Vec<_>>()));}},
+  Some("record")=>{
+   let fields=shape["fields"].as_object().ok_or("E_TYPE: original record projection")?;let mut values=BTreeMap::new();let mut base=serde_json::Map::new();
+   for (name,shape)in fields{let v=samples(shape,memory,depth+1,c)?;let first=v.first().ok_or("E_TYPE: empty original record field domain")?;base.insert(name.clone(),first.clone());values.insert(name.clone(),v);}
+   distinct(&mut out,&mut seen,Value::Object(base.clone()));
+   // Vary every field boundary independently, then cover each pair of
+   // fields at every generated value combination, not a single toy input.
+   for (name,v) in &values{for x in v{let mut row=base.clone();row.insert(name.clone(),x.clone());distinct(&mut out,&mut seen,Value::Object(row));}
+    check_mem(&json!(out),memory)?;}
+   let fields:Vec<_>=values.iter().collect();for i in 0..fields.len(){for j in i+1..fields.len(){
+    for x in fields[i].1{for y in fields[j].1{if c.load(Ordering::Acquire){return Err("E_CANCELLED: source probe pair coverage".into());}
+     let mut row=base.clone();row.insert(fields[i].0.clone(),x.clone());row.insert(fields[j].0.clone(),y.clone());distinct(&mut out,&mut seen,Value::Object(row));
+    }}check_mem(&json!(out),memory)?;
+   }}
+  },
+  _=>return Err("E_UNSUPPORTED: original source does not establish a finite typed probe domain".into())
+ }check_mem(&json!(out),memory)?;Ok(out)
+}
+fn probes(shape:&Value,identity:&Value,memory:u64,c:&AtomicBool)->Result<Vec<Value>,String>{
+ let raw=samples(shape,memory,0,c)?;let mut rows=vec![];
+ for input in raw{let id=digest("control.repository.probe.original-input",&json!({"identity":identity,"input":input}))?;rows.push((id,input));}
+ rows.sort_by(|a,b|a.0.cmp(&b.0));let n=rows.len();let result=rows.into_iter().enumerate().map(|(i,(id,input))|{
+  let part=if n<4{"finite-domain-probe"}else{match i%4{0|1=>"fit",2=>"candidate-selection",_=>"final-evaluation"}};
+  json!({"id":id,"input":input,"partition":part,"independentlyAuthored":false,"observedOriginalSource":true})
+ }).collect::<Vec<_>>();check_mem(&json!(result),memory)?;Ok(result)
+}
+fn source_identity(linked:&Value,entry:&Value)->Value{json!({"entry":entry,"snapshotDigest":linked["snapshotDigest"],"closureDigest":linked["closureDigest"],"programDigest":linked["programDigest"],"sourceClosure":linked["sourceClosure"]})}
+fn finish_entry(state:&mut Value,status:&str)->Result<(),String>{
+ let current=state["current"].take();let report=json!({"entry":current["identity"]["entry"],"identity":current["identity"],"inputProjection":current["projection"],"status":status,"cases":current["results"],"probeFailure":current["probeFailure"],"caseOrigin":"typed original input domain probes executed against exact source, not expected original requirements","independentlyAuthored":false});
+ state["reports"].as_array_mut().ok_or("E_CHECKPOINT: source probe reports")?.push(report);
+ let index=state["index"].as_u64().unwrap_or(0);state["index"]=json!(index+1);state["at"]=json!(0);state["phase"]=json!("link");Ok(())
+}
+pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
+ let identity=pin(q)?;let entries=q["entries"].as_array().filter(|v|!v.is_empty()).ok_or("E_SOURCE: distinct original source entries")?;
+ if entries.iter().map(Value::to_string).collect::<BTreeSet<_>>().len()!=entries.len(){return Err("E_SOURCE: duplicate original source entries".into());}
+ if q["snapshot"]["files"].as_array().ok_or("E_SOURCE: original source snapshot")?.iter().any(|f|f.get("syntax").is_some()){return Err("E_SCOPE: observations require original native linkage from source bytes".into());}
+ let mut state=if let Some(cursor)=q.get("checkpoint"){
+  let s=&cursor["state"];if s["schema"]!="asterion.control.repository.probe-cursor/1"||cursor["digest"]!=digest("control.repository.probe.cursor",s)?||s["inputDigest"]!=identity{return Err("E_REVISION: original source probe changed".into());}s.clone()
+ }else{json!({"schema":"asterion.control.repository.probe-cursor/1","inputDigest":identity,"index":0,"at":0,"phase":"link","reports":[],"current":null})};
+ if c.load(Ordering::Acquire){return suspended(&state,json!({"kind":"interrupted"}));}
+ let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let held=resident_bytes(q)?.saturating_mul(2).saturating_add(resident_bytes(&state)?.saturating_mul(2));
+ let Some(available)=memory.checked_sub(held).filter(|n|*n>0)else{return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)}));};
+ let index=state["index"].as_u64().unwrap_or(0)as usize;
+ if index>=entries.len(){
+  // Cross-entry transfer candidates use actual observed producer outputs
+  // and exact consumer field projections, never fabricated dependency edges.
+  let reports=&state["reports"];let reports=reports.as_array().ok_or("E_CHECKPOINT: source probe reports")?;
+  let mut links=vec![];let mut observed=0usize;
+  for producer in reports{for consumer in reports{if c.load(Ordering::Acquire){return suspended(&state,json!({"kind":"interrupted"}));}if producer["identity"]["programDigest"].is_null()||consumer["identity"]["programDigest"].is_null()||producer["identity"]["programDigest"]==consumer["identity"]["programDigest"]{continue;}
+    let Some(fields)=consumer["inputProjection"]["shape"]["fields"].as_object()else{continue;};
+    let Some(cases)=producer["cases"].as_array()else{continue;};
+    for (field,shape)in fields{
+     let projection=json!({"schema":"asterion.control.source-input-projection/1","sourceLanguage":consumer["inputProjection"]["sourceLanguage"],"shape":shape});
+     if let Some(witness)=cases.iter().find(|row|row["state"]=="observed-completion"&&super::source_projection::matches(&projection,&row["output"]).unwrap_or(false)){
+      links.push(json!({"producer":producer["entry"],"consumer":consumer["entry"],"consumerParameter":field,"observedProducerProbeId":witness["id"],"observedProducerOutputDigest":digest("control.source.probe.output",&witness["output"])?,"typeCompatible":true,"actualRuntimeDependencyEstablished":false}));
+     }
+    }
+    if let Err(error)=check_mem(&json!(links),available){return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error}));}
+   }observed+=producer["cases"].as_array().map_or(0,|v|v.iter().filter(|row|row["state"]=="observed-completion").count());}
+  return Ok(json!({"schema":"asterion.control.original-source-behavior-probes/1","state":"source-probes-observed","complete":true,"objectiveComplete":false,"sourceEntries":reports,
+   "typeCompatibleCompositionHypotheses":links,"originalComputationObservations":observed,"observedOutputsEstablishIntendedCorrectness":false,"independentlyAuthored":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"ambientCodeExecuted":false,"generalEngineeringQualified":false}));
+ }
+ let entry=&entries[index];
+ if state["phase"]=="link"{
+  let linked=match repository::import(&json!({"snapshot":q["snapshot"],"entry":entry,"grant":{"memoryBytes":available}}),c){
+   Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),
+   Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),
+   Err(error)=>{state["current"]=json!({"identity":{"entry":entry,"linkageFailure":error},"projection":null,"results":[]});finish_entry(&mut state,"original-linkage-unavailable")?;return suspended(&state,Value::Null);}
+  };
+  if let Err(error)=analysis::pure_closed(&linked["program"]){state["current"]=json!({"identity":source_identity(&linked,entry),"projection":null,"results":[],"probeFailure":error});finish_entry(&mut state,"original-pure-execution-unavailable")?;return suspended(&state,Value::Null);}
+  let projection=match entry["language"].as_str(){
+   Some("java")=>super::source_projection::java(&linked["originalEntryBinding"]),
+   Some("rust")=>super::rust_repository::validate_inputs(&q["snapshot"],entry,std::iter::empty::<&Value>()).and_then(|p|super::source_projection::rust(&p)),
+   _=>Ok(linked["originalEntryBinding"]["inputProjection"].clone()),
+  };let projection=match projection{Ok(p)=>p,Err(error)=>{state["current"]=json!({"identity":source_identity(&linked,entry),"projection":null,"results":[],"probeFailure":error});finish_entry(&mut state,"original-typed-projection-unavailable")?;return suspended(&state,Value::Null);}};
+  let projection=&projection;
+  if projection["schema"]!="asterion.control.source-input-projection/1"{state["current"]=json!({"identity":source_identity(&linked,entry),"projection":projection,"results":[]});finish_entry(&mut state,"original-typed-projection-unavailable")?;return suspended(&state,Value::Null);}
+  let ident=source_identity(&linked,entry);
+  let rows=match probes(&projection["shape"],&ident,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{state["current"]=json!({"identity":ident,"projection":projection,"results":[],"probeFailure":error});finish_entry(&mut state,"typed-probe-domain-unavailable")?;return suspended(&state,Value::Null);}};
+  state["current"]=json!({"identity":ident,"projection":projection,"program":linked["program"],"probes":rows,"results":[],"vm":null});state["phase"]=json!("execute");return suspended(&state,Value::Null);
+ }
+ // Process multiple original cases per native grant, retaining exactly
+ // one cursor per interrupted or exhausted quantum instead of rewriting
+ // the full repository evidence on every small VM transition.
+ let mut left=q["grant"]["steps"].as_u64().unwrap_or(4096);
+ let mut primitive=q["grant"]["primitiveWork"].as_u64().unwrap_or(1_000_000);
+ let parent=resident_bytes(q)?.saturating_mul(2);
+ while left>0{
+  if c.load(Ordering::Acquire){return suspended(&state,json!({"kind":"interrupted"}));}
+  let held=parent.saturating_add(resident_bytes(&state)?.saturating_mul(2));
+  let Some(available)=memory.checked_sub(held).filter(|v|*v>0)else{return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)}));};
+  let at=state["at"].as_u64().unwrap_or(0)as usize;
+  let Some(probe)=state["current"]["probes"].get(at).cloned()else{finish_entry(&mut state,"observed")?;return suspended(&state,Value::Null);};
+  if state["current"]["vm"].is_null(){
+   if !super::source_projection::matches(&state["current"]["projection"],&probe["input"])?{return Err("E_INTEGRITY: generated probe incompatible with original input projection".into());}
+   state["current"]["vm"]=continuation::start(&state["current"]["program"],&probe["input"])?;left-=1;
+   if left==0{return suspended(&state,Value::Null);}
+  }
+  let mut grant=q.get("grant").cloned().unwrap_or_else(||json!({}));grant["memoryBytes"]=json!(available);grant["steps"]=json!(left);grant["primitiveWork"]=json!(primitive);
+  let result=continuation::resume(&state["current"]["vm"],&grant,c)?;
+  left=left.saturating_sub(result["receipt"]["stepsThisGrant"].as_u64().unwrap_or(0).max(1));
+  primitive=primitive.saturating_sub(result["receipt"]["nativeWorkThisGrant"].as_u64().unwrap_or(0));
+  if result["state"]=="suspended"{state["current"]["vm"]=result["checkpoint"].clone();let mut blocker=result["blocker"].clone();super::include_parent_memory(&mut blocker,held);
+   if blocker["kind"]=="renewable-step-grant"&&left==0{return suspended(&state,Value::Null);}
+   return suspended(&state,blocker);}
+  let mut row=probe;row["state"]=json!(if result["state"]=="completed"{"observed-completion"}else{"observed-noncompletion"});
+  row["output"]=result["result"].clone();row["blocker"]=result["blocker"].clone();
+  row["nativeExecutionReceipt"]=json!({"sourceProgramDigest":result["receipt"]["sourceProgramDigest"],"inputDigest":result["receipt"]["inputDigest"],"totalSteps":result["receipt"]["totalSteps"],"totalNativeWork":result["receipt"]["totalNativeWork"],"wp09Revision":result["receipt"]["wp09Revision"]});
+  state["current"]["results"].as_array_mut().ok_or("E_CHECKPOINT: source probe results")?.push(row);state["current"]["vm"]=Value::Null;state["current"]["probes"][at]=Value::Null;state["at"]=json!(at+1);
+  if primitive==0{return suspended(&state,Value::Null);}
+ }
+ suspended(&state,Value::Null)
+}

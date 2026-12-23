@@ -987,6 +987,10 @@ public final class ControlCognitionRuntime {
         if(prepareCandidate)request.put("reviewedDraftContinuationAuthorized",true);
         return submit(new JSONObject().put("objective",objective).put("request",request),false,true);
     }
+    String submitRepositoryProbe(String indexId,String digest,String objective)throws Exception{
+        JSONObject request=ControlRepositoryAcquisition.probeRequest(tasks,cognition,indexId,digest,objective);
+        return submit(new JSONObject().put("objective",objective.isBlank()?"Explore original repository behavior through typed cases":objective).put("request",request),false,true);
+    }
     String submitRepositoryMaintenance(String indexId,String digest)throws Exception{return submitRepositoryMaintenance(indexId,digest,false);}
     String submitRepositoryMaintenance(String indexId,String digest,boolean prepareCandidate)throws Exception{
         JSONObject request=ControlRepositoryAcquisition.maintenanceRequest(tasks,cognition,indexId,digest);

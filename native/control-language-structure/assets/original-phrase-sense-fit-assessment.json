@@ -1,0 +1,50 @@
+{
+  "externalModel": false,
+  "fitObservedSurfaces": 6084,
+  "fitOriginalAnnotations": 12470,
+  "goldLemmaOrPosAtInference": false,
+  "held": {
+    "alpha": 0.25,
+    "beta": 2,
+    "correct": 662,
+    "covered": 772,
+    "lambdaWeight": 32,
+    "novelSurface": 636,
+    "total": 1208
+  },
+  "heldBaseline": {
+    "alpha": 0,
+    "beta": 1,
+    "correct": 490,
+    "covered": 558,
+    "lambdaWeight": 1,
+    "novelSurface": 636,
+    "total": 1208
+  },
+  "heldParametersUpdated": false,
+  "lexicalArchiveSha256": "126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+  "modelSha256": "7191cd37737047cc0f958ab1b94d0721fc9da8b3e5ad43daca4d01afd48f4ccd",
+  "originalInventorySurfaces": 52878,
+  "qualified": true,
+  "schema": "asterion.control.original-phrase-sense-assessment/1",
+  "selection": {
+    "alpha": 0.25,
+    "beta": 2,
+    "correct": 642,
+    "covered": 759,
+    "lambdaWeight": 32,
+    "novelSurface": 582,
+    "total": 1152
+  },
+  "selectionBaseline": {
+    "alpha": 0,
+    "beta": 1,
+    "correct": 500,
+    "covered": 574,
+    "lambdaWeight": 1,
+    "novelSurface": 582,
+    "total": 1152
+  },
+  "sourceArchiveSha256": "9315f7bbd0515b7e75dc51c915ab05da736346968d4466f9e93bba9f1eaf5cac",
+  "sourcePartitionSha256": "786e028e4c36dc477ae045a2c2b7b73021fe75fd6e5f35f7929a715fe8b2c94e"
+}

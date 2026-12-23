@@ -509,6 +509,41 @@ public final class ControlRepositoryAcquisitionJniTest {
 
         check(!indexed.getBoolean("runtimeBindingEstablished")&&!indexed.getBoolean("ambientCodeExecuted"),"Source-only architecture incorrectly granted runtime effects");
     }
+    private static void retainedSourceBehaviorProbes(ControlCognitionRuntime runtime)throws Exception{
+        var account=source(runtime,"src/main/kotlin/model/Account.kt","","package model\ndata class Account(val active: Boolean, val verified: Boolean)\n");
+        var reserve=source(runtime,"src/main/kotlin/app/Reserve.kt","","package app\nimport model.Account\nfun canReserve(account: Account, approved: Boolean): Boolean = account.active && account.verified && approved\nfun decision(active: Boolean): String = if (active) \"allowed\" else \"denied\"\nfun respond(account: Account, approved: Boolean): String = decision(canReserve(account, approved))\n");
+        var ledger=source(runtime,"src/main/kotlin/app/Inventory.kt","","package app\nfun available(inStock: Boolean, reserved: Boolean): Boolean = inStock && !reserved\n");
+        ControlCognitiveTasks work=tasks(runtime);String index=runtime.submitRetainedRepository("Repository integration","owner/original-reservation-no-tests","source-only",List.of(account,reserve,ledger));
+        JSONObject indexed=await(work,index).getJSONObject("result");String digest=indexed.getString("snapshotDigest");
+        String id=runtime.submitRepositoryProbe(index,digest,"");
+        JSONObject task=await(work,id),report=task.getJSONObject("result");
+        check("source-probes-observed".equals(report.opt("state"))&&Boolean.TRUE.equals(report.opt("complete")),"Source behavior probe Work failed: "+task.optString("status")+" "+report.optJSONObject("blocker"));
+        check(!report.getBoolean("observedOutputsEstablishIntendedCorrectness")&&!report.getBoolean("independentlyAuthored")&&!report.getBoolean("ambientCodeExecuted"),"Original observed behavior was confused with intended correctness");
+        JSONArray entries=report.getJSONArray("sourceEntries");check(entries.length()==4,"Whole exact source indexing did not explore four functions");
+        int observed=0;boolean multiUnit=false,cross=false;
+        for(int i=0;i<entries.length();i++){
+            JSONObject row=entries.getJSONObject(i);
+            check("observed".equals(row.opt("status")),"Original source entry could not be explored: "+row.optJSONObject("identity"));
+            String symbol=row.getJSONObject("entry").getString("symbol");JSONArray records=row.getJSONArray("cases");
+            java.util.Set<String> ids=new java.util.HashSet<>();java.util.Set<String> partitions=new java.util.HashSet<>();
+            for(int j=0;j<records.length();j++){
+                JSONObject probe=records.getJSONObject(j),input=probe.getJSONObject("input");Object wanted;
+                if(symbol.equals("canReserve")||symbol.equals("respond")){JSONObject a=input.getJSONObject("account");boolean allowed=a.getBoolean("active")&&a.getBoolean("verified")&&input.getBoolean("approved");wanted=symbol.equals("respond")?(allowed?"allowed":"denied"):allowed;}
+                else if(symbol.equals("decision"))wanted=input.getBoolean("active")?"allowed":"denied";
+                else if(symbol.equals("available"))wanted=input.getBoolean("inStock")&&!input.getBoolean("reserved");
+                else throw new AssertionError("Unexpected original source symbol "+symbol);
+                check(ids.add(probe.getString("id"))&&wanted.equals(probe.get("output"))&&"observed-completion".equals(probe.opt("state")),"Typed generated case did not match original source semantics: "+probe);
+                partitions.add(probe.getString("partition"));observed++;
+            }
+            if(records.length()>=4)check(partitions.size()==3,"Probe input holdout partitions not separate");
+            if(symbol.equals("respond"))multiUnit=row.getJSONObject("identity").getJSONArray("sourceClosure").toString().contains("model/Account.kt");
+        }
+        check(observed>=20&&multiUnit&&observed==report.getInt("originalComputationObservations"),"Original source observations or reached typed closure missing");
+        JSONArray links=report.getJSONArray("typeCompatibleCompositionHypotheses");
+        for(int i=0;i<links.length();i++){JSONObject link=links.getJSONObject(i);if(link.getJSONObject("producer").getString("symbol").equals("canReserve")&&link.getJSONObject("consumer").getString("symbol").equals("decision")&&link.getString("consumerParameter").equals("active")&&!link.getBoolean("actualRuntimeDependencyEstablished"))cross=true;}
+        check(cross,"Typed inter-entry candidate evidence missing");
+        String out=System.getenv("CONTROL_JNI_SOURCE_BEHAVIOR_OUTPUT");if(out!=null)java.nio.file.Files.writeString(java.nio.file.Path.of(out),report.toString());
+    }
     private static void retainedKotlinRepair(ControlCognitionRuntime runtime)throws Exception{
         var badge=source(runtime,"src/main/kotlin/app/Badge.kt","","package app\nfun badge(ready: Boolean): String = \"wrong\"\n");
         var reference=source(runtime,"src/main/kotlin/app/Reference.kt","","package app\nfun reference(ready: Boolean): String = if (ready) \"ready\" else \"idle\"\n");
@@ -627,12 +662,12 @@ public final class ControlRepositoryAcquisitionJniTest {
     private static void originalPhraseSource(ControlCognitionRuntime runtime)throws Exception{
         JSONObject direct=NativeControlKernel.call(new JSONObject().put("operation","cognition.language.phrase_boundaries").put("requestId","original-phrase-boundaries-direct").put("contextTokens",new JSONArray().put("We").put("can").put("of").put("course").put("continue").put(".")).put("grant",new JSONObject().put("memoryBytes",64L<<20)));
         check(!direct.getBoolean("externalModel")&&!direct.getBoolean("meaningEstablished")&&direct.getJSONObject("held").getInt("correct")==1072&&direct.getJSONObject("held").getInt("admitted")==1213,"Original phrase boundary actual runtime did not retain held qualification");
-        boolean directPhrase=false;for(int i=0;i<direct.getJSONArray("candidates").length();i++){JSONObject row=direct.getJSONArray("candidates").getJSONObject(i);if("of course".equals(row.opt("normalizedPhrase"))&&row.getInt("startToken")==2&&row.getInt("endTokenExclusive")==4)directPhrase=true;}
+        boolean directPhrase=false;for(int i=0;i<direct.getJSONArray("candidates").length();i++){JSONObject row=direct.getJSONArray("candidates").getJSONObject(i);if("of course".equals(row.opt("normalizedPhrase"))&&row.getInt("startToken")==2&&row.getInt("endTokenExclusive")==4){directPhrase=true;JSONObject sense=row.getJSONObject("sourceSenseHypotheses");check("ranked-hypotheses".equals(sense.opt("state"))&&"00039019-r".equals(sense.getJSONArray("topCandidates").getJSONObject(0).opt("synset"))&&!sense.getBoolean("meaningEstablished"),"Actual native contextual phrase meaning hypotheses were not grounded in original source");}}
         check(directPhrase,"Original phrase source did not recognize novel surrounding tokens");
         String original="We can of course continue. In spite of the rain.";
         JSONObject structure=NativeControlKernel.call(new JSONObject().put("operation","cognition.language.general_structure").put("requestId","original-phrase-boundaries-structure").put("text",original).put("grant",new JSONObject().put("memoryBytes",256L<<20)));
         JSONObject evidence=structure.getJSONObject("originalPhraseBoundaries");boolean exact=false;JSONArray candidates=evidence.getJSONArray("candidates");
-        for(int i=0;i<candidates.length();i++){JSONObject row=candidates.getJSONObject(i);if("of course".equals(row.opt("normalizedPhrase"))&&"of course".equals(row.opt("originalSurface"))&&row.getJSONArray("sourceSpan").getInt(0)==7&&row.getJSONArray("sourceSpan").getInt(1)==16)exact=true;}
+        for(int i=0;i<candidates.length();i++){JSONObject row=candidates.getJSONObject(i);if("of course".equals(row.opt("normalizedPhrase"))&&"of course".equals(row.opt("originalSurface"))&&row.getJSONArray("sourceSpan").getInt(0)==7&&row.getJSONArray("sourceSpan").getInt(1)==16){exact=true;check("ranked-hypotheses".equals(row.getJSONObject("sourceSenseHypotheses").opt("state")),"Actual native original source span lacks contextual sense ranking");}}
         check(exact&&!evidence.getBoolean("meaningEstablished"),"Actual native document structure did not attach exact source intervals");
         String chatOriginal="What does Control employ, in spite of the delay?";
         JSONObject result=runtime.converse(new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project","Native source-grounded semantics").put("conversation_id","original-phrase-source-chat").put("language","en").put("objectiveId","original-phrase-chat-question").put("requestId","original-phrase-chat-question").put("text",chatOriginal),()->false);
@@ -642,6 +677,13 @@ public final class ControlRepositoryAcquisitionJniTest {
         JSONObject phrases=graph.getJSONObject("originalPhraseBoundaries");boolean matched=false;
         for(int i=0;i<phrases.getJSONArray("candidates").length();i++){JSONObject row=phrases.getJSONArray("candidates").getJSONObject(i);if("in spite of".equals(row.opt("normalizedPhrase"))&&"in spite of".equals(row.opt("originalSurface")))matched=true;}
         check(matched&&!phrases.getBoolean("meaningEstablished"),"Native Chat failed to retain original multiword phrase evidence");
+        JSONObject meaningChat=runtime.converse(new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project","Native source-grounded semantics").put("conversation_id","original-phrase-meaning-chat").put("language","en").put("objectiveId","original-phrase-meaning-question").put("requestId","original-phrase-meaning-question").put("text","What does Control employ, of course?"),()->false);
+        if(diagnostic!=null&&!diagnostic.isBlank())Files.writeString(java.nio.file.Path.of(diagnostic+".meaning.json"),meaningChat.toString());
+        JSONObject mg=meaningChat.optJSONObject("generalObjectiveAnalysis");boolean senseFound=false;
+        if(mg!=null&&mg.optJSONObject("originalPhraseBoundaries")!=null&&mg.getJSONObject("originalPhraseBoundaries").optJSONArray("candidates")!=null){JSONArray mr=mg.getJSONObject("originalPhraseBoundaries").getJSONArray("candidates");
+            for(int i=0;i<mr.length();i++){JSONObject row=mr.getJSONObject(i);if("of course".equals(row.opt("normalizedPhrase"))&&"ranked-hypotheses".equals(row.optJSONObject("sourceSenseHypotheses").opt("state")))senseFound=true;}}
+        check(senseFound,"Actual Chat did not rank contextual phrase meaning under its physical grant");
+
     }
     private static void completeSystemSourceWorkshop(ControlCognitionRuntime runtime,boolean advanced,boolean inferred)throws Exception{
         String idea="Build an Android app. Each project has a unique string id and a string name. Each task has a unique string id, a string title and a string projectId. Each task projectId references project id. Create and update and delete and list projects. Create and update and delete tasks. List tasks by projectId. Persist all records across restarts.";
@@ -1148,6 +1190,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         if("1".equals(System.getenv("CONTROL_JNI_COLLECTION_PRODUCT_ONLY"))){collectionProductWorkshop(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","original source generic collection idioms and independently assessed new typed Kotlin list composition"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_GREENFIELD_PRODUCT_ONLY"))){greenfieldProductWorkshop(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","greenfield original dialogue and primitive-based source construction"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_SYSTEM_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_WORKFLOW_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_INFERRED_SOURCE_ONLY"))){completeSystemSourceWorkshop(runtime,"1".equals(System.getenv("CONTROL_JNI_SYSTEM_WORKFLOW_SOURCE_ONLY")),"1".equals(System.getenv("CONTROL_JNI_SYSTEM_INFERRED_SOURCE_ONLY")));System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","natural-language interconnected system contract and isolated Android source construction"));return;}
+        if("1".equals(System.getenv("CONTROL_JNI_SOURCE_BEHAVIOR_ONLY"))){retainedSourceBehaviorProbes(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","original source-derived behavior observations without tests through retained Work"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_PHRASE_SOURCE_ONLY"))){originalPhraseSource(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","original source multiword boundary evidence in native language analysis and Chat"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_LEXICAL_SOURCE_ONLY"))){originalLexicalSource(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","original source lexical bank and contextual synonym hypotheses in native Chat"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_OPEN_PREDICATE_ONLY"))){sourceSemanticTransfer(runtime,true);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","open original new predicate learning, actual source fact, new subject transfer and revocation"));return;}

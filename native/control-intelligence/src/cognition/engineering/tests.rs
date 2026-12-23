@@ -1744,3 +1744,31 @@ fn ordinary_natural_language_product_infers_typed_state_and_workflows_for_review
     assert_eq!(second["body"]["specification"]["entities"]["supply"]["fields"]["reserved"]["initial"],false);
     assert_eq!(second["body"]["specification"]["workflows"]["mark_supply_reserved"]["effects"][0]["constant"],true);
 }
+
+#[test]
+fn original_repository_without_tests_generates_disjoint_typed_behavior_observations(){
+    let snapshot=json!({"repositoryId":"owner/unfamiliar-reservation","revision":"source-only","files":[
+        {"path":"model/Account.kt","source":"package model\ndata class Account(val balance: Int, val active: Boolean)\n"},
+        {"path":"app/Reserve.kt","source":"package app\nimport model.Account\nfun canReserve(account: Account, amount: Int): Boolean = account.active && amount > 0 && account.balance >= amount\nfun decision(active: Boolean): String = if (active) \"allowed\" else \"denied\"\n"}
+    ]});
+    let entry=|symbol:&str,types:Value|json!({"language":"kotlin","path":"app/Reserve.kt","symbol":symbol,"parameterTypes":types});
+    let mut q=json!({"operation":"cognition.engineering.repository.probe_behavior","snapshot":snapshot,"entries":[entry("canReserve",json!(["Account","Int"])),entry("decision",json!(["Boolean"]))],"grant":{"steps":256,"memoryBytes":128<<20}});
+    let mut final_report=None;
+    for _ in 0..4000 {let result=execute_cancelable(&q,&stop()).unwrap();
+        if result["complete"]==true {final_report=Some(result);break;}
+        assert!(result["blocker"].is_null(),"{:?}",result["blocker"]);q["checkpoint"]=result["checkpoint"].clone();}
+    let r=final_report.expect("original source probes must settle");assert_eq!(r["state"],"source-probes-observed");
+    assert_eq!(r["observedOutputsEstablishIntendedCorrectness"],false);assert_eq!(r["independentlyAuthored"],false);
+    let reports=r["sourceEntries"].as_array().unwrap();assert_eq!(reports.len(),2);
+    let reserve=&reports[0];assert_eq!(reserve["status"],"observed","{reserve}");
+    assert!(reserve["identity"]["sourceClosure"].as_array().unwrap().iter().any(|row|row["path"]=="model/Account.kt"));
+    let rows=reserve["cases"].as_array().unwrap();assert!(rows.len()>100);let mut ids=std::collections::BTreeSet::new();let mut partitions=std::collections::BTreeSet::new();let mut accepted=0;
+    for row in rows{assert!(ids.insert(row["id"].as_str().unwrap()));partitions.insert(row["partition"].as_str().unwrap());
+        assert_eq!(row["state"],"observed-completion","{row}");
+        let a=&row["input"]["account"];let amount=row["input"]["amount"].as_i64().unwrap();
+        let wanted=a["active"].as_bool().unwrap()&&amount>0&&a["balance"].as_i64().unwrap()>=amount;
+        assert_eq!(row["output"],wanted,"{row}");if wanted{accepted+=1;}}
+    assert!(accepted>0&&accepted<rows.len());assert_eq!(partitions.len(),3);
+    assert_eq!(reports[1]["cases"].as_array().unwrap().len(),2);
+    assert!(r["typeCompatibleCompositionHypotheses"].as_array().unwrap().iter().any(|link|link["producer"]["symbol"]=="canReserve"&&link["consumer"]["symbol"]=="decision"&&link["consumerParameter"]=="active"&&link["actualRuntimeDependencyEstablished"]==false));
+}

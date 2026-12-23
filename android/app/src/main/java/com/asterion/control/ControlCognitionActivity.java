@@ -790,6 +790,7 @@ public final class ControlCognitionActivity extends Activity {
             addAction(actions,"Propose repair",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryRepairTask(id,report);});
             addAction(actions,"Run function locally",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryExecutionTask(id,report);});
             addAction(actions,"Recover test contracts",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryContractsTask(id,report);});
+            addAction(actions,"Explore behavior without tests",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryProbeTask(id,report);});
             addAction(actions,"Maintain from original tests",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryMaintenanceTask(id,report);});
             addAction(actions,"Maintain selected entry",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryMaintenanceEntryTask(id,report);});
             if(!repositoryEntries(report,true).isEmpty())addAction(actions,"Learn repository mechanisms",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryConceptTask(id,task,report);});
@@ -2146,6 +2147,13 @@ public final class ControlCognitionActivity extends Activity {
                 }).setNegativeButton("Cancel",null).show();
             });
         }catch(Exception invalid){showNotice("The original reviewed goal result is no longer available.");}
+    }
+    private void repositoryProbeTask(String indexId,JSONObject index){
+        LinearLayout form=form();form.addView(text("Control derives typed boundary and paired-input cases, then observes the original pure source. This does not establish intended correctness. No original files are changed.",14,DesignSystem.MUTED,false));
+        EditText objective=editor("Focus objective (optional)",true);form.addView(objective);
+        new AlertDialog.Builder(this).setTitle("Explore original source behavior").setView(form).setNegativeButton("Cancel",null).setPositiveButton("Explore",(d,w)->{
+            perform(()->new JSONObject().put("id",runtime.submitRepositoryProbe(indexId,index.getString("snapshotDigest"),objective.getText().toString().strip())),r->{select("Work");toast("Original source exploration queued");refresh();});
+        }).show();
     }
     private void repositoryMaintenanceTask(String indexId,JSONObject index){
         LinearLayout form=form();form.addView(text("Describe what needs fixing, or leave this blank to assess every mapped source function. Control will follow candidate source callers and recover original contracts. The original repository stays unchanged.",14,DesignSystem.MUTED,false));

@@ -1,0 +1,457 @@
+{
+  "actualChatPhraseMeaning": {
+    "assessmentSha256": "43cbae90f8c8912b6313017e26b8160834238d71e5a124bfba25a946da7e4d71",
+    "candidates": [
+      {
+        "endTokenExclusive": 7,
+        "fitNegativeSpans": 0,
+        "fitPositiveSpans": 173,
+        "matchedContextFeatures": 1,
+        "meaningEstablished": false,
+        "normalizedPhrase": "of course",
+        "originalSurface": "of course",
+        "score": 8.054840221100818,
+        "sentenceTokenOffset": 0,
+        "sourceSenseHypotheses": {
+          "assessmentSha256": "8e34dcff1f7594e2fc1acae78a26df0d9ef5eee1239cb00ff51fe1b42b975e71",
+          "candidateCount": 1,
+          "externalModel": false,
+          "goldLemmaOrPosAtInference": false,
+          "lexicalBaseline": "00039019-r",
+          "meaningEstablished": false,
+          "modelSha256": "ec1e308524beab0064e20088bb0c95f769b89341f1a4e86f07274aa0821f72b0",
+          "schema": "asterion.control.original-phrase-sense-hypotheses/1",
+          "state": "ranked-hypotheses",
+          "topCandidates": [
+            {
+              "fitAnnotations": 96,
+              "matchedContextFeatures": 3,
+              "meaningEstablished": false,
+              "originalSenseOrdinal": 0,
+              "score": 0,
+              "synset": "00039019-r"
+            }
+          ]
+        },
+        "sourceSpan": [
+          26,
+          35
+        ],
+        "sourceTokenIds": [
+          6,
+          7
+        ],
+        "startToken": 5
+      }
+    ],
+    "externalModel": false,
+    "generalUnderstandingQualified": false,
+    "held": {
+      "admitted": 1213,
+      "alpha": 1,
+      "correct": 1072,
+      "f1": 0.5436105476673428,
+      "logitThreshold": 0.4,
+      "minimumFitPositives": 1,
+      "originalPositiveSpans": 2731,
+      "precision": 0.8837592745259687,
+      "recall": 0.3925302087147565
+    },
+    "heldBaseline": {
+      "admitted": 1621,
+      "alpha": 0,
+      "correct": 1139,
+      "f1": 0.5234375,
+      "logitThreshold": 0,
+      "minimumFitPositives": 0,
+      "originalPositiveSpans": 2731,
+      "precision": 0.702652683528686,
+      "recall": 0.4170633467594288
+    },
+    "heldParametersUpdated": false,
+    "meaningEstablished": false,
+    "modelSha256": "92eefeb7fc195d3317790811faa22755941927c7eb1ac3572298e4af2bc18f49",
+    "originalSourceArchiveSha256": "9315f7bbd0515b7e75dc51c915ab05da736346968d4466f9e93bba9f1eaf5cac",
+    "schema": "asterion.control.original-phrase-boundary-hypotheses/1",
+    "sourcePartitionSha256": "786e028e4c36dc477ae045a2c2b7b73021fe75fd6e5f35f7929a715fe8b2c94e"
+  },
+  "actualInterfaces": {
+    "control-original-phrase-meaning-jni": {
+      "actualNativeKernel": true,
+      "androidDeviceExecuted": false,
+      "exitCode": 0,
+      "nativeLibrarySha256": "21d7e3276dd02045bbe701c5804df2568bd368f9a33cf8787ab135216e2fa3fe",
+      "sourcesUnchangedDuringExecution": true,
+      "stdout": "{\"androidDeviceExecuted\":false,\"checks\":9,\"scope\":\"original source multiword boundary evidence in native language analysis and Chat\",\"actualNativeKernel\":true,\"ok\":true}\n"
+    },
+    "control-source-behavior-work-jni": {
+      "actualNativeKernel": true,
+      "androidDeviceExecuted": false,
+      "exitCode": 0,
+      "nativeLibrarySha256": "21d7e3276dd02045bbe701c5804df2568bd368f9a33cf8787ab135216e2fa3fe",
+      "sourcesUnchangedDuringExecution": true,
+      "stdout": "{\"androidDeviceExecuted\":false,\"checks\":35,\"scope\":\"original source-derived behavior observations without tests through retained Work\",\"actualNativeKernel\":true,\"ok\":true}\n"
+    }
+  },
+  "androidDeviceExecuted": false,
+  "generalEngineeringQualified": false,
+  "generalLanguageQualified": false,
+  "nativeSuite": {
+    "failed": 0,
+    "ignored": 4,
+    "passed": 182
+  },
+  "originalPhraseNativeParity": {
+    "baselineCorrect": 245,
+    "baselineCovered": 294,
+    "boundaryAdmittedTrueSpans": 434,
+    "externalModel": false,
+    "originalAnnotatedMultiwordTargets": 1208,
+    "senseCorrect": 351,
+    "senseCovered": 428
+  },
+  "publicationAuthorized": false,
+  "schema": "asterion.control.source-probes-and-phrase-learning-assessment/1",
+  "sourceBehavior": {
+    "compositionHypotheses": [
+      {
+        "actualRuntimeDependencyEstablished": false,
+        "consumer": {
+          "language": "kotlin",
+          "parameterTypes": [
+            "Account",
+            "Boolean"
+          ],
+          "path": "src/main/kotlin/app/Reserve.kt",
+          "symbol": "canReserve"
+        },
+        "consumerParameter": "approved",
+        "observedProducerOutputDigest": "808ca5879982798e7c38e41b3e7b9b69e31b49929c6ab5109a3f69406fa8a794",
+        "observedProducerProbeId": "20bf4d0422fc17c73a24e85916fb5f2fe9a3bc756b90e170fd4f0fe62bce415c",
+        "producer": {
+          "language": "kotlin",
+          "parameterTypes": [
+            "Boolean",
+            "Boolean"
+          ],
+          "path": "src/main/kotlin/app/Inventory.kt",
+          "symbol": "available"
+        },
+        "typeCompatible": true
+      },
+      {
+        "actualRuntimeDependencyEstablished": false,
+        "consumer": {
+          "language": "kotlin",
+          "parameterTypes": [
+            "Boolean"
+          ],
+          "path": "src/main/kotlin/app/Reserve.kt",
+          "symbol": "decision"
+        },
+        "consumerParameter": "active",
+        "observedProducerOutputDigest": "808ca5879982798e7c38e41b3e7b9b69e31b49929c6ab5109a3f69406fa8a794",
+        "observedProducerProbeId": "20bf4d0422fc17c73a24e85916fb5f2fe9a3bc756b90e170fd4f0fe62bce415c",
+        "producer": {
+          "language": "kotlin",
+          "parameterTypes": [
+            "Boolean",
+            "Boolean"
+          ],
+          "path": "src/main/kotlin/app/Inventory.kt",
+          "symbol": "available"
+        },
+        "typeCompatible": true
+      },
+      {
+        "actualRuntimeDependencyEstablished": false,
+        "consumer": {
+          "language": "kotlin",
+          "parameterTypes": [
+            "Account",
+            "Boolean"
+          ],
+          "path": "src/main/kotlin/app/Reserve.kt",
+          "symbol": "respond"
+        },
+        "consumerParameter": "approved",
+        "observedProducerOutputDigest": "808ca5879982798e7c38e41b3e7b9b69e31b49929c6ab5109a3f69406fa8a794",
+        "observedProducerProbeId": "20bf4d0422fc17c73a24e85916fb5f2fe9a3bc756b90e170fd4f0fe62bce415c",
+        "producer": {
+          "language": "kotlin",
+          "parameterTypes": [
+            "Boolean",
+            "Boolean"
+          ],
+          "path": "src/main/kotlin/app/Inventory.kt",
+          "symbol": "available"
+        },
+        "typeCompatible": true
+      },
+      {
+        "actualRuntimeDependencyEstablished": false,
+        "consumer": {
+          "language": "kotlin",
+          "parameterTypes": [
+            "Boolean",
+            "Boolean"
+          ],
+          "path": "src/main/kotlin/app/Inventory.kt",
+          "symbol": "available"
+        },
+        "consumerParameter": "inStock",
+        "observedProducerOutputDigest": "808ca5879982798e7c38e41b3e7b9b69e31b49929c6ab5109a3f69406fa8a794",
+        "observedProducerProbeId": "00761ac8547b28f9bddf76263527545c1ad056937874ecf2be04c684a5693124",
+        "producer": {
+          "language": "kotlin",
+          "parameterTypes": [
+            "Account",
+            "Boolean"
+          ],
+          "path": "src/main/kotlin/app/Reserve.kt",
+          "symbol": "canReserve"
+        },
+        "typeCompatible": true
+      },
+      {
+        "actualRuntimeDependencyEstablished": false,
+        "consumer": {
+          "language": "kotlin",
+          "parameterTypes": [
+            "Boolean",
+            "Boolean"
+          ],
+          "path": "src/main/kotlin/app/Inventory.kt",
+          "symbol": "available"
+        },
+        "consumerParameter": "reserved",
+        "observedProducerOutputDigest": "808ca5879982798e7c38e41b3e7b9b69e31b49929c6ab5109a3f69406fa8a794",
+        "observedProducerProbeId": "00761ac8547b28f9bddf76263527545c1ad056937874ecf2be04c684a5693124",
+        "producer": {
+          "language": "kotlin",
+          "parameterTypes": [
+            "Account",
+            "Boolean"
+          ],
+          "path": "src/main/kotlin/app/Reserve.kt",
+          "symbol": "canReserve"
+        },
+        "typeCompatible": true
+      },
+      {
+        "actualRuntimeDependencyEstablished": false,
+        "consumer": {
+          "language": "kotlin",
+          "parameterTypes": [
+            "Boolean"
+          ],
+          "path": "src/main/kotlin/app/Reserve.kt",
+          "symbol": "decision"
+        },
+        "consumerParameter": "active",
+        "observedProducerOutputDigest": "808ca5879982798e7c38e41b3e7b9b69e31b49929c6ab5109a3f69406fa8a794",
+        "observedProducerProbeId": "00761ac8547b28f9bddf76263527545c1ad056937874ecf2be04c684a5693124",
+        "producer": {
+          "language": "kotlin",
+          "parameterTypes": [
+            "Account",
+            "Boolean"
+          ],
+          "path": "src/main/kotlin/app/Reserve.kt",
+          "symbol": "canReserve"
+        },
+        "typeCompatible": true
+      },
+      {
+        "actualRuntimeDependencyEstablished": false,
+        "consumer": {
+          "language": "kotlin",
+          "parameterTypes": [
+            "Account",
+            "Boolean"
+          ],
+          "path": "src/main/kotlin/app/Reserve.kt",
+          "symbol": "respond"
+        },
+        "consumerParameter": "approved",
+        "observedProducerOutputDigest": "808ca5879982798e7c38e41b3e7b9b69e31b49929c6ab5109a3f69406fa8a794",
+        "observedProducerProbeId": "00761ac8547b28f9bddf76263527545c1ad056937874ecf2be04c684a5693124",
+        "producer": {
+          "language": "kotlin",
+          "parameterTypes": [
+            "Account",
+            "Boolean"
+          ],
+          "path": "src/main/kotlin/app/Reserve.kt",
+          "symbol": "canReserve"
+        },
+        "typeCompatible": true
+      }
+    ],
+    "entrySummary": [
+      {
+        "entry": {
+          "language": "kotlin",
+          "parameterTypes": [
+            "Boolean",
+            "Boolean"
+          ],
+          "path": "src/main/kotlin/app/Inventory.kt",
+          "symbol": "available"
+        },
+        "inputProjection": {
+          "schema": "asterion.control.source-input-projection/1",
+          "shape": {
+            "additional": false,
+            "fields": {
+              "inStock": {
+                "kind": "boolean"
+              },
+              "reserved": {
+                "kind": "boolean"
+              }
+            },
+            "kind": "record"
+          },
+          "sourceLanguage": "kotlin"
+        },
+        "observations": 4,
+        "sourceClosure": [
+          {
+            "path": "src/main/kotlin/app/Inventory.kt",
+            "sourceSha256": "0e8173afbf78660f052a8431d8c9ceceb92bdfb8d06c999fb8a9aaceab9359f5"
+          }
+        ]
+      },
+      {
+        "entry": {
+          "language": "kotlin",
+          "parameterTypes": [
+            "Account",
+            "Boolean"
+          ],
+          "path": "src/main/kotlin/app/Reserve.kt",
+          "symbol": "canReserve"
+        },
+        "inputProjection": {
+          "schema": "asterion.control.source-input-projection/1",
+          "shape": {
+            "additional": false,
+            "fields": {
+              "account": {
+                "additional": false,
+                "fields": {
+                  "active": {
+                    "kind": "boolean"
+                  },
+                  "verified": {
+                    "kind": "boolean"
+                  }
+                },
+                "kind": "record"
+              },
+              "approved": {
+                "kind": "boolean"
+              }
+            },
+            "kind": "record"
+          },
+          "sourceLanguage": "kotlin"
+        },
+        "observations": 8,
+        "sourceClosure": [
+          {
+            "path": "src/main/kotlin/model/Account.kt",
+            "sourceSha256": "62b981ed1e1a9a0b86c8e111460f96dfa34403e268e8ff7667045fb09a17ecd0"
+          },
+          {
+            "path": "src/main/kotlin/app/Reserve.kt",
+            "sourceSha256": "707dd15b7eeed9af3677619f72a4ddad792e0574e869611d10de074bec2ecc09"
+          }
+        ]
+      },
+      {
+        "entry": {
+          "language": "kotlin",
+          "parameterTypes": [
+            "Boolean"
+          ],
+          "path": "src/main/kotlin/app/Reserve.kt",
+          "symbol": "decision"
+        },
+        "inputProjection": {
+          "schema": "asterion.control.source-input-projection/1",
+          "shape": {
+            "additional": false,
+            "fields": {
+              "active": {
+                "kind": "boolean"
+              }
+            },
+            "kind": "record"
+          },
+          "sourceLanguage": "kotlin"
+        },
+        "observations": 2,
+        "sourceClosure": [
+          {
+            "path": "src/main/kotlin/app/Reserve.kt",
+            "sourceSha256": "707dd15b7eeed9af3677619f72a4ddad792e0574e869611d10de074bec2ecc09"
+          }
+        ]
+      },
+      {
+        "entry": {
+          "language": "kotlin",
+          "parameterTypes": [
+            "Account",
+            "Boolean"
+          ],
+          "path": "src/main/kotlin/app/Reserve.kt",
+          "symbol": "respond"
+        },
+        "inputProjection": {
+          "schema": "asterion.control.source-input-projection/1",
+          "shape": {
+            "additional": false,
+            "fields": {
+              "account": {
+                "additional": false,
+                "fields": {
+                  "active": {
+                    "kind": "boolean"
+                  },
+                  "verified": {
+                    "kind": "boolean"
+                  }
+                },
+                "kind": "record"
+              },
+              "approved": {
+                "kind": "boolean"
+              }
+            },
+            "kind": "record"
+          },
+          "sourceLanguage": "kotlin"
+        },
+        "observations": 8,
+        "sourceClosure": [
+          {
+            "path": "src/main/kotlin/model/Account.kt",
+            "sourceSha256": "62b981ed1e1a9a0b86c8e111460f96dfa34403e268e8ff7667045fb09a17ecd0"
+          },
+          {
+            "path": "src/main/kotlin/app/Reserve.kt",
+            "sourceSha256": "707dd15b7eeed9af3677619f72a4ddad792e0574e869611d10de074bec2ecc09"
+          }
+        ]
+      }
+    ],
+    "existingTestFiles": 0,
+    "independentIntendedCorrectnessEstablished": false,
+    "observedOriginalComputations": 22
+  },
+  "sourceRevision": "d452f9b78de47c6ced37610113b7caedba6b1b00",
+  "sourceTree": "c39dc8011b06e0eb4d562bffd3d365facb00bada"
+}
