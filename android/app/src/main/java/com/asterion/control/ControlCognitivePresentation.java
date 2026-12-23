@@ -468,7 +468,16 @@ public final class ControlCognitivePresentation {
                         (Boolean.TRUE.equals(failed.opt("computed"))?", but failed the next checked criterion.":", but the next criterion could not be computed.");
                 }
             }
-            message+=" This does not establish that the goal is impossible. No action was performed.";
+            JSONArray observed=need.optJSONArray("observedOutputIndices"),missing=need.optJSONArray("unresolvedOutputIndices");
+            if(observed!=null&&missing!=null&&observed.length()>0&&missing.length()>0)message+=" I found candidates for "+observed.length()+" of "+(observed.length()+missing.length())+" requested outputs, but haven’t established the full set.";
+            JSONArray typed=need.optJSONArray("typedArgumentNeeds");java.util.LinkedHashSet<String> required=new java.util.LinkedHashSet<>();
+            for(int i=0;typed!=null&&i<typed.length()&&required.size()<3;i++){
+                JSONObject row=typed.optJSONObject(i),shape=row==null?null:row.optJSONObject("sourceInputShape");if(shape==null||!Boolean.FALSE.equals(row.opt("observationEstablished")))continue;
+                String name=row.optString("parameterPath"),type=switch(shape.optString("kind")) {case "string"->"text";case "boolean"->"true-or-false value";case "integer","unsignedInteger","number"->"number";case "record","array"->"structured value";default->"matching source value";};
+                if(!name.isBlank())required.add(type+" for "+term(name));
+            }
+            if(!required.isEmpty())message+=" Retained source mechanisms still lack "+String.join(", ",required)+".";
+            message+=" This does not establish that the goal is impossible. No external action was performed.";
         }else if("linguistic-acquisition-required".equals(kind)){
             JSONObject plan=result.optJSONObject("capabilityPlans");JSONArray objectives=plan==null?null:plan.optJSONArray("learningObjectives");
             java.util.LinkedHashSet<String> surfaces=new java.util.LinkedHashSet<>();

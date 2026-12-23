@@ -27,6 +27,21 @@ mod goal_search;
 #[path="language/integration.rs"] mod integration;
 #[path="language/document.rs"] mod document;
 
+/// Retain the actually witnessed correspondence between a lexical meaning and
+/// a compatible semantic recipe. A newly acquired lexical meaning without a
+/// joint source witness keeps all interpretations rather than being guessed.
+/// Shared source works, polysemy and multiple equally witnessed recipes remain
+/// ambiguous. A unique recipe needs no lexical restriction.
+fn lexical_recipe_allows(model:&LanguageModel,rule:&str,recipe:usize,features:&Features,lexeme:Option<&str>,meaning:Option<&Value>)->bool{
+    let (Some(lexeme),Some(meaning))=(lexeme,meaning)else{return true};
+    let Some(rows)=model.rule_meanings.get(rule)else{return false};
+    let works=model.lexical_meanings.get(lexeme).into_iter().flatten().filter(|row|&row.value==meaning)
+        .flat_map(|row|row.sources.iter()).filter(|source|model.source_works.contains(source)).collect::<std::collections::BTreeSet<_>>();
+    if works.is_empty(){return true;}
+    let compatible=|row:&Correspondence|row.features.iter().all(|(key,value)|features.get(key)==Some(value));
+    let witnessed=|row:&Correspondence|row.sources.iter().any(|source|works.contains(source));
+    !rows.iter().any(|row|compatible(row)&&witnessed(row))||rows.get(recipe).is_some_and(witnessed)
+}
 pub type Features = BTreeMap<String, String>;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -327,6 +342,7 @@ fn verify_tree(model:&LanguageModel,tree:&Value)->Result<Value,String>{
             if !model.lexical_meanings.get(lexeme).is_some_and(|rows|rows.iter().any(|r|&r.value==meaning)){return Err("E_LANGUAGE_PROOF: lexical meaning has no acquisition evidence".into());}
             Some(meaning)
         };
+        if !lexical_recipe_allows(model,rule_id,recipe,&features,node["lexeme"].as_str(),lexical){return Err("E_LANGUAGE_PROOF: lexical meaning and semantic recipe lack their witnessed joint source".into());}
         meanings.insert(id.into(),instantiate(&correspondence.value,&children,lexical)?);
     }
     meanings.get(text(tree,"root")?).cloned().ok_or("E_LANGUAGE_PROOF: semantic root missing".into())

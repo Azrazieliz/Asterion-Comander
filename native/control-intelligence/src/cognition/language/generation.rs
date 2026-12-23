@@ -313,6 +313,7 @@ fn step(state:&mut State,task:Task,model:&LanguageModel,lexicon:&[Choice],reques
             // semantic feature conditions. Reject an unlicensed branch here,
             // before it can replace a valid derivation or abort final replay.
             if correspondence.features.iter().any(|(key,value)|features.get(key)!=Some(value)){return Ok(());}
+            if !lexical_recipe_allows(model,text(rule,"id")?,construction.recipe,&features,construction.lexical.as_ref().map(|c|c.lexeme.as_str()),construction.lexical.as_ref().map(|c|&c.meaning)){return Ok(());}
             let meanings=construction.children.iter().map(|(role,goal)|(role.clone(),state.goals[*goal].meaning.clone())).collect::<BTreeMap<_,_>>();
             if !ordering::allows(model,text(rule,"category")?,&features,&correspondence.value,&meanings){return Ok(());}
             if !complete_child_yields(state,construction,&choices,rule)?{return Ok(());}

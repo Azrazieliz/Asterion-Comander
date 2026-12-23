@@ -86,7 +86,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
 fn goal_template_catalog(discourse:&Value)->Vec<&Value>{
     let mut result=Vec::new();let mut seen=BTreeSet::new();
     for template in std::iter::once(&discourse["lastGoalTemplate"]).chain(discourse["earlierGoalTemplates"].as_array().into_iter().flatten().rev()){
-        if template["schema"]=="asterion.control.grounded-goal-template/1"{
+        if matches!(template["schema"].as_str(),Some("asterion.control.grounded-goal-template/1"|"asterion.control.grounded-goal-template/2")){
             if let Some(pin)=template["digest"].as_str(){if !pin.is_empty()&&seen.insert(pin.to_owned()){result.push(template);}}
         }
     }
@@ -96,7 +96,7 @@ fn same_template_structure(a:&Value,b:&Value)->bool{
     a["inputCount"]==b["inputCount"]&&a["steps"]==b["steps"]&&a["resultPath"]==b["resultPath"]
 }
 fn retain_goal_template(discourse:&mut Value,template:&Value){
-    if template["schema"]!="asterion.control.grounded-goal-template/1"{return;}
+    if !matches!(template["schema"].as_str(),Some("asterion.control.grounded-goal-template/1"|"asterion.control.grounded-goal-template/2")){return;}
     let mut earlier=goal_template_catalog(discourse).into_iter().cloned().collect::<Vec<_>>();
     earlier.retain(|candidate|candidate["digest"]!=template["digest"]&&!same_template_structure(candidate,template));
     // The catalog helper reads older entries newest-first; persist oldest-first.
@@ -1066,16 +1066,17 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if parent>=limit{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(1)});return Ok(());}
             let mut request=json!({"operation":"cognition.language.solve_grounded_goal","model":s.model,"inputs":s.meaning["inputs"],
                 "sourceRoot":s.source,"grant":{"steps":grant["work"].as_u64().unwrap_or(10000),"memoryBytes":limit-parent}});
-            for field in ["target","criterion","criteria"]{if let Some(value)=s.meaning.get(field){request[field]=value.clone();}}
+            for field in ["target","criterion","criteria","targets"]{if let Some(value)=s.meaning.get(field){request[field]=value.clone();}}
             let catalog=goal_template_catalog(&s.discourse);
             let reuse_pending=s.pending.as_ref().is_some_and(|p|p["schema"]=="asterion.control.grounded-goal-reuse/1");
             let active=s.meaning["activeGoalTemplate"].as_str();
             let tried=s.meaning["attemptedGoalTemplates"].as_array();
+            let multi=s.meaning.get("targets").is_some();let applicable=|t:&Value|if multi{t["schema"]=="asterion.control.grounded-goal-template/2"&&t["outputs"].as_array().map(Vec::len)==s.meaning["targets"].as_array().map(Vec::len)}else{t["schema"]=="asterion.control.grounded-goal-template/1"};
             let template=if reuse_pending{
                 catalog.iter().copied().find(|t|active.is_some_and(|pin|t["digest"]==pin))
                     .or_else(||if active.is_none(){catalog.first().copied()}else{None})
             }else if s.pending.is_none()&&s.meaning["reuseAttempted"]!=true{
-                catalog.iter().copied().find(|t|t["inputCount"].as_u64()==s.meaning["inputs"].as_array().map(|v|v.len()as u64)&&
+                catalog.iter().copied().find(|t|applicable(t)&&t["inputCount"].as_u64()==s.meaning["inputs"].as_array().map(|v|v.len()as u64)&&
                     !tried.is_some_and(|pins|pins.contains(&t["digest"])))
             }else{None};
             if reuse_pending&&template.is_none(){return Err("E_REVISION: active source template no longer retained".into());}
@@ -1111,7 +1112,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     "reusedTemplate":result["reusedTemplate"],"reusableTemplate":result["reusableTemplate"],
                     "executionObserved":result["discoveredComposition"].as_array().is_some_and(|p|!p.is_empty()),"externalEffectsAuthorized":false});
                 grounded_output(s,value,roots,answers)?;
-                if result["reusableTemplate"]["schema"]=="asterion.control.grounded-goal-template/1"{
+                if matches!(result["reusableTemplate"]["schema"].as_str(),Some("asterion.control.grounded-goal-template/1"|"asterion.control.grounded-goal-template/2")){
                     retain_goal_template(&mut s.discourse,&result["reusableTemplate"]);
                 }
             }else{
@@ -1613,7 +1614,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if focus_query["act"]=="count-query"{focus_query["act"]=json!("query");}
         json!({"source":s.source,"meaning":focus_query,"focus":focus,"labels":dialogue::labels(&s)})
     }else{s.discourse.clone()};
-    if s.discourse["lastGoalTemplate"]["schema"]=="asterion.control.grounded-goal-template/1"&&discourse.is_object()&&discourse.get("lastGoalTemplate").is_none(){
+    if matches!(s.discourse["lastGoalTemplate"]["schema"].as_str(),Some("asterion.control.grounded-goal-template/1"|"asterion.control.grounded-goal-template/2"))&&discourse.is_object()&&discourse.get("lastGoalTemplate").is_none(){
         discourse["lastGoalTemplate"]=s.discourse["lastGoalTemplate"].clone();
         if let Some(earlier)=s.discourse.get("earlierGoalTemplates"){discourse["earlierGoalTemplates"]=earlier.clone();}
     }

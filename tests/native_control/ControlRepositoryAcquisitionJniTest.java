@@ -60,6 +60,13 @@ public final class ControlRepositoryAcquisitionJniTest {
             .put("partition",partition).put("language","en").put("text",literal).put("events",new JSONArray())
             .put("tree",new JSONObject().put("root","objective").put("nodes",new JSONArray().put(entity).put(root)));
     }
+    private static JSONObject finishNativeGoal(JSONObject request)throws Exception{
+        JSONObject q=new JSONObject(request.toString());for(int i=0;i<2000;i++){
+            JSONObject result=q.has("checkpoint")?NativeControlKernel.callAuthenticatedContinuation(q):NativeControlKernel.call(q);
+            if(!"suspended".equals(result.opt("state")))return result;
+            q.put("checkpoint",result.getJSONObject("checkpoint"));
+        }throw new AssertionError("Finite native goal did not settle across renewable grants");
+    }
     private static void retainedJavaNamespace(ControlCognitionRuntime runtime)throws Exception{
         var main=source(runtime,"java/app/Main.java",null,"package app;\nimport actual.pkg.\n Service;\nclass Main { int run(){ return Service.resolve(2); } static String tag(boolean ready,String name){ final String base=Service.label(ready); if(name.isEmpty()) return base.concat(\"unknown\"); return base+name; } }");
         var service=source(runtime,"java/source/Service.java",null,"package actual.pkg; public class Service { static int resolve(int n){return n;} static long resolve(long n){return n;} public static String label(boolean on){return on?\"on:\":\"off:\";} }");
@@ -102,6 +109,19 @@ public final class ControlRepositoryAcquisitionJniTest {
         check("completed".equals(valid.opt("state"))&&"off:Delta".equals(valid.opt("result")),"Actual acquired Java source concept did not solve a new input");
         application.put("input",new JSONObject().put("ready","false").put("name","Delta"));JSONObject invalid=NativeControlKernel.call(application);
         check("unresolved".equals(invalid.opt("state"))&&!invalid.getBoolean("executionPerformed")&&"source-input-projection".equals(invalid.getJSONObject("blocker").getString("kind")),"Acquired source program executed an input outside its original typed projection");
+        JSONObject goal=new JSONObject().put("operation","cognition.language.solve_grounded_goal").put("model",model)
+            .put("inputs",new JSONArray().put(19).put(true).put(false).put("North").put("Star"))
+            .put("targets",new JSONArray().put("on:North").put("off:Star")).put("sourceRoot","original-owner-compound-objective")
+            .put("grant",new JSONObject().put("steps",10000).put("executionSteps",128).put("memoryBytes",256L<<20));
+        JSONObject solved=finishNativeGoal(goal);
+        check("goal-achieved".equals(solved.opt("state"))&&solved.getJSONArray("result").toString().equals(goal.getJSONArray("targets").toString())&&solved.getJSONObject("replayEvidence").getBoolean("allOutputsIndependentlyVerified"),"Native JNI multi-output objective did not solve and replay both original source computations: "+solved.opt("state")+" / "+solved.opt("result")+" / "+solved.opt("blocker")+" / "+solved.opt("progress"));
+        JSONObject reuse=new JSONObject(goal.toString()).put("operation","cognition.language.reuse_grounded_goal").put("template",solved.getJSONObject("reusableTemplate"))
+            .put("inputs",new JSONArray().put(29).put(true).put(false).put("East").put("Wind")).put("targets",new JSONArray().put("on:East").put("off:Wind")).put("sourceRoot","new-owner-compound-objective");
+        JSONObject rebound=finishNativeGoal(reuse);
+        check("goal-achieved".equals(rebound.opt("state"))&&rebound.getBoolean("reusedTemplate")&&rebound.getJSONArray("result").toString().equals(reuse.getJSONArray("targets").toString()),"Actual JNI multi-output template did not independently replay new source input values");
+        JSONObject missing=new JSONObject(goal.toString()).put("inputs",new JSONArray().put(11).put(22));missing.remove("targets");missing.put("target","unavailable");
+        JSONObject gap=finishNativeGoal(missing);
+        check("unresolved".equals(gap.opt("state"))&&gap.getJSONObject("acquisitionObjective").getJSONArray("typedArgumentNeeds").length()>0&&!gap.getBoolean("objectiveComplete"),"Typed native objective did not retain the actual missing source input requirement");
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",service.sourceId()));
         check(!admission.lease().current()&&!runtime.repositoryGroundingBases("Repository integration").toString().contains(learnedId),"Revoking a Java source retained its reviewed namespace or acquired mechanism lease");
     }

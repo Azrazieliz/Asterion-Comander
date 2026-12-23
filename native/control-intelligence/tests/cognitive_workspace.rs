@@ -1130,7 +1130,12 @@ fn native_goal_search_discovers_a_composition_of_independently_grounded_operatio
             {"id":"objective","category":"utterance","features":features,"children":[{"role":"object","id":"entity"}],"lexeme":format!("goal-verb:{}",verb.to_lowercase()),"lemma":verb.to_lowercase(),"language":"en","lexicalFeatures":features,"lexicalSpan":[0,ve],"spans":[[0,end]],
             "meaning":{"act":"discover-composition","inputs":[entity],"target":{"kind":"archive","previousTask":"review","payload":entity}},"lexicalMeaning":"archive","semanticAlignment":{"/inputs/0":"object","/target/kind":"$lexical","/target/payload":"object"}}]}})
     };
-    let language=dispatch(json!({"operation":"cognition.language.acquire","observations":[annotated("a","Archive","Alpha","fit"),annotated("b","Prepare","Beta","fit"),annotated("held","Archive","Beta","selection")],
+    let compound=|id:&str,item:&str,partition:&str|{
+        let mut sample=annotated(id,"Complete",item,partition);let entity=item.to_ascii_lowercase();let root=&mut sample["tree"]["nodes"][1];
+        root["lexicalMeaning"]=json!("complete");root["meaning"]=json!({"act":"discover-composition","objectiveKind":"complete","inputs":[entity],"targets":[{"task":"review","item":entity},{"kind":"archive","previousTask":"review","payload":entity}]});
+        root["semanticAlignment"]=json!({"/objectiveKind":"$lexical","/inputs/0":"object","/targets/0/item":"object","/targets/1/payload":"object"});sample
+    };
+    let language=dispatch(json!({"operation":"cognition.language.acquire","observations":[annotated("a","Archive","Alpha","fit"),annotated("b","Prepare","Beta","fit"),annotated("held","Archive","Beta","selection"),compound("compound-a","Alpha","fit"),compound("compound-b","Beta","fit"),compound("compound-held","Beta","selection")],
         "policy":{"maximumObservations":20,"minimumFitWorks":2,"minimumSelectionWorks":1,"maximumRules":100,"maximumLexemes":100,"costScale":1000,"minimumSelectionExactFraction":1.0,"grammarLimits":{"maximumNodes":512,"maximumStatesPerNode":1000,"maximumCombinations":1000000,"maximumSegments":8,"maximumTextBytes":65536}}})).unwrap();
     assert!(language["semanticSelection"].as_array().unwrap().iter().all(|row|row["exact"]==true));let mut acquired=language["model"].clone();
     for (name,form,program,first,first_output,held,held_output) in [
@@ -1162,6 +1167,15 @@ fn native_goal_search_discovers_a_composition_of_independently_grounded_operatio
     let first=finish(first,20000);assert_eq!(first["answers"]["status"],"grounded-concept-computed");
     assert_eq!(first["context"]["discourse"]["lastGoalTemplate"]["schema"],"asterion.control.grounded-goal-template/1");
     assert_eq!(first["answers"]["reusedTemplate"],false);
+    let mut compound_request=request("Complete Beta.","owner/compound-language-goal");compound_request["model"]=acquired.clone();
+    let compound_first=finish(compound_request,20000);
+    assert_eq!(compound_first["answers"]["result"],json!([{"task":"review","item":"beta"},{"kind":"archive","previousTask":"review","payload":"beta"}]),"{}",brief(&compound_first));
+    assert_eq!(compound_first["context"]["discourse"]["lastGoalTemplate"]["schema"],"asterion.control.grounded-goal-template/2");
+    let mut compound_follow=request("Complete Alpha.","owner/compound-language-followup");compound_follow["model"]=acquired.clone();
+    for field in ["knowledge","discourse","selfModel","nativeLearning"]{compound_follow[field]=compound_first["context"][field].clone();}
+    let compound_follow=finish(compound_follow,20000);
+    assert_eq!(compound_follow["answers"]["result"],json!([{"task":"review","item":"alpha"},{"kind":"archive","previousTask":"review","payload":"alpha"}]),"{}",brief(&compound_follow));
+    assert_eq!(compound_follow["answers"]["reusedTemplate"],true);assert_eq!(compound_follow["grounding"]["worldEffectsExecuted"],false);
     let mut alternate=json!({"operation":"cognition.language.solve_grounded_goal","model":acquired,"inputs":["alpha"],
         "target":{"task":"review","item":"alpha"},"sourceRoot":"owner/other-grounded-objective","grant":{"steps":32,"executionSteps":128,"memoryBytes":256<<20}});
     let alternate=loop{let r=dispatch(alternate.clone()).unwrap();if r["state"]!="suspended"{break r;}alternate["checkpoint"]=r["checkpoint"].clone();};
@@ -1528,4 +1542,14 @@ fn typed_acquired_source_argument_domains_drive_resumable_unfamiliar_goal_search
     let mut result=Value::Null;for _ in 0..1500{let r=dispatch(q.clone()).unwrap();if r["state"]!="suspended"{result=r;break;}q["checkpoint"]=r["checkpoint"].clone();}
     assert_eq!(result["state"],"goal-achieved","{}",result["progress"]);assert_eq!(result["result"],"northstar");assert_eq!(result["independentReplayVerified"],true);
     assert!(result["progress"]["typedDomainReferencesRejected"].as_u64().unwrap()>0);assert_eq!(result["progress"]["inapplicableTrials"],0);assert_eq!(result["externalEffectsAuthorized"],false);
+    let mut q=json!({"operation":"cognition.language.solve_grounded_goal","model":m,"inputs":[19,true,false,"north","star"],"targets":["northstar","starnorth","north"],"sourceRoot":"new-goal/compound","grant":{"steps":1,"executionSteps":32,"memoryBytes":256<<20}});
+    let mut multi=Value::Null;for _ in 0..3000{let r=dispatch(q.clone()).unwrap();if r["state"]!="suspended"{multi=r;break;}q["checkpoint"]=r["checkpoint"].clone();}
+    assert_eq!(multi["state"],"goal-achieved","{}",multi["progress"]);assert_eq!(multi["result"],json!(["northstar","starnorth","north"]));
+    assert_eq!(multi["replayEvidence"]["allOutputsIndependentlyVerified"],true);assert_eq!(multi["replayEvidence"]["outputReceipts"][2]["derived"],false);
+    assert_eq!(multi["independentReplayVerified"],true);assert_eq!(multi["externalEffectsAuthorized"],false);
+    assert_eq!(multi["reusableTemplate"]["schema"],"asterion.control.grounded-goal-template/2");
+    let mut next=json!({"operation":"cognition.language.reuse_grounded_goal","model":m,"inputs":[29,true,false,"east","wind"],"targets":["eastwind","windeast","east"],"sourceRoot":"new-goal/rebound-compound","template":multi["reusableTemplate"],"grant":{"steps":1,"executionSteps":32,"memoryBytes":256<<20}});
+    let mut reused=Value::Null;for _ in 0..1000{let r=dispatch(next.clone()).unwrap();if r["state"]!="suspended"{reused=r;break;}next["checkpoint"]=r["checkpoint"].clone();}
+    assert_eq!(reused["state"],"goal-achieved","{}",reused);assert_eq!(reused["result"],json!(["eastwind","windeast","east"]));assert_eq!(reused["reusedTemplate"],true);
+    assert_eq!(reused["replayEvidence"]["allOutputsIndependentlyVerified"],true);assert_eq!(reused["originEvidenceIsNewProof"],false);
 }

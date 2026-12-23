@@ -48,6 +48,11 @@ fn projected_modes(shape:&Value)->Vec<Mode>{
     if shape["kind"]=="union"{return shape["options"].as_array().into_iter().flatten().flat_map(projected_modes).collect();}
     match projected_shape(shape){InputShape::Object(fields) if fields.values().all(|v|matches!(v,InputShape::Slot))=>vec![Mode::Fields(fields.into_keys().collect())],InputShape::Object(fields)=>vec![Mode::Structure(InputShape::Object(fields))],_=>vec![Mode::Whole]}
 }
+fn slot_names(mode:&Mode)->Vec<String>{
+    fn walk(s:&InputShape,path:&mut Vec<String>,out:&mut Vec<String>){match s{InputShape::Slot=>out.push(if path.is_empty(){"input".into()}else{path.join(".")}),
+        InputShape::Object(fields)=>for(k,v)in fields{path.push(k.clone());walk(v,path,out);path.pop();},InputShape::Array(items)=>for(i,v)in items.iter().enumerate(){path.push(i.to_string());walk(v,path,out);path.pop();}}}
+    match mode{Mode::Whole=>vec!["input".into()],Mode::Fields(fields)=>fields.clone(),Mode::Constant=>vec![],Mode::Structure(shape)=>{let mut out=vec![];walk(shape,&mut vec![],&mut out);out}}
+}
 fn slot_shapes(mode:&Mode,shape:&Value)->Vec<Option<Value>>{
     fn walk(s:&InputShape,root:&Value,path:&mut Vec<String>,out:&mut Vec<Option<Value>>){match s{
         InputShape::Slot=>out.push(shape_at(root,path)),InputShape::Object(fields)=>for(key,child)in fields{path.push(key.clone());walk(child,root,path,out);path.pop();},
@@ -121,9 +126,14 @@ impl Criterion{
     fn satisfied(&self,result:&Value)->bool{result["state"]=="completed"&&result["result"]==json!(self.expected)&&result["externalEffectsAuthorized"]==false}
 }
 #[derive(Clone,Debug)]
-enum Goal{Exact(Value),Criteria(Vec<Criterion>)}
+enum Goal{Exact(Value),Outputs(Vec<Value>),Criteria(Vec<Criterion>)}
 impl Goal{
     fn read(q:&Value,model:&LanguageModel)->Result<Self,String>{
+        if let Some(targets)=q.get("targets"){
+            if ["target","criterion","criteria"].iter().any(|k|q.get(*k).is_some()){return Err("E_INPUT: select one grounded goal specification".into());}
+            let values=targets.as_array().filter(|v|!v.is_empty()&&v.iter().all(safe_value)).ok_or("E_INPUT: ordered grounded target outputs required")?;
+            return Ok(Self::Outputs(values.clone()));
+        }
         match(q.get("target"),q.get("criterion"),q.get("criteria")){
             (Some(value),None,None) if safe_value(value)=>Ok(Self::Exact(value.clone())),
             (None,Some(criterion),None)=>Ok(Self::Criteria(vec![Criterion::read(criterion,model)?])),
@@ -138,7 +148,8 @@ impl Goal{
             _=>Err("E_INPUT: select an exact grounded goal or pinned acquired Boolean criteria".into()),
         }
     }
-    fn criteria(&self)->&[Criterion]{match self{Self::Exact(_)=>&[],Self::Criteria(values)=>values}}
+    fn criteria(&self)->&[Criterion]{match self{Self::Exact(_)|Self::Outputs(_)=>&[],Self::Criteria(values)=>values}}
+    fn outputs(&self)->&[Value]{match self{Self::Outputs(values)=>values,_=>&[]}}
     fn excluded(&self,program:&str,_evidence:&str)->bool{self.criteria().iter().any(|c|c.program==program)}
     fn matches_exact(&self,value:&Value)->bool{matches!(self,Self::Exact(target) if target==value)}
     fn criterion(&self,index:usize)->Result<&Criterion,String>{self.criteria().get(index).ok_or("E_CHECKPOINT: acquired goal criterion index".into())}
@@ -156,10 +167,13 @@ struct Search{
     schema:String,binding:String,catalog:Vec<Concept>,nodes:Vec<Node>,refs:Vec<Reference>,value_keys:BTreeMap<String,usize>,projections:Vec<Projection>,
     old_extent:usize,extent:usize,concept:usize,mode:usize,tuple:Option<Vec<usize>>,tested:BTreeSet<String>,trial:Option<Trial>,
     found:Option<usize>,replay:Option<Value>,verified:Value,work:u64,native_steps:u64,trials:u64,rejected:u64,epochs:u64,digest:String,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] found_outputs:Vec<Option<usize>>,
     #[serde(default,skip_serializing_if="Option::is_none")] domains:Option<Domains>,
     #[serde(default,skip_serializing_if="zero")] typed_examined:u64,
     #[serde(default,skip_serializing_if="zero")] typed_rejected:u64,
     #[serde(default,skip_serializing_if="zero")] typed_combinations_rejected:u64,
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")] typed_needs:BTreeMap<String,Value>,
+    #[serde(default,skip_serializing_if="BTreeSet::is_empty")] typed_possible:BTreeSet<usize>,
     #[serde(default,skip_serializing_if="Option::is_none")] check:Option<GoalCheck>,
     #[serde(default,skip_serializing_if="Option::is_none")] criterion_replay:Option<Value>,
     #[serde(default,skip_serializing_if="Value::is_null")] criterion_first:Value,
@@ -260,8 +274,10 @@ impl Search{
         if !item.registered{
             let value=self.at(&item.reference)?;let key=raw_key(value)?;
             if let Some(index)=self.value_keys.get(&key){if self.reference(*index)?!=value{return Err("E_INTEGRITY: grounded value digest collision".into());}return Ok(());}
-            let found=goal.matches_exact(value);let index=self.refs.len();self.refs.push(item.reference.clone());self.value_keys.insert(key,index);item.registered=true;
-            if found{self.found=Some(index);}else{self.projections.push(item);if !goal.criteria().is_empty(){self.check=Some(GoalCheck{reference:index,pending:None,criterion:0,receipts:vec![]});}}return Ok(());
+            let found=goal.matches_exact(value);let output_matches=goal.outputs().iter().enumerate().filter(|(_,target)|*target==value).map(|(i,_)|i).collect::<Vec<_>>();
+            let index=self.refs.len();self.refs.push(item.reference.clone());self.value_keys.insert(key,index);item.registered=true;
+            for i in output_matches{if self.found_outputs[i].is_none(){self.found_outputs[i]=Some(index);}}
+            if found||!self.found_outputs.is_empty()&&self.found_outputs.iter().all(Option::is_some){self.found=Some(index);}else{self.projections.push(item);if !goal.criteria().is_empty(){self.check=Some(GoalCheck{reference:index,pending:None,criterion:0,receipts:vec![]});}}return Ok(());
         }
         let child=match self.at(&item.reference)?{Value::Array(a) if item.next_child<a.len()=>Some(item.next_child.to_string()),
             Value::Object(o)=>o.keys().nth(item.next_child).map(|k|k.replace('~',"~0").replace('/',"~1")),_=>None};
@@ -273,7 +289,7 @@ impl Search{
         if self.extent==0&&self.old_extent==0&&self.concept==0&&self.mode==0&&!self.refs.is_empty(){self.extent=self.refs.len();self.domains=None;self.epochs=self.epochs.saturating_add(1);}
         if self.concept>=self.catalog.len(){
             if self.refs.len()<=self.extent{return Ok(false);}
-            self.old_extent=self.extent;self.extent=self.refs.len();self.concept=0;self.mode=0;self.tuple=None;self.domains=None;self.epochs=self.epochs.saturating_add(1);
+            self.old_extent=self.extent;self.extent=self.refs.len();self.concept=0;self.mode=0;self.tuple=None;self.domains=None;self.epochs=self.epochs.saturating_add(1);self.typed_needs.clear();
         }
         if self.catalog.is_empty(){return Ok(false);}
         if self.mode>=self.catalog[self.concept].modes.len(){self.concept+=1;self.mode=0;self.tuple=None;self.domains=None;return Ok(true);}
@@ -290,9 +306,14 @@ impl Search{
                     let d=self.domains.as_mut().unwrap();d.cursor+=1;self.typed_examined=self.typed_examined.saturating_add(1);
                     if admitted{d.values[slot].push(cursor);}else{self.typed_rejected=self.typed_rejected.saturating_add(1);}return Ok(true);
                 }
-                if d.values[slot].is_empty(){self.mode+=1;self.tuple=None;self.domains=None;return Ok(true);}
+                if d.values[slot].is_empty(){
+                    if let Some(shape)=&d.shapes[slot]{let c=&self.catalog[self.concept];let key=raw_key(&json!({"concept":self.concept,"mode":mode,"slot":slot}))?;
+                        self.typed_needs.insert(key,json!({"conceptIndex":self.concept,"lexeme":c.lexeme,"programDigest":c.program_digest,"evidenceDigest":c.evidence_digest,
+                            "parameterPath":slot_names(&mode)[slot],"sourceInputShape":shape,"observedReferencesChecked":self.extent,"observationEstablished":false,"externalEffectsAuthorized":false}));}
+                }
                 let d=self.domains.as_mut().unwrap();d.slot+=1;d.cursor=0;return Ok(true);
             }
+            if d.values.iter().any(Vec::is_empty){self.mode+=1;self.tuple=None;self.domains=None;return Ok(true);}
             self.tuple.clone().filter(|tuple|tuple.iter().enumerate().all(|(i,r)|d.values[i].binary_search(r).is_ok())).unwrap_or_else(||d.values.iter().map(|v|v[0]).collect())
         }else{self.tuple.clone().unwrap_or_else(||vec![0;arity])};
         let mut next=tuple.clone();let mut overflow=true;
@@ -301,13 +322,16 @@ impl Search{
         else{for p in (0..next.len()).rev(){next[p]+=1;if next[p]<self.extent{overflow=false;break;}next[p]=0;}}
         let concept=self.concept;if overflow{self.mode+=1;self.tuple=None;self.domains=None;}else{self.tuple=Some(next);}
         if self.old_extent>0&&(tuple.is_empty()||tuple.iter().all(|i|*i<self.old_extent)){return Ok(true);}
-        let input=self.input(&mode,&tuple)?;if let Some(p)=projection{if !engineering::source_projection::matches(&p,&input)?{self.typed_combinations_rejected=self.typed_combinations_rejected.saturating_add(1);return Ok(true);}}
+        let input=self.input(&mode,&tuple)?;if let Some(p)=projection{if !engineering::source_projection::matches(&p,&input)?{self.typed_combinations_rejected=self.typed_combinations_rejected.saturating_add(1);return Ok(true);}self.typed_possible.insert(concept);}
         let descriptor=&self.catalog[concept];let key=raw_key(&json!({"program":descriptor.program_digest,"evidence":descriptor.evidence_digest,"input":input}))?;
         if self.tested.insert(key){self.trial=Some(Trial{concept,mode,refs:tuple,pending:None});}Ok(true)
     }
-    fn replay_steps(&self,found:usize)->Result<Vec<Value>,String>{self.template_steps(found,false)}
-    fn template_steps(&self,found:usize,portable:bool)->Result<Vec<Value>,String>{
-        let mut needed=BTreeSet::new();let mut pending=vec![self.refs[found].node];
+    fn replay_steps(&self,found:usize)->Result<Vec<Value>,String>{
+        let outputs=if self.found_outputs.is_empty(){vec![found]}else{self.found_outputs.iter().copied().collect::<Option<Vec<_>>>().ok_or("E_INVARIANT: incomplete grounded output set")?};self.template_steps_for(&outputs,false)
+    }
+    fn template_steps(&self,found:usize,portable:bool)->Result<Vec<Value>,String>{self.template_steps_for(&[found],portable)}
+    fn template_steps_for(&self,found:&[usize],portable:bool)->Result<Vec<Value>,String>{
+        let mut needed=BTreeSet::new();let mut pending=found.iter().map(|&i|self.refs[i].node).collect::<Vec<_>>();
         while let Some(node)=pending.pop(){if !needed.insert(node){continue;}if let Some(d)=&self.nodes[node].derived{for id in &d.refs{pending.push(self.refs[*id].node);}}}
         let reference=|id:usize|->Result<Value,String>{let r=self.refs.get(id).ok_or("E_CHECKPOINT: goal replay reference")?;
             if self.nodes[r.node].derived.is_some(){Ok(json!({"kind":"prior-concept-result","step":format!("goal-node-{}",r.node),"path":r.path}))}
@@ -319,7 +343,7 @@ impl Search{
     }
 }
 fn criterion_receipt(result:&Value)->Value{json!({"result":result["result"],"receipt":result["receipt"],"programDigest":result["programDigest"],"evidenceDigest":result["evidenceDigest"],"sourceEvidence":result["sourceEvidence"]})}
-fn binding(request:&Value,model:&LanguageModel)->Result<String,String>{let mut identity=json!({"model":model.revision,"inputs":request["inputs"],"target":request["target"],"sourceRoot":request["sourceRoot"]});for field in ["criterion","criteria"]{if let Some(value)=request.get(field){identity[field]=value.clone();}}raw_key(&identity)}
+fn binding(request:&Value,model:&LanguageModel)->Result<String,String>{let mut identity=json!({"model":model.revision,"inputs":request["inputs"],"target":request["target"],"sourceRoot":request["sourceRoot"]});for field in ["criterion","criteria","targets"]{if let Some(value)=request.get(field){identity[field]=value.clone();}}raw_key(&identity)}
 pub(super) fn solve(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let model=read_model(request)?;let inputs=array(request,"inputs")?;let goal=Goal::read(request,&model)?;text(request,"sourceRoot")?;
     if inputs.is_empty()||inputs.iter().any(|v|!safe_value(v)){return Err("E_INPUT: original grounded input values required".into());}
@@ -331,9 +355,12 @@ pub(super) fn solve(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             state.check.as_ref().is_some_and(|c|c.criterion>=goal.criteria().len()||c.receipts.len()!=c.criterion)||
             state.best_partial.as_ref().is_some_and(|p|p.reference>=state.refs.len()||p.unmet>=goal.criteria().len()||p.satisfied.len()!=p.unmet){
             return Err("E_CHECKPOINT: native goal criterion progress".into());}
+        if state.found_outputs.len()!=goal.outputs().len(){return Err("E_REVISION: grounded output set changed".into());}
+        for (target,found) in goal.outputs().iter().zip(&state.found_outputs){if let Some(i)=found{if state.reference(*i)?!=target{return Err("E_CHECKPOINT: grounded output reference changed".into());}}}
+        if !state.found_outputs.is_empty()&&state.found.is_some()!=state.found_outputs.iter().all(Option::is_some){return Err("E_CHECKPOINT: grounded output completion cursor".into());}
         state.hydrate_projections(&model)?;state
     }else{
-        let mut state=Search{schema:"asterion.control.grounded-goal/2".into(),binding:input_pin,catalog:discover(&model,&goal,cancel)?,nodes:vec![],refs:vec![],value_keys:BTreeMap::new(),projections:vec![],old_extent:0,extent:0,concept:0,mode:0,tuple:None,tested:BTreeSet::new(),trial:None,found:None,replay:None,verified:Value::Null,work:0,native_steps:0,trials:0,rejected:0,epochs:0,digest:String::new(),domains:None,typed_examined:0,typed_rejected:0,typed_combinations_rejected:0,check:None,criterion_replay:None,criterion_first:Value::Null,replayed:Value::Null,criterion_rejected:0,replay_native_steps:0,criterion_replay_index:0,criterion_replay_receipts:vec![],best_partial:None};
+        let mut state=Search{schema:"asterion.control.grounded-goal/2".into(),binding:input_pin,catalog:discover(&model,&goal,cancel)?,nodes:vec![],refs:vec![],value_keys:BTreeMap::new(),projections:vec![],old_extent:0,extent:0,concept:0,mode:0,tuple:None,tested:BTreeSet::new(),trial:None,found:None,replay:None,verified:Value::Null,work:0,native_steps:0,trials:0,rejected:0,epochs:0,digest:String::new(),found_outputs:vec![None;goal.outputs().len()],domains:None,typed_examined:0,typed_rejected:0,typed_combinations_rejected:0,typed_needs:BTreeMap::new(),typed_possible:BTreeSet::new(),check:None,criterion_replay:None,criterion_first:Value::Null,replayed:Value::Null,criterion_rejected:0,replay_native_steps:0,criterion_replay_index:0,criterion_replay_receipts:vec![],best_partial:None};
         for value in inputs{state.add_node(value.clone(),None);}state
     };
     let steps=request["grant"]["steps"].as_u64().unwrap_or(4096);let execution=request["grant"]["executionSteps"].as_u64().unwrap_or(512);let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
@@ -358,6 +385,18 @@ pub(super) fn solve(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
                     else if result["state"]=="suspended"{state.replay=Some(result["checkpoint"].clone());blocker=result["blocker"].clone();break;}
                     else{return Err("E_EVIDENCE: independently replayed composition did not complete".into());}
                 }
+            }
+            if !goal.outputs().is_empty(){
+                let mut values=vec![];let mut receipts=vec![];
+                for (i,target) in goal.outputs().iter().enumerate(){
+                    let reference=state.found_outputs[i].ok_or("E_INVARIANT: incomplete output goal")?;let r=&state.refs[reference];
+                    let derived=state.nodes[r.node].derived.is_some();
+                    let actual=if derived{state.replayed["stepResults"][format!("goal-node-{}",r.node)].pointer(&r.path).ok_or("E_INVARIANT: independently replayed output missing")?}else{state.at(r)?};
+                    if actual!=target||actual!=state.reference(reference)?{return Err("E_INTEGRITY: independently replayed output differs from discovery".into());}
+                    values.push(actual.clone());receipts.push(json!({"index":i,"result":actual,"sourceNode":r.node,"sourcePath":r.path,"derived":derived,"verified":true}));
+                }
+                let mut proof=std::mem::take(&mut state.replayed);proof["result"]=json!(values);proof["outputReceipts"]=json!(receipts);proof["allOutputsIndependentlyVerified"]=json!(true);
+                state.verified=proof;state.replay=None;break;
             }
             let path=&state.refs[found].path;let actual=state.replayed["result"].pointer(path).ok_or("E_INVARIANT: independently replayed goal projection missing")?;
             if actual!=state.reference(found)?{return Err("E_INTEGRITY: independently replayed goal value differs from discovery".into());}
@@ -425,7 +464,7 @@ pub(super) fn solve(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }
     let complete=!state.verified.is_null();let plan=state.found.map(|found|state.replay_steps(found)).transpose()?.unwrap_or_default();
     if let Some(needed)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(needed.saturating_add((serde_json::to_vec(&state).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8)));}
-    let value=if complete{state.reference(state.found.ok_or("E_INVARIANT: achieved goal reference")?)?.clone()}else{Value::Null};
+    let value=if complete&&!goal.outputs().is_empty(){state.verified["result"].clone()}else if complete{state.reference(state.found.ok_or("E_INVARIANT: achieved goal reference")?)?.clone()}else{Value::Null};
     let mut sources=state.verified["sourceEvidence"].as_array().cloned().unwrap_or_default();let root=request["sourceRoot"].clone();if !sources.contains(&root){sources.push(root);}
     if exhausted{if let Some(partial)=&state.best_partial{
         for receipt in partial.satisfied.iter().chain(std::iter::once(&partial.observation)){
@@ -442,13 +481,21 @@ pub(super) fn solve(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 "candidateSatisfiesGoal":false})
         }else{Value::Null};
         json!({"schema":"asterion.control.grounded-goal-acquisition/1","state":"more-mechanisms-or-evidence-required",
-            "goalMode":if matches!(goal,Goal::Exact(_)){"exact-value"}else{"conjunctive-criteria"},
+            "goalMode":if !goal.outputs().is_empty(){"ordered-output-set"}else if matches!(goal,Goal::Exact(_)){"exact-value"}else{"conjunctive-criteria"},
+            "observedOutputIndices":state.found_outputs.iter().enumerate().filter_map(|(i,v)|v.map(|_|i)).collect::<Vec<_>>(),"unresolvedOutputIndices":state.found_outputs.iter().enumerate().filter_map(|(i,v)|if v.is_none(){Some(i)}else{None}).collect::<Vec<_>>(),
+            "typedArgumentNeeds":state.typed_needs.values().filter(|n|n["conceptIndex"].as_u64().is_some_and(|i|!state.typed_possible.contains(&(i as usize)))).collect::<Vec<_>>(),
             "bestObservedPrefix":partial,"criterionCount":goal.criteria().len(),"catalogMechanismsConsidered":state.catalog.len(),
             "observedValueReferences":state.refs.len(),"conceptTrials":state.trials,"rejectedCriterionValues":state.criterion_rejected,
             "exhaustedCurrentAcquiredMechanisms":true,"unrestrictedImpossibilityEstablished":false,"observationEstablished":false,
             "externalEffectsAuthorized":false,"sourceRoot":request["sourceRoot"]})
     }else{Value::Null};
-    let template=if complete&&!plan.is_empty(){
+    let template=if complete&&!plan.is_empty()&&!goal.outputs().is_empty(){
+        let outputs=state.found_outputs.iter().copied().collect::<Option<Vec<_>>>().ok_or("E_INVARIANT: achieved output template")?;
+        let written=outputs.iter().map(|&i|{let r=&state.refs[i];if state.nodes[r.node].derived.is_some(){json!({"kind":"prior-concept-result","step":format!("goal-node-{}",r.node),"path":r.path})}else{json!({"kind":"goal-input","index":r.node,"path":r.path})}}).collect::<Vec<_>>();
+        let mut template=json!({"schema":"asterion.control.grounded-goal-template/2","modelRevision":model.revision,"inputCount":inputs.len(),
+            "steps":state.template_steps_for(&outputs,true)?,"outputs":written,"sourceEvidence":sources,"activationAuthorized":false});
+        template["digest"]=json!(raw_key(&template)?);template
+    }else if complete&&!plan.is_empty(){
         let found=state.found.ok_or("E_INVARIANT: achieved goal template")?;
         let mut template=json!({"schema":"asterion.control.grounded-goal-template/1","modelRevision":model.revision,
             "inputCount":inputs.len(),"steps":state.template_steps(found,true)?,"resultPath":state.refs[found].path,"sourceEvidence":sources,
@@ -461,7 +508,7 @@ pub(super) fn solve(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "reusableTemplate":template,"reusedTemplate":false,"acquisitionObjective":acquisition,
         "sourceRoot":request["sourceRoot"],"sourceEvidence":sources,"externalEffectsAuthorized":false,"generalConceptualUnderstandingQualified":false,
         "goalCriteriaIndependentlyReplayed":if complete{goal.criteria().len()}else{0},
-        "scope":"exact value or conjunction of independently grounded Boolean criteria over observed pure concept computations; no unrestricted problem-solving claim",
+        "scope":"exact value, ordered output set or conjunction of independently grounded Boolean criteria over observed pure concept computations; no unrestricted problem-solving claim",
         "goalCriterionIndependentlyReplayed":complete&&!goal.criteria().is_empty(),
         "blocker":blocker,"checkpoint":state,"progress":{"workThisGrant":state.work-start,"workTotal":state.work,"nativeStepsTotal":state.native_steps,
             "conceptTrials":state.trials,"criterionRejectedValues":state.criterion_rejected,"inapplicableTrials":state.rejected,"typedDomainReferencesExamined":state.typed_examined,"typedDomainReferencesRejected":state.typed_rejected,"typedArgumentCombinationsRejected":state.typed_combinations_rejected,"distinctValueReferences":state.refs.len(),"epochs":state.epochs}}))
@@ -492,22 +539,32 @@ fn bind_template(value:&Value,inputs:&[Value])->Option<Value>{
         _=>Some(value.clone()),
     }
 }
+fn rebound_outputs(template:&Value,inputs:&[Value],composition:&Value)->Option<Value>{
+    let mut values=vec![];for row in template["outputs"].as_array()?{
+        let object=row.as_object()?;if object.len()!=3{return None;}
+        let path=row["path"].as_str()?;let value=match row["kind"].as_str()?{
+            "goal-input"=>inputs.get(usize::try_from(row["index"].as_u64()?).ok()?)?.pointer(path)?,
+            "prior-concept-result"=>composition["stepResults"].get(row["step"].as_str()?)?.pointer(path)?,_=>return None};
+        values.push(value.clone());
+    }Some(json!(values))
+}
 fn reuse_unresolved(reason:&str,work:u64,native:u64)->Value{
     json!({"state":"reuse-not-applicable","complete":false,"objectiveComplete":false,"reason":reason,
         "independentReplayVerified":false,"externalEffectsAuthorized":false,
         "progress":{"workThisGrant":work,"nativeStepsTotal":native}})
 }
 pub(super) fn reuse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
-    let model=read_model(request)?;let inputs=array(request,"inputs")?;let goal=Goal::read(request,&model)?;text(request,"sourceRoot")?;
+    let model=read_model(request)?;let inputs=array(request,"inputs")?;let goal=Goal::read(request,&model)?;let multi=!goal.outputs().is_empty();text(request,"sourceRoot")?;
     let template=&request["template"];let mut unsigned=template.clone();
     if let Some(fields)=unsigned.as_object_mut(){fields.remove("digest");}
-    if template["schema"]!="asterion.control.grounded-goal-template/1"||template["modelRevision"].as_str().is_none_or(|v|v.is_empty())||
+    if template["schema"]!=(if multi{"asterion.control.grounded-goal-template/2"}else{"asterion.control.grounded-goal-template/1"})||template["modelRevision"].as_str().is_none_or(|v|v.is_empty())||
         template["activationAuthorized"]!=false||template["digest"]!=json!(raw_key(&unsigned)?)||
         template["inputCount"].as_u64()!=Some(inputs.len() as u64)||inputs.iter().any(|v|!safe_value(v)){
         return Ok(reuse_unresolved("template or input identity not applicable",0,0));
     }
     let Some(rows)=template["steps"].as_array().filter(|v|!v.is_empty())else{return Ok(reuse_unresolved("no reusable derivation",0,0));};
-    let Some(path)=template["resultPath"].as_str()else{return Ok(reuse_unresolved("missing output projection",0,0));};
+    let path=if multi{if template["outputs"].as_array().is_none_or(|rows|rows.len()!=goal.outputs().len()){return Ok(reuse_unresolved("ordered output template differs from new goal extent",0,0));}""}
+        else{let Some(path)=template["resultPath"].as_str()else{return Ok(reuse_unresolved("missing output projection",0,0));};path};
     let mut steps=Vec::new();
     for row in rows{
         // Model revision is historical provenance, not a lifetime ceiling.
@@ -562,6 +619,14 @@ pub(super) fn reuse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             if result["state"]=="suspended"{state.pending=Some(result["checkpoint"].clone());blocker=result["blocker"].clone();break;}
             if result["complete"]!=true||result["externalEffectsAuthorized"]!=false{return Ok(reuse_unresolved("rebound source composition did not complete",state.work-start,state.native_steps));}
             result.as_object_mut().unwrap().remove("checkpoint");
+            if multi{
+                let Some(values)=rebound_outputs(template,inputs,&result)else{return Ok(reuse_unresolved("rebound ordered output projection absent",state.work-start,state.native_steps));};
+                if values!=json!(goal.outputs()){return Ok(reuse_unresolved("rebound composition does not satisfy every new output",state.work-start,state.native_steps));}
+                if !first&&state.first["result"]!=values{return Err("E_INTEGRITY: independently replayed output set differs".into());}
+                result["result"]=values;result["allOutputsIndependentlyVerified"]=json!(!first);
+                state.pending=None;state.compose_progress=0;state.criterion=0;
+                if first{state.first=result;state.phase="replay-compose".into();continue;}else{state.replay=result;verified=true;break;}
+            }
             let Some(actual)=result["result"].pointer(path)else{return Ok(reuse_unresolved("rebound output projection absent",state.work-start,state.native_steps));};
             if !first&&state.first["result"].pointer(path)!=Some(actual){return Err("E_INTEGRITY: independently replayed template result differs".into());}
             if matches!(goal,Goal::Exact(_))&&!goal.matches_exact(actual){return Ok(reuse_unresolved("rebound composition does not satisfy the new exact goal",state.work-start,state.native_steps));}

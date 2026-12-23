@@ -653,6 +653,7 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
             });
             let proof_features=complete_features.as_ref().unwrap_or(&features);
             if correspondence.features.iter().any(|(key,value)|proof_features.get(key)!=Some(value)){return Ok(out);}
+            if !lexical_recipe_allows(chart.model,id,*cursor,proof_features,item.lexeme.as_deref(),item.lexical_meaning.as_ref()){return Ok(out);}
             if chart.requested_features.iter().any(|(key,value)|proof_features.get(key).is_some_and(|v|v!=value)){return Ok(out);}
             if array(rule,"children")?.len()!=item.children.len(){return Ok(out);}
             for(role,index)in &item.children{
