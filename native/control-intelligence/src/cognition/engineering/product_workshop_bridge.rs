@@ -48,6 +48,7 @@ pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }else{repository::index(&request,cancel)?};
     if index["complete"]!=true{return Ok(json!({"state":"suspended","checkpoint":index["checkpoint"],"blocker":index["blocker"],"progress":index["progress"],"externalEffectsAuthorized":false}));}
     let candidates=source_candidates(&index);
+    let source_catalog=crate::reasoning::source::kotlin::RepositoryCatalog::new(snapshot,local,cancel)?;
     // Source discovery must remain tied to the exact approved index, when
     // called from a retained repository task rather than a standalone fixture.
     if q.get("retainedIndexDigest").is_some_and(|pin|pin!=&index["snapshotDigest"]){return Err("E_REVISION: product workshop reviewed source index changed".into());}
@@ -83,11 +84,8 @@ pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                     if !linked.contains_key(&id){
                         // No native search over opaque or inaccessible declarations: require
                         // the existing owning linker to establish actual source value semantics.
-                        let candidate=match repository::import(&json!({"snapshot":snapshot,"entry":r["entry"],"grant":grant}),cancel){
-                            Ok(actual)if actual["state"]=="linked"=>{
-                                let accessible=actual["declarationBindings"].as_array().into_iter().flatten().any(|d|d["path"]==r["entry"]["path"]&&d["symbol"]==r["entry"]["symbol"]&&d["parameterTypes"]==r["entry"]["parameterTypes"]&&d["private"]==false);
-                                if accessible{Some(json!({"returnType":actual["originalEntryBinding"]["returnType"],"closureDigest":actual["closureDigest"],"programDigest":actual["programDigest"]}))}else{None}
-                            },
+                        let candidate=match source_catalog.discover(&r["entry"],cancel){
+                            Ok(actual)if actual["state"]=="linked"=>Some(actual),
                             Err(error)if error.starts_with("E_RESOURCE")||error.starts_with("E_CANCELLED")=>return Err(error),
                             _=>None,
                         };linked.insert(id.clone(),candidate);

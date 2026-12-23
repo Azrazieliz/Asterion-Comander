@@ -12,7 +12,7 @@ pub(crate) use contracts::scan as contract_cases;
 pub(crate) use emit::{emit,emit_new,infer_new_declaration};
 use crate::cognition::engineering::{digest,program,analyze_program,nonempty,required,resident_bytes};
 use serde_json::{json,Value};
-use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
+use std::{collections::{BTreeMap,BTreeSet},sync::{Arc,atomic::{AtomicBool,Ordering}}};
 const UNSUPPORTED:&str="E_UNSUPPORTED: outside admitted original Kotlin value semantics";
 #[derive(Clone,Debug,Eq,PartialEq,Ord,PartialOrd,serde::Serialize,serde::Deserialize)]
 enum Ty { String, Boolean, Int, Null, Nullable(Box<Ty>), List(Box<Ty>), Named(String), Record{qualified:String,fields:Vec<(String,Ty)>} }
@@ -220,7 +220,7 @@ fn argument_order(parameters:&[(String,Ty)],names:&[Option<String>])->Option<Vec
         if order[index]!=usize::MAX{return None;}order[index]=i;
     }Some(order)
 }
-struct Linker<'a>{units:Vec<Unit<'a>>,functions:Vec<Function>,compiled:BTreeMap<String,Value>,types:BTreeMap<usize,Ty>,active:BTreeSet<usize>,reached:BTreeSet<usize>,routes:Vec<Value>,records:records::Catalog,used_records:BTreeSet<String>,memory:u64,resident:u64,serial:u64,cancel:&'a AtomicBool}
+struct Linker<'a>{units:Arc<Vec<Unit<'a>>>,functions:Arc<Vec<Function>>,compiled:BTreeMap<String,Value>,types:BTreeMap<usize,Ty>,active:BTreeSet<usize>,reached:BTreeSet<usize>,routes:Vec<Value>,records:Arc<records::Catalog>,used_records:BTreeSet<String>,memory:u64,resident:u64,serial:u64,cancel:&'a AtomicBool}
 impl<'a> Linker<'a>{
     fn resolved_signature(&self,unit:usize,raw:&Signature)->Result<Signature,String>{
         let mut sig=raw.clone();let ns=&self.units[unit].ns;
@@ -586,10 +586,18 @@ impl RecordIndex{
     }
 }
 fn source_projection(sig:&Signature)->Value{json!({"schema":"asterion.control.source-input-projection/1","sourceLanguage":"kotlin","shape":{"kind":"record","fields":sig.params.iter().map(|(name,ty)|(name.clone(),ty.projection())).collect::<BTreeMap<_,_>>(),"additional":false}})}
-pub(crate) fn import(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
-    let snap=required(q,"snapshot")?;let entry=required(q,"entry")?;let repo=nonempty(snap,"repositoryId")?;let revision=nonempty(snap,"revision")?;let path=nonempty(entry,"path")?;let symbol_name=nonempty(entry,"symbol")?;
-    let params=entry["parameterTypes"].as_array().ok_or("E_TYPE: exact Kotlin entry parameter types")?.iter().map(|ty|ty.as_str().and_then(Ty::parse_declared).ok_or(UNSUPPORTED)).collect::<Result<Vec<_>,_>>()?;
-    let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);let mut resident=resident_bytes(snap)?.saturating_mul(4);let mut manifest=vec![];let mut units=vec![];let mut functions=vec![];let mut record_defs=vec![];let mut seen=BTreeSet::new();
+/// A single immutable original snapshot admission. Product discovery can
+/// independently link many entries without rebuilding the repository-wide
+/// lexical namespace and record catalog for every candidate.
+pub(crate) struct RepositoryCatalog<'a>{
+    repo:String,revision:String,manifest:Vec<Value>,units:Arc<Vec<Unit<'a>>>,
+    functions:Arc<Vec<Function>>,records:Arc<records::Catalog>,resident:u64,memory:u64,
+    bindings:Vec<Value>,
+}
+impl<'a> RepositoryCatalog<'a>{
+pub(crate) fn new(snap:&'a Value,memory:u64,cancel:&AtomicBool)->Result<Self,String>{
+    let repo=nonempty(snap,"repositoryId")?;let revision=nonempty(snap,"revision")?;
+    let mut resident=resident_bytes(snap)?.saturating_mul(4);let mut manifest=vec![];let mut units=vec![];let mut functions=vec![];let mut record_defs=vec![];let mut seen=BTreeSet::new();
     for row in snap["files"].as_array().ok_or("E_SOURCE: original Kotlin repository snapshot")?{check(cancel)?;let source_path=nonempty(row,"path")?;if !canonical(&source_path)||!seen.insert(source_path.clone()){return Err("E_SOURCE: canonical original Kotlin repository paths required".into());}let source=row["source"].as_str().ok_or("E_TYPE: exact original source bytes")?;let sha=asterion_store::persistence::hash(source.as_bytes());
         if row.get("sha256").is_some_and(|pin|pin!=&json!(sha)){return Err("E_REVISION: original Kotlin source bytes changed".into());}manifest.push(json!({"path":source_path,"sourceSha256":sha}));if !source_path.ends_with(".kt"){continue;}
         let need=(source.len()as u64).saturating_mul(64);if resident.saturating_add(need)>memory{return Err("E_RESOURCE: Kotlin source namespace admission".into());}
@@ -611,10 +619,27 @@ pub(crate) fn import(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         for d in declarations(&t,&p){if !d.top{continue;}let id=format!("kotlin:{}:{}:{}",source_path,t[d.index].byte,d.name);functions.push(Function{unit,decl:d,id,receiver:None});}
         resident=resident.saturating_add((t.len()as u64).saturating_mul(4));if resident>memory{return Err("E_RESOURCE: Kotlin declarations memory admission".into());}units.push(Unit{path:source_path,sha,source,ns});
     }
-    manifest.sort_by_key(|row|row["path"].as_str().unwrap_or("").to_owned());let selected=functions.iter().enumerate().filter(|(_,f)|f.receiver.is_none()&&units[f.unit].path==path&&f.decl.name==symbol_name&&f.decl.sig.as_ref().is_some_and(|sig|sig.admitted&&sig.params.iter().map(|(_,ty)|ty.clone()).eq(params.iter().cloned()))).map(|(i,_)|i).collect::<Vec<_>>();
-    if selected.len()!=1{return Err("E_SCOPE: unique exact admitted Kotlin source entry required".into());}let root=selected[0];let f=functions[root].clone();let raw_sig=f.decl.sig.as_ref().unwrap().clone();let mut linker=Linker{units,functions,records:records::Catalog::from_definitions(record_defs.into_iter())?,used_records:BTreeSet::new(),compiled:BTreeMap::new(),types:BTreeMap::new(),active:BTreeSet::new(),reached:BTreeSet::new(),routes:vec![],memory,resident,serial:0,cancel};
-    let sig=linker.resolved_signature(f.unit,&raw_sig)?;let declaration_bindings=linker.functions.iter().map(|f|{let u=&linker.units[f.unit];let sig=f.decl.sig.as_ref();json!({"path":u.path,"sourceSha256":u.sha,"symbol":f.decl.name,"qualified":if u.ns.package.is_empty(){f.decl.name.clone()}else{format!("{}.{}",u.ns.package,f.decl.name)},"receiverOwner":f.receiver,"private":sig.is_some_and(|s|s.private),"admitted":sig.is_some_and(|s|s.admitted),"parameterTypes":sig.map(|s|s.params.iter().map(|(_,ty)|ty.name()).collect::<Vec<_>>()),"parameters":sig.map(|s|s.params.iter().map(|(name,ty)|json!({"name":name,"type":ty.name()})).collect::<Vec<_>>())})}).collect::<Vec<_>>();
-    if linker.resident.saturating_add(resident_bytes(&json!(declaration_bindings))?.saturating_mul(4))>memory{return Err("E_RESOURCE: Kotlin declaration binding catalog admission".into());}
+    manifest.sort_by_key(|row|row["path"].as_str().unwrap_or("").to_owned());
+    let records=Arc::new(records::Catalog::from_definitions(record_defs.into_iter())?);
+    let bindings=functions.iter().map(|f|{let u=&units[f.unit];let sig=f.decl.sig.as_ref();json!({"path":u.path,"sourceSha256":u.sha,"symbol":f.decl.name,"qualified":if u.ns.package.is_empty(){f.decl.name.clone()}else{format!("{}.{}",u.ns.package,f.decl.name)},"receiverOwner":f.receiver,"private":sig.is_some_and(|s|s.private),"admitted":sig.is_some_and(|s|s.admitted),"parameterTypes":sig.map(|s|s.params.iter().map(|(_,ty)|ty.name()).collect::<Vec<_>>()),"parameters":sig.map(|s|s.params.iter().map(|(name,ty)|json!({"name":name,"type":ty.name()})).collect::<Vec<_>>())})}).collect::<Vec<_>>();
+    // Account for the retained declaration catalog; per-entry proof work has
+    // a separate fresh budget rather than sharing a mutable compiled state.
+    if resident.saturating_add(resident_bytes(&json!(bindings))?.saturating_mul(4))>memory{return Err("E_RESOURCE: Kotlin declaration binding catalog admission".into());}
+    Ok(Self{repo,revision,manifest,units:Arc::new(units),functions:Arc::new(functions),records,resident,memory,bindings})
+}
+pub(crate) fn link(&self,entry:&Value,cancel:&AtomicBool)->Result<Value,String>{self.link_entry(entry,cancel,false)}
+pub(crate) fn discover(&self,entry:&Value,cancel:&AtomicBool)->Result<Value,String>{self.link_entry(entry,cancel,true)}
+fn link_entry(&self,entry:&Value,cancel:&AtomicBool,compact:bool)->Result<Value,String>{
+    check(cancel)?;
+    let path=nonempty(entry,"path")?;let symbol_name=nonempty(entry,"symbol")?;
+    let params=entry["parameterTypes"].as_array().ok_or("E_TYPE: exact Kotlin entry parameter types")?.iter().map(|ty|ty.as_str().and_then(Ty::parse_declared).ok_or(UNSUPPORTED)).collect::<Result<Vec<_>,_>>()?;
+    let repo=&self.repo;let revision=&self.revision;let manifest=&self.manifest;
+    let selected=self.functions.iter().enumerate().filter(|(_,f)|f.receiver.is_none()&&self.units[f.unit].path==path&&f.decl.name==symbol_name&&f.decl.sig.as_ref().is_some_and(|sig|sig.admitted&&sig.params.iter().map(|(_,ty)|ty.clone()).eq(params.iter().cloned()))).map(|(i,_)|i).collect::<Vec<_>>();
+    if selected.len()!=1{return Err("E_SCOPE: unique exact admitted Kotlin source entry required".into());}
+    let root=selected[0];let f=self.functions[root].clone();let raw_sig=f.decl.sig.as_ref().unwrap().clone();
+    if compact&&raw_sig.private{return Err("E_SCOPE: original private declaration cannot be reused as a product entry".into());}
+    let mut linker=Linker{units:Arc::clone(&self.units),functions:Arc::clone(&self.functions),records:Arc::clone(&self.records),used_records:BTreeSet::new(),compiled:BTreeMap::new(),types:BTreeMap::new(),active:BTreeSet::new(),reached:BTreeSet::new(),routes:vec![],memory:self.memory,resident:self.resident,serial:0,cancel};
+    let sig=linker.resolved_signature(f.unit,&raw_sig)?;
     let result=linker.compile(root)?;let reached=linker.reached.iter().map(|&i|{let f=&linker.functions[i];let u=&linker.units[f.unit];let raw=f.decl.sig.as_ref().ok_or(UNSUPPORTED)?;let resolved=linker.resolved_signature(f.unit,raw)?;let mut parameters=resolved.params.iter().map(|(_,ty)|ty.clone()).collect::<Vec<_>>();
         if let Some(owner)=&f.receiver{parameters.insert(0,linker.records.resolve(&u.ns,&Ty::Named(owner.clone()))?);}
         Ok(json!({"path":u.path,"sourceSha256":u.sha,"symbol":f.decl.name,"qualifiedSymbol":f.id,"package":u.ns.package,"parameterTypes":raw.params.iter().map(|(_,ty)|ty.name()).collect::<Vec<_>>(),"receiverOwner":f.receiver,"private":raw.private,"returnType":linker.types[&i].name(),"resolvedValueTypes":{"parameters":parameters,"return":linker.types[&i]}}))}).collect::<Result<Vec<_>,String>>()?;
@@ -628,7 +653,44 @@ pub(crate) fn import(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }
     let closure=closure_units.into_iter().map(|i|json!({"path":linker.units[i].path,"sourceSha256":linker.units[i].sha})).collect::<Vec<_>>();let source=&linker.units[f.unit];
     let program=program(json!({"op":"call","name":f.id,"args":sig.params.iter().map(|(name,_)|json!({"op":"input","path":format!("/{name}")})).collect::<Vec<_>>() }),&linker.compiled);let semantics=analyze_program(&program,None)?;
+    let closure_digest=digest("control.engineering.kotlin-repository-closure",&json!({"repositoryId":repo,"revision":revision,"closure":closure,"entry":entry,"symbols":reached,"records":record_bindings}))?;
+    let program_digest=digest("control.engineering.source",&program)?;
+    if compact{return Ok(json!({"state":"linked","returnType":result.name(),"closureDigest":closure_digest,"programDigest":program_digest}));}
     let source_tokens=tokens(source.source,"kotlin",cancel)?;let start=source_tokens[sig.body-1].byte;let end=if sig.block{source_tokens[sig.end].end}else{source_tokens[sig.end-1].end};let original_body=source.source.get(start..end).ok_or("E_SOURCE: exact Kotlin function body span")?;
     let binding=json!({"sourcePath":path,"sourceSha256":source.sha,"entry":symbol_name,"package":source.ns.package,"parameters":sig.params.iter().map(|(name,ty)|json!({"name":name,"type":ty.name()})).collect::<Vec<_>>(),"returnType":result.name(),"signature":entry,"inputProjection":source_projection(&sig),"resolvedValueTypes":{"parameters":sig.params.iter().cloned().collect::<BTreeMap<_,_>>(),"return":result},"bodyStartByte":start,"bodyEndByte":end,"originalBody":original_body,"expressionBody":!sig.block,"explicitReturnType":sig.result.is_some()});
-    Ok(json!({"schema":"asterion.control.repository-semantics/1","state":"linked","repositoryId":repo,"revision":revision,"entry":entry,"snapshotDigest":digest("control.engineering.kotlin-repository-snapshot",&json!({"repositoryId":repo,"revision":revision,"sourceUnits":manifest,"entry":entry}))?,"closureDigest":digest("control.engineering.kotlin-repository-closure",&json!({"repositoryId":repo,"revision":revision,"closure":closure,"entry":entry,"symbols":reached,"records":record_bindings}))?,"programDigest":digest("control.engineering.source",&program)?,"sourceUnits":manifest,"sourceClosure":closure,"resolvedSymbols":reached,"recordDeclarations":record_bindings,"declarationBindings":declaration_bindings,"dependencyRoutes":linker.routes,"program":program,"semantics":semantics,"originalEntryBinding":binding,"parserAuthority":"native original Kotlin typed top-level value functions, exact package/import linkage, immutable bindings, conditional expressions and JVM Int wrapping","runtimeEquivalenceEstablished":false,"ambientModuleCodeExecuted":false,"publicationAuthorized":false,"generalRepositoryComprehension":false}))
+    Ok(json!({"schema":"asterion.control.repository-semantics/1","state":"linked","repositoryId":repo,"revision":revision,"entry":entry,"snapshotDigest":digest("control.engineering.kotlin-repository-snapshot",&json!({"repositoryId":repo,"revision":revision,"sourceUnits":manifest,"entry":entry}))?,"closureDigest":closure_digest,"programDigest":program_digest,"sourceUnits":manifest,"sourceClosure":closure,"resolvedSymbols":reached,"recordDeclarations":record_bindings,"declarationBindings":self.bindings,"dependencyRoutes":linker.routes,"program":program,"semantics":semantics,"originalEntryBinding":binding,"parserAuthority":"native original Kotlin typed top-level value functions, exact package/import linkage, immutable bindings, conditional expressions and JVM Int wrapping","runtimeEquivalenceEstablished":false,"ambientModuleCodeExecuted":false,"publicationAuthorized":false,"generalRepositoryComprehension":false}))
+}
+}
+pub(crate) fn import(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let snap=required(q,"snapshot")?;let entry=required(q,"entry")?;
+    RepositoryCatalog::new(snap,q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20),cancel)?.link(entry,cancel)
+}
+
+#[cfg(test)]
+mod catalog_tests {
+    use super::*;
+    #[test]
+    fn product_catalog_links_many_entries_with_independent_exact_proofs() {
+        let cancel=AtomicBool::new(false);
+        let snapshot=json!({"repositoryId":"test","revision":"exact","files":[
+            {"path":"A.kt","source":"package app\nfun increment(n: Int): Int = n + 1\nfun twice(n: Int): Int = n + n"},
+            {"path":"B.kt","source":"package app\nfun chain(n: Int): Int = twice(increment(n))\nprivate fun hidden(n: Int): Int = n"}
+        ]});
+        let catalog=RepositoryCatalog::new(&snapshot,256<<20,&cancel).unwrap();
+        for (path,symbol) in [("A.kt","increment"),("A.kt","twice"),("B.kt","chain")] {
+            let entry=json!({"language":"kotlin","path":path,"symbol":symbol,"parameterTypes":["Int"]});
+            let compact=catalog.discover(&entry,&cancel).unwrap();
+            let complete=catalog.link(&entry,&cancel).unwrap();
+            let fresh=import(&json!({"snapshot":snapshot,"entry":entry}),&cancel).unwrap();
+            assert_eq!(complete,fresh);
+            assert_eq!(compact["closureDigest"],complete["closureDigest"]);
+            assert_eq!(compact["programDigest"],complete["programDigest"]);
+            assert_eq!(compact["returnType"],"Int");
+        }
+        let hidden=json!({"path":"B.kt","symbol":"hidden","parameterTypes":["Int"]});
+        assert!(catalog.discover(&hidden,&cancel).is_err());
+        let entry=json!({"path":"A.kt","symbol":"increment","parameterTypes":["Int"]});
+        cancel.store(true,Ordering::Release);
+        assert!(catalog.discover(&entry,&cancel).is_err());
+    }
 }
