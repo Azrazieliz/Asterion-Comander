@@ -1,0 +1,33 @@
+{
+  "schema": "asterion.control.discourse-boundary-component/1",
+  "sourceRepository": "UniversalDependencies/UD_English-EWT",
+  "sourceTag": "r2.19",
+  "sourceCommit": "6b021622f3ab7902730f313fa5955a8b8cdd52b8",
+  "sourceLicense": "CC BY-SA 4.0",
+  "sourceURL": "https://github.com/UniversalDependencies/UD_English-EWT/tree/6b021622f3ab7902730f313fa5955a8b8cdd52b8",
+  "fitSha256": "fa6b2c9fc048273ee52f9609bcdc5880df366b6b72847e01a353259ea78c2a37",
+  "developmentSha256": "ebd876f58675824910a380e1c28145739856a0d595fc44851d577d0e7047f356",
+  "assessment": {
+    "counts": {
+      "falseBoundary": 26,
+      "missedBoundary": 22,
+      "trueBoundary": 1421,
+      "trueInternalPunctuation": 336
+    },
+    "generalUnderstandingQualified": false,
+    "heldParametersUpdated": false,
+    "heldPunctuationCandidates": 1805,
+    "heldSentences": 2077,
+    "heldSha256": "5b5df91ca23677345b941dc58d81617753e0d2d8bee12094e2a25cead3c18973",
+    "heldWithoutTerminalPunctuation": 634,
+    "modelRevision": "7b6503130a032e618d024b396506d48458768d540951da138d3e8aaa13addf2e",
+    "punctuationBoundaryF1": 0.9833910034602076
+  },
+  "residentBytes": 283920,
+  "modelRevision": "7b6503130a032e618d024b396506d48458768d540951da138d3e8aaa13addf2e",
+  "artifactSha256": "132063fa67f1e80d4e9b7a092809c3bb33cd9c58553aad5a476bdee65959afad",
+  "artifactBytes": 153455,
+  "decompressedBytes": 416809,
+  "externalModelUsed": false,
+  "generalUnderstandingQualified": false
+}

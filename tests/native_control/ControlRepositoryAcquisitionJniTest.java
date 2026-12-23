@@ -532,13 +532,16 @@ public final class ControlRepositoryAcquisitionJniTest {
             check(foundDependency,"Objective focused on a caller did not recover its actual candidate source dependency: "+calleeWitnesses);
             // Do not name the failing source declaration: the relevant
             // symptom is inside the original source body.
-            String objective="Investigate why the wrong status is returned and develop the correction without publishing an incomplete application.";
+            String objective="Investigate why the wrong status is returned. Develop the correction without modifying the original source. Do not publish an incomplete application.";
             JSONObject request=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project).put("conversation_id",chat).put("language","en")
                 .put("objectiveId","ordinary-substantial-goal").put("requestId","ordinary-substantial-goal").put("text",objective);
             JSONObject result=runtime.converseReviewedEvidence(request,null,admission.evidence(),()->admission.lease().current(),false,()->false);
             JSONObject understanding=result.optJSONObject("generalObjectiveAnalysis"),workflow=understanding==null?null:understanding.optJSONObject("workflowHypothesis");
             check(understanding!=null&&workflow!=null&&"native-objective-proposal".equals(result.getJSONObject("answers").opt("status"))&&"repository.prepare_focused_draft".equals(workflow.opt("capability")),"Source-trained general objective did not formulate an engineering workflow: "+result.opt("blocker")+" / "+workflow);
             check(objective.equals(workflow.getJSONObject("candidateInputs").opt("objective"))&&workflow.getJSONArray("coveredClauses").length()>1&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")),"General objective lost original constraint text, subgoal or effects boundary");
+            JSONArray sentenceRoots=understanding.getJSONObject("structure").getJSONArray("sentenceRoots"),primary=understanding.getJSONArray("primaryClauses"),constraintClauses=understanding.getJSONArray("constraintClauses");
+            check(sentenceRoots.length()==3&&primary.length()==2&&constraintClauses.length()==1&&constraintClauses.getInt(0)==sentenceRoots.getInt(2),
+                "Multi-sentence objective failed to distinguish the two tasks from the separate negative directive: "+understanding.getJSONObject("structure"));
             JSONObject semantic=understanding.getJSONObject("semanticGraph");JSONArray relations=semantic.getJSONArray("relationalHypotheses");boolean constraint=false;
             for(int i=0;i<relations.length();i++){JSONObject relation=relations.getJSONObject(i);JSONArray span=relation.getJSONArray("originalSpan");if("without".equals(objective.substring(span.getInt(0),span.getInt(1)))&&relation.getJSONObject("scene").getJSONArray("labels").length()>0&&!relation.getBoolean("semanticRelationshipEstablished"))constraint=true;}
             check("asterion.control.semantic-graph-hypothesis/1".equals(semantic.opt("schema"))&&semantic.getJSONArray("semanticNodes").length()==understanding.getJSONObject("structure").getJSONArray("tokens").length()&&constraint&&!semantic.getBoolean("meaningEstablished"),"Native ordinary objective omitted source-bound contextual semantic constraints: "+semantic);
@@ -608,6 +611,12 @@ public final class ControlRepositoryAcquisitionJniTest {
         JSONObject solution=confirmed.getJSONObject("answers").getJSONArray("solutions").getJSONObject(0);
         check("answered".equals(confirmed.opt("state"))&&"media-storage-library".equals(solution.getJSONObject("bindings").opt("object"))&&
             Boolean.FALSE.equals(confirmed.getJSONObject("grounding").opt("worldEffectsExecuted"))&&!confirmed.getJSONArray("interpretations").getJSONObject(0).optBoolean("surfaceReplayed",true)&&confirmed.getJSONArray("interpretations").getJSONObject(0).optBoolean("ownerConfirmedSourceHypothesis"),"Confirmed unfamiliar meaning did not resolve from original ordinary context: "+confirmed.opt("answers")+" / "+confirmed.opt("blocker"));
+        JSONObject feedback=confirmed.getJSONObject("context").getJSONObject("nativeLearning").getJSONObject("sourceSemantic").getJSONObject("observations");
+        check(feedback.length()==1,"Owner-confirmed original semantic evidence was not retained in the existing conversation learning state");
+        JSONObject retained=feedback.getJSONObject(feedback.keys().next());
+        check(unfamiliar.equals(retained.opt("originalText"))&&retained.getBoolean("ownerMeaningConfirmed")&&!retained.getBoolean("independentOriginalSurfaceReplay")&&
+            !retained.getBoolean("canonicalModelActivationAuthorized")&&!retained.getString("originalSource").equals(retained.getString("confirmationSource")),
+            "Retained semantic evidence lost original/confirmation provenance or claimed independent language qualification");
     }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual Rust JNI library is unavailable");

@@ -66,7 +66,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     if let Some(cp)=q.get("checkpoint"){
         if cp["digest"]!=digest("control.interaction.checkpoint",&cp["value"])?{return Err("E_INTEGRITY: interaction checkpoint".into());}
         let s:Interaction=decode(&cp["value"],"interaction checkpoint")?;
-        if s.schema!=SCHEMA||!compound::valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||!compound::valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"joint-context-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources","objectiveCatalog","objectiveAnalysisAuthorized"]{
@@ -818,6 +818,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         "paraphrase-adapt"=>paraphrase_feedback::advance(s,grant,cancel)?,
         "paraphrase-parse"=>paraphrase_feedback::advance_candidate(s,grant,cancel)?,
         "objective-understand"=>objective_understanding::advance(s,grant,cancel)?,
+        "joint-context-adapt"=>joint_meaning::advance_learning(s,grant,cancel)?,
         "context-adapt"=>{
             let receipt=s.learning.contextual.advance(grant["work"].as_u64().unwrap_or(10000),cancel)?;
             let used=receipt["workThisGrant"].as_u64().unwrap_or(0);

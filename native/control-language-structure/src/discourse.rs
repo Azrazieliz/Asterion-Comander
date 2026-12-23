@@ -1,0 +1,85 @@
+//! Original multi-sentence objective structure. Sentence-local inference
+//! preserves every source byte and avoids forcing unrelated sentences into
+//! a single dependency root. Cross-sentence references remain hypotheses.
+use super::{analyze,hash,StructureModel,Result,cancelled,boundary::{self,BoundaryModel},semantic_graph::{self,SemanticGraphModel}};
+use serde_json::{json,Value};use std::sync::atomic::AtomicBool;
+fn shift_id(value:&mut Value,offset:u64)->Result<()>{let n=value.as_u64().ok_or("E_DISCOURSE: source token ID")?;if n!=0{*value=json!(n.checked_add(offset).ok_or("E_RESOURCE: source token identity")?);}Ok(())}
+fn shift_optional_id(value:&mut Value,offset:u64)->Result<()>{if !value.is_null(){shift_id(value,offset)?;}Ok(())}
+fn shift_span(value:&mut Value,offset:u64)->Result<()>{
+    let span=value.as_array_mut().filter(|v|v.len()==2).ok_or("E_DISCOURSE: original source span")?;
+    for n in span{let number=n.as_u64().ok_or("E_DISCOURSE: source byte position")?;*n=json!(number.checked_add(offset).ok_or("E_RESOURCE: source byte extent")?);}Ok(())
+}
+fn shifted_spans(rows:&mut Value,offset:u64)->Result<()>{for span in rows.as_array_mut().ok_or("E_DISCOURSE: source spans")?{shift_span(span,offset)?;}Ok(())}
+fn shift_frame(frame:&mut Value,token_offset:u64,byte_offset:u64)->Result<()>{
+    shift_id(&mut frame["head"],token_offset)?;shift_id(&mut frame["parent"],token_offset)?;
+    shift_span(&mut frame["predicateSpan"],byte_offset)?;shifted_spans(&mut frame["sourceSpans"],byte_offset)?;
+    for arg in frame["arguments"].as_array_mut().ok_or("E_DISCOURSE: argument frames")?{shift_id(&mut arg["head"],token_offset)?;
+        for token in arg["tokens"].as_array_mut().ok_or("E_DISCOURSE: argument tokens")?{shift_id(token,token_offset)?;}shifted_spans(&mut arg["sourceSpans"],byte_offset)?;}
+    Ok(())
+}
+pub fn analyze_document(structure:&StructureModel,boundary:&BoundaryModel,text:&str,memory:u64,c:&AtomicBool)->Result<Value>{
+    let segments=boundary::segments(boundary,text,c)?;
+    if segments.len()==1&&segments[0]["kind"]=="sentence-hypothesis"{return analyze(structure,text,memory,c);}
+    let mut tokens=vec![];let mut frames=vec![];let mut roots=vec![];let mut records=vec![];
+    let mut covered=0usize;let mut retained=0u64;let mut references=vec![];
+    for (index,segment)in segments.iter().enumerate(){cancelled(c)?;
+        let source_span=segment["byteSpan"].as_array().ok_or("E_DISCOURSE: original segment span")?;
+        let a=source_span[0].as_u64().ok_or("E_DISCOURSE: original start")?as usize;let b=source_span[1].as_u64().ok_or("E_DISCOURSE: original end")?as usize;
+        let literal=text.get(a..b).ok_or("E_DISCOURSE: original segment boundary")?;if a!=covered||segment["originalText"]!=literal{return Err("E_DISCOURSE: original segmentation changed bytes".into());}covered=b;
+        let token_offset=tokens.len()as u64;
+        if segment["kind"]!="sentence-hypothesis"||!literal.chars().any(|ch|ch.is_alphanumeric()){
+            records.push(json!({"segment":index+1,"byteSpan":[a,b],"kind":segment["kind"],"tokenOffset":token_offset,"tokenCount":0,"root":Value::Null}));continue;
+        }
+        let mut graph=analyze(structure,literal,memory.saturating_sub(retained),c)?;
+        let local_root=graph["root"].as_u64().ok_or("E_DISCOURSE: local root")?;let root=local_root.checked_add(token_offset).ok_or("E_RESOURCE: discourse root")?;roots.push(root);
+        let rows=graph["tokens"].as_array_mut().ok_or("E_DISCOURSE: local tokens")?;
+        let count=rows.len();for token in rows{cancelled(c)?;shift_id(&mut token["id"],token_offset)?;shift_id(&mut token["head"],token_offset)?;shift_span(&mut token["byteSpan"],a as u64)?;token["sentence"]=json!(index+1);}
+        let mut local=graph["tokens"].take().as_array_mut().ok_or("E_DISCOURSE: local tokens moved")?.drain(..).collect::<Vec<_>>();
+        let mut local_frames=graph["frames"].take().as_array_mut().ok_or("E_DISCOURSE: local frames moved")?.drain(..).collect::<Vec<_>>();
+        for frame in &mut local_frames{shift_frame(frame,token_offset,a as u64)?;frame["sentence"]=json!(index+1);frame["questionPunctuation"]=graph["questionPunctuation"].clone();}
+        // Antecedents are source mentions, not an asserted binding. Keep
+        // earlier possible nominal heads and original spans for confirmation.
+        for token in &local{cancelled(c)?;
+            if token["partOfSpeech"]!="PRON"||token["tag"].as_str().is_some_and(|tag|tag.contains("PronType=Int")||tag.contains("PronType=Rel")){continue;}
+            let antecedents=tokens.iter().rev().filter(|n:& &Value|matches!(n["partOfSpeech"].as_str(),Some("NOUN"|"PROPN"))&&
+                !matches!(n["relation"].as_str(),Some("compound"|"flat"|"fixed")))
+                .map(|n|json!({"token":n["id"],"surface":n["surface"],"sourceSpan":n["byteSpan"],"sentence":n["sentence"]})).collect::<Vec<_>>();
+            if !antecedents.is_empty(){let candidate=json!({"referenceToken":token["id"],"referenceSpan":token["byteSpan"],"antecedentCandidates":antecedents,"referenceEstablished":false});
+                retained=retained.saturating_add((serde_json::to_vec(&candidate).map_err(|e|e.to_string())?.len()as u64).saturating_mul(4));references.push(candidate);}
+        }
+        retained=retained.saturating_add((serde_json::to_vec(&local).map_err(|e|e.to_string())?.len()as u64).saturating_mul(4)).saturating_add((serde_json::to_vec(&local_frames).map_err(|e|e.to_string())?.len()as u64).saturating_mul(4));
+        if retained>memory{return Err(format!("E_RESOURCE: retained discourse hypotheses require {retained} bytes"));}
+        records.push(json!({"segment":index+1,"byteSpan":[a,b],"kind":"sentence-hypothesis","tokenOffset":token_offset,"tokenCount":count,"root":root,"questionPunctuation":graph["questionPunctuation"]}));
+        tokens.append(&mut local);frames.append(&mut local_frames);
+    }
+    if covered!=text.len(){return Err("E_DISCOURSE: original text not preserved".into());}
+    let root=*roots.first().ok_or("E_DISCOURSE: no natural-language objective sentence")?;
+    Ok(json!({"schema":"asterion.control.general-structure-analysis/1","modelRevision":structure.revision,"language":structure.language,"originalSha256":hash(text.as_bytes()),"originalByteCount":text.len(),
+        "root":root,"sentenceRoots":roots,"sentenceSegments":records,"tokens":tokens,"frames":frames,"questionPunctuation":text.trim_end().ends_with('?'),"boundaryModelRevision":boundary.revision,
+        "contextualReferenceHypotheses":references,"structuralHypothesisComplete":true,"semanticMeaningEstablished":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false,"independentBroadLanguageQualified":false}))
+}
+fn local_id(value:&mut Value,offset:u64)->Result<()>{let id=value.as_u64().ok_or("E_DISCOURSE: local token ID")?;if id!=0{*value=json!(id.checked_sub(offset).ok_or("E_DISCOURSE: sentence token ownership")?);}Ok(())}
+fn local_span(value:&mut Value,offset:u64)->Result<()>{let s=value.as_array_mut().filter(|v|v.len()==2).ok_or("E_DISCOURSE: local source span")?;for n in s{*n=json!(n.as_u64().and_then(|v|v.checked_sub(offset)).ok_or("E_DISCOURSE: local source boundary")?);}Ok(())}
+/// The semantic classifier was fitted on sentence-local dependency graphs;
+/// do not let roots from other sentences become artificial siblings.
+pub fn annotate_document(semantic:&SemanticGraphModel,structure:&StructureModel,text:&str,graph:&Value,memory:u64,c:&AtomicBool)->Result<Value>{
+    let Some(segments)=graph["sentenceSegments"].as_array()else{return semantic_graph::annotate_graph(semantic,structure,text,graph,memory,c);};
+    let all=graph["tokens"].as_array().ok_or("E_DISCOURSE: global source tokens")?;
+    let(mut nodes,mut relations,mut roles)=(vec![],vec![],vec![]);let mut retained=0u64;
+    for segment in segments.iter().filter(|row|row["tokenCount"].as_u64().unwrap_or(0)>0){cancelled(c)?;
+        let a=segment["byteSpan"][0].as_u64().ok_or("E_DISCOURSE: segment start")?;let b=segment["byteSpan"][1].as_u64().ok_or("E_DISCOURSE: segment end")?;
+        let offset=segment["tokenOffset"].as_u64().ok_or("E_DISCOURSE: token offset")?;let count=segment["tokenCount"].as_u64().ok_or("E_DISCOURSE: token count")?;
+        let local_text=text.get(a as usize..b as usize).ok_or("E_DISCOURSE: segment source boundary")?;
+        let mut local=all.get(offset as usize..(offset+count)as usize).ok_or("E_DISCOURSE: segment token range")?.to_vec();
+        for row in &mut local{local_id(&mut row["id"],offset)?;local_id(&mut row["head"],offset)?;local_span(&mut row["byteSpan"],a)?;}
+        let local_graph=json!({"modelRevision":structure.revision,"originalSha256":hash(local_text.as_bytes()),"tokens":local});
+        let mut result=semantic_graph::annotate_graph(semantic,structure,local_text,&local_graph,memory.saturating_sub(retained),c)?;
+        for mut node in result["semanticNodes"].take().as_array_mut().ok_or("E_DISCOURSE: semantic nodes")?.drain(..){shift_id(&mut node["id"],offset)?;shift_span(&mut node["byteSpan"],a)?;nodes.push(node);}
+        for mut relation in result["relationalHypotheses"].take().as_array_mut().ok_or("E_DISCOURSE: semantic relations")?.drain(..){shift_id(&mut relation["marker"],offset)?;shift_optional_id(&mut relation["governorCandidate"],offset)?;shift_optional_id(&mut relation["objectCandidate"],offset)?;shift_span(&mut relation["originalSpan"],a)?;relations.push(relation);}
+        for mut role in result["constructionRoleHypotheses"].take().as_array_mut().ok_or("E_DISCOURSE: semantic roles")?.drain(..){shift_id(&mut role["roleToken"],offset)?;for root in role["candidateConstructionAnchors"].as_array_mut().ok_or("E_DISCOURSE: construction anchors")?{shift_id(root,offset)?;}shift_span(&mut role["sourceSpan"],a)?;roles.push(role);}
+        retained=([&nodes,&relations,&roles].iter().map(|rows|serde_json::to_vec(rows).map(|v|v.len()as u64)).collect::<std::result::Result<Vec<_>,_>>().map_err(|e|e.to_string())?.iter().sum::<u64>()).saturating_mul(4);
+        if retained>memory{return Err(format!("E_RESOURCE: retained discourse semantics require {retained} bytes"));}
+    }
+    Ok(json!({"schema":"asterion.control.semantic-graph-hypothesis/1","originalSha256":hash(text.as_bytes()),"modelRevision":semantic.revision,"semanticNodes":nodes,"relationalHypotheses":relations,"constructionRoleHypotheses":roles,
+        "contextualReferenceHypotheses":graph["contextualReferenceHypotheses"],"meaningEstablished":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false}))
+}

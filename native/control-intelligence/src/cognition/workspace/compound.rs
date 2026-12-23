@@ -52,7 +52,12 @@ fn ground_goal_set(receipt:&Value)->Result<Option<Vec<Atom>>,String>{
     Ok((!goals.is_empty()).then_some(goals))
 }
 pub(super) fn begin(s:&mut Interaction,result:&Value)->Result<(),String>{
-    let receipt=result["compoundInterpretation"].clone();
+    begin_mode(s,result["compoundInterpretation"].clone(),true)
+}
+pub(super) fn retain_partial(s:&mut Interaction,receipt:Value)->Result<(),String>{
+    begin_mode(s,receipt,false)
+}
+fn begin_mode(s:&mut Interaction,receipt:Value,allow_general_objective:bool)->Result<(),String>{
     let rows=receipt["clauses"].as_array().ok_or("E_LANGUAGE_INVARIANT: compound comprehension receipt")?;
     let verified=rows.iter().filter(|row|clause_meaning(row).is_some()).count();
     let all_query=receipt["fullyUnderstood"]==true&&rows.iter().all(|row|clause_meaning(row).is_some_and(is_read_only));
@@ -67,6 +72,13 @@ pub(super) fn begin(s:&mut Interaction,result:&Value)->Result<(),String>{
         s.compound=json!({"schema":SCHEMA,"receipt":receipt,"cursor":0,"results":[]});
         load(s,0)
     }else{
+        // Partially acquired clauses are not a completed engineering
+        // objective. When the exact reviewed capability catalog is
+        // present, let the learned discourse path formulate a candidate
+        // over the entire original text and retain this earlier receipt.
+        if allow_general_objective&&objective_understanding::begin(s,true){
+            s.objective_analysis["acquiredCompoundReceipt"]=receipt;return Ok(());
+        }
         let unknown=rows.iter().filter(|row|clause_meaning(row).is_none()).filter_map(|row|row["text"].as_str()).collect::<Vec<_>>();
         let mut text=if unknown.is_empty(){
             format!("I identified {} separate instructions, but haven't established how their effects or constraints combine.",verified)

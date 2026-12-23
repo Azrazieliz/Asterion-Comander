@@ -19,12 +19,12 @@ fn catalog(s:&Interaction)->Result<Option<&Value>,String>{
     Ok(Some(catalog))
 }
 fn memory(s:&Interaction)->Result<u64,String>{
-    use control_language_structure::{embedded,embedded_semantic};
+    use control_language_structure::{embedded,embedded_semantic,embedded_boundary};
     let own=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);
     // Components load sequentially. Physical admission must cover the peak,
     // not sum two transient decoding workspaces that never coexist.
     let structural_resident=if embedded::loaded(){0}else{embedded::RESIDENT_BYTES};
-    let load=embedded::required_memory().max(structural_resident.saturating_add(embedded_semantic::required_memory()));
+    let load=embedded::required_memory().max(structural_resident.saturating_add(embedded_semantic::required_memory()).max(structural_resident.saturating_add(embedded_semantic::RESIDENT_BYTES).saturating_add(embedded_boundary::required_memory())));
     Ok(own.saturating_add(load).saturating_add((s.text.len()as u64).saturating_mul(32)).saturating_add(4<<20))
 }
 pub(super) fn should_begin(s:&Interaction,reviewed_first:bool)->bool{
@@ -97,22 +97,24 @@ fn ready(analysis:&Value,catalog:&Value,text:&str)->Vec<Value>{
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
     let required=memory(s)?;let available=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
     if required>available{s.blocker=json!({"kind":"memory","minimumMemoryBytes":required,"requestBasis":"measured resident native structure component and original objective workspace"});return Ok(());}
-    use control_language_structure::{embedded,embedded_semantic,semantic_graph};
+    use control_language_structure::{embedded,embedded_semantic,embedded_boundary,discourse};
     let model_resident=if embedded::loaded(){0}else{embedded::RESIDENT_BYTES};
     let reconsideration=s.objective_analysis.get("reconsideration").cloned();let catalog=if reconsideration.is_some(){None}else{catalog(s)?.cloned()};let analyzer_memory=available.saturating_sub(crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2));
     let model=embedded::model(analyzer_memory)?;
-    let semantic=embedded_semantic::model(model,analyzer_memory.saturating_sub(model_resident))?;
-    let result=if let Some(catalog)=&catalog{control_language_structure::objective::formulate_with_semantic(model,Some(semantic),&s.text,catalog["descriptors"].as_array().unwrap(),analyzer_memory,cancel)?}
-        else{let graph=control_language_structure::analyze(model,&s.text,analyzer_memory,cancel)?;
-            let annotation=semantic_graph::annotate_graph(semantic,model,&s.text,&graph,analyzer_memory,cancel)?;
+    let semantic=embedded_semantic::model(model,analyzer_memory.saturating_sub(model_resident))?;let boundary=embedded_boundary::model(analyzer_memory.saturating_sub(model_resident))?;
+    let mut result=if let Some(catalog)=&catalog{control_language_structure::objective::formulate_document(model,Some(semantic),Some(boundary),&s.text,catalog["descriptors"].as_array().unwrap(),analyzer_memory,cancel)?}
+        else{let graph=discourse::analyze_document(model,boundary,&s.text,analyzer_memory,cancel)?;
+            let annotation=discourse::annotate_document(semantic,model,&s.text,&graph,analyzer_memory,cancel)?;
             json!({"schema":"asterion.control.objective-understanding/1","modelRevision":model.revision,"structure":graph,"semanticGraph":annotation,"hypotheses":[],"originalObjective":s.text,"meaningEstablished":false,"externalEffectsAuthorized":false})};
-    let old=s.objective_analysis.clone();s.objective_analysis=result.clone();experience(s,"language.general-objective-analysis",1,None,Value::Null);
+    let old=s.objective_analysis.clone();
+    if old["acquiredCompoundReceipt"].is_object(){result["priorAcquiredCompoundEvidence"]=old["acquiredCompoundReceipt"].clone();}
+    s.objective_analysis=result.clone();experience(s,"language.general-objective-analysis",1,None,Value::Null);
     if let Some(catalog)=catalog{
         let options=ready(&result,&catalog,&s.text);
         if !options.is_empty(){
             let mut dependencies=catalog["sourceRoots"].as_array().unwrap().clone();dependencies.push(json!(s.source));
             let body=json!({"schema":SCHEMA,"originalSource":s.source,"originalTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),
-                "catalogDigest":digest("control.general-objective-catalog",&catalog)?,"modelRevision":s.model["revision"],"structureRevision":model.revision,"contextualSemanticRevision":semantic.revision,"sourceDependencies":dependencies,"options":options});
+                "catalogDigest":digest("control.general-objective-catalog",&catalog)?,"modelRevision":s.model["revision"],"structureRevision":model.revision,"contextualSemanticRevision":semantic.revision,"discourseBoundaryRevision":boundary.revision,"sourceDependencies":dependencies,"options":options});
             let pin=digest("control.general-objective-confirmation",&body)?;if !s.discourse.is_object(){s.discourse=json!({});}
             semantic_choice::clear(s);goal_input::clear(s);lexical_context::clear_pending(s);
             s.discourse[PENDING]=json!({"body":body,"digest":pin});
@@ -127,7 +129,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     // meanings remain available. Joint source-role inference proposes a
     // read-only semantic reading from acquired original annotations, not
     // a fabricated parse of the owner's new utterance.
-    if matches!(s.language.as_str(),"en"|"auto")&&reconsideration.as_ref().is_none_or(|prior|has_question_role_confusion(prior,&result)) {
+    if matches!(s.language.as_str(),"en"|"auto")&&result["structure"]["sentenceRoots"].as_array().is_none_or(|rows|rows.len()==1)&&reconsideration.as_ref().is_none_or(|prior|has_question_role_confusion(prior,&result)) {
         let bank=control_language_structure::embedded_meaning::bank(model)?;
         match control_language_structure::meaning::interpret_graph(model,bank,&s.model,&s.text,&result["structure"],&result["semanticGraph"],analyzer_memory,cancel){
             Ok(mut readings)=>{if let Some(prior)=&reconsideration{if let Some(rows)=readings["jointHypotheses"].as_array_mut(){rows.retain(|row|row["meaningHypothesis"]["act"]!=prior["meaning"]["act"]||row["meaningHypothesis"]["atoms"]!=prior["meaning"]["atoms"]);}}s.objective_analysis["sourceSemanticHypotheses"]=readings.clone();if joint_meaning::offer(s,&readings)?{return Ok(());}},
@@ -136,6 +138,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         }
     }
     if let Some(prior)=reconsideration{restore_reconsideration(s,&prior)?;return Ok(());}
+    if old["acquiredCompoundReceipt"].is_object(){compound::retain_partial(s,old["acquiredCompoundReceipt"].clone())?;return Ok(());}
     // Analysis is useful evidence even without a reviewed capability scope;
     // preserve any exact prior gap rather than advertising semantic mastery.
     if old["reviewedFirst"]==true{
@@ -150,7 +153,7 @@ pub(super) fn choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
     let body=&record["body"];let Some(catalog)=catalog(s)?else{reject(s,"native-objective-source-revoked",json!({"needsReviewedRepository":true}));clear(s);return Ok(true);};
     if s.objective_parent.as_deref()!=Some(digest("control.general-objective-parent",&record)?.as_str())||
         record["digest"]!=digest("control.general-objective-confirmation",body)?||body["schema"]!=SCHEMA||body["modelRevision"]!=s.model["revision"]||
-        body["structureRevision"]!=control_language_structure::embedded::MODEL_REVISION||(!body["contextualSemanticRevision"].is_null()&&body["contextualSemanticRevision"]!=control_language_structure::embedded_semantic::MODEL_REVISION)||body["catalogDigest"]!=digest("control.general-objective-catalog",catalog)?{
+        body["structureRevision"]!=control_language_structure::embedded::MODEL_REVISION||(!body["contextualSemanticRevision"].is_null()&&body["contextualSemanticRevision"]!=control_language_structure::embedded_semantic::MODEL_REVISION)||(!body["discourseBoundaryRevision"].is_null()&&body["discourseBoundaryRevision"]!=control_language_structure::embedded_boundary::MODEL_REVISION)||body["catalogDigest"]!=digest("control.general-objective-catalog",catalog)?{
         clear(s);reject(s,"native-objective-source-revoked",json!({"needsNewRequest":true}));return Ok(true);
     }
     let selected=body["options"][index]["plan"].clone();let original=selected["inputs"]["objective"].as_str().ok_or("E_SCOPE: original objective text")?;
@@ -158,7 +161,7 @@ pub(super) fn choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
         return Err("E_SCOPE: confirmed objective plan changed".into());
     }
     let needed=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(4);if needed>grant["memoryBytes"].as_u64().unwrap_or(64<<20){s.blocker=json!({"kind":"memory","minimumMemoryBytes":needed});return Ok(true);}
-    let confirmation=json!({"schema":SCHEMA,"source":body["originalSource"],"referenceSources":body["sourceDependencies"],"confirmationSource":s.source,"planDigest":digest("control.general-objective-plan",&selected)?,"sourceTextSha256":body["originalTextSha256"],"catalogDigest":body["catalogDigest"],"structureRevision":body["structureRevision"],"contextualSemanticRevision":body["contextualSemanticRevision"],"externalEffectsAuthorized":false});
+    let confirmation=json!({"schema":SCHEMA,"source":body["originalSource"],"referenceSources":body["sourceDependencies"],"confirmationSource":s.source,"planDigest":digest("control.general-objective-plan",&selected)?,"sourceTextSha256":body["originalTextSha256"],"catalogDigest":body["catalogDigest"],"structureRevision":body["structureRevision"],"contextualSemanticRevision":body["contextualSemanticRevision"],"discourseBoundaryRevision":body["discourseBoundaryRevision"],"externalEffectsAuthorized":false});
     if let Some(row)=s.discourse.as_object_mut(){row.remove(PENDING);}
     s.meaning=json!({"act":"invoke","arguments":selected});calls::interpret_acquired(s,cancel)?;
     if s.phase=="awaiting-action"&&s.plan==selected{s.meaning["objectiveConfirmation"]=confirmation.clone();s.meaning["clarifiedBy"]=confirmation.clone();s.interpretations=json!([{"meaning":s.meaning,"surfaceReplayed":false,"ownerConfirmedGeneralObjective":true,"originalSource":body["originalSource"]}]);}

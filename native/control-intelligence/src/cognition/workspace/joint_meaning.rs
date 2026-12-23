@@ -5,6 +5,19 @@
 use super::*;
 const FIELD:&str="pendingSourceSemanticHypothesis";
 const SCHEMA:&str="asterion.control.source-semantic-clarification/1";
+/// Retain owner-authored source and distinct confirmation as source
+/// evidence, not an exact-text interpretation table. The existing native
+/// context model can fit transferable patterns from eligible rows.
+#[derive(Clone,Debug,Default,Serialize,Deserialize)]
+#[serde(rename_all="camelCase")]
+pub(super) struct Feedback{observations:BTreeMap<String,Value>}
+impl Feedback{
+    pub(super) fn is_empty(&self)->bool{self.observations.is_empty()}
+    pub(super) fn sources(&self)->impl Iterator<Item=String>+'_{
+        self.observations.values().flat_map(|row|[&row["originalSource"],&row["confirmationSource"],&row["context"]["source"]])
+        .filter_map(Value::as_str).filter(|id|registered_utterance(id)).map(str::to_owned)
+    }
+}
 pub(super) fn clear(s:&mut Interaction){if let Some(row)=s.discourse.as_object_mut(){row.remove(FIELD);}}
 pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
     s.discourse[FIELD]["body"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str)
@@ -35,8 +48,9 @@ pub(super) fn offer(s:&mut Interaction,hypotheses:&Value)->Result<bool,String>{
     if choices.is_empty(){return Ok(false);}
     let mut label_counts=BTreeMap::<String,usize>::new();for row in &choices{*label_counts.entry(nonempty(row,"label")?).or_default()+=1;}
     if label_counts.values().any(|&count|count!=1){return Ok(false);}
+    let teaching_context=context_features(s).map(|mut context|{context["evidenceSource"]=json!(s.source);context}).unwrap_or_default();
     let body=json!({"schema":SCHEMA,"originalSource":s.source,"modelRevision":s.model["revision"],"structureRevision":control_language_structure::embedded::MODEL_REVISION,
-        "frameRevision":hypotheses["frameRevision"],"language":"en","time":s.time,"originalUtteranceSha256":hypotheses["originalSha256"],"choices":choices,"sourceDependencies":sources});
+        "frameRevision":hypotheses["frameRevision"],"language":"en","time":s.time,"originalUtteranceSha256":hypotheses["originalSha256"],"originalText":s.text,"context":teaching_context,"choices":choices,"sourceDependencies":sources});
     let pin=digest("control.source-semantic-choice",&body)?;
     if !s.discourse.is_object(){s.discourse=json!({});}
     semantic_choice::clear(s);lexical_context::clear_pending(s);goal_input::clear(s);
@@ -71,5 +85,46 @@ pub(super) fn choose(s:&mut Interaction,grant:&Value)->Result<bool,String>{
     s.interpretations=json!([{"meaning":s.meaning,"surfaceReplayed":false,"surfaceScope":"original-owner-utterance","ownerConfirmedSourceHypothesis":true,
         "sourceSemanticHypothesis":proof,"originalSemanticHypothesisDigest":choice["meaningDigest"],"independentCompetenceEstablished":false}]);
     s.language="en".into();s.time=decode(&body["time"],"original source semantic hypothesis time")?;
-    clear(s);s.pending=None;s.answers=Value::Null;s.blocker=Value::Null;s.phase="interpret".into();experience(s,"language.owner-source-semantic-clarification",1,Some(true),Value::Null);Ok(true)
+    clear(s);s.pending=None;s.answers=Value::Null;s.blocker=Value::Null;s.phase="interpret".into();
+    remember_feedback(s,body,choice,proof,meaning)?;
+    experience(s,"language.owner-source-semantic-clarification",1,Some(true),Value::Null);Ok(true)
+}
+
+fn feedback_receipt(s:&mut Interaction,mut receipt:Value){
+    receipt["schema"]=json!("asterion.control.context-learning/1");receipt["feedbackSource"]=json!(s.source);
+    receipt["labelBasis"]=json!("owner-confirmed-source-semantic-hypothesis");receipt["canonicalLanguageModelChanged"]=json!(false);
+    receipt["independentOriginalSurfaceReplay"]=json!(false);s.context_learning_receipt=receipt;
+}
+fn remember_feedback(s:&mut Interaction,body:&Value,choice:&Value,proof:&Value,meaning:&Value)->Result<(),String>{
+    let Some(original)=body["originalText"].as_str()else{return Ok(());}; // old pending reading remains usable, not retroactively learnable
+    let Some(original_source)=body["originalSource"].as_str().filter(|id|registered_utterance(id))else{return Ok(());};
+    if !registered_utterance(&s.source)||s.source==original_source{return Ok(());} // history-off is never silently retained
+    if body["originalUtteranceSha256"]!=asterion_store::persistence::hash(original.as_bytes()){return Err("E_EVIDENCE: original semantic feedback bytes changed".into());}
+    let observation=json!({"schema":"asterion.control.confirmed-source-semantic-observation/1","originalSource":original_source,
+        "confirmationSource":s.source,"originalText":original,"originalSha256":body["originalUtteranceSha256"],"meaning":meaning,
+        "meaningDigest":choice["meaningDigest"],"hypothesis":proof,"context":body["context"],"languageModelRevision":s.model["revision"],
+        "structureRevision":body["structureRevision"],"frameRevision":body["frameRevision"],"ownerMeaningConfirmed":true,
+        "independentOriginalSurfaceReplay":false,"canonicalModelActivationAuthorized":false});
+    let feedback=&mut s.learning.source_semantic;
+    if feedback.observations.contains_key(original_source){return Ok(());}
+    feedback.observations.insert(original_source.to_owned(),observation);
+    let context=&body["context"];
+    if context["evidenceSource"]!=original_source||context["source"].as_str().is_none_or(|id|!registered_utterance(id)){
+        feedback_receipt(s,json!({"state":"retained-source-evidence","evidenceAccepted":true,"contextModelFitted":false,"activeRevision":Value::Null}));return Ok(());
+    }
+    // Owner's answer to an explicit meaning proposal is a supervised
+    // label, not a prediction's self-confirmation. The existing learner
+    // still independently partitions original authored and approval
+    // sources and will not activate an unqualified candidate.
+    match s.learning.contextual.learn(original,context,meaning,&s.source){
+        Ok(mut receipt)=>{receipt["sourceSemanticEvidenceRetained"]=json!(true);if receipt["state"]=="training"{s.phase="joint-context-adapt".into();}feedback_receipt(s,receipt);}
+        Err(error)=>feedback_receipt(s,json!({"state":"retained-source-evidence","sourceSemanticEvidenceRetained":true,"contextModelFitted":false,"reason":error})),
+    }Ok(())
+}
+pub(super) fn advance_learning(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
+    let receipt=s.learning.contextual.advance(grant["work"].as_u64().unwrap_or(10000),cancel)?;
+    let used=receipt["workThisGrant"].as_u64().unwrap_or(0);s.total_work=s.total_work.saturating_add(used);
+    if receipt["state"]=="training"{s.blocker=if receipt["interrupted"]==true{json!({"kind":"interrupted"})}else{Value::Null};}
+    else{s.phase="interpret".into();s.blocker=Value::Null;}
+    feedback_receipt(s,receipt);Ok(())
 }
