@@ -693,3 +693,43 @@ fn repository_maintenance_reserves_actual_caller_contracts_before_target_repair(
         assert_eq!(job["detail"]["publicationAuthorized"],false);
     }
 }
+
+#[test]
+fn repository_assembly_relinks_two_actual_nonoverlapping_proposals_and_rechecks_original_contracts(){
+    let build=json!({"module":"pkg.policy","symbol":"build"});
+    let prepare=json!({"module":"pkg.policy","symbol":"prepare"});
+    let reference=json!({"module":"pkg.reference","symbol":"sample"});
+    let original="def build(name):\n    return {\"name\": name, \"ready\": False}\n\ndef prepare(name):\n    return {\"name\": name, \"valid\": False}\n";
+    let snapshot=json!({"repositoryId":"owner/assembly","revision":"exact","files":[
+        {"path":"pkg/policy.py","module":"pkg.policy","source":original},
+        {"path":"pkg/reference.py","module":"pkg.reference","source":"def sample():\n    return True\n"},
+        {"path":"tests/a_fit.py","module":"tests.a_fit","source":"from pkg.policy import build, prepare\ndef test_ready():\n    assert build('alpha') == {'name':'alpha','ready':True}\n    assert prepare('alpha') == {'name':'alpha','valid':True}\n"},
+        {"path":"tests/b_held.py","module":"tests.b_held","source":"from pkg.policy import build, prepare\ndef test_ready():\n    assert build('beta') == {'name':'beta','ready':True}\n    assert prepare('beta') == {'name':'beta','valid':True}\n"}]});
+    let mut repair=json!({"operation":"cognition.engineering.repository.maintain","snapshot":snapshot,"entries":[build,prepare,reference],
+        "referenceEntries":[reference],"grant":{"steps":32,"executionSteps":128,"memoryBytes":256<<20}});
+    let mut quanta=0;
+    let maintenance=loop{let r=execute_cancelable(&repair,&stop()).unwrap();
+        if r["complete"]==true{break r;}
+        repair["checkpoint"]=r["checkpoint"].clone();quanta+=1;assert!(quanta<3000,"{}",r["progress"]);
+    };
+    assert_eq!(maintenance["assessedRevisionProposals"],2);
+    let mut assembly=json!({"operation":"cognition.engineering.repository.assemble","snapshot":snapshot,"maintenance":maintenance,
+        "grant":{"steps":32,"executionSteps":128,"memoryBytes":256<<20}});
+    let mut quanta=0;let draft=loop{let r=execute_cancelable(&assembly,&stop()).unwrap();
+        if r["complete"]==true{break r;}
+        assembly["checkpoint"]=r["checkpoint"].clone();quanta+=1;assert!(quanta<1000,"{}",r["progress"]);
+    };
+    assert_eq!(draft["state"],"draft-contracts-assessed","{}",draft["entries"]);
+    assert_eq!(draft["draft"]["proposals"],2);assert_eq!(draft["draft"]["changes"].as_array().unwrap().len(),1);
+    assert_eq!(draft["assessedEntries"],2);assert_eq!(draft["unassessedEntries"],1);assert_eq!(draft["originalSnapshotModified"],false);
+    assert_eq!(draft["independentEntryProposalsCombined"],true);assert_eq!(draft["publicationAuthorized"],false);
+    assert_eq!(draft["generalRepositoryQualification"],false);assert_eq!(draft["independentGeneralizationEstablished"],false);
+    let revised=draft["draft"]["changes"][0]["replacementSource"].as_str().unwrap();
+    assert!(revised.contains("def build(name)")&&revised.contains("def prepare(name)")&&!revised.contains("False"));
+    assert_eq!(snapshot["files"][0]["source"],original);
+    // Compatibility is not final qualification, and the original source may
+    // not be silently substituted even under the same named repository revision.
+    assembly.as_object_mut().unwrap().remove("checkpoint");
+    assembly["snapshot"]["files"][1]["source"]=json!("def sample():\n    return False\n");
+    assert!(execute_cancelable(&assembly,&stop()).unwrap_err().starts_with("E_REVISION:"));
+}

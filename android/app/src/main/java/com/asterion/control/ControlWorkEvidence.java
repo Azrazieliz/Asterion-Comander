@@ -114,6 +114,19 @@ final class ControlWorkEvidence {
             if(patch!=null&&patch.opt("sourcePath") instanceof String path)observed(facts,root,"work_repair_source_path",path);
         }
         observedMaintenance(facts,root,result);
+        if("asterion.control.repository-assembly/1".equals(result.opt("schema"))&&
+            "draft-contracts-assessed".equals(result.opt("state"))&&Boolean.FALSE.equals(result.opt("generalRepositoryQualification"))&&
+            Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("originalSnapshotModified"))){
+            observed(facts,root,"work_draft_contract_compatibility",result.getBoolean("compatibilityChecksPassed"));
+            observed(facts,root,"work_draft_assessed_entries",result.getInt("assessedEntries"));
+            observed(facts,root,"work_draft_unassessed_entries",result.getInt("unassessedEntries"));
+            JSONObject draft=result.getJSONObject("draft");observed(facts,root,"work_draft_revision",draft.getString("revision"));
+            JSONArray changes=draft.getJSONArray("changes");
+            for(int i=0;i<changes.length();i++){
+                JSONObject change=changes.getJSONObject(i);
+                observedArguments(facts,root,"work_draft_source_revision",new JSONArray().put(root).put(change.getString("path")).put(change.getString("afterSha256")));
+            }
+        }
         if(Boolean.FALSE.equals(result.opt("publicationAuthorized")))observed(facts,root,"work_publication_authorized",false);
         if(answers!=null&&answers.optJSONObject("acquisitionObjective")!=null)observed(facts,root,"work_acquisition_objective",answers.getJSONObject("acquisitionObjective"));
         String descriptor="Reviewed immutable native work result "+id+" at "+digest+". These facts describe the reported work, not independently established world outcomes.";

@@ -474,7 +474,7 @@ public final class ControlCognitionActivity extends Activity {
             JSONObject task=row(state);
             if(task.has("result")&&task.isNull("result"))return null;
             return new WorkOwner(this,receipt(state.optJSONObject("work"),"revision"),task.optString("id"),
-                receipt(task,"createdAt"),task.optString("operation"),task.has("result"));
+                receipt(task,"createdAt"),task.optString("operation"),task.has("result"),null);
         }
         boolean current(JSONObject before,JSONObject after){
             if(index<0||before==null||after==null||after.has("error")||initiative!=null&&!initiative.current(after))return false;
@@ -497,12 +497,16 @@ public final class ControlCognitionActivity extends Activity {
     }
     // The picker can stop the Activity. Retain the selected task identity, never
     // the workspace, a dialog, or a second copy of its private task material.
-    record WorkOwner(WorkEvidence work,long revision,String id,long created,String operation,boolean needsResult){
+    record WorkOwner(WorkEvidence work,long revision,String id,long created,String operation,boolean needsResult,String exactResultDigest){
+        WorkOwner exactResult(String digest){return new WorkOwner(work,revision,id,created,operation,needsResult,digest);}
         boolean current(JSONObject snapshot){
             if(snapshot==null||snapshot.has("error")||receipt(snapshot.optJSONObject("work"),"revision")<revision)return false;
             JSONObject row=work.row(snapshot);
-            return WorkLinks.published(row)&&id.equals(row.opt("id"))&&created==receipt(row,"createdAt")
-                &&operation.equals(row.opt("operation"))&&(!needsResult||!row.isNull("result"));
+            if(!(WorkLinks.published(row)&&id.equals(row.opt("id"))&&created==receipt(row,"createdAt")
+                &&operation.equals(row.opt("operation"))&&(!needsResult||!row.isNull("result"))))return false;
+            if(exactResultDigest==null)return true;
+            try{return exactResultDigest.equals(ControlCognitiveTasks.requestSha256(row.getJSONObject("result")));}
+            catch(Exception unavailable){return false;}
         }
     }
     record PendingExport(byte[] bytes,WorkOwner owner){
@@ -758,6 +762,10 @@ public final class ControlCognitionActivity extends Activity {
             addAction(actions,"Run function locally",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryExecutionTask(id,report);});
             addAction(actions,"Recover test contracts",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryContractsTask(id,report);});
             addAction(actions,"Maintain from original tests",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryMaintenanceTask(id,report);});
+        }
+        if(ControlRepositoryAcquisition.MAINTENANCE_OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject maintenance&&
+            "maintenance-assessment-completed".equals(maintenance.opt("state"))&&Boolean.TRUE.equals(maintenance.opt("complete"))&&maintenance.optInt("assessedRevisionProposals")>0){
+            addAction(actions,"Assemble source draft",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryAssemblyTask(id,maintenance);});
         }
         if(ControlRepositoryAcquisition.CONTRACT_OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject contracts&&
             "contracts-discovered".equals(contracts.opt("state"))&&Boolean.TRUE.equals(contracts.opt("complete"))&&contracts.optJSONArray("contracts")!=null&&contracts.optJSONArray("contracts").length()>1){
@@ -1916,6 +1924,15 @@ public final class ControlCognitionActivity extends Activity {
             }catch(Exception invalid){showNotice("Provide an expected JSON result and independent target/caller checks.");}
         }));dialog.show();
     }
+    private void repositoryAssemblyTask(String taskId,JSONObject maintenance){
+        new AlertDialog.Builder(this).setTitle("Assemble assessed source changes")
+            .setMessage("Combine nonoverlapping repairs into an isolated source draft and re-execute the original available contracts against its actual combined source. Original files and the remote repository remain unchanged.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Prepare draft",(d,w)->{
+                try{String digest=ControlCognitiveTasks.requestSha256(maintenance);perform(()->new JSONObject().put("id",runtime.submitRepositoryAssembly(taskId,digest)),
+                    r->{select("Work");toast("Combined source assessment queued");refresh();});}
+                catch(Exception invalid){showNotice("The original assessed repair is no longer available.");}
+            }).show();
+    }
     private void repositoryMaintenanceTask(String indexId,JSONObject index){
         new AlertDialog.Builder(this).setTitle("Maintain the indexed repository")
             .setMessage("Recover original test expectations for each mapped function, reserve separate held sources, assess original behavior and search for supported repairs. Independent entries continue without waiting for a blocked entry. No repository files are written or published.")
@@ -2515,7 +2532,10 @@ public final class ControlCognitionActivity extends Activity {
         addAction(row,"Exact evidence",()->{
             if(sheet==null||evidenceDialogs.containsValue(sheet))showEvidence(title,value,work);
         });
-        addAction(row,"Export result (JSON)",()->export(title,value,sheet));actions.addView(row);content.addView(actions);
+        addAction(row,"Export result (JSON)",()->export(title,value,sheet));
+        if(sheet!=null&&value instanceof JSONObject result&&sourceDraftChanges(result)!=null)
+            addAction(row,"Export source file",()->chooseDraftSource(result,sheet));
+        actions.addView(row);content.addView(actions);
         gap(content,12);TextView result=text(preview,15,DesignSystem.TEXT,false);
         result.setTextIsSelectable(true);content.addView(result);
         ScrollView scroll=new ScrollView(this);scroll.addView(content);track(new AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Close",null).create(),sheet);
@@ -2550,6 +2570,43 @@ public final class ControlCognitionActivity extends Activity {
         });
         dialog.show();
     }
+    private static JSONArray sourceDraftChanges(JSONObject result){
+        if(!"asterion.control.repository-assembly/1".equals(result.opt("schema"))||
+            !"draft-contracts-assessed".equals(result.opt("state"))||!Boolean.TRUE.equals(result.opt("compatibilityChecksPassed"))||
+            !Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!Boolean.FALSE.equals(result.opt("originalSnapshotModified")))return null;
+        JSONObject draft=result.optJSONObject("draft");JSONArray changes=draft==null?null:draft.optJSONArray("changes");
+        return changes==null||changes.length()==0?null:changes;
+    }
+    private void chooseDraftSource(JSONObject result,WorkEvidence sheet){
+        JSONArray changes=sourceDraftChanges(result);
+        if(changes==null||!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+        String[] files=new String[changes.length()];
+        for(int i=0;i<files.length;i++){JSONObject row=changes.optJSONObject(i);if(row==null)return;files[i]=row.optString("path");}
+        new AlertDialog.Builder(this).setTitle("Export isolated source draft").setItems(files,(d,which)->{
+            if(which<0||which>=files.length||!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+            exportDraftSource(result,changes.optJSONObject(which),sheet);
+        }).setNegativeButton("Cancel",null).show();
+    }
+    private void exportDraftSource(JSONObject result,JSONObject change,WorkEvidence sheet){
+        if(pendingExport!=null){toast("Finish the current export first.");return;}
+        if(change==null||sourceDraftChanges(result)==null||!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+        try{
+            WorkOwner owner=sheet.exportOwner(state);
+            if(owner==null)throw new SecurityException("Source draft withdrawn");
+            owner=owner.exactResult(ControlCognitiveTasks.requestSha256(result));
+            if(!owner.current(state))throw new SecurityException("Source draft changed");
+            String path=change.getString("path"),source=change.getString("replacementSource");
+            byte[] bytes=source.getBytes(StandardCharsets.UTF_8);
+            StringBuilder digest=new StringBuilder(64);for(byte b:java.security.MessageDigest.getInstance("SHA-256").digest(bytes))digest.append(String.format(Locale.ROOT,"%02x",b&255));
+            if(!digest.toString().equals(change.getString("afterSha256")))throw new SecurityException("Source draft bytes changed");
+            String name=path.substring(path.lastIndexOf('/')+1);
+            if(!name.matches("[A-Za-z0-9_.-]+")||name.equals(".")||name.equals(".."))name="draft-source.txt";
+            pendingExport=new PendingExport(bytes,owner);
+            Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain").addCategory(Intent.CATEGORY_OPENABLE)
+                .putExtra(Intent.EXTRA_TITLE,name);
+            startActivityForResult(create,EXPORT_RESULT);
+        }catch(Exception unavailable){pendingExport=null;showNotice("The exact source draft or export destination is no longer available.");}
+    }
     private void export(String title,Object value,WorkEvidence work){
         if(pendingExport!=null){toast("Finish the current export first.");return;}
         if(work!=null&&(!alive||!started||!evidenceDialogs.containsValue(work)))return;
@@ -2573,7 +2630,7 @@ public final class ControlCognitionActivity extends Activity {
                 ()->getContentResolver().openOutputStream(uri,"wt")))
                 throw new IllegalStateException("The task could not be confirmed. Reopen Work before exporting.");
             return new JSONObject().put("written",true);
-        },result->toast("JSON export: "+staged.bytes().length+" bytes written."));
+        },result->toast("Exported "+staged.bytes().length+" bytes."));
     }
     // Picker suggestion only. Distinguish same-title reports without looking up source names or IDs.
     static String suggestedJsonName(String title,byte[] staged){

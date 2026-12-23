@@ -24,6 +24,23 @@ public final class ControlCognitivePresentation {
         if(detail.length()<=budget)return detail;
         return lead.length()<=budget?lead:budget==0?"":"…";
     }
+    static String repositoryAssemblyPreview(JSONObject result,int budget){
+        if(result==null||!"asterion.control.repository-assembly/1".equals(result.opt("schema")))return null;
+        if("overlapping-proposals".equals(result.opt("state")))return limitText("The assessed proposals overlap in the same original source. No combined draft was created.",budget);
+        JSONObject draft=result.optJSONObject("draft");
+        if(draft==null)return limitText("No combined source draft was established.",budget);
+        StringBuilder text=new StringBuilder("draft-contracts-assessed".equals(result.opt("state"))?
+            "Isolated combined source draft passed available original contract replay.":"Combined source draft failed or lacks sufficient original contract evidence.");
+        text.append(" ").append(result.optInt("assessedEntries")).append(" entries passed; ").append(result.optInt("failedEntries")).append(" failed; ")
+            .append(result.optInt("unassessedEntries")).append(" remain unassessed. Original source was not modified or published.");
+        JSONArray changes=draft.optJSONArray("changes");
+        for(int i=0;changes!=null&&i<changes.length();i++){
+            JSONObject row=changes.optJSONObject(i);if(row==null)continue;
+            String line="\n\n"+row.optString("path")+" · proposed source revision";
+            if(text.length()+line.length()>budget)break;text.append(line);
+        }
+        return limitText(text.toString(),budget);
+    }
     static String repositoryMaintenancePreview(JSONObject result,int budget){
         if(result==null||!"asterion.control.repository-maintenance/1".equals(result.opt("schema")))return null;
         String text="Examined "+result.optInt("entriesExamined",0)+" mapped entries. "+result.optInt("entriesAssessed",0)
@@ -136,6 +153,7 @@ public final class ControlCognitivePresentation {
             return hint.length()<=budget?hint:budget==0?"":"…";
         }
         String execution=repositoryExecutionPreview(result,budget);if(execution!=null)return execution;
+        String assembly=repositoryAssemblyPreview(result,budget);if(assembly!=null)return assembly;
         String maintenance=repositoryMaintenancePreview(result,budget);if(maintenance!=null)return maintenance;
         String contracts=repositoryContractPreview(result,budget);if(contracts!=null)return contracts;
         String repair=repositoryRepairPreview(result,budget);

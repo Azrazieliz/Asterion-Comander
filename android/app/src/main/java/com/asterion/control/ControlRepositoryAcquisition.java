@@ -19,9 +19,10 @@ final class ControlRepositoryAcquisition {
     static final String GROUND_OPERATION="cognition.language.ground_repository";
     static final String CONTRACT_OPERATION="cognition.engineering.repository.contracts";
     static final String MAINTENANCE_OPERATION="cognition.engineering.repository.maintain";
+    static final String ASSEMBLY_OPERATION="cognition.engineering.repository.assemble";
     record Selection(String sourceId,String sourceRevision,String sourceSha256,String path,String module){}
     private ControlRepositoryAcquisition(){}
-    static boolean retained(JSONObject request){return (OPERATION.equals(request.opt("operation"))||REPAIR_OPERATION.equals(request.opt("operation"))||EXECUTE_OPERATION.equals(request.opt("operation"))||GROUND_OPERATION.equals(request.opt("operation"))||CONTRACT_OPERATION.equals(request.opt("operation"))||MAINTENANCE_OPERATION.equals(request.opt("operation")))&&Boolean.TRUE.equals(request.opt("retainedRepository"));}
+    static boolean retained(JSONObject request){return (OPERATION.equals(request.opt("operation"))||REPAIR_OPERATION.equals(request.opt("operation"))||EXECUTE_OPERATION.equals(request.opt("operation"))||GROUND_OPERATION.equals(request.opt("operation"))||CONTRACT_OPERATION.equals(request.opt("operation"))||MAINTENANCE_OPERATION.equals(request.opt("operation"))||ASSEMBLY_OPERATION.equals(request.opt("operation")))&&Boolean.TRUE.equals(request.opt("retainedRepository"));}
     private static String hash(String content)throws Exception{
         StringBuilder out=new StringBuilder(64);
         for(byte b:MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8)))
@@ -165,6 +166,38 @@ final class ControlRepositoryAcquisition {
         return maintenance.put("operation",MAINTENANCE_OPERATION).put("indexedFromTaskId",indexId).put("retainedIndexDigest",digest)
             .put("entries",entries).put("referenceEntries",new JSONArray(entries.toString()));
     }
+    private static JSONObject checkedMaintenanceTask(ControlCognitiveTasks tasks,ControlCognitiveStore store,String id,String digest)throws Exception{
+        JSONObject task=tasks.task(id),request=task.optJSONObject("request"),result=task.optJSONObject("result");
+        if(request==null||result==null||!MAINTENANCE_OPERATION.equals(request.opt("operation"))||!retained(request)||
+            !("completed".equals(task.opt("status"))||"blocked".equals(task.opt("status")))||task.optBoolean("workerActive",false)||
+            task.optBoolean("deletionPending",false)||!task.optString("requestedControl","").isEmpty()||
+            !"maintenance-assessment-completed".equals(result.opt("state"))||!Boolean.TRUE.equals(result.opt("complete"))||
+            !Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||
+            result.optInt("assessedRevisionProposals",0)<1||digest==null||!digest.equals(ControlCognitiveTasks.requestSha256(result)))
+            throw new SecurityException("The selected assessed original source proposals changed or were withdrawn");
+        validateCurrent(store,request);return task;
+    }
+    static JSONObject assemblyRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String id,String digest)throws Exception{
+        JSONObject task=checkedMaintenanceTask(tasks,store,id,digest),parent=task.getJSONObject("request"),report=task.getJSONObject("result");
+        JSONObject next=new JSONObject();
+        for(String field:new String[]{"retainedRepository","ownerRepositoryPermission","project","repositoryId","repositoryRevision","repositoryReferences","repositoryBytes","largestRepositorySourceBytes","sourceDependencies","indexedFromTaskId","retainedIndexDigest"})
+            next.put(field,parent.get(field));
+        return next.put("operation",ASSEMBLY_OPERATION).put("maintenanceTaskId",id).put("maintenanceResultDigest",digest)
+            .put("maintenanceResultBytes",report.toString().getBytes(StandardCharsets.UTF_8).length);
+    }
+    static JSONObject hydrateAssembly(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
+        JSONObject parent=checkedMaintenanceTask(tasks,store,request.getString("maintenanceTaskId"),request.getString("maintenanceResultDigest")),
+            original=parent.getJSONObject("request"),report=parent.getJSONObject("result");
+        for(String field:new String[]{"project","repositoryId","repositoryRevision","repositoryReferences","sourceDependencies","indexedFromTaskId","retainedIndexDigest"}){
+            String a=ControlCognitiveTasks.requestSha256(new JSONObject().put("value",request.get(field)));
+            String b=ControlCognitiveTasks.requestSha256(new JSONObject().put("value",original.get(field)));
+            if(!a.equals(b))throw new SecurityException("Combined draft original repository scope changed");
+        }
+        if(request.getLong("maintenanceResultBytes")!=report.toString().getBytes(StandardCharsets.UTF_8).length||
+            request.has("maintenance")&&!request.getString("maintenanceResultDigest").equals(ControlCognitiveTasks.requestSha256(request.getJSONObject("maintenance"))))
+            throw new SecurityException("Combined draft original assessment bytes changed");
+        return report;
+    }
     static JSONObject contractsRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,JSONObject entry)throws Exception{
         JSONObject request=executionRequest(tasks,store,indexId,digest,entry,new JSONObject());
         request.remove("input");return request.put("operation",CONTRACT_OPERATION);
@@ -202,6 +235,7 @@ final class ControlRepositoryAcquisition {
             .put("contractTaskId",contractId).put("contractResultDigest",digest).put("contractFitSourceRoot",fitRoot);
     }
     static void validateContractCurrent(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
+        if(ASSEMBLY_OPERATION.equals(request.opt("operation"))){hydrateAssembly(tasks,store,request);return;}
         if(!request.has("contractTaskId"))return;
         if(!REPAIR_OPERATION.equals(request.opt("operation")))throw new SecurityException("Invalid contract-derived objective");
         JSONObject prior=checkedContractTask(tasks,store,request.getString("contractTaskId"),request.getString("contractResultDigest")),

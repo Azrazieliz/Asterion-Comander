@@ -111,6 +111,10 @@ public final class ControlCognitionRuntime {
                 ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);
                 ControlRepositoryAcquisition.validateContractCurrent(tasks,cognition,request);
                 request.put("snapshot",ControlRepositoryAcquisition.hydrate(cognition,request));
+                if(ControlRepositoryAcquisition.ASSEMBLY_OPERATION.equals(operation)){
+                    if(request.has("maintenance"))throw new SecurityException("retained_maintenance_report_must_be_host_loaded");
+                    request.put("maintenance",ControlRepositoryAcquisition.hydrateAssembly(tasks,cognition,request));
+                }
                 if(ControlRepositoryAcquisition.hasGroundingBase(request)){
                     if(request.has("model"))throw new SecurityException("retained_grounding_model_must_be_host_loaded");
                     request.put("model",ControlRepositoryAcquisition.hydrateGroundingBase(tasks,cognition,request));
@@ -437,6 +441,10 @@ public final class ControlCognitionRuntime {
             request.getJSONObject("entry"),new JSONArray(),fit,checks);
     }
     JSONArray repositoryGroundingBases(String project)throws Exception{return ControlRepositoryAcquisition.groundingBases(tasks,cognition,project);}
+    String submitRepositoryAssembly(String maintenanceId,String digest)throws Exception{
+        JSONObject request=ControlRepositoryAcquisition.assemblyRequest(tasks,cognition,maintenanceId,digest);
+        return submit(new JSONObject().put("objective","Assemble isolated assessed repository repairs and recheck original contracts").put("request",request),false,true);
+    }
     String submitRepositoryMaintenance(String indexId,String digest)throws Exception{
         JSONObject request=ControlRepositoryAcquisition.maintenanceRequest(tasks,cognition,indexId,digest);
         return submit(new JSONObject().put("objective","Maintain indexed original repository from actual test contracts").put("request",request),false,true);
@@ -489,7 +497,7 @@ public final class ControlCognitionRuntime {
             ControlCorpusAcquisition.validateCurrent(cognition,request);
         }
         if(ControlRepositoryAcquisition.retained(request)){
-            if(!repositoryAuthority||request.has("snapshot"))throw new SecurityException("retained_repository_requires_owner_admission");
+            if(!repositoryAuthority||request.has("snapshot")||request.has("maintenance"))throw new SecurityException("retained_repository_requires_owner_admission");
             ControlRepositoryAcquisition.validateCurrent(cognition,request);
             ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);
             ControlRepositoryAcquisition.validateContractCurrent(tasks,cognition,request);
@@ -665,6 +673,11 @@ public final class ControlCognitionRuntime {
         }
         if(ControlRepositoryAcquisition.hasGroundingBase(request)&&!request.has("model")){
             long extent=request.optLong("baseModelBytes",-1);
+            if(extent<1||extent>Long.MAX_VALUE-bytes)return -1;
+            bytes+=extent;
+        }
+        if(ControlRepositoryAcquisition.ASSEMBLY_OPERATION.equals(operation)&&!request.has("maintenance")){
+            long extent=request.optLong("maintenanceResultBytes",-1);
             if(extent<1||extent>Long.MAX_VALUE-bytes)return -1;
             bytes+=extent;
         }

@@ -189,6 +189,25 @@ public final class ControlRepositoryAcquisitionJniTest {
             }
         }
         check(actualReported,"Reviewed engineering Chat evidence lost the exact re-executed caller result");
+        String assemblyId=runtime.submitRepositoryAssembly(maintenanceId,ControlCognitiveTasks.requestSha256(maintenance));
+        JSONObject assemblyTask=await(work,assemblyId);
+        if(!assemblyTask.has("result"))throw new AssertionError("Combined source draft did not settle: "+assemblyTask.opt("status")+" / "+assemblyTask.opt("error"));
+        JSONObject draft=assemblyTask.getJSONObject("result");
+        check("draft-contracts-assessed".equals(draft.opt("state"))&&draft.getBoolean("compatibilityChecksPassed")&&draft.getInt("assessedEntries")>=2,
+            "Actual combined source draft did not re-execute target and linked original caller contracts: "+draft.opt("state"));
+        JSONObject changed=draft.getJSONObject("draft").getJSONArray("changes").getJSONObject(0);
+        check("repair/policy.py".equals(changed.opt("path"))&&changed.getString("replacementSource").contains("True")&&
+            !draft.getBoolean("originalSnapshotModified")&&!draft.getBoolean("publicationAuthorized")&&!draft.getBoolean("generalRepositoryQualification"),
+            "Combined source draft failed to preserve original repository and publication scope");
+        check(!assemblyTask.getJSONObject("request").has("snapshot")&&!assemblyTask.getJSONObject("request").has("maintenance")&&
+            !assemblyTask.getJSONObject("checkpoint").getJSONObject("nativeComputation").has("maintenance"),
+            "Combined draft duplicated the retained maintenance evidence instead of its exact reference");
+        boolean forgedDraft=false;try{runtime.submit(new JSONObject().put("objective","Forged draft request").put("request",assemblyTask.getJSONObject("request")));}
+        catch(SecurityException expected){forgedDraft=true;}check(forgedDraft,"Generic submission admitted a retained original draft");
+        ControlWorkEvidence.Admission draftEvidence=runtime.reviewedWork("Repository integration","maintenance-chat",assemblyId,ControlCognitiveTasks.requestSha256(draft));
+        check(draftEvidence.evidence().getJSONArray("facts").toString().contains(changed.getString("afterSha256"))&&draftEvidence.lease().current(),
+            "Reviewed source draft did not preserve the exact proposed revision evidence");
+
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",heldTest.sourceId()));
         boolean contractRevoked=false,derivedRevoked=false;
         try{work.task(contractTaskId);}catch(IllegalArgumentException expected){contractRevoked=true;}
@@ -197,6 +216,9 @@ public final class ControlRepositoryAcquisitionJniTest {
         boolean maintenanceRevoked=false;try{work.task(maintenanceId);}catch(IllegalArgumentException expected){maintenanceRevoked=true;}
         check(maintenanceRevoked,"Revoked held test source left repository maintenance accessible");
         check(!maintenanceEvidence.lease().current(),"Revoking a held source did not withdraw reviewed maintenance evidence");
+        boolean assemblyRevoked=false;try{work.task(assemblyId);}catch(IllegalArgumentException expected){assemblyRevoked=true;}
+        check(assemblyRevoked,"Revoked held source left the combined repository draft accessible");
+        check(!draftEvidence.lease().current(),"Revoked held source left combined draft evidence available in Chat");
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",reference.sourceId()));
         removed=false;try{work.task(repairId);}catch(IllegalArgumentException expected){removed=true;}
         check(removed,"Revoked reference left dependent repair accessible");

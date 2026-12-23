@@ -98,6 +98,11 @@ public final class ControlWorkDocumentsTest {
         task.put("createdAt",99L).put("result",JSONObject.NULL);
         check(work.exportOwner(state)==null&&!pending.write(()->state,()->true,forbidden),"Cleared result exported");
         task.put("result",report);
+        var exactDraft=new ControlCognitionActivity.PendingExport(expected,work.exportOwner(state).exactResult(ControlCognitiveTasks.requestSha256(report)));
+        task.put("result",new JSONObject().put("text","Changed source draft"));
+        check(!exactDraft.write(()->state,()->true,forbidden),"Changed exact draft result reached export destination");
+        task.put("result",report);sink.reset();
+        check(exactDraft.write(()->state,()->true,()->sink)&&java.util.Arrays.equals(expected,sink.toByteArray()),"Exact source draft export lost admitted bytes");
         boolean[] live={true};
         check(!pending.write(()->{live[0]=false;return state;},()->live[0],forbidden),"Shutdown during validation ignored");
         sink.reset();live[0]=true;
