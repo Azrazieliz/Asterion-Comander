@@ -1793,3 +1793,26 @@ fn product_contract_derives_grouped_read_only_analytics_after_transactions(){
     assert_eq!(generated["state"],"executable-system-contract-proposed","{}",generated["body"]["specification"]["unresolved"]);
     assert!(generated["body"]["specification"]["operations"].as_array().unwrap().iter().any(|op|op["kind"]=="count"&&op["field"]=="project_id"));
 }
+#[test]
+fn source_probe_diagnoses_unfamiliar_defect_from_original_conditional_objective_without_tests(){
+    let snapshot=json!({"repositoryId":"owner/reservation-policy","revision":"source-only-wrong","files":[
+        {"path":"model/Account.kt","source":"package model\ndata class Account(val active: Boolean, val verified: Boolean)\n"},
+        {"path":"app/Reserve.kt","source":"package app\nimport model.Account\nfun canReserve(account: Account, approved: Boolean): Boolean = account.active || approved\n"}
+    ]});
+    let entry=json!({"language":"kotlin","path":"app/Reserve.kt","symbol":"canReserve","parameterTypes":["Account","Boolean"]});
+    let objective="When account.active is false, canReserve must return false. When approved is false, canReserve must return false. When account.active is true and approved is true, canReserve must return true.";
+    let mut q=json!({"operation":"cognition.engineering.repository.probe_behavior","snapshot":snapshot,"entries":[entry],"probeObjective":objective,"grant":{"steps":256,"memoryBytes":64<<20}});
+    let initial=execute_cancelable(&q,&stop()).unwrap();assert_eq!(initial["state"],"suspended");q["checkpoint"]=initial["checkpoint"].clone();
+    let altered=json!({"operation":"cognition.engineering.repository.probe_behavior","snapshot":snapshot,"entries":[entry],"probeObjective":"When approved is false, canReserve must return true.","grant":{"steps":256,"memoryBytes":64<<20},"checkpoint":initial["checkpoint"]});
+    assert!(execute_cancelable(&altered,&stop()).unwrap_err().starts_with("E_REVISION"));
+    let mut result=None;for _ in 0..100{let r=execute_cancelable(&q,&stop()).unwrap();if r["complete"]==true{result=Some(r);break;}q["checkpoint"]=r["checkpoint"].clone();}
+    let r=result.unwrap();assert_eq!(r["explicitObjectiveContractCount"],3,"{r}");
+    assert_eq!(r["objectiveAssessmentStatus"],"observed-contradiction-to-explicit-objective");
+    assert_eq!(r["objectiveContradictions"],4);assert_eq!(r["objectiveCoveredCases"],10);
+    assert_eq!(r["fullObjectiveInterpretationEstablished"],false);assert_eq!(r["observedOutputsEstablishIntendedCorrectness"],false);
+    let assessment=r["sourceEntries"][0]["objectiveAssessments"].as_array().unwrap();for a in assessment{
+        let contract=&a["contract"]["contract"];let span=contract["sourceSpan"].as_array().unwrap();assert_eq!(contract["originalRequirement"],&objective[span[0].as_u64().unwrap()as usize..span[1].as_u64().unwrap()as usize]);
+    }
+    let cases=r["sourceEntries"][0]["cases"].as_array().unwrap();
+    assert!(cases.iter().any(|row|row["input"]["account"]["active"]==false&&row["input"]["approved"]==true&&row["output"]==true&&row["objectiveAssessment"].as_array().unwrap().iter().any(|e|e["expected"]==false&&e["matched"]==false)));
+}

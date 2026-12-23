@@ -6,7 +6,7 @@
 use super::{analysis,digest,repository,required,resident_bytes};
 use crate::cognition::continuation;
 use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
-fn pin(q:&Value)->Result<String,String>{digest("control.repository.probe.source-input",&json!({"snapshot":required(q,"snapshot")?,"entries":required(q,"entries")?}))}
+fn pin(q:&Value)->Result<String,String>{let mut identity=json!({"snapshot":required(q,"snapshot")?,"entries":required(q,"entries")?});if q["probeObjective"].as_str().is_some_and(|s|!s.trim().is_empty()){identity["probeObjective"]=q["probeObjective"].clone();}digest("control.repository.probe.source-input",&identity)}
 fn suspended(state:&Value,blocker:Value)->Result<Value,String>{Ok(json!({"schema":"asterion.control.original-source-behavior-probes/1","state":"suspended","complete":false,"objectiveComplete":false,
 "checkpoint":{"state":state,"digest":digest("control.repository.probe.cursor",state)?},"blocker":blocker,"progress":{"entry":state["index"],"input":state["at"],"stage":state["phase"],"observedEntries":state["reports"].as_array().map_or(0,Vec::len)},"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
 fn distinct(rows:&mut Vec<Value>,seen:&mut BTreeSet<String>,v:Value){if seen.insert(v.to_string()){rows.push(v);}}
@@ -53,7 +53,13 @@ fn probes(shape:&Value,identity:&Value,memory:u64,c:&AtomicBool)->Result<Vec<Val
 }
 fn source_identity(linked:&Value,entry:&Value)->Value{json!({"entry":entry,"snapshotDigest":linked["snapshotDigest"],"closureDigest":linked["closureDigest"],"programDigest":linked["programDigest"],"sourceClosure":linked["sourceClosure"]})}
 fn finish_entry(state:&mut Value,status:&str)->Result<(),String>{
- let current=state["current"].take();let report=json!({"entry":current["identity"]["entry"],"identity":current["identity"],"inputProjection":current["projection"],"status":status,"cases":current["results"],"probeFailure":current["probeFailure"],"caseOrigin":"typed original input domain probes executed against exact source, not expected original requirements","independentlyAuthored":false});
+ let current=state["current"].take();let mut assessments=vec![];
+ if let Some(contracts)=current["objectiveContracts"].as_array(){for contract in contracts{
+  let id=&contract["id"];let mut covered=0usize;let mut violations=0usize;
+  for row in current["results"].as_array().into_iter().flatten(){for eval in row["objectiveAssessment"].as_array().into_iter().flatten(){if eval["contractId"]==*id{covered+=1;if eval["matched"]==false{violations+=1;}}}}
+  assessments.push(json!({"contract":contract,"coveredCases":covered,"observedContradictions":violations,"allCoveredCasesMatched":covered>0&&violations==0,"fullIntendedCorrectnessEstablished":false}));
+ }}
+ let report=json!({"objectiveAssessments":assessments,"entry":current["identity"]["entry"],"identity":current["identity"],"inputProjection":current["projection"],"status":status,"cases":current["results"],"probeFailure":current["probeFailure"],"caseOrigin":"typed original input domain probes executed against exact source, not expected original requirements","independentlyAuthored":false});
  state["reports"].as_array_mut().ok_or("E_CHECKPOINT: source probe reports")?.push(report);
  let index=state["index"].as_u64().unwrap_or(0);state["index"]=json!(index+1);state["at"]=json!(0);state["phase"]=json!("link");Ok(())
 }
@@ -84,7 +90,10 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
     }
     if let Err(error)=check_mem(&json!(links),available){return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error}));}
    }observed+=producer["cases"].as_array().map_or(0,|v|v.iter().filter(|row|row["state"]=="observed-completion").count());}
-  return Ok(json!({"schema":"asterion.control.original-source-behavior-probes/1","state":"source-probes-observed","complete":true,"objectiveComplete":false,"sourceEntries":reports,
+  let mut contracts=0usize;let mut covered=0usize;let mut contradictions=0usize;
+  for report in reports{for row in report["objectiveAssessments"].as_array().into_iter().flatten(){contracts+=1;covered+=row["coveredCases"].as_u64().unwrap_or(0)as usize;contradictions+=row["observedContradictions"].as_u64().unwrap_or(0)as usize;}}
+  let objective_status=if contradictions>0{"observed-contradiction-to-explicit-objective"}else if covered>0{"conformance-on-covered-explicit-conditions"}else{"intended-behavior-not-established"};
+  return Ok(json!({"explicitObjectiveContractCount":contracts,"objectiveCoveredCases":covered,"objectiveContradictions":contradictions,"objectiveAssessmentStatus":objective_status,"fullObjectiveInterpretationEstablished":false,"schema":"asterion.control.original-source-behavior-probes/1","state":"source-probes-observed","complete":true,"objectiveComplete":false,"sourceEntries":reports,
    "typeCompatibleCompositionHypotheses":links,"originalComputationObservations":observed,"observedOutputsEstablishIntendedCorrectness":false,"independentlyAuthored":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"ambientCodeExecuted":false,"generalEngineeringQualified":false}));
  }
  let entry=&entries[index];
@@ -104,7 +113,8 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   if projection["schema"]!="asterion.control.source-input-projection/1"{state["current"]=json!({"identity":source_identity(&linked,entry),"projection":projection,"results":[]});finish_entry(&mut state,"original-typed-projection-unavailable")?;return suspended(&state,Value::Null);}
   let ident=source_identity(&linked,entry);
   let rows=match probes(&projection["shape"],&ident,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{state["current"]=json!({"identity":ident,"projection":projection,"results":[],"probeFailure":error});finish_entry(&mut state,"typed-probe-domain-unavailable")?;return suspended(&state,Value::Null);}};
-  state["current"]=json!({"identity":ident,"projection":projection,"program":linked["program"],"probes":rows,"results":[],"vm":null});state["phase"]=json!("execute");return suspended(&state,Value::Null);
+  let contracts=super::repository_probe_objective::derive(q["probeObjective"].as_str().unwrap_or(""),entry,projection)?;
+  state["current"]=json!({"identity":ident,"projection":projection,"program":linked["program"],"probes":rows,"objectiveContracts":contracts,"results":[],"vm":null});state["phase"]=json!("execute");return suspended(&state,Value::Null);
  }
  // Process multiple original cases per native grant, retaining exactly
  // one cursor per interrupted or exhausted quantum instead of rewriting
@@ -133,6 +143,8 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let mut row=probe;row["state"]=json!(if result["state"]=="completed"{"observed-completion"}else{"observed-noncompletion"});
   row["output"]=result["result"].clone();row["blocker"]=result["blocker"].clone();
   row["nativeExecutionReceipt"]=json!({"sourceProgramDigest":result["receipt"]["sourceProgramDigest"],"inputDigest":result["receipt"]["inputDigest"],"totalSteps":result["receipt"]["totalSteps"],"totalNativeWork":result["receipt"]["totalNativeWork"],"wp09Revision":result["receipt"]["wp09Revision"]});
+  let assessment=super::repository_probe_objective::assess(state["current"]["objectiveContracts"].as_array().map(Vec::as_slice).unwrap_or(&[]),&row);
+  if !assessment.is_empty(){row["objectiveAssessment"]=json!(assessment);}
   state["current"]["results"].as_array_mut().ok_or("E_CHECKPOINT: source probe results")?.push(row);state["current"]["vm"]=Value::Null;state["current"]["probes"][at]=Value::Null;state["at"]=json!(at+1);
   if primitive==0{return suspended(&state,Value::Null);}
  }

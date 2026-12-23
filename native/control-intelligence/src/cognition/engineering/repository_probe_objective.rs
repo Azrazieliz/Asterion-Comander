@@ -1,0 +1,100 @@
+//! Derive explicit conditional behavioral contracts from original natural
+//! objectives and exact typed source fields. Expected observations are
+//! derived separately from the original implementation, never fitted to it.
+use super::{digest,source_projection};
+use serde_json::{json,Value};use std::collections::BTreeSet;
+#[derive(Clone,Debug)]
+struct Token{word:String,start:usize,end:usize}
+fn tokens(text:&str)->Vec<Token>{
+ let mut out=vec![];let mut pos=None;
+ for(i,c)in text.char_indices(){
+  if c.is_alphanumeric()||matches!(c,'_'|'.'|'-'){if pos.is_none(){pos=Some(i);}}
+  else if let Some(start)=pos.take(){let end=text[start..i].trim_end_matches('.').len()+start;if end>start{out.push(Token{word:text[start..end].to_lowercase(),start,end});}}
+ }
+ if let Some(start)=pos{let end=text[start..].trim_end_matches('.').len()+start;if end>start{out.push(Token{word:text[start..end].to_lowercase(),start,end});}}out
+}
+fn literal(t:&str)->Option<Value>{match t{"true"=>Some(json!(true)),"false"=>Some(json!(false)),"null"=>Some(Value::Null),"zero"=>Some(json!(0)),"one"=>Some(json!(1)),_=>t.parse::<i64>().ok().map(|n|json!(n))}}
+fn paths(shape:&Value,prefix:&mut Vec<String>,out:&mut Vec<(Vec<String>,Value)>){
+ if shape["kind"]=="record"{if let Some(fields)=shape["fields"].as_object(){for(name,ty)in fields{prefix.push(name.clone());paths(ty,prefix,out);prefix.pop();}}}
+ else{out.push((prefix.clone(),shape.clone()));}
+}
+fn match_field(words:&[Token],start:usize,end:usize,projection:&Value)->Option<(Vec<String>,Value)>{
+ let input=words[start..end].iter().filter(|t|!matches!(t.word.as_str(),"the"|"a"|"an"|"field"|"parameter")).map(|t|t.word.as_str()).collect::<Vec<_>>().join(" ");
+ if input.is_empty(){return None;}
+ let mut candidates=vec![];paths(&projection["shape"],&mut vec![],&mut candidates);
+ let mut best=vec![];for(path,shape)in candidates{
+  let full=path.join(".").to_lowercase();let spaced=path.join(" ").to_lowercase();let tail=path.last()?.to_lowercase();
+  let score=if input==full||input==spaced{2}else if input==tail{1}else{0};
+  if score>0{best.push((score,path,shape));}
+ }
+ let max=best.iter().map(|v|v.0).max()?;let mut selected=best.into_iter().filter(|v|v.0==max);
+ let (_,path,shape)=selected.next()?;if selected.next().is_some(){None}else{Some((path,shape))}
+}
+fn at_path<'a>(input:&'a Value,path:&Value)->Option<&'a Value>{
+ let mut value=input;for key in path.as_array()?{value=value.get(key.as_str()?)?;}Some(value)
+}
+fn condition(actual:&Value,operator:&str,wanted:&Value)->bool{
+ match operator{"eq"=>actual==wanted,"ne"=>actual!=wanted,"gt"|"ge"|"lt"|"le"=>{
+  let Some((a,b))=actual.as_i64().zip(wanted.as_i64())else{return false;};
+  match operator{"gt"=>a>b,"ge"=>a>=b,"lt"=>a<b,"le"=>a<=b,_=>false}
+ },_=>false}
+}
+fn parse_condition(words:&[Token],a:usize,b:usize,projection:&Value)->Option<Value>{
+ let options:[(&[&str],&str);12]=[(&["is","not","equal","to"],"ne"),(&["is","not"],"ne"),(&["is","equal","to"],"eq"),(&["equals"],"eq"),(&["is","greater","than"],"gt"),(&["is","less","than"],"lt"),(&["is","at","least"],"ge"),(&["is","at","most"],"le"),(&["greater","than"],"gt"),(&["less","than"],"lt"),(&["is"],"eq"),(&["equals","to"],"eq")];
+ let mut found=vec![];
+ for i in a+1..b{for (op,kind)in options{
+  if i+op.len()+1!=b||!op.iter().zip(&words[i..i+op.len()]).all(|(p,t)|*p==t.word){continue;}
+  let Some((path,shape))=match_field(words,a,i,projection)else{continue;};
+  let Some(value)=literal(&words[b-1].word)else{continue;};
+  if !source_projection::matches_value_shape(&shape,&value).ok()?{continue;}
+  if !matches!(kind,"eq"|"ne")&&(shape["kind"]!="integer"||!value.is_i64()){continue;}
+  found.push(json!({"path":path,"operator":kind,"value":value,"sourceSpan":[words[a].start,words[b-1].end]}));
+ }}
+ if found.len()==1{found.pop()}else{None}
+}
+pub(super) fn derive(objective:&str,entry:&Value,projection:&Value)->Result<Vec<Value>,String>{
+ let symbol=entry["symbol"].as_str().ok_or("E_SOURCE: original probe entry symbol")?.to_lowercase();let mut result=vec![];let mut ids=BTreeSet::new();
+ // A period inside a named original field is not a sentence boundary.
+ let mut spans=vec![];let mut start=0;
+ for(i,c)in objective.char_indices(){
+  let end=i+c.len_utf8();
+  if matches!(c,';'|'\n')||c=='.'&&objective[end..].chars().next().is_none_or(char::is_whitespace){
+   if start<i{spans.push((start,i));}start=end;
+  }
+ }
+ if start<objective.len(){spans.push((start,objective.len()));}
+ for(a,b)in spans{if let Some(rule)=derive_one(&objective[a..b],a,&symbol,entry,projection,objective)?{
+  if ids.insert(rule["id"].as_str().unwrap().to_owned()){result.push(rule);}
+ }}
+ Ok(result)
+}
+fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Value,original:&str)->Result<Option<Value>,String>{
+ let mut w=tokens(clause);for t in &mut w{t.start+=offset;t.end+=offset;}
+ let Some(condition_word)=w.iter().position(|t|matches!(t.word.as_str(),"when"|"if"))else{return Ok(None);};
+ let Some(at)=w.iter().position(|t|t.word==symbol)else{return Ok(None);};
+ let (condition_start,condition_end,result_end)=if condition_word==0&&at>=3{
+  (1,if w.get(at-1).is_some_and(|t|t.word=="then"){at-1}else{at},w.len())
+ }else if condition_word>at&&(at==0||w[..at].iter().all(|t|matches!(t.word.as_str(),"the"|"function"|"method"))){
+  (condition_word+1,w.len(),condition_word)
+ }else{return Ok(None);};
+ let mut j=at+1;if w.get(j).is_some_and(|t|matches!(t.word.as_str(),"must"|"should"|"shall")){j+=1;}
+ if !w.get(j).is_some_and(|t|matches!(t.word.as_str(),"return"|"returns"))||j+2!=result_end{return Ok(None);}
+ let Some(expected)=literal(&w[j+1].word)else{return Ok(None);};
+ let mut conditions=vec![];let mut begin=condition_start;
+ for i in condition_start..condition_end{if w[i].word=="and"{let Some(c)=parse_condition(&w,begin,i,projection)else{return Ok(None);};conditions.push(c);begin=i+1;}}
+ let Some(c)=parse_condition(&w,begin,condition_end,projection)else{return Ok(None);};conditions.push(c);
+ let a=w[0].start;let b=w.last().unwrap().end;let source=original.get(a..b).ok_or("E_SOURCE: conditional objective span")?;
+ let root=asterion_store::persistence::hash(original.as_bytes());
+ let body=json!({"sourceObjectiveSha256":root,"sourceSpan":[a,b],"originalRequirement":source,"entry":entry,"conditions":conditions,"expectedOutput":expected,"expectedOutputOrigin":"explicit original objective consequent","independentlyAuthoredTestCases":false});
+ Ok(Some(json!({"id":digest("control.source.probe.objective.contract",&body)?,"contract":body})))
+}
+pub(super) fn assess(rules:&[Value],probe:&Value)->Vec<Value>{
+ let mut observed=vec![];
+ for rule in rules{let body=&rule["contract"];let Some(conditions)=body["conditions"].as_array()else{continue;};
+  if conditions.iter().all(|p|at_path(&probe["input"],&p["path"]).is_some_and(|v|condition(v,p["operator"].as_str().unwrap_or(""),&p["value"]))){
+   let matched=probe["state"]=="observed-completion"&&probe["output"]==body["expectedOutput"];
+   observed.push(json!({"contractId":rule["id"],"expected":body["expectedOutput"],"observed":probe["output"],"matched":matched,"sourceRequirementDerived":true}));
+  }
+ }
+ observed
+}

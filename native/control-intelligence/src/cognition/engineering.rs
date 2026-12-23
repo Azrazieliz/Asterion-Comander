@@ -21,6 +21,7 @@ mod repository_workflow;
 mod repository_execution;
 mod repository_contracts;
 mod repository_probes;
+mod repository_probe_objective;
 mod repository_maintenance;
 mod repository_assembly;
 mod repository_components;

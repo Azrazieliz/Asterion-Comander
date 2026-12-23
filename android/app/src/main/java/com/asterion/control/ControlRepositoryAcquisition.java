@@ -201,7 +201,7 @@ final class ControlRepositoryAcquisition {
     static JSONObject maintenanceRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest)throws Exception{return maintenanceRequest(tasks,store,indexId,digest,true);}
     static JSONObject probeRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,String objective)throws Exception{
         JSONObject request=objective.isBlank()?maintenanceRequest(tasks,store,indexId,digest):maintenanceFocusRequest(tasks,store,indexId,digest,objective);
-        request.remove("referenceEntries");return request.put("operation",PROBE_OPERATION);
+        request.remove("referenceEntries");return request.put("operation",PROBE_OPERATION).put("probeObjective",objective);
     }
     private static void validateProbeCurrent(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
         if(!PROBE_OPERATION.equals(request.opt("operation")))return;

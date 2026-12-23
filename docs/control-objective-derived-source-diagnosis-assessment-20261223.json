@@ -1,0 +1,447 @@
+{
+  "actualInterfaces": {
+    "objective-diagnostic-work-jni": {
+      "actualNativeKernel": true,
+      "androidDeviceExecuted": false,
+      "exitCode": 0,
+      "nativeLibrarySha256": "4f0ec0ee35171cda56d7ccd89e3f289e20760376469d5a93b76a81b3e2e50129",
+      "sourcesUnchangedDuringExecution": true,
+      "stdout": "{\"androidDeviceExecuted\":false,\"checks\":5,\"scope\":\"objective-derived source-only defect diagnosis and Elysium contradiction observation\",\"actualNativeKernel\":true,\"ok\":true}\n"
+    },
+    "source-probe-natural-chat-jni": {
+      "actualNativeKernel": true,
+      "androidDeviceExecuted": false,
+      "exitCode": 0,
+      "nativeLibrarySha256": "4f0ec0ee35171cda56d7ccd89e3f289e20760376469d5a93b76a81b3e2e50129",
+      "sourcesUnchangedDuringExecution": true,
+      "stdout": "{\"androidDeviceExecuted\":false,\"checks\":4,\"scope\":\"original source-derived behavior observations without tests through retained Work\",\"actualNativeKernel\":true,\"ok\":true}\n"
+    }
+  },
+  "actualNaturalChatProposal": {
+    "actualSourceWorkObserved": true,
+    "confirmedPlan": {
+      "capability": "repository.explore_behavior",
+      "inputs": {
+        "objective": "Explore the original behavior of canReserve and respond without existing tests. Generate typed boundary cases for them."
+      },
+      "kind": "local-work"
+    },
+    "originalObjective": "Explore the original behavior of canReserve and respond without existing tests. Generate typed boundary cases for them.",
+    "workflowHypothesis": {
+      "clauses": [
+        {
+          "capability": "repository.explore_behavior",
+          "clause": 1,
+          "matchScore": 0.9193160227627134,
+          "sourceSpans": [
+            [
+              0,
+              7
+            ],
+            [
+              8,
+              11
+            ],
+            [
+              12,
+              20
+            ],
+            [
+              21,
+              29
+            ],
+            [
+              30,
+              32
+            ],
+            [
+              33,
+              43
+            ],
+            [
+              44,
+              47
+            ],
+            [
+              48,
+              55
+            ],
+            [
+              56,
+              63
+            ],
+            [
+              64,
+              72
+            ],
+            [
+              73,
+              78
+            ],
+            [
+              78,
+              79
+            ]
+          ]
+        },
+        {
+          "capability": "repository.prepare_focused_draft",
+          "clause": 8,
+          "matchScore": 0.18776803713905044,
+          "sourceSpans": [
+            [
+              44,
+              47
+            ],
+            [
+              48,
+              55
+            ]
+          ]
+        },
+        {
+          "capability": "repository.explore_behavior",
+          "clause": 14,
+          "matchScore": 0.4963535336389847,
+          "sourceSpans": [
+            [
+              80,
+              88
+            ],
+            [
+              89,
+              94
+            ],
+            [
+              95,
+              103
+            ],
+            [
+              104,
+              109
+            ],
+            [
+              110,
+              113
+            ],
+            [
+              114,
+              118
+            ],
+            [
+              118,
+              119
+            ]
+          ]
+        }
+      ],
+      "kind": "multi-clause-capability-hypothesis",
+      "orderingVerified": false,
+      "ownerMeaningConfirmationRequired": true,
+      "sourceObjectivePreserved": true
+    }
+  },
+  "androidDeviceExecuted": false,
+  "androidSourceCompiledClasses": 931,
+  "generalEngineeringQualified": false,
+  "nativeSuite": {
+    "failed": 0,
+    "ignored": 4,
+    "passed": 184
+  },
+  "publicationAuthorized": false,
+  "schema": "asterion.control.objective-derived-original-source-diagnosis-assessment/1",
+  "sourceDiagnostic": {
+    "explicitObjectiveContractCount": 3,
+    "fullIntendedCorrectnessEstablished": false,
+    "objectiveContradictions": 4,
+    "objectiveCoveredCases": 10,
+    "observedOriginalComputations": 8,
+    "sourceEntries": [
+      {
+        "contradictionExamples": [
+          {
+            "blocker": null,
+            "id": "1b079ec89bf1fd7259894197574311accaed5a9078e3c29c7298220962302c84",
+            "independentlyAuthored": false,
+            "input": {
+              "account": {
+                "active": false,
+                "verified": false
+              },
+              "approved": true
+            },
+            "nativeExecutionReceipt": {
+              "inputDigest": "63b4b238eb0a7f1cb1fb1c6c974964817722a86421fd47f89ac98f16d7eaf859",
+              "sourceProgramDigest": "1ae09cdecf859e0b37f941b7d7adc50c9923ccd99e3ea858ef7da8cea93d5f77",
+              "totalNativeWork": 39,
+              "totalSteps": 14,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "objectiveAssessment": [
+              {
+                "contractId": "91ae227330150ad7a8579074cdf645a8430e9b81568bf5d7e67eead4d49d528d",
+                "expected": false,
+                "matched": false,
+                "observed": true,
+                "sourceRequirementDerived": true
+              }
+            ],
+            "observedOriginalSource": true,
+            "output": true,
+            "partition": "fit",
+            "state": "observed-completion"
+          },
+          {
+            "blocker": null,
+            "id": "253c2d48f79df3d9a7a83ecf7bebfa9b320b3bbb06a55102557bda066a3fdf40",
+            "independentlyAuthored": false,
+            "input": {
+              "account": {
+                "active": true,
+                "verified": false
+              },
+              "approved": false
+            },
+            "nativeExecutionReceipt": {
+              "inputDigest": "f81e4caed0fccc544d05b51bff0771af33d6a9cd9f12aed1d5755b763cf630de",
+              "sourceProgramDigest": "1ae09cdecf859e0b37f941b7d7adc50c9923ccd99e3ea858ef7da8cea93d5f77",
+              "totalNativeWork": 39,
+              "totalSteps": 14,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "objectiveAssessment": [
+              {
+                "contractId": "c0f4a09ac23d196df13ae4de38dbd2f1c0e86cd8ac0e56e990118c76996ad378",
+                "expected": false,
+                "matched": false,
+                "observed": true,
+                "sourceRequirementDerived": true
+              }
+            ],
+            "observedOriginalSource": true,
+            "output": true,
+            "partition": "candidate-selection",
+            "state": "observed-completion"
+          },
+          {
+            "blocker": null,
+            "id": "8d803670b8f353065c78485d535799980bd96c26b6d628c0df5905eb31608afd",
+            "independentlyAuthored": false,
+            "input": {
+              "account": {
+                "active": true,
+                "verified": true
+              },
+              "approved": false
+            },
+            "nativeExecutionReceipt": {
+              "inputDigest": "6c1651a2c70e36a3e6f2cc9aec6bda30062623b472485d10a9d5c36379817a6b",
+              "sourceProgramDigest": "1ae09cdecf859e0b37f941b7d7adc50c9923ccd99e3ea858ef7da8cea93d5f77",
+              "totalNativeWork": 39,
+              "totalSteps": 14,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "objectiveAssessment": [
+              {
+                "contractId": "c0f4a09ac23d196df13ae4de38dbd2f1c0e86cd8ac0e56e990118c76996ad378",
+                "expected": false,
+                "matched": false,
+                "observed": true,
+                "sourceRequirementDerived": true
+              }
+            ],
+            "observedOriginalSource": true,
+            "output": true,
+            "partition": "fit",
+            "state": "observed-completion"
+          },
+          {
+            "blocker": null,
+            "id": "f82ab5ef68afd07be62ac09f7b4ea32f730ce092a3668267e8a0183abc77d2a2",
+            "independentlyAuthored": false,
+            "input": {
+              "account": {
+                "active": false,
+                "verified": true
+              },
+              "approved": true
+            },
+            "nativeExecutionReceipt": {
+              "inputDigest": "87c8e411a7247b5ef9c2fad81dadafa7976ef7c8175bff424c15d1e67028a589",
+              "sourceProgramDigest": "1ae09cdecf859e0b37f941b7d7adc50c9923ccd99e3ea858ef7da8cea93d5f77",
+              "totalNativeWork": 39,
+              "totalSteps": 14,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "objectiveAssessment": [
+              {
+                "contractId": "91ae227330150ad7a8579074cdf645a8430e9b81568bf5d7e67eead4d49d528d",
+                "expected": false,
+                "matched": false,
+                "observed": true,
+                "sourceRequirementDerived": true
+              }
+            ],
+            "observedOriginalSource": true,
+            "output": true,
+            "partition": "final-evaluation",
+            "state": "observed-completion"
+          }
+        ],
+        "entry": {
+          "language": "kotlin",
+          "parameterTypes": [
+            "Account",
+            "Boolean"
+          ],
+          "path": "src/main/kotlin/app/Reserve.kt",
+          "symbol": "canReserve"
+        },
+        "objectiveAssessments": [
+          {
+            "allCoveredCasesMatched": false,
+            "contract": {
+              "contract": {
+                "conditions": [
+                  {
+                    "operator": "eq",
+                    "path": [
+                      "account",
+                      "active"
+                    ],
+                    "sourceSpan": [
+                      5,
+                      28
+                    ],
+                    "value": false
+                  }
+                ],
+                "entry": {
+                  "language": "kotlin",
+                  "parameterTypes": [
+                    "Account",
+                    "Boolean"
+                  ],
+                  "path": "src/main/kotlin/app/Reserve.kt",
+                  "symbol": "canReserve"
+                },
+                "expectedOutput": false,
+                "expectedOutputOrigin": "explicit original objective consequent",
+                "independentlyAuthoredTestCases": false,
+                "originalRequirement": "When account.active is false, canReserve must return false",
+                "sourceObjectiveSha256": "ff621fb1746c7c3356f006e66395e59bb5e1dc96f9c2bfff83bd1d9c2cff63ad",
+                "sourceSpan": [
+                  0,
+                  58
+                ]
+              },
+              "id": "91ae227330150ad7a8579074cdf645a8430e9b81568bf5d7e67eead4d49d528d"
+            },
+            "coveredCases": 4,
+            "fullIntendedCorrectnessEstablished": false,
+            "observedContradictions": 2
+          },
+          {
+            "allCoveredCasesMatched": false,
+            "contract": {
+              "contract": {
+                "conditions": [
+                  {
+                    "operator": "eq",
+                    "path": [
+                      "approved"
+                    ],
+                    "sourceSpan": [
+                      65,
+                      82
+                    ],
+                    "value": false
+                  }
+                ],
+                "entry": {
+                  "language": "kotlin",
+                  "parameterTypes": [
+                    "Account",
+                    "Boolean"
+                  ],
+                  "path": "src/main/kotlin/app/Reserve.kt",
+                  "symbol": "canReserve"
+                },
+                "expectedOutput": false,
+                "expectedOutputOrigin": "explicit original objective consequent",
+                "independentlyAuthoredTestCases": false,
+                "originalRequirement": "When approved is false, canReserve must return false",
+                "sourceObjectiveSha256": "ff621fb1746c7c3356f006e66395e59bb5e1dc96f9c2bfff83bd1d9c2cff63ad",
+                "sourceSpan": [
+                  60,
+                  112
+                ]
+              },
+              "id": "c0f4a09ac23d196df13ae4de38dbd2f1c0e86cd8ac0e56e990118c76996ad378"
+            },
+            "coveredCases": 4,
+            "fullIntendedCorrectnessEstablished": false,
+            "observedContradictions": 2
+          },
+          {
+            "allCoveredCasesMatched": true,
+            "contract": {
+              "contract": {
+                "conditions": [
+                  {
+                    "operator": "eq",
+                    "path": [
+                      "account",
+                      "active"
+                    ],
+                    "sourceSpan": [
+                      119,
+                      141
+                    ],
+                    "value": true
+                  },
+                  {
+                    "operator": "eq",
+                    "path": [
+                      "approved"
+                    ],
+                    "sourceSpan": [
+                      146,
+                      162
+                    ],
+                    "value": true
+                  }
+                ],
+                "entry": {
+                  "language": "kotlin",
+                  "parameterTypes": [
+                    "Account",
+                    "Boolean"
+                  ],
+                  "path": "src/main/kotlin/app/Reserve.kt",
+                  "symbol": "canReserve"
+                },
+                "expectedOutput": true,
+                "expectedOutputOrigin": "explicit original objective consequent",
+                "independentlyAuthoredTestCases": false,
+                "originalRequirement": "When account.active is true and approved is true, canReserve must return true",
+                "sourceObjectiveSha256": "ff621fb1746c7c3356f006e66395e59bb5e1dc96f9c2bfff83bd1d9c2cff63ad",
+                "sourceSpan": [
+                  114,
+                  191
+                ]
+              },
+              "id": "32b395c1c774da76086bd4a7a1fc27a0f44f92c64a34a7f64d6e6ab68b9b730d"
+            },
+            "coveredCases": 2,
+            "fullIntendedCorrectnessEstablished": false,
+            "observedContradictions": 0
+          }
+        ]
+      }
+    ]
+  },
+  "sourceRevision": "94d2c9ec00e06cff0e39f05290df010e6afe49c9",
+  "sourceTree": "363c713fa5bd2074ee6921b76bf347f8bf14328d"
+}

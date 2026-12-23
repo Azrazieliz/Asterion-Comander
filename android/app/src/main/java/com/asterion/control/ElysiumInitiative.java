@@ -72,8 +72,14 @@ final class ElysiumInitiative {
             JSONArray entries=result.optJSONArray("sourceEntries");int unresolved=0;
             for(int i=0;i<entries.length();i++){JSONObject source=entries.optJSONObject(i);if(source==null||!"observed".equals(source.opt("status")))unresolved++;}
             int observations=result.optInt("originalComputationObservations",0);
-            title=observations>0?"I explored original repository behavior":"Original repository behavior remains unresolved";
-            detail=observations+" source executions were observed across "+entries.length()+" functions; "+unresolved+" could not be explored. The original intent still needs evidence before a correctness claim.";
+            int contradictions=result.optInt("objectiveContradictions",0);
+            if(contradictions>0&&"observed-contradiction-to-explicit-objective".equals(result.opt("objectiveAssessmentStatus"))){
+                title="Original source behavior contradicts your objective";
+                detail=contradictions+" observed input cases contradict explicit conditions in your original objective. The exact source and expected observations are available to review; no files have changed.";
+            }else{
+                title=observations>0?"I explored original repository behavior":"Original repository behavior remains unresolved";
+                detail=observations+" source executions were observed across "+entries.length()+" functions; "+unresolved+" could not be explored. The original intent still needs evidence before a correctness claim.";
+            }
         }else if(ControlRepositoryAcquisition.PRODUCT_CONSTRUCTION_OPERATION.equals(operation)&&"isolated-interconnected-system-source-constructed".equals(state)&&
             "asterion.control.complete-system-source-draft/1".equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("complete"))&&
             Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("originalSnapshotModified"))&&
