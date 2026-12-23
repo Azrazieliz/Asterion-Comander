@@ -190,6 +190,19 @@ public final class ControlProjectKnowledgeJniTest{
         String unavailableText=ControlCognitivePresentation.interaction(unavailableAnswer).text();
         check(unavailableText.contains("reused the reference")&&unavailableText.contains("don’t have a verified answer"),
             "Chat did not distinguish an established reading from unknown answer evidence");
+        String contextualSearch=ControlCognitivePresentation.nativeResearchQuery(unavailableAnswer);
+        check(contextualSearch!=null&&contextualSearch.toLowerCase(java.util.Locale.ROOT).contains("preserve")&&
+            contextualSearch.toLowerCase(java.util.Locale.ROOT).contains("knowledge")&&unavailableText.contains("review the proposed search"),
+            "A confirmed reading with unknown answer did not become an owner-reviewable genuine research objective");
+        JSONObject substituted=new JSONObject(unavailableAnswer.toString());
+        substituted.getJSONObject("answers").getJSONObject("evidenceGap").getJSONObject("candidateObservationScope")
+            .getJSONObject("contextualInterpretation").put("exactQuestionAtoms",new JSONArray());
+        check(ControlCognitivePresentation.nativeResearchQuery(substituted)==null,
+            "The original reviewed question could be replaced in the proposed acquisition");
+        JSONObject changedObservation=new JSONObject(unavailableAnswer.toString());
+        changedObservation.getJSONObject("answers").getJSONObject("evidenceGap").getJSONObject("candidateObservation").put("predicate","read");
+        check(ControlCognitivePresentation.nativeResearchQuery(changedObservation)==null,
+            "The proposed observation could diverge from the original question");
         // A selected image is translated by its real measurement code into
         // typed observations in exactly the same native workspace as other sources.
         byte[] sample={0,0,0,-1,-1,-1,0,0,0,-1,-1,-1};

@@ -1306,6 +1306,28 @@ fn acquisition_gap(s:&Interaction,explanations:&Value)->Result<Value,String>{
         "observationEstablished":false,"sourceTruthEstablished":false,"externalSearchProposal":proposal,"externalEffectsAuthorized":false}))
 }
 
+/// The owner has established a scoped reading, not an answer. Missing
+/// evidence can become a concrete acquisition objective without claiming a
+/// hypothesis, executing an operation or silently researching another query.
+fn contextual_owner_gap(s:&Interaction)->Result<Value,String>{
+    if s.meaning["composition"]!=SOURCE_REFERENCE||s.answers["status"]!="unknown"||s.answers["closureComplete"]!=true{return Ok(Value::Null);}
+    let owner_confirmed=s.capability_plans["contextualExactReferenceInterpretation"]["referenceAuthorities"].as_array().is_some_and(|rows|
+        rows.iter().any(|value|value=="owner-selected-contextual-reference"||value=="owner-confirmed-contextual-alias"));
+    let Some(roots)=s.meaning["operandSources"].as_array().filter(|v|!v.is_empty())else{return Ok(Value::Null);};
+    if !owner_confirmed||roots.iter().any(|root|root.as_str().is_none_or(str::is_empty)){return Ok(Value::Null);}
+    let mut gap=acquisition_gap(s,&json!([]))?;
+    if !gap.is_object(){return Ok(Value::Null);}
+    let question_source=s.meaning["clarifiedBy"]["source"].as_str().unwrap_or(&s.source);
+    let interpretation=json!({"schema":"asterion.control.contextual-evidence-need/1",
+        "originalQuestionSource":question_source,"interpretationSourceRoots":roots,"exactQuestionAtoms":s.meaning["atoms"],
+        "excludedBinding":s.meaning["excludedBinding"],"conditionalReading":true,"lexicalMeaningAcquired":false});
+    gap["candidateObservationScope"]["contextualInterpretation"]=interpretation.clone();
+    if gap["externalSearchProposal"].is_object(){
+        gap["externalSearchProposal"]["observationScope"]=gap["candidateObservationScope"].clone();
+    }
+    Ok(gap)
+}
+
 /// Research proposals are pure, owner-reviewable descriptions of one exact
 /// grounded evidence need; no URL, action or observation authority is inferred.
 fn observation_search_proposal(s:&Interaction,observation:&Atom,scope:&Value,basis:&str)->Value{
@@ -1440,6 +1462,10 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                     // The hypothesis earned a read-only query, not an
                     // answer. Preserve the checked outcome without running
                     // abduction or generating text from an unproved premise.
+                    // An explicit owner reading can identify the exact missing
+                    // observation for separate review, never authorize fetching.
+                    let gap=contextual_owner_gap(s)?;
+                    if gap.is_object(){s.answers["evidenceGap"]=gap;s.answers["hypothesesAreFacts"]=json!(false);}
                     let blocker=json!({"proofStatus":s.answers["status"],"closureComplete":s.answers["closureComplete"],
                         "needsIndependentEvidence":true,"worldFactsAsserted":false});
                     reject(s,"contextual-query-no-provable-answer",blocker);

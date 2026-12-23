@@ -1295,6 +1295,14 @@ fn unknown_relation_is_clarified_from_observed_source_relations_and_reused_for_a
     assert_eq!(unanswered["answers"]["status"],"unknown","{}",brief(&unanswered));
     assert_eq!(unanswered["contextInterpretation"]["symbolicallyVerified"],false);
     assert_eq!(unanswered["blocker"]["kind"],"contextual-query-no-provable-answer");
+    let gap=&unanswered["answers"]["evidenceGap"];let scope=&gap["candidateObservationScope"]["contextualInterpretation"];
+    assert_eq!(gap["candidateObservation"]["predicate"],"preserve");
+    assert_eq!(scope["exactQuestionAtoms"],unanswered["meaning"]["atoms"]);
+    assert_eq!(scope["interpretationSourceRoots"],unanswered["meaning"]["operandSources"]);
+    assert_eq!(scope["conditionalReading"],true);
+    assert_eq!(gap["externalSearchProposal"]["observationScope"],gap["candidateObservationScope"]);
+    assert_eq!(gap["externalSearchProposal"]["requiresOwnerReview"],true);
+    assert_eq!(gap["externalSearchProposal"]["externalFetchPerformed"],false);
     assert_eq!(unanswered["grounding"]["worldEffectsExecuted"],false);
     next["removeSources"]=json!(["project/observed-preserve"]);
     let revoked=finish(next,20000);

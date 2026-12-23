@@ -734,7 +734,10 @@ public final class ControlCognitivePresentation {
         if(continuing&&!historyOff&&saveAllowed(result)&&saveAllowed(envelope)
                 &&Boolean.TRUE.equals(result.opt("continuationInTaskCheckpoint")))
             text.append(" Progress is saved.");
-        if(!continuing)text.append("\nIf I misread it, rephrase the part I got wrong.");
+        if(!continuing){
+            if(verifiedResearchGap(result,answers)!=null)text.append("\nI can investigate that exact question if you review the proposed search.");
+            text.append("\nIf I misread it, rephrase the part I got wrong.");
+        }
         return inertAnswer(text.toString());
     }
     private record InterpretedQuestion(String text,java.util.LinkedHashMap<String,Integer> values){}
@@ -1109,6 +1112,38 @@ public final class ControlCognitivePresentation {
             !Boolean.FALSE.equals(gap.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))||
             !Boolean.TRUE.equals(proposal.opt("requiresOwnerReview"))||!Boolean.FALSE.equals(proposal.opt("externalFetchPerformed"))||
             !(planning?"typed unresolved planning requirement":"typed unresolved semantic observation").equals(proposal.opt("derivedFrom")))return null;
+        JSONObject contextual=result.optJSONObject("contextInterpretation");
+        if(contextual!=null){
+            JSONObject scope=gap.optJSONObject("candidateObservationScope"),proposed=proposal.optJSONObject("observationScope"),
+                meaning=result.optJSONObject("meaning"),context=result.optJSONObject("context");
+            JSONObject binding=scope==null?null:scope.optJSONObject("contextualInterpretation");
+            if(meaning==null||context==null||proposed==null||binding==null||planning||
+                !("owner-selected-contextual-reference".equals(contextual.opt("basis"))||"owner-confirmed-contextual-alias".equals(contextual.opt("basis")))||
+                !"asterion.control.contextual-evidence-need/1".equals(binding.opt("schema"))||
+                !Boolean.TRUE.equals(binding.opt("conditionalReading"))||!Boolean.FALSE.equals(binding.opt("lexicalMeaningAcquired"))||
+                !Boolean.FALSE.equals(contextual.opt("symbolicallyVerified"))||
+                !grounding.optString("utteranceSource").equals(contextual.opt("utteranceSource")))return null;
+            JSONArray roots=binding.optJSONArray("interpretationSourceRoots"),dependencies=context.optJSONArray("sourceDependencies"),
+                original=meaning.optJSONArray("operandSources"),atoms=meaning.optJSONArray("atoms"),question=binding.optJSONArray("exactQuestionAtoms");
+            if(roots==null||roots.length()==0||dependencies==null||original==null||atoms==null||question==null)return null;
+            try{
+                if(!ControlCognitiveTasks.requestSha256(scope).equals(ControlCognitiveTasks.requestSha256(proposed))||
+                    !ControlCognitiveTasks.requestSha256(new JSONObject().put("roots",roots)).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("roots",original)))||
+                    !ControlCognitiveTasks.requestSha256(new JSONObject().put("atoms",question)).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("atoms",atoms)))||
+                    !ControlCognitiveTasks.requestSha256(new JSONObject().put("excluded",binding.opt("excludedBinding")==null?JSONObject.NULL:binding.opt("excludedBinding"))).equals(
+                        ControlCognitiveTasks.requestSha256(new JSONObject().put("excluded",meaning.opt("excludedBinding")==null?JSONObject.NULL:meaning.opt("excludedBinding")))))return null;
+                String candidate=ControlCognitiveTasks.requestSha256(gap.getJSONObject("candidateObservation"));
+                boolean directlyRequested=false;
+                for(int i=0;i<atoms.length();i++)directlyRequested|=candidate.equals(ControlCognitiveTasks.requestSha256(atoms.getJSONObject(i)));
+                if(!directlyRequested)return null;
+                java.util.HashSet<String> current=new java.util.HashSet<>();
+                for(int i=0;i<dependencies.length();i++)current.add(dependencies.getString(i));
+                for(int i=0;i<roots.length();i++)if(!current.contains(roots.getString(i)))return null;
+                JSONObject clarified=meaning.optJSONObject("clarifiedBy");
+                String originalQuestion=clarified==null?grounding.getString("utteranceSource"):clarified.getString("source");
+                if(!originalQuestion.equals(binding.opt("originalQuestionSource")))return null;
+            }catch(Exception invalid){return null;}
+        }
         if(planning){
             JSONObject scope=gap.optJSONObject("candidateObservationScope"),proposed=proposal.optJSONObject("observationScope");
             if(scope==null||proposed==null||"state-change-or-reconciliation".equals(scope.opt("requirementKind")))return null;
