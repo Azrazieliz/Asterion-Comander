@@ -790,6 +790,7 @@ public final class ControlCognitionActivity extends Activity {
             addAction(actions,"Run function locally",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryExecutionTask(id,report);});
             addAction(actions,"Recover test contracts",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryContractsTask(id,report);});
             addAction(actions,"Maintain from original tests",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryMaintenanceTask(id,report);});
+            addAction(actions,"Maintain selected entry",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryMaintenanceEntryTask(id,report);});
             if(!repositoryEntries(report,true).isEmpty())addAction(actions,"Learn repository mechanisms",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryConceptTask(id,task,report);});
         }
         if(ControlRepositoryAcquisition.MAINTENANCE_OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject maintenance&&
@@ -2026,6 +2027,16 @@ public final class ControlCognitionActivity extends Activity {
             .setMessage("Assess original contracts, reserve separate held sources and search for supported repairs. Choose Prepare candidate to also assemble compatible assessed changes and index the isolated revision automatically. The original and remote repository remain unchanged; nothing is published.")
             .setNegativeButton("Cancel",null).setNeutralButton("Assess only",(d,w)->start.accept(false))
             .setPositiveButton("Prepare candidate",(d,w)->start.accept(true)).show();
+    }
+    private void repositoryMaintenanceEntryTask(String indexId,JSONObject index){
+        java.util.List<RepositoryEntry> entries=repositoryEntries(index,true);
+        if(entries.isEmpty()){showNotice("No mapped source function in the current repository index.");return;}
+        String[] names=new String[entries.size()];for(int i=0;i<names.length;i++)names[i]=entries.get(i).label();
+        new AlertDialog.Builder(this).setTitle("Assess and repair one original source entry").setItems(names,(d,i)->{
+            JSONObject entry=entries.get(i).entry();
+            perform(()->new JSONObject().put("id",runtime.submitRepositoryMaintenanceEntry(indexId,index.getString("snapshotDigest"),entry)),
+                r->{select("Work");toast("Targeted original-contract maintenance queued");refresh();});
+        }).setNegativeButton("Cancel",null).show();
     }
     private void repositoryContractsTask(String indexId,JSONObject index){
         java.util.List<RepositoryEntry> entries=repositoryEntries(index,true);

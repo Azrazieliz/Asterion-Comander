@@ -188,6 +188,23 @@ public final class ControlRepositoryAcquisitionJniTest {
         String contracts=runtime.submitRepositoryContracts(id,result.getString("snapshotDigest"),entry);
         JSONObject recovered=await(tasks(runtime),contracts).getJSONObject("result");JSONArray cases=recovered.getJSONArray("contracts");
         check(cases.length()==2&&!cases.getJSONObject(0).getBoolean("observedPass")&&!cases.getJSONObject(0).getString("sourceRoot").equals(cases.getJSONObject(1).getString("sourceRoot")),"Actual Java Work contract recovery did not retain separate original source expectations");
+        var storeField=ControlCognitionRuntime.class.getDeclaredField("cognition");storeField.setAccessible(true);
+        ControlCognitiveStore sourceStore=(ControlCognitiveStore)storeField.get(runtime);
+        JSONObject plan=new JSONObject().put("kind","local-work").put("capability","repository.maintain_entry").put("inputs",new JSONObject().put("entry",entry));
+        JSONObject targeted=ControlReviewedLocalWork.request(plan,tasks(runtime),sourceStore,id,result.getString("snapshotDigest"));
+        check(targeted.getJSONArray("entries").length()==1&&targeted.getJSONArray("referenceEntries").length()>1&&
+            ControlCognitiveTasks.requestSha256(entry).equals(ControlCognitiveTasks.requestSha256(targeted.getJSONArray("entries").getJSONObject(0))),
+            "Targeted native engineering omitted exact selected entry or repository-wide reference context");
+        boolean invalidTarget=false;
+        try{ControlReviewedLocalWork.request(new JSONObject(plan.toString()).put("inputs",new JSONObject().put("entry",new JSONObject(entry.toString()).put("symbol","missing"))),
+            tasks(runtime),sourceStore,id,result.getString("snapshotDigest"));}
+        catch(IllegalArgumentException rejected){invalidTarget=true;}
+        check(invalidTarget,"Native engineering could propose work on a nonexistent function outside the reviewed index");
+        String targetedId=runtime.submitRepositoryMaintenanceEntry(id,result.getString("snapshotDigest"),entry);
+        JSONObject targetedResult=await(tasks(runtime),targetedId).getJSONObject("result");
+        check(targetedResult.getJSONArray("entries").length()==1&&
+            "maintenance-assessment-completed".equals(targetedResult.opt("state"))&&!targetedResult.getBoolean("publicationAuthorized")&&
+            !targetedResult.getBoolean("generalRepositoryQualification"),"Targeted original-contract maintenance did not run through actual native engine");
         String maintenance=runtime.submitRepositoryMaintenance(id,result.getString("snapshotDigest"));
         check(!tasks(runtime).task(maintenance).getJSONObject("request").has("reviewedDraftContinuationAuthorized"),"Ordinary assessment acquired a new automatic draft authority");
         JSONObject maintained=await(tasks(runtime),maintenance).getJSONObject("result");boolean assessed=false;
@@ -279,7 +296,13 @@ public final class ControlRepositoryAcquisitionJniTest {
         check(NativeControlKernel.available(),"Actual Rust JNI library is unavailable");
         Security.addProvider(new ControlRuntimeNativeJniTest.TestProvider());
         Context context=new Context(Files.createTempDirectory("native-repository-index-").toFile());
-        ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();retainedJavaNamespace(runtime);retainedTypedGoalContinuation(runtime);
+        ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();retainedJavaNamespace(runtime);
+        if("1".equals(System.getenv("CONTROL_JNI_JAVA_REPOSITORY_ONLY"))){
+            System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true)
+                .put("scope","retained Java repository and original-contract maintenance").put("androidDeviceExecuted",false).put("generalRepositoryQualified",false));
+            return;
+        }
+        retainedTypedGoalContinuation(runtime);
         String marker="PRIVATE_REPOSITORY_TEXT_SENTINEL";
         String code="# "+marker+"\nfrom .policy import factor\ndef compute(value):\n    return ["+
             String.join(",",java.util.Collections.nCopies(80,"factor(value)"))+"]\n";

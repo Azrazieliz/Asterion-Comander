@@ -143,6 +143,21 @@ final class ControlRepositoryAcquisition {
             .put("entry",new JSONObject(entry.toString())).put("input",input==null?JSONObject.NULL:input);
     }
     static JSONObject maintenanceRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest)throws Exception{return maintenanceRequest(tasks,store,indexId,digest,true);}
+    /** Assess/repair one exact mapped entry using original source-authored
+     * contracts while retaining the entire selected repository's reference
+     * context. This is the same maintenance engine, not a second repair path. */
+    static JSONObject maintenanceEntryRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,JSONObject selected)throws Exception{
+        if(selected==null)throw new IllegalArgumentException("Select an exact mapped source entry");
+        JSONObject maintenance=maintenanceRequest(tasks,store,indexId,digest);
+        JSONArray entries=maintenance.getJSONArray("entries");
+        String wanted=ControlCognitiveTasks.requestSha256(selected);
+        for(int i=0;i<entries.length();i++){
+            JSONObject entry=entries.getJSONObject(i);
+            if(wanted.equals(ControlCognitiveTasks.requestSha256(entry)))
+                return maintenance.put("entries",new JSONArray().put(new JSONObject(entry.toString())));
+        }
+        throw new IllegalArgumentException("The selected entry is not mapped in this exact current repository");
+    }
     private static JSONObject maintenanceRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,boolean includeJava)throws Exception{
         JSONObject parent=requireIndex(tasks,store,indexId,digest),prior=parent.getJSONObject("request"),index=parent.getJSONObject("result");
         JSONArray units=index.getJSONArray("units"),entries=new JSONArray();Set<String> seen=new HashSet<>();
