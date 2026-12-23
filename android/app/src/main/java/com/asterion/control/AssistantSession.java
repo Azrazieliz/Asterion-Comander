@@ -293,6 +293,19 @@ final class AssistantSession {
     /** Attach settled exact Work receipts to the original owner objective.
      * The next turn reopens each result through its native owner, so neither
      * historical text nor a queued-but-unfinished task becomes evidence. */
+    boolean attachIsolatedDraft(Context context,AssistantConversation.Review review,AssistantConversation.Message message,JSONObject draft){
+        if(busy()||!review.matches(conversation)||message==null||!message.reviewedEvidence||message.reviewedLocalWorkRoot.isBlank()||
+            draft==null||!"asterion.control.reviewed-draft-progress/1".equals(draft.opt("schema"))||!Boolean.TRUE.equals(draft.opt("reviewable"))||
+            !Boolean.FALSE.equals(draft.opt("publicationAuthorized"))||!message.reviewedLocalWorkRoot.equals(draft.opt("originalGoalRoot")))return false;
+        AssistantConversation owner=review.owner();if(!owner.messages.contains(message))return false;
+        AssistantProjectSelection previous=owner.pendingReviewedSources;
+        try{
+            AssistantProjectSelection added=AssistantProjectSelection.isolatedDraft(owner.project,message.reviewedLocalWorkRoot,draft);
+            owner.pendingReviewedSources=AssistantProjectSelection.combine(previous,added);owner.revision++;save(context);
+            if(!persistenceIssue.isEmpty()){owner.pendingReviewedSources=previous;owner.revision++;return false;}
+            clearReviewedAction(owner);status="Original repository, isolated draft and assessed changes attached. Nothing published.";changed();return true;
+        }catch(Exception invalid){owner.pendingReviewedSources=previous;return false;}
+    }
     boolean attachLocalWorkResults(Context context,AssistantConversation.Review review,AssistantConversation.Message message,JSONArray rows){
         if(busy()||!review.matches(conversation)||message==null||!message.reviewedEvidence||message.reviewedLocalWorkRoot.isBlank()||rows==null)return false;
         AssistantConversation owner=review.owner();int index=owner.messages.indexOf(message);

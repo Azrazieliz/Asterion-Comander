@@ -2380,20 +2380,36 @@ public final class AssistantActivity extends Activity {
                 if(!alive||!idle()||!review.matches(session.conversation)||!root.equals(message.reviewedLocalWorkRoot))return;
                 if(observed==null){notice("Engineering Work status could not be checked.");return;}
                 if(observed.length()==0){notice("No current engineering Work for that objective. The original source may have been withdrawn.");return;}
-                StringBuilder details=new StringBuilder();int ready=0;JSONObject learning=null;
+                StringBuilder details=new StringBuilder();int ready=0;JSONObject learning=null;java.util.ArrayList<JSONObject> isolated=new java.util.ArrayList<>();
                 for(int i=0;i<observed.length();i++){
                     JSONObject row=observed.optJSONObject(i);if(row==null)continue;if(details.length()>0)details.append("\n\n");
                     details.append(row.optString("name")).append(": ").append(row.optString("status").replace('_',' '));
                     if(row.optBoolean("reviewable")){ready++;details.append(" · ").append(row.optString("reportedState"));}
                     if(row.optJSONObject("workflowLearning")!=null)learning=row.optJSONObject("workflowLearning");
+                    JSONObject draft=row.optJSONObject("isolatedDraft");
+                    if(draft!=null){
+                        details.append("\nIsolated draft: ").append(draft.optString("status").replace('_',' '));
+                        if(draft.optBoolean("reviewable"))isolated.add(draft);
+                    }
                 }
                 final JSONObject learned=learning;
                 if(learned!=null)details.append("\n\nWorkflow learning: ").append(learned.optString("status").replace('_',' '))
                     .append(learned.optBoolean("reviewable")?" · assessed hypothesis available":"");
                 AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("Engineering Work progress").setMessage(details.toString()).setNegativeButton("Close",null);
                 if(ready>0)dialog.setPositiveButton("Use reviewed results",(d,w)->{
-                    if(idle()&&session.attachLocalWorkResults(this,review,message,observed)){render();composer.requestFocus();}
-                    else notice("The conversation or Work selection changed. Review it again.");
+                    if(isolated.isEmpty()){
+                        if(idle()&&session.attachLocalWorkResults(this,review,message,observed)){render();composer.requestFocus();}
+                        else notice("The conversation or Work selection changed. Review it again.");
+                        return;
+                    }
+                    String[] choices=new String[isolated.size()+1];choices[0]="Original Work results";
+                    for(int i=0;i<isolated.size();i++)choices[i+1]="Compare isolated draft: "+isolated.get(i).optJSONObject("candidate").optString("name");
+                    new AlertDialog.Builder(this).setTitle("Continue engineering in Chat").setItems(choices,(picker,choice)->{
+                        if(!idle())return;
+                        boolean attached=choice==0?session.attachLocalWorkResults(this,review,message,observed):
+                            session.attachIsolatedDraft(this,review,message,isolated.get(choice-1));
+                        if(attached){render();composer.requestFocus();}else notice("The conversation or original source selection changed. Review it again.");
+                    }).setNegativeButton("Cancel",null).show();
                 });
                 if(learned!=null&&learned.optBoolean("reviewable"))dialog.setNeutralButton("Use learned workflow",(d,w)->{
                     if(idle()&&session.attachLearnedWorkflow(this,review,message,learned)){render();composer.requestFocus();}

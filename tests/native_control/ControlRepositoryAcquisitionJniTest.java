@@ -406,6 +406,21 @@ public final class ControlRepositoryAcquisitionJniTest {
         boolean actualDraftHash=false;JSONArray manifest=indexedDraft.getJSONArray("sourceManifest");
         for(int i=0;i<manifest.length();i++){JSONObject row=manifest.getJSONObject(i);if(changed.getString("path").equals(row.opt("path")))actualDraftHash=changed.getString("afterSha256").equals(row.opt("sourceSha256"));}
         check(actualDraftHash&&reviewedDraftAdmission.lease().current(),"Reviewed draft index did not expose actual replacement source identity");
+        JSONObject draftProgress=runtime.reviewedIsolatedDraftProgress("Repository integration","maintenance-chat",maintenanceId);
+        check(draftProgress.getBoolean("reviewable")&&!draftProgress.getBoolean("publicationAuthorized")&&
+            reviewedDraftIndex.equals(draftProgress.getJSONObject("candidate").opt("taskId"))&&reviewedDraftDigest.equals(draftProgress.getJSONObject("candidate").opt("snapshotDigest"))&&
+            contractIndex.equals(draftProgress.getJSONObject("base").opt("taskId"))&&assemblyId.equals(draftProgress.getJSONObject("assembly").opt("taskId")),
+            "The original exact maintenance objective could not expose its compatible indexed candidate and original Work evidence");
+        boolean replacementFact=false;
+        for(int i=0;i<reviewedDraftAdmission.evidence().length();i++){
+            JSONArray facts=reviewedDraftAdmission.evidence().getJSONObject(i).getJSONArray("facts");
+            for(int j=0;j<facts.length();j++){
+                JSONObject atom=facts.getJSONObject(j).getJSONObject("atom");JSONArray ar=atom.getJSONArray("arguments");
+                if("draft_replaces_source_digest".equals(atom.opt("predicate"))&&changed.getString("path").equals(ar.optString(1))&&
+                    changed.getString("beforeSha256").equals(ar.optString(2))&&changed.getString("afterSha256").equals(ar.optString(3)))replacementFact=true;
+            }
+        }
+        check(replacementFact,"The actual candidate comparison was not grounded in the exact before and after original source digests");
         String draftExecutionId=runtime.submitRepositoryExecution(reviewedDraftIndex,reviewedDraftDigest,entry,new JSONObject().put("name","continued"));
         JSONObject draftExecution=await(work,draftExecutionId).getJSONObject("result");
         check("repository-computed".equals(draftExecution.opt("state"))&&draftExecution.getJSONObject("result").getBoolean("ready")&&

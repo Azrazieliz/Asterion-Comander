@@ -159,6 +159,22 @@ final class DetachHost {
             check(research.researchOriginalQuestion("different",digest)==null,"Stale reply could resume a different research target");
             research.messages.remove(0);
             check(research.researchOriginalQuestion("proposal",digest)==null,"Deleted original question was silently replaced");
+            String originalGoal="transient:"+"a".repeat(64),baseId=UUID.randomUUID().toString(),
+                candidateId="draft-index:"+"b".repeat(64),assemblyId="draft-assembly:"+"c".repeat(64);
+            org.json.JSONObject assessed=new org.json.JSONObject().put("schema","asterion.control.reviewed-draft-progress/1")
+                .put("reviewable",true).put("publicationAuthorized",false).put("originalGoalRoot",originalGoal).put("assemblyTaskId",assemblyId)
+                .put("base",new org.json.JSONObject().put("taskId",baseId).put("name","Original").put("snapshotDigest","d".repeat(64)))
+                .put("candidate",new org.json.JSONObject().put("taskId",candidateId).put("name","Isolated candidate").put("snapshotDigest","e".repeat(64)))
+                .put("assembly",new org.json.JSONObject().put("taskId",assemblyId).put("name","Assessed changes").put("resultDigest","f".repeat(64)));
+            AssistantProjectSelection exact=AssistantProjectSelection.isolatedDraft(research.project,originalGoal,assessed);
+            check(exact.repositories.size()==2&&exact.repositories.get(0).taskId().equals(baseId)&&exact.repositories.get(1).taskId().equals(candidateId)&&
+                exact.work.get(0).taskId().equals(assemblyId),"Candidate selection replaced original or lost its assessed revision receipt");
+            boolean refused=false;
+            try{AssistantProjectSelection.isolatedDraft(research.project,"different",assessed);}catch(SecurityException expected){refused=true;}
+            check(refused,"Stale engineering objective accepted another candidate");
+            assessed.put("publicationAuthorized",true);refused=false;
+            try{AssistantProjectSelection.isolatedDraft(research.project,originalGoal,assessed);}catch(SecurityException expected){refused=true;}
+            check(refused,"Candidate source review incorrectly admitted a publication action");
         }catch(Exception invalid){throw new AssertionError(invalid);}
     }
 }

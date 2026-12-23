@@ -8,6 +8,62 @@ import org.json.JSONObject;
  * computation. Only current reviewable Work receipts can be attached. */
 final class ControlReviewedWorkProgress {
     private ControlReviewedWorkProgress(){}
+    /** Follow only the single parent-bound candidate chain the owner
+     * approved. A settled index is selectable, not a published revision. */
+    static JSONObject isolatedDraft(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String conversation,String maintenanceId)throws Exception{
+        JSONObject parent=tasks.task(maintenanceId),request=parent.getJSONObject("request"),result=parent.optJSONObject("result");
+        if(!ControlRepositoryAcquisition.MAINTENANCE_OPERATION.equals(request.opt("operation"))||
+            !Boolean.TRUE.equals(request.opt("reviewedDraftContinuationAuthorized"))||!project.equals(request.opt("project"))||
+            !request.optString("conversation_id","").isEmpty()&&!conversation.equals(request.opt("conversation_id")))return null;
+        JSONObject progress=new JSONObject().put("schema","asterion.control.reviewed-draft-progress/1")
+            .put("maintenanceTaskId",maintenanceId).put("status","awaiting assessment").put("reviewable",false).put("publicationAuthorized",false);
+        JSONObject goal=request.optJSONObject("reviewedLocalWorkObjective");
+        if(goal!=null)progress.put("originalGoalRoot",goal.optString("originalGoalSource",goal.optString("sourceRoot")));
+        if(result==null)return progress;
+        String parentDigest=ControlCognitiveTasks.requestSha256(result);
+        if(!tasks.reviewedResultCurrent(maintenanceId,parentDigest,project,conversation))return progress.put("status","source unavailable");
+        progress.put("status","awaiting assembly");
+        if(parent.has("reviewedDraftContinuationStopped"))return progress.put("status",parent.optString("reviewedDraftContinuationStopped"));
+        String assemblyId=parent.optString("reviewedDraftContinuationChild");
+        if(assemblyId.isBlank())return progress;
+        JSONObject assembly=tasks.task(assemblyId),assemblyRequest=assembly.getJSONObject("request");
+        if(!ControlRepositoryAcquisition.ASSEMBLY_OPERATION.equals(assemblyRequest.opt("operation"))||
+            !project.equals(assemblyRequest.opt("project"))||!maintenanceId.equals(assemblyRequest.opt("maintenanceTaskId"))||
+            !parentDigest.equals(assemblyRequest.opt("maintenanceResultDigest"))||!maintenanceId.equals(assemblyRequest.opt("reviewedDraftParentTaskId"))||
+            !parentDigest.equals(assemblyRequest.opt("reviewedDraftParentResultDigest")))return progress.put("status","source unavailable");
+        progress.put("assemblyTaskId",assemblyId).put("status","assembly "+assembly.optString("status"));
+        JSONObject assessed=assembly.optJSONObject("result");
+        if(assessed==null)return progress;
+        String assessmentDigest=ControlCognitiveTasks.requestSha256(assessed);
+        if(!tasks.reviewedResultCurrent(assemblyId,assessmentDigest,project,conversation))return progress.put("status","source unavailable");
+        if(!"draft-contracts-assessed".equals(assessed.opt("state"))||!Boolean.TRUE.equals(assessed.opt("compatibilityChecksPassed"))||
+            !Boolean.FALSE.equals(assessed.opt("publicationAuthorized")))return progress.put("status","assembly not qualified");
+        progress.put("status","awaiting isolated candidate index");
+        if(assembly.has("reviewedDraftContinuationStopped"))return progress.put("status",assembly.optString("reviewedDraftContinuationStopped"));
+        String candidateId=assembly.optString("reviewedDraftContinuationChild");
+        if(candidateId.isBlank())return progress;
+        JSONObject candidate=tasks.task(candidateId),candidateRequest=candidate.getJSONObject("request");
+        if(!ControlRepositoryAcquisition.OPERATION.equals(candidateRequest.opt("operation"))||!project.equals(candidateRequest.opt("project"))||
+            !assemblyId.equals(candidateRequest.opt("draftAssemblyTaskId"))||!assessmentDigest.equals(candidateRequest.opt("draftAssemblyResultDigest"))||
+            !assemblyId.equals(candidateRequest.opt("reviewedDraftParentTaskId"))||!assessmentDigest.equals(candidateRequest.opt("reviewedDraftParentResultDigest")))
+            return progress.put("status","source unavailable");
+        progress.put("status","candidate "+candidate.optString("status"));
+        JSONObject selection=ControlRepositoryEvidence.selection(candidate,project);
+        if(selection==null)return progress;
+        try{
+            ControlRepositoryAcquisition.validateDraftIndexLineage(tasks,store,candidateRequest);
+            if(!new ControlRepositoryEvidence.Lease(tasks,store,candidateId,selection.getString("snapshotDigest"),project,candidateRequest).current())
+                throw new SecurityException("candidate_revoked");
+            String baseId=request.getString("indexedFromTaskId"),baseDigest=request.getString("retainedIndexDigest");
+            JSONObject base=tasks.task(baseId),baseSelection=ControlRepositoryEvidence.selection(base,project);
+            if(baseSelection==null||!baseDigest.equals(baseSelection.opt("snapshotDigest"))||
+                !new ControlRepositoryEvidence.Lease(tasks,store,baseId,baseDigest,project,base.getJSONObject("request")).current())
+                throw new SecurityException("base_revoked");
+            return progress.put("status","isolated candidate indexed").put("reviewable",true).put("base",baseSelection)
+                .put("candidate",selection).put("assembly",new JSONObject().put("taskId",assemblyId).put("resultDigest",assessmentDigest)
+                    .put("name","Assessed isolated source revision"));
+        }catch(Exception revoked){return progress.put("status","source unavailable");}
+    }
     static JSONArray read(ControlCognitiveTasks tasks,String project,String conversation,String root)throws Exception{
         if(root==null||!root.matches("transient:[0-9a-f]{64}")||project==null||conversation==null||conversation.isBlank())
             throw new SecurityException("reviewed_local_work_progress_scope");

@@ -45,6 +45,7 @@ final class ControlRepositoryEvidence {
         JSONObject request=task.getJSONObject("request"),result=task.getJSONObject("result");
         Lease lease=new Lease(tasks,store,id,digest,project,request);
         if(!lease.current())throw new SecurityException("reviewed_repository_index_revoked");
+        if(request.has("draftAssemblyTaskId"))ControlRepositoryAcquisition.validateDraftIndexLineage(tasks,store,request);
         JSONArray references=request.getJSONArray("repositoryReferences"),manifest=result.getJSONArray("sourceManifest"),units=result.getJSONArray("units");
         if(references.length()!=manifest.length()||references.length()!=units.length())throw new SecurityException("reviewed_repository_index_extent_changed");
         HashMap<String,JSONObject> byPath=new HashMap<>(),pins=new HashMap<>();
@@ -60,6 +61,12 @@ final class ControlRepositoryEvidence {
             String root="reviewed-repository:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("index",digest).put("source",ref.getString("sourceId")).put("path",path));
             JSONArray facts=new JSONArray();HashSet<String> seen=new HashSet<>();pathFacts.put(path,facts);pathSeen.put(path,seen);roots.put(path,root);
             fact(facts,seen,root,"repository_source","observed",request.getString("repositoryId"),request.getString("repositoryRevision"),path);
+            fact(facts,seen,root,"source_digest","observed",path,ControlRepositoryAcquisition.effectiveSourceSha256(ref));
+            if(request.has("draftAssemblyTaskId")){
+                fact(facts,seen,root,"isolated_draft_of","observed",request.getString("repositoryId"),request.getString("draftBaseRepositoryRevision"),request.getString("repositoryRevision"));
+                if(ref.has("draftSourceSha256"))fact(facts,seen,root,"draft_replaces_source_digest","observed",path,ref.getString("sourceSha256"),ref.getString("draftSourceSha256"));
+                else fact(facts,seen,root,"draft_unchanged_source","observed",path,ref.getString("sourceSha256"));
+            }
             fact(facts,seen,root,"source_language","observed",pin.optString("language"));
             fact(facts,seen,root,"source_index_status","observed",unit.optString("status"));
             if(!"indexed".equals(unit.opt("status")))continue;

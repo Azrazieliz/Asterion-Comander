@@ -824,6 +824,9 @@ public final class ControlCognitionRuntime {
         return submit(new JSONObject().put("objective","Continue original native goal across another reviewed repository")
             .put("request",request),false,true);
     }
+    JSONObject reviewedIsolatedDraftProgress(String project,String conversation,String maintenanceId)throws Exception{
+        return ControlReviewedWorkProgress.isolatedDraft(tasks,cognition,project,conversation,maintenanceId);
+    }
     JSONArray reviewedLocalWorkProgress(String project,String conversation,String root)throws Exception{
         JSONArray rows=ControlReviewedWorkProgress.read(tasks,project,conversation,root);
         for(int i=0;i<rows.length();i++){
@@ -836,6 +839,12 @@ public final class ControlCognitionRuntime {
                 }catch(Exception revoked){
                     receipt.put("reviewable",false).put("status","source unavailable");receipt.remove("resultDigest");
                 }
+            }
+            if(row.optBoolean("reviewable")){
+                try{
+                    JSONObject draft=reviewedIsolatedDraftProgress(project,conversation,row.getString("taskId"));
+                    if(draft!=null)row.put("isolatedDraft",draft);
+                }catch(Exception revoked){/* original receipt remains independently reviewable */}
             }
             if(row.optBoolean("reviewable")&&row.optBoolean("plannedOperation")){
                 JSONArray origins=new JSONArray(),pins=row.optJSONArray("originalReviewedWorkPins");

@@ -56,6 +56,20 @@ final class AssistantProjectSelection {
         java.util.ArrayList<WorkRef> ordinary=new java.util.ArrayList<>();for(WorkRef row:work)if(!row.modelSelected())ordinary.add(row);
         return refs.isEmpty()&&captures.isEmpty()&&repositories.isEmpty()&&ordinary.isEmpty()?null:new AssistantProjectSelection(project,refs,repositories,ordinary,captures);
     }
+    /** Attach both exact snapshots and the assessed revision receipt as
+     * independent evidence, without replacing an earlier selection/draft. */
+    static AssistantProjectSelection isolatedDraft(String project,String originalGoal,org.json.JSONObject draft)throws Exception{
+        if(draft==null||originalGoal==null||originalGoal.isBlank()||!"asterion.control.reviewed-draft-progress/1".equals(draft.opt("schema"))||
+            !Boolean.TRUE.equals(draft.opt("reviewable"))||!Boolean.FALSE.equals(draft.opt("publicationAuthorized"))||
+            !originalGoal.equals(draft.opt("originalGoalRoot")))throw new SecurityException("isolated_draft_scope_changed");
+        org.json.JSONObject base=draft.getJSONObject("base"),candidate=draft.getJSONObject("candidate"),assembly=draft.getJSONObject("assembly");
+        if(base.getString("taskId").equals(candidate.getString("taskId"))||base.getString("snapshotDigest").equals(candidate.getString("snapshotDigest"))||
+            !assembly.getString("taskId").equals(draft.opt("assemblyTaskId")))throw new SecurityException("isolated_draft_identity_changed");
+        return new AssistantProjectSelection(project,List.of(),List.of(
+            new RepositoryRef(base.getString("taskId"),base.getString("name"),base.getString("snapshotDigest")),
+            new RepositoryRef(candidate.getString("taskId"),candidate.getString("name"),candidate.getString("snapshotDigest"))),List.of(
+            new WorkRef(assembly.getString("taskId"),assembly.getString("name"),assembly.getString("resultDigest"))));
+    }
     static AssistantProjectSelection combine(AssistantProjectSelection first,AssistantProjectSelection second){
         if(first==null)return second;if(second==null)return first;
         if(!first.project.equals(second.project))throw new SecurityException("pinned_project_selection_scope");
