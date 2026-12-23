@@ -94,25 +94,30 @@ fn remember_owner_references(s:&mut Interaction,choice:&Value,reference_sources:
     let mut prior=s.discourse[CONFIRMED].as_array().cloned().unwrap_or_default();
     for reference in choice["references"].as_array().into_iter().flatten(){
         let (Some(surface),Some(value))=(reference["surface"].as_str(),reference["candidateMeaning"].as_str())else{continue;};
-        if reference["category"]!="entity"||surface.is_empty()||value.is_empty(){continue;}
-        let body=json!({"schema":CONFIRMED_SCHEMA,"surface":surface,"category":reference["category"],"candidateMeaning":value,
+        let role=reference["semanticRole"].as_str().unwrap_or("reference");
+        let entity=role=="reference"&&reference["category"]=="entity";
+        let predicate=role=="predicate"&&choice["kind"]=="query"&&
+            atoms(&choice["query"]).is_ok_and(|rows|rows.iter().any(|atom|atom.predicate==value));
+        if !entity&&!predicate||surface.is_empty()||value.is_empty(){continue;}
+        let body=json!({"schema":CONFIRMED_SCHEMA,"surface":surface,"category":reference["category"],"semanticRole":role,"candidateMeaning":value,
             "modelRevision":s.model["revision"],"originalSource":original,"ownerSelectionSource":s.source,"referenceSources":reference_sources,
             "evidence":{"sourceRoots":choice["sourceRoots"],"matchedFacts":choice["matchedFacts"],"transitionPins":choice["transitionPins"]}});
         let pin=digest("control.owner-context-reference",&body)?;
         // A later explicit owner choice for this exact reference supersedes
         // the earlier temporary binding. Neither becomes a world alias fact.
-        prior.retain(|record|record["body"]["surface"]!=surface||record["body"]["category"]!=reference["category"]);
+        prior.retain(|record|record["body"]["surface"]!=surface||record["body"]["category"]!=reference["category"]||
+            record["body"]["semanticRole"].as_str().unwrap_or("reference")!=role);
         prior.push(json!({"body":body,"digest":pin}));
     }
     if !prior.is_empty(){if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[CONFIRMED]=json!(prior);}
     Ok(())
 }
-fn owner_context_alias(s:&Interaction,surface:&str,category:&Value,candidate:&Value)->Result<Option<(BTreeSet<String>,Vec<String>)>,String>{
-    if category!="entity"{return Ok(None);}
+fn owner_context_alias(s:&Interaction,surface:&str,category:&Value,role:&str,candidate:&Value)->Result<Option<(BTreeSet<String>,Vec<String>)>,String>{
+    if role!="predicate"&&(role!="reference"||category!="entity"){return Ok(None);}
     let mut selected=None;
     for record in s.discourse[CONFIRMED].as_array().into_iter().flatten(){
         let body=&record["body"];
-        if body["surface"]!=surface||body["category"]!=*category{continue;}
+        if body["surface"]!=surface||body["category"]!=*category||body["semanticRole"].as_str().unwrap_or("reference")!=role{continue;}
         if selected.is_some(){return Ok(None);}
         selected=Some(record);
     }
@@ -146,7 +151,11 @@ impl Search{
             let Some(atoms)=meaning["atoms"].as_array().filter(|v|!v.is_empty())else{continue;};
             let mut refs=BTreeMap::new();let mut names=BTreeMap::new();let mut occupied=semantic::variables(meaning);
             let patterns=atoms.iter().map(|atom|abstract_reference(&json!({"predicate":atom["predicate"],"arguments":atom.get("arguments").or_else(||atom.get("args")).cloned().unwrap_or(json!([])),"negative":atom["negative"].as_bool().unwrap_or(false)}),&mut occupied,&mut names,&mut refs)).collect::<Result<Vec<_>,_>>()?;
-            let read_only=meaning["act"]=="query"&&atoms.iter().all(|atom|atom["predicate"].is_string());
+            // A structurally admitted unknown predicate is another semantic
+            // role. It can be unified against actual observed relations, but
+            // the result remains a read-only proposal until explicitly chosen.
+            let read_only=meaning["act"]=="query"&&atoms.iter().all(|atom|atom["predicate"].is_string()||
+                atom["predicate"]["kind"]=="unresolved-lexical-reference");
             // Preserve all parts of the original query (not just one fact's
             // arguments). A reference in another semantic role must also
             // obtain a value before the whole candidate can be offered.
@@ -182,7 +191,10 @@ impl Search{
                 let mut references=Vec::new();
                 for (name,original) in &template.references{
                     let candidate=semantic::substitute(&json!({"var":name}),&frame.bindings)?;
-                    if semantic::variables(&candidate).is_empty(){references.push(json!({"surface":original["surface"],"category":original["category"],"hypothesis":original["hypothesis"],"candidateMeaning":candidate,"actualMeaningKnown":false}));}
+                    if semantic::variables(&candidate).is_empty(){
+                        let semantic_role=if template.patterns.iter().any(|p|p["predicate"]==json!({"var":name})){"predicate"}else{"reference"};
+                        references.push(json!({"surface":original["surface"],"category":original["category"],"semanticRole":semantic_role,"hypothesis":original["hypothesis"],"candidateMeaning":candidate,"actualMeaningKnown":false}));
+                    }
                 }
                 if !references.is_empty(){
                     let facts=frame.supports.iter().map(|i|&s.knowledge.bases[*i]).collect::<Vec<_>>();
@@ -222,10 +234,18 @@ impl Search{
                         for (name,original) in &template.references{
                             let Some(surface)=original["surface"].as_str()else{resolved=false;break;};
                             let candidate=semantic::substitute(&json!({"var":name}),&frame.bindings)?;
-                            if candidate.as_str()!=Some(surface){
-                                if let Some((roots,ids))=alias_support(s,index,surface,&candidate)?{alias_roots.extend(roots);alias_ids.extend(ids);}
+                            let role=if template.patterns.iter().any(|p|p["predicate"]==json!({"var":name})){"predicate"}else{"reference"};
+                            if role=="predicate"||candidate.as_str()!=Some(surface){
+                                if role=="predicate"{
+                                    // Entity aliases cannot establish the meaning of
+                                    // an unknown relation. Only an explicit prior
+                                    // contextual relation choice can supply it.
+                                    if let Some((roots,ids))=owner_context_alias(s,surface,&original["category"],role,&candidate)?{
+                                        alias_roots.extend(roots);alias_ids.extend(ids);owner_alias=true;
+                                    }else{resolved=false;break;}
+                                }else if let Some((roots,ids))=alias_support(s,index,surface,&candidate)?{alias_roots.extend(roots);alias_ids.extend(ids);}
                                 else if !has_explicit_alias(s,index,surface)?{
-                                    if let Some((roots,ids))=owner_context_alias(s,surface,&original["category"],&candidate)?{
+                                    if let Some((roots,ids))=owner_context_alias(s,surface,&original["category"],role,&candidate)?{
                                         alias_roots.extend(roots);alias_ids.extend(ids);owner_alias=true;
                                     }else{resolved=false;break;}
                                 }else{resolved=false;break;}
@@ -411,7 +431,7 @@ pub(super) fn advance_goal(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->
         let mut refs=vec![];
         for (name,original) in &template.references{
             if let Some(value)=bindings.get(name){refs.push(json!({"surface":original["surface"],"category":original["category"],
-                "hypothesis":original["hypothesis"],"candidateMeaning":value,"actualMeaningKnown":false}));}
+                 "hypothesis":original["hypothesis"],"semanticRole":"reference","candidateMeaning":value,"actualMeaningKnown":false}));}
         }
         if refs.len()!=template.references.len(){continue;}
         let goal=semantic::substitute(goal_meaning,&bindings)?;

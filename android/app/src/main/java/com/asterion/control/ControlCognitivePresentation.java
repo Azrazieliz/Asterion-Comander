@@ -537,9 +537,13 @@ public final class ControlCognitivePresentation {
             java.util.ArrayList<String> selectionLabels=new java.util.ArrayList<>();
             for(int i=0;choices!=null&&i<choices.length()&&selectionLabels.size()<3;i++){
                 JSONObject choice=choices.optJSONObject(i);String label=choice==null?"":choice.optString("label");
+                boolean relation=false;JSONArray refs=choice==null?null:choice.optJSONArray("references");
+                for(int j=0;refs!=null&&j<refs.length();j++){
+                    JSONObject ref=refs.optJSONObject(j);relation|=ref!=null&&"predicate".equals(ref.opt("semanticRole"));
+                }
                 if(choice!=null&&Boolean.FALSE.equals(choice.opt("externalEffectsAuthorized"))&&!label.isBlank()&&label.length()<=160&&
                     !label.codePoints().anyMatch(Character::isISOControl))selectionLabels.add("Option "+choice.optInt("option")+": "+term(label)+
-                        ("goal".equals(choice.opt("kind"))?" (goal)":""));
+                        ("goal".equals(choice.opt("kind"))?" (goal)":relation?" (relationship)":""));
             }
             if(!selectionLabels.isEmpty())message+="\nWhich reference did you mean? Reply with the label or the displayed option (for example, Option 1) to continue your original request.\n"+String.join("\n",selectionLabels);
             else if(!readings.isEmpty())message+="\nSource-compatible possibilities (not acquired meanings): "+String.join("; ",readings)+". Which did you mean?";

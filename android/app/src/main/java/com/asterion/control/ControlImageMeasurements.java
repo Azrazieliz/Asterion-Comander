@@ -197,7 +197,7 @@ final class ControlImageMeasurements {
                 int half=r.count()/2;
                 observations.add(new Observation("sample_connected_color_region",r.first(),r.count(),r.minX(),r.minY(),r.maxX(),r.maxY(),
                     r.perimeter(),hex((r.red()+half)/r.count(),(r.green()+half)/r.count(),(r.blue()+half)/r.count())));
-                if(rank++<6)answer.append("\n").append(hex((r.red()+half)/r.count(),(r.green()+half)/r.count(),(r.blue()+half)/r.count()))
+                if(rank++<6)answer.append("\nRegion ").append(rank).append(" · ").append(hex((r.red()+half)/r.count(),(r.green()+half)/r.count(),(r.blue()+half)/r.count()))
                     .append(" · ").append(share(r.count(),total)).append(" · bounds (").append(r.minX()).append(",").append(r.minY())
                     .append(") to (").append(r.maxX()).append(",").append(r.maxY()).append("), inclusive · ")
                     .append(r.perimeter()).append(" sample boundary edges");

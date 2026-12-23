@@ -123,7 +123,7 @@ public final class ControlProjectKnowledgeJniTest{
         // the next reviewed turn has an unfamiliar French reference, and the
         // owner's short clarification must recheck the same original query.
         String referenceConversation="contextual-reference-chat";
-        for(String statement:java.util.List.of("Control reads source.","Nexus reads Knowledge.","Control preserves Knowledge.")){
+        for(String statement:java.util.List.of("Control reads source.","Nexus reads Knowledge.","Control preserves Knowledge.","Nexus preserves source.")){
             JSONObject assertion=runtime.converse(new JSONObject().put("objectiveId","reference-assert:"+java.util.UUID.randomUUID())
                 .put("conversation_id",referenceConversation).put("project",project).put("language","en").put("text",statement),()->false);
             check(assertion.optBoolean("objectiveComplete"),"Original native owner assertion did not become available");
@@ -157,6 +157,29 @@ public final class ControlProjectKnowledgeJniTest{
             !reusedReference.getBoolean("objectiveComplete"),
             "Actual reused context was not distinguished from general acquired language in Chat");
 
+        JSONObject relationQuestion=runtime.converseReviewedEvidence(new JSONObject(referenceRequest.toString()).put("objectiveId","contextual-relation-unknown")
+            .put("requestId","contextual-relation-unknown").put("language","fr").put("text","Quels objets observe Control ?"),
+            reusedReference.getJSONObject("context"),new JSONArray(),()->true,false,()->false);
+        JSONArray relationChoices=relationQuestion.getJSONObject("capabilityPlans").getJSONArray("pendingReferenceChoices");
+        int relationChoice=0;
+        for(int i=0;i<relationChoices.length();i++){
+            JSONObject choice=relationChoices.getJSONObject(i);
+            if("preserve".equals(choice.optString("label"))&&"query".equals(choice.optString("kind"))){relationChoice=choice.getInt("option");break;}
+        }
+        check(relationChoice>0&&!relationQuestion.getBoolean("objectiveComplete"),"Observed relationships did not become selectable contextual interpretations");
+        JSONObject selectedRelation=runtime.converseReviewedEvidence(new JSONObject(referenceRequest.toString()).put("objectiveId","contextual-relation-confirmed")
+            .put("requestId","contextual-relation-confirmed").put("language","auto").put("text","Option "+relationChoice),
+            relationQuestion.getJSONObject("context"),new JSONArray(),()->true,false,()->false);
+        check("owner-selected-contextual-reference".equals(selectedRelation.getJSONObject("contextInterpretation").opt("basis"))&&
+            "supported".equals(selectedRelation.getJSONObject("answers").opt("status"))&&!selectedRelation.getBoolean("externalEffectsAuthorized"),
+            "The original unknown relationship was not resolved using the actual owner selection");
+        JSONObject relationReused=runtime.converseReviewedEvidence(new JSONObject(referenceRequest.toString()).put("objectiveId","contextual-relation-reused")
+            .put("requestId","contextual-relation-reused").put("language","fr").put("text","Quels objets observe Nexus ?"),
+            selectedRelation.getJSONObject("context"),new JSONArray(),()->true,false,()->false);
+        check("owner-confirmed-contextual-alias".equals(relationReused.getJSONObject("contextInterpretation").opt("basis"))&&
+            "supported".equals(relationReused.getJSONObject("answers").opt("status"))&&!relationReused.getBoolean("externalEffectsAuthorized")&&
+            relationReused.getJSONObject("context").optString("modelRevision").equals(relationQuestion.getJSONObject("context").optString("modelRevision")),
+            "The confirmed relationship was not used with a different actual source entity without mutating the model");
         // A selected image is translated by its real measurement code into
         // typed observations in exactly the same native workspace as other sources.
         byte[] sample={0,0,0,-1,-1,-1,0,0,0,-1,-1,-1};
@@ -188,6 +211,16 @@ public final class ControlProjectKnowledgeJniTest{
             if("sample_region_boundary_adjacency".equals(atom.opt("predicate"))&&values.optInt(1)==0&&values.optInt(2)==1&&values.optInt(3)==2)actualBoundary=true;
         }
         check(actualSpatial&&actualBoundary,"Actual image geometry and adjacency did not reach the shared native workspace as exact observed source facts");
+        String firstRegion=image.getString("sourceRoot")+":region:0",secondRegion=image.getString("sourceRoot")+":region:1";
+        boolean projectedSpatial=false,projectedAlias=false;
+        for(int i=0;i<visualFacts.length();i++){
+            JSONObject row=visualFacts.getJSONObject(i),atom=row.getJSONObject("atom");JSONArray values=atom.getJSONArray("arguments");
+            if(!"observed".equals(row.opt("epistemic"))||!row.getJSONArray("sources").toString().contains(image.getString("sourceRoot")))continue;
+            if("left_of".equals(atom.opt("predicate"))&&values.length()==2&&firstRegion.equals(values.optString(0))&&secondRegion.equals(values.optString(1)))projectedSpatial=true;
+            if("alias_of".equals(atom.opt("predicate"))&&"region-1".equals(values.optString(0))&&firstRegion.equals(values.optString(1)))projectedAlias=true;
+        }
+        check(projectedSpatial&&projectedAlias,"The actual scene graph could not expose ordinary source-scoped binary relations and region references to shared reasoning");
+
 
         JSONObject follow=runtime.converseReviewedEvidence(new JSONObject(reviewedRequest.toString()).put("objectiveId","reviewed-image-followup").put("requestId","reviewed-image-followup"),
             visual.getJSONObject("context"),new JSONArray(),()->true,false,()->false);

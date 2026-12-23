@@ -1250,6 +1250,38 @@ fn explicit_owner_reference_choice_rechecks_original_query_without_learning_its_
 }
 
 #[test]
+fn unknown_relation_is_clarified_from_observed_source_relations_and_reused_for_another_entity(){
+    let mut q=request("Quels objets observe Control ?","context/unknown-relation-question");q["language"]=json!("fr");
+    q["facts"]=json!([fact("control-preserve","preserve",json!(["control","source"]),false,"project/observed-preserve"),
+        fact("control-store","store",json!(["control","memory"]),false,"project/observed-store"),
+        fact("nexus-preserve","preserve",json!(["nexus","knowledge"]),false,"project/observed-nexus")]);
+    let first=finish(q,20000);
+    assert_eq!(first["state"],"unresolved","{}",brief(&first));
+    let choices=first["capabilityPlans"]["pendingReferenceChoices"].as_array().expect("actual source relation alternatives");
+    assert!(choices.iter().any(|row|row["label"]=="preserve"&&row["kind"]=="query")&&choices.iter().any(|row|row["label"]=="store"),"{choices:?}");
+    // Distinct parse hypotheses may share a human label. Select the exact
+    // displayed option rather than silently choose among identical labels.
+    let preserve=choices.iter().find(|row|row["label"]=="preserve"&&row["kind"]=="query").unwrap();
+    let mut selected=request(&format!("Option {}",preserve["option"].as_u64().unwrap()),"context/unknown-relation-owner-choice");
+    selected["knowledge"]=first["context"]["knowledge"].clone();selected["discourse"]=first["context"]["discourse"].clone();
+    let answer=finish(selected,20000);
+    assert_eq!(answer["contextInterpretation"]["basis"],"owner-selected-contextual-reference","{} choices={choices:?}",brief(&answer));
+    assert_eq!(answer["answers"]["status"],"supported");
+    let mut next=request("Quels objets observe Nexus ?","context/unknown-relation-reused");next["language"]=json!("fr");
+    next["knowledge"]=answer["context"]["knowledge"].clone();next["discourse"]=answer["context"]["discourse"].clone();
+    let reused=finish(next.clone(),20000);
+    assert_eq!(reused["contextInterpretation"]["basis"],"owner-confirmed-contextual-alias","{}",brief(&reused));
+    assert_eq!(reused["answers"]["status"],"supported");
+    assert!(reused["answers"]["solutions"][0]["evidence"].as_array().unwrap().iter().any(|row|row["atom"]["arguments"]==json!(["nexus","knowledge"])));
+    assert_eq!(reused["context"]["modelRevision"],first["context"]["modelRevision"]);
+    assert_eq!(reused["context"]["knowledge"]["bases"].as_array().unwrap().len(),3);
+    assert_eq!(reused["grounding"]["worldEffectsExecuted"],false);
+    next["removeSources"]=json!(["project/observed-preserve"]);
+    let revoked=finish(next,20000);
+    assert_ne!(revoked["contextInterpretation"]["basis"],"owner-confirmed-contextual-alias");
+}
+
+#[test]
 fn unfamiliar_goal_reference_is_grounded_from_acquired_transitions_and_actual_prerequisites(){
     let obs=|id:&str,object:&str|json!({"id":id,"source":format!("observed/{id}"),"before":[atom("available",json!([object]),false),atom("calibrated",json!([object]),false)],
         "action":{"activate":object},"after":[atom("available",json!([object]),false),atom("calibrated",json!([object]),false),atom("use",json!(["control",object]),false)]});
