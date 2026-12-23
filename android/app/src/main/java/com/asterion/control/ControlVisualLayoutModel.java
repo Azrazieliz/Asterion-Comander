@@ -21,8 +21,8 @@ final class ControlVisualLayoutModel {
         long intersection(Box b){return (long)Math.max(0,Math.min(right,b.right)-Math.max(left,b.left))*Math.max(0,Math.min(bottom,b.bottom)-Math.max(top,b.top));}
     }
     record Candidate(String label,double confidence,double margin,Box bounds){}
-    record Result(List<Candidate> candidates,String revision,String proposalProfile,int inspected,int fit,int calibration,int held,int heldAdmitted,int heldCorrect,int heldWrong,boolean resourceAdmitted){
-        Result{candidates=List.copyOf(candidates);}
+    record Result(List<Candidate> candidates,List<ControlVisualChartAnalysis.Chart> charts,String revision,String proposalProfile,int inspected,int fit,int calibration,int held,int heldAdmitted,int heldCorrect,int heldWrong,boolean resourceAdmitted){
+        Result{candidates=List.copyOf(candidates);charts=List.copyOf(charts);}
     }
     private final String[] labels;private final float[][][] weights;private final float[][] biases;
     private final double[] threshold;final String revision;private final int fit,calibration,held,heldAdmitted,heldCorrect,heldWrong;
@@ -124,6 +124,6 @@ final class ControlVisualLayoutModel {
             }
             if(!retained)result.add(candidate);
         }
-        return new Result(result,revision,profile,inspected,fit,calibration,held,heldAdmitted,heldCorrect,heldWrong,true);
+        return new Result(result,ControlVisualChartAnalysis.inspect(w,h,rgb,measured,result,cancelled),revision,profile,inspected,fit,calibration,held,heldAdmitted,heldCorrect,heldWrong,true);
     }
 }

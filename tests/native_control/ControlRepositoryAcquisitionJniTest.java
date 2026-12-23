@@ -709,12 +709,14 @@ public final class ControlRepositoryAcquisitionJniTest {
     }
     private static void sourceAuthoredProductWorkshop(ControlCognitionRuntime runtime)throws Exception{
         String project="Repository integration",chat="source-authored-product-workshop";
-        String tests="package app\nimport kotlin.test.Test\nimport kotlin.test.assertEquals\n";
-        var first=source(runtime,"src/main/kotlin/app/Greeting.kt","","package app\nfun greeting(name: String): String = \"Hello \" + name\n");
-        var fit=source(runtime,"src/test/kotlin/app/First.kt","",tests+"class First { @Test fun expect() { assertEquals(\"Hello Ada\", greeting(\"Ada\")); assertEquals(\"Hello Ben\", greeting(\"Ben\")) } }");
-        var selection=source(runtime,"src/test/kotlin/app/Second.kt","",tests+"class Second { @Test fun expect() { assertEquals(\"Hello Kai\", greeting(\"Kai\")) } }");
-        var held=source(runtime,"src/test/kotlin/app/Third.kt","",tests+"class Third { @Test fun expect() { assertEquals(\"Hello Rin\", greeting(\"Rin\")) } }");
-        ControlCognitiveTasks work=tasks(runtime);String index=runtime.submitRetainedRepository(project,"owner/source-authored-product","v1",List.of(first,fit,selection,held));
+        String tests="package app.ui\nimport kotlin.test.Test\nimport kotlin.test.assertEquals\n";
+        var first=source(runtime,"app/src/main/java/app/ui/Greeting.kt","","package app.ui\nfun greeting(name: String): String = \"Hello \" + name\n");
+        var fit=source(runtime,"app/src/test/java/app/ui/First.kt","",tests+"class First { @Test fun expect() { assertEquals(\"Hello Ada\", greeting(\"Ada\")); assertEquals(\"Hello Ben\", greeting(\"Ben\")) } }");
+        var selection=source(runtime,"app/src/test/java/app/ui/Second.kt","",tests+"class Second { @Test fun expect() { assertEquals(\"Hello Kai\", greeting(\"Kai\")) } }");
+        var held=source(runtime,"app/src/test/java/app/ui/Third.kt","",tests+"class Third { @Test fun expect() { assertEquals(\"Hello Rin\", greeting(\"Rin\")) } }");
+        var settings=source(runtime,"settings.gradle.kts","","include(\":app\")\n");
+        var build=source(runtime,"app/build.gradle.kts","","plugins { id(\"com.android.application\"); id(\"org.jetbrains.kotlin.android\") }\nandroid { namespace = \"app.ui\" }");
+        ControlCognitiveTasks work=tasks(runtime);String index=runtime.submitRetainedRepository(project,"owner/source-authored-product","v1",List.of(settings,build,first,fit,selection,held));
         JSONObject indexed=await(work,index).getJSONObject("result");String digest=indexed.getString("snapshotDigest");var admission=runtime.reviewedRepository(project,index,digest);
         JSONObject request=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project).put("conversation_id",chat).put("language","en");
         String[] messages={"Design a software product that produces a greeting.","option 1","Implement the product."};JSONObject latest=null;
@@ -730,6 +732,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         check("workshop-design-proposed".equals(result.opt("state")),"Actual original source contract discovery did not establish a reviewable design: "+result.opt("state"));
         JSONObject component=result.getJSONObject("designRequest").getJSONArray("components").getJSONObject(0);
         check(component.getJSONArray("fit").length()==2&&component.getJSONArray("selection").length()==1&&component.getJSONArray("evaluation").length()==1&&component.getJSONObject("declaration").getJSONObject("sourceAuthoredBehavior").getBoolean("ownerReviewRequired"),"Actual independent source contracts or owner review missing");
+        check(component.getString("path").equals("app/src/main/java/app/ui/product/ProductBehavior.kt")&&component.getJSONObject("declaration").getJSONObject("sourceModulePlacement").getString("buildSource").equals("app/build.gradle.kts"),"Actual source architecture was not placed in the exact reviewed Android module: "+component.optString("path"));
         String construction=runtime.submitProductConstruction(taskId,ControlCognitiveTasks.requestSha256(result));JSONObject finished=await(work,construction).getJSONObject("result");
         check("new-components-independently-assessed".equals(finished.opt("state"))&&!finished.getBoolean("publicationAuthorized"),"Actual source-derived product was not independently constructed: "+finished.opt("state"));
     }

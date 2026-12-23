@@ -106,6 +106,55 @@ fn source_authored_behavior(snapshot:&Value,catalog:&crate::reasoning::source::k
     }
     Ok(sources.pop())
 }
+/// Propose a build-owned destination from exact retained Gradle settings,
+/// module plugin declarations, and an original relevant Kotlin source set.
+/// A proposal is not compiler binding, build execution or repository write.
+fn module_destination(index:&Value,candidate:&Value,filename:&str)->Result<Option<Value>,String>{
+    let source=nonempty(&candidate["entry"],"path")?;
+    let Some((module,tail))=source.split_once("/src/main/").or_else(||source.strip_prefix("src/main/").map(|tail|("",tail)))else{return Ok(None);};
+    let Some((language,rest))=tail.split_once('/')else{return Ok(None);};if !matches!(language,"kotlin"|"java")||!rest.ends_with(".kt"){return Ok(None);}
+    let prefix=if module.is_empty(){String::new()}else{format!("{module}/")};
+    let build_paths=[format!("{prefix}build.gradle.kts"),format!("{prefix}build.gradle")];
+    let builds=index["units"].as_array().into_iter().flatten().filter(|row|row["status"]=="indexed"&&row["path"].as_str().is_some_and(|p|build_paths.iter().any(|b|p==b))).collect::<Vec<_>>();
+    if builds.len()!=1{return Ok(None);}let build=builds[0];let Some(declarations)=build["file"]["gradleStructure"]["declarations"].as_array()else{return Ok(None);};
+    let plugin_ids=declarations.iter().filter(|row|row["kind"]=="plugin"&&row["apply"]["value"]!=false).filter_map(|row|row["plugin"]["id"].as_str()).collect::<BTreeSet<_>>();
+    if !plugin_ids.iter().any(|id|matches!(*id,"org.jetbrains.kotlin.android"|"org.jetbrains.kotlin.jvm"|"com.android.application"|"com.android.library")){return Ok(None);}
+    let settings=if module.is_empty(){
+        let rows=index["units"].as_array().into_iter().flatten().filter(|u|matches!(u["path"].as_str(),Some("settings.gradle"|"settings.gradle.kts"))&&u["status"]=="indexed").collect::<Vec<_>>();
+        if rows.len()!=1{return Ok(None);}rows[0]["path"].clone()
+    }else{
+        let rows=index["links"].as_array().into_iter().flatten().filter(|r|r["kind"]=="gradle-project-link"&&r["sourceDeclarationKind"]=="included-project"&&r["resolution"]=="declared-project-source-candidate"&&r["declaredProjectDirectory"]==module&&r["candidateSourcePaths"].as_array().is_some_and(|paths|paths.len()==1&&paths[0]==build["path"])).collect::<Vec<_>>();
+        if rows.len()!=1{return Ok(None);}rows[0]["settingsSourcePath"].clone()
+    };
+    let namespaces=declarations.iter().filter(|r|r["kind"]=="android-setting"&&r["name"]=="namespace").filter_map(|r|r["value"]["value"].as_str()).collect::<BTreeSet<_>>();
+    let original_package=candidate["signature"]["package"].as_str().unwrap_or("");
+    let namespace=if namespaces.len()==1{*namespaces.first().unwrap()}else if namespaces.is_empty(){original_package}else{return Ok(None);};
+    if namespace.is_empty(){return Ok(None);}
+    let package=if namespace.ends_with(".product"){namespace.to_owned()}else{format!("{namespace}.product")};
+    let path=format!("{prefix}src/main/{language}/{}/{}",package.replace('.',"/"),filename);
+    Ok(Some(json!({"path":path,"package":package,"moduleDirectory":module,"sourceSet":format!("{prefix}src/main/{language}"),
+        "originalSourceEntry":candidate["entry"],"originalSourceSha256":candidate["sourceSha256"],"buildSource":build["path"],"buildSourceSha256":build["sourceSha256"],"settingsSource":settings,
+        "originalNamespace":namespace,"pluginIds":plugin_ids,"compilerBindingEstablished":false,"buildExecutionObserved":false,"ownerReviewRequired":true})))
+}
+fn placement(index:&Value,candidates:&[Value],scope:&Value,source_proposal:Option<&Value>,declaration:&Value)->Result<Option<Value>,String>{
+    let filename=nonempty(declaration,"path")?.rsplit('/').next().unwrap_or("").to_owned();
+    let mut terms=name_terms(scope["candidateName"].as_str().unwrap_or(""));
+    if let Some(text)=scope["originalRequirementText"].as_str(){terms.extend(name_terms(text));}
+    let mut locations=BTreeMap::<String,Value>::new();
+    for candidate in candidates{
+        let selected=source_proposal.is_some_and(|p|p["entry"]==candidate["entry"]);
+        if source_proposal.is_some()&&!selected{continue;}
+        if !selected{
+            if terms.is_disjoint(&name_terms(candidate["entry"]["symbol"].as_str().unwrap_or(""))){continue;}
+            let available=inputs(declaration).unwrap_or_default().into_iter().collect::<BTreeSet<_>>();
+            if !candidate["entry"]["parameterTypes"].as_array().is_some_and(|types|types.iter().all(|t|t.as_str().is_some_and(|name|available.contains(name)))){continue;}
+        }
+        if let Some(location)=module_destination(index,candidate,&filename)?{
+            let key=nonempty(&location,"path")?;locations.entry(key).or_insert(location);
+        }
+    }
+    if locations.len()!=1{return Ok(None);}Ok(locations.into_values().next())
+}
 pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let record=&q["workshop"];let body=&record["body"];
     if body["schema"]!="asterion.control.product-definition-dialogue/1"||record["digest"]!=digest("control.product-dialogue",body)?||!body["decision"]["selected"].is_object(){return Err("E_SCOPE: reviewed product workshop identity and architecture direction".into());}
@@ -151,14 +200,23 @@ pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             (behavior_partition(rows,"fit")?,behavior_partition(rows,"candidate-selection")?,behavior_partition(rows,"final-evaluation")?)
         }else{return Ok(json!({"state":"source-authored-product-behavior-unresolved","component":key,"originalRequirementsRetained":true,"complete":true,"objectiveComplete":false,"ownerReviewRequired":true,"externalEffectsAuthorized":false}));};
         if original_declaration["schema"]!="asterion.control.kotlin-new-value-declaration/1"{return Err("E_EVIDENCE: proposed component needs original typed behavior".into());}
-        let path=nonempty(&original_declaration,"path")?;let package=original_declaration["package"].as_str().ok_or("E_PRODUCT: proposed namespace")?;let name=nonempty(&original_declaration,"name")?;
-        let checked=crate::reasoning::source::kotlin::infer_new_declaration(&path,package,&name,&fit)?;
+        let original_path=nonempty(&original_declaration,"path")?;let original_package=original_declaration["package"].as_str().ok_or("E_PRODUCT: proposed namespace")?;let name=nonempty(&original_declaration,"name")?;
+        let checked=crate::reasoning::source::kotlin::infer_new_declaration(&original_path,original_package,&name,&fit)?;
         if original_declaration!=checked{return Err("E_REVISION: inferred workshop interface changed".into());}
         for(part,rows)in [("fit",&fit),("selection",&selection),("final",&evaluation)]{
             for row in rows{let root=nonempty(row,"sourceRoot")?;if reserved_contract_sources.get(&root).is_some_and(|prior|prior!=part){return Err("E_SCOPE: original product contract partition conflict".into());}
                 reserved_contract_sources.insert(root,part.to_owned());}
         }
         let mut declaration=original_declaration.clone();
+        if let Some(destination)=placement(&index,&candidates,&scope,source_proposal.as_ref(),&original_declaration)?{
+            let path=nonempty(&destination,"path")?;let package=nonempty(&destination,"package")?;
+            if !snapshot["files"].as_array().into_iter().flatten().any(|row|row["path"]==path){
+                declaration=crate::reasoning::source::kotlin::infer_new_declaration(&path,&package,&name,&fit)?;
+                declaration["sourceModulePlacement"]=destination.clone();
+                evidence.push(json!({"component":key,"sourceModulePlacement":destination}));
+            }
+        }
+        let path=nonempty(&declaration,"path")?;let package=declaration["package"].as_str().ok_or("E_PRODUCT: source module namespace")?.to_owned();
         let mut selected_refs=BTreeMap::<String,Value>::new();let mut shared_contracts=vec![];
         if let Some(proposal)=&source_proposal{
             declaration["sourceAuthoredBehavior"]=json!({"entry":proposal["entry"],"sourceClosureDigest":proposal["sourceClosureDigest"],"sourceProgramDigest":proposal["sourceProgramDigest"],"originalAssertions":proposal["originalAssertions"],"behaviorTransferEstablished":false,"ownerReviewRequired":true});

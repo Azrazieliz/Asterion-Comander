@@ -94,6 +94,12 @@ public final class ControlProjectKnowledgeJniTest{
         check(complex.candidates().size()==4&&"observed-raster-panel-partition".equals(complex.proposalProfile())&&complex.inspected()==4,"Actual complex scene partition or original-trained detection failed: "+complex);
         String[] classes={"table","line_chart","flow_diagram","form"};for(int i=0;i<classes.length;i++){String expected=classes[i];var box=new ControlVisualLayoutModel.Box(i%2*240,i/2*160,i%2*240+240,i/2*160+160);
             check(complex.candidates().stream().anyMatch(c->c.label().equals(expected)&&c.bounds().intersection(box)*2>=box.area()),"Independent rendered scene omitted or mislocalized "+expected);}
+        check(complex.charts().size()==1,"Actual chart structure was not recovered from the learned layout candidate");
+        var chart=complex.charts().get(0);int seriesPixel=chart.marks().get(0).first()*3;
+        check("line_chart".equals(complex.candidates().get(chart.panelIndex()-1).label())&&chart.trace().size()==5&&
+            "visible_color_series_trace".equals(chart.proposedKind())&&"mixed_visible_heights".equals(chart.relativeGeometry())&&
+            ((pixels[seriesPixel]&255)>>4)==8&&((pixels[seriesPixel+1]&255)>>4)==7&&((pixels[seriesPixel+2]&255)>>4)==6,
+            "The exact original chart series was not separated from axes/grid lines: "+chart);
         String complexPin=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(pixels));
         JSONObject complexImage=ControlImageEvidence.source(complexPin,sw,sh,sw,sh,complexMeasured,null,null,complex);
         JSONObject complexRequest=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project).put("language","en").put("objectiveId","reviewed-complex-layout").put("requestId","reviewed-complex-layout").put("conversation_id","reviewed-complex-layout").put("text","What types of visual content are in this image?");
@@ -104,6 +110,9 @@ public final class ControlProjectKnowledgeJniTest{
             categories.add(atom.getJSONArray("arguments").getString(1));
         }}
         check(categories.equals(java.util.Set.of(classes))&&!result.getBoolean("externalEffectsAuthorized"),"Complex visual candidate meaning did not enter the actual native reasoning context");
+        boolean chartPattern=false;
+        for(int i=0;i<resultFacts.length();i++){JSONObject f=resultFacts.getJSONObject(i),atom=f.getJSONObject("atom");if("image_chart_relative_pattern_hypothesis".equals(atom.opt("predicate"))){chartPattern="hypothesis".equals(f.opt("epistemic"))&&"mixed_visible_heights".equals(atom.getJSONArray("arguments").getString(2));}}
+        check(chartPattern,"Actual chart geometry was not retained as a scoped semantic hypothesis");
 
     }
     public static void main(String[] args)throws Exception{

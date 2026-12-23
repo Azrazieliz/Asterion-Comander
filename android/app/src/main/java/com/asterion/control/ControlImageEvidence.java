@@ -114,6 +114,7 @@ final class ControlImageEvidence {
         if(layout==null)return "";
         StringBuilder text=new StringBuilder("Local visual layout hypotheses (not established scene truth):");
         for(var c:layout.candidates())text.append("\n• ").append(c.label().replace('_',' ')).append(" · sample bounds (").append(c.bounds().left()).append(',').append(c.bounds().top()).append(")–(").append(c.bounds().right()).append(',').append(c.bounds().bottom()).append(')');
+        for(var chart:layout.charts())text.append("\n• Candidate ").append(chart.proposedKind().replace('_',' ')).append(": ").append(chart.relativeGeometry().replace('_',' ')).append(" in sampled coordinates; chart values and axis scales are not established.");
         return text.toString();
     }
     private static boolean contains(ControlVisualLayoutModel.Box b,int l,int t,int r,int bottom){return l>=b.left()&&t>=b.top()&&r<=b.right()&&bottom<=b.bottom();}
@@ -133,6 +134,15 @@ final class ControlImageEvidence {
             hypothesis.put("epistemic","hypothesis");facts.put(hypothesis);
             if(recognition!=null){int i=0;for(var text:recognition.lines()){i++;if(contains(b,text.left(),text.top(),text.right(),text.bottom()))relation(facts,root,"image_layout_contains_candidate_bounds",entity,root+":ocr-line:"+i);}}
             if(icons!=null){int i=0;for(var symbol:icons.icons()){i++;if(contains(b,symbol.left(),symbol.top(),symbol.right(),symbol.bottom()))relation(facts,root,"image_layout_contains_candidate_bounds",entity,root+":visual-symbol:"+i);}}
+        }
+        for(var chart:layout.charts()){
+            if(chart.panelIndex()<1||chart.panelIndex()>layout.candidates().size())throw new IllegalArgumentException("invalid_visual_chart_panel");
+            String entity=root+":visual-layout:"+chart.panelIndex();JSONArray marks=new JSONArray(),trace=new JSONArray();
+            for(var m:chart.marks())marks.put(new JSONArray().put(m.first()).put(m.left()).put(m.top()).put(m.right()).put(m.bottom()).put(m.pixels()));
+            for(var t:chart.trace())trace.put(new JSONArray().put(t.left()).put(t.right()).put(t.sampleY()).put(t.pixels()));
+            relation(facts,root,"image_chart_candidate_sample_geometry",entity,marks,trace);
+            JSONObject hypothesis=observed(root,"chart-relative-geometry:"+chart.panelIndex(),"image_chart_relative_pattern_hypothesis",new JSONArray().put(entity).put(chart.proposedKind()).put(chart.relativeGeometry()));
+            hypothesis.put("epistemic","hypothesis");facts.put(hypothesis);
         }
     }
     static JSONObject source(String pin,int originalWidth,int originalHeight,int width,int height,

@@ -1420,3 +1420,30 @@ fn product_constructor_widens_before_recursive_partial_grammar_grows_unbounded()
     }
     panic!("recursive partial product grammar did not settle");
 }
+
+#[test]
+fn product_workshop_places_generated_code_in_exact_reviewed_android_module(){
+    let original="Create greeting.";
+    let body=json!({"schema":"asterion.control.product-definition-dialogue/1","originalTextSha256":asterion_store::persistence::hash(original.as_bytes()),
+        "outline":{"originalIdea":original,"requirements":[{"id":"greet","sourceRoot":"original-fixture","sourceSpan":[0,16],"text":original,"kind":"responsibility"}]},
+        "decision":{"selected":{"name":"cohesive source unit"}},"behaviorExamples":{},"inferredDeclarations":{}});
+    let workshop=json!({"body":body,"digest":digest("control.product-dialogue",&body).unwrap()});
+    let tests="package app.ui\nimport kotlin.test.Test\nimport kotlin.test.assertEquals\n";
+    let snapshot=json!({"repositoryId":"owner/module-product","revision":"exact","files":[
+        {"path":"settings.gradle.kts","source":"include(\":app\")\n"},
+        {"path":"app/build.gradle.kts","source":"plugins { id(\"com.android.application\"); id(\"org.jetbrains.kotlin.android\") }\nandroid { namespace = \"app.ui\" }"},
+        {"path":"app/src/main/java/app/ui/Greeting.kt","source":"package app.ui\nfun greeting(name: String): String = \"Hello \" + name"},
+        {"path":"app/src/test/java/app/ui/First.kt","source":format!("{tests}class First {{ @Test fun expect() {{ assertEquals(\"Hello Ada\", greeting(\"Ada\")); assertEquals(\"Hello Ben\", greeting(\"Ben\")) }} }}")},
+        {"path":"app/src/test/java/app/ui/Second.kt","source":format!("{tests}class Second {{ @Test fun expect() {{ assertEquals(\"Hello Kai\", greeting(\"Kai\")) }} }}")},
+        {"path":"app/src/test/java/app/ui/Third.kt","source":format!("{tests}class Third {{ @Test fun expect() {{ assertEquals(\"Hello Rin\", greeting(\"Rin\")) }} }}")}
+    ]});
+    let result=super::product_workshop_bridge::propose(&json!({"workshop":workshop,"snapshot":snapshot,"grant":{"work":1000,"memoryBytes":256<<20}}),&stop()).unwrap();
+    assert_eq!(result["state"],"workshop-design-proposed","{result}");
+    let row=&result["designRequest"]["components"][0];
+    assert_eq!(row["path"],"app/src/main/java/app/ui/product/ProductBehavior.kt");
+    assert_eq!(row["package"],"app.ui.product");
+    let placement=&row["declaration"]["sourceModulePlacement"];
+    assert_eq!(placement["moduleDirectory"],"app");assert_eq!(placement["buildSource"],"app/build.gradle.kts");
+    assert_eq!(placement["settingsSource"],"settings.gradle.kts");
+    assert_eq!(placement["buildExecutionObserved"],false);assert_eq!(placement["ownerReviewRequired"],true);
+}
