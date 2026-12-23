@@ -141,6 +141,7 @@ public final class ControlCognitionRuntime {
                 if(request.has("operators"))throw new SecurityException("retained_transition_candidate_must_be_host_loaded");
                 request.put("operators",new JSONArray().put(ControlLanguageTrial.TransitionTrial.current(tasks,cognition,request)));
             }
+            if(ControlReviewedWorkflowLearning.retained(request))ControlReviewedWorkflowLearning.validateCurrent(tasks,cognition,request);
             execution.checkpoint(execution.checkpoint().put("operation",operation).put("last_started_at_ms",System.currentTimeMillis()));
             JSONObject result=operation.equals("competence.construct")?constructCompetence(request,execution):
                 operation.equals(ControlNativeCognition.OPERATION)?nativeCognition.run(request,execution,quantum->conversationQuantum(request,quantum,null)):
@@ -152,7 +153,9 @@ public final class ControlCognitionRuntime {
                     if(ControlLanguageTrial.retained(request))ControlLanguageTrial.validateCurrent(tasks,cognition,request);
                     if(ControlLanguageTrial.Integration.retained(request))ControlLanguageTrial.validateModelLineage(tasks,cognition,request);
                     if(ControlLanguageTrial.TransitionTrial.retained(request))ControlLanguageTrial.TransitionTrial.verifyQuantum(quantum,ControlLanguageTrial.TransitionTrial.current(tasks,cognition,request));
+                    if(ControlReviewedWorkflowLearning.retained(request))ControlReviewedWorkflowLearning.validateCurrent(tasks,cognition,request);
                     JSONObject returned=cognitiveQuantum(quantum);
+                    if(ControlReviewedWorkflowLearning.retained(request))ControlReviewedWorkflowLearning.validateCurrent(tasks,cognition,request);
                     if(ControlDocumentAcquisition.retained(request)){ControlDocumentAcquisition.validateCurrent(cognition,request);
                         if(ControlDocumentAcquisition.hasModel(request))ControlDocumentAcquisition.hydrateModel(tasks,cognition,request);}
                     if(ControlCorpusAcquisition.retained(request))ControlCorpusAcquisition.validateCurrent(cognition,request);
@@ -756,6 +759,13 @@ public final class ControlCognitionRuntime {
     JSONArray reviewedLocalWorkProgress(String project,String conversation,String root)throws Exception{
         return ControlReviewedWorkProgress.read(tasks,project,conversation,root);
     }
+    synchronized String submitReviewedWorkflowLearning(String project,String conversation,String root,JSONArray choices)throws Exception{
+        JSONObject request=ControlReviewedWorkflowLearning.request(tasks,cognition,project,conversation,root,choices);
+        String id="reviewed-workflow:"+ControlCognitiveTasks.requestSha256(request);
+        JSONObject prior=null;try{prior=tasks.task(id);}catch(IllegalArgumentException absent){}
+        if(prior!=null){ControlReviewedWorkflowLearning.validateCurrent(tasks,cognition,prior.getJSONObject("request"));return id;}
+        return submit(new JSONObject().put("id",id).put("objective","Acquire reusable engineering transition from actual source-disjoint Work receipts").put("request",request),false,false,true);
+    }
     String submitRepositoryMaintenance(String indexId,String digest)throws Exception{
         JSONObject request=ControlRepositoryAcquisition.maintenanceRequest(tasks,cognition,indexId,digest);
         return submit(new JSONObject().put("objective","Maintain indexed original repository from actual test contracts").put("request",request),false,true);
@@ -824,6 +834,10 @@ public final class ControlCognitionRuntime {
         if(ControlLanguageTrial.Integration.retained(request)){
             if(!trialAuthority||request.has("model"))throw new SecurityException("retained_language_integration_requires_owner_admission");
             ControlLanguageTrial.validateModelLineage(tasks,cognition,request);
+        }
+        if(request.has("retainedWorkflowEvidence")){
+            if(!trialAuthority||!ControlReviewedWorkflowLearning.retained(request))throw new SecurityException("reviewed_workflow_learning_requires_owner_admission");
+            ControlReviewedWorkflowLearning.validateCurrent(tasks,cognition,request);
         }
         if(ControlLanguageTrial.TransitionTrial.retained(request)){
             if(!trialAuthority||request.has("operators"))throw new SecurityException("retained_transition_trial_requires_owner_admission");

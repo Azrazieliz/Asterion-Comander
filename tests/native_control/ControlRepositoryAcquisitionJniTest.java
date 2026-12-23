@@ -636,20 +636,31 @@ public final class ControlRepositoryAcquisitionJniTest {
         String chatContractIndex=runtime.submitRetainedRepository("Repository integration","owner/chat-maintenance","chat-maintenance-original",List.of(localPolicy,localReference,localCaller,localFit,localHeld,localConsumer));
         JSONObject chatContractIndexed=await(work,chatContractIndex).getJSONObject("result");
         var contractForWork=runtime.reviewedRepository("Repository integration",chatContractIndex,chatContractIndexed.getString("snapshotDigest"));
+        // A distinct source with mapped original Python contracts. The
+        // earlier Java index correctly declined an unmapped maintenance entry.
+        var thirdCode=source(runtime,"thirdwork/policy.py","thirdwork.policy","def offset(value):\n    return value + 3\n");
+        var thirdFit=source(runtime,"thirdwork/test_fit.py","thirdwork.test_fit","from thirdwork.policy import offset as compute_offset\ndef test_fit():\n    assert compute_offset(17) == 20\n");
+        var thirdHeld=source(runtime,"thirdwork/test_held.py","thirdwork.test_held","from thirdwork.policy import offset\ndef test_held():\n    assert offset(42) == 45\n");
+        String thirdIndex=runtime.submitRetainedRepository("Repository integration","owner/workflow-held-source","workflow-independent-original",List.of(thirdCode,thirdFit,thirdHeld));
+        JSONObject thirdIndexed=await(work,thirdIndex).getJSONObject("result");
+        var thirdForWork=runtime.reviewedRepository("Repository integration",thirdIndex,thirdIndexed.getString("snapshotDigest"));
+        JSONArray independentRepos=new JSONArray(contractForWork.evidence().toString());
+        for(int i=0;i<thirdForWork.evidence().length();i++)independentRepos.put(thirdForWork.evidence().getJSONObject(i));
         JSONObject localProposal=runtime.converseReviewedEvidence(new JSONObject(reviewedRequest.toString()).put("text","StartWork Maintenance.")
             .put("objectiveId","reviewed-local-engineering").put("requestId","reviewed-local-engineering"),actualCatalog.getJSONObject("context"),
-            contractForWork.evidence(),()->contractForWork.lease().current()&&admitted.lease().current()&&integratedModel.current(),false,()->false,integratedModel);
+            independentRepos,()->contractForWork.lease().current()&&thirdForWork.lease().current()&&admitted.lease().current()&&integratedModel.current(),false,()->false,integratedModel);
         check(localProposal.optBoolean("reviewedOwnerWorkProposal")&&ControlCognitivePresentation.nativeLocalWorkGoal(localProposal)!=null&&
             !localProposal.getBoolean("objectiveComplete")&&!localProposal.getBoolean("externalEffectsAuthorized"),"Acquired local engineering objective was not exposed as an exact reviewed Work proposal");
         JSONArray approvedMaintenance=new JSONArray().put(new JSONObject().put("taskId",chatContractIndex).put("snapshotDigest",chatContractIndexed.getString("snapshotDigest")))
-            .put(new JSONObject().put("taskId",rustIndex).put("snapshotDigest",rustIndexResult.getString("snapshotDigest")));
+            .put(new JSONObject().put("taskId",rustIndex).put("snapshotDigest",rustIndexResult.getString("snapshotDigest")))
+            .put(new JSONObject().put("taskId",thirdIndex).put("snapshotDigest",thirdIndexed.getString("snapshotDigest")));
         JSONObject alteredWork=new JSONObject(localProposal.getJSONObject("plan").toString()).put("capability","repository.compute");
         boolean alteredRefused=false;try{runtime.submitReviewedLocalWork("Repository integration","reviewed-native-repo-chat",approvedMaintenance,
             localProposal.getJSONObject("context"),new JSONArray(),new JSONArray(),alteredWork);}catch(SecurityException expected){alteredRefused=true;}
         check(alteredRefused,"The displayed local Work approval could be replaced by a different operation");
         JSONObject workReceipt=runtime.submitReviewedLocalWork("Repository integration","reviewed-native-repo-chat",approvedMaintenance,
             localProposal.getJSONObject("context"),new JSONArray(),new JSONArray(),localProposal.getJSONObject("plan"));
-        check(workReceipt.getJSONArray("queued").length()==2&&workReceipt.getJSONArray("blocked").length()==0&&!workReceipt.getBoolean("objectiveComplete"),"Reviewed Chat did not queue both explicitly approved exact local engineering snapshots: "+workReceipt);
+        check(workReceipt.getJSONArray("queued").length()==3&&workReceipt.getJSONArray("blocked").length()==0&&!workReceipt.getBoolean("objectiveComplete"),"Reviewed Chat did not queue all explicitly approved exact local engineering snapshots: "+workReceipt);
         boolean actualRepair=false;
         for(int i=0;i<workReceipt.getJSONArray("queued").length();i++){
             JSONObject row=workReceipt.getJSONArray("queued").getJSONObject(i),settled=await(work,row.getString("taskId")).getJSONObject("result");
@@ -659,7 +670,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         check(actualRepair,"Native learned Chat engineering Work did not reach a real original-contract repair assessment");
         String originalLocalRoot=ControlCognitivePresentation.nativeLocalWorkGoal(localProposal).getString("sourceRoot");
         JSONArray progress=runtime.reviewedLocalWorkProgress("Repository integration","reviewed-native-repo-chat",originalLocalRoot);
-        check(progress.length()==2,"Durable Chat objective did not recover its actual independent Work identities");
+        check(progress.length()==3,"Durable Chat objective did not recover its actual independent Work identities");
         JSONArray observedWork=new JSONArray();java.util.ArrayList<ControlWorkEvidence.Lease> localLeases=new java.util.ArrayList<>();
         for(int i=0;i<progress.length();i++){
             JSONObject row=progress.getJSONObject(i);
@@ -672,12 +683,24 @@ public final class ControlRepositoryAcquisitionJniTest {
             .put("objectiveId","reviewed-local-engineering-results").put("requestId","reviewed-local-engineering-results"),localProposal.getJSONObject("context"),
             observedWork,()->localLeases.stream().allMatch(ControlWorkEvidence.Lease::current),false,()->false,integratedModel);
         JSONObject reviewedResults=completedLocal.getJSONObject("answers");
-        check("reviewed-local-work-results".equals(reviewedResults.opt("status"))&&reviewedResults.getJSONArray("sourceEvidence").length()==2&&
+        check("reviewed-local-work-results".equals(reviewedResults.opt("status"))&&reviewedResults.getJSONArray("sourceEvidence").length()==3&&
             !reviewedResults.getBoolean("newWorkAuthorized")&&!completedLocal.getBoolean("objectiveComplete")&&!completedLocal.getBoolean("externalEffectsAuthorized")&&
             ControlCognitivePresentation.nativeLocalWorkGoal(completedLocal)==null,
-            "The original learned objective queued itself again or failed to reason over the actual two engineering Work receipts: "+completedLocal.opt("answers")+" / "+completedLocal.opt("blocker"));
+            "The original learned objective queued itself again or failed to reason over the actual distinct engineering Work receipts: "+completedLocal.opt("answers")+" / "+completedLocal.opt("blocker"));
         ControlCognitivePresentation.Reply localReply=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,completedLocal);
         check(localReply.text().contains("assessed repair proposals")&&localReply.text().contains("No new Work was queued"),"The owner-facing Chat did not describe the actual grounded engineering result honestly");
+        String workflowLearning=runtime.submitReviewedWorkflowLearning("Repository integration","reviewed-native-repo-chat",originalLocalRoot,progress);
+        JSONObject workflowTask=await(work,workflowLearning),workflow=workflowTask.getJSONObject("result");
+        JSONObject workflowRequest=workflowTask.getJSONObject("request");
+        check(workflowRequest.getJSONArray("observations").length()==2&&workflowRequest.getJSONArray("validation").length()==1&&
+            "generalized-and-validated-on-supplied-evidence".equals(workflow.opt("state"))&&workflow.getBoolean("allMatchingBindingsChecked")&&
+            !workflow.getBoolean("hostAuthorityGranted")&&!workflow.getJSONObject("operator").getBoolean("independently_qualified"),
+            "Actual distinct engineering Work did not acquire and independently assess a reusable native transition: "+workflow.opt("state")+" / "+workflow.opt("blocker"));
+        check(workflowLearning.equals(runtime.submitReviewedWorkflowLearning("Repository integration","reviewed-native-repo-chat",originalLocalRoot,progress)),"Identical actual Work receipts queued duplicate learning");
+        boolean learningForgery=false;try{runtime.submit(new JSONObject().put("objective","Spoof original Work learning").put("request",workflowRequest));}catch(SecurityException expected){learningForgery=true;}
+        check(learningForgery,"Generic Work submission bypassed the reviewed operational learning gate");
+        var workflowAdmission=runtime.reviewedWork("Repository integration","reviewed-native-repo-chat",workflowLearning,ControlCognitiveTasks.requestSha256(workflow));
+        check("reviewed-transition-work".equals(workflowAdmission.evidence().opt("kind"))&&workflowAdmission.lease().current(),"Assessed actual-work transition was not usable in the existing reviewed planning mechanism");
         JSONObject forgedLocalResult=new JSONObject(observedWork.getJSONObject(0).toString());
         JSONObject forgedLocalDescriptor=new JSONObject(forgedLocalResult.getString("text"));forgedLocalDescriptor.put("snapshotDigest","0".repeat(64));
         forgedLocalResult.put("text",forgedLocalDescriptor.toString());
@@ -888,6 +911,7 @@ public final class ControlRepositoryAcquisitionJniTest {
             runtime.reviewedGoalContinuationChoices(firstPositiveId,firstDigest).length()==0,
             "Revoked successor could be automatically recreated from its already consumed parent");
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",other.sourceId()));
+        check(!workflowAdmission.lease().current(),"Withdrawing original Work source preserved the learned engineering transition lease");
         removed=false;try{work.task(rustRepair);}catch(IllegalArgumentException expected){removed=true;}check(removed,"Revoked mixed snapshot unit left Rust repair accessible");
         check(!suggestion.current(runtime.snapshot()),"Withdrawn source left an exact Elysium suggestion current");
         check(!admitted.lease().current(),"Original source revocation left reviewed repository evidence available");

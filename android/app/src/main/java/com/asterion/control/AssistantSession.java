@@ -200,6 +200,29 @@ final class AssistantSession {
             status=restored==null?"Reviewed browser evidence attached. Nothing sent.":"Original question prepared with reviewed captures. Send when ready.";changed();return true;
         }catch(Exception invalid){owner.pendingReviewedSources=previous;if(restored!=null&&!owner.draft().equals(draft))owner.replaceDraft(draft);return false;}
     }
+    boolean learnReviewedWorkflow(Context context,AssistantConversation.Review review,AssistantConversation.Message message,JSONArray rows){
+        if(busy()||!review.matches(conversation)||message==null||!message.reviewedEvidence||message.reviewedLocalWorkRoot.isBlank()||rows==null)return false;
+        AssistantConversation owner=review.owner();if(!owner.messages.contains(message))return false;
+        JSONArray choices=new JSONArray();
+        try{
+            for(int i=0;i<rows.length();i++){
+                JSONObject row=rows.getJSONObject(i);
+                if(Boolean.TRUE.equals(row.opt("reviewable")))choices.put(new JSONObject().put("taskId",row.getString("taskId")).put("resultDigest",row.getString("resultDigest")));
+            }
+        }catch(Exception invalid){return false;}
+        if(choices.length()<3)return false;
+        String root=message.reviewedLocalWorkRoot,project=owner.project;Context app=context.getApplicationContext();
+        actionBusy=true;status="Preparing source-disjoint Work learning";changed();
+        work.execute(()->{
+            String id="";try{id=ControlCognitionRuntime.get(app).submitReviewedWorkflowLearning(project,owner.id,root,choices);}catch(Exception unavailable){}
+            final String task=id;
+            main.post(()->{actionBusy=false;
+                status=task.isEmpty()?"Workflow learning not admitted. Exact source-disjoint current receipts are required.":
+                    "Workflow candidate learning queued in Native work. It will be assessed on a separate original result before review.";
+                changed();
+            });
+        });return true;
+    }
     /** Attach settled exact Work receipts to the original owner objective.
      * The next turn reopens each result through its native owner, so neither
      * historical text nor a queued-but-unfinished task becomes evidence. */

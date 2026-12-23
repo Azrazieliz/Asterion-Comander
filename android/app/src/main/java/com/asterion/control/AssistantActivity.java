@@ -2258,6 +2258,14 @@ public final class AssistantActivity extends Activity {
                     if(idle()&&session.attachLocalWorkResults(this,review,message,observed)){render();composer.requestFocus();}
                     else notice("The conversation or Work selection changed. Review it again.");
                 });
+                if(ready>=3)dialog.setNeutralButton("Learn workflow",(d,w)->{
+                    if(!idle()||!review.matches(session.conversation))return;
+                    new AlertDialog.Builder(this).setTitle("Learn from actual Work results?")
+                        .setMessage("Use independent original repository receipts to acquire a reusable workflow hypothesis. Hold one exact source-disjoint result out of learning for assessment. No files are modified, no model is activated, and no action is authorized by the candidate.")
+                        .setNegativeButton("Cancel",null).setPositiveButton("Learn locally",(confirm,which)->{
+                            if(!session.learnReviewedWorkflow(this,review,message,observed))notice("Exact current Work results are required.");
+                        }).show();
+                });
                 dialog.show();
             });
         });

@@ -14,7 +14,7 @@ def task_sources():
     return [SRC / f"{name}.java" for name in (
         "ControlAttentionPolicy", "ControlCognitiveTasks", "ControlNativeCognition", "ControlCorpusAcquisition","ControlRepositoryAcquisition","ControlLanguageTrial","ControlProjectKnowledge",
         "ControlCognitiveStore", "ControlAffect", "ControlDocumentAcquisition", "ControlWorkEvidence",
-        "ControlRepositoryEvidence", "ControlReviewedLocalWork", "ControlReviewedContinuation", "SourceStructureLookup", "DocumentLookup", "DocumentEvidence",
+        "ControlRepositoryEvidence", "ControlReviewedLocalWork", "ControlReviewedWorkflowLearning", "ControlReviewedContinuation", "SourceStructureLookup", "DocumentLookup", "DocumentEvidence",
     )]
 
 

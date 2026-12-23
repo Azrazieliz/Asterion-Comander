@@ -23,6 +23,7 @@ final class ControlWorkEvidence {
                 if(ControlCorpusAcquisition.retained(request))ControlCorpusAcquisition.validateCurrent(store,request);
                 if(ControlLanguageTrial.retained(request))ControlLanguageTrial.validateCurrent(tasks,store,request);
                 if(ControlLanguageTrial.TransitionTrial.retained(request))ControlLanguageTrial.TransitionTrial.current(tasks,store,request);
+                if(ControlReviewedWorkflowLearning.retained(request))ControlReviewedWorkflowLearning.validateCurrent(tasks,store,request);
                 return tasks.reviewedResultCurrent(id,digest,project,conversation);
             }catch(Exception unavailable){return false;}
         }
