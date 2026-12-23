@@ -226,7 +226,7 @@ pub(super) fn interpret_acquired(s:&mut Interaction,cancel:&AtomicBool)->Result<
     let exact=|names:&[&str]|fields.len()==names.len()&&names.iter().all(|name|fields.contains_key(*name));
     let name=|key:&str|input[key].as_str().filter(|v|identifier(v));
     let plan=match input["kind"].as_str(){
-        Some("catalog") if exact(&["kind","resource"])&&matches!(input["resource"].as_str(),Some("capabilities"|"skills"|"plugins"))=>Some(input.clone()),
+        Some("catalog") if exact(&["kind","resource"])&&matches!(input["resource"].as_str(),Some("capabilities"|"skills"|"plugins"|"concepts"))=>Some(input.clone()),
         Some("retained-skill") if exact(&["kind","skill_id","inputs","positional"])&&name("skill_id").is_some()&&
             input["inputs"].as_object().is_some_and(|v|v.keys().all(|key|identifier(key)))&&input["positional"].is_array()=>
             Some(json!({"kind":"retained-skill","skill_id":input["skill_id"],"inputs":input["inputs"],"positional":input["positional"],
@@ -239,6 +239,9 @@ pub(super) fn interpret_acquired(s:&mut Interaction,cancel:&AtomicBool)->Result<
         _=>None,
     };
     let Some(mut plan)=plan else{reject(s,"invocation",json!("The learned invocation does not match an available host argument interface."));return Ok(());};
+    if plan["kind"]=="catalog"&&plan["resource"]=="concepts"{
+        s.meaning=json!({"act":"concept-catalog","utteranceSource":s.source});s.phase="concept-catalog".into();s.blocker=Value::Null;return Ok(());
+    }
     let mut entry_binding=None;
     if plan["kind"]=="local-work"{
         if let Some(label)=plan["inputs"]["entry"].as_str(){

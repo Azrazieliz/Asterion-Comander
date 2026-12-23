@@ -294,6 +294,10 @@ public final class ControlRepositoryAcquisitionJniTest {
         JSONObject typedCall=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project","Repository integration").put("conversation_id","typed-concept-chat")
             .put("objectiveId","typed-concept-first").put("requestId","typed-concept-first").put("language","en")
             .put("text","apply concept "+lexeme+" with "+new JSONObject().put("ready",true).put("name","Nexus"));
+        JSONObject catalogCall=new JSONObject(typedCall.toString()).put("objectiveId","typed-concept-catalog").put("requestId","typed-concept-catalog").put("text","list concepts");
+        JSONObject nativeCatalog=runtime.converseReviewedEvidence(catalogCall,null,admission.evidence(),()->admission.lease().current()&&selectedConceptModel.current(),false,()->false,selectedConceptModel);
+        check("acquired-native-concepts".equals(nativeCatalog.getJSONObject("answers").opt("resource"))&&nativeCatalog.getJSONObject("answers").getJSONArray("concepts").toString().contains(lexeme)&&
+            "completed".equals(ControlCognitivePresentation.interaction(nativeCatalog).state())&&!nativeCatalog.getBoolean("externalEffectsAuthorized"),"Actual Chat did not expose its selected native model's available typed concept");
         JSONObject firstTyped=runtime.converseReviewedEvidence(typedCall,null,admission.evidence(),()->admission.lease().current()&&selectedConceptModel.current(),false,()->false,selectedConceptModel);
         check("grounded-concept-computed".equals(firstTyped.getJSONObject("answers").opt("status"))&&"on:Nexus".equals(firstTyped.getJSONObject("answers").opt("result")),"Actual selected native model Chat could not invoke the source-derived typed concept");
         JSONObject followTyped=new JSONObject(typedCall.toString()).put("objectiveId","typed-concept-followup").put("requestId","typed-concept-followup")

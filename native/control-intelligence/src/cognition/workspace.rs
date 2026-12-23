@@ -53,7 +53,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     if let Some(cp)=q.get("checkpoint"){
         if cp["digest"]!=digest("control.interaction.checkpoint",&cp["value"])?{return Err("E_INTEGRITY: interaction checkpoint".into());}
         let s:Interaction=decode(&cp["value"],"interaction checkpoint")?;
-        if s.schema!=SCHEMA||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources"]{
@@ -253,12 +253,18 @@ fn concept_reference(model:&Value,meaning:&Value,allow_prior:bool)->Result<(Stri
     let program=nonempty(concept,"programDigest")?;
     let evidence=nonempty(concept,"evidenceDigest")?;
     let input=meaning.get("input").cloned().ok_or("E_SEMANTIC_GAP: composed concept input missing")?;
-    if !semantic::variables(&input).is_empty(){return Err("E_SEMANTIC_GAP: unresolved concept input bindings".into());}
-    let mut stack=vec![&input];
-    while let Some(value)=stack.pop(){
-        if value["kind"]=="prior-concept-result"&&!allow_prior{return Err("E_SEMANTIC_GAP: prior concept result requires composition".into());}
-        if value["kind"]=="unresolved-lexical-reference"{return Err("E_SEMANTIC_GAP: unknown lexical concept input".into());}
-        match value{Value::Array(v)=>stack.extend(v),Value::Object(v)=>stack.extend(v.values()),_=>{}}
+    // Bound data has already passed the exact typed input lane. Do not
+    // reinterpret a returned JSON record as a semantic variable or command.
+    if !allow_prior&&meaning.get("boundConceptInputDigest").is_some(){
+        if meaning["boundConceptInputDigest"]!=digest("control.bound-concept-input",&input)?{return Err("E_EVIDENCE: bound concept input changed".into());}
+    }else{
+        if !semantic::variables(&input).is_empty(){return Err("E_SEMANTIC_GAP: unresolved concept input bindings".into());}
+        let mut stack=vec![&input];
+        while let Some(value)=stack.pop(){
+            if value["kind"]=="prior-concept-result"&&!allow_prior{return Err("E_SEMANTIC_GAP: prior concept result requires composition".into());}
+            if value["kind"]=="unresolved-lexical-reference"{return Err("E_SEMANTIC_GAP: unknown lexical concept input".into());}
+            match value{Value::Array(v)=>stack.extend(v),Value::Object(v)=>stack.extend(v.values()),_=>{}}
+        }
     }
     let mut candidates=BTreeSet::new();
     if let Some(lexical)=model["lexicalMeanings"].as_object(){
@@ -1024,6 +1030,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         },
         "linguistic-ground"=>lexical_context::advance(s,grant,cancel)?,
         "linguistic-goal-ground"=>lexical_context::advance_goal(s,grant,cancel)?,
+        "concept-catalog"=>concept_input::catalog(s,grant,cancel)?,
         "grounded-concept"=>{
             let (lexeme,program,evidence,input)=concept_reference(&s.model,&s.meaning,false)?;
             let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
@@ -1249,6 +1256,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 },
                 "goal"=>{atoms(&s.meaning)?;if selection::ground_goal(s,grant,time,cancel)?{s.meaning["utteranceSource"]=json!(s.source);s.phase="reason".into();}},
                 "query"|"count-query"|"alternative-query"=>{atoms(&s.meaning)?;s.phase="reason".into();},
+                "concept-catalog"=>s.phase="concept-catalog".into(),
                 "apply-concept"=>{match concept_input::prepare(s,grant,cancel){
                     Ok(true)=>match concept_reference(&s.model,&s.meaning,false){Ok(_)=>s.phase="grounded-concept".into(),Err(e)=>reject(s,"operational-concept-evidence",json!({"detail":e}))},
                     Ok(false)=>{},Err(e) if e.starts_with("E_CANCELLED:")=>return Err(e),Err(e)=>reject(s,"operational-concept-input-evidence",json!({"detail":e})),
@@ -1827,7 +1835,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             "Reviewed source claims (not independently established; contrary evidence also exists):"
         }else{"Reviewed source claims (not independently established):"});
     }
-    let completed=s.phase=="done"&&s.meaning["composition"]!=SOURCE_REFERENCE&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"|"linear-solved"|"learning-updated"|"translated"|"grounded-concept-computed"|"observed-selected-goal"));
+    let completed=s.phase=="done"&&s.meaning["composition"]!=SOURCE_REFERENCE&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"|"linear-solved"|"learning-updated"|"translated"|"grounded-concept-computed"|"observed-selected-goal"|"catalog"));
     let status=match s.phase.as_str(){"done"=>"answered","blocked"=>"unresolved","awaiting-action"=>"awaiting-action","deleted"=>"deleted",_=>"suspended"};
     let sources=dependencies(&s);
     // A verified answer to a proposed query establishes the answer, not the

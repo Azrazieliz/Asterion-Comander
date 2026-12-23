@@ -1764,8 +1764,16 @@ fn repository_sources_become_independently_grounded_reusable_mechanisms_without_
     assert_eq!(goal["externalEffectsAuthorized"],false);
     // Any current independently source-grounded typed procedure may be
     // selected in ordinary Chat without forcing its operands into integers.
-    let structured=json!({"name":{"title":"unfamiliar","parts":[{"ready":true},42]}});
-    let mut typed=request(&format!("apply concept repo:prepare with {structured}"),"owner/typed-operational-input");typed["model"]=model.clone();
+    let mut inventory=request("list concepts","owner/native-concept-inventory");inventory["model"]=model.clone();
+    let catalog=finish(inventory,20000);
+    assert_eq!(catalog["answers"]["resource"],"acquired-native-concepts");assert_eq!(catalog["answers"]["modelRevision"],model["revision"]);
+    assert_eq!(catalog["answers"]["concepts"].as_array().unwrap().len(),2);
+    assert!(catalog["answer"].as_str().unwrap().contains("prepare")&&catalog["answer"].as_str().unwrap().contains("archive"));
+    assert!(catalog["answers"]["concepts"].to_string().contains("repo:prepare")&&catalog["answers"]["concepts"].to_string().contains("repo:archive"));
+    assert!(!catalog["answers"]["concepts"].to_string().contains("programDigest")&&catalog["answers"]["externalEffectsAuthorized"]==false);
+    let structured=json!({"name":{"title":"unfamiliar","parts":[{"ready":true},42,{"var":"literal-identifier"},{"kind":"unresolved-lexical-reference","label":"literal-data"},{"kind":"prior-grounded-result","path":"/literal-record"}]}});
+    let mut supplied=structured.clone();supplied["name"]["parts"][4]=json!({"kind":"literal-json","value":structured["name"]["parts"][4]});
+    let mut typed=request(&format!("apply concept repo:prepare with {supplied}"),"owner/typed-operational-input");typed["model"]=model.clone();
     let prepared=finish(typed,20000);
     assert_eq!(prepared["answers"]["status"],"grounded-concept-computed","{}",brief(&prepared));
     assert_eq!(prepared["answers"]["result"],structured);
