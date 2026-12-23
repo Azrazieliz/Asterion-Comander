@@ -1,0 +1,522 @@
+{
+  "chosen": {
+    "delta": 0.0,
+    "gamma": 0.0,
+    "lambda": 3.0
+  },
+  "externalModel": false,
+  "fitAnnotations": 191115,
+  "generalUnderstandingQualified": false,
+  "globalConcepts": 24032,
+  "heldInputsUsedToFit": false,
+  "heldParametersUpdated": false,
+  "heldRegression": [
+    {
+      "correct": 11429,
+      "covered": 15898,
+      "known_gold": 15259,
+      "total": 16906
+    },
+    {
+      "correct": 12524,
+      "covered": 16906,
+      "known_gold": 16905,
+      "total": 16906
+    }
+  ],
+  "heldRegressionScope": "same document-disjoint held partition as incumbent; new candidate chosen only on selection partition",
+  "incumbentSourceSha256": "9bb140185fb4eeabd24febd3699cbf9f5567b2f9c0bf1df933534ce700909775",
+  "independentContextImprovement": true,
+  "lexicalArchiveSha256": "126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+  "lexicalCandidatesSha256": "402df1ab3e6a0b56ae30e9706c6ef11c459b91b914960a4243b860b66d169489",
+  "originalArchiveSha256": "9315f7bbd0515b7e75dc51c915ab05da736346968d4466f9e93bba9f1eaf5cac",
+  "originalSource": "https://github.com/globalwordnet/semcor",
+  "partitionSha256": "786e028e4c36dc477ae045a2c2b7b73021fe75fd6e5f35f7929a715fe8b2c94e",
+  "rawTextRedistributed": false,
+  "retainedGlobalContextCounts": 269678,
+  "schema": "asterion.control.original-shared-concept-context-assessment/1",
+  "selected": [
+    {
+      "correct": 12334,
+      "covered": 17291,
+      "known_gold": 16633,
+      "total": 18668
+    },
+    {
+      "correct": 13786,
+      "covered": 18668,
+      "known_gold": 18666,
+      "total": 18668
+    }
+  ],
+  "selectionCandidates": [
+    {
+      "parameters": {
+        "delta": 0.0,
+        "gamma": 0.0,
+        "lambda": 0.25
+      },
+      "score": {
+        "correct": 13739,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 0.0,
+        "gamma": 0.15,
+        "lambda": 0.25
+      },
+      "score": {
+        "correct": 13728,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 0.0,
+        "gamma": 0.35,
+        "lambda": 0.25
+      },
+      "score": {
+        "correct": 13640,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 0.0,
+        "gamma": 0.6,
+        "lambda": 0.25
+      },
+      "score": {
+        "correct": 13539,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 0.5,
+        "gamma": 0.0,
+        "lambda": 0.25
+      },
+      "score": {
+        "correct": 13704,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 0.5,
+        "gamma": 0.15,
+        "lambda": 0.25
+      },
+      "score": {
+        "correct": 13679,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 0.5,
+        "gamma": 0.35,
+        "lambda": 0.25
+      },
+      "score": {
+        "correct": 13586,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 0.5,
+        "gamma": 0.6,
+        "lambda": 0.25
+      },
+      "score": {
+        "correct": 13489,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 1.0,
+        "gamma": 0.0,
+        "lambda": 0.25
+      },
+      "score": {
+        "correct": 13636,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 1.0,
+        "gamma": 0.15,
+        "lambda": 0.25
+      },
+      "score": {
+        "correct": 13633,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 1.0,
+        "gamma": 0.35,
+        "lambda": 0.25
+      },
+      "score": {
+        "correct": 13546,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 1.0,
+        "gamma": 0.6,
+        "lambda": 0.25
+      },
+      "score": {
+        "correct": 13452,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 0.0,
+        "gamma": 0.0,
+        "lambda": 1.0
+      },
+      "score": {
+        "correct": 13749,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 0.0,
+        "gamma": 0.15,
+        "lambda": 1.0
+      },
+      "score": {
+        "correct": 13734,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 0.0,
+        "gamma": 0.35,
+        "lambda": 1.0
+      },
+      "score": {
+        "correct": 13650,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 0.0,
+        "gamma": 0.6,
+        "lambda": 1.0
+      },
+      "score": {
+        "correct": 13553,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 0.5,
+        "gamma": 0.0,
+        "lambda": 1.0
+      },
+      "score": {
+        "correct": 13709,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 0.5,
+        "gamma": 0.15,
+        "lambda": 1.0
+      },
+      "score": {
+        "correct": 13682,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 0.5,
+        "gamma": 0.35,
+        "lambda": 1.0
+      },
+      "score": {
+        "correct": 13591,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 0.5,
+        "gamma": 0.6,
+        "lambda": 1.0
+      },
+      "score": {
+        "correct": 13479,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 1.0,
+        "gamma": 0.0,
+        "lambda": 1.0
+      },
+      "score": {
+        "correct": 13638,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 1.0,
+        "gamma": 0.15,
+        "lambda": 1.0
+      },
+      "score": {
+        "correct": 13628,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 1.0,
+        "gamma": 0.35,
+        "lambda": 1.0
+      },
+      "score": {
+        "correct": 13517,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 1.0,
+        "gamma": 0.6,
+        "lambda": 1.0
+      },
+      "score": {
+        "correct": 13411,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 0.0,
+        "gamma": 0.0,
+        "lambda": 3.0
+      },
+      "score": {
+        "correct": 13786,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 0.0,
+        "gamma": 0.15,
+        "lambda": 3.0
+      },
+      "score": {
+        "correct": 13760,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 0.0,
+        "gamma": 0.35,
+        "lambda": 3.0
+      },
+      "score": {
+        "correct": 13672,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 0.0,
+        "gamma": 0.6,
+        "lambda": 3.0
+      },
+      "score": {
+        "correct": 13561,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 0.5,
+        "gamma": 0.0,
+        "lambda": 3.0
+      },
+      "score": {
+        "correct": 13742,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 0.5,
+        "gamma": 0.15,
+        "lambda": 3.0
+      },
+      "score": {
+        "correct": 13692,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 0.5,
+        "gamma": 0.35,
+        "lambda": 3.0
+      },
+      "score": {
+        "correct": 13564,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 0.5,
+        "gamma": 0.6,
+        "lambda": 3.0
+      },
+      "score": {
+        "correct": 13449,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 1.0,
+        "gamma": 0.0,
+        "lambda": 3.0
+      },
+      "score": {
+        "correct": 13591,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 1.0,
+        "gamma": 0.15,
+        "lambda": 3.0
+      },
+      "score": {
+        "correct": 13570,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 1.0,
+        "gamma": 0.35,
+        "lambda": 3.0
+      },
+      "score": {
+        "correct": 13469,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    },
+    {
+      "parameters": {
+        "delta": 1.0,
+        "gamma": 0.6,
+        "lambda": 3.0
+      },
+      "score": {
+        "correct": 13361,
+        "covered": 18668,
+        "known_gold": 18666,
+        "total": 18668
+      }
+    }
+  ]
+}

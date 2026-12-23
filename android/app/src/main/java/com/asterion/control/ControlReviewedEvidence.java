@@ -419,7 +419,7 @@ final class ControlReviewedEvidence {
     void image(OnDeviceVisionImage frame,ControlImageMeasurements.Result measured,ControlVisualTextLines.Result recognition,ControlVisualIconRecognition.Result icons,ControlVisualLayoutModel.Result layout)throws Exception{
         imageSummary=measured.answer();if(recognition!=null&&recognition.hasCandidates())imageSummary+="\n\n"+ControlImageEvidence.recognitionSummary(recognition);
         if(icons!=null&&!icons.icons().isEmpty())imageSummary+="\n\n"+ControlImageEvidence.iconSummary(icons);
-        if(layout!=null&&!layout.candidates().isEmpty())imageSummary+="\n\n"+ControlImageEvidence.layoutSummary(layout);
+        if(layout!=null&&!layout.candidates().isEmpty())imageSummary+="\n\n"+ControlImageEvidence.layoutSummary(layout,recognition);
         imageEvidence=ControlImageMeasurements.bindFrameEvidence(measured.evidence(),frame.sha256);
         JSONObject reviewed=ControlImageEvidence.source(frame.sha256,frame.originalWidth,frame.originalHeight,frame.width,frame.height,measured,recognition,icons,layout);
         if(!roots.add(reviewed.getString("sourceRoot")))throw new SecurityException("duplicate_reviewed_image");

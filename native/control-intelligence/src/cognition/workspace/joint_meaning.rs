@@ -190,7 +190,7 @@ pub(super) fn source_aliases(s:&Interaction,model:&control_language_structure::S
                             "sourceRoot":control_language_structure::lexical_knowledge::SOURCE_ROOT,"originalArchiveSha256":control_language_structure::lexical_knowledge::ORIGINAL_SHA256,
                             "originalLexicalFileSha256":sense["originalLexicalFileSha256"],"originalSynsetFileSha256":sense["originalSynsetFileSha256"],
                             "contextScore":sense["contextScore"],"contextualMeaningEstablished":false});
-                        if let Some(position)=ranked.get(synset){proof["sourceContextualSense"]=json!({"sourceRoot":ranking["sourceRoot"],"modelSourceSha256":ranking["modelSourceSha256"],"assessmentSha256":ranking["assessmentSha256"],
+                        if let Some(position)=ranked.get(synset){proof["sourceContextualSense"]=json!({"sourceRoot":ranking["sourceRoot"],"modelSourceSha256":ranking["modelSourceSha256"],"assessmentSha256":ranking["assessmentSha256"],"sourceExpansionAssessmentSha256":ranking["sourceExpansionAssessmentSha256"],
                             "rank":position+1,"originalSenseCount":ranking["rankings"].as_array().map_or(0,Vec::len),"candidate":ranking["rankings"][*position],
                             "independentAggregateImprovement":true,"contextualMeaningEstablished":false});}
                         aliases.push(json!({"kind":"source-predicate-synset-hypothesis","surface":surface,"sourceSpan":[a,b],"sourceTokens":[token],"meaning":member,"sourceRoots":[s.source],

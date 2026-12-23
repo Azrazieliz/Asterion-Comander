@@ -110,16 +110,54 @@ final class ControlImageEvidence {
             hypothesis.put("epistemic","hypothesis");facts.put(hypothesis);
         }
     }
-    static String layoutSummary(ControlVisualLayoutModel.Result layout){
+    static String layoutSummary(ControlVisualLayoutModel.Result layout){return layoutSummary(layout,null);}
+    static String layoutSummary(ControlVisualLayoutModel.Result layout,ControlVisualTextLines.Result recognition){
         if(layout==null)return "";
         StringBuilder text=new StringBuilder("Local visual layout hypotheses (not established scene truth):");
         for(var c:layout.candidates())text.append("\n• ").append(c.label().replace('_',' ')).append(" · sample bounds (").append(c.bounds().left()).append(',').append(c.bounds().top()).append(")–(").append(c.bounds().right()).append(',').append(c.bounds().bottom()).append(')');
         for(var chart:layout.charts())text.append("\n• Candidate ").append(chart.proposedKind().replace('_',' ')).append(": ").append(chart.relativeGeometry().replace('_',' ')).append(" in sampled coordinates; chart values and axis scales are not established.");
-        for(var diagram:layout.diagrams())text.append("\n• Diagram candidate: ").append(diagram.nodes().size()).append(" outline nodes and ").append(diagram.edges().size()).append(" visible connector candidates; ").append(diagram.edges().stream().mapToInt(edge->edge.arrowheads().size()).sum()).append(" arrowhead candidates; logical dependency is not established.");
+        for(var diagram:layout.diagrams()){
+            text.append("\n• Diagram candidate: ").append(diagram.nodes().size()).append(" outline nodes and ").append(diagram.edges().size()).append(" visible connector candidates; ").append(diagram.edges().stream().mapToInt(edge->edge.arrowheads().size()).sum()).append(" arrowhead candidates; logical dependency is not established.");
+            var paths=ControlVisualDiagramPaths.inspect(diagram);var labels=uniqueNodeLabels(diagram,recognition);
+            if(!paths.paths().isEmpty()){
+                text.append("\n  Candidate multi-step flow (shortest visible source-to-end paths): ").append(paths.paths().size());
+                var shown=new java.util.ArrayList<>(paths.paths());shown.sort(java.util.Comparator.comparingInt((ControlVisualDiagramPaths.Path p)->p.nodes().size()).reversed());
+                // Presentation shortlist only. All admitted path witnesses
+                // remain in the native source-provenance rules.
+                for(int at=0;at<Math.min(3,shown.size());at++){var path=shown.get(at);
+                    text.append("\n  ");for(int i=0;i<path.nodes().size();i++){if(i>0)text.append(" → ");int node=path.nodes().get(i);var label=labels.get(node);text.append(label==null?"node "+node:label.tentative());}
+                }
+            }
+            if(paths.cyclePresent())text.append("\n  Visible arrows also suggest a directed cycle; logical feedback is not established.");
+            if(!paths.resourceAdmitted())text.append("\n  Some candidate paths remain unassessed within current phone resources.");
+        }
         return text.toString();
     }
     private static boolean contains(ControlVisualLayoutModel.Box b,int l,int t,int r,int bottom){return l>=b.left()&&t>=b.top()&&r<=b.right()&&bottom<=b.bottom();}
-    private static void layoutEvidence(JSONArray facts,String root,int width,int height,ControlVisualLayoutModel.Result layout,ControlVisualTextLines.Result recognition,ControlVisualIconRecognition.Result icons)throws Exception{
+    private static java.util.Map<Integer,ControlVisualTextLines.Line> uniqueNodeLabels(ControlVisualDiagramAnalysis.Diagram diagram,ControlVisualTextLines.Result recognition){
+        var labels=new java.util.HashMap<Integer,ControlVisualTextLines.Line>();if(recognition==null)return labels;
+        int number=0;for(var node:diagram.nodes()){number++;var b=node.bounds();var candidates=new java.util.ArrayList<ControlVisualTextLines.Line>();
+            for(var text:recognition.lines())if(contains(b,text.left(),text.top(),text.right(),text.bottom())&&text.admitted()>=2&&text.admitted()*2>=text.total())candidates.add(text);
+            if(candidates.size()==1)labels.put(number,candidates.get(0));
+        }return labels;
+    }
+    private static JSONObject atom(String predicate,Object... args)throws Exception{return new JSONObject().put("predicate",predicate).put("arguments",new JSONArray(java.util.Arrays.asList(args))).put("negative",false);}
+    private static void flowRules(JSONArray rules,JSONArray facts,String root,String panel,ControlVisualDiagramAnalysis.Diagram diagram,java.util.Map<Integer,ControlVisualTextLines.Line> labels)throws Exception{
+        var analysis=ControlVisualDiagramPaths.inspect(diagram);
+        relation(facts,root,"image_diagram_flow_analysis_scope",panel,analysis.sources(),analysis.sinks(),analysis.paths().size(),analysis.cyclePresent(),analysis.resourceAdmitted());
+        for(var path:analysis.paths()){
+            JSONArray nodes=new JSONArray(),premises=new JSONArray(),labelNames=new JSONArray(),labelPremises=new JSONArray();String previous=null;boolean whollyLabeled=true;
+            for(int ordinal:path.nodes()){String id=panel+":diagram-node:"+ordinal;nodes.put(id);if(previous!=null)premises.put(atom("image_diagram_directed_connector_hypothesis",previous,id));previous=id;
+                var label=labels.get(ordinal);if(label==null){whollyLabeled=false;}else{labelNames.put(label.tentative());labelPremises.put(atom("image_diagram_node_label_hypothesis",id,label.tentative(),label.admitted(),label.total()));}
+            }
+            JSONObject conclusion=atom("image_diagram_flow_path_hypothesis",nodes.getString(0),nodes.getString(nodes.length()-1),nodes);
+            String key=sha(conclusion.toString());rules.put(new JSONObject().put("id",root+":diagram-flow-path:"+key).put("premises",premises).put("conclusion",conclusion).put("epistemic","hypothesis").put("sources",new JSONArray().put(root)));
+            if(whollyLabeled){JSONArray allPremises=new JSONArray(premises.toString());for(int i=0;i<labelPremises.length();i++)allPremises.put(labelPremises.get(i));
+                var labeled=atom("image_diagram_labeled_flow_path_hypothesis",nodes,labelNames);
+                rules.put(new JSONObject().put("id",root+":diagram-labeled-flow-path:"+sha(labeled.toString())).put("premises",allPremises).put("conclusion",labeled).put("epistemic","hypothesis").put("sources",new JSONArray().put(root)));}
+        }
+    }
+    private static void layoutEvidence(JSONArray facts,JSONArray rules,String root,int width,int height,ControlVisualLayoutModel.Result layout,ControlVisualTextLines.Result recognition,ControlVisualIconRecognition.Result icons)throws Exception{
         if(layout==null)return;
         if(!layout.revision().matches("[a-f0-9]{64}"))throw new IllegalArgumentException("invalid_visual_layout_revision");
         relation(facts,root,"image_layout_model_revision",root,layout.revision());
@@ -179,6 +217,7 @@ final class ControlImageEvidence {
 
                 }
             }
+            flowRules(rules,facts,root,panel,diagram,labels);
         }
     }
     static JSONObject source(String pin,int originalWidth,int originalHeight,int width,int height,
@@ -189,7 +228,7 @@ final class ControlImageEvidence {
                              ControlImageMeasurements.Result measured,ControlVisualTextLines.Result recognition,ControlVisualIconRecognition.Result icons,ControlVisualLayoutModel.Result layout)throws Exception{
         if(measured==null||width<1||height<1||width>originalWidth||height>originalHeight)throw new IllegalArgumentException("invalid_measured_frame");
         String root="reviewed-image:"+pin,body=ControlImageMeasurements.bindFrameEvidence(measured.evidence(),pin)+"\n"+measured.answer();
-        JSONArray facts=new JSONArray().put(observed(root,"width","width",new JSONArray().put(root).put(originalWidth)))
+        JSONArray rules=new JSONArray();JSONArray facts=new JSONArray().put(observed(root,"width","width",new JSONArray().put(root).put(originalWidth)))
             .put(observed(root,"height","height",new JSONArray().put(root).put(originalHeight)))
             .put(observed(root,"sample_width","sample_width",new JSONArray().put(root).put(width)))
             .put(observed(root,"sample_height","sample_height",new JSONArray().put(root).put(height)));
@@ -304,8 +343,8 @@ final class ControlImageEvidence {
             }
         }
         visualLayout(facts,root,width,height,recognition,icons);
-        if(layout!=null){body+="\n"+layoutSummary(layout);layoutEvidence(facts,root,width,height,layout,recognition,icons);}
+        if(layout!=null){body+="\n"+layoutSummary(layout,recognition);layoutEvidence(facts,rules,root,width,height,layout,recognition,icons);}
         return new JSONObject().put("sourceRoot",root).put("sourceRevision",pin)
-            .put("sourceSha256",sha(body)).put("kind","local-image-measurement").put("text",body).put("facts",facts);
+            .put("sourceSha256",sha(body)).put("kind","local-image-measurement").put("text",body).put("facts",facts).put("rules",rules);
     }
 }

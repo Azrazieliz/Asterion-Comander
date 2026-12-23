@@ -93,6 +93,19 @@ impl Bank{
             "lexicalKeys":index["lexicalKeys"],"synsets":total,"senses":senses,"uniqueContextRank":unique_rank,"contextRankingOnly":true,"contextRankingQualified":false,"originalExamplesUsedToRank":false,
             "externalModel":false,"canonicalModelChanged":false,"worldFactsAsserted":false,"generalLanguageQualified":false}))
     }
+    /// Return the complete original lemma+POS sense inventory and its
+    /// source ordinal, independently of any learned disambiguation score.
+    pub fn original_candidates(&mut self,lemma:&str,pos:&str,cancel:&AtomicBool)->Result<BTreeMap<String,usize>>{
+        let key=norm(lemma);let entry=self.lexical(&key,cancel)?;let mut result=BTreeMap::new();
+        for row in entry["senses"].as_array().into_iter().flatten(){
+            if row["lemma"].as_str().is_none_or(|value|norm(value)!=key){continue;}
+            let original_pos=row["pos"].as_str().unwrap_or("");let original_pos=if original_pos=="s"{"a"}else{original_pos};
+            if original_pos!=pos{continue;}
+            let label=row["synset"].as_str().ok_or("E_INTEGRITY: original lexical candidate synset")?;
+            let ordinal=row["originalSenseOrdinal"].as_u64().and_then(|n|usize::try_from(n).ok()).ok_or("E_INTEGRITY: original lexical sense ordinal")?;
+            result.entry(label.to_owned()).and_modify(|prior:&mut usize|*prior=(*prior).min(ordinal)).or_insert(ordinal);
+        }Ok(result)
+    }
     pub fn verify_synonym(&mut self,lemma:&str,member:&str,synset:&str,cancel:&AtomicBool)->Result<bool>{
         let entry=self.lexical(&norm(lemma),cancel)?;let member=norm(member);
         let source_member=entry["senses"].as_array().is_some_and(|rows|rows.iter().any(|r|r["pos"]=="v"&&r["synset"]==synset));

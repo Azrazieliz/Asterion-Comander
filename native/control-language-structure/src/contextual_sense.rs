@@ -9,6 +9,7 @@ use std::{collections::{BTreeMap,BTreeSet},io::Read,sync::{OnceLock,atomic::{Ato
 mod packed{include!("original-contextual-sense-parts.rs");}
 const MANIFEST:&str=include_str!("../assets/original-contextual-sense-manifest.json");
 const ASSESSMENT:&str=include_str!("../assets/original-contextual-sense-assessment.json");
+const EXPANDED_ASSESSMENT:&str=include_str!("../assets/original-source-expanded-sense-assessment.json");
 pub const SOURCE_ROOT:&str="original-contextual-sense:9315f7bbd0515b7e75dc51c915ab05da736346968d4466f9e93bba9f1eaf5cac";
 static MANIFEST_VALUE:OnceLock<Result<Value>>=OnceLock::new();
 fn manifest()->Result<&'static Value>{
@@ -21,6 +22,21 @@ fn manifest()->Result<&'static Value>{
      assessment["heldInputsUsedToFit"]!=false||assessment["heldParametersUpdated"]!=false||v["externalModel"]!=false||
      v["chosen"]!=assessment["chosen"]||v["parts"].as_array().is_none_or(|rows|rows.len()!=packed::PARTS.len()){
     return Err("E_INTEGRITY: original contextual sense assessment".into());
+  }
+  Ok(v)
+ }).as_ref().map_err(Clone::clone)
+}
+static EXPANDED_VALUE:OnceLock<Result<Value>>=OnceLock::new();
+fn expanded_assessment()->Result<&'static Value>{
+ EXPANDED_VALUE.get_or_init(||{
+  let v:Value=serde_json::from_str(EXPANDED_ASSESSMENT).map_err(|e|e.to_string())?;
+  let original=manifest()?;
+  if v["schema"]!="asterion.control.original-shared-concept-context-assessment/1"||v["incumbentSourceSha256"]!=original["modelSourceSha256"]||
+     v["originalArchiveSha256"]!=original["originalArchiveSha256"]||v["partitionSha256"]!=original["partitionSha256"]||
+     v["lexicalArchiveSha256"]!=crate::lexical_knowledge::ORIGINAL_SHA256||v["independentContextImprovement"]!=true||
+     v["heldInputsUsedToFit"]!=false||v["heldParametersUpdated"]!=false||v["chosen"]["delta"]!=0.0||v["chosen"]["gamma"]!=0.0||
+     v["heldRegression"][1]["correct"].as_u64().unwrap_or(0)<=v["heldRegression"][0]["correct"].as_u64().unwrap_or(u64::MAX){
+     return Err("E_INTEGRITY: source-expanded contextual sense assessment".into());
   }
   Ok(v)
  }).as_ref().map_err(Clone::clone)
@@ -56,10 +72,31 @@ fn ranks(lex:&Lexeme,features:&BTreeSet<u64>,p:Param)->Vec<Value>{
  values.sort_by(|a,b|b.1.total_cmp(&a.1).then_with(||a.0.cmp(b.0)));
  values.into_iter().map(|(label,score,prior,count,support)|json!({"synset":label,"score":score,"fitPrior":prior,"fitAnnotations":count,"matchedContextFeatures":support})).collect()
 }
+/// The calibrated successor does not activate the experimental global
+/// synset features (selected weight was zero). It instead combines the
+/// incumbent context counts with the complete original lexical candidates.
+fn expanded_ranks(lex:Option<&Lexeme>,source:&BTreeMap<String,usize>,features:&BTreeSet<u64>,p:Param,lambda:f64)->Vec<Value>{
+ let mut ids=BTreeSet::<String>::new();ids.extend(source.keys().cloned());if let Some(lex)=lex{ids.extend(lex.senses.keys().cloned());}
+ let source_mass=ids.iter().map(|id|1.0/(source.get(id).copied().unwrap_or(ids.len())as f64+1.0)).sum::<f64>();
+ let local_total=ids.iter().map(|id|lex.and_then(|m|m.senses.get(id)).map_or(0,|s|s.count)as u64).sum::<u64>()as f64;
+ let mut rows=vec![];
+ for id in &ids{
+   let sense=lex.and_then(|m|m.senses.get(id));let count=sense.map_or(0,|s|s.count);
+   let source_prior=(1.0/(source.get(id).copied().unwrap_or(ids.len())as f64+1.0))/source_mass;
+   let prior=(count as f64+lambda*source_prior)/(local_total+lambda);let mut score=prior.ln();let mut support=0u64;
+   if let Some(lex)=lex{for f in features{if let Some(&total)=lex.feature_totals.get(f){
+     let own=sense.and_then(|s|s.features.get(f)).copied().unwrap_or(0)as f64;
+     let contextual=(own+prior*p.beta)/(total as f64+p.beta);score+=p.alpha*(contextual/prior).ln();support+=1;
+   }}}
+   rows.push((id,score,prior,count,support,source.get(id).copied()));
+ }
+ rows.sort_by(|a,b|b.1.total_cmp(&a.1).then_with(||a.0.cmp(b.0)));
+ rows.into_iter().map(|(id,score,prior,count,support,ordinal)|json!({"synset":id,"score":score,"fitPrior":prior,"fitAnnotations":count,"matchedContextFeatures":support,"originalSenseOrdinal":ordinal,"sourceOnlyCandidate":count==0})).collect()
+}
 struct Cached{rows:BTreeMap<String,Lexeme>,estimated:u64,age:u64}
-pub struct Bank{memory:u64,used:u64,age:u64,cache:BTreeMap<usize,Cached>}
+pub struct Bank{memory:u64,used:u64,age:u64,cache:BTreeMap<usize,Cached>,lexical:crate::lexical_knowledge::Bank}
 impl Bank{
- pub fn new(memory:u64)->Self{Self{memory,used:0,age:0,cache:BTreeMap::new()}}
+ pub fn new(memory:u64)->Self{Self{memory:memory/2,used:0,age:0,cache:BTreeMap::new(),lexical:crate::lexical_knowledge::Bank::new(memory/2)}}
  fn shard(&mut self,key:&str,cancel:&AtomicBool)->Result<&BTreeMap<String,Lexeme>>{
   if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native contextual sense".into());}
   let id=Sha256::digest(key.as_bytes())[0]as usize%64;self.age=self.age.saturating_add(1);
@@ -81,15 +118,23 @@ impl Bank{
   }
   let row=self.cache.get_mut(&id).unwrap();row.age=self.age;Ok(&row.rows)
  }
- pub fn rank(&mut self,lemma:&str,pos:&str,words:&[String],target:usize,cancel:&AtomicBool)->Result<Value>{
+ pub fn rank(&mut self,lemma:&str,pos:&str,words:&[String],target:usize,cancel:&AtomicBool)->Result<Value>{self.rank_variant(lemma,pos,words,target,cancel,true)}
+ pub fn rank_incumbent(&mut self,lemma:&str,pos:&str,words:&[String],target:usize,cancel:&AtomicBool)->Result<Value>{self.rank_variant(lemma,pos,words,target,cancel,false)}
+ fn rank_variant(&mut self,lemma:&str,pos:&str,words:&[String],target:usize,cancel:&AtomicBool,expand:bool)->Result<Value>{
   if target>=words.len()||lemma.is_empty(){return Err("E_LEXICAL_INPUT: exact contextual word target".into());}
   let pos=match pos{"VERB"|"v"=>"v","NOUN"|"PROPN"|"n"=>"n","ADJ"|"a"|"s"=>"a","ADV"|"r"=>"r",_=>return Ok(json!({"state":"unresolved","reason":"not an annotated lexical part of speech"}))};
   let key=format!("{}\u{001f}{pos}",normalize(lemma));let idx=manifest()?;let param=Param{alpha:idx["chosen"]["alpha"].as_f64().ok_or("E_INTEGRITY: contextual alpha")?,beta:idx["chosen"]["beta"].as_f64().ok_or("E_INTEGRITY: contextual beta")?};
-  let rows=self.shard(&key,cancel)?;let rankings=rows.get(&key).map(|lex|ranks(lex,&features(words,target),param)).unwrap_or_default();
+  let original=if expand{self.lexical.original_candidates(lemma,pos,cancel)?}else{BTreeMap::new()};
+  let rows=self.shard(&key,cancel)?;let lex=rows.get(&key);let fs=features(words,target);
+  let expanded=if expand{Some(expanded_assessment()?)}else{None};
+  let rankings=if let Some(assessment)=expanded{let lambda=assessment["chosen"]["lambda"].as_f64().filter(|v|*v>0.0).ok_or("E_INTEGRITY: source prior calibration")?;expanded_ranks(lex,&original,&fs,param,lambda)}
+    else{lex.map(|lex|ranks(lex,&fs,param)).unwrap_or_default()};
   Ok(json!({"schema":"asterion.control.original-contextual-sense-ranking/1","state":if rankings.is_empty(){"unresolved"}else{"ranked"},
     "lemma":lemma,"pos":pos,"targetIndex":target,"originalSurface":words[target],"rankings":rankings,"sourceRoot":SOURCE_ROOT,
     "originalArchiveSha256":idx["originalArchiveSha256"],"modelSourceSha256":idx["modelSourceSha256"],"assessmentSha256":idx["assessmentSha256"],
-    "independentAggregateImprovement":true,"heldCorrectBaseline":idx["held"][0],"heldCorrectCandidate":idx["held"][1],"heldTotal":idx["heldTotal"],
+    "independentAggregateImprovement":true,"heldCorrectBaseline":expanded.map_or(idx["held"][0].clone(),|a|a["heldRegression"][0]["correct"].clone()),
+    "heldCorrectCandidate":expanded.map_or(idx["held"][1].clone(),|a|a["heldRegression"][1]["correct"].clone()),"heldTotal":idx["heldTotal"],
+    "sourceInventoryExpanded":expand,"sourceExpansionAssessmentSha256":expanded.map(|_|hash(EXPANDED_ASSESSMENT.as_bytes())),"globalContextModelActivated":false,
     "contextualMeaningEstablished":false,"heldParametersUpdated":false,"externalModel":false,"generalUnderstandingQualified":false}))
  }
 }
@@ -139,7 +184,7 @@ pub fn annotate_graph(model:&crate::StructureModel,graph:&Value,memory:u64,cance
     let idx=manifest()?;
     Ok(json!({"schema":"asterion.control.original-contextual-sense-graph/1","sourceRoot":SOURCE_ROOT,"modelSourceSha256":idx["modelSourceSha256"],"assessmentSha256":idx["assessmentSha256"],
        "sourceTokenCount":nodes.len(),"lexicalTokens":total,"rankedTokens":ranked,"originalTokens":rows,"independentAggregateImprovement":true,
-       "heldCorrectBaseline":idx["held"][0],"heldCorrectCandidate":idx["held"][1],"heldTotal":idx["heldTotal"],"contextualMeaningEstablished":false,"worldFactsAsserted":false,"externalModel":false}))
+       "heldCorrectBaseline":expanded_assessment()?["heldRegression"][0]["correct"],"heldCorrectCandidate":expanded_assessment()?["heldRegression"][1]["correct"],"heldTotal":idx["heldTotal"],"sourceInventoryExpanded":true,"sourceExpansionAssessmentSha256":hash(EXPANDED_ASSESSMENT.as_bytes()),"contextualMeaningEstablished":false,"worldFactsAsserted":false,"externalModel":false}))
 }
 
 #[cfg(test)]

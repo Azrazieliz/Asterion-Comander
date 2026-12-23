@@ -147,6 +147,41 @@ public final class ControlProjectKnowledgeJniTest{
         for(int i=0;i<directedFacts.length();i++){JSONObject fact=directedFacts.getJSONObject(i),atom=fact.getJSONObject("atom");if("image_diagram_directed_connector_hypothesis".equals(atom.opt("predicate"))){directedCount++;
             check("hypothesis".equals(fact.opt("epistemic"))&&directedImage.getString("sourceRoot").equals(fact.getJSONArray("sources").getString(0))&&atom.getJSONArray("arguments").getString(0).endsWith(":diagram-node:1")&&atom.getJSONArray("arguments").getString(1).endsWith(":diagram-node:2"),"Raster direction was not carried as exact source-bound uncertain meaning");}}
         check(directedCount==1&&!directedResult.getBoolean("externalEffectsAuthorized"),"Native context did not preserve distinct direction evidence without inventing causal authority");
+        // Add a second real arrowhead to the independent raster. The source
+        // flow proof must link 1 to 3 through 2, without inventing a direct stroke.
+        byte[] pathPixels=directedPixels.clone();var secondEdge=diagram.edges().get(1);
+        double secondLength=Math.hypot(secondEdge.sampleX2()-secondEdge.sampleX1(),secondEdge.sampleY2()-secondEdge.sampleY1());
+        double sx=(secondEdge.sampleX2()-secondEdge.sampleX1())/secondLength,sy=(secondEdge.sampleY2()-secondEdge.sampleY1())/secondLength;
+        int tx=(int)Math.round(secondEdge.sampleX2()-2*sx),ty=(int)Math.round(secondEdge.sampleY2()-2*sy),sc=secondEdge.colorBin();
+        for(int step=0;step<=11;step++)for(int side:new int[]{-1,1}){double spread=side*step*6.0/11;int x=(int)Math.round(tx-step*sx-spread*sy),y=(int)Math.round(ty-step*sy+spread*sx);
+            for(int oy=-1;oy<=1;oy++)for(int ox=-1;ox<=1;ox++){int xx=x+ox,yy=y+oy;boolean outside=diagram.nodes().stream().noneMatch(n->xx>=n.bounds().left()&&xx<n.bounds().right()&&yy>=n.bounds().top()&&yy<n.bounds().bottom());if(outside&&xx>=0&&xx<sw&&yy>=0&&yy<sh){int at=(yy*sw+xx)*3;pathPixels[at]=(byte)((sc>>8)*16+8);pathPixels[at+1]=(byte)(((sc>>4)&15)*16+8);pathPixels[at+2]=(byte)((sc&15)*16+8);}}
+        }
+        var pathMeasured=ControlImageMeasurements.inspect("Analyze this visual layout",sw,sh,sw,sh,pathPixels,()->false);
+        var pathLayout=layoutModel.inspect(sw,sh,pathPixels,pathMeasured,null,()->false);
+        check(pathLayout.diagrams().size()==1,"Actual two-arrow variant lost its diagram");
+        var paths=ControlVisualDiagramPaths.inspect(pathLayout.diagrams().get(0));
+        check(paths.resourceAdmitted()&&paths.paths().size()==1&&paths.paths().get(0).nodes().equals(java.util.List.of(1,2,3)),"Actual source arrow trace did not produce the two-hop visible flow");
+        String pathPin=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(pathPixels));
+        JSONObject pathImage=ControlImageEvidence.source(pathPin,sw,sh,sw,sh,pathMeasured,null,null,pathLayout);
+        check(pathImage.getJSONArray("rules").length()==1&&pathImage.getJSONArray("rules").getJSONObject(0).getJSONArray("premises").length()==2,
+            "Multi-step flow did not retain both actual directional evidence premises");
+        JSONObject reasoning=new JSONObject().put("operation","cognition.semantic.reason").put("requestId","actual-visual-path-reason").put("facts",pathImage.getJSONArray("facts")).put("rules",pathImage.getJSONArray("rules")).put("workGrant",10000).put("memoryBytes",256L<<20);
+        JSONObject reason=null;for(int z=0;z<100;z++){reason=NativeControlKernel.callAuthenticatedContinuation(reasoning);if(reason.getBoolean("complete"))break;reasoning.put("checkpoint",reason.getJSONObject("checkpoint"));}
+        check(reason!=null&&reason.getBoolean("complete"),"Actual native diagram path proof did not complete");
+        boolean pathProved=false;JSONArray beliefs=reason.getJSONObject("checkpoint").getJSONArray("beliefs");
+        for(int i=0;i<beliefs.length();i++){JSONObject belief=beliefs.optJSONObject(i);if(belief==null)continue;JSONObject a=belief.getJSONObject("atom");if("image_diagram_flow_path_hypothesis".equals(a.opt("predicate"))){
+            JSONArray args=a.getJSONArray("arguments");pathProved="hypothesis".equals(belief.opt("epistemic"))&&belief.getJSONArray("parents").length()==2&&args.getString(0).endsWith(":diagram-node:1")&&args.getString(1).endsWith(":diagram-node:3")&&args.getJSONArray(2).length()==3;}}
+        check(pathProved,"Native proof did not retain both original directional hypotheses without claiming causal truth");
+        JSONObject verify=new JSONObject().put("operation","cognition.semantic.verify").put("requestId","actual-visual-path-verification").put("facts",pathImage.getJSONArray("facts")).put("rules",pathImage.getJSONArray("rules")).put("beliefs",beliefs).put("workGrant",10000).put("memoryBytes",256L<<20);
+        JSONObject checked=null;for(int z=0;z<100;z++){checked=NativeControlKernel.callAuthenticatedContinuation(verify);if(checked.getBoolean("complete"))break;verify.put("checkpoint",checked.getJSONObject("checkpoint"));verify.remove("facts");verify.remove("rules");verify.remove("beliefs");}
+        check(checked!=null&&checked.getBoolean("verified"),"Independent native proof replay did not verify actual visible path");
+        // Break only the second original stroke, leaving the first arrow
+        // intact. The disconnected end must not be inferred reachable.
+        byte[] brokenPath=pathPixels.clone();int bx=(secondEdge.sampleX1()+secondEdge.sampleX2())/2,by=(secondEdge.sampleY1()+secondEdge.sampleY2())/2;
+        for(int y=by-6;y<=by+6;y++)for(int x=bx-7;x<=bx+7;x++)System.arraycopy(pixels,background*3,brokenPath,(y*sw+x)*3,3);
+        var brokenMeasured=ControlImageMeasurements.inspect("Analyze this visual layout",sw,sh,sw,sh,brokenPath,()->false);
+        var brokenDiagrams=ControlVisualDiagramAnalysis.inspect(sw,sh,brokenPath,brokenMeasured,complex.candidates(),()->false);
+        check(brokenDiagrams.size()==1&&ControlVisualDiagramPaths.inspect(brokenDiagrams.get(0)).paths().isEmpty(),"A disconnected raster stroke still produced a multi-step direction path");
         // Independent labeled workflow: OCR must read actual original node crops,
         // never supplied labels or a source-free interpretation of rectangles.
         int dw=640,dh=340;var img=new java.awt.image.BufferedImage(dw,dh,java.awt.image.BufferedImage.TYPE_INT_RGB);var graphics=img.createGraphics();
