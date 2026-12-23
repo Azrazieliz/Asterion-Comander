@@ -119,8 +119,8 @@ final class AssistantPdfImport {
                             "\nPDF page marker token: "+id+"\nPages "+start+"–"+end+" of "+pages+"; pages without text: "+empty+
                             "\nSource: "+name+"\n";
                         byte[] prefix=header.getBytes(StandardCharsets.UTF_8);
-                        if(prefix.length+text.length>ProjectSourceText.MAX_BYTES)throw new IllegalArgumentException("pdf_text_budget");
-                        byte[] source=new byte[prefix.length+text.length];
+                        long extent=Math.addExact((long)prefix.length,text.length);ProjectSourceText.admitWholeSource(extent);
+                        byte[] source=new byte[Math.toIntExact(extent)];
                         System.arraycopy(prefix,0,source,0,prefix.length);System.arraycopy(text,0,source,prefix.length,text.length);
                         return new ProjectSourceText(name+" · pages "+start+"–"+end,source);
                     }finally{context.unbindService(connection);}

@@ -132,8 +132,14 @@ final class ControlAssistantMemory {
                         sealSource(row,secret,sourceAad(id,project,document.digest,ordinal+":"+passage.start+":"+passage.end),passage.text);
                         db.insertOrThrow("project_source_passage",null,row);ordinal++;
                     }
-                    db.insertOrThrow("project_source_index",null,sealedIndex(id,project,document.digest,secret,
-                        ProjectSourceIndex.build(passages,document.text.length())));
+                    try{
+                        db.insertOrThrow("project_source_index",null,sealedIndex(id,project,document.digest,secret,
+                            ProjectSourceIndex.build(passages,document.text.length())));
+                    }catch(ProjectSourceText.ResourceLimit deferred){
+                        // Original exact encrypted passages remain searchable
+                        // via the existing fallback. The derived accelerator
+                        // can be rebuilt under a later affordable grant.
+                    }
                     db.setTransactionSuccessful();return id;
                 }finally{db.endTransaction();}
             }finally{helper.close();}
@@ -214,8 +220,8 @@ final class ControlAssistantMemory {
                     if(!row.moveToFirst())throw new IllegalArgumentException("source_missing");
                     digest=row.getString(0);chars=row.getInt(1);bytes=row.getInt(2);
                 }
-                if(chars<1||bytes<1||bytes>ProjectSourceText.MAX_BYTES||chars>ProjectSourceText.MAX_BYTES)
-                    throw new IllegalStateException("source_size_invalid");
+                if(!ProjectSourceText.validMetadata(chars,bytes))throw new IllegalStateException("source_size_invalid");
+                ProjectSourceText.admitWholeSource(bytes);
                 StringBuilder out=new StringBuilder(chars);int ordinal=0;
                 try(Cursor cursor=db.rawQuery("SELECT ordinal,start_char,end_char,nonce,payload FROM project_source_passage WHERE source_id=? ORDER BY ordinal",new String[]{id})){
                     while(cursor.moveToNext()){
@@ -302,7 +308,7 @@ final class ControlAssistantMemory {
                         if(bytes>=byteLimit||android.os.SystemClock.elapsedRealtime()>deadline){partial=true;break;}
                         String id=sources.getString(0),digest=sources.getString(1),name;
                         int chars=sources.getInt(2),sourceBytes=sources.getInt(3);long created=sources.getLong(6);
-                        if(chars<1||chars>ProjectSourceText.MAX_BYTES||sourceBytes<1||sourceBytes>ProjectSourceText.MAX_BYTES){
+                        if(!ProjectSourceText.validMetadata(chars,sourceBytes)){
                             unreadable++;continue;
                         }
                         try{
@@ -315,7 +321,8 @@ final class ControlAssistantMemory {
                                 byte[] payload=sources.getBlob(8);bytes+=payload.length;
                                 index=ProjectSourceIndex.decode(openSource(secret,sourceAad(id,project,digest,"lexical-index-v1"),
                                     sources.getBlob(7),payload),chars);
-                            }catch(Exception invalid){invalidIndexes++;}
+                            }catch(ProjectSourceText.ResourceLimit deferred){index=null;}
+                            catch(Exception invalid){invalidIndexes++;}
                         }
                         ArrayList<SourceSpan> spans=new ArrayList<>();
                         boolean spansValid=true;int previousStart=-1,previousEnd=0;
@@ -325,7 +332,7 @@ final class ControlAssistantMemory {
                                 if(request.isCancelled())throw new InterruptedException("user_cancelled");
                                 if(android.os.SystemClock.elapsedRealtime()>deadline){partial=true;break;}
                                 int ordinal=metadata.getInt(0),start=metadata.getInt(1),end=metadata.getInt(2);
-                                if(spans.size()>=ProjectSourceIndex.MAX_PASSAGES){spansValid=false;break;}
+                                if(spans.size()>=ProjectSourceText.maximumPassages(chars)){spansValid=false;break;}
                                 if(ordinal!=spans.size()||start<=previousStart||start>previousEnd||end<=previousEnd||end>chars)
                                     spansValid=false;
                                 if(index!=null&&!index.matches(ordinal,start,end)){index=null;invalidIndexes++;}
@@ -338,7 +345,6 @@ final class ControlAssistantMemory {
                         if(!spansValid)unreadable++;
                         if(index==null)legacy++;else indexed++;
                         ArrayList<String> parameters=new ArrayList<>();parameters.add(id);
-                        StringBuilder placeholders=new StringBuilder();
                         for(SourceSpan span:spans){
                             if(request.isCancelled())throw new InterruptedException("user_cancelled");
                             if(android.os.SystemClock.elapsedRealtime()>deadline){partial=true;break;}
@@ -347,17 +353,20 @@ final class ControlAssistantMemory {
                             if(index!=null&&!index.mightMatch(span.ordinal,search)&&!search.matchesMetadata(label)){
                                 prefiltered++;continue;
                             }
-                            if(placeholders.length()>0)placeholders.append(',');
-                            placeholders.append('?');parameters.add(Integer.toString(span.ordinal));
+                            parameters.add(Integer.toString(span.ordinal));
                         }
                         if(partial)break;
                         if(parameters.size()==1)continue;
                         boolean rebuild=index==null&&spansValid;
+                        if(rebuild)try{ProjectSourceText.admitWholeSource(sourceBytes);}catch(ProjectSourceText.ResourceLimit deferred){rebuild=false;}
                         ArrayList<ProjectSourceText.Passage> originals=rebuild?new ArrayList<>():null;
                         int read=0;
-                        String sql="SELECT ordinal,start_char,end_char,nonce,payload FROM project_source_passage WHERE source_id=? "+
-                            "AND ordinal IN ("+placeholders+") ORDER BY ordinal";
-                        try(Cursor selected=db.rawQuery(sql,parameters.toArray(new String[0]))){
+                        for(int first=1;first<parameters.size()&&!partial;){
+                            ProjectSourceIndex.QueryBatch batch=ProjectSourceIndex.queryBatch(parameters,first);
+                            first=batch.next();
+                            String sql="SELECT ordinal,start_char,end_char,nonce,payload FROM project_source_passage WHERE source_id=? "+
+                                "AND ordinal IN ("+batch.placeholders()+") ORDER BY ordinal";
+                            try(Cursor selected=db.rawQuery(sql,batch.parameters())){
                             while(selected.moveToNext()){
                                 if(request.isCancelled())throw new InterruptedException("user_cancelled");
                                 if(bytes>=byteLimit||android.os.SystemClock.elapsedRealtime()>deadline){partial=true;break;}
@@ -372,6 +381,7 @@ final class ControlAssistantMemory {
                                     if(rebuild)originals.add(new ProjectSourceText.Passage(start,end,passage));
                                 }catch(Exception invalid){unreadable++;rebuild=false;}
                             }
+                            }
                         }
                         if(partial)break;
                         if(read!=parameters.size()-1){unreadable++;rebuild=false;}
@@ -379,9 +389,11 @@ final class ControlAssistantMemory {
                         // reassembling and hashing the entire exact original.
                         if(rebuild&&read==spans.size()&&android.os.SystemClock.elapsedRealtime()<deadline){
                             try{
+                                ProjectSourceText.admitWholeSource(sourceBytes);
                                 if(!verifiedSource(originals,chars,sourceBytes,digest)){unreadable++;continue;}
                                 backfill.add(sealedIndex(id,project,digest,secret,ProjectSourceIndex.build(originals,chars)));
-                            }catch(Exception invalid){unreadable++;}
+                            }catch(ProjectSourceText.ResourceLimit deferred){/* exact passages were still searched */}
+                            catch(Exception invalid){unreadable++;}
                         }
                     }
                 }

@@ -38,6 +38,29 @@ public final class AssistantMemorySearchTest {
         AssistantMemorySearch mixed=new AssistantMemorySearch("CL-19の état?");
         mixed.add("normalized","Support","receipt","ＣＬ-１９の E\u0301tat est confirmé。",100,true);
         require(mixed.render().contains("ＣＬ-１９の E\u0301tat"),"width and combining accent with exact source");
+        try{
+            String beyondLegacy="routine ".repeat(530000)+"saffron telescope exact final source";
+            ProjectSourceText source=new ProjectSourceText("large-context.txt",beyondLegacy.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            var passages=source.passages();
+            require(passages.size()>512,"removed fixed source index passage ceiling");
+            ProjectSourceIndex index=ProjectSourceIndex.decode(ProjectSourceIndex.build(passages,source.text.length()).encode(),source.text.length());
+            require(index.size()==passages.size(),"complete exact derived index extent");
+            var last=passages.get(passages.size()-1);
+            require(index.matches(passages.size()-1,last.start,last.end),"late exact index span");
+            AssistantMemorySearch exact=new AssistantMemorySearch("saffron telescope");
+            require(index.mightMatch(passages.size()-1,exact),"late source candidate beyond legacy index quota");
+            exact.add("large/last","Asterion","source",last.text,1,true);
+            require(exact.render().contains("saffron telescope exact final source"),"actual exact late excerpt");
+            java.util.ArrayList<String> parameters=new java.util.ArrayList<>();parameters.add("actual-source");
+            for(int i=0;i<2300;i++)parameters.add(Integer.toString(i));
+            int ordinal=0;
+            for(int from=1;from<parameters.size();){
+                ProjectSourceIndex.QueryBatch batch=ProjectSourceIndex.queryBatch(parameters,from);from=batch.next();
+                require(batch.parameters().length<=901&&batch.parameters()[0].equals("actual-source"),"platform binding admission");
+                for(int i=1;i<batch.parameters().length;i++)require(batch.parameters()[i].equals(Integer.toString(ordinal++)),"preserved exact passage order");
+            }
+            require(ordinal==2300,"No large source passage lost to database bind-variable limit");
+        }catch(Exception invalid){throw new AssertionError(invalid);}
         System.out.println("Memory search behavior passed");
     }
 }

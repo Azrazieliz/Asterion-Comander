@@ -13,7 +13,7 @@ import java.util.List;
  * Identical Unicode normalization and window boundaries prevent false negatives.
  */
 final class ProjectSourceIndex {
-    static final int FILTER_BYTES=1024,MAX_PASSAGES=512;
+    static final int FILTER_BYTES=1024;
     private static final int MAGIC=0x41505331,ENTRY_BYTES=8+FILTER_BYTES;
     static final class Entry {
         final int start,end;final byte[] bits;
@@ -42,7 +42,8 @@ final class ProjectSourceIndex {
         return true;
     }
     static ProjectSourceIndex build(List<ProjectSourceText.Passage> passages,int chars){
-        if(passages.isEmpty()||passages.size()>MAX_PASSAGES)throw new IllegalArgumentException("source_index_count");
+        if(passages.isEmpty()||passages.size()>ProjectSourceText.maximumPassages(chars))throw new IllegalArgumentException("source_index_count");
+        ProjectSourceText.admitIndex(8L+(long)passages.size()*ENTRY_BYTES);
         ArrayList<Entry> entries=new ArrayList<>();
         for(ProjectSourceText.Passage p:passages){
             if(p.text.length()!=p.end-p.start)throw new IllegalArgumentException("source_index_span");
@@ -54,7 +55,7 @@ final class ProjectSourceIndex {
         return new ProjectSourceIndex(entries);
     }
     private static void validate(List<Entry> entries,int chars){
-        if(chars<1||chars>ProjectSourceText.MAX_BYTES||entries.isEmpty()||entries.size()>MAX_PASSAGES)
+        if(chars<1||entries.isEmpty()||entries.size()>ProjectSourceText.maximumPassages(chars))
             throw new IllegalArgumentException("source_index_size");
         int previousStart=-1,previousEnd=0;
         for(Entry entry:entries){
@@ -66,21 +67,23 @@ final class ProjectSourceIndex {
         if(previousEnd!=chars)throw new IllegalArgumentException("source_index_incomplete");
     }
     String encode(){
-        ByteBuffer out=ByteBuffer.allocate(8+entries.size()*ENTRY_BYTES);
+        long extent=8L+(long)entries.size()*ENTRY_BYTES;ProjectSourceText.admitIndex(extent);
+        ByteBuffer out=ByteBuffer.allocate(Math.toIntExact(extent));
         out.putInt(MAGIC).putInt(entries.size());
         for(Entry e:entries)out.putInt(e.start).putInt(e.end).put(e.bits);
         return Base64.getEncoder().encodeToString(out.array());
     }
     static ProjectSourceIndex decode(String value,int chars){
-        if(value.length()>4*((8+MAX_PASSAGES*ENTRY_BYTES+2)/3))
-            throw new IllegalArgumentException("source_index_too_large");
+        long maximum=8L+(long)ProjectSourceText.maximumPassages(chars)*ENTRY_BYTES;
+        if(chars<1||value.length()>4L*((maximum+2)/3))throw new IllegalArgumentException("source_index_span_extent");
+        ProjectSourceText.admitIndex(value.length());
         byte[] raw=Base64.getDecoder().decode(value);
         try{
             if(raw.length<8)throw new IllegalArgumentException("source_index_header");
             ByteBuffer in=ByteBuffer.wrap(raw);
             if(in.getInt()!=MAGIC)throw new IllegalArgumentException("source_index_version");
             int count=in.getInt();
-            if(count<1||count>MAX_PASSAGES||in.remaining()!=count*ENTRY_BYTES)
+            if(count<1||count>ProjectSourceText.maximumPassages(chars)||in.remaining()!=(long)count*ENTRY_BYTES)
                 throw new IllegalArgumentException("source_index_count");
             ArrayList<Entry> entries=new ArrayList<>(count);
             for(int i=0;i<count;i++){
@@ -90,6 +93,16 @@ final class ProjectSourceIndex {
             validate(entries,chars);
             return new ProjectSourceIndex(entries);
         }finally{java.util.Arrays.fill(raw,(byte)0);}
+    }
+    /** Work around the platform SQLite bind-variable ceiling per query,
+     * without capping the total number of exact selected passages. */
+    record QueryBatch(String placeholders,String[] parameters,int next){}
+    static QueryBatch queryBatch(List<String> selected,int start){
+        if(selected==null||start<1||start>=selected.size())throw new IllegalArgumentException("source_query_cursor");
+        int count=Math.min(900,selected.size()-start);
+        String[] args=new String[count+1];args[0]=selected.get(0);
+        for(int i=0;i<count;i++)args[i+1]=selected.get(start+i);
+        return new QueryBatch(String.join(",",java.util.Collections.nCopies(count,"?")),args,start+count);
     }
     int size(){return entries.size();}
     boolean matches(int ordinal,int start,int end){

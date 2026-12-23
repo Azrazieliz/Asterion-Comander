@@ -15,7 +15,7 @@ record TransferTextPin(String phoneId,String name,String sha256,long size,String
             JSONObject receipt=state.publication;
             String id=job.getString("phone_transfer_id"),name=receipt.getString("name"),uri=receipt.getString("android_uri");
             long size=state.total;
-            if(!id.matches("(?:[A-Za-z0-9_-]{24}|[a-f0-9]{32})")||size<1||size>ProjectSourceText.MAX_BYTES||
+            if(!id.matches("(?:[A-Za-z0-9_-]{24}|[a-f0-9]{32})")||size<1||size>ProjectSourceText.MAX_ARRAY_BYTES-1L||
                 name.length()>160||!name.toLowerCase(Locale.ROOT).matches(".*\\.(txt|md|mdx|csv|tsv|json|jsonl|xml|yaml|yml|log|ini|toml|properties|py|java|kt|rs|js|ts|jsx|tsx|c|h|cpp|hpp|html|css|sql|gradle|sh|ps1|bat)")||
                 !uri.startsWith("content://media/")||!state.digest.matches("[a-f0-9]{64}"))return null;
             return new TransferTextPin(id,name,state.digest,size,uri);
@@ -32,7 +32,8 @@ record TransferTextPin(String phoneId,String name,String sha256,long size,String
             uri.equals(receipt.opt("uri"))&&exactSize(receipt,size)&&("Downloads/Asterion Control/"+name).equals(receipt.opt("location"));
     }
     ProjectSourceText read(InputStream input)throws Exception{
-        if(input==null||size<1||size>ProjectSourceText.MAX_BYTES)throw new java.io.IOException("verified_transfer_source_extent");
+        if(input==null||size<1||size>ProjectSourceText.MAX_ARRAY_BYTES-1L)throw new java.io.IOException("verified_transfer_source_extent");
+        ProjectSourceText.admitWholeSource(size);
         byte[] raw=input.readNBytes(Math.toIntExact(size)+1);
         try{
             if(raw.length!=size)throw new java.io.IOException("verified_transfer_source_extent_changed");

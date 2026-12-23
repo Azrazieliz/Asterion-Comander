@@ -10,7 +10,7 @@ import java.security.MessageDigest;
  * an anonymous file descriptor, not a Binder string. A byte budget belongs
  * to the existing encrypted source store, not to the number of pages. */
 final class AssistantPdfTextStream {
-    static final int MAX_TEXT_BYTES=ProjectSourceText.MAX_BYTES-1024;
+    static final int MAX_TEXT_BYTES=ProjectSourceText.LEGACY_PDF_RANGE_BYTES-1024;
     private AssistantPdfTextStream(){}
     private static String hex(byte[] digest){
         StringBuilder out=new StringBuilder(64);

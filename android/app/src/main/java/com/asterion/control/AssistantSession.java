@@ -1069,7 +1069,8 @@ final class AssistantSession {
             }catch(Exception failure){
                 String reason=failure.getMessage();
                 if(pdf&&"no_extractable_text".equals(reason))outcome="No extractable text on the selected pages. Image-only pages require a vision or OCR engine.";
-                else if(pdf&&"pdf_text_budget".equals(reason))outcome="Selected text exceeds the import budget. Choose a smaller page range.";
+                else if(pdf&&"pdf_text_budget".equals(reason))outcome="Selected text exceeds the PDF range budget. Choose a smaller page range.";
+                else if(failure instanceof ProjectSourceText.ResourceLimit)outcome="The device does not currently have enough available memory to admit this exact source. The original has not changed.";
                 else outcome=pdf?"PDF not imported. Check document size, encryption, page range and local storage.":
                     "Source not imported. Check UTF-8 encoding, size and local storage.";
             }
@@ -1098,7 +1099,7 @@ final class AssistantSession {
         byte[] raw;
         try(java.io.InputStream in=provider.openInputStream(uri)){
             if(in==null)throw new java.io.IOException("no_source_stream");
-            raw=in.readNBytes(ProjectSourceText.MAX_BYTES+1);
+            raw=ProjectSourceText.read(in);
         }
         try{return new ProjectSourceText(name,raw);}
         finally{java.util.Arrays.fill(raw,(byte)0);}

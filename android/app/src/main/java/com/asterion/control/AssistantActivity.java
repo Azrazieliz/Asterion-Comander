@@ -1777,7 +1777,7 @@ public final class AssistantActivity extends Activity {
         if(sourceIntake.active()){notice("Finish or close the current source selection first.");return;}
         AssistantConversation original=session.conversation;
         new AlertDialog.Builder(this).setTitle("Attach or manage project sources")
-            .setItems(new String[]{"Build shared objective context","Attach small text to next message","Import searchable project text (up to 2 MiB)","Manage imported project sources","Import PDF text by page range","Analyze a selected image locally","Take a photo for local analysis","Select multiple project sources for analysis","Attach indexed repositories","Attach native work results","Use acquired native model in Chat"},(dialog,choice)->{
+            .setItems(new String[]{"Build shared objective context","Attach small text to next message","Import searchable project text","Manage imported project sources","Import PDF text by page range","Analyze a selected image locally","Take a photo for local analysis","Select multiple project sources for analysis","Attach indexed repositories","Attach native work results","Use acquired native model in Chat"},(dialog,choice)->{
                 if(!idle()||original!=session.conversation)return;
                 if(choice==0){showUnifiedObjectiveContext(original.project);return;}
                 int which=choice-1;
@@ -2304,7 +2304,7 @@ public final class AssistantActivity extends Activity {
     }
     private void reviewPdfSource(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){
         LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
-        fields.addView(label("Extract searchable text from your selected range or the entire PDF. Up to 64 MiB input and 2 MiB extracted text. Scans and diagrams are not analyzed.",14,muted,false));
+        fields.addView(label("Extract searchable text from your selected range or the entire PDF. Up to 64 MiB input and 2 MiB text per extraction range. Scans and diagrams are not analyzed.",14,muted,false));
         EditText first=new EditText(this),last=new EditText(this);
         first.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);last.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         first.setHint("First page");last.setHint("Last page (blank = through end)");first.setText("1");fields.addView(first);fields.addView(last);

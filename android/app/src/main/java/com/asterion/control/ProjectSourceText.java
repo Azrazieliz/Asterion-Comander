@@ -10,12 +10,55 @@ import java.util.List;
 
 /** Exact text sources, not OCR, Office extraction or a vector-model substitute. */
 final class ProjectSourceText {
-    static final int MAX_BYTES=2*1024*1024;
+    // Java byte arrays/text indices have a representable maximum, not
+    // an owner-facing fixed document-size quota. PDF's separate range
+    // transport budget is not a limit on the general source store.
+    static final int MAX_ARRAY_BYTES=Integer.MAX_VALUE-8;
+    static final int LEGACY_PDF_RANGE_BYTES=2*1024*1024;
+    private static final long SOURCE_RESERVE=64L<<10;
+    static final class ResourceLimit extends IllegalStateException{
+        ResourceLimit(String message){super(message);}
+    }
+    static long availableHeap(){
+        Runtime runtime=Runtime.getRuntime();return Math.max(0,runtime.maxMemory()-(runtime.totalMemory()-runtime.freeMemory()));
+    }
+    static void admitWholeSource(long bytes,long availableHeap){
+        if(bytes<1||bytes>MAX_ARRAY_BYTES)throw new IllegalArgumentException("source_extent");
+        // Actual text decoding, immutable passages, lexical index and
+        // encryption work coexist with the original input on this device.
+        long required=Math.addExact(Math.multiplyExact(bytes,6L),SOURCE_RESERVE);
+        if(required>availableHeap)throw new ResourceLimit("source_memory_budget: requires "+required+" available bytes");
+    }
+    static void admitWholeSource(long bytes){admitWholeSource(bytes,availableHeap());}
+    static void admitIndex(long bytes){
+        if(bytes<1||bytes>MAX_ARRAY_BYTES)throw new IllegalArgumentException("source_index_extent");
+        long required=Math.addExact(Math.multiplyExact(bytes,4L),SOURCE_RESERVE);
+        if(required>availableHeap())throw new ResourceLimit("source_index_memory_budget: requires "+required+" available bytes");
+    }
+    static int readBudget(long availableHeap){
+        return (int)Math.min(MAX_ARRAY_BYTES-1L,Math.max(0,(availableHeap-SOURCE_RESERVE)/10L));
+    }
+    static byte[] read(java.io.InputStream input)throws Exception{
+        if(input==null)throw new java.io.IOException("no_source_stream");
+        int budget=readBudget(availableHeap());
+        if(budget<1)throw new ResourceLimit("source_memory_budget");
+        byte[] raw=input.readNBytes(budget+1);
+        if(raw.length>budget){java.util.Arrays.fill(raw,(byte)0);throw new ResourceLimit("source_memory_budget: original source exceeds currently admitted in-memory input");}
+        return raw;
+    }
+    static boolean validMetadata(int chars,int bytes){return chars>=1&&bytes>=chars&&bytes<=MAX_ARRAY_BYTES;}
+    static int maximumPassages(int chars){
+        if(chars<1)return 0;
+        // Exact passages can adjust by a surrogate pair at either boundary.
+        // This is a conservative structural maximum, not a document quota.
+        return (int)(1L+(chars-1L)/(CHUNK-OVERLAP-2L));
+    }
     private static final int CHUNK=8000,OVERLAP=256;
     final String name,text,digest;
     final int bytes;
     ProjectSourceText(String name,byte[] raw)throws Exception{
-        if(raw==null||raw.length<1||raw.length>MAX_BYTES)throw new IllegalArgumentException("source_size");
+        if(raw==null||raw.length<1)throw new IllegalArgumentException("source_size");
+        admitWholeSource(raw.length);
         if(name==null||name.isBlank()||name.length()>160||name.codePoints().anyMatch(Character::isISOControl))
             throw new IllegalArgumentException("source_name");
         this.name=name;bytes=raw.length;
@@ -37,7 +80,7 @@ final class ProjectSourceText {
     List<Passage> passages(){
         List<Passage> out=new ArrayList<>();
         for(int start=0;start<text.length();){
-            int end=boundary(Math.min(text.length(),start+CHUNK));
+            int end=boundary((int)Math.min((long)text.length(),(long)start+CHUNK));
             out.add(new Passage(start,end,text.substring(start,end)));
             if(end==text.length())break;
             start=boundary(end-OVERLAP);

@@ -18,8 +18,14 @@ public final class ProjectSourceTextTest {
         catch(java.nio.charset.CharacterCodingException expected){}
         try{new ProjectSourceText("bad",new byte[]{0,1,2});throw new AssertionError();}
         catch(IllegalArgumentException expected){}
-        try{new ProjectSourceText("large",new byte[ProjectSourceText.MAX_BYTES+1]);throw new AssertionError();}
-        catch(IllegalArgumentException expected){}
+        String beyondLegacy="a".repeat(2*1024*1024+64)+" exact final source";
+        ProjectSourceText large=new ProjectSourceText("large",beyondLegacy.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        check(large.bytes>2*1024*1024&&large.text.equals(beyondLegacy));
+        ProjectSourceText.admitWholeSource(5L*1024*1024,128L*1024*1024);
+        try{ProjectSourceText.admitWholeSource(5L*1024*1024,1024*1024);throw new AssertionError();}
+        catch(ProjectSourceText.ResourceLimit expected){}
+        byte[] streamed=ProjectSourceText.read(new java.io.ByteArrayInputStream(beyondLegacy.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        check(new String(streamed,java.nio.charset.StandardCharsets.UTF_8).equals(beyondLegacy));
         System.out.println("Exact project source chunks passed");
     }
 }
