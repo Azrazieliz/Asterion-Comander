@@ -133,7 +133,22 @@ final class ControlRepositoryAcquisition {
             JSONObject ref=originalRefs.getJSONObject(i);String module=ref.optString("module",""),path=ref.getString("path");
             if(!module.isEmpty())modules.add(module);if(path.endsWith(".rs"))rustPaths.add(path);
         }
-        validateEntry(entry,modules,rustPaths);
+        if("java".equals(entry.opt("language"))){
+            // Java execution selects the exact retained source-owned signature,
+            // not a string guessed from a file path or a runtime method handle.
+            if(entry.length()!=5||!moduleName(entry.getString("symbol"))||entry.getString("symbol").contains(".")||!moduleName(entry.getString("type")))
+                throw new IllegalArgumentException("Choose a named retained Java value method");
+            boolean found=false;JSONArray units=parent.getJSONObject("result").getJSONArray("units");
+            for(int i=0;i<units.length();i++){
+                JSONObject unit=units.getJSONObject(i);if(!"java".equals(unit.opt("language"))||!"indexed".equals(unit.opt("status"))||!entry.getString("path").equals(unit.opt("path")))continue;
+                JSONArray symbols=unit.getJSONObject("file").optJSONArray("symbols");for(int k=0;symbols!=null&&k<symbols.length();k++){
+                    JSONObject symbol=symbols.getJSONObject(k),signature=symbol.optJSONObject("javaValueSignature");
+                    if(signature!=null&&entry.getString("symbol").equals(symbol.opt("name"))&&entry.getString("type").equals(signature.opt("owner"))&&
+                        entry.getJSONArray("parameterTypes").toString().equals(signature.getJSONArray("parameterTypes").toString()))found=true;
+                }
+            }
+            if(!found)throw new IllegalArgumentException("The exact Java value signature is no longer available in this repository index");
+        }else validateEntry(entry,modules,rustPaths);
         JSONObject execution=new JSONObject();
         for(String field:new String[]{"retainedRepository","ownerRepositoryPermission","project","repositoryId","repositoryRevision","repositoryReferences","repositoryBytes","largestRepositorySourceBytes","sourceDependencies"})
             execution.put(field,request.get(field));

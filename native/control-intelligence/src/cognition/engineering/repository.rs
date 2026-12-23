@@ -805,6 +805,7 @@ fn shift_lines(node: &mut Value, lines: u64) {
 }
 pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     if request["entry"]["language"]=="rust"{return super::rust_repository::import(request,cancel);}
+    if request["entry"]["language"]=="java"{return crate::reasoning::source::java_values::import(request,cancel);}
     let snapshot = required(request, "snapshot")?;
     let repository = nonempty(snapshot, "repositoryId")?;
     let revision = nonempty(snapshot, "revision")?;
@@ -1068,17 +1069,17 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             ||(state.cursor<manifest.len()&&state.link_cursor!=0){
             return Err("E_REVISION: repository index continuation inputs changed".into());
         }
-        if state.structural_profile==0{
+        if matches!(state.structural_profile,0|2){
             // Old Java/other lexical indexes used line/name symbol IDs and
             // omitted namespaces. Retain the exact source pin; explicitly
             // rebuild incompatible graph work rather than join two profiles.
-            if state.units.iter().any(|unit|!matches!(unit["language"].as_str(),Some("python"|"rust"))){
+            if state.units.iter().any(|unit|if state.structural_profile==0{!matches!(unit["language"].as_str(),Some("python"|"rust"))}else{unit["language"]=="java"}){
                 state.prior_legacy_work=state.prior_legacy_work.saturating_add(state.work);state.cursor=0;state.link_cursor=0;state.units.clear();state.links.clear();state.work=0;
             }
-            state.structural_profile=2;
-        }else if state.structural_profile!=2{return Err("E_REVISION: unsupported repository structural index profile".into());}
+            state.structural_profile=3;
+        }else if state.structural_profile!=3{return Err("E_REVISION: unsupported repository structural index profile".into());}
         state
-    }else{RepositoryIndex{schema:"asterion.control.repository-index/1".into(),repository_id,revision,snapshot_digest,manifest,cursor:0,units:vec![],link_cursor:0,links:vec![],work:0,structural_profile:2,prior_legacy_work:0}};
+    }else{RepositoryIndex{schema:"asterion.control.repository-index/1".into(),repository_id,revision,snapshot_digest,manifest,cursor:0,units:vec![],link_cursor:0,links:vec![],work:0,structural_profile:3,prior_legacy_work:0}};
     let start=state.work;let mut blocker=Value::Null;
     let mut resident=super::resident_bytes(&serde_json::to_value(&state).map_err(|e|e.to_string())?)?.saturating_mul(4).saturating_add(snapshot_bytes);
     while state.work-start<work_grant&&state.cursor<state.manifest.len(){

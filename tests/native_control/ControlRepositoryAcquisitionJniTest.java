@@ -61,8 +61,8 @@ public final class ControlRepositoryAcquisitionJniTest {
             .put("tree",new JSONObject().put("root","objective").put("nodes",new JSONArray().put(entity).put(root)));
     }
     private static void retainedJavaNamespace(ControlCognitionRuntime runtime)throws Exception{
-        var main=source(runtime,"java/app/Main.java",null,"package app;\nimport actual.pkg.\n Service;\nclass Main { int run(){ return Service.resolve(2); } }");
-        var service=source(runtime,"java/source/Service.java",null,"package actual.pkg; class Service { static int resolve(int n){return n;} static long resolve(long n){return n;} }");
+        var main=source(runtime,"java/app/Main.java",null,"package app;\nimport actual.pkg.\n Service;\nclass Main { int run(){ return Service.resolve(2); } static String tag(boolean ready,String name){ final String base=Service.label(ready); if(name.isEmpty()) return base.concat(\"unknown\"); return base+name; } }");
+        var service=source(runtime,"java/source/Service.java",null,"package actual.pkg; public class Service { static int resolve(int n){return n;} static long resolve(long n){return n;} public static String label(boolean on){return on?\"on:\":\"off:\";} }");
         var other=source(runtime,"java/other/Service.java",null,"package other.pkg; class Service { static int resolve(int n){return n;} }");
         String id=runtime.submitRetainedRepository("Repository integration","owner/java-native","java-original",List.of(main,service,other));
         JSONObject result=await(tasks(runtime),id).getJSONObject("result");
@@ -76,6 +76,11 @@ public final class ControlRepositoryAcquisitionJniTest {
         ControlRepositoryEvidence.Admission admission=runtime.reviewedRepository("Repository integration",id,result.getString("snapshotDigest"));
         String observations=admission.evidence().toString();
         check(observations.contains("declares_qualified_type")&&observations.contains("candidate_import_source")&&observations.contains("lexical_source_candidate"),"Reviewed project Knowledge omitted actual Java namespace evidence");
+        JSONObject entry=new JSONObject().put("language","java").put("path",main.path()).put("type","app.Main").put("symbol","tag").put("parameterTypes",new JSONArray().put("boolean").put("String"));
+        String execution=runtime.submitRepositoryExecution(id,result.getString("snapshotDigest"),entry,new JSONObject().put("ready",true).put("name","Nexus"));
+        JSONObject computed=await(tasks(runtime),execution).getJSONObject("result");
+        check("repository-computed".equals(computed.opt("state"))&&"on:Nexus".equals(computed.opt("result"))&&computed.getJSONObject("javaInputProjection").getBoolean("validated"),"Actual JNI Work Java value source computation did not execute the original owned source: "+computed.optJSONObject("blocker"));
+        check(!computed.getBoolean("ambientCodeExecuted")&&!computed.getBoolean("externalEffectsAuthorized"),"Source projection incorrectly authorized ambient operations");
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",service.sourceId()));
         check(!admission.lease().current(),"Revoking a Java source retained its reviewed namespace lease");
     }

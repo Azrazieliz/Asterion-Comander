@@ -24,6 +24,7 @@ pub(super) fn candidate_error(error:String)->String{
 }
 
 pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    if q["entry"]["language"]=="java"{return Err("E_UNSUPPORTED: Java source reconstruction is not yet admitted".into());}
     if q["entry"]["language"]=="rust"{return super::rust_repository::propose(q,cancel);}
     let original=required(q,"snapshot")?;
     let entry=required(q,"entry")?;

@@ -74,6 +74,7 @@ fn expand_sources(state:&mut Value,cursor:u64,total:u64){
     state["phase"]=json!("link");
 }
 pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    if q["entry"]["language"]=="java"{return Err("E_UNSUPPORTED: Java repair workflow requires typed source reconstruction".into());}
     let input_pin=binding(q)?;
     let mut state=if let Some(cursor)=q.get("checkpoint"){
         let state=required(cursor,"state")?;

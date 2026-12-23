@@ -492,3 +492,26 @@ fn repository_index_recovers_exact_java_namespaces_and_distinguishes_overloads_w
     let actual=control_intelligence::dispatch(json!({"operation":"reasoning.analyze_source","files":sources,"memory_bytes":256<<20})).unwrap();
     assert!(actual["calls"].as_array().unwrap().iter().any(|r|r["qualifier"]=="AssistantResearchPlan"&&r["target"]=="query"&&r["javaLexicalScope"]["candidateSymbols"].as_array().is_some_and(|rows|rows.iter().any(|v|v["path"]=="AssistantResearchPlan.java"))));
 }
+
+#[test]
+fn exact_java_value_source_links_across_owned_modules_and_executes_native_control_flow(){
+    let source=json!({"repositoryId":"owner/native-java-values","revision":"original","files":[
+        {"path":"app/Main.java","source":"package app; class Main { static String tag(boolean ready, String name){ final String intro=Labels.prefix(ready); if(name.isEmpty()) return intro.concat(\"unknown\"); return intro+name; } static boolean same(String a,String b){return a==b;} }"},
+        {"path":"app/Labels.java","source":"package app; class Labels { static String prefix(boolean ready){return ready?\"active:\":\"paused:\";} }"},
+        {"path":"other/Labels.java","source":"package other; class Labels { static String prefix(boolean ready){return \"wrong:\";} }"}
+    ]});
+    let entry=json!({"language":"java","path":"app/Main.java","type":"app.Main","symbol":"tag","parameterTypes":["boolean","String"]});
+    let cancel=AtomicBool::new(false);
+    let linked=engineering::execute_cancelable(&json!({"operation":"cognition.engineering.repository.import","snapshot":source,"entry":entry}),&cancel).unwrap();
+    assert_eq!(linked["sourceClosure"].as_array().unwrap().len(),2);assert_eq!(linked["runtimeEquivalenceEstablished"],false);
+    let resume=|mut q:Value|{loop{let r=engineering::execute_cancelable(&q,&cancel).unwrap();if r["complete"]==true{break r;}
+        q["checkpoint"]=r["checkpoint"].clone();}};
+    for (input,expected)in[(json!({"ready":true,"name":"Nexus"}),"active:Nexus"),(json!({"ready":false,"name":""}),"paused:unknown")]{
+        let r=resume(json!({"operation":"cognition.engineering.repository.execute_workflow","snapshot":source,"entry":entry,"input":input,"grant":{"steps":1,"memoryBytes":256<<20}}));
+        assert_eq!(r["state"],"repository-computed","{}",r["blocker"]);assert_eq!(r["result"],expected);assert_eq!(r["ambientCodeExecuted"],false);assert_eq!(r["javaInputProjection"]["validated"],true);
+    }
+    let invalid=resume(json!({"operation":"cognition.engineering.repository.execute_workflow","snapshot":source,"entry":entry,"input":{"ready":true,"name":null}}));
+    assert_eq!(invalid["blocker"]["kind"],"original-input-projection");assert_eq!(invalid["sourceExecutionObserved"],false);
+    let bad=json!({"language":"java","path":"app/Main.java","type":"app.Main","symbol":"same","parameterTypes":["String","String"]});
+    assert!(engineering::execute_cancelable(&json!({"operation":"cognition.engineering.repository.import","snapshot":source,"entry":bad}),&cancel).is_err());
+}

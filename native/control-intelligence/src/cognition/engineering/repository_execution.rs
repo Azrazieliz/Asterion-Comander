@@ -50,6 +50,12 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 "complete":true,"objectiveComplete":false,"blocked":true,"blocker":{"kind":"source-linkage","detail":error},
                 "sourceExecutionObserved":false,"ambientCodeExecuted":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"generalEngineeringQualified":false})),
         };
+        if q["entry"]["language"]=="java"{
+            match crate::reasoning::source::java_values::validate_input(&linked["originalEntryBinding"],required(q,"input")?){
+                Ok(profile)=>state["javaInputProjection"]=profile,
+                Err(error)=>return Ok(json!({"schema":"asterion.control.repository-source-execution/1","state":"repository-computation-unresolved","complete":true,"objectiveComplete":false,"blocked":true,"blocker":{"kind":"original-input-projection","detail":error},"sourceExecutionObserved":false,"ambientCodeExecuted":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"generalEngineeringQualified":false})),
+            }
+        }
         analysis::pure_closed(&linked["program"])?;
         state["identity"]=json!({"snapshotDigest":linked["snapshotDigest"],"closureDigest":linked["closureDigest"],"programDigest":linked["programDigest"],
             "entry":q["entry"],"sourceClosure":linked["sourceClosure"]});
@@ -69,7 +75,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let complete=result["state"]=="completed";
     Ok(json!({"schema":"asterion.control.repository-source-execution/1","state":if complete{"repository-computed"}else{"repository-computation-unresolved"},
         "complete":true,"objectiveComplete":complete,"blocked":!complete,"identity":state["identity"],
-        "result":result["result"],"receipt":result["receipt"],"blocker":result["blocker"],"sourceExecutionObserved":complete,"rustInputProjection":state["rustInputProjection"],
+        "result":result["result"],"receipt":result["receipt"],"blocker":result["blocker"],"sourceExecutionObserved":complete,"rustInputProjection":state["rustInputProjection"],"javaInputProjection":state["javaInputProjection"],
         "scope":"original source-linked pure native program; no host-language runtime equivalence or publication",
         "ambientCodeExecuted":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"generalEngineeringQualified":false,
         "progress":{"stage":"complete","nativeStepsTotal":state["nativeSteps"]}}))

@@ -19,6 +19,7 @@ fn suspended(state:&Value,blocker:Value)->Result<Value,String>{
         "progress":{"stage":state["phase"],"quanta":state["quanta"]},"externalEffectsAuthorized":false,"activationAuthorized":false}))
 }
 pub(crate) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    if q["entry"]["language"]=="java"{return Err("E_UNSUPPORTED: Java concept acquisition requires retained input projection across successors".into());}
     if q.get("candidates").is_some(){return Err("E_SCOPE: original repository grounding constructs its candidate from exact source only".into());}
     let model=match q.get("model"){
         Some(model)=>model.clone(),
