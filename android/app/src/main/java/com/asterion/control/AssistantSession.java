@@ -449,11 +449,27 @@ final class AssistantSession {
             try{
                 nativeRequests.begin(request);
                 ControlAssistantMemory.ProjectSearch retrieved=null;
+                boolean semanticHints=false;
                 if(automaticLookup){
-                    try{retrieved=ControlAssistantMemory.projectSourceEvidence(app,project,admittedPrompt,request);}
-                    catch(InterruptedException stopped){throw stopped;}
-                    catch(Exception unavailable){retrieved=new ControlAssistantMemory.ProjectSearch("","unavailable",java.util.List.of());}
+                    try{
+                        retrieved=ControlAssistantMemory.projectSourceEvidence(app,project,admittedPrompt,request);
+                        // If lexical retrieval found no document hit in a
+                        // project that has source passages, ask the actual
+                        // acquired native model for exact semantic terms.
+                        // Preserve the original user question for reasoning.
+                        if(!reviewedFollowup&&retrieved.passages().isEmpty()&&"all project passages".equals(retrieved.coverage())){
+                            String hint=ControlCognitionRuntime.get(app).projectRetrievalQuery(project,target.id,admittedPrompt,
+                                responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0],request::isCancelled);
+                            if(!hint.isBlank()){
+                                ControlAssistantMemory.ProjectSearch interpreted=ControlAssistantMemory.projectSourceEvidence(app,project,hint,request);
+                                if(!interpreted.passages().isEmpty()){retrieved=interpreted;semanticHints=true;}
+                                else if(!"all project passages".equals(interpreted.coverage()))retrieved=interpreted;
+                            }
+                        }
+                    }catch(InterruptedException stopped){throw stopped;}
+                    catch(Exception unavailable){if(retrieved==null||retrieved.passages().isEmpty())retrieved=new ControlAssistantMemory.ProjectSearch("","unavailable",java.util.List.of());}
                 }
+                final boolean usedSemanticHints=semanticHints;
                 final ControlAssistantMemory.ProjectSearch automaticSources=retrieved;
                 final boolean hasAutomaticSources=automaticSources!=null&&!automaticSources.passages().isEmpty();
                 final String searchCoverage=automaticSources==null?"":automaticSources.coverage();
@@ -557,7 +573,8 @@ final class AssistantSession {
                         if(!stopped){
                             if(!summary.isEmpty())answer+="\n\n"+summary;
                             if(hasAutomaticSources){
-                                answer+="\n\nProject memory: "+automaticSources.passages().size()+" relevant original passage(s) retrieved; "+searchCoverage+" (lexical selection, not complete understanding).";
+                                answer+="\n\nProject memory: "+automaticSources.passages().size()+" relevant original passage(s) retrieved; "+searchCoverage+
+                                    (usedSemanticHints?" (native semantic query hints, exact lexical selection; not complete understanding).":" (lexical selection, not complete understanding).");
                                 for(ControlAssistantMemory.ProjectPassage part:automaticSources.passages())
                                     answer+="\n• "+part.name()+" · UTF-16 ["+part.start()+","+part.end()+") · "+part.digest().substring(0,12);
                             }else if(incompleteRetrieval)answer+="\n\nProject memory retrieval was incomplete this turn.";

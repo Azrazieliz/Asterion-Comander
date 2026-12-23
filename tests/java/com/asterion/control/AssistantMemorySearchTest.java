@@ -47,6 +47,13 @@ public final class AssistantMemorySearchTest {
         String hours=japanese.render();
         require(hours.contains("Memory ID: approved-hours")&&hours.contains(original),"Japanese matching and literal excerpt");
         require(!hours.contains("Memory ID: unrelated"),"unrelated Japanese source");
+        AssistantMemorySearch rawFrench=new AssistantMemorySearch("Quels objets lit Nexus ?");
+        rawFrench.add("semantic-destination","Research","Owner source","read configuration",1,true);
+        require(rawFrench.selectedHits().isEmpty(),"raw surface has no lexical source match");
+        AssistantMemorySearch canonical=new AssistantMemorySearch("read nexus");
+        canonical.add("semantic-destination","Research","Owner source","read configuration",1,true);
+        require(canonical.selectedHits().size()==1&&canonical.selectedHits().get(0).id.equals("semantic-destination"),
+            "canonical native meaning can select an original source unavailable to raw lexical search");
         AssistantMemorySearch mixed=new AssistantMemorySearch("CL-19の état?");
         mixed.add("normalized","Support","receipt","ＣＬ-１９の E\u0301tat est confirmé。",100,true);
         require(mixed.render().contains("ＣＬ-１９の E\u0301tat"),"width and combining accent with exact source");

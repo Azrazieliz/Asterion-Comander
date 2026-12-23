@@ -750,6 +750,38 @@ public final class ControlCognitivePresentation {
         JSONArray args=atom.optJSONArray("arguments");
         return args==null?atom.optJSONArray("args"):args;
     }
+    /** Use only an independently replayed complete native interpretation
+     * as a search hint. Query variables are not literals; source retrieval
+     * does not authorize an action or establish an answer. */
+    static String semanticRetrievalQuery(JSONObject parsed,String modelRevision){
+        if(parsed==null||modelRevision==null||modelRevision.isBlank()||!modelRevision.equals(parsed.opt("modelRevision"))||
+            !"understood".equals(parsed.opt("state"))||!Boolean.TRUE.equals(parsed.opt("completeSearch"))||
+            !Boolean.FALSE.equals(parsed.opt("worldFactsAsserted")))return "";
+        JSONArray readings=parsed.optJSONArray("interpretations");
+        if(readings==null||readings.length()!=1)return "";
+        JSONObject reading=readings.optJSONObject(0),meaning=reading==null?null:reading.optJSONObject("meaning");
+        if(reading==null||!Boolean.TRUE.equals(reading.opt("surfaceReplayed"))||meaning==null||
+            !"query".equals(meaning.opt("act"))||interpretedQuestion(meaning)==null)return "";
+        JSONArray atoms=meaning.optJSONArray("atoms");
+        java.util.LinkedHashSet<String> terms=new java.util.LinkedHashSet<>();
+        for(int i=0;atoms!=null&&i<atoms.length();i++){
+            JSONObject atom=atoms.optJSONObject(i);if(atom==null)return "";
+            terms.add(atom.optString("predicate"));
+            JSONArray args=queryArguments(atom);if(args==null)return "";
+            java.util.ArrayDeque<Object> pending=new java.util.ArrayDeque<>();
+            for(int j=0;j<args.length();j++)if(args.opt(j)!=null)pending.add(args.opt(j));
+            while(!pending.isEmpty()){
+                Object value=pending.removeFirst();
+                if(queryVariable(value)!=null)continue;
+                if(value instanceof String literal&&!literal.isBlank())terms.add(literal);
+                else if(value instanceof Number number)terms.add(number.toString());
+                else if(value instanceof JSONArray array){for(int j=0;j<array.length();j++)if(array.opt(j)!=null)pending.add(array.opt(j));}
+                else if(value instanceof JSONObject object){for(java.util.Iterator<String> keys=object.keys();keys.hasNext();){Object child=object.opt(keys.next());if(child!=null)pending.add(child);}}
+            }
+        }
+        terms.remove("");
+        return String.join(" ",terms);
+    }
     private static String queryVariable(Object value){
         return value instanceof JSONObject variable&&variable.length()==1&&
             variable.opt("var") instanceof String name&&!name.isBlank()?name:null;

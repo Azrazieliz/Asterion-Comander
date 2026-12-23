@@ -48,6 +48,12 @@ public final class ControlProjectKnowledgeJniTest{
         Context context=new Context(Files.createTempDirectory("native-project-knowledge-").toFile());
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
         String project="Native project knowledge";
+        String frenchHint=runtime.projectRetrievalQuery(project,"semantic-retrieval","Quels objets lit Nexus ?","fr",()->false);
+        check(frenchHint.contains("read")&&frenchHint.contains("nexus")&&!frenchHint.contains("object"),
+            "The actual replayed acquired French query did not yield canonical source-search terms: "+frenchHint);
+        check(runtime.projectRetrievalQuery(project,"semantic-retrieval","Utilise Knowledge.","fr",()->false).isEmpty(),
+            "A native goal or unproved interpretation was treated as a read-only query retrieval hint");
+
         JSONObject imported=runtime.execute(new JSONObject().put("operation","source.acquire").put("project",project)
             .put("content","Nexus reads source.").put("title","Original specification.txt").put("uri","fixture:specification")
             .put("retention","project"));

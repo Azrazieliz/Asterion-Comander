@@ -1328,6 +1328,32 @@ public final class ControlCognitionRuntime {
     private JSONObject cognitiveQuantum(JSONObject request)throws Exception{
         updateDeviceHealth();return nativeCall(request,true);
     }
+    /** An optional second relevance pass uses the actual acquired language
+     * model's exact replayed interpretation, not handcrafted synonyms.
+     * It never submits a conversation, provider invocation, learned change
+     * or Work task. A bounded interactive parse that cannot settle is simply
+     * not usable as a semantic search hint. */
+    String projectRetrievalQuery(String project,String conversation,String text,String language,
+                                 java.util.function.BooleanSupplier cancelled)throws Exception{
+        if(cancelled.getAsBoolean())throw new InterruptedException("project_retrieval_cancelled");
+        JSONObject context=nativeCognition.reviewedContext(project,conversation);
+        conversationalCancellation.set(cancelled);
+        try{
+            JSONObject model=context==null?null:context.optJSONObject("model");
+            if(model==null)model=cognitiveQuantum(new JSONObject().put("operation","cognition.language.bootstrap")).getJSONObject("model");
+            if(context!=null&&!model.getString("revision").equals(context.opt("modelRevision")))return "";
+            JSONObject request=new JSONObject().put("operation","cognition.language.parse").put("model",model)
+                .put("text",text).put("requestId","project-retrieval:"+UUID.randomUUID());
+            if(!"auto".equals(language)&&!language.isBlank())request.put("language",language);
+            if("en".equals(language)||"auto".equals(language)||language.isBlank())request.put("editorialReplay",true);
+            long reservation=resourceReservation(request);if(reservation<=0)return "";
+            request.put("memory_bytes",reservation).put("grant",new JSONObject().put("work",20000).put("memoryBytes",reservation/4));
+            JSONObject parsed=cognitiveQuantum(request);
+            if(cancelled.getAsBoolean())throw new InterruptedException("project_retrieval_cancelled");
+            nativeCognition.validateReviewedContextPin(context,project,conversation);
+            return ControlCognitivePresentation.semanticRetrievalQuery(parsed,model.getString("revision"));
+        }finally{conversationalCancellation.remove();}
+    }
     JSONObject converseTransient(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled)throws Exception{
         return converseTransient(original,context,cancelled,java.util.Collections.emptyList());
     }
