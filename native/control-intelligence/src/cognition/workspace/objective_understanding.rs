@@ -175,6 +175,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
             },Err(error)=>return Err(error),
         }
     }
+    if reconsideration.is_none()&&s.objective_catalog.is_null()&&product_dialogue::propose(s,model,semantic,boundary,analyzer_memory,cancel)?{return Ok(());}
     if let Some(prior)=reconsideration{restore_reconsideration(s,&prior)?;return Ok(());}
     if old["acquiredCompoundReceipt"].is_object(){compound::retain_partial(s,old["acquiredCompoundReceipt"].clone())?;return Ok(());}
     // Analysis is useful evidence even without a reviewed capability scope;

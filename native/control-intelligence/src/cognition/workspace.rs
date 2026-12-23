@@ -23,6 +23,7 @@ mod selection;
 mod compound;
 mod semantic_choice;
 mod joint_meaning;
+mod product_dialogue;
 mod paraphrase_feedback;
 mod objective_understanding;
 
@@ -139,6 +140,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     sources.extend(lexical_context::roots(s).map(str::to_owned));
     sources.extend(semantic_choice::roots(s).map(str::to_owned));
     sources.extend(joint_meaning::roots(s).map(str::to_owned));
+    sources.extend(product_dialogue::roots(s).map(str::to_owned));
     sources.extend(objective_understanding::roots(s).map(str::to_owned));
     sources.extend(lexical_context::confirmed_roots(s).map(str::to_owned));
     sources.extend(work_results::roots(s).map(str::to_owned));
@@ -196,7 +198,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     // values. Retain only independently surviving source-backed knowledge.
     if compound::active(s)||s.meaning["act"]=="compound-comprehension"||s.meaning["composition"]=="acquired-compound-goal/1"{s.compound=Value::Null;s.meaning=Value::Null;}
     s.pending=None;s.interpretations=Value::Null;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.experiences.clear();
-    s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;semantic_choice::clear(s);joint_meaning::clear(s);objective_understanding::clear(s);s.objective_parent=None;
+    s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;semantic_choice::clear(s);joint_meaning::clear(s);product_dialogue::clear(s);objective_understanding::clear(s);s.objective_parent=None;
     if s.objective_catalog["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|root|removed.contains(root)){s.objective_catalog=Value::Null;}
     s.learning=adaptation::Learning::default();s.context_learning_receipt=Value::Null;s.paraphrase_receipt=Value::Null;s.paraphrase_parent=None;
     s.context_feedback_parent=None;
@@ -830,6 +832,8 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&objective_understanding::choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&semantic_choice::choose(s,grant)?{return Ok(());}
             if s.pending.is_none()&&joint_meaning::choose(s,grant)?{return Ok(());}
+            if s.pending.is_none()&&product_dialogue::choose(s)?{return Ok(()); }
+            if s.pending.is_none()&&product_dialogue::example(s)?{return Ok(());}
             if s.pending.is_none()&&lexical_context::interpret_pending(s,grant)?{return Ok(());}
             if s.pending.is_none()&&paraphrase_feedback::instruction(s)?{goal_input::clear(s);lexical_context::clear_pending(s);return Ok(());}
             if s.pending.is_none()&&contextual_instruction(s)?{goal_input::clear(s);lexical_context::clear_pending(s);return Ok(());}

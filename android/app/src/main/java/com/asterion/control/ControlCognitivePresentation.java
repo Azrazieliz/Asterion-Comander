@@ -532,6 +532,10 @@ public final class ControlCognitivePresentation {
             }
             message=choices!=null?focus+" "+choices+"\nReply with the choice or its number, for example “option 2”. You don’t need to retype the original request.":
                 focus+" Please restate the request with that reference made explicit.";
+        }else if(("product-architecture-proposed".equals(status)||"product-architecture-direction-recorded".equals(status)||"product-behavior-example-recorded".equals(status)||"product-example-needs-component".equals(status)||"product-example-conflict".equals(status)||"product-example-repeated".equals(status))&&
+            INTERACTION.equals(result.opt("schema"))&&answers!=null&&Boolean.FALSE.equals(answers.opt("architectureEstablished"))&&
+            Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))&&result.opt("answer") instanceof String design&&!design.isBlank()){
+            return new Reply(inertAnswer(design),"unresolved");
         }else if("source-semantic-hypothesis".equals(status)&&"source-semantic-clarification".equals(kind)&&
                 INTERACTION.equals(result.opt("schema"))&&"unresolved".equals(result.opt("state"))&&Boolean.FALSE.equals(result.opt("objectiveComplete"))&&
                 answers!=null&&Boolean.FALSE.equals(answers.opt("meaningEstablished"))&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))){

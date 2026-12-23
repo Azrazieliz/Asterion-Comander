@@ -646,11 +646,31 @@ public final class ControlRepositoryAcquisitionJniTest {
         check(candidate.getJSONObject("independentSelection").getBoolean("independentTransferPassed")&&candidate.getString("revision").matches("[a-f0-9]{64}")&&
             !assessment.getBoolean("canonicalWrite"),"Local independently assessed candidate was not retained without canonical replacement");
     }
+    private static void productDefinitionDialogue(ControlCognitionRuntime runtime)throws Exception{
+        JSONObject request=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project","Product workshop").put("conversation_id","ordinary-new-product-chat").put("language","en");
+        String[] messages={"Design a software product that produces a greeting and presents it with punctuation.","option 1","name=Alice → Hello Alice","name=Ben → Hello Ben","name=Mara → Hello Mara","name=Ren → Hello Ren"};
+        JSONObject latest=null;
+        for(int i=0;i<messages.length;i++){
+            String key="product-dialogue-"+i;
+            latest=runtime.converse(new JSONObject(request.toString()).put("objectiveId",key).put("requestId",key).put("text",messages[i]),()->false);
+            String expected=i==0?"product-architecture-proposed":i==1?"product-architecture-direction-recorded":"product-behavior-example-recorded";
+            JSONObject answers=latest.optJSONObject("answers");
+            check(answers!=null&&expected.equals(answers.opt("status"))&&!answers.getBoolean("externalEffectsAuthorized")&&!answers.getBoolean("architectureEstablished"),"Ordinary product workshop did not reach "+expected+": "+latest.opt("answers")+" / "+latest.opt("blocker")+" / "+latest.opt("answer"));
+        }
+        JSONObject draft=latest.getJSONObject("context").getJSONObject("discourse").getJSONObject("productArchitectureDraft").getJSONObject("body");
+        JSONArray examples=draft.getJSONObject("behaviorExamples").getJSONArray("1");
+        check(examples.length()==4&&"fit".equals(examples.getJSONObject(0).opt("partition"))&&"fit".equals(examples.getJSONObject(1).opt("partition"))&&"candidate-selection".equals(examples.getJSONObject(2).opt("partition"))&&"final-evaluation".equals(examples.getJSONObject(3).opt("partition")),"Original behavior partitions not retained: "+examples);
+        JSONObject declaration=draft.getJSONObject("inferredDeclarations").getJSONObject("1");
+        check("String".equals(declaration.opt("returnType"))&&"String".equals(declaration.getJSONArray("parameters").getJSONObject(0).opt("type"))&&!declaration.getBoolean("independentEvaluationUsedForInference"),"Original value examples did not establish an independent Kotlin interface");
+        java.util.HashSet<String> roots=new java.util.HashSet<>();for(int i=0;i<examples.length();i++)roots.add(examples.getJSONObject(i).getString("sourceRoot"));
+        check(roots.size()==4&&!draft.getJSONObject("decision").getBoolean("sourceChangesAuthorized"),"Review lost separate source identity or authorized an unapproved implementation");
+    }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual Rust JNI library is unavailable");
         Security.addProvider(new ControlRuntimeNativeJniTest.TestProvider());
         Context context=new Context(Files.createTempDirectory("native-repository-index-").toFile());
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
+        if("1".equals(System.getenv("CONTROL_JNI_PRODUCT_DIALOGUE_ONLY"))){productDefinitionDialogue(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","ordinary persistent product definition, owner architecture direction and source-separated new Kotlin interface evidence"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_SOURCE_TRANSFER_ONLY"))){sourceSemanticTransfer(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","three source-confirmed questions, independent held semantic frame acquisition, and original remembered answers"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_JOINT_MEANING_ONLY"))){sourceSemanticQuestion(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","ordinary previously unparsed question to source-grounded meaning clarification and remembered evidence"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_GENERAL_OBJECTIVE_ONLY"))){retainedKotlinRepair(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","source-trained native structural-semantic objective to reviewed repository maintenance and isolated correction"));return;}
