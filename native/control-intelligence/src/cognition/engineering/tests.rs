@@ -889,3 +889,66 @@ fn kotlin_original_test_contracts_drive_native_repair_and_downstream_replay(){
     let source=proposal["patch"]["replacementSource"].as_str().unwrap();assert!(source.contains("fun badge(ready: Boolean): String")&&!source.contains("wrong"));
     assert!(target["detail"]["assessment"].as_array().unwrap().iter().any(|row|row["entry"]==caller&&row["role"]=="relinkedBehavior"&&row["passed"]==true));
 }
+
+#[test]
+fn kotlin_android_declared_architecture_preserves_module_and_source_scope(){
+    let snapshot=json!({"repositoryId":"owner/android-architecture","revision":"exact","files":[
+        {"path":"settings.gradle.kts","source":r#"rootProject.name = "Example"
+include(":app", ":core")
+project(":core").projectDir = file("modules/core")
+"#},
+        {"path":"app/build.gradle.kts","source":r#"plugins {
+ id("com.android.application") version "8.9.0"
+ alias(libs.plugins.kotlin.android)
+}
+android {
+ namespace = "app.ui"
+ compileSdk = 36
+ defaultConfig { minSdk = 26 }
+ buildFeatures { compose = true }
+}
+dependencies {
+ implementation(project(":core"))
+ implementation(libs.androidx.activity.compose)
+}
+"#},
+        {"path":"app/src/Main.kt","source":r#"package app.ui
+import androidx.compose.runtime.Composable
+import androidx.activity.ComponentActivity
+import app.core.format as formatTitle
+class MainActivity : ComponentActivity() {
+ override fun onCreate() { setContent { Screen() } }
+}
+@Composable
+fun Screen() { Text(formatTitle("example")) }
+"#},
+        {"path":"modules/core/Format.kt","source":"package app.core\nfun format(title: String): String = title\n"},
+        {"path":"modules/core/Other.java","source":"package app.other; class Other { static String format(String x){return x;} }"}
+    ]});
+    let mut q=json!({"operation":"cognition.engineering.repository.index","snapshot":snapshot,"grant":{"work":2,"memoryBytes":256<<20}});
+    let mut completed=Value::Null;
+    for _ in 0..100 {let r=execute_cancelable(&q,&stop()).unwrap();if r["complete"]==true{completed=r;break;}q["checkpoint"]=r["checkpoint"].clone();}
+    assert_eq!(completed["state"],"indexed","{completed}");
+    let units=completed["units"].as_array().unwrap();
+    let unit=|path:&str| units.iter().find(|u|u["path"]==path).unwrap();
+    let settings=unit("settings.gradle.kts")["file"]["gradleStructure"]["declarations"].as_array().unwrap();
+    assert!(settings.iter().any(|r|r["kind"]=="included-project"&&r["module"]==":core"));
+    assert!(settings.iter().any(|r|r["kind"]=="project-directory"&&r["module"]==":core"&&r["value"]["path"]=="modules/core"));
+    let build=unit("app/build.gradle.kts")["file"]["gradleStructure"]["declarations"].as_array().unwrap();
+    assert!(build.iter().any(|r|r["kind"]=="plugin"&&r["plugin"]["id"]=="com.android.application"));
+    assert!(build.iter().any(|r|r["name"]=="namespace"&&r["value"]["value"]=="app.ui"));
+    assert!(build.iter().any(|r|r["name"]=="compose"&&r["value"]["value"]==true));
+    assert!(build.iter().any(|r|r["kind"]=="dependency"&&r["dependency"]["module"]==":core"));
+    assert!(build.iter().all(|r|r["buildExecutionObserved"]==false));
+    let main=unit("app/src/Main.kt");let symbols=main["file"]["symbols"].as_array().unwrap();
+    let screen=symbols.iter().find(|r|r["name"]=="Screen").unwrap();
+    assert!(screen["kotlinAnnotations"].as_array().unwrap().iter().any(|r|r["qualifiedName"]=="androidx.compose.runtime.Composable"),"{screen}");
+    let activity=symbols.iter().find(|r|r["name"]=="MainActivity").unwrap();
+    assert!(activity["kotlinSupertypes"].as_array().unwrap().iter().any(|r|r["qualifiedName"]=="androidx.activity.ComponentActivity"),"{activity}");
+    let links=completed["links"].as_array().unwrap();
+    let alias=links.iter().find(|r|r["target"]=="formatTitle").unwrap();
+    assert_eq!(alias["kotlinLexicalScope"]["candidateSymbols"][0]["path"],"modules/core/Format.kt","{alias}");
+    assert_eq!(alias["kotlinLexicalScope"]["candidateSymbols"].as_array().unwrap().len(),1);
+    assert!(links.iter().any(|r|r["target"]=="setContent"&&r["path"]=="app/src/Main.kt"));
+    assert_eq!(completed["ambientCodeExecuted"],false);
+}

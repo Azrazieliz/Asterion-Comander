@@ -995,6 +995,8 @@ struct RepositoryIndex {
     work:u64,
     #[serde(default)] structural_profile:u8,
     #[serde(default)] prior_legacy_work:u64,
+    #[serde(default)] kotlin_reindex:Vec<usize>,
+    #[serde(default)] reindexed_units:u64,
 }
 fn source_language(path:&str)->&str{
     match path.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str(){
@@ -1007,7 +1009,7 @@ fn index_links(unit:&Value)->impl Iterator<Item=(&'static str,&Value)>{
     unit["calls"].as_array().into_iter().flatten().map(|r|("call-site",r))
         .chain(unit["dependencies"].as_array().into_iter().flatten().map(|r|("import",r)))
 }
-fn indexed_import(manifest:&[Value],row:&Value,unit:&Value,java:&crate::reasoning::source::JavaSourceIndex)->Value{
+fn indexed_import(manifest:&[Value],row:&Value,unit:&Value,java:&crate::reasoning::source::JavaSourceIndex,kotlin:&crate::reasoning::source::kotlin::KotlinSourceIndex)->Value{
     let mut candidates=BTreeSet::new();
     if unit["language"]=="python"{
         let current=unit["module"].as_str();let specified=row["module"].as_str().unwrap_or("");
@@ -1023,7 +1025,7 @@ fn indexed_import(manifest:&[Value],row:&Value,unit:&Value,java:&crate::reasonin
                 }
             }
         }
-    }else if unit["language"]=="java"{candidates=java.import_paths(row);}
+    }else if unit["language"]=="java"{candidates=java.import_paths(row);}else if unit["language"]=="kotlin"{candidates=kotlin.import_paths(row);}
     json!({"kind":"import","path":row["path"],"line":row["line"],"target":row["target"],
         "candidateSourcePaths":candidates,"resolution":if candidates.is_empty(){"unresolved"}else if candidates.len()==1{"source-candidate"}else{"ambiguous"},
         "runtimeBindingEstablished":false})
@@ -1064,7 +1066,8 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if state.schema!="asterion.control.repository-index/1"||state.snapshot_digest!=snapshot_digest||state.manifest!=manifest
             ||state.repository_id!=repository_id||state.revision!=revision||state.cursor>manifest.len()
             ||state.units.len()!=state.cursor||state.links.len()!=state.link_cursor
-            ||state.work!=state.cursor.saturating_add(state.link_cursor) as u64
+            ||state.work!=(state.cursor.saturating_add(state.link_cursor) as u64).saturating_add(state.reindexed_units)
+            ||state.kotlin_reindex.windows(2).any(|pair|pair[0]>=pair[1])||state.kotlin_reindex.iter().any(|&i|i>=state.cursor)
             ||state.units.iter().zip(&state.manifest).any(|(unit,pin)|unit["path"]!=pin["path"]||unit["sourceSha256"]!=pin["sourceSha256"]||unit["language"]!=pin["language"]||unit["module"]!=pin["module"])
             ||state.link_cursor>state.units.iter().map(|u|index_links(u).count()).sum::<usize>()
             ||(state.cursor<manifest.len()&&state.link_cursor!=0){
@@ -1075,15 +1078,34 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             // omitted namespaces. Retain the exact source pin; explicitly
             // rebuild incompatible graph work rather than join two profiles.
             if state.units.iter().any(|unit|if state.structural_profile==0{!matches!(unit["language"].as_str(),Some("python"|"rust"))}else{unit["language"]=="java"}){
-                state.prior_legacy_work=state.prior_legacy_work.saturating_add(state.work);state.cursor=0;state.link_cursor=0;state.units.clear();state.links.clear();state.work=0;
+                state.prior_legacy_work=state.prior_legacy_work.saturating_add(state.work);state.cursor=0;state.link_cursor=0;state.units.clear();state.links.clear();state.work=0;state.kotlin_reindex.clear();state.reindexed_units=0;
             }
             state.structural_profile=3;
-        }else if state.structural_profile!=3{return Err("E_REVISION: unsupported repository structural index profile".into());}
+        }
+        if state.structural_profile==3{
+            state.kotlin_reindex=state.units.iter().enumerate().filter(|(_,unit)|unit["language"]=="kotlin"&&unit["file"]["kotlinSemanticProfile"]!=2).map(|(i,_)|i).collect();
+            if !state.kotlin_reindex.is_empty(){state.prior_legacy_work=state.prior_legacy_work.saturating_add(state.link_cursor as u64);state.work=state.work.saturating_sub(state.link_cursor as u64);state.link_cursor=0;state.links.clear();}
+            state.structural_profile=4;
+        }else if state.structural_profile!=4{return Err("E_REVISION: unsupported repository structural index profile".into());}
         state
-    }else{RepositoryIndex{schema:"asterion.control.repository-index/1".into(),repository_id,revision,snapshot_digest,manifest,cursor:0,units:vec![],link_cursor:0,links:vec![],work:0,structural_profile:3,prior_legacy_work:0}};
-    let start=state.work;let mut blocker=Value::Null;
+    }else{RepositoryIndex{schema:"asterion.control.repository-index/1".into(),repository_id,revision,snapshot_digest,manifest,cursor:0,units:vec![],link_cursor:0,links:vec![],work:0,structural_profile:4,prior_legacy_work:0,kotlin_reindex:vec![],reindexed_units:0}};
+    let start=state.work;let reindexed_before=state.reindexed_units;let mut blocker=Value::Null;
     let mut resident=super::resident_bytes(&serde_json::to_value(&state).map_err(|e|e.to_string())?)?.saturating_mul(4).saturating_add(snapshot_bytes);
-    while state.work-start<work_grant&&state.cursor<state.manifest.len(){
+    // Only the incompatible Kotlin units are reacquired; previously
+    // observed Python/Rust/Java and other unit graphs remain untouched.
+    while state.work-start<work_grant&&!state.kotlin_reindex.is_empty(){
+        if cancel.load(Ordering::Acquire){blocker=json!({"kind":"interrupted"});break;}
+        let idx=state.kotlin_reindex[0];let pin=&state.manifest[idx];let path=pin["path"].as_str().unwrap();let source=ordered[path]["source"].as_str().unwrap();let available=memory.saturating_sub(resident);
+        if (source.len()as u64).saturating_mul(64)>available{blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add((source.len()as u64).saturating_mul(64))});break;}
+        let result=crate::reasoning::execute_cancelable(&json!({"operation":"reasoning.analyze_source","files":[{"path":path,"source":source,"language":"kotlin","revision":state.revision}],"memory_bytes":available}),cancel);
+        let unit=match result{Ok(result)=>{let file=&result["files"][0];if file["source_sha256"]!=pin["sourceSha256"]||file["path"]!=pin["path"]{return Err("E_INTEGRITY: Kotlin reindex source receipt changed".into());}
+            json!({"path":path,"module":pin["module"],"language":"kotlin","sourceSha256":pin["sourceSha256"],"status":"indexed","file":file,"calls":result["calls"],"dependencies":result["dependencies"]})},
+            Err(e) if e.starts_with("E_CANCELLED:")=>{blocker=json!({"kind":"interrupted"});break;},Err(e) if e.starts_with("E_RESOURCE:")=>{blocker=json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":e});break;},
+            Err(e)=>json!({"path":path,"module":pin["module"],"language":"kotlin","sourceSha256":pin["sourceSha256"],"status":"unresolved","detail":e,"calls":[],"dependencies":[]})};
+        let retained=super::resident_bytes(&unit)?.saturating_mul(4);if retained>available{blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(retained)});break;}
+        resident=resident.saturating_sub(super::resident_bytes(&state.units[idx])?.saturating_mul(4)).saturating_add(retained);state.units[idx]=unit;state.kotlin_reindex.remove(0);state.reindexed_units=state.reindexed_units.checked_add(1).ok_or("E_RESOURCE: Kotlin reindex count")?;state.work=state.work.checked_add(1).ok_or("E_RESOURCE: repository index work counter")?;
+    }
+    while blocker.is_null()&&state.kotlin_reindex.is_empty()&&state.work-start<work_grant&&state.cursor<state.manifest.len(){
         if cancel.load(Ordering::Acquire){blocker=json!({"kind":"interrupted"});break;}
         let pin=&state.manifest[state.cursor];let path=pin["path"].as_str().unwrap();let language=pin["language"].as_str().unwrap();
         let source=ordered[path]["source"].as_str().unwrap();
@@ -1104,15 +1126,15 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         resident=resident.saturating_add(retained);state.units.push(unit);state.cursor+=1;state.work=state.work.checked_add(1).ok_or("E_RESOURCE: repository index work counter")?;
     }
     let total_links=state.units.iter().map(|unit|index_links(unit).count()).sum::<usize>();
-    let java_bytes=state.units.iter().filter(|u|u["language"]=="java").try_fold(0u64,|sum,u|Ok::<u64,String>(sum.saturating_add(super::resident_bytes(&u["file"]["javaNamespace"])?.saturating_mul(4)).saturating_add((u["file"]["symbols"].as_array().map_or(0,Vec::len)as u64).saturating_mul(768))))?;
+    let java_bytes=state.units.iter().filter(|u|u["language"]=="java"||u["language"]=="kotlin").try_fold(0u64,|sum,u|Ok::<u64,String>(sum.saturating_add(super::resident_bytes(&u["file"][if u["language"]=="java"{"javaNamespace"}else{"kotlinNamespace"}])?.saturating_mul(4)).saturating_add((u["file"]["symbols"].as_array().map_or(0,Vec::len)as u64).saturating_mul(768))))?;
     let index_bytes=(total_links as u64).saturating_mul(40).saturating_add(state.units.iter()
         .map(|unit|unit["file"]["symbols"].as_array().map_or(0,Vec::len) as u64)
         .sum::<u64>().saturating_mul(384)).saturating_add(java_bytes);
-    if blocker.is_null()&&state.cursor==state.manifest.len()&&state.link_cursor<total_links&&state.work-start<work_grant
+    if blocker.is_null()&&state.kotlin_reindex.is_empty()&&state.cursor==state.manifest.len()&&state.link_cursor<total_links&&state.work-start<work_grant
         &&resident.saturating_add(index_bytes)>memory{
         blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(index_bytes)});
     }
-    if blocker.is_null()&&state.cursor==state.manifest.len()&&state.link_cursor<total_links&&state.work-start<work_grant{
+    if blocker.is_null()&&state.kotlin_reindex.is_empty()&&state.cursor==state.manifest.len()&&state.link_cursor<total_links&&state.work-start<work_grant{
         // Recreated from admitted exact unit graphs, not a mutable checkpoint
         // cache. A call site's candidate set remains syntactic, not dispatch proof.
         let mut symbols:BTreeMap<String,Vec<Value>>=BTreeMap::new();
@@ -1124,13 +1146,15 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             }
         }
         let java=crate::reasoning::source::JavaSourceIndex::new(state.units.iter().map(|u|&u["file"]));
+        let kotlin=crate::reasoning::source::kotlin::KotlinSourceIndex::new(state.units.iter().map(|u|&u["file"]));
         let rows=state.units.iter().flat_map(|u|index_links(u).map(move |(kind,row)|(u,kind,row))).collect::<Vec<_>>();
         while state.work-start<work_grant&&state.link_cursor<total_links{
             if cancel.load(Ordering::Acquire){blocker=json!({"kind":"interrupted"});break;}
             let (unit,kind,row)=rows[state.link_cursor];
-            let link=if kind=="import"{indexed_import(&state.manifest,row,unit,&java)}else{
+            let link=if kind=="import"{indexed_import(&state.manifest,row,unit,&java,&kotlin)}else{
                 let target=row["target"].as_str().unwrap_or("");
-                let candidates=symbols.get(target).map(Vec::as_slice).unwrap_or(&[]);
+                let kotlin_scope=if unit["language"]=="kotlin"{kotlin.call_scope(unit["path"].as_str().unwrap_or(""),row)}else{Value::Null};
+                let candidates=if unit["language"]=="kotlin"{kotlin_scope["candidateSymbols"].as_array().map(Vec::as_slice).unwrap_or(&[])}else{symbols.get(target).map(Vec::as_slice).unwrap_or(&[])};
                 let staged=(candidates.len() as u64).saturating_mul(1536);
                 if resident.saturating_add(index_bytes).saturating_add(staged)>memory{
                     blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(index_bytes).saturating_add(staged)});
@@ -1138,7 +1162,7 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 }
                 let mut link=json!({"kind":"call-site","path":row["path"],"line":row["line"],"caller":row["caller"],"target":target,
                     "qualifier":row["qualifier"],"candidateSymbols":candidates,"resolution":if candidates.is_empty(){"unresolved"}else if candidates.len()==1{"candidate"}else{"ambiguous"},"runtimeBindingEstablished":false});
-                let scope=java.call_scope(unit["path"].as_str().unwrap_or(""),row);if !scope.is_null(){link["javaLexicalScope"]=scope;}link
+                let scope=java.call_scope(unit["path"].as_str().unwrap_or(""),row);if !scope.is_null(){link["javaLexicalScope"]=scope;}if !kotlin_scope.is_null(){link["kotlinLexicalScope"]=kotlin_scope;}link
             };
             let retained=super::resident_bytes(&link)?.saturating_mul(4);
             let required=resident.saturating_add(index_bytes).saturating_add(retained);
@@ -1146,10 +1170,10 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             resident=resident.saturating_add(retained);state.links.push(link);state.link_cursor+=1;state.work=state.work.checked_add(1).ok_or("E_RESOURCE: repository index work counter")?;
         }
     }
-    let complete=state.cursor==state.manifest.len()&&state.link_cursor==total_links;
+    let complete=state.kotlin_reindex.is_empty()&&state.cursor==state.manifest.len()&&state.link_cursor==total_links;
     let unresolved=state.units.iter().filter(|u|u["status"]!="indexed").count();
     let progress=json!({"filesProcessed":state.cursor,"filesTotal":state.manifest.len(),"linksProcessed":state.link_cursor,"linksDiscovered":total_links,
-        "workThisGrant":state.work-start,"workTotal":state.work,"previousWorkReplayed":0,"priorLegacyIndexWorkDiscarded":state.prior_legacy_work,"structuralProfile":state.structural_profile,"unresolvedUnits":unresolved});
+        "workThisGrant":state.work-start,"workTotal":state.work,"previousWorkReplayed":state.reindexed_units-reindexed_before,"kotlinUnitsReindexed":state.reindexed_units,"pendingKotlinReindex":state.kotlin_reindex.len(),"priorLegacyIndexWorkDiscarded":state.prior_legacy_work,"structuralProfile":state.structural_profile,"unresolvedUnits":unresolved});
     let mut result=json!({"state":if complete{"indexed"}else{"suspended"},"complete":complete,"objectiveComplete":complete&&unresolved==0,
         "repositoryId":state.repository_id,"revision":state.revision,"snapshotDigest":state.snapshot_digest,"sourceManifest":state.manifest,
         "progress":progress,"blocker":blocker,"repositoryIdentityAuthenticatedByThisOperation":false,"ambientCodeExecuted":false,

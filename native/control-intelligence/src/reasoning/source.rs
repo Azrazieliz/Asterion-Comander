@@ -5,6 +5,7 @@ mod java;
 mod rust;
 pub(crate) mod java_values;
 pub(crate) mod kotlin;
+mod gradle_kotlin;
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -253,11 +254,13 @@ fn symbols(
     let mut out = Vec::new();
     let mut declared = BTreeSet::new();
     for i in 0..t.len() {
+        if language=="kotlin"&&t[i].word=="enum"&&t.get(i+1).is_some_and(|tok|tok.word=="class"){continue;}
         if language=="java"&&i>0&&t[i].word=="class"&&t[i-1].word=="."{continue;} // class literal, not a declaration
         let kind = match t[i].word.as_str() {
             "fn" | "def" => "function",
             "fun" if language=="kotlin"=>"function",
             "class" => "class",
+            "object" if language=="kotlin"=>"object",
             "interface" => "interface",
             "struct" => "struct",
             "enum" => "enum",
@@ -719,7 +722,8 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
         }
         if language=="kotlin"{
             let memory=request["memory_bytes"].as_u64().unwrap_or(64<<20);
-            let (unit,mut observed_calls,mut observed_imports)=kotlin::analyze(source,path,file.get("revision"),memory,cancel)?;
+            let (mut unit,mut observed_calls,mut observed_imports)=kotlin::analyze(source,path,file.get("revision"),memory,cancel)?;
+            if path.ends_with(".gradle.kts"){unit["gradleStructure"]=gradle_kotlin::analyze(source,path,cancel)?;}
             file_results.push(unit);calls.append(&mut observed_calls);dependencies.append(&mut observed_imports);continue;
         }
         let ts = tokens(source, &language, cancel)?;

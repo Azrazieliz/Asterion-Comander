@@ -409,6 +409,21 @@ public final class ControlRepositoryAcquisitionJniTest {
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",core.sourceId()));
         check(!reviewed.lease().current()&&!source.lease().current(),"Revoked original Kotlin source retained executable evidence");
     }
+    private static void retainedKotlinAndroidStructure(ControlCognitionRuntime runtime)throws Exception{
+        var settings=source(runtime,"settings.gradle.kts","","rootProject.name = \"Example\"\ninclude(\":app\", \":core\")\n");
+        var build=source(runtime,"app/build.gradle.kts","","plugins { id(\"com.android.application\") }\nandroid {\n namespace = \"app.ui\"\n compileSdk = 36\n buildFeatures { compose = true }\n}\ndependencies { implementation(project(\":core\")) }\n");
+        var main=source(runtime,"app/src/Main.kt","","package app.ui\nimport androidx.compose.runtime.Composable\nimport androidx.activity.ComponentActivity\nimport app.core.format as formatTitle\nclass MainActivity : ComponentActivity() { fun onCreate() { setContent { Screen() } } }\n@Composable\nfun Screen() { Text(formatTitle(\"example\")) }\n");
+        var core=source(runtime,"core/Format.kt","","package app.core\nfun format(title: String): String = title\n");
+        var work=tasks(runtime);String index=runtime.submitRetainedRepository("Repository integration","owner/android-kotlin-app","declared-original",List.of(settings,build,main,core));
+        JSONObject indexed=await(work,index).getJSONObject("result");
+        check(indexed.getBoolean("complete")&&indexed.getJSONObject("progress").getInt("structuralProfile")==4,"Native Android structure did not finish exact source indexing");
+        var reviewed=runtime.reviewedRepository("Repository integration",index,indexed.getString("snapshotDigest"));
+        String evidence=reviewed.evidence().toString();
+        check(evidence.contains("gradle_android_setting")&&evidence.contains("gradle_project_dependency")&&evidence.contains("gradle_includes_module"),"Original Gradle module and Android declarations did not reach reviewed Work evidence");
+        check(evidence.contains("kotlin_declared_annotation")&&evidence.contains("androidx.compose.runtime.Composable")&&evidence.contains("kotlin_declared_supertype")&&evidence.contains("ComponentActivity"),"Kotlin original UI and activity declaration relationships did not reach Work evidence");
+        check(evidence.contains("kotlin_declared_invocation")&&evidence.contains("formatTitle")&&evidence.contains("setContent"),"Actual Kotlin calls did not reach Work evidence");
+        check(!indexed.getBoolean("runtimeBindingEstablished")&&!indexed.getBoolean("ambientCodeExecuted"),"Source-only architecture incorrectly granted runtime effects");
+    }
     private static void retainedKotlinRepair(ControlCognitionRuntime runtime)throws Exception{
         var badge=source(runtime,"src/main/kotlin/app/Badge.kt","","package app\nfun badge(ready: Boolean): String = \"wrong\"\n");
         var reference=source(runtime,"src/main/kotlin/app/Reference.kt","","package app\nfun reference(ready: Boolean): String = if (ready) \"ready\" else \"idle\"\n");
@@ -435,7 +450,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         Security.addProvider(new ControlRuntimeNativeJniTest.TestProvider());
         Context context=new Context(Files.createTempDirectory("native-repository-index-").toFile());
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
-        retainedKotlinSource(runtime);retainedKotlinRepair(runtime);
+        retainedKotlinSource(runtime);retainedKotlinRepair(runtime);retainedKotlinAndroidStructure(runtime);
         if("1".equals(System.getenv("CONTROL_JNI_KOTLIN_REPOSITORY_ONLY"))){System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("scope","retained Kotlin original source execution and acquisition").put("androidDeviceExecuted",false).put("generalRepositoryQualified",false));return;}
         retainedJavaNamespace(runtime);
         if("1".equals(System.getenv("CONTROL_JNI_JAVA_REPOSITORY_ONLY"))){

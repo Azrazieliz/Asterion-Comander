@@ -4,6 +4,8 @@
 use super::{Token,tokens,pairs,symbol,symbols};
 mod contracts;
 mod emit;
+mod index;
+pub(crate) use index::Index as KotlinSourceIndex;
 pub(crate) use contracts::scan as contract_cases;
 pub(crate) use emit::emit;
 use crate::cognition::engineering::{digest,program,analyze_program,nonempty,required,resident_bytes};
@@ -74,6 +76,33 @@ fn declarations(t:&[Token],p:&BTreeMap<usize,usize>)->Vec<Decl>{
     }out
 }
 fn metadata(d:&Decl,ns:&Namespace)->Option<Value>{let sig=d.sig.as_ref().filter(|s|s.admitted)?;Some(json!({"package":ns.package,"parameterTypes":sig.params.iter().map(|(_,ty)|ty.name()).collect::<Vec<_>>(),"parameters":sig.params.iter().map(|(name,ty)|json!({"name":name,"type":ty.name()})).collect::<Vec<_>>(),"returnType":sig.result.map(Ty::name),"topLevel":d.top,"bodyLowered":false}))}
+fn declared_name(ns:&Namespace,written:&str)->(Option<String>,&'static str){
+    let first=written.split('.').next().unwrap_or("");let suffix=written.strip_prefix(first).unwrap_or("");let imports=ns.imports.iter().filter(|(target,alias,wildcard)|!*wildcard&&alias.as_deref().unwrap_or_else(||target.rsplit('.').next().unwrap_or(""))==first).map(|(target,_,_)|format!("{target}{suffix}")).collect::<BTreeSet<_>>();
+    if imports.len()==1{return (imports.into_iter().next(),"explicit-import");}if imports.is_empty()&&written.contains('.')&&first.chars().next().is_some_and(char::is_lowercase){return(Some(written.into()),"written-qualified");}(None,"unresolved")
+}
+fn annotations(t:&[Token],p:&BTreeMap<usize,usize>,start:usize,ns:&Namespace)->Vec<Value>{
+    let mut result=vec![];let mut cursor=start;
+    loop{while cursor>0&&matches!(word(t,cursor-1),"public"|"private"|"internal"|"protected"|"override"|"abstract"|"open"|"final"|"suspend"|"inline"|"data"|"sealed"){cursor-=1;}
+        if cursor==0{break;}let end=cursor;let arguments=word(t,cursor-1)==")";if arguments{let Some(open)=p.get(&(cursor-1))else{break;};cursor=*open;}
+        let name_end=cursor;if cursor==0||!t[cursor-1].identifier{break;}cursor-=1;while cursor>=2&&word(t,cursor-1)=="."&&t[cursor-2].identifier{cursor-=2;}
+        let written=t[cursor..name_end].iter().map(|t|t.word.as_str()).collect::<String>();let use_site=if cursor>=2&&word(t,cursor-1)==":"&&t[cursor-2].identifier{let site=t[cursor-2].word.clone();cursor-=2;Some(site)}else{None};
+        if cursor==0||word(t,cursor-1)!="@"{break;}cursor-=1;let(qualified,resolution)=declared_name(ns,&written);
+        result.push(json!({"writtenName":written,"qualifiedName":qualified,"resolution":resolution,"useSite":use_site,"argumentsPresent":arguments,"startByte":t[cursor].byte,"endByte":t[end-1].end,"runtimeBindingEstablished":false}));
+    }result.reverse();result
+}
+fn supertypes(t:&[Token],p:&BTreeMap<usize,usize>,s:&super::Symbol,ns:&Namespace)->Vec<Value>{
+    let mut at=s.index+1;let end=s.body.unwrap_or(s.end+1);let mut out=vec![];
+    if word(t,at)=="<"{let mut depth=1usize;at+=1;while at<end&&depth>0{match word(t,at){"<"=>depth+=1,">"=>depth-=1,_=>{}}at+=1;}}
+    if word(t,at)=="("{let Some(close)=p.get(&at)else{return out;};at=close+1;}
+    if word(t,at)!=":"{return out;}at+=1;
+    while at<end&&t[at].identifier{let start=at;let mut written=t[at].word.clone();at+=1;while at+1<end&&word(t,at)=="."&&t[at+1].identifier{written.push('.');written.push_str(&t[at+1].word);at+=2;}
+        let(qualified,resolution)=declared_name(ns,&written);let last=at-1;
+        if word(t,at)=="<"{let mut depth=1usize;at+=1;while at<end&&depth>0{match word(t,at){"<"=>depth+=1,">"=>depth-=1,_=>{}}at+=1;}}
+        if word(t,at)=="("{let Some(close)=p.get(&at)else{break;};at=close+1;}
+        out.push(json!({"writtenName":written,"qualifiedName":qualified,"resolution":resolution,"startByte":t[start].byte,"endByte":t[last].end,"runtimeBindingEstablished":false}));
+        if word(t,at)!=","{break;}at+=1;
+    }out
+}
 /// Exact source declaration, owner and scope observation for repository
 /// discovery. Native value lowering is separately performed on selected
 /// reached original source, not claimed by this metadata.
@@ -87,17 +116,19 @@ pub(super) fn analyze(source:&str,path:&str,revision:Option<&Value>,memory:u64,c
     let mut rows=vec![];let mut calls=vec![];let mut deps=vec![];
     for s in &found{check(cancel)?;let parent=found.iter().filter(|p|p.id!=s.id&&p.start<s.start&&s.end<=p.end).min_by_key(|p|p.end-p.start);
         let mut row=json!({"id":s.id,"name":s.name,"kind":s.kind,"path":path,"line":t[s.start].line,"end_line":t[s.end].line,"byte_start":t[s.start].byte,"byte_end":t[s.end].end,"parent":parent.map(|p|p.id.clone()),"has_body":s.body.is_some()});
-        if let Some(d)=declarations.iter().find(|d|d.index==s.index){row["kotlinTopLevel"]=json!(d.top);row["kotlinPackage"]=json!(ns.package);if let Some(sig)=metadata(d,&ns){row["kotlinValueSignature"]=sig;}}rows.push(row);
+        if let Some(d)=declarations.iter().find(|d|d.index==s.index){row["kotlinTopLevel"]=json!(d.top);row["kotlinPackage"]=json!(ns.package);if let Some(sig)=metadata(d,&ns){row["kotlinValueSignature"]=sig;}}
+        row["kotlinAnnotations"]=json!(annotations(&t,&p,s.start,&ns));if matches!(s.kind,"class"|"object"|"interface"){row["kotlinSupertypes"]=json!(supertypes(&t,&p,s,&ns));}rows.push(row);
     }
-    for (target,alias,wildcard) in &ns.imports{deps.push(json!({"path":path,"target":target,"kind":"import","kotlinImport":true,"alias":alias,"wildcard":wildcard,"evidence":"exact Kotlin import declaration","runtimeBindingEstablished":false}));}
+    let mut import_lines=t.iter().filter(|token|token.word=="import").map(|token|token.line);
+    for (target,alias,wildcard) in &ns.imports{deps.push(json!({"path":path,"line":import_lines.next(),"target":target,"kind":"import","kotlinImport":true,"alias":alias,"wildcard":wildcard,"evidence":"exact Kotlin import declaration","runtimeBindingEstablished":false}));}
     let names=found.iter().map(|s|s.index).collect::<BTreeSet<_>>();
-    for i in 0..t.len().saturating_sub(1){check(cancel)?;if !t[i].identifier||word(&t,i+1)!="("||names.contains(&i)||matches!(word(&t,i),"if"|"when"|"while"|"for"|"catch"|"return"){continue;}
+    for i in 0..t.len().saturating_sub(1){check(cancel)?;if !t[i].identifier||!matches!(word(&t,i+1),"("|"{")||names.contains(&i)||matches!(word(&t,i),"if"|"when"|"while"|"for"|"catch"|"return"|"try"|"else"|"finally"|"init"|"do"){continue;}
         if let Some(owner)=found.iter().filter(|s|s.kind=="function"&&s.start<i&&i<=s.end).min_by_key(|s|s.end-s.start){
             let qualifier=if i>=2&&word(&t,i-1)=="."{let mut start=i-2;while start>=2&&word(&t,start-1)=="."&&t[start-2].identifier{start-=2;}Some(t[start..i-1].iter().map(|t|t.word.as_str()).collect::<String>())}else{None};
             calls.push(json!({"caller":owner.id,"target":t[i].word,"qualifier":qualifier,"path":path,"line":t[i].line,"evidence":"original Kotlin invocation syntax","resolution":"unresolved"}));}
     }
     let imports=ns.imports.iter().map(|(target,alias,wildcard)|json!({"target":target,"alias":alias,"wildcard":wildcard})).collect::<Vec<_>>();
-    Ok((json!({"path":path,"language":"kotlin","source_sha256":asterion_store::persistence::hash(source.as_bytes()),"revision_claim":revision,"lines":source.lines().count(),"tokens":t.len(),"symbols":rows,"kotlinNamespace":{"package":ns.package,"imports":imports,"compilerBindingEstablished":false},"parser":"native Kotlin token/owned declaration and signature analysis","lexicalOnly":false,"semanticQualification":false}),calls,deps))
+    Ok((json!({"path":path,"language":"kotlin","source_sha256":asterion_store::persistence::hash(source.as_bytes()),"revision_claim":revision,"lines":source.lines().count(),"tokens":t.len(),"symbols":rows,"kotlinNamespace":{"package":ns.package,"imports":imports,"compilerBindingEstablished":false},"kotlinSemanticProfile":2,"parser":"native Kotlin token/owned declaration and signature analysis","lexicalOnly":false,"semanticQualification":false}),calls,deps))
 }
 #[derive(Clone)]struct Unit<'a>{path:String,sha:String,source:&'a str,ns:Namespace}
 #[derive(Clone)]struct Function{unit:usize,decl:Decl,id:String}

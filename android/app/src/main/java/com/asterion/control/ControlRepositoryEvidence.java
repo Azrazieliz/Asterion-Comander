@@ -127,11 +127,37 @@ final class ControlRepositoryEvidence {
                     String qualified=types.getJSONObject(j).optString("name");if(!qualified.isBlank())fact(facts,seen,root,"declares_qualified_type","observed",qualified);
                 }
             }
+            JSONObject kotlinNamespace=file.optJSONObject("kotlinNamespace"),gradle=file.optJSONObject("gradleStructure");
+            if(kotlinNamespace!=null&&Boolean.FALSE.equals(kotlinNamespace.opt("compilerBindingEstablished"))){
+                String pkg=kotlinNamespace.optString("package");if(!pkg.isBlank())fact(facts,seen,root,"declares_package","observed",pkg);
+            }
+            if(gradle!=null&&Boolean.FALSE.equals(gradle.opt("buildExecutionObserved"))){
+                JSONArray declarations=gradle.optJSONArray("declarations");for(int j=0;declarations!=null&&j<declarations.length();j++){
+                    JSONObject d=declarations.getJSONObject(j);if(!Boolean.TRUE.equals(d.opt("sourceDeclared"))||!Boolean.FALSE.equals(d.opt("buildExecutionObserved")))continue;
+                    String kind=d.optString("kind");JSONObject observed=new JSONObject(d.toString());observed.remove("path");
+                    binary(facts,seen,root,"gradle_declaration",root,observed);
+                    if("android-setting".equals(kind))binary(facts,seen,root,"gradle_android_setting",root,observed);
+                    else if("included-project".equals(kind))binary(facts,seen,root,"gradle_includes_module",root,d.getString("module"));
+                    else if("dependency".equals(kind)){JSONObject dep=d.getJSONObject("dependency");if("project".equals(dep.opt("kind")))binary(facts,seen,root,"gradle_project_dependency",root,dep.getString("module"));else binary(facts,seen,root,"gradle_dependency",root,dep);}
+                    else if("plugin".equals(kind))binary(facts,seen,root,"gradle_plugin",root,d.getJSONObject("plugin"));
+                }
+            }
             JSONArray symbols=file.optJSONArray("symbols"),dependencies=unit.optJSONArray("dependencies"),calls=unit.optJSONArray("calls");
             for(int j=0;symbols!=null&&j<symbols.length();j++){
                 JSONObject row=symbols.getJSONObject(j);String name=row.optString("name"),kind=row.optString("kind");
                 if(!name.isBlank()&&!kind.isBlank())fact(facts,seen,root,unresolvedJava?"raw_candidate_declaration":"declares",unresolvedJava?"hypothesis":"observed",name,kind);
                 String owner=row.optString("javaOwner");if(!name.isBlank()&&!owner.isBlank())fact(facts,seen,root,"declares_owned_method","observed",owner,name);
+                if(kotlinNamespace!=null&&row.opt("id") instanceof String declaration&&!declaration.isBlank()){
+                    String entity=root+":declaration:"+declaration;binary(facts,seen,root,"file_declaration",root,entity);binary(facts,seen,root,"declaration_name",entity,name);
+                    if(row.opt("parent") instanceof String parent&&!parent.isBlank())binary(facts,seen,root,"declaration_owner",entity,root+":declaration:"+parent);
+                    for(String field:new String[]{"kotlinAnnotations","kotlinSupertypes"}){
+                        JSONArray labels=row.optJSONArray(field);for(int k=0;labels!=null&&k<labels.length();k++){
+                            JSONObject item=labels.getJSONObject(k);if(!Boolean.FALSE.equals(item.opt("runtimeBindingEstablished")))continue;
+                            String qualified=item.optString("qualifiedName","");String predicate=field.equals("kotlinAnnotations")?"kotlin_declared_annotation":"kotlin_declared_supertype";
+                            binary(facts,seen,root,qualified.isBlank()?predicate+"_unresolved":predicate,entity,qualified.isBlank()?item.getString("writtenName"):qualified);
+                        }
+                    }
+                }
             }
             JSONArray mapped=ControlRepositoryAcquisition.mappedEntriesForUnit(unit,true);
             for(int j=0;j<mapped.length();j++){
@@ -156,6 +182,8 @@ final class ControlRepositoryEvidence {
             for(int j=0;calls!=null&&j<calls.length();j++){
                 JSONObject row=calls.getJSONObject(j);String target=row.optString("target");
                 if(!target.isBlank()&&row.optLong("line",-1)>0)fact(facts,seen,root,unresolvedJava?"raw_candidate_call_site":"contains_call_site",unresolvedJava?"hypothesis":"observed",target,row.getLong("line"));
+                if(kotlinNamespace!=null&&!target.isBlank()&&row.opt("caller") instanceof String caller&&!caller.isBlank())
+                    binary(facts,seen,root,"kotlin_declared_invocation",root+":declaration:"+caller,new JSONObject().put("target",target).put("qualifier",row.opt("qualifier")).put("line",row.optLong("line")).put("runtimeBindingEstablished",false));
             }
         }
         JSONArray links=result.optJSONArray("links");
