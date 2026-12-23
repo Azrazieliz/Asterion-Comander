@@ -1505,3 +1505,20 @@ fn greenfield_record_shape_and_original_field_projections_compose_new_state(){
         q["checkpoint"]=r["checkpoint"].clone();}
     panic!("source-shaped new state record did not qualify");
 }
+#[test]
+fn new_product_reuses_exact_original_mechanism_with_different_target_input_identity(){
+    let original="Increment the requested value.";
+    let snapshot=json!({"repositoryId":"owner/new-product-target-input","revision":"original","files":[{"path":"core/Counter.kt","source":"package app.core\nfun increment(amount: Int): Int = amount + 1"}]});
+    let ob=|id:&str,part:&str,value:i32|json!({"id":id,"sourceRoot":id,"partition":part,"input":{"requested":value},"output":value+1});
+    let component=json!({"id":"1","path":"src/main/kotlin/RequestCounter.kt","package":"app.product","name":"requestCounter","requirementIds":["count"],
+        "fit":[ob("fit-original-one","fit",4),ob("fit-original-two","fit",9)],"selection":[ob("selection-original","evaluation",12)],"evaluation":[ob("final-original","evaluation",31)],
+        "references":[{"scope":"base","entry":{"language":"kotlin","path":"core/Counter.kt","symbol":"increment","parameterTypes":["Int"]}}]});
+    let mut q=json!({"operation":"cognition.engineering.product.design","originalObjective":original,"snapshot":snapshot,
+        "requirements":[{"id":"count","sourceRoot":"idea","sourceSpan":[0,original.len()],"text":original,"kind":"responsibility"}],"components":[component],"grant":{"steps":256,"work":1000,"memoryBytes":256<<20}});
+    let design=execute_cancelable(&q,&stop()).unwrap();q["operation"]=json!("cognition.engineering.product.construct");q["ownerApprovedDesign"]=json!(true);q["designDigest"]=design["designDigest"].clone();
+    for _ in 0..400{let r=execute_cancelable(&q,&stop()).unwrap();if r["complete"]==true{
+        assert_eq!(r["state"],"new-components-independently-assessed","{r}");let code=r["completedComponents"][0]["source"]["source"].as_str().unwrap();
+        assert!(code.contains("requested")&&code.contains("increment"),"{code}");assert_eq!(r["finalAssessments"][0]["relinkedSourceReceipt"]["passed"],true);return;}
+        q["checkpoint"]=r["checkpoint"].clone();}
+    panic!("distinct original target input projection was not available to the reusable source constructor");
+}

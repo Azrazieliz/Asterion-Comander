@@ -332,7 +332,19 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 }
                 return suspended(&state,Value::Null);
             }
-            if at>=refs.len()||reference_tier(&refs[at])?>state["activeReferenceTier"].as_u64().unwrap_or(0){phase(&mut state,"acquire");return suspended(&state,Value::Null);}
+            if at>=refs.len()||reference_tier(&refs[at])?>state["activeReferenceTier"].as_u64().unwrap_or(0){
+                // Reusable source mechanisms are not definitions of the new
+                // product's parameter names. Admit exact original fitting
+                // input projections (including nested fields) once, alongside
+                // the first reviewed source vocabulary. Independent outcomes
+                // never enter the grammar.
+                if state["targetInputProjectionsAdmitted"]!=true{
+                    let terminals=fit_input_corpus(component)?.into_iter().filter(|row|row["fitTerminalKind"].is_string()&&row["program"]["body"]["op"]!="const").collect::<Vec<_>>();
+                    state["corpus"].as_array_mut().ok_or("E_PRODUCT: original fitting input projection corpus")?.extend(terminals);
+                    state["targetInputProjectionsAdmitted"]=json!(true);
+                }
+                phase(&mut state,"acquire");return suspended(&state,Value::Null);
+            }
             let reference=&refs[at];let scope=nonempty(reference,"scope")?;
             let source=reference_snapshot(q,&scope,&current)?;
             let linked=repository::import(&json!({"snapshot":source,"entry":reference["entry"],"grant":grant}),cancel)?;
@@ -440,7 +452,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 "linkedProgramDigest":state["linked"]["programDigest"],"selectionReceipt":r,"independentFinalEvaluationPending":true,
                 "referenceAdmission":{"admitted":state["referenceIndex"],"reviewedTotal":component["references"].as_array().map_or(0,Vec::len),"tier":state["activeReferenceTier"],"widenings":state["widenings"],"lastSourceRefinement":state["lastSourceRefinement"],"primitiveSourcesAdmitted":state["primitiveIndex"].as_u64().unwrap_or(0),"primitiveSeedAttempts":state["primitiveSeedAttempts"].as_u64().unwrap_or(0)}});
             state["generated"].as_array_mut().unwrap().push(generated);
-            let next=index+1;state["index"]=json!(next);state["referenceIndex"]=json!(0);state["primitiveIndex"]=json!(0);state["primitiveSeedAttempts"]=json!(0);state["activeReferenceTier"]=json!(0);state["tierStartExpanded"]=json!(0);state["tierSchedulingWork"]=json!(0);state["widenings"]=json!(0);state["corpus"]=json!([]);state["linkedDependencies"]=json!([]);
+            let next=index+1;state["index"]=json!(next);state["referenceIndex"]=json!(0);state["primitiveIndex"]=json!(0);state["targetInputProjectionsAdmitted"]=json!(false);state["primitiveSeedAttempts"]=json!(0);state["activeReferenceTier"]=json!(0);state["tierStartExpanded"]=json!(0);state["tierSchedulingWork"]=json!(0);state["widenings"]=json!(0);state["corpus"]=json!([]);state["linkedDependencies"]=json!([]);
             for key in ["candidate","proposed","linked","grammar","searchCursor","widenSearch","lastSourceRefinement","primitiveSeedCursor","primitiveSearchCursor"]{state.as_object_mut().unwrap().remove(key);}
             if next>=components.len(){state["index"]=json!(0);phase(&mut state,"final-candidate");}else{phase(&mut state,"references");}
         },
