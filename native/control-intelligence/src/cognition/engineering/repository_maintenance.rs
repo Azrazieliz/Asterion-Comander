@@ -48,6 +48,43 @@ fn partition(contracts:&[Value])->Result<Option<(Value,Value,Value)>,String>{
     }
     Ok(Some((json!(fit),json!(held),json!(original))))
 }
+// A caller is admitted only after the actual source linker reached the
+// target's precise owned function, not merely a matching name or index edge.
+// Other jobs' expected outputs are reserved as final assessment only.
+fn linked_dependency(caller:&Value,target:&Value)->bool{
+    caller["entry"]!=target["entry"]&&caller["resolvedSymbols"].as_array().is_some_and(|symbols|symbols.iter().any(|row|{
+        let entry=&target["entry"];row["symbol"]==entry["symbol"]&&if entry["language"]=="rust"{row["path"]==entry["path"]}else{row["module"]==entry["module"]}
+    }))
+}
+fn caller_checks(job:&mut Value,jobs:&[Value],available:u64)->Result<(),String>{
+    let estimate=jobs.iter().filter(|other|linked_dependency(other,job))
+        .try_fold(0u64,|sum,other|Ok::<u64,String>(sum.saturating_add(resident_bytes(&other["contracts"])?.saturating_mul(4))))?;
+    if estimate>available{return Err("E_RESOURCE: downstream contract projection admission".into());}
+    let target=job["entry"].clone();
+    let excluded=job["partitionPlan"]["fit"].as_array().into_iter().flatten()
+        .chain(job["partitionPlan"]["selection"].as_array().into_iter().flatten())
+        .filter_map(|root|root.as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+    let mut checks=job["checks"].as_array().ok_or("E_CHECKPOINT: target assessment plan")?.clone();
+    let mut evidence=vec![];let mut unlinked=0usize;
+    for other in jobs.iter().filter(|other|other["entry"]!=target){
+        if !other["resolvedSymbols"].is_array(){unlinked+=1;continue;}
+        if !linked_dependency(other,job){continue;}
+        let mut cases=vec![];let mut excluded_count=0usize;
+        for row in other["contracts"].as_array().into_iter().flatten(){
+            let root=super::nonempty(row,"sourceRoot")?;let sha=super::nonempty(row,"sourceSha256")?;
+            if row["entry"]!=other["entry"]||root!=format!("sha256:{sha}")||row["observedPass"]!=false{return Err("E_INTEGRITY: caller contract ownership changed".into());}
+            if excluded.contains(&root){excluded_count+=1;continue;}
+            cases.push(json!({"id":row["id"],"sourceRoot":root,"partition":"evaluation","input":row["input"],"output":row["output"]}));
+        }
+        let count=cases.len();
+        if count>0{checks.push(json!({"entry":other["entry"],"cases":cases}));}
+        evidence.push(json!({"entry":other["entry"],"closureDigest":other["closureDigest"],"independentCases":count,
+            "fitOrSelectionCasesExcluded":excluded_count,"state":if count>0{"reserved-final-assessment"}else{"independent-caller-contract-required"}}));
+    }
+    job["checks"]=json!(checks);job["callerEvidence"]=json!(evidence);job["unlinkedOtherEntries"]=json!(unlinked);
+    job["callerScope"]="actual reached owned source symbols only; unresolved and unindexed callers are not qualified".into();
+    Ok(())
+}
 fn resource_blocker(error:&str,available:u64)->Value{
     if error.starts_with("E_CANCELLED:"){json!({"kind":"interrupted"})}
     else{json!({"kind":"memory","minimumMemoryBytes":available.saturating_mul(2),"detail":error})}
@@ -91,8 +128,17 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     // A resource-starved entry cannot monopolize the queue. Try another
     // independent job under the same renewable grant.
     let primitive=grant["primitiveWork"].as_u64().unwrap_or(1_000_000);
-    let selected=active.iter().copied().find(|&i|jobs[i]["blocker"]["minimumMemoryBytes"].as_u64().is_none_or(|needed|needed<=available)&&
-        jobs[i]["blocker"]["requestedPrimitiveWork"].as_u64().is_none_or(|needed|needed<=primitive));
+    let runnable=|i:usize|jobs[i]["blocker"]["minimumMemoryBytes"].as_u64().is_none_or(|needed|needed<=available)&&
+        jobs[i]["blocker"]["requestedPrimitiveWork"].as_u64().is_none_or(|needed|needed<=primitive);
+    // Gather all currently reachable caller contracts before fitting a
+    // change. Resource-starved discovery still cannot stall other jobs.
+    let scan_available=active.iter().copied().any(|i|jobs[i]["phase"]=="contracts"&&runnable(i));
+    let selectable=|i:usize|runnable(i)&&!(scan_available&&jobs[i]["phase"]=="ready");
+    let waiting_on_dependency=|i:usize|jobs[i]["phase"]=="ready"&&active.iter().copied().any(|j|j!=i&&runnable(j)&&linked_dependency(&jobs[i],&jobs[j]));
+    // Prefer the actual owned prerequisite over searching for a workaround
+    // in its callers. Cyclic or blocked dependencies must not deadlock work.
+    let selected=active.iter().copied().find(|&i|selectable(i)&&!waiting_on_dependency(i))
+        .or_else(||active.iter().copied().find(|&i|selectable(i)));
     let Some(index)=selected else{
         let min=active.iter().filter_map(|&i|jobs[i]["blocker"]["minimumMemoryBytes"].as_u64()).min();
         let work=active.iter().filter_map(|&i|jobs[i]["blocker"]["requestedPrimitiveWork"].as_u64()).min();
@@ -115,18 +161,27 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 Ok(result) if result["complete"]==true=>{
                     job["contractCount"]=json!(result["contracts"].as_array().ok_or("E_INVARIANT: original source contract rows")?.len());
                     let contracts=result["contracts"].as_array().unwrap();
+                    job["contracts"]=result["contracts"].clone();job["resolvedSymbols"]=result["resolvedSymbols"].clone();
+                    job["closureDigest"]=result["closureDigest"].clone();
                     if let Some((fit,held,original))=partition(contracts)?{
                         let roots=|rows:&Value,part:&str|rows.as_array().into_iter().flatten().filter(|row|row["partition"]==part)
                             .filter_map(|row|row["sourceRoot"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
                         job["partitionPlan"]=json!({"fit":roots(&fit,"fit"),"selection":roots(&held,"selection"),"held":roots(&held,"evaluation"),"assignedBeforeExecution":true});
-                        job["contracts"]=result["contracts"].clone();job["fit"]=fit;
+                        job["fit"]=fit;
                         job["checks"]=json!([{"entry":entry,"cases":held}]);job["originalCases"]=original;
-                        job["phase"]=json!("repair");job.as_object_mut().unwrap().remove("inner");
+                        job["phase"]=json!("ready");job.as_object_mut().unwrap().remove("inner");
                     }else{finish_job(&mut job,"independent-contract-evidence-required",json!({"contracts":contracts,"reason":"separate original fitting and held test sources are required"}));}
                 },
                 Ok(result)=>child(&mut job,&result),
                 Err(error) if error.starts_with("E_RESOURCE:")||error.starts_with("E_CANCELLED:")=>job["blocker"]=resource_blocker(&error,available),
                 Err(error) if unavailable(&error)=>finish_job(&mut job,"source-profile-unresolved",json!({"reason":error})),
+                Err(error)=>return Err(error),
+            }
+        },
+        "ready"=>{
+            match caller_checks(&mut job,state["jobs"].as_array().ok_or("E_CHECKPOINT: maintenance job catalog")?,available){
+                Ok(())=>job["phase"]=json!("repair"),
+                Err(error) if error.starts_with("E_RESOURCE:")=>job["blocker"]=resource_blocker(&error,available),
                 Err(error)=>return Err(error),
             }
         },

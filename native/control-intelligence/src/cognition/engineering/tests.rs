@@ -655,3 +655,41 @@ fn repository_maintenance_cooperatively_discovers_assesses_and_repairs_independe
     assert_eq!(result["entries"][2]["state"],"independent-contract-evidence-required");
     assert_eq!(result["independentEntryProposalsCombined"],false);assert_eq!(result["publicationAuthorized"],false);assert_eq!(result["objectiveComplete"],false);
 }
+
+#[test]
+fn repository_maintenance_reserves_actual_caller_contracts_before_target_repair(){
+    let target=json!({"module":"pkg.policy","symbol":"build"});
+    let caller=json!({"module":"pkg.consumer","symbol":"compose"});
+    let reference=json!({"module":"pkg.reference","symbol":"sample"});
+    for (expected,terminal) in [(true,"revision-proposed-and-assessed"),(false,"repository-revision-rejected")]{
+        let expected_py=if expected{"True"}else{"False"};
+        let snapshot=json!({"repositoryId":"owner/caller-maintenance","revision":"exact","files":[
+            {"path":"pkg/policy.py","module":"pkg.policy","source":"def build(name):\n    return {\"name\": name, \"ready\": False}\n"},
+            {"path":"pkg/consumer.py","module":"pkg.consumer","source":"from .policy import build\ndef compose(name):\n    return {\"task\": build(name)}\n"},
+            {"path":"pkg/reference.py","module":"pkg.reference","source":"def sample():\n    return True\n"},
+            {"path":"tests/a_fit.py","module":"tests.a_fit","source":"from pkg.policy import build\nfrom pkg.consumer import compose\ndef test_ready():\n    assert build('alpha') == {'name':'alpha','ready':True}\n    assert compose('alpha') == {'task':{'name':'alpha','ready':True}}\n"},
+            {"path":"tests/b_target.py","module":"tests.b_target","source":"from pkg.policy import build\ndef test_ready():\n    assert build('beta') == {'name':'beta','ready':True}\n"},
+            {"path":"tests/c_caller.py","module":"tests.c_caller","source":format!("from pkg.consumer import compose\ndef test_consumer():\n    assert compose('gamma') == {{'task':{{'name':'gamma','ready':{expected_py}}}}}\n")} ]});
+        let mut request=json!({"operation":"cognition.engineering.repository.maintain","snapshot":snapshot,"entries":[target,caller,reference],
+            "grant":{"steps":32,"executionSteps":128,"memoryBytes":256<<20}});
+        let mut quanta=0;
+        // This regression qualifies the prerequisite proposal, not a second
+        // unrelated attempt to rewrite the caller against the old tree. The
+        // cooperative all-entry settlement is verified by the preceding test.
+        let job=loop{
+            let r=execute_cancelable(&request,&stop()).unwrap();
+            if r["complete"]==true{break r["entries"][0].clone();}
+            let row=&r["checkpoint"]["state"]["jobs"][0];
+            if row["phase"]=="settled"{break row.clone();}
+            request["checkpoint"]=r["checkpoint"].clone();quanta+=1;assert!(quanta<3000,"{}",r["progress"]);
+        };
+        assert_eq!(job["state"],terminal,"{}",job["detail"]["detail"]);
+        assert_eq!(job["callerEvidence"][0]["entry"],caller);
+        assert_eq!(job["callerEvidence"][0]["independentCases"],1);
+        assert_eq!(job["callerEvidence"][0]["fitOrSelectionCasesExcluded"],1);
+        let assessments=job["detail"]["assessment"].as_array().unwrap();
+        assert!(assessments.iter().any(|row|row["entry"]==caller),"missing actual caller replay: {assessments:?}");
+        assert_eq!(job["detail"]["detail"]["declaredCasesPassed"],expected);
+        assert_eq!(job["detail"]["publicationAuthorized"],false);
+    }
+}

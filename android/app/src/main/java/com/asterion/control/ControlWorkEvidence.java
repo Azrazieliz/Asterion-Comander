@@ -49,9 +49,43 @@ final class ControlWorkEvidence {
         // Compound results are exact inert JSON text. A returned {"var":...}
         // is not a new unification variable or an instruction.
         Object literal=value instanceof JSONObject||value instanceof JSONArray?value.toString():value;
-        JSONObject atom=new JSONObject().put("predicate",predicate).put("arguments",new JSONArray().put(root).put(literal)).put("negative",false);
+        observedArguments(facts,root,predicate,new JSONArray().put(root).put(literal));
+    }
+    private static void observedArguments(JSONArray facts,String root,String predicate,JSONArray arguments)throws Exception{
+        JSONObject atom=new JSONObject().put("predicate",predicate).put("arguments",arguments).put("negative",false);
         facts.put(new JSONObject().put("id","work-observation:"+ControlCognitiveTasks.requestSha256(atom))
             .put("atom",atom).put("epistemic","observed").put("sources",new JSONArray().put(root)));
+    }
+    private static void observedMaintenance(JSONArray facts,String root,JSONObject result)throws Exception{
+        if(!"asterion.control.repository-maintenance/1".equals(result.opt("schema"))||
+            !"maintenance-assessment-completed".equals(result.opt("state"))||
+            !Boolean.FALSE.equals(result.opt("generalRepositoryQualification"))||
+            !Boolean.FALSE.equals(result.opt("publicationAuthorized"))||
+            !Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))return;
+        JSONArray entries=result.getJSONArray("entries");
+        observed(facts,root,"work_maintenance_entries_examined",entries.length());
+        observed(facts,root,"work_maintenance_entries_assessed",result.getInt("entriesAssessed"));
+        observed(facts,root,"work_maintenance_assessed_proposals",result.getInt("assessedRevisionProposals"));
+        observed(facts,root,"work_repository_qualified",false);
+        for(int i=0;i<entries.length();i++){
+            JSONObject row=entries.getJSONObject(i),entry=row.getJSONObject("entry");
+            String identity=ControlCognitiveTasks.requestSha256(entry);
+            observedArguments(facts,root,"work_maintenance_entry",new JSONArray().put(root).put(identity)
+                .put(entry.optString("module",entry.optString("path"))).put(entry.getString("symbol")));
+            observedArguments(facts,root,"work_maintenance_entry_state",new JSONArray().put(root).put(identity).put(row.getString("state")));
+            if(row.opt("contractCount") instanceof Number count)
+                observedArguments(facts,root,"work_maintenance_contract_count",new JSONArray().put(root).put(identity).put(count));
+            JSONObject detail=row.optJSONObject("detail"),proposal=detail==null?null:detail.optJSONObject("proposal"),patch=proposal==null?null:proposal.optJSONObject("patch");
+            if(patch!=null&&"revision-proposed-and-assessed".equals(row.opt("state"))&&Boolean.FALSE.equals(detail.opt("publicationAuthorized")))
+                observedArguments(facts,root,"work_maintenance_proposed_source",new JSONArray().put(root).put(identity).put(patch.getString("sourcePath")));
+            JSONArray assessment=detail==null?null:detail.optJSONArray("assessment");
+            for(int j=0;assessment!=null&&j<assessment.length();j++){
+                JSONObject check=assessment.optJSONObject(j);
+                if(check==null||!"relinkedBehavior".equals(check.opt("role"))||!(check.opt("passed") instanceof Boolean passed))continue;
+                observedArguments(facts,root,"work_maintenance_relinked_check",new JSONArray().put(root).put(identity)
+                    .put(ControlCognitiveTasks.requestSha256(check.getJSONObject("entry"))).put(passed));
+            }
+        }
     }
     static Admission open(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String conversation,String id,String digest)throws Exception{
         JSONObject task=tasks.task(id),choice=selection(task,project,conversation);
@@ -79,6 +113,7 @@ final class ControlWorkEvidence {
             JSONObject proposal=result.optJSONObject("proposal"),patch=proposal==null?null:proposal.optJSONObject("patch");
             if(patch!=null&&patch.opt("sourcePath") instanceof String path)observed(facts,root,"work_repair_source_path",path);
         }
+        observedMaintenance(facts,root,result);
         if(Boolean.FALSE.equals(result.opt("publicationAuthorized")))observed(facts,root,"work_publication_authorized",false);
         if(answers!=null&&answers.optJSONObject("acquisitionObjective")!=null)observed(facts,root,"work_acquisition_objective",answers.getJSONObject("acquisitionObjective"));
         String descriptor="Reviewed immutable native work result "+id+" at "+digest+". These facts describe the reported work, not independently established world outcomes.";

@@ -138,7 +138,8 @@ public final class ControlRepositoryAcquisitionJniTest {
         check(denied,"Generic submission admitted a retained source repair");
         var fitTest=source(runtime,"repair/test_fit.py","repair.test_fit","from repair.policy import build as make\ndef test_fit():\n    assert make('alpha') == {'name':'alpha','ready':True}\n");
         var heldTest=source(runtime,"repair/test_held.py","repair.test_held","from repair.policy import build\ndef helper():\n    return True\ndef test_held():\n    assert build('beta') == {'name':'beta','ready':True}\n");
-        String contractIndex=runtime.submitRetainedRepository("Repository integration","owner/contract-repo","commit-contracts",List.of(repairSource,reference,caller,fitTest,heldTest));
+        var callerTest=source(runtime,"repair/test_caller.py","repair.test_caller","from repair.caller import compose\ndef test_consumer():\n    assert compose('gamma') == {'task':{'name':'gamma','ready':True}}\n");
+        String contractIndex=runtime.submitRetainedRepository("Repository integration","owner/contract-repo","commit-contracts",List.of(repairSource,reference,caller,fitTest,heldTest,callerTest));
         JSONObject contractIndexed=await(work,contractIndex).getJSONObject("result");
         String contractTaskId=runtime.submitRepositoryContracts(contractIndex,contractIndexed.getString("snapshotDigest"),entry);
         JSONObject contractTask=await(work,contractTaskId);
@@ -167,6 +168,27 @@ public final class ControlRepositoryAcquisitionJniTest {
             "Maintenance exceeded the independent original entry assessment boundary");
         check(!maintenanceTask.getJSONObject("request").has("snapshot")&&!maintenanceTask.getJSONObject("checkpoint").getJSONObject("nativeComputation").has("snapshot"),
             "Maintenance persisted duplicate original snapshot bytes");
+        boolean actualCallerChecked=false;JSONArray maintenanceEntries=maintenance.getJSONArray("entries");
+        for(int i=0;i<maintenanceEntries.length();i++){
+            JSONObject item=maintenanceEntries.getJSONObject(i);
+            if(!"revision-proposed-and-assessed".equals(item.opt("state"))||!ControlCognitiveTasks.requestSha256(entry).equals(ControlCognitiveTasks.requestSha256(item.getJSONObject("entry"))))continue;
+            JSONArray actual=item.getJSONObject("detail").getJSONArray("assessment");
+            for(int j=0;j<actual.length();j++){
+                JSONObject row=actual.getJSONObject(j);
+                if(ControlCognitiveTasks.requestSha256(consumer).equals(ControlCognitiveTasks.requestSha256(row.getJSONObject("entry")))&&"relinkedBehavior".equals(row.opt("role"))&&row.getBoolean("passed"))actualCallerChecked=true;
+            }
+        }
+        check(actualCallerChecked,"Repository maintenance did not discover and actually re-execute its original linked caller");
+        ControlWorkEvidence.Admission maintenanceEvidence=runtime.reviewedWork("Repository integration","maintenance-chat",maintenanceId,ControlCognitiveTasks.requestSha256(maintenance));
+        JSONArray maintenanceFacts=maintenanceEvidence.evidence().getJSONArray("facts");boolean actualReported=false;
+        for(int i=0;i<maintenanceFacts.length();i++){
+            JSONObject fact=maintenanceFacts.getJSONObject(i),atom=fact.getJSONObject("atom");
+            if("work_maintenance_relinked_check".equals(atom.opt("predicate"))&&"observed".equals(fact.opt("epistemic"))){
+                JSONArray arguments=atom.getJSONArray("arguments");
+                if(ControlCognitiveTasks.requestSha256(entry).equals(arguments.optString(1))&&ControlCognitiveTasks.requestSha256(consumer).equals(arguments.optString(2))&&arguments.optBoolean(3))actualReported=true;
+            }
+        }
+        check(actualReported,"Reviewed engineering Chat evidence lost the exact re-executed caller result");
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",heldTest.sourceId()));
         boolean contractRevoked=false,derivedRevoked=false;
         try{work.task(contractTaskId);}catch(IllegalArgumentException expected){contractRevoked=true;}
@@ -174,6 +196,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         check(contractRevoked&&derivedRevoked,"Revoked held original test source left a contract or repair accessible");
         boolean maintenanceRevoked=false;try{work.task(maintenanceId);}catch(IllegalArgumentException expected){maintenanceRevoked=true;}
         check(maintenanceRevoked,"Revoked held test source left repository maintenance accessible");
+        check(!maintenanceEvidence.lease().current(),"Revoking a held source did not withdraw reviewed maintenance evidence");
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",reference.sourceId()));
         removed=false;try{work.task(repairId);}catch(IllegalArgumentException expected){removed=true;}
         check(removed,"Revoked reference left dependent repair accessible");

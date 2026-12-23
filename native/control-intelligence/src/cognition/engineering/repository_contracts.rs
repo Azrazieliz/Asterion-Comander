@@ -228,6 +228,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             Err(error)=>return Err(error),
         };
         state["targetBinding"]=linked["originalEntryBinding"].clone();state["snapshotDigest"]=linked["snapshotDigest"].clone();state["programDigest"]=linked["programDigest"].clone();
+        state["resolvedSymbols"]=linked["resolvedSymbols"].clone();state["closureDigest"]=linked["closureDigest"].clone();
         state["phase"]=json!("scan");return suspended(&state,Value::Null);
     }
     if state["phase"]!="scan"{return Err("E_CHECKPOINT: original contract stage".into());}
@@ -241,6 +242,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if index>=source_units.len(){
         return Ok(json!({"schema":"asterion.control.repository-contracts/1","state":"contracts-discovered","complete":true,"objectiveComplete":false,
             "entry":q["entry"],"snapshotDigest":state["snapshotDigest"],"programDigest":state["programDigest"],"contracts":state["contracts"],"sourceUnits":state["sourceUnits"],
+            "resolvedSymbols":state["resolvedSymbols"],"closureDigest":state["closureDigest"],
             "scope":"admitted direct static expected-value assertions; no host test runner or general repository test qualification",
             "contractDiscoveryCompleteForUnrestrictedSource":false,"externalEffectsAuthorized":false,"publicationAuthorized":false}));
     }

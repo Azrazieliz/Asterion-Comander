@@ -28,7 +28,42 @@ public final class ControlCognitivePresentation {
         if(result==null||!"asterion.control.repository-maintenance/1".equals(result.opt("schema")))return null;
         String text="Examined "+result.optInt("entriesExamined",0)+" mapped entries. "+result.optInt("entriesAssessed",0)
             +" passed supplied source-contract checks; "+result.optInt("assessedRevisionProposals",0)+" assessed revision proposals. Other entries retain their evidence gaps or failures. Original files remain unchanged.";
-        return limitText(text,budget);
+        if(text.length()>=budget)return limitText(text,budget);
+        StringBuilder report=new StringBuilder(text);
+        JSONArray entries=result.optJSONArray("entries");
+        for(int i=0;entries!=null&&i<entries.length();i++){
+            JSONObject row=entries.optJSONObject(i),entry=row==null?null:row.optJSONObject("entry");
+            if(entry==null)continue;
+            String name=entry.optString("module",entry.optString("path"))+" · "+entry.optString("symbol");
+            String status=switch(row.optString("state")){
+                case "revision-proposed-and-assessed" -> "Assessed repair proposal";
+                case "original-contracts-assessed" -> "Original behavior passed available checks";
+                case "repository-revision-rejected" -> "Proposed change failed a held check";
+                case "original-held-contracts-rejected" -> "Original behavior failed a held check";
+                case "independent-contract-evidence-required" -> "Separate original test evidence needed";
+                case "source-profile-unresolved" -> "Source semantics not yet supported";
+                default -> "Further source investigation needed";
+            };
+            StringBuilder line=new StringBuilder("\n\n").append(name).append("\n").append(status);
+            JSONArray callers=row.optJSONArray("callerEvidence");
+            if(callers!=null&&callers.length()>0){
+                int independent=0,gaps=0,overlap=0;
+                for(int j=0;j<callers.length();j++){
+                    JSONObject caller=callers.optJSONObject(j);if(caller==null)continue;
+                    independent+=caller.optInt("independentCases");overlap+=caller.optInt("fitOrSelectionCasesExcluded");
+                    if(caller.optInt("independentCases")==0)gaps++;
+                }
+                line.append(" · ").append(independent).append(" separately reserved downstream checks");
+                if(gaps>0)line.append(", ").append(gaps).append(" linked callers lack independent tests");
+                if(overlap>0)line.append(", ").append(overlap).append(" overlapping checks not independently assessed");
+            }
+            if(report.length()+line.length()>budget){
+                if(report.length()+MORE.length()+2<=budget)report.append("\n\n").append(MORE);
+                break;
+            }
+            report.append(line);
+        }
+        return report.toString();
     }
     static String repositoryContractPreview(JSONObject result,int budget){
         if(result==null||!"asterion.control.repository-contracts/1".equals(result.opt("schema")))return null;
@@ -42,7 +77,7 @@ public final class ControlCognitivePresentation {
         String state=result.optString("state"),lead;
         JSONObject detail=result.optJSONObject("detail"),proposal=result.optJSONObject("proposal"),patch=proposal==null?null:proposal.optJSONObject("patch");
         if("repository-revision-assessed".equals(state)&&detail!=null&&Boolean.TRUE.equals(detail.opt("declaredCasesPassed")))
-            lead="Native source repair passed the supplied independent target and caller checks.";
+            lead="Native source repair passed the supplied independent checks.";
         else if("repository-revision-rejected".equals(state))lead="Native source repair failed one or more independent checks.";
         else if("original-satisfies-fit".equals(state))lead="The original function already matches the supplied observations. No repair was supported.";
         else if("repository-repair-unresolved".equals(state))lead="No supported repair was found. More source mechanisms or evidence may be needed.";
