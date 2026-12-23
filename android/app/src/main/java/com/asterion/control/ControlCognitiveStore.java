@@ -138,6 +138,30 @@ public final class ControlCognitiveStore {
      * source and record state without rebuilding unrelated UI/memory views or
      * expressive personality for every cognitive quantum. */
     JSONObject evidenceMetadata()throws Exception{return snapshot(false,false);}
+    /** Read only immutable retained mechanism metadata in the exact requested
+     * scope. No unrelated conversation/record contents or source pages are
+     * copied into the catalog. Final qualification remains the caller's check. */
+    JSONObject scopedRetainedSkills(String project,String conversation)throws Exception{
+        if(project==null||project.isBlank()||conversation==null||conversation.isBlank())
+            throw new IllegalArgumentException("retained_skill_scope_required");
+        synchronized(processLock){
+            try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);
+                FileLock ignored=channel.lock()){
+                Image image=liveImage();JSONObject records=image.data.getJSONObject("records"),out=new JSONObject();
+                for(java.util.Iterator<String> it=records.keys();it.hasNext();){
+                    String id=it.next();JSONObject row=records.getJSONObject(id),descriptor=row.optJSONObject("value");
+                    if(!"native_executable_invocation".equals(row.opt("predicate"))||!"memory".equals(row.opt("category"))||
+                        !row.optBoolean("active",true)||!project.equals(row.opt("project"))||descriptor==null||!project.equals(descriptor.opt("project")))continue;
+                    String scope=row.optString("scope");
+                    if(conversation.equals(descriptor.opt("conversation_id"))&&scope.equals("conversation:"+conversation)||
+                        !descriptor.has("conversation_id")&&scope.startsWith("task:"))
+                        out.put(id,new JSONObject(row.toString()));
+                }
+                return out;
+            }
+        }
+    }
+
 
     /** One exact scoped metadata read for current source pins. No page text,
      * unrelated records or expressive state is materialized. */

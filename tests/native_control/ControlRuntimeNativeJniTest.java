@@ -473,6 +473,32 @@ public final class ControlRuntimeNativeJniTest {
         runtime.submit(new JSONObject().put("id","jni-construct-b").put("objective","Construct a separate validated mechanism").put("request",b));
         JSONObject resultB=completed(runtime,"jni-construct-b"),descriptorB=resultB.getJSONObject("invocation");
         check(resultB.getBoolean("competence_acquired"),"Second project mechanism was not acquired");
+        var storeField=ControlCognitionRuntime.class.getDeclaredField("cognition");storeField.setAccessible(true);
+        ControlCognitiveStore skillStore=(ControlCognitiveStore)storeField.get(runtime);
+        JSONObject ownerA=new JSONObject().put("project","Runtime project A").put("conversation_id","jni-private-source").put("requestId","jni-catalog-a");
+        JSONArray scopedSkills=ControlRetainedSkill.catalog(skillStore,ownerA,runtime::execute);
+        boolean activeA=false;
+        for(int i=0;i<scopedSkills.length();i++){
+            JSONObject rowSkill=scopedSkills.getJSONObject(i);
+            check(!descriptorB.getString("expectedRevision").equals(rowSkill.opt("revision"))&&!rowSkill.getBoolean("externalEffectsAuthorized"),
+                "Scoped mechanism catalog exposed a foreign revision or effect authority");
+            activeA|=descriptorA.getString("expectedRevision").equals(rowSkill.opt("revision"))&&"active-verified".equals(rowSkill.opt("state"));
+        }
+        check(activeA,"Actual acquired native mechanism was not discoverable as its active exact revision");
+        JSONObject inspect=new JSONObject().put("operation","evolution.inspect").put("project",descriptorA.getString("project"))
+            .put("conversation_id",descriptorA.getString("conversation_id")).put("skill_id",descriptorA.getString("skill_id"))
+            .put("source_generation",descriptorA.getString("source_generation")).put("requestId","actual-scoped-inspection");
+        check(ControlRetainedSkill.permitsInspection(skillStore,"Runtime project A","jni-private-source",inspect)&&
+            !ControlRetainedSkill.permitsInspection(skillStore,"Runtime project A","foreign-chat",inspect)&&
+            !ControlRetainedSkill.permitsInspection(skillStore,"Runtime project A","jni-private-source",new JSONObject(inspect.toString()).put("workspace","unowned")),
+            "Reviewed native catalog inspection accepted a foreign conversation or arbitrary workspace");
+
+        JSONArray privateExcluded=ControlRetainedSkill.catalog(skillStore,new JSONObject(ownerA.toString()).put("conversation_id","foreign-chat"),runtime::execute);
+        for(int i=0;i<privateExcluded.length();i++)
+            check(!descriptorA.getString("expectedRevision").equals(privateExcluded.getJSONObject(i).opt("revision")),"Conversation-private mechanism leaked into foreign catalog");
+        JSONArray unverified=ControlRetainedSkill.catalog(skillStore,ownerA,q->{throw new IllegalStateException("fixture unavailable");});
+        check(unverified.length()>0&&"unverified".equals(unverified.getJSONObject(0).opt("state")),"Unavailable native workspace was advertised as active");
+
         runtime.submit(new JSONObject().put("id","jni-construct-b-repeated").put("objective","Reconstruct the same validated mechanism under a new task").put("request",construction("Runtime project B",4)));
         JSONObject repeated=completed(runtime,"jni-construct-b-repeated");
         check(repeated.getBoolean("competence_acquired"),"Repeated independently retained construction changed original source authority");

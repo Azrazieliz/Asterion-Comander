@@ -1612,7 +1612,8 @@ public final class ControlCognitionRuntime {
             nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
             ControlProjectKnowledge.validateReviewedPins(cognition.evidenceMetadata(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
             String operation=inspection.optString("operation");
-            if(!java.util.Set.of("ecosystem.discover","ecosystem.capabilities","control.capabilities.read").contains(operation))
+            if(!java.util.Set.of("ecosystem.discover","ecosystem.capabilities","control.capabilities.read").contains(operation)&&
+                !("evolution.inspect".equals(operation)&&ControlRetainedSkill.permitsInspection(cognition,project,conversation,inspection)))
                 throw new SecurityException("reviewed_capability_inspection_only");
             JSONObject observed=execute(inspection);
             if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");

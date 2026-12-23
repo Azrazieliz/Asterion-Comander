@@ -387,37 +387,13 @@ final class ControlNativeActions {
         }
     }
     private static JSONObject inspectSkill(JSONObject owner,SkillWorkspace workspace,ControlNativeCognition.Kernel invoke)throws Exception{
-        JSONObject request=new JSONObject().put("operation","evolution.inspect").put("project",workspace.project())
-            .put("skill_id",workspace.skill()).put("source_generation",workspace.generation())
-            .put("requestId",owner.optString("requestId",""));
-        if(!workspace.conversation().isEmpty())request.put("conversation_id",workspace.conversation());
-        try{
-            JSONObject response=invoke.call(request);
-            if(response==null||!(response.opt("current") instanceof String pin)||(!pin.isEmpty()&&!pin.matches("[a-f0-9]{64}")))return null;
-            return response;
-        }catch(InterruptedException stopped){throw stopped;}
-        catch(Exception unavailable){return null;}
+        return ControlRetainedSkill.inspect(owner,new ControlRetainedSkill.Workspace(workspace.project(),workspace.conversation(),workspace.skill(),workspace.generation()),invoke);
     }
     private static boolean confirmedActive(SkillChoice choice,JSONObject inspected)throws Exception{
         return confirmedActive(choice.descriptor(),choice.revision(),inspected);
     }
     private static boolean confirmedActive(JSONObject descriptor,String revision,JSONObject inspected)throws Exception{
-        if(!revision.equals(inspected.opt("current"))||inspected.optBoolean("requalificationRequired"))return false;
-        JSONObject artifact=inspected.optJSONObject("artifact");
-        if(artifact==null||!"asterion-native-executable".equals(artifact.opt("kind"))||
-            !"ControlCandidate/apply".equals(artifact.opt("entrypoint"))||!revision.equals(artifact.opt("revision")))return false;
-        JSONObject wanted=descriptor.getJSONObject("domain"),live=artifact.optJSONObject("domain");
-        if(live==null||wanted.length()!=live.length())return false;
-        for(java.util.Iterator<String> it=wanted.keys();it.hasNext();){
-            String input=it.next();JSONArray before=wanted.optJSONArray(input),now=live.optJSONArray(input);
-            if(before==null||before.length()!=2||now==null||now.length()!=2)return false;
-            for(int i=0;i<2;i++){
-                Object expected=before.opt(i),actual=now.opt(i);
-                if(!(expected instanceof Integer||expected instanceof Long)||!(actual instanceof Integer||actual instanceof Long)||
-                    ((Number)expected).longValue()!=((Number)actual).longValue())return false;
-            }
-        }
-        return true;
+        return ControlRetainedSkill.active(descriptor,revision,inspected);
     }
     private static void rejectInput(JSONObject inputs,JSONObject evidence,java.util.Set<String> missing,
                                     java.util.Map<String,String> rejected,String key,String reason){
@@ -920,24 +896,25 @@ final class ControlNativeActions {
         }
     }
     private static int rank(JSONObject row,JSONObject candidate,String project,String conversation){
-        if(candidate==null||!"memory".equals(row.optString("category"))||!project.equals(row.opt("project"))||
-           !project.equals(candidate.opt("project")))return 0;
-        String scope=row.optString("scope");
-        return conversation.equals(candidate.opt("conversation_id"))&&scope.equals("conversation:"+conversation)?2:
-            !candidate.has("conversation_id")&&scope.startsWith("task:")?1:0;
+        return ControlRetainedSkill.rank(row,candidate,project,conversation);
     }
     private static JSONObject catalog(ControlCognitiveStore store,JSONObject owner,JSONObject plan,
                                       JSONObject result,ControlNativeCognition.Kernel invoke)throws Exception{
         if("capabilities".equals(plan.opt("resource")))return ControlCapabilityReadout.resolve(owner,result,invoke);
         java.util.SortedSet<String> lines=new java.util.TreeSet<>();
         if("skills".equals(plan.opt("resource"))){
-            JSONObject rows=store.metadataSnapshot().getJSONObject("records");
-            for(java.util.Iterator<String> it=rows.keys();it.hasNext();){
-                JSONObject row=rows.getJSONObject(it.next()),descriptor=ControlNativeCognition.qualifiedRetainedInvocation(row);
-                if(rank(row,descriptor,owner.optString("project","General"),owner.getString("conversation_id"))>0)
-                    lines.add(descriptor.getString("skill_id")+" · "+describeDomain(descriptor.getJSONObject("domain"))+
-                        " · revision "+descriptor.getString("expectedRevision"));
+            JSONArray skills=ControlRetainedSkill.catalog(store,owner,invoke);
+            for(int i=0;i<skills.length();i++){
+                JSONObject row=skills.getJSONObject(i);
+                String state=switch(row.getString("state")){
+                    case "active-verified"->"active at observation";
+                    case "retained-not-verified-active"->"retained, not verified active";
+                    default->"current state unverified";
+                };
+                lines.add(row.getString("skillId")+" · "+describeDomain(row.getJSONObject("domain"))+
+                    " · "+row.getString("scope")+" · "+state+" · revision "+row.getString("revision"));
             }
+            result.put("retainedSkillCatalog",skills);
         }else if("plugins".equals(plan.opt("resource"))){
             JSONArray apps=invoke.call(new JSONObject().put("operation","ecosystem.discover")).getJSONArray("apps");
             for(int i=0;i<apps.length();i++){
