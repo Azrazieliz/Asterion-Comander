@@ -457,6 +457,10 @@ public final class ControlCognitionRuntime {
         JSONObject request=ControlRepositoryAcquisition.contractRepairRequest(tasks,cognition,contractId,digest,fitRoot);
         return submit(new JSONObject().put("objective","Repair from original source-authored contracts: "+request.getJSONObject("entry").getString("symbol")).put("request",request),false,true);
     }
+    String submitContractGrounding(String contractId,String digest,String fitRoot,String name,String language,String baseTaskId,String baseRevision)throws Exception{
+        JSONObject request=ControlRepositoryAcquisition.contractGroundingRequest(tasks,cognition,contractId,digest,fitRoot,name,language,baseTaskId,baseRevision);
+        return submit(new JSONObject().put("objective","Acquire source-linked native mechanism from original contracts: "+name).put("request",request),false,true);
+    }
     String submitRepositoryGrounding(String executionId,String digest,String name,String language,JSONArray evaluation)throws Exception{
         return submitRepositoryGrounding(executionId,digest,name,language,evaluation,"","");
     }

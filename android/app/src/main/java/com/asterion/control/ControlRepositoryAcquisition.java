@@ -308,15 +308,22 @@ final class ControlRepositoryAcquisition {
         JSONObject entry=prior.getJSONObject("entry");
         JSONObject next=executionRequest(tasks,store,prior.getString("indexedFromTaskId"),prior.getString("retainedIndexDigest"),entry,prior.get("input"));
         next.remove("input");
-        String labelRoot="owner-repository-concept:"+java.util.UUID.randomUUID();
-        String lexeme="repository-concept:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("entry",entry).put("snapshotDigest",result.getJSONObject("identity").getString("snapshotDigest")).put("name",name).put("language",language));
-        JSONObject label=new JSONObject().put("sourceWork",labelRoot).put("sourceRoots",new JSONArray().put(labelRoot)).put("text",name)
-            .put("lexicalSpan",new JSONArray().put(0).put(name.codePointCount(0,name.length()))).put("lexeme",lexeme)
-            .put("lemma",name.toLowerCase(Locale.ROOT)).put("language",language).put("category","utterance").put("features",new JSONObject().put("language",language));
         JSONObject fit=new JSONObject().put("id","observed-original:"+digest).put("sourceRoot","execution:"+executionId+":"+digest)
             .put("partition","fit").put("input",prior.get("input")).put("output",result.get("result"));
         next.put("operation",GROUND_OPERATION).put("groundedFromExecutionTaskId",executionId).put("groundedFromExecutionDigest",digest).put("expectedSourceIdentity",result.getJSONObject("identity"))
-            .put("lexicalEvidence",new JSONArray().put(label)).put("observations",new JSONArray().put(fit)).put("evaluation",new JSONArray(evaluation.toString()));
+            .put("lexicalEvidence",groundingLabel(entry,result.getJSONObject("identity").getString("snapshotDigest"),name,language)).put("observations",new JSONArray().put(fit)).put("evaluation",new JSONArray(evaluation.toString()));
+        return attachGroundingBase(tasks,store,next,baseTaskId,baseRevision);
+    }
+    private static JSONArray groundingLabel(JSONObject entry,String snapshotDigest,String name,String language)throws Exception{
+        if(name==null||name.isBlank()||language==null||!language.matches("[a-z]{2,3}"))throw new IllegalArgumentException("Name the reusable mechanism and select a language");
+        String labelRoot="owner-repository-concept:"+java.util.UUID.randomUUID();
+        String lexeme="repository-concept:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("entry",entry).put("snapshotDigest",snapshotDigest).put("name",name).put("language",language));
+        JSONObject label=new JSONObject().put("sourceWork",labelRoot).put("sourceRoots",new JSONArray().put(labelRoot)).put("text",name)
+            .put("lexicalSpan",new JSONArray().put(0).put(name.codePointCount(0,name.length()))).put("lexeme",lexeme)
+            .put("lemma",name.toLowerCase(Locale.ROOT)).put("language",language).put("category","utterance").put("features",new JSONObject().put("language",language));
+        return new JSONArray().put(label);
+    }
+    private static JSONObject attachGroundingBase(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject next,String baseTaskId,String baseRevision)throws Exception{
         if(baseTaskId!=null&&!baseTaskId.isBlank()){
             JSONObject predecessor=ControlLanguageTrial.candidate(tasks,baseTaskId,baseRevision),parent=predecessor.getJSONObject("request"),base=predecessor.getJSONObject("result").getJSONObject("model");
             if(!next.getString("project").equals(parent.optString("project","General"))||!ControlLanguageTrial.supportedModelResult(predecessor.getJSONObject("result")))
@@ -332,11 +339,47 @@ final class ControlRepositoryAcquisition {
         }
         return next;
     }
+    private static JSONObject contractSourceIdentity(JSONObject report)throws Exception{
+        JSONObject identity=new JSONObject().put("entry",report.getJSONObject("entry"));
+        for(String key:new String[]{"snapshotDigest","closureDigest","programDigest"}){
+            String digest=report.optString(key,"");
+            if(!digest.matches("[a-f0-9]{64}"))throw new SecurityException("Original source closure identity must be recovered again");
+            identity.put(key,digest);
+        }
+        return identity;
+    }
+    static JSONObject contractGroundingRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String contractId,String digest,String fitRoot,
+                                               String name,String language,String baseTaskId,String baseRevision)throws Exception{
+        JSONObject task=checkedContractTask(tasks,store,contractId,digest),prior=task.getJSONObject("request"),report=task.getJSONObject("result");
+        JSONObject entry=prior.getJSONObject("entry"),cases=contractCases(report,fitRoot),identity=contractSourceIdentity(report);
+        JSONObject request=executionRequest(tasks,store,prior.getString("indexedFromTaskId"),prior.getString("retainedIndexDigest"),entry,new JSONObject());
+        request.remove("input");
+        request.put("operation",GROUND_OPERATION).put("groundedFromContractsTaskId",contractId).put("groundedFromContractsDigest",digest).put("contractFitSourceRoot",fitRoot)
+            .put("expectedSourceIdentity",identity).put("lexicalEvidence",groundingLabel(entry,identity.getString("snapshotDigest"),name,language))
+            .put("observations",cases.getJSONArray("observations")).put("evaluation",cases.getJSONArray("checks").getJSONObject(0).getJSONArray("cases"));
+        return attachGroundingBase(tasks,store,request,baseTaskId,baseRevision);
+    }
+    private static JSONObject predecessorContractGrounding(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
+        JSONObject task=checkedContractTask(tasks,store,request.getString("groundedFromContractsTaskId"),request.getString("groundedFromContractsDigest")),
+            prior=task.getJSONObject("request"),report=task.getJSONObject("result"),cases=contractCases(report,request.getString("contractFitSourceRoot"));
+        if(!request.getString("project").equals(prior.getString("project"))||
+            !request.getString("indexedFromTaskId").equals(prior.getString("indexedFromTaskId"))||
+            !request.getString("retainedIndexDigest").equals(prior.getString("retainedIndexDigest"))||
+            !request.getString("repositoryRevision").equals(prior.getString("repositoryRevision"))||
+            !ControlCognitiveTasks.requestSha256(request.getJSONObject("entry")).equals(ControlCognitiveTasks.requestSha256(prior.getJSONObject("entry")))||
+            !ControlCognitiveTasks.requestSha256(request.getJSONObject("expectedSourceIdentity")).equals(ControlCognitiveTasks.requestSha256(contractSourceIdentity(report)))||
+            !ControlCognitiveTasks.requestSha256(new JSONObject().put("observations",request.getJSONArray("observations")).put("evaluation",request.getJSONArray("evaluation")))
+            .equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("observations",cases.getJSONArray("observations")).put("evaluation",cases.getJSONArray("checks").getJSONObject(0).getJSONArray("cases")))))
+            throw new SecurityException("Original source-authored mechanism evidence changed");
+        validateCurrent(store,request);
+        return hasGroundingBase(request)?baseCandidate(tasks,store,request).getJSONObject("request"):null;
+    }
     static void validateGroundingCurrent(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
         ControlLanguageTrial.validateModelLineage(tasks,store,request);
     }
     static JSONObject predecessorGroundingStep(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
         if(!GROUND_OPERATION.equals(request.opt("operation")))return null;
+        if(request.has("groundedFromContractsTaskId"))return predecessorContractGrounding(tasks,store,request);
         JSONObject task=checkedExecution(tasks,store,request.getString("groundedFromExecutionTaskId"),request.getString("groundedFromExecutionDigest"));
         JSONObject prior=task.getJSONObject("request"),result=task.getJSONObject("result"),fit=request.getJSONArray("observations").getJSONObject(0);
         if(!request.getString("project").equals(prior.getString("project"))||

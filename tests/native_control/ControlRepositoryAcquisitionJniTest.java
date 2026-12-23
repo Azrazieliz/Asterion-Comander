@@ -240,6 +240,30 @@ public final class ControlRepositoryAcquisitionJniTest {
         JSONObject rustContractRepaired=await(work,rustContractRepair).getJSONObject("result");
         check("repository-revision-assessed".equals(rustContractRepaired.opt("state"))&&rustContractRepaired.getJSONObject("detail").getBoolean("declaredCasesPassed")&&!rustContractRepaired.getBoolean("publicationAuthorized"),
             "Native Rust repair did not use independently source-separated original assertions");
+        String rejectedConceptId=runtime.submitContractGrounding(rustContractTaskId,ControlCognitiveTasks.requestSha256(rustContractResult),rustFitRoot,"IncorrectRecord","en","","");
+        JSONObject rejectedConcept=await(work,rejectedConceptId).getJSONObject("result");
+        check("unresolved".equals(rejectedConcept.opt("state"))&&!rejectedConcept.getBoolean("activationAuthorized"),
+            "Original function contradicting source-authored expectations was acquired as a competent mechanism");
+        var correctFit=source(runtime,"src/fit_contract.rs",null,"use crate::policy::build as make; use serde_json::json; #[test] fn expected() { assert_eq!(make(\"alpha\"), json!({\"name\": \"alpha\", \"ready\": false})); }");
+        var correctHeld=source(runtime,"src/held_contract.rs",null,"use super::policy::build; use serde_json::json; #[test] fn expected() { assert_eq!(build(\"gamma\"), json!({\"name\": \"gamma\", \"ready\": false})); }");
+        String correctIndex=runtime.submitRetainedRepository("Repository integration","owner/contract-mechanism","exact-source-contract-model",List.of(crateRoot,rustPolicy,correctFit,correctHeld));
+        JSONObject correctIndexed=await(work,correctIndex).getJSONObject("result");
+        String correctContracts=runtime.submitRepositoryContracts(correctIndex,correctIndexed.getString("snapshotDigest"),rustContractEntry);
+        JSONObject correctReport=await(work,correctContracts).getJSONObject("result");String correctRoot="";
+        JSONArray correctRows=correctReport.getJSONArray("contracts");
+        for(int i=0;i<correctRows.length();i++)if("src/fit_contract.rs".equals(correctRows.getJSONObject(i).opt("sourcePath")))correctRoot=correctRows.getJSONObject(i).getString("sourceRoot");
+        String learnedId=runtime.submitContractGrounding(correctContracts,ControlCognitiveTasks.requestSha256(correctReport),correctRoot,"OriginalRecord","en","","");
+        JSONObject learnedTask=await(work,learnedId);if(!learnedTask.has("result"))throw new AssertionError("Original contract mechanism acquisition failed: "+learnedTask.opt("status")+" / "+learnedTask.opt("error"));
+        JSONObject learned=learnedTask.getJSONObject("result");
+        check("grounded-within-observations".equals(learned.opt("state"))&&learned.getBoolean("candidateDerivedFromOriginalSource")&&!learned.getBoolean("activationAuthorized"),
+            "Original source-authored fit and separate held tests did not acquire the actual native source");
+        check(correctReport.getString("programDigest").equals(learned.getJSONObject("sourceIdentity").getString("programDigest"))&&
+            learnedTask.getJSONObject("request").getJSONArray("observations").length()==1&&learnedTask.getJSONObject("request").getJSONArray("evaluation").length()==1,
+            "Source-contract mechanism changed original program or independent evidence identity");
+        ControlLanguageTrial.ReviewedModel learnedModel=runtime.reviewedNativeModel("Repository integration","original-contract-chat",learnedId,ControlCognitiveTasks.requestSha256(learned),learned.getJSONObject("model").getString("revision"));
+        check(learnedModel.current(),"Source-authored mechanism was not available as a reviewed native model");
+        runtime.execute(new JSONObject().put("operation","source.delete").put("id",correctHeld.sourceId()));
+        check(!learnedModel.current(),"Revoking an original independent test left the source-authored mechanism available");
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",rustHeld.sourceId()));
         boolean rustContractRevoked=false;try{work.task(rustContractRepair);}catch(IllegalArgumentException expected){rustContractRevoked=true;}
         check(rustContractRevoked,"Revoked original Rust test contract left repair accessible");

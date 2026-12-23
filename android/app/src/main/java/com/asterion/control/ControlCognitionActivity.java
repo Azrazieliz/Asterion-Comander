@@ -770,6 +770,8 @@ public final class ControlCognitionActivity extends Activity {
         if(ControlRepositoryAcquisition.CONTRACT_OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject contracts&&
             "contracts-discovered".equals(contracts.opt("state"))&&Boolean.TRUE.equals(contracts.opt("complete"))&&contracts.optJSONArray("contracts")!=null&&contracts.optJSONArray("contracts").length()>1){
             addAction(actions,"Repair from test contracts",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repairFromContracts(id,contracts);});
+            addAction(actions,"Learn source mechanism",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)
+                chooseContractFit(contracts,"Choose fitting source for mechanism",root->repositoryMechanismGrounding(task,contracts,root));});
         }
         if(ControlRepositoryAcquisition.EXECUTE_OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject computation&&
             "completed".equals(status)&&"repository-computed".equals(computation.opt("state"))&&Boolean.TRUE.equals(computation.opt("sourceExecutionObserved"))&&
@@ -1953,6 +1955,14 @@ public final class ControlCognitionActivity extends Activity {
         }).setNegativeButton("Cancel",null).show();
     }
     private void repairFromContracts(String taskId,JSONObject result){
+        chooseContractFit(result,"Choose the fitting contract source",fitRoot->{
+            try{String digest=ControlCognitiveTasks.requestSha256(result);
+                perform(()->new JSONObject().put("id",runtime.submitContractRepair(taskId,digest,fitRoot)),
+                    r->{select("Work");toast("Native repair queued; all other test sources held for evaluation");refresh();});
+            }catch(Exception invalid){showNotice("The original test contracts are no longer available.");}
+        });
+    }
+    private void chooseContractFit(JSONObject result,String title,java.util.function.Consumer<String> selected){
         JSONArray rows=result.optJSONArray("contracts");if(rows==null)return;
         java.util.LinkedHashMap<String,String> sources=new java.util.LinkedHashMap<>();java.util.HashMap<String,Integer> counts=new java.util.HashMap<>();
         for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row==null)continue;String root=row.optString("sourceRoot","");
@@ -1960,18 +1970,15 @@ public final class ControlCognitionActivity extends Activity {
         if(sources.size()<2){showNotice("Separate original test files are required for fitting and held evaluation.");return;}
         String[] roots=sources.keySet().toArray(String[]::new),labels=new String[roots.length];
         for(int i=0;i<roots.length;i++)labels[i]=sources.get(roots[i])+" · "+counts.get(roots[i])+" expected behaviors";
-        new AlertDialog.Builder(this).setTitle("Choose the fitting contract source").setItems(labels,(d,i)->{
-            try{String digest=ControlCognitiveTasks.requestSha256(result);
-                perform(()->new JSONObject().put("id",runtime.submitContractRepair(taskId,digest,roots[i])),
-                    r->{select("Work");toast("Native repair queued; all other test sources held for evaluation");refresh();});
-            }catch(Exception invalid){showNotice("The original test contracts are no longer available.");}
-        }).setNegativeButton("Cancel",null).show();
+        new AlertDialog.Builder(this).setTitle(title).setItems(labels,(d,i)->selected.accept(roots[i])).setNegativeButton("Cancel",null).show();
     }
-    private void repositoryExecutionGrounding(JSONObject task,JSONObject actual){
+    private void repositoryExecutionGrounding(JSONObject task,JSONObject actual){repositoryMechanismGrounding(task,actual,null);}
+    private void repositoryMechanismGrounding(JSONObject task,JSONObject actual,String fitRoot){
         JSONObject request=task.optJSONObject("request"),entry=request==null?null:request.optJSONObject("entry");
         if(entry==null){showNotice("The original source computation is unavailable.");return;}
         LinearLayout form=form();
-        form.addView(text("Acquire this exact source-linked computation as a reusable native mechanism. The observed original execution supplies fit evidence. Separate independent observations are required; no model is activated automatically.",14,DesignSystem.MUTED,false));
+        form.addView(text(fitRoot==null?"Acquire this exact source-linked computation as a reusable native mechanism. The observed original execution supplies fit evidence. Separate independent observations are required; no model is activated automatically.":
+            "Acquire the actual original source function as a reusable native mechanism. Original test expectations from the chosen source fit the mechanism; the other source files remain separate for evaluation. Nothing is activated automatically.",14,DesignSystem.MUTED,false));
         EditText name=editor("Mechanism name",false),language=editor("Language code",false),evaluation=editor("Independent cases: id, sourceRoot, input, output, partition (evaluation)",true);
         name.setText(entry.optString("symbol",""));language.setText("en");form.addView(name);form.addView(language);
         String[] baseId={""},baseRevision={""};TextView baseLabel=text("Base: new native model candidate",14,DesignSystem.TEXT,true);form.addView(baseLabel);
@@ -1983,18 +1990,21 @@ public final class ControlCognitionActivity extends Activity {
             for(int i=0;i<count;i++){JSONObject choice=choices.optJSONObject(i);labels[i+1]=choice.optString("name","Acquired native model");ids[i+1]=choice.optString("taskId","");revisions[i+1]=choice.optString("revision","");}
             new AlertDialog.Builder(this).setTitle("Retained model candidate").setItems(labels,(d,i)->{baseId[0]=ids[i];baseRevision[0]=revisions[i];baseLabel.setText("Base: "+labels[i]);}).setNegativeButton("Cancel",null).show();
         })));
-        gap(form,12);form.addView(text("Observed original result",14,DesignSystem.TEXT,true));form.addView(text(summary(actual.opt("result"),2500),14,DesignSystem.TEXT,false));
-        gap(form,12);form.addView(text("Independent observations",14,DesignSystem.TEXT,true));form.addView(evaluation);
+        if(fitRoot==null){
+            gap(form,12);form.addView(text("Observed original result",14,DesignSystem.TEXT,true));form.addView(text(summary(actual.opt("result"),2500),14,DesignSystem.TEXT,false));
+            gap(form,12);form.addView(text("Independent observations",14,DesignSystem.TEXT,true));form.addView(evaluation);
+        }else{gap(form,12);form.addView(text("The original source must pass both designated sets of actual native execution checks.",14,DesignSystem.MUTED,false));}
         ScrollView scroll=new ScrollView(this);scroll.addView(form);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Acquire reusable source mechanism").setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Acquire",null).create();
         dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             try{
                 String label=name.getText().toString().trim(),locale=language.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
-                JSONArray cases=new JSONArray(evaluation.getText().toString());
-                if(label.isEmpty()||!locale.matches("[a-z]{2,3}")||cases.length()==0){showNotice("Provide a name and separate independent observations.");return;}
+                JSONArray cases=fitRoot==null?new JSONArray(evaluation.getText().toString()):null;
+                if(label.isEmpty()||!locale.matches("[a-z]{2,3}")||fitRoot==null&&cases.length()==0){showNotice("Provide a name and separate independent observations.");return;}
                 String id=task.getString("id"),digest=ControlCognitiveTasks.requestSha256(actual);
                 String prior=baseId[0],revision=baseRevision[0];
-                dialog.dismiss();perform(()->new JSONObject().put("id",runtime.submitRepositoryGrounding(id,digest,label,locale,cases,prior,revision)),r->{select("Work");toast("Native reusable mechanism acquisition queued");refresh();});
+                dialog.dismiss();perform(()->new JSONObject().put("id",fitRoot==null?runtime.submitRepositoryGrounding(id,digest,label,locale,cases,prior,revision):
+                    runtime.submitContractGrounding(id,digest,fitRoot,label,locale,prior,revision)),r->{select("Work");toast("Native reusable mechanism acquisition queued");refresh();});
             }catch(Exception invalid){showNotice("Enter valid independent observation cases.");}
         }));dialog.show();
     }
