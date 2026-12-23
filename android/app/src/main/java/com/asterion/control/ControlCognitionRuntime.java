@@ -1384,7 +1384,15 @@ public final class ControlCognitionRuntime {
                                  java.util.function.BooleanSupplier cancelled)throws Exception{
         return projectRetrievalInterpretation(project,conversation,text,language,cancelled).hint();
     }
-    private record RetrievalInterpretation(String hint,boolean nonQuery){}
+    /** Optional automatic context may join explicitly selected evidence only
+     * when the actual acquired parse verifies a read-only query. Unknown intent
+     * must not unexpectedly alter an explicit specialist/engineering request. */
+    String verifiedMixedRetrievalQuery(String project,String conversation,String text,String language,
+                                       java.util.function.BooleanSupplier cancelled)throws Exception{
+        RetrievalInterpretation interpretation=projectRetrievalInterpretation(project,conversation,text,language,cancelled);
+        return interpretation.verifiedQuery()?interpretation.hint():null;
+    }
+    private record RetrievalInterpretation(String hint,boolean nonQuery,boolean verifiedQuery){}
     private RetrievalInterpretation projectRetrievalInterpretation(String project,String conversation,String text,String language,
                                                                    java.util.function.BooleanSupplier cancelled)throws Exception{
         if(cancelled.getAsBoolean())throw new InterruptedException("project_retrieval_cancelled");
@@ -1393,12 +1401,12 @@ public final class ControlCognitionRuntime {
         try{
             JSONObject model=context==null?null:context.optJSONObject("model");
             if(model==null)model=cognitiveQuantum(new JSONObject().put("operation","cognition.language.bootstrap")).getJSONObject("model");
-            if(context!=null&&!model.getString("revision").equals(context.opt("modelRevision")))return new RetrievalInterpretation("",false);
+            if(context!=null&&!model.getString("revision").equals(context.opt("modelRevision")))return new RetrievalInterpretation("",false,false);
             JSONObject request=new JSONObject().put("operation","cognition.language.parse").put("model",model)
                 .put("text",text).put("requestId","project-retrieval:"+UUID.randomUUID());
             if(!"auto".equals(language)&&!language.isBlank())request.put("language",language);
             if("en".equals(language)||"auto".equals(language)||language.isBlank())request.put("editorialReplay",true);
-            long reservation=resourceReservation(request);if(reservation<=0)return new RetrievalInterpretation("",false);
+            long reservation=resourceReservation(request);if(reservation<=0)return new RetrievalInterpretation("",false,false);
             request.put("memory_bytes",reservation).put("grant",new JSONObject().put("work",20000).put("memoryBytes",reservation/4));
             JSONObject parsed=cognitiveQuantum(request);
             if(cancelled.getAsBoolean())throw new InterruptedException("project_retrieval_cancelled");
@@ -1406,7 +1414,7 @@ public final class ControlCognitionRuntime {
             JSONObject meaning=ControlCognitivePresentation.verifiedRetrievalMeaning(parsed,model.getString("revision"));
             boolean knownNonQuery=meaning!=null&&!java.util.Set.of("query","count-query","alternative-query",
                 "counterfactual-query","causal-query").contains(meaning.optString("act"));
-            return new RetrievalInterpretation(ControlCognitivePresentation.semanticRetrievalQuery(parsed,model.getString("revision")),knownNonQuery);
+            return new RetrievalInterpretation(ControlCognitivePresentation.semanticRetrievalQuery(parsed,model.getString("revision")),knownNonQuery,meaning!=null&&!knownNonQuery);
         }finally{conversationalCancellation.remove();}
     }
     JSONObject converseTransient(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled)throws Exception{

@@ -157,18 +157,26 @@ public final class ControlProjectKnowledgeJniTest{
         // isolated fixture, leaving one genuine pending Work task. Status
         // references expose only its actual observed state, not completion.
         String statusProject="Native active Work status",statusChat="status-chat";
-        tasks(runtime).setExecutionAvailable(false);
-        String pendingTask=runtime.submit(new JSONObject().put("objective","Control Knowledge work status fixture")
-            .put("request",new JSONObject().put("operation","cognition.language.bootstrap").put("project",statusProject).put("conversation_id",statusChat)));
-        JSONObject pendingRow=tasks(runtime).task(pendingTask);
-        ControlCognitionRuntime.AutomaticWorkRecall statusRecall=runtime.automaticWorkRecall(statusProject,statusChat,"What is the current Work task status?","en",()->false);
-        check(statusRecall.sources().isEmpty()&&statusRecall.statuses().size()==1,"Pending Work was treated as a completed result or not retrieved");
-        ControlWorkEvidence.StatusAdmission statusAdmission=statusRecall.statuses().get(0);
-        JSONObject statusSnapshot=statusAdmission.lease().snapshot();
-        JSONObject actualPending=tasks(runtime).task(pendingTask);
-        check(pendingTask.equals(statusSnapshot.opt("taskId"))&&actualPending.getString("status").equals(statusSnapshot.opt("state"))&&
-            !statusSnapshot.getBoolean("objectiveComplete")&&statusAdmission.lease().current()&&statusAdmission.lease().stateCurrent(),
-            "Live Work snapshot did not match current scheduler state; initially "+pendingRow.opt("status")+", now "+actualPending.opt("status")+", observed "+statusSnapshot);
+        String pendingTask;
+        ControlWorkEvidence.StatusAdmission statusAdmission;
+        JSONObject statusSnapshot;
+        // Hold the real scheduler monitor across this exact comparison.
+        // Native host admission remains available; only concurrent mutation
+        // of the scheduler observation is excluded during this assertion.
+        synchronized(tasks(runtime)){
+            tasks(runtime).setExecutionAvailable(false);
+            pendingTask=runtime.submit(new JSONObject().put("objective","Control Knowledge work status fixture")
+                .put("request",new JSONObject().put("operation","cognition.language.bootstrap").put("project",statusProject).put("conversation_id",statusChat)));
+            JSONObject pendingRow=tasks(runtime).task(pendingTask);
+            ControlCognitionRuntime.AutomaticWorkRecall statusRecall=runtime.automaticWorkRecall(statusProject,statusChat,"What is the current Work task status?","en",()->false);
+            check(statusRecall.sources().isEmpty()&&statusRecall.statuses().size()==1,"Pending Work was treated as a completed result or not retrieved");
+            statusAdmission=statusRecall.statuses().get(0);
+            statusSnapshot=statusAdmission.lease().snapshot();
+            JSONObject actualPending=tasks(runtime).task(pendingTask);
+            check(pendingTask.equals(statusSnapshot.opt("taskId"))&&actualPending.getString("status").equals(statusSnapshot.opt("state"))&&
+                !statusSnapshot.getBoolean("objectiveComplete")&&statusAdmission.lease().current()&&statusAdmission.lease().stateCurrent(),
+                "Live Work snapshot did not match current scheduler state; initially "+pendingRow.opt("status")+", now "+actualPending.opt("status")+", observed "+statusSnapshot);
+        }
         String statusRoot=statusAdmission.evidence().getString("sourceRoot");
         String statusAlias="status-"+statusRoot.substring("reviewed-work-status:".length(),"reviewed-work-status:".length()+12);
         JSONObject statusQuestion=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",statusProject)
@@ -295,6 +303,12 @@ public final class ControlProjectKnowledgeJniTest{
         check(!withdrawnDependency.getBoolean("objectiveComplete")&&!"conditional".equals(withdrawnDependency.optJSONObject("answers")==null?"":withdrawnDependency.getJSONObject("answers").opt("status")),
             "An absent original indexed source was accepted as current conditional reference");
 
+        String mixedRead=runtime.verifiedMixedRetrievalQuery(project,"mixed-query-gate","Quels objets lit Nexus ?","fr",()->false);
+        check(mixedRead!=null&&mixedRead.contains("read")&&mixedRead.toLowerCase(java.util.Locale.ROOT).contains("nexus"),
+            "A verified acquired query could not join independently reviewed memory with selected sources");
+        check(runtime.verifiedMixedRetrievalQuery(project,"mixed-query-gate","Utilise Knowledge.","fr",()->false)==null&&
+            runtime.verifiedMixedRetrievalQuery(project,"mixed-query-gate","florping azzle zzzz","en",()->false)==null,
+            "An unverified or non-query objective could unexpectedly change explicit source admission");
         String frenchHint=runtime.projectRetrievalQuery(project,"semantic-retrieval","Quels objets lit Nexus ?","fr",()->false);
         check(frenchHint.contains("read")&&frenchHint.contains("nexus")&&!frenchHint.contains("object"),
             "The actual replayed acquired French query did not yield canonical source-search terms: "+frenchHint);

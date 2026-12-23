@@ -231,14 +231,28 @@ final class ControlReviewedEvidence {
     /** Automatic history retrieval supplies a conditional document passage,
      * never another source owner, capability, or authority. Keep the original
      * complete revision alongside the exact passage identity. */
-    void projectPassages(String project,ControlAssistantMemory.ProjectSearch search,BooleanSupplier cancelled)throws Exception{
-        if(search==null||search.passages().isEmpty())return;
+    java.util.List<ControlAssistantMemory.ProjectPassage> projectPassages(String project,ControlAssistantMemory.ProjectSearch search,BooleanSupplier cancelled)throws Exception{
+        return projectPassages(project,search,cancelled,false);
+    }
+    private java.util.List<ControlAssistantMemory.ProjectPassage> projectPassages(String project,ControlAssistantMemory.ProjectSearch search,BooleanSupplier cancelled,boolean exactPriorWitness)throws Exception{
+        if(search==null||search.passages().isEmpty())return java.util.List.of();
         if(!ControlAssistantPreferences.reuseHistory(app)||BrowserResearchText.PROJECT.equals(project))
             throw new SecurityException("automatic_project_retrieval_disabled");
+        ArrayList<ControlAssistantMemory.ProjectPassage> admitted=new ArrayList<>();
+        // Complete selected documents and exact repository members already
+        // represent their original bytes; do not count a retrieved excerpt
+        // of the same original as independent corroboration.
+        HashSet<String> complete=new HashSet<>();
+        for(Pin pin:pins)if(!pin.automatic()&&project.equals(pin.project()))complete.add(pin.id());
+        for(ControlRepositoryEvidence.Lease lease:repositories)if(project.equals(lease.project())){
+            JSONArray refs=lease.request().getJSONArray("repositoryReferences");
+            for(int i=0;i<refs.length();i++)complete.add(refs.getJSONObject(i).getString("sourceId"));
+        }
         for(ControlAssistantMemory.ProjectPassage part:search.passages()){
             if(cancelled.getAsBoolean())throw new InterruptedException("reviewed_source_cancelled");
             if(!project.equals(part.project())||!ControlAssistantMemory.projectPassageCurrent(app,part))
                 throw new SecurityException("reviewed_project_passage_changed");
+            if(!exactPriorWitness&&complete.contains(part.id()))continue;
             Pin pin=new Pin(project,part.id(),part.digest(),part.ordinal(),part.start(),part.end(),part.passageDigest());
             if(!roots.add(pin.root()))continue;
             if(!pins.contains(pin))pins.add(pin);
@@ -247,7 +261,9 @@ final class ControlReviewedEvidence {
             sources.put(new JSONObject().put("sourceRoot",pin.root()).put("sourceRevision",part.digest())
                 .put("sourceSha256",pin.passageDigest()).put("kind","document").put("text",part.text())
                 .put("label",part.name()+" | source UTF-16 ["+part.start()+","+part.end()+")"));
+            admitted.add(part);
         }
+        return java.util.List.copyOf(admitted);
     }
     /** Reopen the exact source witnesses of the last conditional answer or
      * pending read-only reading, not every document ever discussed. Other
@@ -276,7 +292,7 @@ final class ControlReviewedEvidence {
                 ControlAssistantMemory.ProjectPassage part=ControlAssistantMemory.readPinnedProjectPassage(app,pin.project(),pin.id(),
                     pin.sha256(),pin.ordinal(),pin.start(),pin.end(),pin.passageDigest());
                 if(part==null)throw new SecurityException("reviewed_project_passage_changed");
-                projectPassages(pin.project(),new ControlAssistantMemory.ProjectSearch("","exact prior witness",java.util.List.of(part)),cancelled);
+                projectPassages(pin.project(),new ControlAssistantMemory.ProjectSearch("","exact prior witness",java.util.List.of(part)),cancelled,true);
             }else{
                 addProject(pin.project(),pin.id(),pin.sha256(),BrowserResearchText.PROJECT.equals(pin.project())?"browser-capture":"document","","");
             }

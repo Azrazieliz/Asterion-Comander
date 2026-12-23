@@ -429,6 +429,10 @@ final class AssistantSession {
         final boolean automaticLookup=automaticRetrieval&&!mixedEvidence&&source.sourceId.isEmpty()&&image==null&&captures==null&&
             !BrowserResearchText.PROJECT.equals(target.project)&&
             (!reviewedFollowup||(priorValidation!=null&&priorValidation.automatic())||ControlReviewedEvidence.hasAutomaticPins(savedReviewed));
+        final boolean mixedLookupCandidate=automaticRetrieval&&!automaticLookup&&!reviewedFollowup&&
+            !BrowserResearchText.PROJECT.equals(target.project)&&captures==null&&
+            (image!=null||reviewedSources!=null||!source.sourceId.isEmpty())&&
+            (reviewedSources==null||reviewedSources.work.isEmpty());
         final boolean imageOnly=image!=null&&captures==null&&source.sourceId.isEmpty()&&reviewedSources==null;
         response.captureComparison=captures!=null&&!reviewedTurn;
         response.reviewedEvidence=reviewedTurn;
@@ -453,7 +457,14 @@ final class AssistantSession {
                 nativeRequests.begin(request);
                 ControlAssistantMemory.ProjectSearch retrieved=null;
                 boolean semanticHints=false;
-                if(automaticLookup){
+                String mixedHint=null;
+                if(mixedLookupCandidate){
+                    try{mixedHint=ControlCognitionRuntime.get(app).verifiedMixedRetrievalQuery(project,target.id,admittedPrompt,
+                        responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0],request::isCancelled);}
+                    catch(InterruptedException stopped){throw stopped;}
+                    catch(Exception unavailable){/* Explicit selection remains usable. */}
+                }
+                if(automaticLookup||mixedHint!=null){
                     try{
                         retrieved=ControlAssistantMemory.projectSourceEvidence(app,project,admittedPrompt,request);
                         // If lexical retrieval found no document hit in a
@@ -461,7 +472,7 @@ final class AssistantSession {
                         // acquired native model for exact semantic terms.
                         // Preserve the original user question for reasoning.
                         if(!reviewedFollowup&&retrieved.passages().isEmpty()&&"all project passages".equals(retrieved.coverage())){
-                            String hint=ControlCognitionRuntime.get(app).projectRetrievalQuery(project,target.id,admittedPrompt,
+                            String hint=mixedHint!=null?mixedHint:ControlCognitionRuntime.get(app).projectRetrievalQuery(project,target.id,admittedPrompt,
                                 responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0],request::isCancelled);
                             if(!hint.isBlank()){
                                 ControlAssistantMemory.ProjectSearch interpreted=ControlAssistantMemory.projectSourceEvidence(app,project,hint,request);
@@ -534,7 +545,9 @@ final class AssistantSession {
                         evidence.document(project,source.sourceId,source.sourceName);
                     }
                     evidence.documents(project,target.id,reviewedSources,request::isCancelled);
-                    if(hasAutomaticSources)evidence.projectPassages(project,automaticSources,request::isCancelled);
+                    final java.util.List<ControlAssistantMemory.ProjectPassage> admittedPassages=hasAutomaticSources?
+                        evidence.projectPassages(project,automaticSources,request::isCancelled):java.util.List.of();
+                    final boolean specialistImageOnly=imageOnly&&admittedPassages.isEmpty();
                     if(hasAutomaticWork)evidence.automaticWork(project,target.id,automaticWork,request::isCancelled);
                     if(connection!=null)evidence.automaticConnection(project,target.id,connection);
                     if(reviewedFollowup&&priorCurrent)evidence.reopenConditionalWitnesses(admittedPrior,request::isCancelled);
@@ -559,7 +572,7 @@ final class AssistantSession {
                     catch(Exception unavailable){
                         // Preserve the established local measurement, even when
                         // the general reasoning engine cannot admit this turn.
-                        if(!imageOnly||measurement==null||request.isCancelled())throw unavailable;
+                        if(!specialistImageOnly||measurement==null||request.isCancelled())throw unavailable;
                         result=null;
                     }
                     final boolean nativeReturned=result!=null;
@@ -599,10 +612,10 @@ final class AssistantSession {
                         String answer=shown.text();
                         if(!stopped){
                             if(!summary.isEmpty())answer+="\n\n"+summary;
-                            if(hasAutomaticSources){
-                                answer+="\n\nProject memory: "+automaticSources.passages().size()+" relevant original passage(s) retrieved; "+searchCoverage+
+                            if(!admittedPassages.isEmpty()){
+                                answer+="\n\nProject memory: "+admittedPassages.size()+" relevant original passage(s) retrieved; "+searchCoverage+
                                     (usedSemanticHints?" (native semantic query hints, exact lexical selection; not complete understanding).":" (lexical selection, not complete understanding).");
-                                for(ControlAssistantMemory.ProjectPassage part:automaticSources.passages())
+                                for(ControlAssistantMemory.ProjectPassage part:admittedPassages)
                                     answer+="\n• "+part.name()+" · UTF-16 ["+part.start()+","+part.end()+") · "+part.digest().substring(0,12);
                             }else if(incompleteRetrieval)answer+="\n\nProject memory retrieval was incomplete this turn.";
                             if(hasAutomaticWork&&!automaticWork.sources().isEmpty()){
@@ -640,8 +653,8 @@ final class AssistantSession {
                         // A direct, explicitly requested pixel measurement is
                         // itself a specialist result. General reasoning or a
                         // combined source objective must still establish its own completion.
-                        String deliveryState=!stopped&&imageOnly&&"completed".equals(measurementState)?"completed":shown.state();
-                        if(!stopped&&imageOnly&&"completed".equals(measurementState))answer=measured+
+                        String deliveryState=!stopped&&specialistImageOnly&&"completed".equals(measurementState)?"completed":shown.state();
+                        if(!stopped&&specialistImageOnly&&"completed".equals(measurementState))answer=measured+
                             (nativeReturned&&!summary.isEmpty()?"\n\n"+summary:"");
                         boolean delivered=target.update(generation,answer,deliveryState);
                         if(delivered&&!stopped){
@@ -659,7 +672,7 @@ final class AssistantSession {
                                     reviewedAcquisition=new ReviewedAcquisitionLease(project,target.id,response.id,target.revision,acquisitionRepositories,validation,nextContext,localWorkPlan);
                             }else reviewedResearchMessageId="";
                         }
-                        status=stopped?"Stopped":imageOnly&&"completed".equals(measurementState)?"Image measured locally":"completed".equals(shown.state())?"Reviewed sources reasoned jointly":"Reviewed evidence · objective incomplete";
+                        status=stopped?"Stopped":specialistImageOnly&&"completed".equals(measurementState)?"Image measured locally":"completed".equals(shown.state())?"Reviewed sources reasoned jointly":"Reviewed evidence · objective incomplete";
                         save(app);changed();
                         if(delivered&&!stopped&&retain&&savedCandidate!=null&&exactObservedResult!=null&&persistenceIssue.isEmpty()&&
                             ControlAssistantPreferences.saveHistory(app)&&"completed".equals(deliveryState)){
