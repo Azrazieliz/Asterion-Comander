@@ -2217,3 +2217,67 @@ fn native_paraphrase_acquisition_derives_source_trees_and_learns_compositional_r
     let held=dispatch(json!({"operation":"cognition.language.parse","model":learned["model"],"text":"Please use Knowledge.","language":"en","grant":{"work":20000,"memoryBytes":256<<20}})).unwrap();
     assert_eq!(held["state"],"understood","{held}");assert_eq!(held["interpretations"][0]["meaning"],goal("use","knowledge"));assert_eq!(held["interpretations"][0]["surfaceReplayed"],true);
 }
+
+#[test]
+fn native_paraphrase_acquisition_learns_reordered_semantic_roles_without_invented_annotations(){
+    let base=model();
+    let goal=|predicate:&str,target:&str|json!({"act":"goal","atoms":[atom(predicate,json!(["control",target]),false)]});
+    let pair=|id:&str,inner:&str,outer:&str,meaning:Value,partition:&str|json!({"id":id,"sourceWork":format!("paraphrase:work/{id}"),"innerSource":format!("paraphrase:inner/{id}"),"outerSource":format!("paraphrase:outer/{id}"),"confirmationSource":format!("paraphrase:confirmed/{id}"),
+        "innerText":inner,"outerText":outer,"verifiedMeaning":meaning,"partition":partition,"language":"en"});
+    let mut request=json!({"operation":"cognition.language.derive_paraphrase_observations","model":base,"pairs":[
+        pair("fit-use","Use Nexus.","Nexus: use it.",goal("use","nexus"),"fit"),
+        pair("fit-preserve","Preserve source.","source: preserve it.",goal("preserve","source"),"fit"),
+        pair("fit-read","Read Knowledge.","Knowledge: read it.",goal("read","knowledge"),"fit"),
+        pair("held-use","Use Knowledge.","Knowledge: use it.",goal("use","knowledge"),"selection")],"grant":{"work":2048,"memoryBytes":256<<20}});
+    request["pairs"][0].as_object_mut().unwrap().remove("verifiedMeaning");request["pairs"][0]["confirmedEquivalent"]=json!(true);
+    let mut derived=Value::Null;
+    for _ in 0..100{let result=dispatch(request.clone()).unwrap();if result["complete"]==true{derived=result;break;}request["checkpoint"]=result["checkpoint"].clone();}
+    assert_eq!(derived["state"],"derived","{derived}");assert_eq!(derived["observations"].as_array().unwrap().len(),4);
+    assert!(derived["derivationReceipts"].as_array().unwrap().iter().all(|row|row["alignmentMode"]=="root-role-rearrangement"&&row["newWrapperDiscovered"]==false&&row["activationAuthorized"]==false));
+    let first=&derived["observations"][0];let nodes=first["tree"]["nodes"].as_array().unwrap();let verb=nodes.iter().find(|row|row["lexeme"]=="en:predicate:use").unwrap();
+    assert_eq!(verb["lexicalSpan"],json!([7,10]));assert_ne!(first["tree"]["root"],"derived-wrapper-root");
+    let policy=json!({"maximumObservations":20,"minimumFitWorks":2,"minimumSelectionWorks":1,"maximumRules":100,"maximumLexemes":100,"costScale":1000,"minimumSelectionExactFraction":1.0,
+        "grammarLimits":{"maximumNodes":512,"maximumStatesPerNode":1000,"maximumCombinations":1000000,"maximumSegments":8,"maximumTextBytes":65536}});
+    let mut integrate=json!({"operation":"cognition.language.integrate","model":base,"paraphrasePairs":request["pairs"],
+        "retention":[{"id":"retained-old","sourceRoot":"retention:original-general-language","text":"Control uses Knowledge.","language":"en","meaning":{"act":"assert","atoms":[atom("use",json!(["control","knowledge"]),false)]}}],
+        "policy":policy,"grant":{"work":20000,"memoryBytes":256<<20}});
+    let mut learned=Value::Null;for _ in 0..100{let result=dispatch(integrate.clone()).unwrap();if result["complete"]==true{learned=result;break;}integrate["checkpoint"]=result["checkpoint"].clone();}
+    assert_eq!(learned["state"],"integrated-within-observations","{}",json!({"state":learned["state"],"reason":learned["reason"],"fragmentSelection":learned["fragmentSelection"],"fragmentSurfaceSelection":learned["fragmentSurfaceSelection"],"mergedSelection":learned["mergedSelection"]}));
+    assert_eq!(learned["activationAuthorized"],false);assert_eq!(learned["automaticallyDerivedAnnotations"],true);
+    let known=dispatch(json!({"operation":"cognition.language.parse","model":base,"text":"Knowledge: use it.","language":"en","grant":{"work":20000,"memoryBytes":256<<20}})).unwrap();
+    assert_eq!(known["state"],"unresolved");
+    let held=dispatch(json!({"operation":"cognition.language.parse","model":learned["model"],"text":"Knowledge: use it.","language":"en","grant":{"work":20000,"memoryBytes":256<<20}})).unwrap();
+    assert_eq!(held["state"],"understood","{held}");assert_eq!(held["interpretations"][0]["meaning"],goal("use","knowledge"));assert_eq!(held["interpretations"][0]["surfaceReplayed"],true);
+}
+
+#[test]
+fn native_paraphrase_acquisition_learns_new_lexical_forms_from_owner_confirmed_meaning(){
+    let base=model();
+    let goal=|predicate:&str,target:&str|json!({"act":"goal","atoms":[atom(predicate,json!(["control",target]),false)]});
+    let pair=|id:&str,inner:&str,outer:&str,meaning:Value,partition:&str|json!({"id":id,"sourceWork":format!("paraphrase:work/{id}"),"innerSource":format!("paraphrase:inner/{id}"),"outerSource":format!("paraphrase:outer/{id}"),"confirmationSource":format!("paraphrase:confirmed/{id}"),
+        "innerText":inner,"outerText":outer,"verifiedMeaning":meaning,"partition":partition,"language":"en"});
+    let mut request=json!({"operation":"cognition.language.derive_paraphrase_observations","model":base,"pairs":[
+        pair("fit-use","Use Nexus.","Utilize Nexus.",goal("use","nexus"),"fit"),
+        pair("fit-preserve","Use source.","Utilize source.",goal("use","source"),"fit"),
+        pair("fit-read","Read Knowledge.","Inspect Knowledge.",goal("read","knowledge"),"fit"),
+        pair("held-use","Use Knowledge.","Utilize Knowledge.",goal("use","knowledge"),"selection")],"grant":{"work":2048,"memoryBytes":256<<20}});
+    request["pairs"][0].as_object_mut().unwrap().remove("verifiedMeaning");request["pairs"][0]["confirmedEquivalent"]=json!(true);
+    let mut derived=Value::Null;
+    for _ in 0..100{let result=dispatch(request.clone()).unwrap();if result["complete"]==true{derived=result;break;}request["checkpoint"]=result["checkpoint"].clone();}
+    assert_eq!(derived["state"],"derived","{derived}");assert_eq!(derived["observations"].as_array().unwrap().len(),4);
+    assert!(derived["derivationReceipts"].as_array().unwrap().iter().all(|row|row["alignmentMode"]=="single-lexical-replacement"&&row["newWrapperDiscovered"]==false&&row["activationAuthorized"]==false));
+    let first=&derived["observations"][0];let nodes=first["tree"]["nodes"].as_array().unwrap();let verb=nodes.iter().find(|row|row["lexeme"]=="en:predicate:use").unwrap();
+    assert_eq!(verb["lexicalSpan"],json!([0,7]));assert_ne!(first["tree"]["root"],"derived-wrapper-root");
+    let policy=json!({"maximumObservations":20,"minimumFitWorks":2,"minimumSelectionWorks":1,"maximumRules":100,"maximumLexemes":100,"costScale":1000,"minimumSelectionExactFraction":1.0,
+        "grammarLimits":{"maximumNodes":512,"maximumStatesPerNode":1000,"maximumCombinations":1000000,"maximumSegments":8,"maximumTextBytes":65536}});
+    let mut integrate=json!({"operation":"cognition.language.integrate","model":base,"paraphrasePairs":request["pairs"],
+        "retention":[{"id":"retained-old","sourceRoot":"retention:original-general-language","text":"Control uses Knowledge.","language":"en","meaning":{"act":"assert","atoms":[atom("use",json!(["control","knowledge"]),false)]}}],
+        "policy":policy,"grant":{"work":20000,"memoryBytes":256<<20}});
+    let mut learned=Value::Null;for _ in 0..100{let result=dispatch(integrate.clone()).unwrap();if result["complete"]==true{learned=result;break;}integrate["checkpoint"]=result["checkpoint"].clone();}
+    assert_eq!(learned["state"],"integrated-within-observations","{}",json!({"state":learned["state"],"reason":learned["reason"],"fragmentSelection":learned["fragmentSelection"],"fragmentSurfaceSelection":learned["fragmentSurfaceSelection"],"mergedSelection":learned["mergedSelection"]}));
+    assert_eq!(learned["activationAuthorized"],false);assert_eq!(learned["automaticallyDerivedAnnotations"],true);
+    let known=dispatch(json!({"operation":"cognition.language.parse","model":base,"text":"Utilize Knowledge.","language":"en","grant":{"work":20000,"memoryBytes":256<<20}})).unwrap();
+    assert_eq!(known["state"],"unresolved");
+    let held=dispatch(json!({"operation":"cognition.language.parse","model":learned["model"],"text":"Utilize Knowledge.","language":"en","grant":{"work":20000,"memoryBytes":256<<20}})).unwrap();
+    assert_eq!(held["state"],"understood","{held}");assert_eq!(held["interpretations"][0]["meaning"],goal("use","knowledge"));assert_eq!(held["interpretations"][0]["surfaceReplayed"],true);
+}

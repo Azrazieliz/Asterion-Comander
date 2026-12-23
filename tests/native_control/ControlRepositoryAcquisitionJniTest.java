@@ -362,16 +362,22 @@ public final class ControlRepositoryAcquisitionJniTest {
         JSONObject integrated=await(work,integration).getJSONObject("result");
         check("integrated-within-observations".equals(integrated.opt("state")),"Native typed objective syntax integration failed: "+integrated.opt("state")+" / "+integrated.opt("blocker"));
         if("1".equals(System.getenv("CONTROL_JNI_PARAPHRASE_WORK_ONLY"))){
+            String style=System.getenv().getOrDefault("CONTROL_JNI_PARAPHRASE_STYLE","wrapper");
+            String[][] inputs=switch(style){
+                case "reordered" -> new String[][]{{"Use Nexus.","Nexus: use it.","fit"},{"Preserve source.","source: preserve it.","fit"},{"Read Knowledge.","Knowledge: read it.","fit"},{"Use Knowledge.","Knowledge: use it.","selection"}};
+                case "lexical" -> new String[][]{{"Use Nexus.","Utilize Nexus.","fit"},{"Use source.","Utilize source.","fit"},{"Read Knowledge.","Inspect Knowledge.","fit"},{"Use Knowledge.","Utilize Knowledge.","selection"}};
+                case "wrapper" -> new String[][]{{"Use Nexus.","Please use Nexus.","fit"},{"Preserve source.","Please preserve source.","fit"},{"Read Knowledge.","Please read Knowledge.","fit"},{"Use Knowledge.","Please use Knowledge.","selection"}};
+                default -> throw new IllegalArgumentException("Unknown paraphrase style");
+            };
             JSONArray examples=new JSONArray();
-            for(String[] pair:new String[][]{{"Use Nexus.","Please use Nexus.","fit"},{"Preserve source.","Please preserve source.","fit"},{"Read Knowledge.","Please read Knowledge.","fit"},{"Use Knowledge.","Please use Knowledge.","selection"}})
-                examples.put(new JSONObject().put("innerText",pair[0]).put("outerText",pair[1]).put("language","en").put("partition",pair[2]).put("confirmedEquivalent",true));
+            for(String[] pair:inputs)examples.put(new JSONObject().put("innerText",pair[0]).put("outerText",pair[1]).put("language","en").put("partition",pair[2]).put("confirmedEquivalent",true));
             String learnedPhrase=runtime.submitParaphraseIntegration(integration,integrated.getJSONObject("model").getString("revision"),ControlCognitiveTasks.requestSha256(integrated),examples);
             JSONObject phraseTask=await(work,learnedPhrase),phrase=phraseTask.getJSONObject("result"),phraseRequest=phraseTask.getJSONObject("request");
             check("integrated-within-observations".equals(phrase.opt("state"))&&phrase.getBoolean("automaticallyDerivedAnnotations")&&phrase.getBoolean("independentRetentionPassed")&&phrase.getBoolean("independentSelectionPassed"),"Actual retained Work could not learn the original owner-confirmed natural wording pairs: "+phrase.opt("reason")+" / "+phrase.opt("blocker"));
             check(phraseRequest.getJSONArray("paraphrasePairs").length()==4&&phraseRequest.getJSONArray("sourceDependencies").length()>=12&&!phraseRequest.has("observations")&&!phraseRequest.has("model")&&!phrase.getBoolean("activationAuthorized"),"Native acquisition lost original owner-source pins or exceeded model activation authority");
             var phraseModel=runtime.reviewedNativeModel("Repository integration","typed-goal-chat",learnedPhrase,ControlCognitiveTasks.requestSha256(phrase),phrase.getJSONObject("model").getString("revision"));
             var sourceAdmission=runtime.reviewedRepository("Repository integration",index,snapshotDigest);
-            JSONObject answer=runtime.converseReviewedEvidence(new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project","Repository integration").put("conversation_id","typed-goal-chat").put("language","en").put("objectiveId","new-phrasing").put("requestId","new-phrasing").put("text","Please use Knowledge."),null,sourceAdmission.evidence(),()->sourceAdmission.lease().current()&&phraseModel.current(),false,()->false,phraseModel);
+            JSONObject answer=runtime.converseReviewedEvidence(new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project","Repository integration").put("conversation_id","typed-goal-chat").put("language","en").put("objectiveId","new-phrasing").put("requestId","new-phrasing").put("text",inputs[3][1]),null,sourceAdmission.evidence(),()->sourceAdmission.lease().current()&&phraseModel.current(),false,()->false,phraseModel);
             check("goal".equals(answer.getJSONObject("meaning").opt("act"))&&!answer.getBoolean("externalEffectsAuthorized"),"Ordinary Chat did not understand independently evaluated new phrasing through the reviewed native candidate");return;
         }
         var model=runtime.reviewedNativeModel("Repository integration","typed-goal-chat",integration,ControlCognitiveTasks.requestSha256(integrated),integrated.getJSONObject("model").getString("revision"));

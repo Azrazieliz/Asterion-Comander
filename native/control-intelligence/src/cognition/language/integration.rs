@@ -118,7 +118,7 @@ fn query_budget(diagnostic:&str)->Option<((u64,u64),(u64,u64))>{
     };
     Some((triple(work)?,triple(read)?))
 }
-fn child_blocker(result:&Value,available:u64,reserve:u64,grant:&Value)->Value{
+pub(super) fn child_blocker(result:&Value,available:u64,reserve:u64,grant:&Value)->Value{
     let suspension=result["reason"].as_str().or_else(||result["suspension"].as_str()).unwrap_or("renewable-work-grant");
     let detail=result["verificationDiagnostic"].as_str().or_else(||result["diagnostic"].as_str()).unwrap_or("");
     let mut blocker=json!({"kind":suspension,"detail":detail,"policyBoundary":result["policyBoundary"]});
@@ -132,12 +132,16 @@ fn child_blocker(result:&Value,available:u64,reserve:u64,grant:&Value)->Value{
             return blocker;
         }
     }
-    if suspension=="memory"||detail=="E_RESOURCE_EXHAUSTED: retained language state leaves no native workspace"{
+    // Owned realization reports its physical refusals using the shared
+    // inference budget, rather than a parser-specific suspension kind.
+    // These are exact native resource diagnoses, not profile ceilings.
+    if suspension=="memory"||matches!(detail,"E_RESOURCE_EXHAUSTED: retained language state leaves no native workspace"|"E_BUDGET: owned inference memory"){
         let resident=result["progress"]["residentEstimateBytes"].as_u64().unwrap_or(available);
         let requested=result["blocker"]["minimumMemoryBytes"].as_u64().unwrap_or(resident);
         blocker["kind"]=json!("memory");
         blocker["minimumMemoryBytes"]=json!(reserve.saturating_add(requested.max(available.saturating_add((available/2).max(1)))));
-    }else if suspension=="primitive-grant"{
+    }else if suspension=="primitive-grant"||detail=="E_BUDGET: owned inference work"{
+        blocker["kind"]=json!("primitive-grant");
         let primitive=grant["primitiveWork"].as_u64().unwrap_or(1_000_000);
         blocker["requestedPrimitiveWork"]=json!(primitive.saturating_add((primitive/2).max(1)));
     }
