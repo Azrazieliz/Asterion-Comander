@@ -145,12 +145,54 @@ final class ControlRepositoryAcquisition {
     static JSONObject maintenanceRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest)throws Exception{return maintenanceRequest(tasks,store,indexId,digest,true);}
     static JSONObject maintenanceFocusRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,String objective)throws Exception{
         JSONObject parent=requireIndex(tasks,store,indexId,digest);JSONObject index=parent.getJSONObject("result");
-        ControlRepositoryFocus.Result focus=ControlRepositoryFocus.select(index,objective);
+        ControlRepositoryFocus.Result focus=ControlRepositoryFocus.select(index,objective,focusSourceReader(tasks,store,parent.getJSONObject("request")));
+        validateCurrent(store,parent.getJSONObject("request"));
         JSONObject request=maintenanceRequest(tasks,store,indexId,digest);
         Set<String> admitted=new HashSet<>();JSONArray original=request.getJSONArray("entries");for(int i=0;i<original.length();i++)admitted.add(ControlCognitiveTasks.requestSha256(original.getJSONObject(i)));
         JSONArray selected=focus.entries();for(int i=0;i<selected.length();i++)if(!admitted.contains(ControlCognitiveTasks.requestSha256(selected.getJSONObject(i))))throw new SecurityException("focused_entry_not_in_exact_repository");
         return request.put("entries",new JSONArray(selected.toString())).put("repositoryObjectiveFocus",focus.report())
             .put("repositoryFocusDigest",ControlCognitiveTasks.requestSha256(focus.report()));
+    }
+    /** Read one exact original or admitted draft source unit on demand.
+     * Do not duplicate the whole decrypted repository merely to select an
+     * objective, and do not read a live filesystem or a different revision. */
+    private static ControlRepositoryFocus.SourceReader focusSourceReader(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
+        validateCurrent(store,request);
+        java.util.HashMap<String,JSONObject> byPath=new java.util.HashMap<>();JSONArray refs=request.getJSONArray("repositoryReferences");
+        for(int i=0;i<refs.length();i++){JSONObject ref=refs.getJSONObject(i);if(byPath.put(ref.getString("path"),ref)!=null)throw new SecurityException("focused_duplicate_original_source");}
+        ControlRepositoryFocus.SourceReader predecessor=null;java.util.HashMap<String,JSONObject> changed=new java.util.HashMap<>();
+        if(request.has("draftAssemblyTaskId")){
+            JSONObject task=checkedAssemblyResult(tasks,store,request.getString("draftAssemblyTaskId"),request.getString("draftAssemblyResultDigest"));
+            JSONObject parent=task.getJSONObject("request");
+            if(!request.getString("draftBaseRepositoryRevision").equals(parent.opt("repositoryRevision")))throw new SecurityException("focused_draft_predecessor_changed");
+            predecessor=focusSourceReader(tasks,store,parent);
+            JSONArray changes=task.getJSONObject("result").getJSONObject("draft").getJSONArray("changes");
+            for(int i=0;i<changes.length();i++){JSONObject change=changes.getJSONObject(i);if(changed.put(change.getString("path"),change)!=null)throw new SecurityException("focused_duplicate_draft_change");}
+        }
+        ControlRepositoryFocus.SourceReader earlier=predecessor;String project=request.getString("project");
+        return (path,expected)->{
+            JSONObject ref=byPath.get(path);if(ref==null||!effectiveSourceSha256(ref).equals(expected))throw new SecurityException("focused_source_not_in_reviewed_revision");
+            long available=Runtime.getRuntime().maxMemory()-(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory());
+            if(effectiveSourceBytes(ref)>available/4)throw new IllegalArgumentException("Insufficient current memory for pinned original source investigation");
+            byte[] bytes;
+            if(earlier==null){
+                JSONObject source=store.sourceSnapshot(ref.getString("sourceId"));validate(ref,source,project);
+                String original=source.getString("text");bytes=original.getBytes(StandardCharsets.UTF_8);
+                if(bytes.length!=ref.getLong("sourceBytes")||!hash(original).equals(ref.getString("sourceSha256")))throw new SecurityException("focused_original_bytes_changed");
+            }else{
+                JSONObject change=changed.get(path);
+                if(change==null)bytes=earlier.read(path,expected);
+                else{
+                    // The preceding source is verified before using the
+                    // independently assessed replacement.
+                    earlier.read(path,change.getString("beforeSha256"));
+                    String replacement=change.getString("replacementSource");bytes=replacement.getBytes(StandardCharsets.UTF_8);
+                    if(!expected.equals(change.getString("afterSha256"))||!expected.equals(hash(replacement)))throw new SecurityException("focused_draft_bytes_changed");
+                }
+            }
+            if(bytes.length!=effectiveSourceBytes(ref))throw new SecurityException("focused_source_extent_changed");
+            return bytes;
+        };
     }
     /** Assess/repair one exact mapped entry using original source-authored
      * contracts while retaining the entire selected repository's reference

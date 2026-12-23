@@ -115,6 +115,11 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.language.reuse_grounded_goal" => goal_search::reuse(request,cancel),
         "cognition.language.learn" => learning::learn(request,cancel),
         "cognition.language.general_structure_status"=>Ok(json!({"schema":"asterion.control.general-structure-status/1","modelRevision":control_language_structure::embedded::MODEL_REVISION,"residentBytes":control_language_structure::embedded::RESIDENT_BYTES,"minimumLoadMemoryBytes":control_language_structure::embedded::required_memory(),"loaded":control_language_structure::embedded::loaded(),"contextualSemanticRevision":control_language_structure::embedded_semantic::MODEL_REVISION,"contextualSemanticResidentBytes":control_language_structure::embedded_semantic::RESIDENT_BYTES,"contextualSemanticMinimumLoadMemoryBytes":control_language_structure::embedded_semantic::required_memory(),"contextualSemanticLoaded":control_language_structure::embedded_semantic::loaded(),"externalModelUsed":false,"generalIntelligenceQualified":false})),
+        "cognition.language.rank_source_vocabulary"=>{
+            let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
+            let structure=control_language_structure::embedded::model(memory)?;
+            control_language_structure::source_retrieval::rank(structure,text(request,"text")?,array(request,"vocabulary")?,memory,cancel)
+        },
         "cognition.language.general_structure"|"cognition.language.formulate_objective"=>{
             let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
             use control_language_structure::{embedded,embedded_semantic,semantic_graph};

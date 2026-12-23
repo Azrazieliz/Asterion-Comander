@@ -522,7 +522,17 @@ public final class ControlRepositoryAcquisitionJniTest {
         if("1".equals(System.getenv("CONTROL_JNI_GENERAL_OBJECTIVE_ONLY"))){
             String project="Repository integration",chat="general-native-engineering-objective";
             var admission=runtime.reviewedRepository(project,index,digest);
-            String objective="Investigate why badge returns the wrong status and develop the correction without publishing an incomplete application.";
+            var focusLease=admission.lease();
+            JSONObject calleePlan=new JSONObject().put("kind","local-work").put("capability","repository.investigate")
+                .put("inputs",new JSONObject().put("objective","wrapper correction"));
+            JSONObject calleeRequest=ControlReviewedLocalWork.request(calleePlan,focusLease.tasks(),focusLease.store(),focusLease.taskId(),focusLease.digest());
+            JSONArray calleeWitnesses=calleeRequest.getJSONObject("repositoryObjectiveFocus").getJSONArray("witnesses");boolean foundDependency=false;
+            for(int i=0;i<calleeWitnesses.length();i++){JSONObject witness=calleeWitnesses.getJSONObject(i);
+                if("badge".equals(witness.getJSONObject("entry").opt("symbol"))&&"candidate-transitive-callee".equals(witness.opt("basis")))foundDependency=true;}
+            check(foundDependency,"Objective focused on a caller did not recover its actual candidate source dependency: "+calleeWitnesses);
+            // Do not name the failing source declaration: the relevant
+            // symptom is inside the original source body.
+            String objective="Investigate why the wrong status is returned and develop the correction without publishing an incomplete application.";
             JSONObject request=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project).put("conversation_id",chat).put("language","en")
                 .put("objectiveId","ordinary-substantial-goal").put("requestId","ordinary-substantial-goal").put("text",objective);
             JSONObject result=runtime.converseReviewedEvidence(request,null,admission.evidence(),()->admission.lease().current(),false,()->false);
@@ -540,6 +550,12 @@ public final class ControlRepositoryAcquisitionJniTest {
             JSONArray queuedTasks=queued.getJSONArray("queued");check(queuedTasks.length()==1,"General objective did not queue its single consolidated owning Work operation: "+queued);
             String taskId=queuedTasks.getJSONObject(0).getString("taskId");JSONObject task=await(work,taskId),maintenance=task.getJSONObject("result");
             check("maintenance-assessment-completed".equals(maintenance.opt("state"))&&!maintenance.getBoolean("publicationAuthorized"),"Native practical objective did not complete actual isolated contract assessment: "+maintenance.opt("state"));
+            JSONArray focusWitnesses=task.getJSONObject("request").getJSONObject("repositoryObjectiveFocus").getJSONArray("witnesses");boolean originalSymptom=false;
+            for(int i=0;i<focusWitnesses.length();i++){JSONObject witness=focusWitnesses.getJSONObject(i);if(!"badge".equals(witness.getJSONObject("entry").opt("symbol")))continue;
+                JSONArray terms=witness.optJSONArray("matchedOriginalBodyTerms");JSONObject originalSpan=witness.optJSONObject("originalDeclarationSpan");
+                for(int j=0;terms!=null&&j<terms.length();j++)if("wrong".equals(terms.getString(j))&&originalSpan!=null&&originalSpan.getInt("endByte")>originalSpan.getInt("startByte")&&originalSpan.getString("sourceSha256").matches("[a-f0-9]{64}"))originalSymptom=true;
+            }
+            check(originalSymptom,"Natural objective did not locate the actual symptom in the original source body: "+focusWitnesses);
             String draftId=awaitDraftChild(work,taskId);JSONObject draft=await(work,draftId).getJSONObject("result");
             check("draft-contracts-assessed".equals(draft.opt("state"))&&draft.getBoolean("compatibilityChecksPassed")&&draft.getInt("assessedEntries")>=2&&!draft.getBoolean("publicationAuthorized"),"Native objective did not reach a verified original-source and caller correction draft: "+draft.opt("state"));
             JSONArray entries=maintenance.getJSONArray("entries");JSONObject corrected=null;for(int i=0;i<entries.length();i++){JSONObject row=entries.getJSONObject(i);if("badge".equals(row.getJSONObject("entry").opt("symbol")))corrected=row;}
