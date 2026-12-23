@@ -485,11 +485,28 @@ public final class ControlCognitionContinuationJniTest {
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",root));
         check(!runtime.snapshot().getJSONObject("records").has(recordId),"Revoked native document claims survived deletion");
     }
+    private static void sourcePatternGeneralization(ControlCognitionRuntime runtime)throws Exception{
+        String conversation="source-pattern-generalization",project="Isolated source pattern";
+        JSONObject first=runtime.converse(request("Nexus uses Knowledge.",conversation).put("project",project),()->false);
+        JSONObject second=runtime.converse(request("Astra uses Knowledge.",conversation).put("project",project),()->false);
+        JSONObject third=runtime.converse(request("Elysium uses Knowledge.",conversation).put("project",project),()->false);
+        check(first.getBoolean("objectiveComplete")&&second.getBoolean("objectiveComplete")&&third.getBoolean("objectiveComplete"),"Original source correspondences did not enter authorized memory");
+        JSONObject result=runtime.converse(request("What does Control use?",conversation).put("project",project),()->false);
+        JSONObject hypothesis=result.getJSONObject("answers").getJSONObject("analogicalHypothesis");
+        check(!result.getBoolean("objectiveComplete")&&!hypothesis.getBoolean("established")&&hypothesis.getBoolean("sourceDisjoint"),"An independently checked pattern became an established new fact");
+        check("knowledge".equals(hypothesis.getJSONObject("proposal").getJSONArray("arguments").getString(1)),"Native retained-source projection chose the wrong structural output");
+        String shown=ControlCognitivePresentation.render(result);
+        check(shown!=null&&shown.contains("One possible answer")&&shown.contains("does not establish this answer"),"The ordinary Chat presentation lost the conditional source-backed suggestion: "+shown);
+        runtime.execute(new JSONObject().put("operation","source.delete").put("id",third.getJSONObject("grounding").getString("utteranceSource")));
+        JSONObject revoked=runtime.converse(request("What does Control use?",conversation).put("project",project),()->false);
+        check(revoked.getJSONObject("answers").isNull("analogicalHypothesis")&&!revoked.getBoolean("objectiveComplete"),"Removing one original source retained the now unvalidated suggestion");
+        runtime.execute(new JSONObject().put("operation","conversation.delete").put("conversation_id",conversation));
+    }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual Rust JNI library is unavailable");
         Security.addProvider(new ControlRuntimeNativeJniTest.TestProvider());
         durableQuantum();rebaseDeletionFence();Context context=new Context(Files.createTempDirectory("native-cognitive-runtime-").toFile());
-        ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();turnContinuity(runtime);generalComputation(runtime);transitiveSourceDeletion(runtime);independentlySupportedRecord(runtime);retainedDocumentAcquisition(runtime);conversation(runtime,context);
+        ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();sourcePatternGeneralization(runtime);turnContinuity(runtime);generalComputation(runtime);transitiveSourceDeletion(runtime);independentlySupportedRecord(runtime);retainedDocumentAcquisition(runtime);conversation(runtime,context);
         System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("encryptedTaskReconstruction",true)
             .put("platformServices","explicit Android service and KeyStore doubles").put("androidDeviceExecuted",false).put("generalIntelligenceQualified",false));
     }

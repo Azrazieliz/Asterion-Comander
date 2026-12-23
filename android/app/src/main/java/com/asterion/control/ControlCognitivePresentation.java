@@ -354,6 +354,8 @@ public final class ControlCognitivePresentation {
             String findings=partialGroundedConditions(envelope,result,answers);
             message=findings==null?"There isn’t enough evidence to answer this.":
                 "I could verify part of that, but not the whole request:\n"+findings;
+            String analogy=verifiedAnalogicalHypothesis(result,answers);
+            if(analogy!=null)message=inertAnswer(message)+"\n"+analogy;
             String research=verifiedResearchGap(result,answers);
             if(research!=null)message=inertAnswer(message)+"\nI identified a missing observation to investigate. No search has run yet.\n```asterion_research\nquery|"+research+"\n```";
         }else if(INTERACTION.equals(result.opt("schema"))&&"answered".equals(result.opt("state"))&&
@@ -747,6 +749,32 @@ public final class ControlCognitivePresentation {
             }
         }
         return true;
+    }
+    /** A source-disjoint pattern is a suggestion, not a grounded answer. */
+    private static String verifiedAnalogicalHypothesis(JSONObject result,JSONObject answers){
+        if(!INTERACTION.equals(result.opt("schema"))||!Boolean.FALSE.equals(result.opt("objectiveComplete"))||
+                !"unknown".equals(answers.opt("status"))||!Boolean.FALSE.equals(answers.opt("hypothesesAreFacts")))return null;
+        JSONObject h=answers.optJSONObject("analogicalHypothesis"),grounding=result.optJSONObject("grounding"),meaning=result.optJSONObject("meaning");
+        if(h==null||grounding==null||meaning==null||!"query".equals(meaning.opt("act"))||
+                !"asterion.control.analogical-hypothesis/1".equals(h.opt("schema"))||!Boolean.TRUE.equals(h.opt("nativeConstructed"))||
+                !Boolean.TRUE.equals(h.opt("sourceDisjoint"))||!Boolean.TRUE.equals(h.opt("heldInputDisjoint"))||
+                !Boolean.FALSE.equals(h.opt("established"))||!Boolean.FALSE.equals(h.opt("canonicalWrite"))||
+                !Boolean.FALSE.equals(h.opt("externalEffectsAuthorized"))||h.optInt("fitComponents")<2||h.optInt("validationComponents")<1||
+                h.optString("utteranceSource").isBlank()||!h.optString("utteranceSource").equals(grounding.optString("utteranceSource")))return null;
+        JSONArray original=meaning.optJSONArray("atoms"),fit=h.optJSONArray("fitSourceRoots"),held=h.optJSONArray("validationSourceRoots"),review=h.optJSONArray("validation"),replay=h.optJSONArray("fitReplay");
+        JSONObject bindings=h.optJSONObject("bindings"),query=h.optJSONObject("query"),proposal=h.optJSONObject("proposal");
+        if(original==null||original.length()!=1||bindings==null||bindings.length()==0||fit==null||fit.length()==0||held==null||held.length()==0||
+                review==null||review.length()==0||replay==null||replay.length()<2||
+                !matchesInterpretedAtom(original.optJSONObject(0),query,null)||!matchesInterpretedAtom(query,proposal,bindings))return null;
+        java.util.HashSet<String> roots=new java.util.HashSet<>();
+        for(int i=0;i<fit.length();i++){String root=fit.optString(i);if(root.isBlank()||!roots.add(root))return null;}
+        for(int i=0;i<held.length();i++){String root=held.optString(i);if(root.isBlank()||!roots.add(root))return null;}
+        for(JSONArray checks:new JSONArray[]{replay,review})for(int i=0;i<checks.length();i++){
+            JSONObject row=checks.optJSONObject(i);if(row==null||!Boolean.TRUE.equals(row.opt("passed"))||!Boolean.TRUE.equals(row.opt("determinate")))return null;
+        }
+        java.util.StringJoiner values=new java.util.StringJoiner(", ");
+        for(java.util.Iterator<String> it=bindings.keys();it.hasNext();){Object value=bindings.opt(it.next());if(!queryLiteral(value))return null;values.add(value instanceof String literal?"“"+term(literal)+"”":value.toString());}
+        return inertAnswer("One possible answer is "+values+". A pattern derived from separate source examples also matched "+review.length()+" other source observations, but it does not establish this answer.");
     }
     /** A typed native evidence-gap receipt, never a marker parsed from document or image text. */
     static String nativeResearchQuery(JSONObject result){return result==null?null:verifiedResearchGap(result,result.optJSONObject("answers"));}

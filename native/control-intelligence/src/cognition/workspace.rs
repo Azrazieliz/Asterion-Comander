@@ -49,7 +49,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     if let Some(cp)=q.get("checkpoint"){
         if cp["digest"]!=digest("control.interaction.checkpoint",&cp["value"])?{return Err("E_INTEGRITY: interaction checkpoint".into());}
         let s:Interaction=decode(&cp["value"],"interaction checkpoint")?;
-        if s.schema!=SCHEMA||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"formulate"|"explain"|"investigate"|"plan"|"regress"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources"]{
@@ -1414,7 +1414,48 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             experience(s,"semantic.abduce",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["complete"]==true).then_some(true),Value::Null);
             s.answers["hypotheses"]=result["explanations"].clone();s.answers["hypothesesAreFacts"]=json!(false);
             if result["state"]=="blocked"{reject(s,"missing-evidence-search",result);}
-            else if result["complete"]==true{s.pending=None;s.answers["evidenceGap"]=acquisition_gap(s,&result["explanations"])?;s.phase="realize".into();s.blocker=Value::Null;}else{s.pending=Some(result["checkpoint"].clone());s.blocker=result["reason"].clone();}
+            else if result["complete"]==true{
+                s.pending=None;s.answers["evidenceGap"]=acquisition_gap(s,&result["explanations"])?;
+                let queries=atoms(&s.meaning)?;
+                let usable=queries.len()==1&&queries[0].arguments.iter().any(|a|semantic::variables(a).is_empty())&&
+                    queries[0].arguments.iter().any(|a|!semantic::variables(a).is_empty())&&!s.knowledge.bases.is_empty();
+                s.phase=if usable{"analogical-investigate"}else{"realize"}.into();s.blocker=Value::Null;
+            }else{s.pending=Some(result["checkpoint"].clone());s.blocker=result["reason"].clone();}
+        },
+        "analogical-investigate"=>{
+            let query=atoms(&s.meaning)?.into_iter().next().ok_or("E_STATE: analogical query absent")?;
+            let mut cursor=s.pending.take().unwrap_or_else(||json!({"schema":"asterion.control.analogy-scan/1","knowledgeRevision":s.knowledge.revision,
+                "query":query,"position":0,"slots":[],"projectedMemory":0}));
+            if cursor["schema"]!="asterion.control.analogy-scan/1"||cursor["knowledgeRevision"]!=s.knowledge.revision||cursor["query"]!=json!(query){return Err("E_REVISION: analogical inquiry source changed".into());}
+            let mut at=cursor["position"].as_u64().and_then(|n|usize::try_from(n).ok()).filter(|&n|n<=s.knowledge.bases.len()).ok_or("E_CONTINUATION: analogical cursor")?;
+            let mut required=cursor["projectedMemory"].as_u64().ok_or("E_CONTINUATION: analogical memory")?;
+            let work=grant["work"].as_u64().unwrap_or(10000);let start=at;
+            let slots=cursor["slots"].as_array_mut().ok_or("E_CONTINUATION: analogical source slots")?;
+            if slots.iter().any(|v|v.as_u64().and_then(|i|usize::try_from(i).ok()).is_none_or(|i|i>=at)){return Err("E_CONTINUATION: analogical source order".into());}
+            while at<s.knowledge.bases.len()&&((at-start)as u64)<work&&!cancel.load(Ordering::Acquire){
+                let fact=&s.knowledge.bases[at];
+                if fact.atom.predicate==query.predicate&&fact.atom.arguments.len()==query.arguments.len()&&fact.valid.contains(time)&&
+                    (time.is_some()||fact.valid.from.is_none()&&fact.valid.until.is_none())&&!fact.epistemic.conditional(){
+                    required=required.saturating_add((serde_json::to_vec(fact).map_err(|e|e.to_string())?.len()as u64).saturating_mul(16));slots.push(json!(at));
+                }
+                at+=1;
+            }
+            if at!=start||cancel.load(Ordering::Acquire){
+                cursor["position"]=json!(at);cursor["projectedMemory"]=json!(required);s.pending=Some(cursor);
+                experience(s,"semantic.analogy-scan",(at-start)as u64,None,Value::Null);
+                s.blocker=if cancel.load(Ordering::Acquire){json!({"kind":"interrupted"})}else{Value::Null};return Ok(());
+            }
+            let held=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
+            let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let minimum=held.saturating_add(required).saturating_add(4096);
+            if minimum>limit{s.pending=Some(cursor);s.blocker=json!({"kind":"memory","minimumMemoryBytes":minimum});return Ok(());}
+            let examples=slots.iter().map(|v|&s.knowledge.bases[v.as_u64().unwrap()as usize]).collect::<Vec<_>>();
+            let proposal=semantic::project_relation(&query,&examples,time,cancel,limit.saturating_sub(held))?;
+            if cancel.load(Ordering::Acquire){s.pending=Some(cursor);s.blocker=json!({"kind":"interrupted"});return Ok(());}
+            if let Some(mut proposal)=proposal{
+                proposal["utteranceSource"]=json!(s.source);proposal["knowledgeRevision"]=json!(s.knowledge.revision);
+                s.answers["analogicalHypothesis"]=proposal;
+            }
+            experience(s,"semantic.analogy",1,Some(s.answers.get("analogicalHypothesis").is_some()),Value::Null);s.pending=None;s.blocker=Value::Null;s.phase="realize".into();
         },
         "plan"=>{
             let conditional=s.answers["planningProjection"]=="source-conditional";

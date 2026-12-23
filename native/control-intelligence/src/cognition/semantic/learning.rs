@@ -38,6 +38,10 @@ pub fn acquire(q:&Value)->Result<Value,String>{
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AnalogyExample{id:String,source:String,from:Value,to:Value}
+fn analogical_prediction(from:&Value,to:&Value,input:&Value)->Result<(bool,Value,Bindings),String>{
+    let mut bindings=Bindings::new();let matched=unify(from,input,&mut bindings)?;
+    let proposal=if matched{substitute(to,&bindings)?}else{Value::Null};Ok((matched,proposal,bindings))
+}
 pub fn analogy(q:&Value)->Result<Value,String>{
     let examples:Vec<AnalogyExample>=decode(&q["examples"],"analogical evidence")?;if examples.len()<2{return Err("E_ACQUISITION: at least two observed correspondences".into());}
     let source_evidence=examples.iter().map(|e|Example{id:e.id.clone(),source:e.source.clone(),value:json!([e.from,e.to])}).collect::<Vec<_>>();let sources=evidence(&source_evidence)?;
@@ -50,11 +54,113 @@ pub fn analogy(q:&Value)->Result<Value,String>{
         let renaming=induced.into_iter().map(|name|(name.clone(),json!({"var":format!("{prefix}{name}")}))).collect::<Bindings>();
         generalized=substitute(&generalized,&renaming)?;
     }
-    let from=generalized[0].clone();let to=generalized[1].clone();let mut b=Bindings::new();
-    let matches=unify(&from,&q["input"],&mut b)?;let proposed=if matches{substitute(&to,&b)?}else{Value::Null};let missing=variables(&proposed);
-    Ok(json!({"state":if !matches{"unresolved"}else if !missing.is_empty(){"underdetermined"}else{"hypothesis"},"fromPattern":from,"toPattern":to,"bindings":b,"proposal":proposed,
-        "missingVariables":missing,"sources":sources,"epistemic":"hypothesis","independentValidationRequired":true,"nativeConstructed":true,"canonicalWrite":false}))
+    let from=generalized[0].clone();let to=generalized[1].clone();
+    // Anti-unification of complete pairs establishes a relation, not
+    // necessarily a functional mapping. Replay the source inputs without
+    // seeing their outputs so an unbound target variable or contradictory
+    // correspondence never becomes a supposedly usable transformation.
+    let mut fit=vec![];let mut fit_inputs=BTreeSet::new();let mut fit_predictions=BTreeMap::<String,Value>::new();let mut conflicts=BTreeSet::new();
+    for e in &examples{
+        let key=digest("control.analogy.source-input",&e.from)?;fit_inputs.insert(key.clone());
+        if let Some(prior)=fit_predictions.insert(key.clone(),e.to.clone()){if prior!=e.to{conflicts.insert(key);}}
+        let (matched,actual,_)=analogical_prediction(&from,&to,&e.from)?;
+        let executable=matched&&variables(&actual).is_empty();
+        fit.push(json!({"id":e.id,"source":e.source,"actual":actual,"expected":e.to,"determinate":executable,"passed":executable&&actual==e.to}));
+    }
+    let fit_valid=conflicts.is_empty()&&fit.iter().all(|row|row["passed"]==true);
+    let mut held=vec![];let mut held_sources=BTreeSet::new();let mut ids=examples.iter().map(|e|e.id.clone()).collect::<BTreeSet<_>>();
+    // Held correspondences are never part of induction or selection. Replay
+    // only the independently presented input and compare its observed output.
+    let validation=q.get("validation").map(|v|decode::<Vec<AnalogyExample>>(v,"independent analogical validation")).transpose()?.unwrap_or_default();
+    for e in &validation{
+        if e.id.is_empty()||e.source.is_empty()||!ids.insert(e.id.clone())||sources.contains(&e.source){return Err("E_EVALUATION: independent source-disjoint analogy validation required".into());}
+        if !variables(&e.from).is_empty()||!variables(&e.to).is_empty(){return Err("E_GROUND: held correspondence must be an actual observation".into());}
+        if fit_inputs.contains(&digest("control.analogy.source-input",&e.from)?){return Err("E_EVALUATION: held analogy must use an input absent from fit".into());}
+        held_sources.insert(e.source.clone());
+        let (matched,actual,_)=analogical_prediction(&from,&to,&e.from)?;
+        let executable=matched&&variables(&actual).is_empty();
+        held.push(json!({"id":e.id,"source":e.source,"actual":actual,"expected":e.to,"determinate":executable,"passed":executable&&actual==e.to}));
+    }
+    let validated=fit_valid&&!held.is_empty()&&held.iter().all(|row|row["passed"]==true);
+    let refuted=!conflicts.is_empty()||!held.is_empty()&&!validated;
+    let (matches,proposed,b)=analogical_prediction(&from,&to,&q["input"])?;let missing=variables(&proposed);
+    let state=if refuted{"hypothesis-refuted"}else if !matches{"unresolved"}else if !missing.is_empty()||!fit_valid{"underdetermined"}else if validated{"validated-hypothesis"}else{"hypothesis"};
+    Ok(json!({"state":state,"fromPattern":from,"toPattern":to,"bindings":b,"proposal":if refuted{Value::Null}else{proposed},
+        "missingVariables":missing,"sources":sources,"fitReplay":fit,"fitInputCount":fit_inputs.len(),"conflictingFitInputs":conflicts,
+        "validation":held,"validationSources":held_sources,"validatedOnSuppliedEvidence":validated,"epistemic":"hypothesis",
+        "independentValidationRequired":!validated,"nativeConstructed":true,"canonicalWrite":false,"generalIntelligenceQualified":false}))
 }
+
+/// Learn a relation's output structure from original source facts when an
+/// ordinary query cannot be proved. Partition by connected original roots AND
+/// input identity before looking at any output. The result is deliberately
+/// only a reviewable hypothesis, never an added belief or an action.
+pub(crate) fn project_relation(query:&Atom,facts:&[&Fact],time:Option<i64>,cancel:&AtomicBool,memory:u64)->Result<Option<Value>,String>{
+    let input_slots=query.arguments.iter().enumerate().filter(|(_,term)|variables(term).is_empty()).map(|(i,_)|i).collect::<Vec<_>>();
+    let output_slots=query.arguments.iter().enumerate().filter(|(_,term)|!variables(term).is_empty()).map(|(i,_)|i).collect::<Vec<_>>();
+    if input_slots.is_empty()||output_slots.is_empty(){return Ok(None);}
+    let project=|atom:&Atom,slots:&[usize]|Value::Array(slots.iter().map(|&i|atom.arguments[i].clone()).collect());
+    // Without an explicit time, dated observations cannot be pooled into a
+    // timeless learned transformation. Keep original actual source facts.
+    let admissible=|f:&Fact|f.atom.predicate==query.predicate&&f.atom.arguments.len()==query.arguments.len()&&
+        !matches!(f.epistemic,super::reason::Epistemic::Hypothesis|super::reason::Epistemic::Assumption|super::reason::Epistemic::Inferred)&&
+        f.valid.contains(time)&&(time.is_some()||f.valid.from.is_none()&&f.valid.until.is_none());
+    let requested=project(query,&input_slots);let mut rows=vec![];let mut admitted=0u64;
+    for fact in facts{
+        if cancel.load(Ordering::Acquire){return Ok(None);}
+        if !admissible(fact)||fact.atom.negative!=query.negative{continue;}
+        let from=project(&fact.atom,&input_slots);
+        if from==requested{return Ok(None);} // A target already observed is not an unfamiliar input.
+        admitted=admitted.saturating_add((serde_json::to_vec(fact).map_err(|e|e.to_string())?.len()as u64).saturating_mul(16));
+        if admitted>memory{return Ok(None);} // Optional inference; no partial fit.
+        rows.push((fact,from,project(&fact.atom,&output_slots)));
+    }
+    if rows.len()<3{return Ok(None);}
+    rows.sort_by(|a,b|a.0.id.cmp(&b.0.id));
+    let mut parent=(0..rows.len()).collect::<Vec<_>>();
+    fn root(parent:&mut[usize],mut i:usize)->usize{while parent[i]!=i{parent[i]=parent[parent[i]];i=parent[i];}i}
+    fn join(parent:&mut[usize],a:usize,b:usize){let a=root(parent,a);let b=root(parent,b);if a!=b{parent[a.max(b)]=a.min(b);}}
+    let mut owners=BTreeMap::<(bool,String),usize>::new();
+    for(i,(fact,from,_))in rows.iter().enumerate(){
+        if cancel.load(Ordering::Acquire){return Ok(None);}
+        let identity=digest("control.analogy.source-input",from)?;
+        for key in fact.sources.iter().cloned().map(|s|(false,s)).chain(std::iter::once((true,identity))){
+            if let Some(prior)=owners.insert(key,i){join(&mut parent,i,prior);}
+        }
+    }
+    let mut groups=BTreeMap::<usize,Vec<usize>>::new();for i in 0..rows.len(){groups.entry(root(&mut parent,i)).or_default().push(i);}
+    if groups.len()<3{return Ok(None);}
+    let mut fit=vec![];let mut validation=vec![];let mut fit_roots=BTreeSet::new();let mut validation_roots=BTreeSet::new();
+    let mut fit_ids=vec![];let mut validation_ids=vec![];
+    // At least two disjoint components in fit, at least one held. Use every
+    // admitted row, not a favorable hand-selected subset of outcomes.
+    let fit_components=(groups.len()*2/3).max(2).min(groups.len()-1);
+    for(component,indices)in groups.values().enumerate(){
+        let group_roots=indices.iter().flat_map(|&i|rows[i].0.sources.iter().cloned()).collect::<BTreeSet<_>>();
+        let group_id=digest("control.analogy.component",&json!(group_roots))?;
+        for &i in indices{let(fact,from,to)=&rows[i];let e=json!({"id":fact.id,"source":group_id,"from":from,"to":to});
+            if component<fit_components{fit.push(e);fit_ids.push(fact.id.clone());}else{validation.push(e);validation_ids.push(fact.id.clone());}}
+        if component<fit_components{fit_roots.extend(group_roots);}else{validation_roots.extend(group_roots);}
+    }
+    if !fit_roots.is_disjoint(&validation_roots)||cancel.load(Ordering::Acquire){return Ok(None);}
+    let result=analogy(&json!({"examples":fit,"validation":validation,"input":requested}))?;
+    if result["state"]!="validated-hypothesis"||result["validatedOnSuppliedEvidence"]!=true{return Ok(None);}
+    let outputs=result["proposal"].as_array().filter(|xs|xs.len()==output_slots.len()).ok_or("E_STATE: analogical projection output")?;
+    let mut atom=query.clone();for (&slot,value)in output_slots.iter().zip(outputs){atom.arguments[slot]=value.clone();}
+    let mut bindings=Bindings::new();
+    if !unify_atom(query,&atom,&mut bindings)?||atom.validate(true).is_err(){return Ok(None);}
+    for fact in facts.iter().filter(|f|admissible(f)&&f.atom.negative!=query.negative){
+        if cancel.load(Ordering::Acquire){return Ok(None);}
+        let (matched,candidate,_)=analogical_prediction(&result["fromPattern"],&result["toPattern"],&project(&fact.atom,&input_slots))?;
+        if matched&&variables(&candidate).is_empty()&&candidate==project(&fact.atom,&output_slots){return Ok(None);}
+    }
+    Ok(Some(json!({"schema":"asterion.control.analogical-hypothesis/1","query":query,"proposal":atom,"bindings":bindings,
+        "fitFacts":fit_ids,"validationFacts":validation_ids,"fitSourceRoots":fit_roots,"validationSourceRoots":validation_roots,
+        "fitComponents":fit_components,"validationComponents":groups.len()-fit_components,"temporalScope":time,
+        "fitReplay":result["fitReplay"],"validation":result["validation"],"sourceDisjoint":true,"heldInputDisjoint":true,
+        "nativeConstructed":true,"established":false,"canonicalWrite":false,"externalEffectsAuthorized":false})))
+}
+
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Hypothesis {goals:Vec<Atom>,assumptions:Vec<Atom>,bindings:Bindings,sources:BTreeSet<String>,rules:Vec<String>,ancestors:BTreeSet<String>,
     #[serde(default)] valid:Interval,#[serde(default)] constraint_sources:BTreeSet<String>}

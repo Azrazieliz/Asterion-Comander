@@ -1471,3 +1471,20 @@ fn acquisition_gap_preserves_temporal_and_entity_scope_without_counting_duplicat
     assert_eq!(gap["externalSearchProposal"]["observationScope"],gap["candidateObservationScope"]);
     assert_eq!(gap["externalEffectsAuthorized"],false);
 }
+
+#[test]
+fn unfamiliar_relation_can_propose_an_independently_replayed_source_pattern_without_asserting_it(){
+    let mut q=request("What does Control use?","owner/analogy-question");
+    q["facts"]=json!([fact("a","use",json!(["nexus","documents"]),false,"record/a"),
+        fact("b","use",json!(["files","documents"]),false,"record/b"),
+        fact("c","use",json!(["elysium","documents"]),false,"record/c")]);
+    let r=finish(q.clone(),16);assert_eq!(r["answers"]["status"],"unknown","{}",brief(&r));
+    let h=&r["answers"]["analogicalHypothesis"];assert_eq!(h["proposal"],atom("use",json!(["control","documents"]),false));
+    assert_eq!(h["established"],false);assert_eq!(h["sourceDisjoint"],true);assert_eq!(h["validation"][0]["passed"],true);
+    assert_eq!(r["objectiveComplete"],false);assert_eq!(r["context"]["knowledge"]["bases"].as_array().unwrap().len(),3);
+    let direct=finish(q.clone(),20000);assert_eq!(direct["answers"]["analogicalHypothesis"],*h);
+    let mut conflict=q.clone();conflict["facts"].as_array_mut().unwrap().push(fact("d","use",json!(["games","documents"]),true,"record/d"));
+    let rejected=finish(conflict,20000);assert!(rejected["answers"]["analogicalHypothesis"].is_null());
+    q["facts"][2]["sources"]=json!(["record/a","record/c"]);
+    let overlap=finish(q,20000);assert!(overlap["answers"]["analogicalHypothesis"].is_null());
+}
