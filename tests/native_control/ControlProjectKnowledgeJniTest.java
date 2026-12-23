@@ -125,6 +125,28 @@ public final class ControlProjectKnowledgeJniTest{
         int diagramLinks=0;for(int i=0;i<resultFacts.length();i++){JSONObject fact=resultFacts.getJSONObject(i),atom=fact.getJSONObject("atom");if("image_diagram_undirected_connection_hypothesis".equals(atom.opt("predicate"))){
             check("hypothesis".equals(fact.opt("epistemic"))&&complexImage.getString("sourceRoot").equals(fact.getJSONArray("sources").getString(0)),"Diagram connection escaped original source or became an asserted direction");diagramLinks++;}}
         check(diagramLinks==5,"Measured diagram connection hypotheses did not reach actual native semantic reasoning");
+        check(diagram.edges().stream().allMatch(e->e.arrowheads().isEmpty()),"Undirected original strokes were assigned fictional arrow directions");
+        var arrowEdge=diagram.edges().get(0);double length=Math.hypot(arrowEdge.sampleX2()-arrowEdge.sampleX1(),arrowEdge.sampleY2()-arrowEdge.sampleY1());
+        double dx=(arrowEdge.sampleX2()-arrowEdge.sampleX1())/length,dy=(arrowEdge.sampleY2()-arrowEdge.sampleY1())/length;
+        int tipX=(int)Math.round(arrowEdge.sampleX2()-2*dx),tipY=(int)Math.round(arrowEdge.sampleY2()-2*dy),strokeColor=arrowEdge.colorBin();byte[] directedPixels=pixels.clone();
+        // Independent source variant: draw two real same-colored wings rather
+        // than adding any label or desired direction to the recognizer input.
+        for(int step=0;step<=11;step++)for(int side:new int[]{-1,1}){double spread=side*step*6.0/11;int x=(int)Math.round(tipX-step*dx-spread*dy),y=(int)Math.round(tipY-step*dy+spread*dx);
+            for(int oy=-1;oy<=1;oy++)for(int ox=-1;ox<=1;ox++){int xx=x+ox,yy=y+oy;boolean outside=diagram.nodes().stream().noneMatch(n->xx>=n.bounds().left()&&xx<n.bounds().right()&&yy>=n.bounds().top()&&yy<n.bounds().bottom());if(outside&&xx>=0&&xx<sw&&yy>=0&&yy<sh){int at=(yy*sw+xx)*3;directedPixels[at]=(byte)((strokeColor>>8)*16+8);directedPixels[at+1]=(byte)(((strokeColor>>4)&15)*16+8);directedPixels[at+2]=(byte)((strokeColor&15)*16+8);}}
+        }
+        var directedMeasured=ControlImageMeasurements.inspect("Analyze this visual layout",sw,sh,sw,sh,directedPixels,()->false);
+        var directedLayout=layoutModel.inspect(sw,sh,directedPixels,directedMeasured,null,()->false);
+        check(directedLayout.diagrams().size()==1,"Original visible arrow variant lost its diagram category");
+        var directedGraph=directedLayout.diagrams().get(0);var changed=directedGraph.edges().stream().filter(e->e.firstNode()==arrowEdge.firstNode()&&e.secondNode()==arrowEdge.secondNode()).findFirst().orElseThrow();
+        check(changed.arrowheads().size()==1&&changed.arrowheads().get(0).towardNode()==arrowEdge.secondNode(),"Visible arrowhead direction did not follow only the original added stroke pixels");
+        String directedPin=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(directedPixels));
+        JSONObject directedImage=ControlImageEvidence.source(directedPin,sw,sh,sw,sh,directedMeasured,null,null,directedLayout);
+        JSONObject directedRequest=new JSONObject(complexRequest.toString()).put("objectiveId","reviewed-directed-connector").put("requestId","reviewed-directed-connector").put("conversation_id","reviewed-directed-connector").put("text","What direction does the connector show?");
+        JSONObject directedResult=runtime.converseReviewedEvidence(directedRequest,null,new JSONArray().put(directedImage),()->true,false,()->false);
+        JSONArray directedFacts=directedResult.getJSONObject("context").getJSONObject("knowledge").getJSONArray("bases");int directedCount=0;
+        for(int i=0;i<directedFacts.length();i++){JSONObject fact=directedFacts.getJSONObject(i),atom=fact.getJSONObject("atom");if("image_diagram_directed_connector_hypothesis".equals(atom.opt("predicate"))){directedCount++;
+            check("hypothesis".equals(fact.opt("epistemic"))&&directedImage.getString("sourceRoot").equals(fact.getJSONArray("sources").getString(0))&&atom.getJSONArray("arguments").getString(0).endsWith(":diagram-node:1")&&atom.getJSONArray("arguments").getString(1).endsWith(":diagram-node:2"),"Raster direction was not carried as exact source-bound uncertain meaning");}}
+        check(directedCount==1&&!directedResult.getBoolean("externalEffectsAuthorized"),"Native context did not preserve distinct direction evidence without inventing causal authority");
 
     }
     public static void main(String[] args)throws Exception{

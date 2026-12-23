@@ -10,7 +10,7 @@ use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 #[derive(Clone,Serialize,Deserialize)]
 struct Term{production:usize,children:Vec<usize>,kind:String,cost:usize,values:Vec<Value>}
 #[derive(Serialize,Deserialize)]
-struct Cursor{schema:String,grammar_digest:String,fit_digest:String,cost:usize,production:usize,partition:usize,positions:Vec<usize>,terms:Vec<Term>,seen:BTreeSet<String>,attempted:u64}
+struct Cursor{schema:String,grammar_digest:String,fit_digest:String,cost:usize,production:usize,partition:usize,positions:Vec<usize>,terms:Vec<Term>,seen:BTreeSet<String>,attempted:u64,#[serde(default)] record_seeds:BTreeSet<String>}
 fn substitute(value:&Value,holes:&BTreeMap<String,Value>)->Result<Value,String>{
     if let Some((id,_))=grammar::hole(value){return holes.get(id).cloned().ok_or("E_SCOPE: primitive composition hole".into());}
     if value["op"]=="const"{return Ok(value.clone());}
@@ -44,14 +44,43 @@ fn reify(term:usize,terms:&[Term],grammar:&Grammar,depth:usize,derivation:&mut V
     for (key,&child) in keys.keys().zip(&term.children){holes.insert(key.clone(),reify(child,terms,grammar,depth+1,derivation)?);}
     substitute(&production.template,&holes)
 }
+/// An exact original record shape decomposes the fitting target by field.
+/// Assemble independently found field vectors directly, instead of forcing
+/// the complete native search through a width-exponential field product.
+/// Every assembled seed is still fully replayed by the existing evaluator.
+fn record_seed(s:&mut Cursor,grammar:&Grammar,target:&[Value])->Result<Option<Value>,String>{
+    let Some(first)=target.first().and_then(Value::as_object)else{return Ok(None);};
+    if !target.iter().all(|v|v.as_object().is_some_and(|o|o.keys().eq(first.keys()))){return Ok(None);}
+    for (production,p) in grammar.productions.iter().enumerate(){
+        if p.template["op"]!="record"||!analysis::compatible(&grammar.start,&p.result_type){continue;}
+        let Some(fields)=p.template["fields"].as_object().filter(|o|o.keys().eq(first.keys()))else{continue;};
+        let mut desired=BTreeMap::new();let mut valid=true;
+        for (field,expression) in fields{let Some((hole,kind))=grammar::hole(expression)else{valid=false;break;};
+            if desired.insert(hole.to_owned(),(kind.to_owned(),target.iter().map(|row|row[field].clone()).collect::<Vec<_>>())).is_some(){valid=false;break;}}
+        if !valid||desired.is_empty(){continue;}
+        let mut choices=vec![];for (kind,values) in desired.values(){let mut matching=s.terms.iter().enumerate().filter(|(_,term)|analysis::compatible(kind,&term.kind)&&&term.values==values).map(|(i,_)|i).collect::<Vec<_>>();matching.sort_by_key(|&i|(s.terms[i].cost,i));choices.push(matching);}
+        if choices.iter().any(Vec::is_empty){continue;}
+        let mut pos=vec![0;choices.len()];let mut scheduled=0;
+        loop{
+            let children=pos.iter().zip(&choices).map(|(&at,options)|options[at]).collect::<Vec<_>>();
+            let key=digest("control.product.record-fit-seed",&json!({"production":p.id,"children":children}))?;
+            if s.record_seeds.insert(key){let cost=1+children.iter().map(|&i|s.terms[i].cost).sum::<usize>();
+                s.terms.push(Term{production,children,kind:p.result_type.clone(),cost,values:target.to_vec()});
+                let mut derivation=vec![];let body=reify(s.terms.len()-1,&s.terms,grammar,0,&mut derivation)?;s.terms.pop();
+                return Ok(Some(json!({"state":"seed","checkpoint":seal(s)?,"body":body,"derivation":derivation,"cost":cost,"attempted":s.attempted,"onlyOriginalFitUsed":true,"independentAssessmentEstablished":false})));}
+            scheduled+=1;if scheduled>=1024||!advance(&mut pos,&choices){break;}
+        }
+    }Ok(None)
+}
 fn seal(state:&Cursor)->Result<Value,String>{let v=encode(state)?;Ok(json!({"state":v,"digest":digest("control.product.primitive-fit-schedule",&v)?}))}
 pub(super) fn resume(grammar_value:&Value,fit_value:&Value,checkpoint:Option<&Value>,grant:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let grammar=Grammar::read(grammar_value)?;let fit=observations(fit_value,true)?;let grammar_digest=digest("control.product.primitive-fit-grammar",grammar_value)?;let fit_digest=digest("control.product.primitive-fit-observations",fit_value)?;
     let mut s=if let Some(cp)=checkpoint{if cp["digest"]!=digest("control.product.primitive-fit-schedule",&cp["state"])?{return Err("E_INTEGRITY: primitive fit scheduling cursor".into());}
         let s:Cursor=serde_json::from_value(cp["state"].clone()).map_err(|e|format!("E_CHECKPOINT: primitive fit scheduling: {e}"))?;
         if s.schema!="asterion.control.primitive-fit-schedule/1"||s.grammar_digest!=grammar_digest||s.fit_digest!=fit_digest{return Err("E_REVISION: primitive fit schedule input changed".into());}s
-    }else{Cursor{schema:"asterion.control.primitive-fit-schedule/1".into(),grammar_digest,fit_digest,cost:1,production:0,partition:0,positions:vec![],terms:vec![],seen:BTreeSet::new(),attempted:0}};
+    }else{Cursor{schema:"asterion.control.primitive-fit-schedule/1".into(),grammar_digest,fit_digest,cost:1,production:0,partition:0,positions:vec![],terms:vec![],seen:BTreeSet::new(),attempted:0,record_seeds:BTreeSet::new()}};
     let target=fit.iter().map(|row|row.output.clone()).collect::<Vec<_>>();let work=grant["steps"].as_u64().unwrap_or(4096).min(512);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut used=0u64;
+    if let Some(seed)=record_seed(&mut s,&grammar,&target)?{return Ok(seed);}
     // These are only limits on a cheap *priority proposal*, never on the
     // complete search or on the product's permitted behavior.
     while s.cost<=7&&s.attempted<8192&&used<work&&!cancel.load(Ordering::Acquire){
@@ -81,6 +110,7 @@ pub(super) fn resume(grammar_value:&Value,fit_value:&Value,checkpoint:Option<&Va
             // selection may resume this exact fit-only enumeration.
             if !novel&&!distinct_input{s.terms.pop();}
             return Ok(json!({"state":"seed","checkpoint":seal(&s)?,"body":body,"derivation":derivation,"cost":cost,"attempted":s.attempted,"onlyOriginalFitUsed":true,"independentAssessmentEstablished":false}));}
+        if let Some(seed)=record_seed(&mut s,&grammar,&target)?{return Ok(seed);}
     }
     if s.cost>7||s.attempted>=8192{return Ok(json!({"state":"fallback","attempted":s.attempted}));}
     Ok(json!({"state":"suspended","checkpoint":seal(&s)?,"attempted":s.attempted,"cost":s.cost}))

@@ -115,7 +115,7 @@ final class ControlImageEvidence {
         StringBuilder text=new StringBuilder("Local visual layout hypotheses (not established scene truth):");
         for(var c:layout.candidates())text.append("\n• ").append(c.label().replace('_',' ')).append(" · sample bounds (").append(c.bounds().left()).append(',').append(c.bounds().top()).append(")–(").append(c.bounds().right()).append(',').append(c.bounds().bottom()).append(')');
         for(var chart:layout.charts())text.append("\n• Candidate ").append(chart.proposedKind().replace('_',' ')).append(": ").append(chart.relativeGeometry().replace('_',' ')).append(" in sampled coordinates; chart values and axis scales are not established.");
-        for(var diagram:layout.diagrams())text.append("\n• Diagram candidate: ").append(diagram.nodes().size()).append(" outline nodes and ").append(diagram.edges().size()).append(" visible connector candidates; direction and logical dependency are not established.");
+        for(var diagram:layout.diagrams())text.append("\n• Diagram candidate: ").append(diagram.nodes().size()).append(" outline nodes and ").append(diagram.edges().size()).append(" visible connector candidates; ").append(diagram.edges().stream().mapToInt(edge->edge.arrowheads().size()).sum()).append(" arrowhead candidates; logical dependency is not established.");
         return text.toString();
     }
     private static boolean contains(ControlVisualLayoutModel.Box b,int l,int t,int r,int bottom){return l>=b.left()&&t>=b.top()&&r<=b.right()&&bottom<=b.bottom();}
@@ -160,6 +160,13 @@ final class ControlImageEvidence {
                 relation(facts,root,"image_diagram_connector_sample_support",a,b,edge.sampleX1(),edge.sampleY1(),edge.sampleX2(),edge.sampleY2(),edge.supportedSamples(),edge.totalSamples(),edge.colorBin());
                 JSONObject hypothesis=observed(root,"diagram-connector:"+diagram.panelIndex()+":"+edge.firstNode()+":"+edge.secondNode(),"image_diagram_undirected_connection_hypothesis",new JSONArray().put(a).put(b));
                 hypothesis.put("epistemic","hypothesis");facts.put(hypothesis);
+                for(var arrow:edge.arrowheads()){
+                    if(arrow.towardNode()!=edge.firstNode()&&arrow.towardNode()!=edge.secondNode())throw new IllegalArgumentException("invalid_diagram_arrowhead_endpoint");
+                    String from=arrow.towardNode()==edge.firstNode()?b:a,toward=arrow.towardNode()==edge.firstNode()?a:b;
+                    relation(facts,root,"image_diagram_arrowhead_sample_support",from,toward,arrow.tipX(),arrow.tipY(),arrow.backwardLength(),arrow.wingOffset(),arrow.firstWingSupport(),arrow.secondWingSupport(),arrow.wingSamples());
+                    JSONObject direction=observed(root,"diagram-direction:"+diagram.panelIndex()+":"+edge.firstNode()+":"+edge.secondNode()+":"+arrow.towardNode(),"image_diagram_directed_connector_hypothesis",new JSONArray().put(from).put(toward));
+                    direction.put("epistemic","hypothesis");facts.put(direction);
+                }
             }
         }
     }

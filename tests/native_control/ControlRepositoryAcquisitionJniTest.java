@@ -730,6 +730,38 @@ public final class ControlRepositoryAcquisitionJniTest {
         String output=System.getenv("CONTROL_JNI_PRODUCT_OUTPUT");if(output!=null&&!output.isBlank())Files.writeString(java.nio.file.Path.of(output),constructed.toString());
 
     }
+    private static void greenfieldRecordWorkshop(ControlCognitionRuntime runtime)throws Exception{
+        String project="Repository integration",chat="greenfield-record-product";
+        var readme=source(runtime,"README.md","","New project with no reusable Kotlin source.");
+        var settings=source(runtime,"settings.gradle.kts","","include(\":app\")\n");
+        var build=source(runtime,"app/build.gradle.kts","","plugins { id(\"com.android.application\"); id(\"org.jetbrains.kotlin.android\") }\nandroid { namespace = \"app.state\" }");
+        ControlCognitiveTasks work=tasks(runtime);String index=runtime.submitRetainedRepository(project,"owner/greenfield-state-app","v1",List.of(readme,settings,build));
+        JSONObject indexed=await(work,index).getJSONObject("result");String digest=indexed.getString("snapshotDigest");var admission=runtime.reviewedRepository(project,index,digest);
+        JSONObject request=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project).put("conversation_id",chat).put("language","en");
+        String[] messages={"Design a software product that produces the updated state value.","option 1",
+            "current={\"count\":2,\"ready\":true}, delta=3 → {\"total\":5,\"enabled\":true,\"status\":\"retained\",\"original\":2,\"change\":3}",
+            "current={\"count\":7,\"ready\":false}, delta=1 → {\"total\":8,\"enabled\":false,\"status\":\"retained\",\"original\":7,\"change\":1}",
+            "current={\"count\":10,\"ready\":true}, delta=4 → {\"total\":14,\"enabled\":true,\"status\":\"retained\",\"original\":10,\"change\":4}",
+            "current={\"count\":21,\"ready\":false}, delta=5 → {\"total\":26,\"enabled\":false,\"status\":\"retained\",\"original\":21,\"change\":5}"};
+        JSONObject latest=null;
+        for(int i=0;i<messages.length;i++){String key="greenfield-record-"+i;
+            latest=runtime.converseReviewedEvidence(new JSONObject(request.toString()).put("objectiveId",key).put("requestId",key).put("text",messages[i]),latest==null?null:latest.getJSONObject("context"),admission.evidence(),()->admission.lease().current(),false,()->false);
+            String expected=i==0?"product-architecture-proposed":i==1?"product-architecture-direction-recorded":i<5?"product-behavior-example-recorded":"reviewable-local-work";
+            check(expected.equals(latest.getJSONObject("answers").opt("status")),"Original state product dialogue did not reach "+expected+": "+latest.opt("answers"));
+        }
+        JSONObject local=ControlCognitivePresentation.nativeLocalWorkGoal(latest);
+        JSONObject queued=runtime.submitReviewedLocalWork(project,chat,new JSONArray().put(new JSONObject().put("taskId",index).put("snapshotDigest",digest)),latest.getJSONObject("context"),new JSONArray(),new JSONArray(),local.getJSONObject("plan"));
+        String taskId=queued.getJSONArray("queued").getJSONObject(0).getString("taskId");JSONObject result=await(work,taskId).getJSONObject("result");
+        check("workshop-design-proposed".equals(result.opt("state")),"Greenfield state schema did not produce design");
+        JSONObject component=result.getJSONObject("designRequest").getJSONArray("components").getJSONObject(0);
+        check(component.getJSONArray("references").length()==0&&component.getJSONObject("declaration").getJSONArray("dataClasses").length()==2,"Source-defined value shapes were not preserved as original nominal data contracts");
+        String construction=runtime.submitProductConstruction(taskId,ControlCognitiveTasks.requestSha256(result));JSONObject finished=await(work,construction).getJSONObject("result");
+        String output=System.getenv("CONTROL_JNI_PRODUCT_OUTPUT");if(output!=null&&!output.isBlank())Files.writeString(java.nio.file.Path.of(output),finished.toString());
+        check("new-components-independently-assessed".equals(finished.opt("state"))&&!finished.getBoolean("publicationAuthorized"),"Source-derived state code did not independently verify: "+finished.opt("state")+" / "+finished.opt("blocker")+" / "+finished.opt("progress"));
+        JSONObject built=finished.getJSONArray("completedComponents").getJSONObject(0);String code=built.getJSONObject("source").getString("source");
+        check(code.contains("data class ProductBehaviorResult")&&code.contains(".count")&&code.contains(".ready")&&finished.getJSONArray("finalAssessments").getJSONObject(0).getJSONObject("relinkedSourceReceipt").getBoolean("passed"),"New concrete compiled source contract or independent original state recheck missing: "+code);
+        check(finished.getJSONObject("buildVerificationPlan").getBoolean("allComponentsMapped")&&!finished.getJSONObject("buildVerificationPlan").getBoolean("buildExecutionObserved"),"Original Gradle module build plan missing");
+    }
     private static void greenfieldProductWorkshop(ControlCognitionRuntime runtime)throws Exception{
         String project="Repository integration",chat="greenfield-product-workshop";
         var readme=source(runtime,"README.md","","New project with no reusable Kotlin source.");
@@ -816,6 +848,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         if("1".equals(System.getenv("CONTROL_JNI_SOURCE_AUTHORED_PRODUCT_ONLY"))){sourceAuthoredProductWorkshop(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","ordinary idea and implementation request, actual original test contract discovery without manually authored examples, reviewed isolated Kotlin construction"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_REVIEWED_PRODUCT_ONLY"))){reviewedProductWorkshop(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","ordinary reviewed product workshop to source-discovered typed architecture from actual retained repository"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_PRODUCT_DIALOGUE_ONLY"))){productDefinitionDialogue(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","ordinary persistent product definition, owner architecture direction and source-separated new Kotlin interface evidence"));return;}
+        if("1".equals(System.getenv("CONTROL_JNI_GREENFIELD_RECORD_ONLY"))){greenfieldRecordWorkshop(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","greenfield original nested value inputs and source-shaped record construction"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_GREENFIELD_PRODUCT_ONLY"))){greenfieldProductWorkshop(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","greenfield original dialogue and primitive-based source construction"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_SOURCE_TRANSFER_ONLY"))){sourceSemanticTransfer(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","three source-confirmed questions, independent held semantic frame acquisition, and original remembered answers"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_JOINT_MEANING_ONLY"))){sourceSemanticQuestion(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","ordinary previously unparsed question to source-grounded meaning clarification and remembered evidence"));return;}

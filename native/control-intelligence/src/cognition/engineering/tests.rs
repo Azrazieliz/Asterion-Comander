@@ -1488,3 +1488,20 @@ fn greenfield_seed_preserves_coincident_input_roles_and_resumes_candidate_select
         q["checkpoint"]=r["checkpoint"].clone();}
     panic!("distinct original input roles were lost during candidate selection");
 }
+#[test]
+fn greenfield_record_shape_and_original_field_projections_compose_new_state(){
+    let original="Create the updated state value.";
+    let snapshot=json!({"repositoryId":"owner/greenfield-state","revision":"original","files":[{"path":"README.md","source":"New project without an implementation."}]});
+    let ob=|id:&str,part:&str,count:i32,delta:i32,ready:bool|json!({"id":id,"sourceRoot":id,"partition":part,"input":{"current":{"count":count,"ready":ready},"delta":delta},"output":{"total":count+delta,"enabled":ready,"status":"retained","original":count,"change":delta}});
+    let component=json!({"id":"1","path":"src/main/kotlin/State.kt","package":"app","name":"updatedState","requirementIds":["update"],
+        "fit":[ob("fit-state-one","fit",2,3,true),ob("fit-state-two","fit",7,1,false)],"selection":[ob("select-state","evaluation",10,4,true)],"evaluation":[ob("final-state","evaluation",21,5,false)],"references":[]});
+    let mut q=json!({"operation":"cognition.engineering.product.design","originalObjective":original,"snapshot":snapshot,
+        "requirements":[{"id":"update","sourceRoot":"idea","sourceSpan":[0,original.len()],"text":original,"kind":"responsibility"}],"components":[component],"grant":{"steps":256,"work":1000,"memoryBytes":256<<20}});
+    let design=execute_cancelable(&q,&stop()).unwrap();q["operation"]=json!("cognition.engineering.product.construct");q["ownerApprovedDesign"]=json!(true);q["designDigest"]=design["designDigest"].clone();
+    for _ in 0..400{let r=execute_cancelable(&q,&stop()).unwrap();if r["complete"]==true{
+        assert_eq!(r["state"],"new-components-independently-assessed","{r}");
+        let source=r["completedComponents"][0]["source"]["source"].as_str().unwrap();assert!(source.contains("data class UpdatedStateResult")&&source.contains(".count")&&source.contains(".ready"),"{source}");
+        assert_eq!(r["finalAssessments"][0]["relinkedSourceReceipt"]["passed"],true);return;}
+        q["checkpoint"]=r["checkpoint"].clone();}
+    panic!("source-shaped new state record did not qualify");
+}

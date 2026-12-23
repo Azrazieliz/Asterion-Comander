@@ -114,8 +114,14 @@ impl Emitter<'_>{
                     let Ty::Record{qualified,fields}=&ty else{continue;};
                     if fields.len()!=values.len()||fields.iter().any(|(name,ty)|!values.get(name).is_some_and(|v|ty.accepts(&v.ty))){continue;}
                     // Only already-bound values can be reordered without changing eager evaluation.
-                    if node["fields"].as_object().unwrap().values().any(|v|!matches!(v["op"].as_str(),Some("var"|"input"|"const"))){return Err(UNSUPPORTED.into());}
-                    candidates.push(Rendered{text:format!("{qualified}({})",fields.iter().map(|(name,_)|values[name].text.as_str()).collect::<Vec<_>>().join(", ")),ty});
+                    let computed=node["fields"].as_object().unwrap().values().any(|v|!matches!(v["op"].as_str(),Some("var"|"input"|"const")));
+                    // A fresh data-class constructor uses named arguments in
+                    // exact native record key order; computed eager fields
+                    // must not be reordered to the nominal declaration order.
+                    if computed&&self.new_routes.is_none(){return Err(UNSUPPORTED.into());}
+                    let arguments=if computed{values.iter().map(|(name,row)|format!("{name} = {}",row.text)).collect::<Vec<_>>()}
+                        else{fields.iter().map(|(name,_)|values[name].text.clone()).collect::<Vec<_>>()};
+                    candidates.push(Rendered{text:format!("{qualified}({})",arguments.join(", ")),ty});
                 }
                 if candidates.len()!=1{return Err("E_SCOPE: Kotlin original record constructor requires exact unique value type".into());}Ok(candidates.remove(0))
             },

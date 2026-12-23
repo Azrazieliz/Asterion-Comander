@@ -58,8 +58,8 @@ fn qualified_primitive_grammar(acquired:&Value,corpus:&Value)->Result<Value,Stri
     for row in corpus.as_array().ok_or("E_PRODUCT: exact primitive projection corpus")?{
         let root=nonempty(row,"sourceRoot")?;let original=&row["program"];
         if result.source_digests.get(&root)!=Some(&digest("control.engineering.source",original)?){return Err("E_PROVENANCE: primitive projection was not acquired from exact source".into());}
-        let projected=root.starts_with("primitive-projection:");let template=if projected{primitive_template(&original["body"],&row["inputTypes"])?}else{original["body"].clone()};
-        let result_type=if projected{nonempty(row,"primitiveResultKind")?}else{let path=nonempty(&template,"path")?;row["inputTypes"][&path].as_str().ok_or("E_PRODUCT: fitting input kind")?.to_owned()};
+        let projected=row.get("primitiveResultKind").is_some();let template=if projected{primitive_template(&original["body"],&row["inputTypes"])?}else{original["body"].clone()};
+        let result_type=if projected{nonempty(row,"primitiveResultKind")?}else{nonempty(row,"fitTerminalKind")?};
         let mut roots=BTreeSet::from([root]);for root in row["sourceLineage"].as_array().into_iter().flatten(){roots.insert(root.as_str().ok_or("E_PROVENANCE: primitive lineage")?.to_owned());}
         let id=digest("control.engineering.production",&json!({"type":result_type,"template":template,"requires":{}}))?;
         if let Some(prior)=ordered.get_mut(&id){let mut old=prior.source_roots.iter().cloned().collect::<BTreeSet<_>>();old.extend(roots);prior.source_roots=old.into_iter().collect();}
@@ -67,18 +67,54 @@ fn qualified_primitive_grammar(acquired:&Value,corpus:&Value)->Result<Value,Stri
     }
     result.productions=ordered.into_values().collect();result.functions.clear();result.validate()?;super::encode(&result)
 }
+fn fit_value_kind(values:&[&Value])->String{
+    let kinds=values.iter().map(|value|{let v=super::analysis::scalar_type(value);if v=="integer"{"number".to_owned()}else{v}}).collect::<BTreeSet<_>>();
+    if kinds.len()==1{kinds.into_iter().next().unwrap()}else{"any".into()}
+}
+fn fit_projection(body:Value,kind:&str,roots:&BTreeSet<String>,types:Value,role:&str)->Result<Value,String>{
+    let source=super::program(body,&BTreeMap::new());let projection=digest("control.product.original-fit-value-projection",&json!({"role":role,"kind":kind,"roots":roots,"program":source}))?;
+    let mut row=json!({"sourceRoot":format!("fit-value-projection:{projection}"),"sourceLineage":roots,"sourceDigest":digest("control.engineering.source",&source)?,"program":source,"inputTypes":types});
+    row[if role=="record-constructor"{"primitiveResultKind"}else{"fitTerminalKind"}]=json!(kind);Ok(row)
+}
+fn original_input_fields(body:Value,values:&[&Value],roots:&BTreeSet<String>,types:&Value,out:&mut Vec<Value>,depth:usize)->Result<(),String>{
+    if depth>=128{return Err("E_RESOURCE: original input value shape depth".into());}
+    let kind=fit_value_kind(values);out.push(fit_projection(body.clone(),&kind,roots,types.clone(),"input-terminal")?);
+    if let Some(first)=values.first().and_then(|v|v.as_object()){
+        if values.iter().all(|v|v.as_object().is_some_and(|o|o.keys().eq(first.keys()))){
+            for field in first.keys(){let values=values.iter().map(|v|&v[field]).collect::<Vec<_>>();
+                original_input_fields(json!({"op":"get","value":body,"path":format!("/{field}")}),&values,roots,types,out,depth+1)?;}
+        }
+    }Ok(())
+}
+fn original_output_shapes(values:&[&Value],roots:&BTreeSet<String>,out:&mut Vec<Value>,depth:usize)->Result<(),String>{
+    if depth>=128{return Err("E_RESOURCE: original output value shape depth".into());}
+    if let Some(first)=values.first().and_then(|v|v.as_object()).filter(|o|!o.is_empty()){
+        if values.iter().all(|v|v.as_object().is_some_and(|o|o.keys().eq(first.keys()))){
+            let mut fields=BTreeMap::new();let mut types=BTreeMap::new();
+            for (i,field) in first.keys().enumerate(){let field_values=values.iter().map(|v|&v[field]).collect::<Vec<_>>();let kind=fit_value_kind(&field_values);
+                let path=format!("/__control_primitive_record_field_{i}");fields.insert(field.clone(),json!({"op":"input","path":path}));types.insert(path,kind);
+                original_output_shapes(&field_values,roots,out,depth+1)?;}
+            out.push(fit_projection(json!({"op":"record","fields":fields}),"object",roots,json!(types),"record-constructor")?);
+        }
+    }else if let Some(first)=values.first(){
+        // A literal observed unchanged in the original fitting sources is a
+        // candidate value, not a held answer or guaranteed invariant.
+        if values.iter().all(|value|value==first)&&!first.is_array()&&!first.is_object(){
+            out.push(fit_projection(json!({"op":"const","value":first}),&fit_value_kind(values),roots,json!({}),"invariant-fit-literal")?);
+        }
+    }Ok(())
+}
 fn fit_input_corpus(component:&Value)->Result<Vec<Value>,String>{
     let fit=observations(&component["fit"],true)?;let mut corpus=vec![];
-    let interface=component.get("declaration").cloned().unwrap_or(crate::reasoning::source::kotlin::infer_new_declaration(&nonempty(component,"path")?,component["package"].as_str().ok_or("E_PRODUCT: package")?,&nonempty(component,"name")?,arr(component,"fit")?)?);
+    let interface=if let Some(row)=component.get("declaration"){row.clone()}else{crate::reasoning::source::kotlin::infer_new_declaration(&nonempty(component,"path")?,component["package"].as_str().ok_or("E_PRODUCT: package")?,&nonempty(component,"name")?,arr(component,"fit")?)?};
+    let roots=fit.iter().map(|r|r.source_root.clone()).collect::<BTreeSet<_>>();
     for row in arr(&interface,"parameters")?{
-        let name=nonempty(row,"name")?;let kind=nonempty(row,"type")?;let path=format!("/{name}");
-        let roots=fit.iter().filter(|observation|observation.input.get(&name).is_some()).map(|observation|observation.source_root.clone()).collect::<BTreeSet<_>>();
-        if roots.len()!=fit.iter().map(|r|&r.source_root).collect::<BTreeSet<_>>().len(){return Err("E_EVIDENCE: original fitting interface did not contain every parameter".into());}
-        let program=super::program(json!({"op":"input","path":path}),&BTreeMap::new());
-        let projection=digest("control.product.original-fit-input-projection",&json!({"parameter":name,"type":kind,"roots":roots}))?;
-        let mut types=BTreeMap::new();types.insert(path,native_value_kind(&kind));
-        corpus.push(json!({"sourceRoot":format!("input-projection:{projection}"),"sourceLineage":roots,"sourceDigest":digest("control.engineering.source",&program)?,"program":program,"inputTypes":types}));
-    }Ok(corpus)
+        let name=nonempty(row,"name")?;let path=format!("/{name}");
+        let values=fit.iter().map(|r|r.input.get(&name).ok_or("E_EVIDENCE: original fitting interface lacked a parameter")).collect::<Result<Vec<_>,_>>()?;
+        let mut types=BTreeMap::new();types.insert(path.clone(),fit_value_kind(&values));
+        original_input_fields(json!({"op":"input","path":path}),&values,&roots,&json!(types),&mut corpus,0)?;
+    }
+    let outputs=fit.iter().map(|row|&row.output).collect::<Vec<_>>();original_output_shapes(&outputs,&roots,&mut corpus,0)?;Ok(corpus)
 }
 fn primitive_row(index:usize,grant:&Value,protected:&BTreeSet<&str>,cancel:&AtomicBool)->Result<Option<Value>,String>{
     let sha=raw(PRIMITIVE_SOURCE);let root=format!("sha256:{sha}");
@@ -310,7 +346,9 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             state["referenceIndex"]=json!(at+1);
         },
         "acquire"=>{
-            let request=if let Some(cp)=state.get("inner"){json!({"checkpoint":cp,"grant":grant})}else{let start=if component.is_some_and(|c|c["references"].as_array().is_some_and(Vec::is_empty)){native_value_kind(state["design"]["components"][index]["declaration"]["returnType"].as_str().unwrap_or(""))}else{"any"};
+            let request=if let Some(cp)=state.get("inner"){json!({"checkpoint":cp,"grant":grant})}else{let start=if let Some(component)=component.filter(|c|c["references"].as_array().is_some_and(Vec::is_empty)){
+                    let outputs=component["fit"].as_array().unwrap().iter().map(|row|&row["output"]).collect::<Vec<_>>();fit_value_kind(&outputs)
+                }else{"any".into()};
                 let mut request=json!({"corpus":state["corpus"],"start":start,"grant":grant});
                 if state["widenSearch"].is_object(){request["prior"]=state["grammar"].clone();}request};
             let r=grammar::acquire_grammar(&request,cancel)?;

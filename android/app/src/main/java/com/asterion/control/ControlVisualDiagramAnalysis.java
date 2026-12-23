@@ -6,11 +6,12 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 
 /** Recover source-measured diagram nodes and visible connector geometry, not
- * logical causation or workflow direction. Nodes are bounded outline regions;
+ * logical causation. Nodes are bounded outline regions;
  * links require an actual continuous sampled stroke between their outlines. */
 final class ControlVisualDiagramAnalysis {
     record Node(int first,ControlVisualLayoutModel.Box bounds,int pixels){}
-    record Edge(int firstNode,int secondNode,int sampleX1,int sampleY1,int sampleX2,int sampleY2,int supportedSamples,int totalSamples,int colorBin){}
+    record Arrowhead(int towardNode,int tipX,int tipY,int backwardLength,int wingOffset,int firstWingSupport,int secondWingSupport,int wingSamples){}
+    record Edge(int firstNode,int secondNode,int sampleX1,int sampleY1,int sampleX2,int sampleY2,int supportedSamples,int totalSamples,int colorBin,List<Arrowhead> arrowheads){Edge{arrowheads=List.copyOf(arrowheads);}}
     record Diagram(int panelIndex,List<Node> nodes,List<Edge> edges){Diagram{nodes=List.copyOf(nodes);edges=List.copyOf(edges);}}
     private static int color(byte[] rgb,int w,int x,int y){int i=(y*w+x)*3;return (((rgb[i]&255)>>4)<<8)|(((rgb[i+1]&255)>>4)<<4)|((rgb[i+2]&255)>>4);}
     private static int distance(int a,int b){return Math.max(Math.abs((a>>8)-(b>>8)),Math.max(Math.abs(((a>>4)&15)-((b>>4)&15)),Math.abs((a&15)-(b&15))));}
@@ -40,6 +41,31 @@ final class ControlVisualDiagramAnalysis {
         double ty=dy==0?Double.POSITIVE_INFINITY:(dy>0?b.bottom()-cy:cy-b.top()+1)/Math.abs(dy);
         double t=Math.min(tx,ty);return new int[]{(int)Math.round(cx+t*dx),(int)Math.round(cy+t*dy)};
     }
+    private static boolean outsideNodes(int x,int y,List<Node> nodes,ControlVisualLayoutModel.Box panel){
+        if(x<panel.left()||y<panel.top()||x>=panel.right()||y>=panel.bottom())return false;
+        for(Node n:nodes){var b=n.bounds();if(x>=b.left()&&x<b.right()&&y>=b.top()&&y<b.bottom())return false;}return true;
+    }
+    private static boolean wingPixel(byte[] rgb,int w,int x,int y,int stroke,List<Node> nodes,ControlVisualLayoutModel.Box panel){
+        for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++){int xx=x+dx,yy=y+dy;if(outsideNodes(xx,yy,nodes,panel)&&distance(color(rgb,w,xx,yy),stroke)<=1)return true;}return false;
+    }
+    /** A connector's endpoint gets a direction hypothesis only if two
+     * distinct off-axis, original same-color wings are actually supported.
+     * Proximity to a box or source reading order alone establishes nothing. */
+    private static Arrowhead arrowhead(byte[] rgb,int w,ControlVisualLayoutModel.Box panel,List<Node> nodes,int node,int x0,int y0,int x1,int y1,int stroke){
+        double length=Math.hypot(x1-x0,y1-y0);if(length<16)return null;
+        double dx=(x1-x0)/length,dy=(y1-y0)/length;Arrowhead best=null;int bestScore=0;
+        for(int retreat=1;retreat<=4;retreat++)for(int backward=7;backward<=Math.min(14,(int)(length*.46));backward++)for(int offset=4;offset<=Math.min(9,backward);offset++){
+            int tipX=(int)Math.round(x1-retreat*dx),tipY=(int)Math.round(y1-retreat*dy);
+            if(!wingPixel(rgb,w,tipX,tipY,stroke,nodes,panel))continue;
+            int yes=0,no=0,total=0;boolean valid=true;
+            for(int step=1;step<=backward;step++){double spread=(double)step*offset/backward;if(spread<3.0)continue;total++;
+                double along=step;int ax=(int)Math.round(tipX-along*dx-spread*dy),ay=(int)Math.round(tipY-along*dy+spread*dx),bx=(int)Math.round(tipX-along*dx+spread*dy),by=(int)Math.round(tipY-along*dy-spread*dx);
+                if(!outsideNodes(ax,ay,nodes,panel)||!outsideNodes(bx,by,nodes,panel)){valid=false;break;}
+                if(wingPixel(rgb,w,ax,ay,stroke,nodes,panel))yes++;if(wingPixel(rgb,w,bx,by,stroke,nodes,panel))no++;
+            }
+            int score=Math.min(yes,no);if(valid&&total>=4&&yes*5>=total*4&&no*5>=total*4&&score>bestScore){bestScore=score;best=new Arrowhead(node,tipX,tipY,backward,offset,yes,no,total);}
+        }return best;
+    }
     private static Edge link(byte[] rgb,int w,int h,ControlVisualLayoutModel.Box panel,List<Node> nodes,int a,int b,int bg,BooleanSupplier cancelled)throws InterruptedException{
         var first=nodes.get(a).bounds;var second=nodes.get(b).bounds;
         double ax=centerX(first),ay=centerY(first),bx=centerX(second),by=centerY(second),dx=bx-ax,dy=by-ay;
@@ -68,7 +94,9 @@ final class ControlVisualDiagramAnalysis {
             if(found){supported++;gap=0;}else{gap++;maxGap=Math.max(maxGap,gap);}
         }
         if(supported*5<samples*4||maxGap>Math.max(3,samples/12))return null;
-        return new Edge(a+1,b+1,x0,y0,x1,y1,supported,samples,stroke);
+        var arrows=new ArrayList<Arrowhead>();Arrowhead towardSecond=arrowhead(rgb,w,panel,nodes,b+1,x0,y0,x1,y1,stroke),towardFirst=arrowhead(rgb,w,panel,nodes,a+1,x1,y1,x0,y0,stroke);
+        if(towardFirst!=null)arrows.add(towardFirst);if(towardSecond!=null)arrows.add(towardSecond);
+        return new Edge(a+1,b+1,x0,y0,x1,y1,supported,samples,stroke,arrows);
     }
     static List<Diagram> inspect(int w,int h,byte[] rgb,ControlImageMeasurements.Result measured,List<ControlVisualLayoutModel.Candidate> panels,BooleanSupplier cancelled)throws InterruptedException{
         var diagrams=new ArrayList<Diagram>();int panelIndex=0;
