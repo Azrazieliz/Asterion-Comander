@@ -1116,6 +1116,58 @@ public final class ControlCognitionRuntime {
     JSONObject converseTransient(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled,java.util.List<AssistantActionRecord> live)throws Exception{
         return transientInteraction(original,context,cancelled,quantum->conversationQuantum(original,quantum,live));
     }
+    /** The native context retains facts, not executable transition objects.
+     * Each selected transition Work must be reopened under its original
+     * exact owner/project/conversation lease on following reviewed turns. */
+    private record ReviewedTransitions(JSONArray sources,JSONArray pins,java.util.List<ControlWorkEvidence.Lease> leases){
+        boolean current(){for(ControlWorkEvidence.Lease lease:leases)if(!lease.current())return false;return true;}
+    }
+    private ControlWorkEvidence.Admission reopenReviewedTransition(String project,String conversation,String task,String digest)throws Exception{
+        try{return reviewedWork(project,conversation,task,digest);}
+        catch(IllegalArgumentException unavailable){throw new SecurityException("reviewed_transition_source_revoked",unavailable);}
+    }
+    private ReviewedTransitions reviewedTransitions(String project,String conversation,JSONArray supplied,JSONObject context)throws Exception{
+        JSONArray combined=new JSONArray(),pins=new JSONArray();java.util.ArrayList<ControlWorkEvidence.Lease> leases=new java.util.ArrayList<>();
+        java.util.LinkedHashMap<String,JSONObject> byTask=new java.util.LinkedHashMap<>();java.util.HashSet<String> roots=new java.util.HashSet<>();
+        java.util.HashMap<String,ControlWorkEvidence.Admission> opened=new java.util.HashMap<>();
+        JSONArray prior=context==null?null:context.optJSONArray("reviewedTransitionPins");
+        for(int i=0;prior!=null&&i<prior.length();i++){
+            JSONObject pin=prior.getJSONObject(i);
+            if(pin.length()!=5||!project.equals(pin.opt("project"))||!conversation.equals(pin.opt("conversation")))
+                throw new SecurityException("reviewed_transition_context_scope");
+            JSONArray dependencies=context.optJSONArray("sourceDependencies");boolean bound=false;
+            for(int j=0;dependencies!=null&&j<dependencies.length();j++)if(pin.getString("sourceRoot").equals(dependencies.opt(j)))bound=true;
+            if(!bound||byTask.putIfAbsent(pin.getString("taskId"),pin)!=null)throw new SecurityException("reviewed_transition_context_identity");
+        }
+        // Open the unmodified host-selected originals. A source text cannot
+        // supply an operator merely by imitating a reviewed result descriptor.
+        for(int i=0;supplied!=null&&i<supplied.length();i++){
+            JSONObject row=supplied.getJSONObject(i);
+            if(!"reviewed-transition-work".equals(row.opt("kind"))){combined.put(row);roots.add(row.getString("sourceRoot"));continue;}
+            JSONObject descriptor=new JSONObject(row.getString("text"));String task=descriptor.getString("taskId"),digest=descriptor.getString("resultDigest");
+            ControlWorkEvidence.Admission original=opened.get(task);
+            if(original==null){original=reopenReviewedTransition(project,conversation,task,digest);opened.put(task,original);}
+            if(!digest.equals(original.lease().digest()))throw new SecurityException("reviewed_transition_revision_conflict");
+            JSONObject exact=original.evidence();
+            if(!"reviewed-transition-work".equals(exact.opt("kind"))||!ControlCognitiveTasks.requestSha256(row).equals(ControlCognitiveTasks.requestSha256(exact)))
+                throw new SecurityException("reviewed_transition_original_changed");
+            JSONObject pin=new JSONObject().put("taskId",task).put("resultDigest",digest).put("project",project).put("conversation",conversation).put("sourceRoot",exact.getString("sourceRoot"));
+            JSONObject old=byTask.putIfAbsent(task,pin);
+            if(old!=null&&!ControlCognitiveTasks.requestSha256(pin).equals(ControlCognitiveTasks.requestSha256(old)))throw new SecurityException("reviewed_transition_revision_conflict");
+        }
+        for(JSONObject pin:byTask.values()){
+            String task=pin.getString("taskId"),digest=pin.getString("resultDigest");
+            ControlWorkEvidence.Admission original=opened.get(task);
+            if(original==null)original=reopenReviewedTransition(project,conversation,task,digest);
+            if(!digest.equals(original.lease().digest()))throw new SecurityException("reviewed_transition_revision_conflict");
+            JSONObject exact=original.evidence();
+            String root=pin.getString("sourceRoot");
+            if(!"reviewed-transition-work".equals(exact.opt("kind"))||!root.equals(exact.opt("sourceRoot"))||!roots.add(root)||!original.lease().current())
+                throw new SecurityException("reviewed_transition_source_revoked");
+            combined.put(exact);pins.put(pin);leases.add(original.lease());
+        }
+        return new ReviewedTransitions(combined,pins,java.util.List.copyOf(leases));
+    }
     /** Reviewed document, browser and measured-image evidence join one
      * native objective. Originals stay in their owning store; the temporary
      * combined reasoning context is not silently promoted into canonical
@@ -1134,6 +1186,9 @@ public final class ControlCognitionRuntime {
             context=nativeCognition.reviewedContext(request.optString("project","General"),request.getString("conversation_id"));
         final JSONObject pinnedContext=context;
         String project=request.optString("project","General"),conversation=request.getString("conversation_id");
+        final ReviewedTransitions transitionAdmission=reviewedTransitions(project,conversation,sources,pinnedContext);
+        final JSONArray reviewedBase=transitionAdmission.sources();
+        request.put("reviewedSources",reviewedBase);
         ReviewedGoalScope goalScope=new ReviewedGoalScope(project,conversation);
         ReviewedGoalOffer pendingGoal=new ReviewedGoalOffer(java.util.UUID.randomUUID().toString(),"",null);
         reviewedGoalOffers.put(goalScope,pendingGoal);
@@ -1176,7 +1231,7 @@ public final class ControlCognitionRuntime {
                         priorProjectPins,modelTaskId,modelResultDigest,modelDigest);
                 adoptedPins=knowledge.pins();
                 JSONArray combined=new JSONArray();java.util.HashSet<String> roots=new java.util.HashSet<>();
-                for(JSONArray lane:new JSONArray[]{sources,knowledge.evidence()})for(int i=0;lane!=null&&i<lane.length();i++){
+                for(JSONArray lane:new JSONArray[]{reviewedBase,knowledge.evidence()})for(int i=0;lane!=null&&i<lane.length();i++){
                     JSONObject evidence=lane.getJSONObject(i);
                     if(roots.add(evidence.getString("sourceRoot")))combined.put(evidence);
                 }
@@ -1188,18 +1243,27 @@ public final class ControlCognitionRuntime {
         if(activeModel!=null)reservation=Math.max(reservation,Math.multiplyExact((long)activeModel.toString().getBytes(StandardCharsets.UTF_8).length,64L));
         request.put("memory_bytes",reservation);
         JSONObject answer=transientInteraction(request,context,cancelled,quantum->{
-            if(!current.getAsBoolean()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
+            if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
             nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
             ControlProjectKnowledge.validateReviewedPins(cognition.metadataSnapshot(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
             JSONObject result=cognitiveQuantum(quantum);
-            if(!current.getAsBoolean()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
+            if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
             nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
             ControlProjectKnowledge.validateReviewedPins(cognition.metadataSnapshot(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
             return result;
         },activeModel);
-        if(!current.getAsBoolean()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
+        if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
         nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
         ControlProjectKnowledge.validateReviewedPins(cognition.metadataSnapshot(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
+        if(transitionAdmission.pins().length()>0&&answer.optJSONObject("context")!=null){
+            JSONObject retained=answer.getJSONObject("context");JSONArray dependencies=retained.optJSONArray("sourceDependencies");
+            boolean all=true;for(int i=0;i<transitionAdmission.pins().length();i++){
+                String root=transitionAdmission.pins().getJSONObject(i).getString("sourceRoot");boolean found=false;
+                for(int j=0;dependencies!=null&&j<dependencies.length();j++)if(root.equals(dependencies.opt(j)))found=true;
+                all&=found;
+            }
+            if(all)retained.put("reviewedTransitionPins",transitionAdmission.pins());
+        }
         if(projectPins.length()>0&&answer.optJSONObject("context")!=null){
             answer.getJSONObject("context").put("reviewedProjectClaimPins",projectPins).put("reviewedProjectClaimModelRevision",projectModelRevision);
             answer.put("reviewedProjectClaimCount",projectPins.length());
@@ -1231,6 +1295,7 @@ public final class ControlCognitionRuntime {
     boolean reviewedResearchContextCurrent(String project,String conversation,JSONObject context)throws Exception{
         if(context==null)return false;
         nativeCognition.validateReviewedContextPin(context,project,conversation);
+        if(!reviewedTransitions(project,conversation,new JSONArray(),context).current())return false;
         String modelId="",resultDigest="",modelDigest="",revision=context.optString("modelRevision","");
         if(context.has("reviewedNativeModelTaskId")){
             ControlLanguageTrial.ReviewedModel model=reviewedNativeModel(project,conversation,context.getString("reviewedNativeModelTaskId"),
