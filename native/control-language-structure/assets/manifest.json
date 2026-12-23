@@ -1,0 +1,185 @@
+{
+  "schema": "asterion.control.native-general-language-component/1",
+  "sourceRepository": "UniversalDependencies/UD_English-EWT",
+  "sourceTag": "r2.19",
+  "sourceCommit": "6b021622f3ab7902730f313fa5955a8b8cdd52b8",
+  "sourceLicense": "CC BY-SA 4.0",
+  "sourceURL": "https://github.com/UniversalDependencies/UD_English-EWT/tree/6b021622f3ab7902730f313fa5955a8b8cdd52b8",
+  "fitSha256": "fa6b2c9fc048273ee52f9609bcdc5880df366b6b72847e01a353259ea78c2a37",
+  "developmentSha256": "ebd876f58675824910a380e1c28145739856a0d595fc44851d577d0e7047f356",
+  "testSha256": "5b5df91ca23677345b941dc58d81617753e0d2d8bee12094e2a25cead3c18973",
+  "fitSentences": 12544,
+  "developmentSentences": 2001,
+  "structuralAssessment": {
+    "exactSentenceFraction": 0.43476167549350025,
+    "incomplete": 0,
+    "las": 0.7836136128158125,
+    "rootAccuracy": 0.861819932595089,
+    "sentences": 2077,
+    "tagAccuracy": 0.9336494779628597,
+    "uas": 0.8264525384554077,
+    "words": 25094
+  },
+  "structuralPredecessorRevision": "9ece2ef3209418c3239c19feef7bf06bd9d719b80b1166b6150351e8c436c087",
+  "semanticSourceRevision": "0fa7d5ef95a22d361475ad9efc19a3d32d3d48af5a2e5e30592bf18e1ddadaec",
+  "packedModelRevision": "0ea625a4887a9b8855ec37d744e16db44cb1f15ab4fe47e9bdbc77e21529ecde",
+  "artifactSha256": "107ca477ab32dbd0b1c2157b3e527d8b959d6dd778df0b98b1d9ad744818843e",
+  "compressedBytes": 26636233,
+  "decompressedBytes": 73888950,
+  "residentBytesEstimate": 49968904,
+  "semanticVocabulary": 13153,
+  "semanticDimensions": 96,
+  "independentSemanticMasteryQualified": false,
+  "externalModelUsed": false,
+  "canonicalCognitiveModelActivationAuthorized": false,
+  "shards": [
+    {
+      "file": "general-objective-model-000.gzpart",
+      "bytes": 1048576,
+      "sha256": "125ec3b57b86f7e2cd0106a4306de1518ca721f6ac9bd4d8855b45cd9cffe7d8"
+    },
+    {
+      "file": "general-objective-model-001.gzpart",
+      "bytes": 1048576,
+      "sha256": "6bec9c71665c151267e775f0d0bb981b6b6decb1a4fa1f7b562b86a4f116aa7d"
+    },
+    {
+      "file": "general-objective-model-002.gzpart",
+      "bytes": 1048576,
+      "sha256": "fe56922e4428b4a8d640ae88efeda4583c0554d782b6366dcd015a038578de60"
+    },
+    {
+      "file": "general-objective-model-003.gzpart",
+      "bytes": 1048576,
+      "sha256": "f04b431fbbfc6d4383f042aea6e35338a92c18a0e925647793e42eb8dfed6a04"
+    },
+    {
+      "file": "general-objective-model-004.gzpart",
+      "bytes": 1048576,
+      "sha256": "99778adf57d5d3f21c7ecc7e85989cdf9ed96760f1a7c02423901dd0827be156"
+    },
+    {
+      "file": "general-objective-model-005.gzpart",
+      "bytes": 1048576,
+      "sha256": "13ec1aa794b34d8b8b81fb403ed4acee6b0e0ff6a99a8b2de67bd8d9fdae8328"
+    },
+    {
+      "file": "general-objective-model-006.gzpart",
+      "bytes": 1048576,
+      "sha256": "073ca0be04b0b0b03405b87be2532fa2f1e5b7b171fdcba78ad040bc0539fcf5"
+    },
+    {
+      "file": "general-objective-model-007.gzpart",
+      "bytes": 1048576,
+      "sha256": "67fa0b9b6b7e29341fc8b4fe0e86a24cbcd4e53c51653c2d8c2721679d69fbaa"
+    },
+    {
+      "file": "general-objective-model-008.gzpart",
+      "bytes": 1048576,
+      "sha256": "9d9f7bd2b47bd4a1be99f8e1e010d2f3acb8fde9c87d64c544dc8b9f2f433625"
+    },
+    {
+      "file": "general-objective-model-009.gzpart",
+      "bytes": 1048576,
+      "sha256": "2b80727445fb8dcc8ae6bafa68448e0754b07821b8a8435fd51b03f91aec80c9"
+    },
+    {
+      "file": "general-objective-model-010.gzpart",
+      "bytes": 1048576,
+      "sha256": "5e9a5ccc49a12775b419d61b90d4e50577e498dd69aa5fd383607fc8fcc4d0db"
+    },
+    {
+      "file": "general-objective-model-011.gzpart",
+      "bytes": 1048576,
+      "sha256": "2445b079a19c096d6058eb17e5a63837c53ad135b1d5a2f23488b8ac3d33cb20"
+    },
+    {
+      "file": "general-objective-model-012.gzpart",
+      "bytes": 1048576,
+      "sha256": "021d572a1c3db746ff14368b51fbe55335931b61bd754723ec82183d2ae9a723"
+    },
+    {
+      "file": "general-objective-model-013.gzpart",
+      "bytes": 1048576,
+      "sha256": "32b91a158e909c4b4ec82b961cd410b3089d00ad135b860c790187e425831e0d"
+    },
+    {
+      "file": "general-objective-model-014.gzpart",
+      "bytes": 1048576,
+      "sha256": "c314970f50225f458e5decdfea407e3bfe27dbabde1a883fcd2089cc997d80f9"
+    },
+    {
+      "file": "general-objective-model-015.gzpart",
+      "bytes": 1048576,
+      "sha256": "d78668e6999408e2177e102e887cfe988cfedaaccff01aa20141490dda80949b"
+    },
+    {
+      "file": "general-objective-model-016.gzpart",
+      "bytes": 1048576,
+      "sha256": "fa4468fbead6c28ee4a109f3128f243fc3baf309f17540bb0a44afbd800639e4"
+    },
+    {
+      "file": "general-objective-model-017.gzpart",
+      "bytes": 1048576,
+      "sha256": "f9f765d7c3917a075dc0d13a996fe357f11a9ce8b8a1ea593eba6752e42542da"
+    },
+    {
+      "file": "general-objective-model-018.gzpart",
+      "bytes": 1048576,
+      "sha256": "ad1066f32db61d9eaaddc7ccf0174067c0d75b59b18e917b82095e0778043c06"
+    },
+    {
+      "file": "general-objective-model-019.gzpart",
+      "bytes": 1048576,
+      "sha256": "1d3319da5abb21f6838901db59ba9a47bcc54e5e562b59931b5897e4a4eb4a97"
+    },
+    {
+      "file": "general-objective-model-020.gzpart",
+      "bytes": 1048576,
+      "sha256": "d85337ba398277a03a40fa2391ff6c33b4711ebcd05240e8bf62bf335b68ab80"
+    },
+    {
+      "file": "general-objective-model-021.gzpart",
+      "bytes": 1048576,
+      "sha256": "f034e9ff1b52e0b8f0493f235d72a41e0cc7a5b22e1e84d5a7633ccc526ce41b"
+    },
+    {
+      "file": "general-objective-model-022.gzpart",
+      "bytes": 1048576,
+      "sha256": "033ec2e64f96887f84b45a5c5fe9fb1d61b0c54267c05abe96b06d6ea2c40e8d"
+    },
+    {
+      "file": "general-objective-model-023.gzpart",
+      "bytes": 1048576,
+      "sha256": "8f3424e1fafa4f363b7a3bc8ad27ace445457a92b5169b0cb4ada8ee0f17ab85"
+    },
+    {
+      "file": "general-objective-model-024.gzpart",
+      "bytes": 1048576,
+      "sha256": "ccb2af00e1b3f5485dc407266ec2d491c0b995faa4d161996569d30e60848f8b"
+    },
+    {
+      "file": "general-objective-model-025.gzpart",
+      "bytes": 421833,
+      "sha256": "d70d70ab3ac054d5257e553f7e660d91a198ff61be292c4b57e6dbf1f3956eff"
+    }
+  ],
+  "packedStructuralParity": {
+    "exactSentenceFraction": 0.43476167549350025,
+    "incomplete": 0,
+    "las": 0.7836136128158125,
+    "rootAccuracy": 0.861819932595089,
+    "sentences": 2077,
+    "tagAccuracy": 0.9336494779628597,
+    "uas": 0.8264525384554077,
+    "words": 25094
+  },
+  "independentPracticalObjectiveEvidenceSha256": "ed85f4af3c4d251d0dccaef3aeba3eab67513adfa7c3e43ecba7aae7aef4c7fd",
+  "practicalObjectiveHypothesis": {
+    "capability": "repository.prepare_focused_draft",
+    "coveredClauses": 2,
+    "sourceObjectivePreserved": true,
+    "ownerMeaningConfirmationRequired": true,
+    "meaningQualified": false
+  }
+}

@@ -400,7 +400,7 @@ pub(super) fn integrate_pairs(q:&Value,cancel:&AtomicBool)->Result<Value,String>
     if state["phase"]!="integrate"{return Err("E_CHECKPOINT: paraphrase integration stage".into());}
     let mut request=json!({"model":q["model"],"observations":state["observations"],"retention":q["retention"],"policy":q["policy"],"grant":grant});
     if let Some(cp)=state.get("child"){request["checkpoint"]=cp.clone();}
-    let mut result=integration::integrate(&request,cancel)?;state["grantWork"]=result["progress"]["grantWork"].clone();
+    let mut result=integration::integrate_source_aligned(&request,cancel)?;state["grantWork"]=result["progress"]["grantWork"].clone();
     if result["complete"]==true{
         result["automaticallyDerivedAnnotations"]=json!(true);result["paraphraseDerivationReceipts"]=state["derivationReceipts"].clone();
         if result["state"]=="integrated-within-observations"&&state["transferEvaluations"].as_array().is_some_and(|rows|!rows.is_empty()){

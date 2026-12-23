@@ -114,6 +114,12 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.language.solve_grounded_goal" => goal_search::solve(request,cancel),
         "cognition.language.reuse_grounded_goal" => goal_search::reuse(request,cancel),
         "cognition.language.learn" => learning::learn(request,cancel),
+        "cognition.language.general_structure_status"=>Ok(json!({"schema":"asterion.control.general-structure-status/1","modelRevision":control_language_structure::embedded::MODEL_REVISION,"residentBytes":control_language_structure::embedded::RESIDENT_BYTES,"minimumLoadMemoryBytes":control_language_structure::embedded::required_memory(),"loaded":control_language_structure::embedded::loaded(),"externalModelUsed":false,"generalIntelligenceQualified":false})),
+        "cognition.language.general_structure"|"cognition.language.formulate_objective"=>{
+            let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
+            let model=control_language_structure::embedded::model(memory)?;let original=text(request,"text")?;
+            if let Some(catalog)=request["catalog"].as_array(){control_language_structure::objective::formulate(model,original,catalog,memory,cancel)}else{control_language_structure::analyze(model,original,memory,cancel)}
+        },
         "cognition.language.integrate" if request.get("paraphrasePairs").is_some() => paraphrase::integrate_pairs(request,cancel),
         "cognition.language.integrate" => integration::integrate(request,cancel),
         "cognition.language.derive_paraphrase_observations" => paraphrase::derive(request,cancel),

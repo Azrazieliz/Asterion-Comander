@@ -23,6 +23,7 @@ mod selection;
 mod compound;
 mod semantic_choice;
 mod paraphrase_feedback;
+mod objective_understanding;
 
 const SCHEMA:&str="asterion.control.interaction/1";
 const LEARNED_CONTEXT:&str="native-context-model/1";
@@ -42,6 +43,10 @@ struct Interaction{
     #[serde(default,skip_serializing_if="Value::is_null")] context_learning_receipt:Value,
     #[serde(default,skip_serializing_if="Value::is_null")] paraphrase_receipt:Value,
     #[serde(default,skip_serializing_if="Option::is_none")] paraphrase_parent:Option<String>,
+    #[serde(default,skip_serializing_if="Value::is_null")] objective_catalog:Value,
+    #[serde(default)] objective_analysis_authorized:bool,
+    #[serde(default,skip_serializing_if="Value::is_null")] objective_analysis:Value,
+    #[serde(default,skip_serializing_if="Option::is_none")] objective_parent:Option<String>,
     pending:Option<Value>,meaning:Value,interpretations:Value,answers:Value,
     response_meanings:Vec<Value>,response_index:usize,responses:Vec<Value>,
     plan:Value,#[serde(default)] capability_plans:Value,blocker:Value,turn:u64,total_work:u64,
@@ -60,10 +65,10 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     if let Some(cp)=q.get("checkpoint"){
         if cp["digest"]!=digest("control.interaction.checkpoint",&cp["value"])?{return Err("E_INTEGRITY: interaction checkpoint".into());}
         let s:Interaction=decode(&cp["value"],"interaction checkpoint")?;
-        if s.schema!=SCHEMA||!compound::valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||!compound::valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
-        for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources"]{
+        for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources","objectiveCatalog","objectiveAnalysisAuthorized"]{
             if let Some(value)=q.get(key){if s.input_bindings.get(key)!=Some(&input_hash(value)?){return Err(format!("E_REVISION: interaction {key} changed while resuming"));}}
         }
         s.knowledge.validate_resume()?;return Ok(s);
@@ -82,6 +87,9 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     let discourse=q.get("discourse").cloned().unwrap_or(Value::Null);
     let learning:adaptation::Learning=q.get("nativeLearning").map(|v|decode(v,"retained neural state")).transpose()?.unwrap_or_default();
     let paraphrase_parent=learning.paraphrase.parent(&text)?;
+    let objective_parent=objective_understanding::parent(&text,&discourse)?;
+    let objective_catalog=q.get("objectiveCatalog").cloned().unwrap_or(Value::Null);
+    let objective_analysis_authorized=q["objectiveAnalysisAuthorized"]==true;
     let context_feedback_parent=context_command(&text).and_then(|action|context_feedback_target(&discourse,action)).map(str::to_owned);
     let evidence=evidence::Evidence::open(q.get("reviewedSources"),&source,&model)?;
     for operator in evidence.operators()?{
@@ -91,9 +99,11 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     let mut initial=json!({"text":text,"sourceId":source,"language":language,"objectiveId":id,"time":time,"model":model,"knowledge":knowledge,
         "facts":knowledge.bases,"rules":knowledge.rules,"operators":operators,"selfModel":experiences,"discourse":discourse,"nativeLearning":learning});
     if let Some(sources)=q.get("reviewedSources"){initial["reviewedSources"]=sources.clone();}
+    if q.get("objectiveCatalog").is_some(){initial["objectiveCatalog"]=objective_catalog.clone();}
+    if q.get("objectiveAnalysisAuthorized").is_some(){initial["objectiveAnalysisAuthorized"]=json!(objective_analysis_authorized);}
     let input_bindings=initial.as_object().unwrap().iter().map(|(key,value)|Ok((key.clone(),input_hash(q.get(key).unwrap_or(value))?))).collect::<Result<BTreeMap<_,_>,String>>()?;
     Ok(Interaction{schema:SCHEMA.into(),id,text,language,source,model,knowledge,operators,discourse,learning,input_bindings,time,revision_receipt:Value::Null,
-        context_feedback_parent,context_learning_receipt:Value::Null,paraphrase_receipt:Value::Null,paraphrase_parent,
+        context_feedback_parent,context_learning_receipt:Value::Null,paraphrase_receipt:Value::Null,paraphrase_parent,objective_catalog,objective_analysis_authorized,objective_analysis:Value::Null,objective_parent,
         context_revisions:BTreeSet::new(),latest_context_revision:String::new(),phase:if evidence.is_empty(){"parse-native"}else{"evidence-acquire"}.into(),pending:None,meaning:Value::Null,interpretations:Value::Null,answers:Value::Null,
         compound:Value::Null,response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences,evidence,image_projection:None})
 }
@@ -127,6 +137,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     sources.extend(goal_input::roots(s).map(str::to_owned));
     sources.extend(lexical_context::roots(s).map(str::to_owned));
     sources.extend(semantic_choice::roots(s).map(str::to_owned));
+    sources.extend(objective_understanding::roots(s).map(str::to_owned));
     sources.extend(lexical_context::confirmed_roots(s).map(str::to_owned));
     sources.extend(work_results::roots(s).map(str::to_owned));
     for roots in [&s.meaning["operandSources"],&s.discourse["lastValueSources"],&s.discourse["lastGroundedValue"]["body"]["sourceDependencies"]]{
@@ -183,7 +194,8 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     // values. Retain only independently surviving source-backed knowledge.
     if compound::active(s)||s.meaning["act"]=="compound-comprehension"||s.meaning["composition"]=="acquired-compound-goal/1"{s.compound=Value::Null;s.meaning=Value::Null;}
     s.pending=None;s.interpretations=Value::Null;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.experiences.clear();
-    s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;semantic_choice::clear(s);
+    s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;semantic_choice::clear(s);objective_understanding::clear(s);s.objective_parent=None;
+    if s.objective_catalog["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|root|removed.contains(root)){s.objective_catalog=Value::Null;}
     s.learning=adaptation::Learning::default();s.context_learning_receipt=Value::Null;s.paraphrase_receipt=Value::Null;s.paraphrase_parent=None;
     s.context_feedback_parent=None;
     // A computed source may contain a substituted operand copied from a
@@ -228,9 +240,9 @@ fn rebase(s:&mut Interaction,q:&Value)->Result<(),String>{
     s.context_revisions.insert(revision.clone());s.latest_context_revision=revision.clone();
     // A deictic reading and its correction target are valid for one head.
     if compound::active(s)||s.meaning["act"]=="compound-comprehension"||s.meaning.get("selectionBinding").is_some()||s.meaning["composition"]=="relational-discourse/1"||read_only_context(&s.meaning)||
-        matches!(s.meaning["act"].as_str(),Some("formal-computation"|"invoke"|"translate"|"apply-concept"|"compose-concepts"|"discover-composition"|"counterfactual-query"|"causal-query"))||matches!(s.phase.as_str(),"adapt"|"paraphrase-adapt"|"paraphrase-parse"|"linguistic-ground"|"linguistic-goal-ground"|"linguistic-investigate")||
+        matches!(s.meaning["act"].as_str(),Some("formal-computation"|"invoke"|"translate"|"apply-concept"|"compose-concepts"|"discover-composition"|"counterfactual-query"|"causal-query"))||matches!(s.phase.as_str(),"adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"linguistic-ground"|"linguistic-goal-ground"|"linguistic-investigate")||
         matches!(s.meaning["act"].as_str(),Some("teach-relation"|"rollback-learning"|"teach-context"|"teach-context-correction"|"rollback-context"|"confirm-equivalent-wording"|"request-source-edit")){
-        s.context_learning_receipt=Value::Null;s.paraphrase_receipt=Value::Null;s.compound=Value::Null;
+        s.context_learning_receipt=Value::Null;s.paraphrase_receipt=Value::Null;s.objective_analysis=Value::Null;s.compound=Value::Null;
         s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;
         s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();
         s.plan=Value::Null;s.blocker=Value::Null;s.phase="parse-native".into();
@@ -803,6 +815,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         "adapt"=>adaptation::advance(s,grant,cancel)?,
         "paraphrase-adapt"=>paraphrase_feedback::advance(s,grant,cancel)?,
         "paraphrase-parse"=>paraphrase_feedback::advance_candidate(s,grant,cancel)?,
+        "objective-understand"=>objective_understanding::advance(s,grant,cancel)?,
         "context-adapt"=>{
             let receipt=s.learning.contextual.advance(grant["work"].as_u64().unwrap_or(10000),cancel)?;
             let used=receipt["workThisGrant"].as_u64().unwrap_or(0);
@@ -810,6 +823,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             contextual_receipt(s,receipt);
         },
         "parse-native"|"parse"=>{
+            if s.pending.is_none()&&objective_understanding::choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&semantic_choice::choose(s,grant)?{return Ok(());}
             if s.pending.is_none()&&lexical_context::interpret_pending(s,grant)?{return Ok(());}
             if s.pending.is_none()&&paraphrase_feedback::instruction(s)?{goal_input::clear(s);lexical_context::clear_pending(s);return Ok(());}
@@ -888,6 +902,8 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                         experience(s,"language.contextual-proposal",1,None,Value::Null);
                     }else if (!composed||s.blocker["kind"]=="missing-predicate")&&paraphrase_feedback::begin_candidate(s){
                         // Assessed local candidate does not change canonical language or action authority.
+                    }else if !composed&&objective_understanding::begin(s,true){
+                        // The reviewed catalog permits only source-bound hypotheses.
                     }else if !composed{
                         s.phase="formal".into();s.blocker=json!({"kind":"linguistic-evidence","detail":result});
                     }
@@ -1832,7 +1848,11 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if let Err(error)=step(&mut s,&grant,time,cancel){
             if error.starts_with("E_CANCELLED")||error.starts_with("E_RESOURCE")||error.starts_with("E_LIMIT"){s.blocker=json!({"kind":"resource","detail":error});zero_progress=true;}
             else{reject(&mut s,"native-evidence-or-mechanism",json!({"phase":phase,"detail":error}));compound::advance(&mut s)?;}break;
-        }compound::advance(&mut s)?;transitions+=1;
+        }compound::advance(&mut s)?;
+        if s.phase=="blocked"&&matches!(s.blocker["kind"].as_str(),Some("linguistic-acquisition-required"|"linguistic-or-formal-evidence"|"missing-predicate")){
+            objective_understanding::begin(&mut s,false);
+        }
+        transitions+=1;
         if phase==s.phase&&s.total_work==work&&!matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"|"deleted"){
             zero_progress=true;break;
         }
@@ -1991,7 +2011,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "explanationSteps":if s.phase=="done"&&s.meaning["explain"]==true&&s.responses.iter().all(|step|step["belief"].is_string()){json!(s.responses)}else{Value::Null},"plan":s.plan,"capabilityPlans":s.capability_plans,"blocker":s.blocker,"revisionReceipt":s.revision_receipt,
         "reviewedEvidence":if s.evidence.is_empty(){Value::Null}else{s.evidence.progress()},
         "adaptation":s.learning.receipt,"contextLearning":s.context_learning_receipt,"contextTeachingOffer":teaching_offer,
-        "contextCorrectionOffer":correction_offer,"paraphraseFeedback":s.paraphrase_receipt,"paraphraseFeedbackOffer":paraphrase_feedback::offer(&s),
+        "contextCorrectionOffer":correction_offer,"paraphraseFeedback":s.paraphrase_receipt,"paraphraseFeedbackOffer":paraphrase_feedback::offer(&s),"generalObjectiveAnalysis":s.objective_analysis,
         "contextInterpretation":if read_only_context(&s.meaning){
             json!({"schema":"asterion.control.context-interpretation/1","state":"inferred-read-only",
                 "utteranceSource":s.source,"symbolicallyVerified":qualified_query_answers(&s),

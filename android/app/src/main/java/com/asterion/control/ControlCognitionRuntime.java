@@ -1531,7 +1531,8 @@ public final class ControlCognitionRuntime {
         return converseTransient(original,context,cancelled,java.util.Collections.emptyList());
     }
     JSONObject converseTransient(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled,java.util.List<AssistantActionRecord> live)throws Exception{
-        return transientInteraction(original,context,cancelled,quantum->conversationQuantum(original,quantum,live));
+        JSONObject sanitized=new JSONObject(original.toString());sanitized.remove("objectiveCatalog");sanitized.remove("objectiveAnalysisAuthorized");
+        return transientInteraction(sanitized,context,cancelled,quantum->conversationQuantum(sanitized,quantum,live));
     }
     /** The native context retains facts, not executable transition objects.
      * Each selected transition Work must be reopened under its original
@@ -1608,6 +1609,7 @@ public final class ControlCognitionRuntime {
                                       java.util.function.BooleanSupplier cancelled,ControlLanguageTrial.ReviewedModel reviewedModel)throws Exception{
         if(current==null||!current.getAsBoolean()||(reviewedModel!=null&&!reviewedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
         JSONObject request=new JSONObject(original.toString()).put("reviewedSources",sources);
+        request.remove("objectiveCatalog");request.remove("objectiveAnalysisAuthorized");
         if(context==null&&useSavedContext)
             context=nativeCognition.reviewedContext(request.optString("project","General"),request.getString("conversation_id"));
         final JSONObject pinnedContext=context;
@@ -1615,6 +1617,15 @@ public final class ControlCognitionRuntime {
         final ReviewedTransitions transitionAdmission=reviewedTransitions(project,conversation,sources,pinnedContext);
         final JSONArray reviewedBase=transitionAdmission.sources();
         request.put("reviewedSources",reviewedBase);
+        // Objective hypotheses never authorize a source. The registry enters
+        // only with actually reviewed repository evidence in this exact scope.
+        java.util.TreeSet<String> objectiveRoots=new java.util.TreeSet<>();
+        for(int i=0;i<reviewedBase.length();i++){JSONObject source=reviewedBase.getJSONObject(i);String root=source.optString("sourceRoot");
+            if(root.startsWith("reviewed-repository:")&&"typed-observation".equals(source.opt("kind")))objectiveRoots.add(root);}
+        if(!objectiveRoots.isEmpty()&&reviewedRepositoryChoices(project).length()>0&&current.getAsBoolean()){
+            request.put("objectiveCatalog",new JSONObject().put("schema","asterion.control.objective-catalog/1").put("descriptors",ControlReviewedLocalWork.descriptors())
+                .put("sourceRoots",new JSONArray(objectiveRoots)).put("externalEffectsAuthorized",false));
+        }
         ReviewedGoalScope goalScope=new ReviewedGoalScope(project,conversation);
         ReviewedGoalOffer pendingGoal=new ReviewedGoalOffer(java.util.UUID.randomUUID().toString(),"",null);
         reviewedGoalOffers.put(goalScope,pendingGoal);

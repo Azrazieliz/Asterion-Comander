@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all="camelCase")]
 pub struct GrammarFit {
     schema:String, input_digest:String,
+    #[serde(default,skip_serializing_if="is_false")]
+    source_aligned_replay:bool,
     pub phase:String, pub source_cursor:usize, pub node_cursor:usize,
     pub selection_cursor:usize, pub total_steps:u64,
     fit:Vec<usize>, selection:Vec<usize>, evidence:BTreeSet<String>,
@@ -16,6 +18,7 @@ pub struct GrammarFit {
     rule_total:BTreeMap<String,u64>, identities:BTreeSet<String>, parents:BTreeMap<String,usize>,
     acquired:Vec<Value>, pub grammar:Option<Value>, comparisons:Vec<Value>, matched:usize,
 }
+fn is_false(value:&bool)->bool{!*value}
 fn identity(rows:&Value,policy:&Value)->Result<String>{
     let mut criteria=policy.clone();object(&criteria)?;
     criteria.as_object_mut().unwrap().retain(|key,_|!key.starts_with("maximum")&&key!="grammarLimits");
@@ -75,13 +78,21 @@ fn source_replay(grammar:&Value,row:&Value,budget:&mut Budget,c:&AtomicBool)->Re
 }
 impl GrammarFit {
     pub fn start(rows:&Value,policy:&Value,budget:&mut Budget,c:&AtomicBool)->Result<Self>{
+        Self::start_mode(rows,policy,budget,c,false)
+    }
+    /// Only for a trusted caller that derives exact aligned witnesses from
+    /// independently identified original source readings.
+    pub fn start_source_aligned(rows:&Value,policy:&Value,budget:&mut Budget,c:&AtomicBool)->Result<Self>{
+        Self::start_mode(rows,policy,budget,c,true)
+    }
+    fn start_mode(rows:&Value,policy:&Value,budget:&mut Budget,c:&AtomicBool,source_aligned_replay:bool)->Result<Self>{
         let input_digest=identity(rows,policy)?;
         let(fit,selection,evidence)=source_scope(array(rows)?,policy,budget,c)?;
         for value in [&policy["grammarLimits"]["maximumNodes"],&policy["maximumRules"],
             &policy["maximumLexemes"],&policy["grammarLimits"]["maximumTextBytes"],&policy["costScale"]]{
             if size(value)?==0{return Err("E_RANGE: positive linguistic acquisition profile".into());}
         }
-        Ok(Self{schema:"asterion.linguistic-fitting/1".into(),input_digest,phase:"induction".into(),
+        Ok(Self{schema:"asterion.linguistic-fitting/1".into(),input_digest,source_aligned_replay,phase:"induction".into(),
             source_cursor:0,node_cursor:0,selection_cursor:0,total_steps:0,fit,selection,evidence,
             rules:BTreeMap::new(),lexemes:BTreeMap::new(),domains:BTreeMap::new(),categories:BTreeSet::new(),
             rule_total:BTreeMap::new(),identities:BTreeSet::new(),parents:BTreeMap::new(),acquired:Vec::new(),
@@ -219,7 +230,7 @@ impl GrammarFit {
                 }else{return Err(error);}
             }
         };
-        if result["state"]!="realized"||result["text"]!=row["text"]{
+        if self.source_aligned_replay&&(result["state"]!="realized"||result["text"]!=row["text"]){
             if let Some(mut replayed)=budget.with_live_scope(|b|source_replay(grammar,row,b,c))?{
                 replayed["canonicalAlternative"]=json!({"state":result["state"],"text":result["text"]});result=replayed;
             }

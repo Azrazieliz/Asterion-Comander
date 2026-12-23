@@ -128,7 +128,7 @@ final class ControlNativeCognition {
         return model;
     }
     private JSONObject prepare(JSONObject request,Kernel kernel)throws Exception{
-        for(String forbidden:new String[]{"checkpoint","rebaseContext","knowledge","selfModel","sourceId","facts","rules","operators","model","discourse","nativeLearning","reviewedSources","reviewedSourcePins","appendReviewedObservation"})
+        for(String forbidden:new String[]{"checkpoint","rebaseContext","knowledge","selfModel","sourceId","facts","rules","operators","model","discourse","nativeLearning","reviewedSources","reviewedSourcePins","appendReviewedObservation","objectiveCatalog","objectiveAnalysisAuthorized"})
             if(request.has(forbidden))throw new SecurityException("conversation_context_is_host_owned:"+forbidden);
         String conversation=required(request,"conversation_id"),project=request.optString("project","General");
         JSONObject snapshot=store.evidenceMetadata(),records=snapshot.getJSONObject("records"),prior=null;String priorId="";
@@ -176,7 +176,7 @@ final class ControlNativeCognition {
         store.apply("source.put",new JSONObject().put("id",sourceId).put("kind","conversation").put("project",project)
             .put("conversation_id",conversation).put("text",text).put("sha256",hash(text)),"conversation:"+conversation);
         JSONObject nativeRequest=new JSONObject().put("operation","cognition.interact").put("objectiveId",request.getString("objectiveId"))
-            .put("text",text).put("sourceId",sourceId).put("language",request.optString("language","en")).put("model",model);
+            .put("text",text).put("sourceId",sourceId).put("language",request.optString("language","en")).put("model",model).put("objectiveAnalysisAuthorized",true);
         TreeSet<String> dependencies=new TreeSet<>();dependencies.add(sourceId);dependencies.add(deviceSource);dependencies.add(modelSource);
         if(retained!=null){
             nativeRequest.put("knowledge",retained.getJSONObject("knowledge")).put("selfModel",retained.getJSONObject("selfModel"))
@@ -742,10 +742,11 @@ final class ControlNativeCognition {
                                    JSONObject reviewedModel,VolatileAdmission admission)throws Exception{
         JSONObject request=new JSONObject().put("operation","cognition.interact").put("text",required(original,"text"))
             .put("sourceId",transientSourceIdentity(original)).put("objectiveId",original.getString("objectiveId"))
-            .put("language",original.optString("language","en")).put("requestId",original.getString("requestId"));
+            .put("language",original.optString("language","en")).put("requestId",original.getString("requestId")).put("objectiveAnalysisAuthorized",true);
         if(context!=null)request.put("knowledge",context.getJSONObject("knowledge")).put("selfModel",context.getJSONObject("selfModel")).put("discourse",context.optJSONObject("discourse"))
                 .put("nativeLearning",context.optJSONObject("nativeLearning"));
         if(original.has("reviewedSources"))request.put("reviewedSources",original.getJSONArray("reviewedSources"));
+        if(original.has("objectiveCatalog"))request.put("objectiveCatalog",original.getJSONObject("objectiveCatalog"));
         if(reviewedModel!=null)request.put("model",reviewedModel);
         else if(context!=null&&context.optJSONObject("model")!=null)request.put("model",context.getJSONObject("model"));
         return runTransientRequest(original,context,kernel,cancelled,admission,request);

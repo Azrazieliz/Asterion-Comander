@@ -287,6 +287,14 @@ public final class ControlCognitivePresentation {
         Reply reply=interactionCore(envelope);
         JSONObject nested=envelope.optJSONObject("result"),result=!INTERACTION.equals(envelope.opt("schema"))&&nested!=null&&INTERACTION.equals(nested.opt("schema"))?nested:envelope;
         JSONObject offer=result.optJSONObject("paraphraseFeedbackOffer"),grounding=result.optJSONObject("grounding");
+        JSONObject broad=result.optJSONObject("generalObjectiveAnalysis");
+        if(broad!=null&&"asterion.control.objective-understanding/1".equals(broad.opt("schema"))&&result.isNull("meaning")&&broad.optJSONArray("hypotheses")!=null&&broad.optJSONArray("hypotheses").length()==0){
+            JSONObject structural=broad.optJSONObject("structure");JSONArray frames=structural==null?null:structural.optJSONArray("frames");
+            if(frames!=null&&frames.length()>0){StringBuilder understood=new StringBuilder();
+                for(int i=0;i<frames.length();i++){JSONObject frame=frames.optJSONObject(i);if(frame!=null&&(frame.optInt("parent")==0||"conj".equals(frame.optString("parentRelation")))&&!frame.optString("predicate").isBlank()){
+                    if(understood.length()>0)understood.append(", ");understood.append(frame.optString("predicate"));}}
+                if(understood.length()>0)reply=new Reply(inertAnswer(reply.text()+"\n\nI found possible main clauses: "+understood+". Their original modifiers and constraints are retained, but I have not established their complete meaning."),reply.state());}
+        }
         if(offer==null||grounding==null||!"asterion.control.paraphrase-feedback-offer/1".equals(offer.opt("schema"))||
             !Boolean.FALSE.equals(offer.opt("confirmedEquivalent"))||!grounding.optString("utteranceSource").equals(offer.opt("utteranceSource"))||
             "volatile-history-disabled".equals(result.opt("retention"))||"volatile-history-disabled".equals(envelope.opt("retention"))||
@@ -318,6 +326,10 @@ public final class ControlCognitivePresentation {
         String state="unresolved",message;
         if(taskState(envelope,"cancelled")||taskState(result,"cancelled")){
             state="cancelled";message="Work was cancelled.";
+        }else if("native-objective-proposal".equals(status)&&answers!=null&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))&&answers.optJSONArray("options")!=null){
+            StringBuilder proposed=new StringBuilder("I can formulate this as a reviewed work objective. Which approach should I take?");JSONArray options=answers.optJSONArray("options");
+            for(int i=0;i<options.length();i++){JSONObject item=options.optJSONObject(i);if(item!=null&&item.optInt("option")==i+1&&!item.optString("label").isBlank())proposed.append("\n").append(i+1).append(". ").append(item.optString("label"));}
+            proposed.append("\nReply with the option number. Your entire original objective, including its constraints, is retained. Nothing has been changed or published.");message=inertAnswer(proposed.toString());
         }else if("paraphrase-goal-confirmation".equals(status)&&answers!=null&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))&&answers.opt("proposedGoal") instanceof String goal&&!goal.isBlank()){
             message=inertAnswer("I may have understood the objective: "+goal+(historyOff||!saveAllowed(result)||!saveAllowed(envelope)||result.optString("contextRecordId").isBlank()?". Please restate the intended objective.":". Reply ‘confirm learned meaning’ if that is what you intended.")+" No action has been taken.");
         }else if(result.optJSONObject("paraphraseFeedback")!=null){

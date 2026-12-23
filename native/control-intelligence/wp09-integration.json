@@ -258,13 +258,21 @@
       },
       {
         "path": "native/src/native_linguistic_fitting.rs",
-        "integratedSha256": "67ed065aa83298ac12d29c958465c52fe90ad89d7b4abfa0a26e023a9852ce4c",
+        "integratedSha256": "5916d2c8e8e78eb335cf2521f25e54112b1e5287daaca3d3d2a9bf6bb389f177",
         "originalSha256": null,
         "producer": "External generic mechanism development",
         "mode": "100644",
         "controlCorrection": {
-          "priorIntegratedSha256": "e59f098a1b56cdfe0de6a75f8626692d0df8a9334c71b9faa837a19636afc9e2",
-          "correction": "Pin original observations using borrowed canonical digest instead of allocating a redundant original corpus DOM; exact prior fitting identity unchanged."
+          "priorIntegratedSha256": "320eb85f81f7090c0c57f6af8757ad1f7c7e70404aa9fd400c6de74609c90117",
+          "correction": "Permit exact original-form replay only for internally derived, source-aligned paraphrase evidence; retain unconstrained independent surface selection for externally supplied annotations. Pin the mode in renewable fitting state.",
+          "previousCorrection": {
+            "priorIntegratedSha256": "67ed065aa83298ac12d29c958465c52fe90ad89d7b4abfa0a26e023a9852ce4c",
+            "correction": "Independently replay exact held original forms and yield rules using only already fitted grammar; selection never updates candidate parameters.",
+            "previousCorrection": {
+              "priorIntegratedSha256": "e59f098a1b56cdfe0de6a75f8626692d0df8a9334c71b9faa837a19636afc9e2",
+              "correction": "Pin original observations using borrowed canonical digest instead of allocating a redundant original corpus DOM; exact prior fitting identity unchanged."
+            }
+          }
         }
       }
     ]

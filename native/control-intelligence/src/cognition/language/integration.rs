@@ -162,14 +162,22 @@ fn result(base:&LanguageModel,state:&Value,passed:bool,reason:&str)->Value{
         "progress":{"grantWork":state["grantWork"],"stage":state["phase"],"quanta":state["quanta"]},"canonicalWrite":false,"activationAuthorized":false,"externalEffectsAuthorized":false,"generalLanguageQualified":false})
 }
 pub(super) fn integrate(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    integrate_mode(q,cancel,false)
+}
+pub(super) fn integrate_source_aligned(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    integrate_mode(q,cancel,true)
+}
+fn integrate_mode(q:&Value,cancel:&AtomicBool,source_aligned:bool)->Result<Value,String>{
     let base=read_model(q)?;let binding=input_binding(q,&base)?;
     let mut state=if let Some(cursor)=q.get("checkpoint"){
         let state=&cursor["state"];if cursor["digest"]!=digest("control-language-integration-cursor",state)?||state["binding"]!=binding||
-            state["schema"]!="asterion.control.language-integration-cursor/1"{return Err("E_REVISION: language integration source or cursor changed".into());}state.clone()
+            state["schema"]!="asterion.control.language-integration-cursor/1"||(state["sourceAlignedSelectionReplay"]==true&&!source_aligned){return Err("E_REVISION: language integration source or cursor changed".into());}state.clone()
     }else{
         validate_sources(q,&base)?;
-        json!({"schema":"asterion.control.language-integration-cursor/1","binding":binding,"phase":"baseline","index":0,"quanta":0,
-            "baselineRetention":[],"mergedRetention":[],"fragmentSelection":[],"mergedSelection":[]})
+        let mut state=json!({"schema":"asterion.control.language-integration-cursor/1","binding":binding,"phase":"baseline","index":0,"quanta":0,
+            "baselineRetention":[],"mergedRetention":[],"fragmentSelection":[],"mergedSelection":[]});
+        if source_aligned{state["sourceAlignedSelectionReplay"]=json!(true);}
+        state
     };
     state["grantWork"]=json!(0);
     if cancel.load(Ordering::Acquire){return suspended(&state,json!({"kind":"interrupted"}));}
@@ -182,7 +190,7 @@ pub(super) fn integrate(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if phase=="acquire"{
         let mut request=json!({"observations":q["observations"],"policy":q["policy"],"grant":grant});
         if let Some(inner)=state.get("inner"){request["checkpoint"]=inner.clone();}
-        let acquired=super::learning::learn(&request,cancel)?;state["grantWork"]=acquired["progress"]["grantWork"].clone();
+        let acquired=if state["sourceAlignedSelectionReplay"]==true{super::learning::learn_source_aligned(&request,cancel)?}else{super::learning::learn(&request,cancel)?};state["grantWork"]=acquired["progress"]["grantWork"].clone();
         if acquired["state"]=="suspended"{
             state["inner"]=acquired["checkpoint"].clone();state["fragmentProgress"]=acquired["progress"].clone();
             let blocker=child_blocker(&acquired,available,reserve,&grant);

@@ -17,8 +17,14 @@ final class ControlReviewedLocalWork {
             return !values.has("objective")||values.opt("objective") instanceof String text&&!text.isBlank();
         }
         JSONObject descriptor()throws Exception{
+            JSONArray contracts=new JSONArray();for(String field:fields)contracts.put(new JSONObject().put("name",field)
+                .put("role",switch(field){case "objective"->"original-user-objective";case "entry"->"reviewed-source-entry";default->"typed-input";}).put("required",true));
+            // These are actual owning-engine operation contracts, not
+            // keywords or user sentence patterns. A draft can subsume the
+            // same engine's isolated investigation without duplicate work.
+            JSONArray included=new JSONArray();if("repository.prepare_focused_draft".equals(id))included.put("repository.investigate");else if("repository.prepare_draft".equals(id))included.put("repository.maintain");
             return new JSONObject().put("id",id).put("title",title).put("description",description)
-                .put("inputFields",new JSONArray(java.util.Arrays.asList(fields))).put("sourceKind","exact-reviewed-repository")
+                .put("inputFields",new JSONArray(java.util.Arrays.asList(fields))).put("argumentContracts",contracts).put("includesCapabilities",included).put("sourceKind","exact-reviewed-repository")
                 .put("entrySelectorRelation",java.util.Arrays.asList(fields).contains("entry")?"entry_selector":JSONObject.NULL)
                 .put("pure",true).put("publicationAuthorized",false);
         }

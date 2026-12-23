@@ -12,6 +12,8 @@ struct State {
     // currently installed code when an older exact import resumes.
     #[serde(default,skip_serializing_if="is_false")]
     english_relational_default:bool,
+    #[serde(default,skip_serializing_if="is_false")]
+    source_aligned_replay:bool,
     observations:Value,source_documents:Vec<Value>,unresolved_alignments:Vec<Value>,
     acquisition:Option<Value>,selection_cursor:usize,selection_checkpoint:Option<Value>,selection:Vec<Value>,
     source_observations:usize,induction_attempts:u64,total_work:u64,state_digest:String,
@@ -60,13 +62,16 @@ fn charge(state:&mut State,consumed:&mut u64,work:u64)->Result<(),String>{state.
 fn physical(error:&str)->bool{["E_RESOURCE","E_BUDGET","E_LIMIT","E_CANCELLED"].iter().any(|prefix|error.starts_with(prefix))}
 
 pub(super) fn learn(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
-    learn_with_checkpoint(request,request.get("checkpoint").cloned(),cancel)
+    learn_with_checkpoint(request,request.get("checkpoint").cloned(),cancel,false)
+}
+pub(super) fn learn_source_aligned(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    learn_with_checkpoint(request,request.get("checkpoint").cloned(),cancel,true)
 }
 pub(super) fn learn_owned(mut request:Value,cancel:&AtomicBool)->Result<Value,String>{
     let checkpoint=request.as_object_mut().ok_or("E_LANGUAGE_INPUT: corpus learning request")?.remove("checkpoint");
-    learn_with_checkpoint(&request,checkpoint,cancel)
+    learn_with_checkpoint(&request,checkpoint,cancel,false)
 }
-fn learn_with_checkpoint(request:&Value,checkpoint:Option<Value>,cancel:&AtomicBool)->Result<Value,String>{
+fn learn_with_checkpoint(request:&Value,checkpoint:Option<Value>,cancel:&AtomicBool,source_aligned_replay:bool)->Result<Value,String>{
     let documents=request.get("documents");let observations=request.get("observations");
     if documents.is_some()==observations.is_some(){return Err("E_LANGUAGE_INPUT: exactly one original documents or aligned observations sequence".into());}
     let sources=documents.or(observations).and_then(Value::as_array).ok_or("E_LANGUAGE_INPUT: source sequence")?;
@@ -80,10 +85,10 @@ fn learn_with_checkpoint(request:&Value,checkpoint:Option<Value>,cancel:&AtomicB
         &[("documents",documents.unwrap_or(&absent)),("observations",observations.unwrap_or(&absent)),("criteria",&criteria)]).map_err(|e|e.to_string())?;
     let mut state=if let Some(value)=checkpoint{
         let mut state:State=serde_json::from_value(value).map_err(|e|format!("E_LANGUAGE_LEARNING_CHECKPOINT: {e}"))?;
-        if !state.observations.is_array()||state.schema!="asterion.control.language.learn/1"||state.input_digest!=identity{return Err("E_LANGUAGE_LEARNING_CHECKPOINT: changed original sources or acceptance criteria".into());}
+        if !state.observations.is_array()||state.schema!="asterion.control.language.learn/1"||state.input_digest!=identity||state.source_aligned_replay!=source_aligned_replay{return Err("E_LANGUAGE_LEARNING_CHECKPOINT: changed original sources or acceptance criteria".into());}
         let expected=state.state_digest.clone();seal(&mut state,true)?;if expected!=state.state_digest{return Err("E_LANGUAGE_LEARNING_CHECKPOINT: corrupted serialized computation".into());}state
     }else{State{schema:"asterion.control.language.learn/1".into(),input_digest:identity,phase:"sources".into(),source_cursor:0,byte_offset:0,sentence_ordinal:0,document_open:false,
-        english_relational_default:documents.is_some(),
+        english_relational_default:documents.is_some(),source_aligned_replay,
         observations:Value::Array(Vec::new()),source_documents:Vec::new(),unresolved_alignments:Vec::new(),acquisition:None,selection_cursor:0,selection_checkpoint:None,selection:Vec::new(),
         source_observations:0,induction_attempts:0,total_work:0,state_digest:String::new(),grammar_fit:None,meaning_fit:None,native_fit:None,native_work:0,committed_induction_steps:0,native_admission:Value::Null}};
     let checkpoint_after_sources=request["grant"].get("checkpointAfterSources").map(|v|v.as_bool().ok_or("E_LANGUAGE_INPUT: checkpointAfterSources must be boolean")).transpose()?.unwrap_or(false);
@@ -142,7 +147,10 @@ fn learn_with_checkpoint(request:&Value,checkpoint:Option<Value>,cancel:&AtomicB
                 let rows=&state.observations;
                 if state.grammar_fit.is_none(){
                     state.induction_attempts=state.induction_attempts.checked_add(1).ok_or("E_LANGUAGE_RESOURCE: induction attempt receipt")?;
-                    match asterion_store::native_program::linguistic_acquisition::GrammarFit::start(rows,&request["policy"],&mut numerical,cancel){
+                    use asterion_store::native_program::linguistic_acquisition::GrammarFit;
+                    let started=if state.source_aligned_replay{GrammarFit::start_source_aligned(rows,&request["policy"],&mut numerical,cancel)}
+                        else{GrammarFit::start(rows,&request["policy"],&mut numerical,cancel)};
+                    match started{
                         Ok(fit)=>state.grammar_fit=Some(fit),
                         Err(error)=>{let error=error.to_string();if physical(&error){state.native_work=state.native_work.saturating_add(numerical.work);diagnostic=Some(error);suspension=Some("induction-resource");break;}return Err(error);}
                     }

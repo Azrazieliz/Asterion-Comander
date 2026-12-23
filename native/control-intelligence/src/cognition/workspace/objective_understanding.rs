@@ -1,0 +1,112 @@
+//! General source-trained language structure and capability objective hypotheses.
+//! Exact acquired semantics and established context take precedence. The
+//! learned broad graph retains every original clause/constraint; it proposes
+//! typed local capabilities only from the authenticated host catalog, and
+//! confirmation establishes intent, never source access or external effects.
+use super::*;
+const PENDING:&str="pendingGeneralObjective";
+const SCHEMA:&str="asterion.control.general-objective-confirmation/1";
+fn root_source(source:&str)->bool{source.strip_prefix("transient:").or_else(||source.strip_prefix("utterance:")).is_some_and(|id|id.len()==64&&id.bytes().all(|c|c.is_ascii_hexdigit()))}
+fn catalog(s:&Interaction)->Result<Option<&Value>,String>{
+    if s.objective_catalog.is_null(){return Ok(None);}
+    let catalog=&s.objective_catalog;
+    if catalog["schema"]!="asterion.control.objective-catalog/1"||catalog["externalEffectsAuthorized"]!=false||catalog["descriptors"].as_array().is_none_or(|rows|rows.is_empty()){
+        return Err("E_SCOPE: authenticated capability catalog required".into());
+    }
+    let roots=catalog["sourceRoots"].as_array().filter(|v|!v.is_empty()).ok_or("E_SCOPE: reviewed objective source roots required")?;
+    let admitted=s.evidence.roots().collect::<BTreeSet<_>>();
+    if roots.iter().any(|root|root.as_str().is_none_or(|id|!admitted.contains(id))){return Err("E_SCOPE: reviewed objective catalog source revoked".into());}
+    Ok(Some(catalog))
+}
+fn memory(s:&Interaction)->Result<u64,String>{let own=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);
+    Ok(own.saturating_add(control_language_structure::embedded::required_memory()).saturating_add((s.text.len()as u64).saturating_mul(12)).saturating_add(2<<20))}
+pub(super) fn should_begin(s:&Interaction,reviewed_first:bool)->bool{
+    s.objective_analysis_authorized&&s.objective_analysis.is_null()&&s.meaning.is_null()&&root_source(&s.source)&&!s.text.trim().is_empty()&&
+        (!reviewed_first||!s.objective_catalog.is_null())
+}
+pub(super) fn begin(s:&mut Interaction,reviewed_first:bool)->bool{
+    if !should_begin(s,reviewed_first){return false;}
+    s.objective_analysis=json!({"state":"preparing","priorBlocker":s.blocker,"reviewedFirst":reviewed_first});
+    s.phase="objective-understand".into();s.pending=None;s.blocker=Value::Null;true
+}
+pub(super) fn parent(text:&str,discourse:&Value)->Result<Option<String>,String>{
+    let Some(record)=discourse.get(PENDING)else{return Ok(None);};let options=labels(record);
+    if dialogue::select_option(text,&options).is_some()||confirm(text)&&options.len()==1{Ok(Some(digest("control.general-objective-parent",record)?))}else{Ok(None)}
+}
+fn confirm(text:&str)->bool{text.trim().trim_end_matches(['.','!']).trim_end().eq_ignore_ascii_case("confirm objective")}
+fn labels(record:&Value)->Vec<Value>{record["body"]["options"].as_array().into_iter().flatten().map(|row|row["label"].clone()).collect()}
+pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{s.discourse[PENDING]["body"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str)}
+pub(super) fn clear(s:&mut Interaction){if let Some(row)=s.discourse.as_object_mut(){row.remove(PENDING);}s.objective_analysis=Value::Null;}
+fn plan(capability:&str,inputs:&Value,catalog:&Value,text:&str)->Option<Value>{
+    let d=catalog["descriptors"].as_array()?.iter().find(|row|row["id"]==capability)?;
+    if d["pure"]!=true||d["publicationAuthorized"]!=false||d["sourceKind"]!="exact-reviewed-repository"||inputs.as_object()?.len()!=1||inputs["objective"]!=text{return None;}
+    if d["inputFields"]!=json!(["objective"]){return None;}
+    Some(json!({"kind":"local-work","capability":capability,"inputs":inputs}))
+}
+fn ready(analysis:&Value,catalog:&Value,text:&str)->Vec<Value>{
+    let mut options=vec![];let mut seen=BTreeSet::new();let workflow=&analysis["workflowHypothesis"];
+    if workflow["kind"]=="consolidated-capability-hypothesis"{
+        if let Some(id)=workflow["capability"].as_str(){if let Some(plan)=plan(id,&workflow["candidateInputs"],catalog,text){
+            if let Some(desc)=catalog["descriptors"].as_array().and_then(|rows|rows.iter().find(|row|row["id"]==id)){
+                options.push(json!({"label":desc["title"],"plan":plan,"basis":"source-preserving-consolidated-workflow-hypothesis"}));seen.insert(id.to_owned());
+            }
+        }}
+    }
+    for row in analysis["hypotheses"].as_array().into_iter().flatten(){
+        if row["readyForReview"]!=true{continue;}
+        if let Some(id)=row["capability"].as_str(){if !seen.insert(id.to_owned()){continue;}if let Some(plan)=plan(id,&row["candidateInputs"],catalog,text){options.push(json!({"label":row["title"],"plan":plan,"basis":"learned-capability-retrieval-hypothesis"}));}}
+    }
+    options
+}
+pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
+    let required=memory(s)?;let available=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+    if required>available{s.blocker=json!({"kind":"memory","minimumMemoryBytes":required,"requestBasis":"measured resident native structure component and original objective workspace"});return Ok(());}
+    let model=control_language_structure::embedded::model(available)?;
+    let catalog=catalog(s)?.cloned();let analyzer_memory=available.saturating_sub(crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2));
+    let result=if let Some(catalog)=&catalog{control_language_structure::objective::formulate(model,&s.text,catalog["descriptors"].as_array().unwrap(),analyzer_memory,cancel)?}
+        else{let graph=control_language_structure::analyze(model,&s.text,analyzer_memory,cancel)?;json!({"schema":"asterion.control.objective-understanding/1","modelRevision":model.revision,"structure":graph,"hypotheses":[],"originalObjective":s.text,"meaningEstablished":false,"externalEffectsAuthorized":false})};
+    let old=s.objective_analysis.clone();s.objective_analysis=result.clone();experience(s,"language.general-objective-analysis",1,None,Value::Null);
+    if let Some(catalog)=catalog{
+        let options=ready(&result,&catalog,&s.text);
+        if !options.is_empty(){
+            let mut dependencies=catalog["sourceRoots"].as_array().unwrap().clone();dependencies.push(json!(s.source));
+            let body=json!({"schema":SCHEMA,"originalSource":s.source,"originalTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),
+                "catalogDigest":digest("control.general-objective-catalog",&catalog)?,"modelRevision":s.model["revision"],"structureRevision":model.revision,"sourceDependencies":dependencies,"options":options});
+            let pin=digest("control.general-objective-confirmation",&body)?;if !s.discourse.is_object(){s.discourse=json!({});}
+            semantic_choice::clear(s);goal_input::clear(s);lexical_context::clear_pending(s);
+            s.discourse[PENDING]=json!({"body":body,"digest":pin});
+            let options=options.iter().enumerate().map(|(n,row)|json!({"option":n+1,"label":row["label"]})).collect::<Vec<_>>();
+            s.answers=json!({"status":"native-objective-proposal","options":options,"originalObjectivePreserved":true,"meaningEstablished":false,"externalEffectsAuthorized":false});
+            s.responses.clear();s.response_meanings.clear();s.response_index=0;s.meaning=Value::Null;s.interpretations=Value::Null;
+            s.responses.push(json!({"text":"I found possible ways to undertake this original objective. Select the intended work before I use the reviewed source. No changes were made."}));
+            reject(s,"native-objective-confirmation",json!({"originalObjectivePreserved":true,"structureRevision":model.revision}));return Ok(());
+        }
+    }
+    // Analysis is useful evidence even without a reviewed capability scope;
+    // preserve any exact prior gap rather than advertising semantic mastery.
+    if old["reviewedFirst"]==true{
+        reject(s,"linguistic-or-formal-evidence",json!({"generalStructureAvailable":true,"actualMeaningKnown":false}));
+    }else{s.phase="blocked".into();s.blocker=old["priorBlocker"].clone();}
+    Ok(())
+}
+pub(super) fn choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+    let Some(record)=s.discourse.get(PENDING).cloned()else{return Ok(false);};
+    let titles=labels(&record);let index=if confirm(&s.text)&&titles.len()==1{Some(0)}else{dialogue::select_option(&s.text,&titles)};
+    let Some(index)=index else{if let Some(row)=s.discourse.as_object_mut(){row.remove(PENDING);}return Ok(false);};
+    let body=&record["body"];let Some(catalog)=catalog(s)?else{reject(s,"native-objective-source-revoked",json!({"needsReviewedRepository":true}));clear(s);return Ok(true);};
+    if s.objective_parent.as_deref()!=Some(digest("control.general-objective-parent",&record)?.as_str())||
+        record["digest"]!=digest("control.general-objective-confirmation",body)?||body["schema"]!=SCHEMA||body["modelRevision"]!=s.model["revision"]||
+        body["structureRevision"]!=control_language_structure::embedded::MODEL_REVISION||body["catalogDigest"]!=digest("control.general-objective-catalog",catalog)?{
+        clear(s);reject(s,"native-objective-source-revoked",json!({"needsNewRequest":true}));return Ok(true);
+    }
+    let selected=body["options"][index]["plan"].clone();let original=selected["inputs"]["objective"].as_str().ok_or("E_SCOPE: original objective text")?;
+    if body["originalTextSha256"]!=asterion_store::persistence::hash(original.as_bytes())||plan(selected["capability"].as_str().unwrap_or(""),&selected["inputs"],catalog,original)!=Some(selected.clone()){
+        return Err("E_SCOPE: confirmed objective plan changed".into());
+    }
+    let needed=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(4);if needed>grant["memoryBytes"].as_u64().unwrap_or(64<<20){s.blocker=json!({"kind":"memory","minimumMemoryBytes":needed});return Ok(true);}
+    let confirmation=json!({"schema":SCHEMA,"source":body["originalSource"],"referenceSources":body["sourceDependencies"],"confirmationSource":s.source,"planDigest":digest("control.general-objective-plan",&selected)?,"sourceTextSha256":body["originalTextSha256"],"catalogDigest":body["catalogDigest"],"structureRevision":body["structureRevision"],"externalEffectsAuthorized":false});
+    if let Some(row)=s.discourse.as_object_mut(){row.remove(PENDING);}
+    s.meaning=json!({"act":"invoke","arguments":selected});calls::interpret_acquired(s,cancel)?;
+    if s.phase=="awaiting-action"&&s.plan==selected{s.meaning["objectiveConfirmation"]=confirmation.clone();s.meaning["clarifiedBy"]=confirmation.clone();s.interpretations=json!([{"meaning":s.meaning,"surfaceReplayed":false,"ownerConfirmedGeneralObjective":true,"originalSource":body["originalSource"]}]);}
+    Ok(true)
+}

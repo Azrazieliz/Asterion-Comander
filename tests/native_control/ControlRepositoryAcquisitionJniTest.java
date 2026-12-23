@@ -519,6 +519,29 @@ public final class ControlRepositoryAcquisitionJniTest {
         var downstream=source(runtime,"src/test/kotlin/app/CallerHeld.kt","",imports+"class CallerHeld { @Test fun held() { assertEquals(\"idle\", wrapper(false)) } }\n");
         ControlCognitiveTasks work=tasks(runtime);String index=runtime.submitRetainedRepository("Repository integration","owner/kotlin-repair","original-kotlin-repair",List.of(badge,reference,caller,fit,held,downstream));
         JSONObject indexed=await(work,index).getJSONObject("result");String digest=indexed.getString("snapshotDigest");
+        if("1".equals(System.getenv("CONTROL_JNI_GENERAL_OBJECTIVE_ONLY"))){
+            String project="Repository integration",chat="general-native-engineering-objective";
+            var admission=runtime.reviewedRepository(project,index,digest);
+            String objective="Investigate why badge returns the wrong status and develop the correction without publishing an incomplete application.";
+            JSONObject request=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project).put("conversation_id",chat).put("language","en")
+                .put("objectiveId","ordinary-substantial-goal").put("requestId","ordinary-substantial-goal").put("text",objective);
+            JSONObject result=runtime.converseReviewedEvidence(request,null,admission.evidence(),()->admission.lease().current(),false,()->false);
+            JSONObject understanding=result.optJSONObject("generalObjectiveAnalysis"),workflow=understanding==null?null:understanding.optJSONObject("workflowHypothesis");
+            check(understanding!=null&&workflow!=null&&"native-objective-proposal".equals(result.getJSONObject("answers").opt("status"))&&"repository.prepare_focused_draft".equals(workflow.opt("capability")),"Source-trained general objective did not formulate an engineering workflow: "+result.opt("blocker")+" / "+workflow);
+            check(objective.equals(workflow.getJSONObject("candidateInputs").opt("objective"))&&workflow.getJSONArray("coveredClauses").length()>1&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")),"General objective lost original constraint text, subgoal or effects boundary");
+            JSONObject follow=new JSONObject(request.toString()).put("objectiveId","ordinary-substantial-confirmation").put("requestId","ordinary-substantial-confirmation").put("text","option 1");
+            JSONObject confirmation=runtime.converseReviewedEvidence(follow,result.getJSONObject("context"),admission.evidence(),()->admission.lease().current(),false,()->false);
+            JSONObject local=ControlCognitivePresentation.nativeLocalWorkGoal(confirmation);
+            check(local!=null&&"repository.prepare_focused_draft".equals(local.getJSONObject("plan").opt("capability"))&&objective.equals(local.getJSONObject("plan").getJSONObject("inputs").opt("objective")),"Confirmed broad intent did not reach actual reviewed engineering capability: "+confirmation.opt("blocker"));
+            JSONObject queued=runtime.submitReviewedLocalWork(project,chat,new JSONArray().put(new JSONObject().put("taskId",index).put("snapshotDigest",digest)),confirmation.getJSONObject("context"),new JSONArray(),new JSONArray(),local.getJSONObject("plan"));
+            JSONArray queuedTasks=queued.getJSONArray("queued");check(queuedTasks.length()==1,"General objective did not queue its single consolidated owning Work operation: "+queued);
+            String taskId=queuedTasks.getJSONObject(0).getString("taskId");JSONObject task=await(work,taskId),maintenance=task.getJSONObject("result");
+            check("maintenance-assessment-completed".equals(maintenance.opt("state"))&&!maintenance.getBoolean("publicationAuthorized"),"Native practical objective did not complete actual isolated contract assessment: "+maintenance.opt("state"));
+            String draftId=awaitDraftChild(work,taskId);JSONObject draft=await(work,draftId).getJSONObject("result");
+            check("draft-contracts-assessed".equals(draft.opt("state"))&&draft.getBoolean("compatibilityChecksPassed")&&draft.getInt("assessedEntries")>=2&&!draft.getBoolean("publicationAuthorized"),"Native objective did not reach a verified original-source and caller correction draft: "+draft.opt("state"));
+            JSONArray entries=maintenance.getJSONArray("entries");JSONObject corrected=null;for(int i=0;i<entries.length();i++){JSONObject row=entries.getJSONObject(i);if("badge".equals(row.getJSONObject("entry").opt("symbol")))corrected=row;}
+            check(corrected!=null&&"revision-proposed-and-assessed".equals(corrected.opt("state"))&&!corrected.getJSONObject("detail").getJSONObject("proposal").getJSONObject("patch").getString("replacementSource").contains("wrong"),"Natural objective did not induce the actual original-source defect correction");return;
+        }
         JSONObject entry=new JSONObject().put("language","kotlin").put("path",badge.path()).put("symbol","badge").put("parameterTypes",new JSONArray().put("Boolean"));
         String contracts=runtime.submitRepositoryContracts(index,digest,entry);JSONObject contractResult=await(work,contracts).getJSONObject("result");
         check("contracts-discovered".equals(contractResult.opt("state"))&&contractResult.getJSONArray("contracts").length()==3,"Actual Kotlin original source assertions did not enter the contract engine: "+contractResult.opt("state"));
@@ -554,6 +577,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         Security.addProvider(new ControlRuntimeNativeJniTest.TestProvider());
         Context context=new Context(Files.createTempDirectory("native-repository-index-").toFile());
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
+        if("1".equals(System.getenv("CONTROL_JNI_GENERAL_OBJECTIVE_ONLY"))){retainedKotlinRepair(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","source-trained native structural-semantic objective to reviewed repository maintenance and isolated correction"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_PARAPHRASE_WORK_ONLY"))){retainedTypedGoalContinuation(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","owner confirmed ordinary wording pairs through retained native Work candidate qualification and reviewed Chat"));return;}
         retainedKotlinSource(runtime);retainedKotlinRepair(runtime);retainedKotlinAndroidStructure(runtime);retainedKotlinRecords(runtime);
         if("1".equals(System.getenv("CONTROL_JNI_KOTLIN_REPOSITORY_ONLY"))){System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("scope","retained Kotlin original source execution and acquisition").put("androidDeviceExecuted",false).put("generalRepositoryQualified",false));return;}

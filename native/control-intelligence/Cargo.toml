@@ -21,6 +21,7 @@ path = "src/bin/control-voice-score.rs"
 name = "control-voice-calibrate"
 path = "src/bin/control-voice-calibrate.rs"
 [dependencies]
+control-language-structure = { path = "../control-language-structure" }
 asterion-store = { path = "../../shared/asterion-files/native" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
