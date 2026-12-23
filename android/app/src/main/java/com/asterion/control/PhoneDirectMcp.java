@@ -90,28 +90,34 @@ final class PhoneDirectMcp {
   }
   static Network authenticatedNetwork(Context context){
     ConnectivityManager manager=context.getSystemService(ConnectivityManager.class);
-    Network candidate=socketNetwork;
-    return boundToNetwork(context,candidate,eligibleRoute(manager,candidate))?candidate:null;
+    DirectWireHealth.Observation observation=WIRE.snapshot();
+    return currentWire(manager,observation)?((SessionWitness)observation.identity()).network():null;
   }
   private static volatile Context appContext;
   private static volatile long lastSuccess=0;
-  private static volatile long lastWireResponseMs=0;
-  private static volatile long lastWireElapsed=0;
-  private static volatile long unansweredSinceElapsed=0;
-  private static volatile long lastPongMs=0;
-  private static volatile long outstandingPingAtMs=0;
+  private static final DirectWireHealth WIRE=new DirectWireHealth();
+  private record SessionWitness(AgentService owner,Socket socket,Network network,String route,
+                                java.util.function.BooleanSupplier authorized){}
+  private static volatile long authenticatedSessions=0;
   private static final long HEALTHY_WSS_WINDOW_MS=65000L;
   private static final long HEARTBEAT_GRACE_MS=35000L;
   private static final Object RETRY=new Object();
   private static volatile long networkRevision=0;
   private static java.util.List<Network> observedNetworks=java.util.Collections.emptyList();
   private static Thread worker;
-  private static AgentService requestedOwner;
+  private static volatile AgentService requestedOwner;
   private PhoneDirectMcp(){}
 
   static synchronized void start(AgentService owner){
-    requestedOwner=owner;
-    if(!STARTED.compareAndSet(false,true))return;
+    AgentService previous=requestedOwner;requestedOwner=owner;
+    if(!STARTED.compareAndSet(false,true)){
+      if(previous!=owner)synchronized(RETRY){
+        // A recreated service receives exactly one successor. Retire the
+        // earlier owner's wire now instead of waiting for a stale socket.
+        connected=false;WIRE.clear();closeActiveSocket();RETRY.notifyAll();
+      }
+      return;
+    }
     stop=false;appContext=owner.getApplicationContext();
     worker=new Thread(()->loop(owner),"asterion-direct-mcp");
     worker.setDaemon(true);
@@ -132,7 +138,7 @@ final class PhoneDirectMcp {
         networkRevision++;
         // Keep the successful alternative when the failing default reappears.
         // A VPN transition, revocation or route loss still retires it immediately.
-        if(invalid){connected=false;closeActiveSocket();}
+        if(invalid){connected=false;WIRE.clear();closeActiveSocket();}
         RETRY.notifyAll();
       }
     }
@@ -144,34 +150,52 @@ final class PhoneDirectMcp {
   static synchronized void stop(AgentService owner){
     if(requestedOwner!=owner)return;
     requestedOwner=null;
-    stop=true;
-    connected=false;
-    // Explicit service shutdown must close even an unchanged bound network.
-    closeActiveSocket();
+    synchronized(RETRY){
+      stop=true;connected=false;WIRE.clear();
+      // Explicit service shutdown retires its exact authenticated evidence
+      // before closing even an unchanged bound route.
+      closeActiveSocket();RETRY.notifyAll();
+    }
     Thread thread=worker;
     if(thread!=null)thread.interrupt();
   }
+  private static boolean admittedSession(ConnectivityManager manager,SessionWitness session){
+    try{
+      return !stop&&connected&&requestedOwner==session.owner()&&active==session.socket()&&!session.socket().isClosed()&&
+          session.network().equals(socketNetwork)&&session.route().equals(socketRoute)&&
+          routeAllowed(manager,session.network())&&session.route().equals(eligibleRoute(manager,session.network()))&&session.authorized().getAsBoolean()&&
+          WIRE.active(session);
+    }catch(Exception unavailable){return false;}
+  }
+  private static boolean currentWire(ConnectivityManager manager,DirectWireHealth.Observation observed){
+    return observed!=null&&observed.identity() instanceof SessionWitness session&&
+        observed.fresh(android.os.SystemClock.elapsedRealtime(),HEALTHY_WSS_WINDOW_MS)&&admittedSession(manager,session);
+  }
   static boolean boundToNetwork(Context context,Network expected,String route){
     ConnectivityManager manager=context.getSystemService(ConnectivityManager.class);
-    long age=android.os.SystemClock.elapsedRealtime()-lastWireElapsed;
-    return !stop&&connected&&VpnEvidencePolicy.freshNativeWire(lastWireResponseMs,age,HEALTHY_WSS_WINDOW_MS)&&
-        expected!=null&&expected.equals(socketNetwork)&&route.equals(socketRoute)&&
-        routeAllowed(manager,expected)&&route.equals(eligibleRoute(manager,expected));
+    DirectWireHealth.Observation observed=WIRE.snapshot();
+    return observed!=null&&observed.identity() instanceof SessionWitness session&&expected!=null&&route!=null&&
+        expected.equals(session.network())&&route.equals(session.route())&&currentWire(manager,observed);
   }
   static JSONObject status()throws Exception{
-    long age=android.os.SystemClock.elapsedRealtime()-lastWireElapsed;
     Context context=appContext;
     ConnectivityManager manager=context==null?null:context.getSystemService(ConnectivityManager.class);
-    boolean fresh=connected&&lastWireResponseMs>0&&
-      age>=0&&age<=HEALTHY_WSS_WINDOW_MS&&routeAllowed(manager,socketNetwork);
+    DirectWireHealth.Observation observed=WIRE.snapshot();
+    // One session admission observation drives every returned freshness
+    // field. A second independent read could mix two connection epochs.
+    boolean admitted=observed!=null&&observed.identity() instanceof SessionWitness witness&&admittedSession(manager,witness);
+    boolean fresh=admitted&&observed.fresh(android.os.SystemClock.elapsedRealtime(),HEALTHY_WSS_WINDOW_MS);
+    SessionWitness session=fresh?(SessionWitness)observed.identity():null;
+    Socket socket=active;boolean open=admitted||socket!=null&&!socket.isClosed();String observedPhase=phase;
+    // Current wire fields belong only to that still-admitted session;
+    // historical success remains independently available after retirement.
     return new JSONObject().put("transport","direct_wss")
-      .put("connected",fresh).put("socket_open",connected).put("phase",phase)
-      .put("route",fresh?socketRoute:"")
-      .put("wire_last_authenticated_frame_ms",lastWireResponseMs)
-      .put("last_heartbeat_pong_ms",lastPongMs)
-      .put("last_unanswered_ping_ms",outstandingPingAtMs)
-      .put("heartbeat_recent",fresh)
-      .put("last_success_ms",lastSuccess).put("last_error",lastError)
+      .put("connected",fresh).put("socket_open",open).put("phase",!fresh&&"connected".equals(observedPhase)?"heartbeat_stale":observedPhase)
+      .put("route",session==null?"":session.route())
+      .put("wire_last_authenticated_frame_ms",admitted?observed.wireWall():0L)
+      .put("last_heartbeat_pong_ms",admitted?observed.pongWall():0L)
+      .put("last_unanswered_ping_ms",admitted&&observed.awaitingPing()?observed.pingWall():0L)
+      .put("heartbeat_recent",fresh).put("last_success_ms",lastSuccess).put("last_error",lastError)
       .put("last_stage",lastStage).put("last_error_detail",lastErrorDetail)
       .put("requires_github",false).put("phone_outbound_tls",true);
   }
@@ -179,13 +203,13 @@ final class PhoneDirectMcp {
     ConnectivityManager manager=(ConnectivityManager)owner.getSystemService(Context.CONNECTIVITY_SERVICE);
     long retry=1000;
     try{
-      while(!stop){
+      while(!stop&&requestedOwner==owner){
         long revision=networkRevision;
         java.util.List<Network> candidates=candidateNetworks(manager);
         if(candidates.isEmpty()){
           phase="waiting_for_network";lastStage="network";lastError="";lastErrorDetail="";
           retry=1000;
-          pause(5000,revision);
+          pause(owner,5000,revision);
           continue;
         }
         // Same Android-owned bearer credential registered with the Windows
@@ -193,18 +217,18 @@ final class PhoneDirectMcp {
         // unrelated PC pairing preference for phone-first cellular access.
         String key=AgentService.token(owner);
         if(key==null||key.length()<32){
-          phase="unpaired";pause(7000,revision);continue;
+          phase="unpaired";pause(owner,7000,revision);continue;
         }
         for(Network network:candidates){
-          if(stop||!routeAllowed(manager,network))break;
+          if(stop||requestedOwner!=owner||!routeAllowed(manager,network))break;
           String route=eligibleRoute(manager,network);
-          long previousSuccess=lastSuccess;
+          long previousSession=authenticatedSessions;
           try{
           phase="connecting";
           lastStage="endpoint";
           CellularEndpoint endpoint=CellularEndpoint.load(owner);
           socketRoute=route;
-          session(owner,manager,network,endpoint,key);
+          session(owner,manager,network,endpoint,key,route);
           lastError="";lastErrorDetail="";
         }catch(Exception e){
           if(!stop){
@@ -219,20 +243,21 @@ final class PhoneDirectMcp {
               "disconnected",name,0);
             Log.w("AsterionDirectMcp","Direct cellular relay disconnected: "+name);
           }
-          }finally{connected=false;closeActiveSocket();active=null;socketNetwork=null;socketRoute="";}
-          boolean established=previousSuccess!=lastSuccess;
+          }finally{connected=false;WIRE.clear();closeActiveSocket();active=null;socketNetwork=null;socketRoute="";}
+          boolean established=previousSession!=authenticatedSessions;
           if(established)retry=1000;
           // Switch only on pre-authentication reachability failure. TLS,
           // authorization and ambiguous command outcomes are never retried
           // automatically against another route.
           if(!NativeRoutePolicy.retryAlternate(lastStage,established))break;
         }
-        pause(retry,revision);
+        if(requestedOwner!=owner)break;
+        pause(owner,retry,revision);
         retry=Math.min(10000,retry*2);
       }
     }finally{
       synchronized(PhoneDirectMcp.class){
-        connected=false;phase="stopped";worker=null;STARTED.set(false);
+        connected=false;WIRE.clear();phase="stopped";worker=null;STARTED.set(false);
         // Android may recreate the service before its previous thread exits.
         // Start exactly one successor, not a second concurrent session.
         AgentService next=requestedOwner;
@@ -240,9 +265,9 @@ final class PhoneDirectMcp {
       }
     }
   }
-  private static void pause(long ms,long revision){
+  private static void pause(AgentService owner,long ms,long revision){
     synchronized(RETRY){
-      if(stop||networkRevision!=revision)return;
+      if(stop||requestedOwner!=owner||networkRevision!=revision)return;
       try{RETRY.wait(ms);}catch(InterruptedException ignored){Thread.currentThread().interrupt();}
     }
   }
@@ -395,71 +420,69 @@ final class PhoneDirectMcp {
     throw new IOException("No route to the authenticated Control endpoint");
   }
   private static void session(AgentService owner,ConnectivityManager manager,Network network,
-      CellularEndpoint endpoint,String pairedToken)throws Exception{
+      CellularEndpoint endpoint,String pairedToken,String route)throws Exception{
     try(SSLSocket sock=openBoundTlsSocket(manager,network,endpoint)){
       if(stop||!routeAllowed(manager,network))
         throw new IOException("Authenticated native route changed");
       sock.setSoTimeout(20000);
       lastStage="wss_upgrade";handshake(sock,pairedToken,endpoint.authority());
-      connected=true;phase="connected";lastStage="connected";lastError="";lastErrorDetail="";lastSuccess=System.currentTimeMillis();
-      lastWireResponseMs=lastSuccess;
-      lastWireElapsed=android.os.SystemClock.elapsedRealtime();
-      lastPongMs=0;
-      outstandingPingAtMs=0;
+      SessionWitness witness=new SessionWitness(owner,sock,network,route,()->owner.authenticatedSessionActive(pairedToken));
+      synchronized(RETRY){
+        if(stop||requestedOwner!=owner||active!=sock||sock.isClosed()||!network.equals(socketNetwork)||!route.equals(socketRoute)||
+            !routeAllowed(manager,network)||!route.equals(eligibleRoute(manager,network))||!witness.authorized().getAsBoolean())
+          throw new IOException("Authenticated native route or pairing changed");
+        long wall=System.currentTimeMillis();
+        WIRE.authenticated(witness,wall,android.os.SystemClock.elapsedRealtime());
+        authenticatedSessions++;lastSuccess=wall;
+        connected=true;phase="connected";lastStage="connected";lastError="";lastErrorDetail="";
+      }
       ControlEventJournal.write(owner,"transport_connected","wss_upgrade","connected","authenticated",0);
       InputStream in=sock.getInputStream();OutputStream out=sock.getOutputStream();
       WindowsReverseRpc.Session reverse=WindowsReverseRpc.attach(owner,sock,out,
-        ()->!stop&&connected&&active==sock&&routeAllowed(manager,network)&&owner.authenticatedSessionActive(pairedToken));
+        ()->currentWire(manager,WIRE.snapshot())&&WIRE.active(witness));
       try{while(!stop){
         Frame frame;
         try{frame=readFrame(in);}
         catch(SocketTimeoutException timeout){
-          if(stop||!routeAllowed(manager,network)||!owner.authenticatedSessionActive(pairedToken))break;
+          if(!admittedSession(manager,witness))break;
           long now=android.os.SystemClock.elapsedRealtime();
-          if(outstandingPingAtMs>0 &&
-             now-unansweredSinceElapsed>HEARTBEAT_GRACE_MS)
+          DirectWireHealth.Observation health=WIRE.snapshot();
+          if(health==null||health.identity()!=witness)break;
+          if(health.pingExpired(now,HEARTBEAT_GRACE_MS))
             throw new IOException("Authenticated WSS heartbeat was not acknowledged");
-          if(outstandingPingAtMs==0){
-            outstandingPingAtMs=System.currentTimeMillis();
-            unansweredSinceElapsed=now;
+          if(!health.awaitingPing()&&WIRE.ping(witness,System.currentTimeMillis(),now))
             writeMasked(out,9,new byte[0]);
-          }
           continue;
         }
-        if(stop||!routeAllowed(manager,network)||!owner.authenticatedSessionActive(pairedToken))break;
+        if(!admittedSession(manager,witness))break;
         if(frame.opcode==8)break;
+        long wireWall=System.currentTimeMillis(),wireElapsed=android.os.SystemClock.elapsedRealtime();
         if(frame.opcode==9){
-          lastWireResponseMs=System.currentTimeMillis();
-          lastWireElapsed=android.os.SystemClock.elapsedRealtime();
+          if(!WIRE.frame(witness,wireWall,wireElapsed,false,false))break;
           writeMasked(out,10,frame.payload);continue;
         }
         if(frame.opcode==10){
-          lastPongMs=System.currentTimeMillis();
-          lastWireResponseMs=lastPongMs;
-          lastWireElapsed=android.os.SystemClock.elapsedRealtime();
-          outstandingPingAtMs=0;
+          if(!WIRE.frame(witness,wireWall,wireElapsed,true,true))break;
           continue;
         }
         if(frame.opcode!=1)throw new IllegalArgumentException("Unknown WebSocket frame type");
-        lastWireResponseMs=System.currentTimeMillis();
-        lastWireElapsed=android.os.SystemClock.elapsedRealtime();
-        outstandingPingAtMs=0;
+        if(!WIRE.frame(witness,wireWall,wireElapsed,false,true))break;
         JSONObject event=new JSONObject(new String(frame.payload,StandardCharsets.UTF_8));
         if(event.has("windows_response")){reverse.receive(event);continue;}
         String id=event.optString("id","");
         JSONObject rpc=event.optJSONObject("rpc");
         if(!id.matches("[a-f0-9]{32}")||rpc==null)continue;
-        if(stop||!routeAllowed(manager,network)||!owner.authenticatedSessionActive(pairedToken))break;
+        if(!admittedSession(manager,witness))break;
         JSONObject answer=AndroidMcp.handle(owner,rpc);
         // Never release a result through a stopped or rotated pairing.
-        if(stop||!routeAllowed(manager,network)||!owner.authenticatedSessionActive(pairedToken))break;
+        if(!admittedSession(manager,witness))break;
         if(answer==null)answer=new JSONObject().put("jsonrpc","2.0")
           .put("id",rpc.opt("id")).put("result",new JSONObject());
         JSONObject response=new JSONObject().put("id",id).put("rpc",answer);
         writeMasked(out,1,response.toString().getBytes(StandardCharsets.UTF_8));
         lastSuccess=System.currentTimeMillis();
       }}finally{
-        WindowsReverseRpc.detach(reverse);
+        WIRE.retire(witness);WindowsReverseRpc.detach(reverse);
       }
     }
   }
