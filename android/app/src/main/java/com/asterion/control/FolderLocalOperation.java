@@ -20,6 +20,9 @@ final class FolderLocalOperation {
     private static String activeId="";
     private static Thread runner;
     private static boolean cancellation;
+    static final String REPOSITORY_RECEIPT_EXTRA="asterion.restored.repository.receipt";
+    record LiveRestoredRoot(String operationId,android.net.Uri grantedParent,FolderBundle.Summary summary){}
+    private static LiveRestoredRoot restoredRoot;
     private static AtomicFile journal(Context c){return new AtomicFile(new File(c.getNoBackupFilesDir(),"folder-operation-v1.json"));}
     private static boolean terminal(String state){
         return "completed".equals(state)||"failed".equals(state)||"cancelled".equals(state)||"outcome_unknown".equals(state);
@@ -52,6 +55,27 @@ final class FolderLocalOperation {
         }
     }
     static boolean active(){synchronized(LOCK){return !activeId.isEmpty();}}
+    static void retainLiveRestoredRoot(android.net.Uri parent,FolderBundle.Summary summary)throws Exception{
+        synchronized(LOCK){
+            if(runner!=Thread.currentThread()||activeId.isEmpty()||parent==null||summary==null||summary.restored==null)
+                throw new SecurityException("Actual verified restore worker required");
+            restoredRoot=new LiveRestoredRoot(activeId,parent,summary);
+        }
+    }
+    static LiveRestoredRoot liveRestoredRoot(Context context,String id)throws Exception{
+        synchronized(LOCK){
+            JSONObject row=read(context.getApplicationContext());
+            if(restoredRoot==null||!id.equals(restoredRoot.operationId())||!activeId.isEmpty()||row==null||
+                !id.equals(row.optString("id"))||!"restore".equals(row.optString("action"))||!"completed".equals(row.optString("state")))return null;
+            JSONObject result=row.optJSONObject("result");FolderBundle.Summary summary=restoredRoot.summary();
+            if(result==null||!result.optBoolean("verified")||!summary.root.equals(result.optString("root"))||
+                summary.files!=result.optInt("files",-1)||summary.directories!=result.optInt("directories",-1)||summary.bytes!=result.optLong("bytes",-1))return null;
+            if(context.checkUriPermission(restoredRoot.grantedParent(),android.os.Process.myPid(),android.os.Process.myUid(),
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return null;
+            return restoredRoot;
+        }
+    }
+
     static JSONObject status(Context context)throws Exception{
         synchronized(LOCK){
             JSONObject row=read(context.getApplicationContext());
@@ -71,7 +95,7 @@ final class FolderLocalOperation {
             JSONObject row=new JSONObject().put("schema",1).put("id",id).put("action",action)
                 .put("state","queued").put("phase_bytes",0).put("created_at_ms",System.currentTimeMillis());
             write(app,row); // durable intent precedes all output creation
-            activeId=id;cancellation=false;
+            activeId=id;cancellation=false;restoredRoot=null;
             try{WORKER.execute(()->execute(app,row,work));}
             catch(Exception unavailable){activeId="";throw unavailable;}
             return id;

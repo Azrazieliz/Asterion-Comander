@@ -3066,15 +3066,29 @@ public final class MainActivity extends Activity {
       if(offerResult&&"completed".equals(row.optString("state"))&&row.optJSONObject("result")!=null&&
           row.optJSONObject("result").optBoolean("verified",false)){
         if("prepare".equals(row.optString("action")))promptPhoneExport();
-        else new AlertDialog.Builder(this).setTitle("Folder restored and verified")
-          .setMessage(folderReceiptSummary(row)+"\nEvery restored file was read back and checked.")
-          .setPositiveButton("Done",null).show();
+        else{
+          AlertDialog.Builder restored=new AlertDialog.Builder(this).setTitle("Folder restored and verified")
+            .setMessage(folderReceiptSummary(row)+"\nEvery restored file was read back and checked.")
+            .setPositiveButton("Done",null);
+          if(hasLiveRestoredRoot(id))
+            restored.setNeutralButton("Review repository",(d,w)->openRestoredRepository(id));
+          restored.show();
+        }
       }
     }catch(Exception unavailable){
       transferStatus("Folder receipt temporarily unavailable. Review retained operation; no replay.");
       if(FolderLocalOperation.active())handler.postDelayed(()->monitorLocalFolder(id,offerResult),1500);
       else{folderMonitorId="";transferSubmitting=false;}
     }
+  }
+  private boolean hasLiveRestoredRoot(String id){
+    try{return FolderLocalOperation.liveRestoredRoot(this,id)!=null;}catch(Exception unavailable){return false;}
+  }
+  private void openRestoredRepository(String id){
+    try{
+      if(FolderLocalOperation.liveRestoredRoot(this,id)==null){toast("The original live folder grant ended. Select the folder again in Native Work.");return;}
+      startActivity(new Intent(this,ControlCognitionActivity.class).putExtra(FolderLocalOperation.REPOSITORY_RECEIPT_EXTRA,id));
+    }catch(Exception unavailable){toast("The original restored folder is unavailable.");}
   }
   private void reviewFolderOperation(){
     try{
@@ -3096,6 +3110,8 @@ public final class MainActivity extends Activity {
         dialog.setPositiveButton("Refresh",(d,w)->reviewFolderOperation());
       }else if("completed".equals(row.optString("state"))&&"prepare".equals(row.optString("action")))
         dialog.setPositiveButton("Prepared files",(d,w)->promptPhoneExport());
+      else if("completed".equals(row.optString("state"))&&"restore".equals(row.optString("action"))&&hasLiveRestoredRoot(id))
+        dialog.setPositiveButton("Review repository",(d,w)->openRestoredRepository(id));
       dialog.show();
     }catch(Exception unavailable){toast("Retained folder receipt unavailable");}
   }
@@ -3123,6 +3139,7 @@ public final class MainActivity extends Activity {
         if(!localFolderReady())return;
         startLocalFolder("restore",(app,progress)->{
           FolderBundle.Summary summary=FolderDocuments.restoreSelected(app,source,destination,progress);
+          try{FolderLocalOperation.retainLiveRestoredRoot(destination,summary);}catch(Exception unavailable){/* Verified restore remains valid without optional live handoff. */}
           return new JSONObject().put("verified",true).put("root",summary.root).put("files",summary.files)
             .put("directories",summary.directories).put("bytes",summary.bytes);
         });

@@ -60,6 +60,12 @@ final class FolderExchange {
         }
         var receipt=FolderBundle.restore(new File(args[0]),tree,parent.getPath(),null);
         File source=new File(parent,receipt.root).getCanonicalFile();
+        if(receipt.restored==null||!receipt.restored.rootId().equals(source.getPath())||!receipt.restored.manifestSha256().matches("[0-9a-f]{64}"))
+            throw new AssertionError("Actual verified restore lost its exact live destination identity");
+        LocalTree restoredTree=new LocalTree(source);
+        var inventory=RepositoryFolderIntake.inventory(restoredTree,source.getPath(),()->true);
+        if(!RepositoryFolderIntake.matchesRestored(inventory,receipt.restored))
+            throw new AssertionError("Actual restored folder source inventory differs from original verified manifest");
         if(!result.createNewFile())throw new AssertionError("Expected new private archive");
         var packed=FolderBundle.pack(new LocalTree(source),source.getPath(),result,null);
         if(!receipt.same(packed))throw new AssertionError("Folder summary changed");
@@ -67,7 +73,7 @@ final class FolderExchange {
 }
 """, encoding="utf-8")
     subprocess.run([java, "-m", "jdk.compiler/com.sun.tools.javac.Main", "-source", "17", "-target", "17",
-                    "-encoding", "UTF-8", "-proc:none", "-cp", jar, "-d", str(out), str(codec), str(runner)],
+                    "-encoding", "UTF-8", "-proc:none", "-cp", jar, "-d", str(out), str(codec), str(codec.with_name("RepositoryFolderIntake.java")), str(runner)],
                    check=True, timeout=30)
     return [java, "-cp", str(out) + os.pathsep + jar, "com.asterion.control.FolderExchange"]
 

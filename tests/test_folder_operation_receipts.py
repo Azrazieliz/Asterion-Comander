@@ -15,11 +15,25 @@ HOST = {
     "android.content.Context": """import java.io.File;
 public class Context {
     final File root;
+    public boolean readAllowed=true;
     public Context(File root){this.root=root;}
+    public int checkUriPermission(android.net.Uri uri,int pid,int uid,int flags){return readAllowed?0:-1;}
     public Context getApplicationContext(){return this;}
     public File getCacheDir(){return root;}
     public File getNoBackupFilesDir(){return root;}
 }""",
+    "android.net.Uri": """public class Uri {
+    final String value;
+    private Uri(String v){value=v;}
+    public static Uri parse(String v){return new Uri(v);}
+    public String toString(){return value;}
+}""",
+    "android.os.Process": """public class Process {
+    public static int myPid(){return 1;}
+    public static int myUid(){return 2;}
+}""",
+    "android.content.Intent": """public class Intent { public static final int FLAG_GRANT_READ_URI_PERMISSION=1; }""",
+    "android.content.pm.PackageManager": """public class PackageManager { public static final int PERMISSION_GRANTED=0; }""",
     "android.content.ContextWrapper": """public class ContextWrapper extends Context {
     public ContextWrapper(Context c){super(c.getCacheDir());}
 }""",
@@ -58,6 +72,32 @@ import org.json.JSONObject;
 final class FolderReceiptHost {
     static void run(Context context,String fault)throws Exception{
         if(fault.equals("probe")){FolderOperationProbe.run(context);return;}
+        if(fault.equals("live-review")){
+            var parent=android.net.Uri.parse("content://fixture/tree/owner-granted-parent");
+            var summary=new FolderBundle.Summary("project",1,0,3,
+                new FolderBundle.RestoredIdentity("private-restored-child","b".repeat(64),java.util.Map.of()));
+            String id=FolderLocalOperation.start(context,"restore",(app,progress)->{
+                FolderLocalOperation.retainLiveRestoredRoot(parent,summary);
+                return new JSONObject().put("verified",true).put("root","project").put("files",1).put("directories",0).put("bytes",3);
+            });
+            long deadline=System.nanoTime()+5_000_000_000L;
+            while(FolderLocalOperation.active()&&System.nanoTime()<deadline)Thread.sleep(5);
+            var source=FolderLocalOperation.liveRestoredRoot(context,id);
+            if(source==null||!source.summary().restored.rootId().equals("private-restored-child")||
+                FolderLocalOperation.liveRestoredRoot(context,"c".repeat(32))!=null)
+                throw new AssertionError("Exact completed live restore was not scoped to its original receipt");
+            String journal=Files.readString(context.getNoBackupFilesDir().toPath().resolve("folder-operation-v1.json"));
+            if(journal.contains(parent.toString())||journal.contains("private-restored-child")||journal.contains("b".repeat(64)))
+                throw new AssertionError("A live URI grant or original manifest was persisted: "+journal);
+            context.readAllowed=false;
+            if(FolderLocalOperation.liveRestoredRoot(context,id)!=null)throw new AssertionError("Revoked read permission was renewed from a completed receipt");
+            context.readAllowed=true;
+            FolderLocalOperation.start(context,"prepare",(app,progress)->new JSONObject().put("verified",true));
+            deadline=System.nanoTime()+5_000_000_000L;
+            while(FolderLocalOperation.active()&&System.nanoTime()<deadline)Thread.sleep(5);
+            if(FolderLocalOperation.liveRestoredRoot(context,id)!=null)throw new AssertionError("A retired operation's live root was reused");
+            return;
+        }
         Path root=context.getNoBackupFilesDir().toPath();
         Path journal=root.resolve("folder-operation-v1.json"),output=root.resolve("output.txt");
         String prior=new JSONObject().put("schema",1).put("action","restore").put("id","a".repeat(32))
@@ -122,6 +162,6 @@ def folder_worker(tmp_path_factory):
     return [java, "-cp", str(out) + os.pathsep + jar, "com.asterion.control.FolderReceiptHost"]
 
 
-@pytest.mark.parametrize("fault", ["probe", "queued", "working", "completed", "after-commit"])
+@pytest.mark.parametrize("fault", ["probe", "queued", "working", "completed", "after-commit", "live-review"])
 def test_android_folder_journal_boundaries(folder_worker, tmp_path, fault):
     subprocess.run([*folder_worker, str(tmp_path), fault], check=True, timeout=20)

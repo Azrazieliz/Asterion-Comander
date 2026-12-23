@@ -42,12 +42,18 @@ final class FolderBundle {
         OutputStream write(String id)throws Exception;
     }
     interface Progress{void update(String phase,long bytes)throws Exception;}
+    record RestoredEntry(String documentId,String path,boolean directory,long bytes,String sha256){}
+    record RestoredIdentity(String rootId,String manifestSha256,Map<String,RestoredEntry> entries){}
     static final class Summary {
         final String root;
         final int files,directories;
         final long bytes;
-        Summary(String root,int files,int directories,long bytes){
-            this.root=root;this.files=files;this.directories=directories;this.bytes=bytes;
+        // Exact tree and original manifest are live metadata only; never
+        // part of the transfer journal or archive serialization.
+        final RestoredIdentity restored;
+        Summary(String root,int files,int directories,long bytes){this(root,files,directories,bytes,null);}
+        Summary(String root,int files,int directories,long bytes,RestoredIdentity restored){
+            this.root=root;this.files=files;this.directories=directories;this.bytes=bytes;this.restored=restored;
         }
         String description(){return files+" files · "+directories+" folders · "+bytes+" bytes";}
         boolean same(Summary o){return root.equals(o.root)&&files==o.files&&directories==o.directories&&bytes==o.bytes;}
@@ -69,8 +75,9 @@ final class FolderBundle {
         Planned(String path,Node node){this.path=path;this.node=node;}
     }
     private static final class Manifest {
-        final Summary summary;final List<Entry> entries;
-        Manifest(Summary s,List<Entry> e){summary=s;entries=e;}
+        final Summary summary;final List<Entry> entries;final String rawDigest;
+        Manifest(Summary s,List<Entry> e){this(s,e,"");}
+        Manifest(Summary s,List<Entry> e,String digest){summary=s;entries=e;rawDigest=digest;}
     }
     static void checkpoint()throws InterruptedException{
         if(Thread.currentThread().isInterrupted())throw new InterruptedException("Folder operation cancelled");
@@ -160,7 +167,8 @@ final class FolderBundle {
             else if("file".equals(kind)&&row.length()==4)entries.add(new Entry(path,false,integer(row,"size"),string(row,"sha256")));
             else throw invalid("Invalid manifest entry");
         }
-        return validate(string(obj,"root"),entries);
+        Manifest verified=validate(string(obj,"root"),entries);
+        return new Manifest(verified.summary,verified.entries,hex(MessageDigest.getInstance("SHA-256").digest(raw)));
     }
     private static byte[] encode(Manifest manifest)throws Exception{
         JSONArray rows=new JSONArray();
@@ -429,7 +437,14 @@ final class FolderBundle {
             }
             if(sorted(dest.children(parent.id)).stream().noneMatch(n->n.id.equals(root.id)&&n.name.equals(root.name)&&n.directory))
                 throw invalid("Restored root is no longer in destination");
-            return manifest.summary;
+            Map<String,RestoredEntry> verifiedEntries=new LinkedHashMap<>();
+            for(Entry entry:manifest.entries){
+                Node exact=nodes.get(entry.path);
+                verifiedEntries.put(entry.path,new RestoredEntry(exact.id,entry.path,entry.directory,entry.size,entry.sha));
+            }
+            Summary original=manifest.summary;
+            return new Summary(original.root,original.files,original.directories,original.bytes,
+                new RestoredIdentity(root.id,manifest.rawDigest,Map.copyOf(verifiedEntries)));
         }
     }
 }

@@ -31,6 +31,18 @@ final class FolderDocuments implements FolderBundle.Destination {
         resolver=context.getContentResolver();tree=selected;rootId=DocumentsContract.getTreeDocumentId(selected);
         if(rootId==null||rootId.isEmpty())throw new IllegalArgumentException("Missing tree identity");
     }
+    /** The restored child is addressed only through the original granted
+     * parent tree and only while its exact current direct membership holds. */
+    FolderDocuments(Context context,Uri selected,FolderBundle.Summary summary)throws Exception{
+        if(selected==null||!"content".equals(selected.getScheme())||!DocumentsContract.isTreeUri(selected)||
+            summary==null||summary.restored==null)throw new SecurityException("No live restored tree selection");
+        resolver=context.getContentResolver();tree=selected;rootId=summary.restored.rootId();
+        String parent=DocumentsContract.getTreeDocumentId(selected);
+        FolderBundle.Node root=stat(rootId);
+        if(!root.directory||!summary.root.equals(root.name)||rootId.equals(parent)||
+            children(parent).stream().noneMatch(n->n.id.equals(rootId)&&n.directory&&summary.root.equals(n.name)))
+            throw new SecurityException("Verified restored root changed or left its granted parent");
+    }
     private Uri document(String id){return DocumentsContract.buildDocumentUriUsingTree(tree,id);}
     private static long optionalLong(Cursor cursor,String column){
         int index=cursor.getColumnIndex(column);

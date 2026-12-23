@@ -94,6 +94,48 @@ final class RepositoryFolderIntake {
         files.sort(Comparator.comparing(Entry::path));dirs.sort(Comparator.comparing(Entry::path));omissions.sort(Comparator.comparing(Omission::path));
         return new Inventory(root,List.copyOf(files),List.copyOf(dirs),List.copyOf(omissions),known,unknown,largest);
     }
+    /** Reconcile the original verified archive's eligible paths and exact
+     * restored document identities without opening any omitted file. */
+    static boolean matchesRestored(Inventory inventory,FolderBundle.RestoredIdentity restored){
+        if(restored==null||!restored.rootId().equals(inventory.root()))return false;
+        java.util.ArrayList<FolderBundle.RestoredEntry> ordered=new java.util.ArrayList<>(restored.entries().values());
+        ordered.sort(Comparator.comparingInt((FolderBundle.RestoredEntry entry)->entry.path().split("/",-1).length).thenComparing(FolderBundle.RestoredEntry::path));
+        java.util.HashSet<String> blocked=new java.util.HashSet<>(),expectedFiles=new java.util.HashSet<>(),expectedDirs=new java.util.HashSet<>(),expectedOmissions=new java.util.HashSet<>();
+        expectedDirs.add("");
+        for(var entry:ordered){
+            String path=entry.path();boolean skipped=false;
+            for(String parent:blocked){if(path.startsWith(parent+"/")){skipped=true;break;}}
+            if(skipped)continue;
+            String name=path.substring(path.lastIndexOf('/')+1);
+            String reason=omission(new FolderBundle.Node(entry.documentId(),name,entry.directory(),entry.bytes(),-1));
+            if(reason!=null){expectedOmissions.add(path);if(entry.directory())blocked.add(path);}
+            else if(entry.directory())expectedDirs.add(path);else expectedFiles.add(path);
+        }
+        for(var file:inventory.files()){
+            var expected=restored.entries().get(file.path());
+            if(!expectedFiles.remove(file.path())||expected==null||expected.directory()||!expected.documentId().equals(file.node().id)||
+                file.node().size>=0&&expected.bytes()!=file.node().size)return false;
+        }
+        for(var directory:inventory.directories()){
+            if(!expectedDirs.remove(directory.path()))return false;
+            if(!directory.path().isEmpty()){
+                var expected=restored.entries().get(directory.path());
+                if(expected==null||!expected.directory()||!expected.documentId().equals(directory.node().id))return false;
+            }
+        }
+        for(var skipped:inventory.omissions()){
+            var expected=restored.entries().get(skipped.path());
+            if(!expectedOmissions.remove(skipped.path())||expected==null||expected.directory()!=skipped.node().directory||
+                !expected.documentId().equals(skipped.node().id))return false;
+        }
+        return expectedFiles.isEmpty()&&expectedDirs.isEmpty()&&expectedOmissions.isEmpty();
+    }
+    static Original readRestored(FolderBundle.Tree tree,Entry entry,FolderBundle.RestoredIdentity restored,BooleanSupplier active)throws Exception{
+        var original=read(tree,entry,active);var expected=restored.entries().get(entry.path());
+        if(expected==null||expected.directory()||!expected.documentId().equals(entry.node().id)||expected.bytes()!=original.bytes()||
+            !original.sha256().equals(expected.sha256()))throw new IOException("Reviewed source differs from the verified original folder manifest");
+        return original;
+    }
     static long currentStagingAllowance(){
         Runtime runtime=Runtime.getRuntime();
         long free=runtime.maxMemory()-(runtime.totalMemory()-runtime.freeMemory());

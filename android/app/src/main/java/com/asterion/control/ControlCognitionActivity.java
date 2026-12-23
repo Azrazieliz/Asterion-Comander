@@ -148,6 +148,15 @@ public final class ControlCognitionActivity extends Activity {
         ui.post(()->{
             if(!alive||!started||pendingForeground!=ticket)return;
             pendingForeground=-1;refresh();
+            String receipt=getIntent().getStringExtra(FolderLocalOperation.REPOSITORY_RECEIPT_EXTRA);
+            if(receipt!=null){
+                getIntent().removeExtra(FolderLocalOperation.REPOSITORY_RECEIPT_EXTRA);
+                try{
+                    var restored=FolderLocalOperation.liveRestoredRoot(this,receipt);
+                    if(restored==null){showNotice("The original folder grant ended. Select the repository again.");return;}
+                    reviewRepositoryInventory(restored.grantedParent(),restored.summary());
+                }catch(Exception unavailable){showNotice("The original restored folder is unavailable.");}
+            }
         });
     }
     @Override protected void onResume(){super.onResume();
@@ -2387,25 +2396,32 @@ public final class ControlCognitionActivity extends Activity {
         pendingRepositoryRequest=-1;
         if(!alive||!started||result!=RESULT_OK)return;
         Uri uri=data==null?null:data.getData();
-        if(!readableRepository(uri)){showNotice("The selected read-only folder grant is unavailable.");return;}
+        reviewRepositoryInventory(uri,null);
+    }
+    private void reviewRepositoryInventory(Uri uri,FolderBundle.Summary restored){
+        if(!alive||!started||runtime==null||readingImport||!readableRepository(uri)){
+            showNotice("The selected read-only folder grant is unavailable.");return;
+        }
         readingImport=true;repositoryImporting=true;showNotice("Reviewing repository file names and metadata locally.");
         try{reads.execute(()->{
             RepositoryFolderIntake.Inventory inventory=null;FolderDocuments tree=null;
             try{
-                tree=new FolderDocuments(this,uri);
+                tree=restored==null?new FolderDocuments(this,uri):new FolderDocuments(this,uri,restored);
                 inventory=RepositoryFolderIntake.inventory(tree,tree.rootId,()->alive&&repositoryImporting&&readableRepository(uri));
+                if(restored!=null&&!RepositoryFolderIntake.matchesRestored(inventory,restored.restored))inventory=null;
             }catch(Exception unavailable){}
             final FolderDocuments admitted=tree;final RepositoryFolderIntake.Inventory reviewed=inventory;
             ui.post(()->{
                 readingImport=false;repositoryImporting=false;
                 if(!alive||!started)return;
-                if(reviewed==null){showNotice("A complete read-only inventory could not be verified. No file was imported.");return;}
+                if(reviewed==null){showNotice(restored==null?"A complete read-only inventory could not be verified. No file was imported.":
+                    "The live restored folder no longer matches the original verified manifest or grant. No file was imported. Select a fresh repository folder to review its current contents.");return;}
                 if(reviewed.files().isEmpty()){showNotice("No recognized textual repository sources were found. No file was imported.");return;}
-                showNotice("");reviewRepositoryFolder(uri,admitted,reviewed);
+                showNotice("");reviewRepositoryFolder(uri,admitted,reviewed,restored);
             });
         });}catch(java.util.concurrent.RejectedExecutionException destroyed){readingImport=false;repositoryImporting=false;showNotice("Could not start repository review.");}
     }
-    private void reviewRepositoryFolder(Uri uri,FolderDocuments tree,RepositoryFolderIntake.Inventory inventory){
+    private void reviewRepositoryFolder(Uri uri,FolderDocuments tree,RepositoryFolderIntake.Inventory inventory,FolderBundle.Summary restored){
         LinearLayout form=DesignSystem.vertical(this);form.setPadding(dp(20),dp(10),dp(20),dp(10));
         form.addView(text(inventory.files().size()+" text files · "+inventory.directories().size()+" folders · "+inventory.omissions().size()+" omitted entries",16,DesignSystem.TEXT,true));
         form.addView(text(inventory.knownBytes()+" known bytes"+(inventory.unknownExtents()>0?" · "+inventory.unknownExtents()+" unknown extents":"")+
@@ -2413,6 +2429,10 @@ public final class ControlCognitionActivity extends Activity {
         EditText project=editor("Project",false);project.setText("General");
         EditText repository=editor("Repository identifier",false),revision=editor("Exact revision or snapshot label",false),
             moduleRoot=editor("Python import root (optional; . = selected folder)",false);
+        if(restored!=null){
+            repository.setText(restored.root);revision.setText("verified-folder:"+restored.restored.manifestSha256());revision.setEnabled(false);
+            form.addView(text("Original restored folder manifest locked. Each imported source must match its verified original bytes. This is not a Git commit authentication.",13,DesignSystem.MUTED,false));
+        }
         form.addView(project);form.addView(repository);form.addView(revision);form.addView(moduleRoot);
         android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(form);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Import and index reviewed snapshot").setView(scroll)
@@ -2439,12 +2459,12 @@ public final class ControlCognitionActivity extends Activity {
                     if(inventory.largestKnown()>RepositoryFolderIntake.currentStagingAllowance()||inventory.knownBytes()>getNoBackupFilesDir().getUsableSpace()/2){
                         showNotice("The reviewed source snapshot exceeds current staging memory or available storage. No file was imported.");return;}
                 }catch(Exception invalid){showNotice("The optional Python import root is invalid or maps duplicate modules.");return;}
-                dialog.dismiss();importRepositoryFolder(uri,tree,inventory,scope,repo,rev,root);
+                dialog.dismiss();importRepositoryFolder(uri,tree,inventory,scope,repo,rev,root,restored);
             });
         });
         dialog.show();
     }
-    private void importRepositoryFolder(Uri uri,FolderDocuments tree,RepositoryFolderIntake.Inventory inventory,String project,String repository,String revision,String moduleRoot){
+    private void importRepositoryFolder(Uri uri,FolderDocuments tree,RepositoryFolderIntake.Inventory inventory,String project,String repository,String revision,String moduleRoot,FolderBundle.Summary restored){
         readingImport=true;repositoryImporting=true;
         repositoryProgress=new AlertDialog.Builder(this).setTitle("Importing repository sources")
             .setMessage("Reading exact reviewed files into their private project, then queuing durable native indexing.")
@@ -2457,7 +2477,8 @@ public final class ControlCognitionActivity extends Activity {
                 for(var entry:inventory.files()){
                     failedPath=entry.path();
                     if(!active.getAsBoolean())throw new InterruptedException("Repository selection ended");
-                    RepositoryFolderIntake.Original original=RepositoryFolderIntake.read(tree,entry,active);
+                    RepositoryFolderIntake.Original original=restored==null?RepositoryFolderIntake.read(tree,entry,active):
+                        RepositoryFolderIntake.readRestored(tree,entry,restored.restored,active);
                     if(!active.getAsBoolean())throw new InterruptedException("Repository selection ended");
                     if(original.bytes()>getNoBackupFilesDir().getUsableSpace()/2)throw new java.io.IOException("Insufficient source storage");
                     JSONObject receipt=runtime.retainRepositoryFile(project,repository,revision,entry.path(),original.text(),original.sha256());

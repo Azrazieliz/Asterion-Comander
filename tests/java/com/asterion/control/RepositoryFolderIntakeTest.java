@@ -37,9 +37,25 @@ public final class RepositoryFolderIntakeTest {
         check(empty.text().isEmpty()&&empty.sha256().equals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),"An exact empty package marker was lost");
         check(RepositoryFolderIntake.read(tree,code,()->true).text().equals("def café():\n    return 'λ'\n"),"Original UTF-8 bytes changed");
         check(inventory.same(RepositoryFolderIntake.inventory(tree,"root",()->true)),"Unchanged source manifest differs");
+        Map<String,FolderBundle.RestoredEntry> manifest=new HashMap<>();
+        java.util.function.BiConsumer<String,String> add=(path,id)->{
+            try{
+                FolderBundle.Node node=tree.nodes.get(id);String digest=node.directory?null:java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(tree.data.get(id)));
+                manifest.put(path,new FolderBundle.RestoredEntry(id,path,node.directory,node.size,digest));
+            }catch(Exception invalid){throw new AssertionError(invalid);}
+        };
+        add.accept("pkg","pkg");add.accept("pkg/__init__.py","marker");add.accept("pkg/engine.py","code");
+        add.accept(".git","git");add.accept(".env","secret");add.accept("image.png","bin");
+        var restored=new FolderBundle.RestoredIdentity("root","1".repeat(64),Map.copyOf(manifest));
+        check(RepositoryFolderIntake.matchesRestored(inventory,restored),"The exact verified original inventory could not enter native repository review");
+        check(RepositoryFolderIntake.readRestored(tree,code,restored,()->true).text().equals("def café():\n    return 'λ'\n"),"Original transferred source bytes were not retained exactly");
+        byte[] before=tree.data.get("code"),changed=before.clone();changed[0]=(byte)'x';tree.data.put("code",changed);
+        boolean hashRefused=false;try{RepositoryFolderIntake.readRestored(tree,code,restored,()->true);}catch(java.io.IOException expected){hashRefused=true;}
+        check(hashRefused&&inventory.same(RepositoryFolderIntake.inventory(tree,"root",()->true)),"A same-size same-metadata change was substituted for the original transferred repository source");
+        tree.data.put("code",before);
         tree.nodes.put("code",new FolderBundle.Node("code","engine.py",false,tree.data.get("code").length,2));
         boolean refused=false;try{RepositoryFolderIntake.read(tree,code,()->true);}catch(java.io.IOException expected){refused=true;}
         check(refused&&!inventory.same(RepositoryFolderIntake.inventory(tree,"root",()->true)),"A changed file was silently accepted");
-        System.out.println("Repository folder intake: seven exact inventory and read checks passed.");
+        System.out.println("Repository folder intake: exact original inventory, read and transferred source checks passed.");
     }
 }
