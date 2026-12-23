@@ -33,7 +33,7 @@ final class ControlDocumentAcquisition {
         String project=parent.optString("project","General");JSONObject source=store.sourceSnapshot(sourceId);
         if(source==null||!"project".equals(source.opt("kind"))||!project.equals(source.opt("project"))||!source.optString("conversation_id","").isEmpty())
             throw new SecurityException("Select an exact retained original document in this project");
-        String text=source.getString("text");JSONObject metadata=store.metadataSnapshot();
+        String text=source.getString("text");JSONObject metadata=store.evidenceMetadata();
         JSONObject provenance=ControlNativeCognition.evidenceDependencies(metadata,parent,model);
         JSONArray sourceIds=provenance.getJSONArray("source_ids"),recordIds=provenance.getJSONArray("record_ids");
         validateProjectModelSources(metadata,project,sourceIds,recordIds);
@@ -67,7 +67,7 @@ final class ControlDocumentAcquisition {
             request.getLong("documentModelBytes")!=model.toString().getBytes(StandardCharsets.UTF_8).length)
             throw new SecurityException("Selected document interpretation model changed");
         ControlRepositoryAcquisition.validateGroundingCurrent(tasks,store,parent);
-        JSONObject metadata=store.metadataSnapshot();JSONObject actual=ControlNativeCognition.evidenceDependencies(metadata,parent,model);
+        JSONObject metadata=store.evidenceMetadata();JSONObject actual=ControlNativeCognition.evidenceDependencies(metadata,parent,model);
         JSONArray ids=request.getJSONArray("documentModelSourceIds"),records=request.getJSONArray("documentModelRecordIds");
         validateProjectModelSources(metadata,request.getString("project"),ids,records);
         if(!ControlCognitiveTasks.requestSha256(actual).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("source_ids",ids).put("record_ids",records))))
@@ -90,7 +90,7 @@ final class ControlDocumentAcquisition {
             throw new SecurityException("retained_document_scope_changed");
     }
     static void validateCurrent(ControlCognitiveStore store,JSONObject request)throws Exception{
-        JSONObject source=store.metadataSnapshot().getJSONObject("sources").optJSONObject(request.getString("sourceRoot"));
+        String root=request.getString("sourceRoot");JSONObject source=store.sourceMetadataFor(java.util.List.of(root)).optJSONObject(root);
         validate(request,source);
     }
     static String hydrate(ControlCognitiveStore store,JSONObject request)throws Exception{

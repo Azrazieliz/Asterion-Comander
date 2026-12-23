@@ -54,6 +54,13 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     private final Map<String,Execution> active=new HashMap<>();
     private final Set<String> revokedConversations=new HashSet<>();
     private final Set<String> revokedEvidenceDigests=new HashSet<>();
+    /** Derived index of immutable settled pure computation receipts. Keep
+     * only weak references to the original owner objects and opaque hashes;
+     * every lookup still checks status, scope and current revocation. */
+    private record ReviewedReceiptIndex(java.lang.ref.WeakReference<JSONObject> request,
+        java.lang.ref.WeakReference<JSONObject> result,String digest,Set<String> evidenceDigests){}
+    private final Map<String,ReviewedReceiptIndex> reviewedReceiptIndexes=new HashMap<>();
+
     private JSONObject health=new JSONObject();
     private int workerLimit=Math.max(1,Runtime.getRuntime().availableProcessors()-1);
     private long revision,dispatchTurn;
@@ -707,7 +714,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                             .put("objective","Deleted conversation task").put("request",new JSONObject()).put("checkpoint",new JSONObject())
                             .put("operation","revoked").put("dependencies",new JSONArray());
                         task.remove("result");task.remove("error");task.remove("blockedBy");waiting.add(id);
-                    }else{tasks.remove(id);deleted.put(id);}
+                    }else{tasks.remove(id);reviewedReceiptIndexes.remove(id);deleted.put(id);}
                 }
             });
             // Rechecking a committed deletion must still wait for the exact
@@ -739,7 +746,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                     .put("revokedEvidenceRoot",recoveryRoot)
                     .put("objective","Deleted source task").put("request",new JSONObject()).put("checkpoint",new JSONObject())
                     .put("operation","revoked").put("dependencies",new JSONArray());task.remove("result");task.remove("error");task.remove("retainedInputs");waiting.add(id);}
-                else{tasks.remove(id);deleted.put(id);}
+                else{tasks.remove(id);reviewedReceiptIndexes.remove(id);deleted.put(id);}
             }});
             for(String id:waiting)active.get(id).deletions.add("source:"+recoveryRoot);
             for(Execution worker:active.values())if(worker.deletions.contains("source:"+recoveryRoot))waiting.add(worker.id);
@@ -924,8 +931,21 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             if(active.containsKey(id)||!java.util.Set.of("completed","blocked").contains(row.optString("status"))||
                 row.optBoolean("deletionPending",false)||!row.optString("requestedControl","").isEmpty()||
                 request==null||result==null||!project.equals(request.optString("project","General"))||
-                !request.optString("conversation_id","").isEmpty()&&!conversation.equals(request.opt("conversation_id"))||
-                !digest.equals(requestSha256(result)))return false;
+                !request.optString("conversation_id","").isEmpty()&&!conversation.equals(request.opt("conversation_id")))return false;
+            if(ControlRepositoryAcquisition.retained(request)||"cognition.plan.learn".equals(request.opt("operation"))){
+                ReviewedReceiptIndex index=reviewedReceiptIndexes.get(id);
+                // Only these settled pure results are immutable. Partner
+                // observation results are updated in place and never cached.
+                if(index==null||index.request().get()!=request||index.result().get()!=result){
+                    Set<String> references=new HashSet<>(),hashes=new HashSet<>();
+                    collectEvidenceReferences(request,references);collectEvidenceReferences(result,references);
+                    for(String reference:references)hashes.add(evidenceDigest(reference));
+                    index=new ReviewedReceiptIndex(new java.lang.ref.WeakReference<>(request),new java.lang.ref.WeakReference<>(result),
+                        requestSha256(result),Set.copyOf(hashes));reviewedReceiptIndexes.put(id,index);
+                }
+                return digest.equals(index.digest())&&java.util.Collections.disjoint(revokedEvidenceDigests,index.evidenceDigests());
+            }
+            if(!digest.equals(requestSha256(result)))return false;
             requireEvidenceAvailable(request);requireEvidenceAvailable(result);return true;
         }catch(Exception unavailable){return false;}
     }
@@ -1540,7 +1560,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             final boolean continueWork=again;final Throwable error=failure;
             try{mutateLocked(()->{
                 long now=System.currentTimeMillis();String requested=task.optString("requestedControl","");
-                if(task.optBoolean("deletionPending",false)){tasks.remove(execution.id);return;}
+                if(task.optBoolean("deletionPending",false)){tasks.remove(execution.id);reviewedReceiptIndexes.remove(execution.id);return;}
                 if(missingInput){revokeInput(task,false,execution.invoked&&!task.optBoolean("replaySafe",false));return;}
                 if(continueWork)settleSlice(task,requested,now);
                 else if(error instanceof InvalidContinuation&&task.optBoolean("replaySafe",false)){
@@ -1812,7 +1832,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         }
         Set<String> visited=new HashSet<>(),visiting=new HashSet<>();for(String id:loaded.keySet())checkGraph(id,loaded,visited,visiting);
         dispatchTurn=nextTurn;
-        tasks.clear();tasks.putAll(loaded);revision=nextRevision;revokedConversations.clear();
+        tasks.clear();reviewedReceiptIndexes.clear();tasks.putAll(loaded);revision=nextRevision;revokedConversations.clear();
         JSONArray revoked=content.optJSONArray("revokedConversations");if(revoked!=null)for(int i=0;i<revoked.length();i++)revokedConversations.add(revoked.getString(i));
         revokedEvidenceDigests.clear();JSONArray evidence=content.optJSONArray("revokedEvidenceDigests");
         if(evidence!=null)for(int i=0;i<evidence.length();i++)revokedEvidenceDigests.add(evidence.getString(i));
@@ -1852,7 +1872,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     private void ensureOpen()throws IOException{if(closed)throw new IllegalStateException("task_scheduler_closed");if(!persistenceProblem.isEmpty())throw new IOException("task_store_unavailable");}
     private void changed(){Runnable listener=observer;if(listener!=null)try{listener.run();}catch(RuntimeException ignored){}}
     @Override public void close(){synchronized(this){
-        if(closed)return;closed=true;for(JSONObject task:tasks.values())if(active.containsKey(task.optString("id")))try{if(task.optString("requestedControl","").isEmpty())task.put("requestedControl","suspend");}catch(Exception ignored){}
+        if(closed)return;closed=true;reviewedReceiptIndexes.clear();for(JSONObject task:tasks.values())if(active.containsKey(task.optString("id")))try{if(task.optString("requestedControl","").isEmpty())task.put("requestedControl","suspend");}catch(Exception ignored){}
         try{persistLocked();}catch(Exception failure){persistenceProblem="task_shutdown_not_durable";}workers.shutdown();if(active.isEmpty())releaseLease();
     }changed();}
     private void releaseLease(){if(leaseReleased)return;leaseReleased=true;try{lease.release();}catch(IOException ignored){}try{leaseChannel.close();}catch(IOException ignored){}}

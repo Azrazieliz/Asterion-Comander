@@ -107,7 +107,7 @@ final class ControlNativeCognition {
         for(String forbidden:new String[]{"checkpoint","rebaseContext","knowledge","selfModel","sourceId","facts","rules","operators","model","discourse","nativeLearning","reviewedSources","reviewedSourcePins","appendReviewedObservation"})
             if(request.has(forbidden))throw new SecurityException("conversation_context_is_host_owned:"+forbidden);
         String conversation=required(request,"conversation_id"),project=request.optString("project","General");
-        JSONObject snapshot=store.metadataSnapshot(),records=snapshot.getJSONObject("records"),prior=null;String priorId="";
+        JSONObject snapshot=store.evidenceMetadata(),records=snapshot.getJSONObject("records"),prior=null;String priorId="";
         for(java.util.Iterator<String> it=records.keys();it.hasNext();){String id=it.next();JSONObject row=records.getJSONObject(id);
             if(row.optBoolean("active",true)&&row.optString("subject").equals(conversation)&&row.optString("predicate").equals(CONTEXT)&&
                row.optString("project").equals(project)&&row.optString("scope").equals("conversation:"+conversation)){
@@ -158,7 +158,7 @@ final class ControlNativeCognition {
             nativeRequest.put("knowledge",retained.getJSONObject("knowledge")).put("selfModel",retained.getJSONObject("selfModel"))
                 .put("discourse",retained.optJSONObject("discourse")).put("nativeLearning",retained.optJSONObject("nativeLearning"));
             JSONArray sources=retained.getJSONArray("sourceDependencies");for(int i=0;i<sources.length();i++)dependencies.add(sources.getString(i));}
-        ControlProjectKnowledge.Admission projectKnowledge=ControlProjectKnowledge.prepare(store.metadataSnapshot(),project,modelRevision,
+        ControlProjectKnowledge.Admission projectKnowledge=ControlProjectKnowledge.prepare(store.evidenceMetadata(),project,modelRevision,
             languageSources(model),retained==null?null:retained.optJSONArray("projectKnowledgePins"));
         dependencies.addAll(projectKnowledge.roots());
         if(projectKnowledge.evidence().length()>0)nativeRequest.put("reviewedSources",projectKnowledge.evidence());
@@ -167,7 +167,7 @@ final class ControlNativeCognition {
             .put("retainedLanguageModelSource",modelSource).put("retainedLanguageModelDigest",modelDigest).put("retainedLanguageModelTextSha256",modelTextPin)
             .put("sourceId",sourceId).put("sourceDependencies",new JSONArray(dependencies)).put("priorRecord",priorId).put("nativeRequest",nativeRequest);
         if(projectKnowledge.pins().length()>0)state.put("projectKnowledgePins",projectKnowledge.pins()).put("native_evidence_records",projectKnowledge.recordIds());
-        validateSources(state,store.metadataSnapshot());return state;
+        validateSources(state,store.evidenceMetadata());return state;
     }
     private void validateSources(JSONObject state,JSONObject snapshot)throws Exception{
         String prior=state.optString("priorRecord","");if(!prior.isEmpty()&&!snapshot.getJSONObject("records").has(prior))
@@ -208,7 +208,7 @@ final class ControlNativeCognition {
     }
     JSONObject reviewedContext(String project,String conversation)throws Exception{
         JSONObject scope=new JSONObject().put("project",project).put("conversation",conversation);
-        JSONObject snapshot=store.metadataSnapshot(),head=contextHead(scope,snapshot);
+        JSONObject snapshot=store.evidenceMetadata(),head=contextHead(scope,snapshot);
         if(head==null)return null;
         JSONObject context=copy(head.getJSONObject("value")),state=reviewedValidationState(head,project,conversation);
         validateSources(state,snapshot);
@@ -221,7 +221,7 @@ final class ControlNativeCognition {
     }
     void validateReviewedContextPin(JSONObject context,String project,String conversation)throws Exception{
         if(context==null||!context.has("reviewedCanonicalRecord"))return;
-        JSONObject snapshot=store.metadataSnapshot();
+        JSONObject snapshot=store.evidenceMetadata();
         JSONObject head=contextHead(new JSONObject().put("project",project).put("conversation",conversation),snapshot);
         if(head==null||!context.getString("reviewedCanonicalRecord").equals(head.opt("id"))||
             !context.getString("reviewedCanonicalDigest").equals(ControlCognitiveTasks.requestSha256(head.getJSONObject("value"))))
@@ -343,7 +343,7 @@ final class ControlNativeCognition {
         grant.put("memoryBytes",Math.min(grant.optLong("memoryBytes",reservation/4),reservation/4));
         nativeRequest.put("grant",grant).put("memory_bytes",reservation).put("requestId",request.getString("requestId"));
         while(true){
-            execution.checkCancelled();JSONObject observed=store.metadataSnapshot();validateSources(state,observed);
+            execution.checkCancelled();JSONObject observed=store.evidenceMetadata();validateSources(state,observed);
             JSONObject recovered=recoverPublishedContext(state,observed);
             if(recovered!=null){execution.checkCancelled();return recovered;}
             if(!sameContext(state,observed)){
@@ -400,7 +400,7 @@ final class ControlNativeCognition {
             boolean retryInterrupted=suspended&&unchanged&&policyBoundary(result)==null
                 &&interruptedQuantum(result)&&execution.interruptedPauseMayResume();
             if(!suspended||(unchanged&&!retryInterrupted)){
-                execution.checkCancelled();JSONObject snapshot=store.metadataSnapshot();
+                execution.checkCancelled();JSONObject snapshot=store.evidenceMetadata();
                 if(!sameContext(state,snapshot))continue;
                 // A suspended turn owns its partial work but cannot publish it
                 // as the next turn's context or active learned parameters.
@@ -411,7 +411,7 @@ final class ControlNativeCognition {
                         JSONObject committed=recoverPublishedContext(state,snapshot);
                         if(committed==null){
                             store.apply("memory.put",publication,"conversation:"+state.getString("conversation"));
-                            committed=recoverPublishedContext(state,store.metadataSnapshot());
+                            committed=recoverPublishedContext(state,store.evidenceMetadata());
                         }
                         if(committed==null)throw new IllegalStateException("native_context_publication_not_retained");
                         execution.checkCancelled();return committed;

@@ -951,11 +951,33 @@ public final class ControlCognitivePresentation {
                     referenceRoots.add(root);
                 }
             }
-            return new JSONObject().put("schema","asterion.control.reviewed-local-work/1").put("plan",localPlan)
+            JSONObject objective=new JSONObject().put("schema","asterion.control.reviewed-local-work/1").put("plan",localPlan)
                 .put("sourceRoot",source).put("modelRevision",revision).put("externalEffectsAuthorized",false)
                 .put("snapshotDigest",snapshot).put("admissionRoots",new JSONArray(admissionRoots))
                 .put("referenceSourceRoots",new JSONArray(referenceRoots)).put("originalGoalAtoms",new JSONArray(meaning.getJSONArray("atoms").toString()))
                 .put("nativePlanDigest",ControlCognitiveTasks.requestSha256(nativePlan));
+            JSONObject modelPin=null;
+            if(context.opt("reviewedNativeModelTaskId") instanceof String task&&context.opt("reviewedNativeModelResultDigest") instanceof String digest&&
+                ControlTaskIdentity.valid(task)&&digest.matches("[0-9a-f]{64}")){
+                modelPin=new JSONObject().put("taskId",task).put("resultDigest",digest).put("revision",revision);
+                objective.put("reviewedModelPin",modelPin);
+            }
+            JSONObject continuation=meaning.optJSONObject("originalGoalContinuation");
+            if(continuation!=null&&Boolean.FALSE.equals(continuation.opt("externalEffectsAuthorized"))&&revision.equals(continuation.opt("modelRevision"))&&
+                continuation.opt("originalGoalSource") instanceof String origin&&origin.matches("transient:[0-9a-f]{64}")&&
+                ControlCognitiveTasks.requestSha256(new JSONObject().put("atoms",continuation.getJSONArray("originalGoalAtoms"))).equals(
+                    ControlCognitiveTasks.requestSha256(new JSONObject().put("atoms",meaning.getJSONArray("atoms"))))&&
+                ControlCognitiveTasks.requestSha256(new JSONObject().put("roots",continuation.getJSONArray("referenceSourceRoots"))).equals(
+                    ControlCognitiveTasks.requestSha256(new JSONObject().put("roots",new JSONArray(referenceRoots))))&&
+                ControlCognitiveTasks.requestSha256(new JSONObject().put("pin",continuation.opt("reviewedModelPin"))).equals(
+                    ControlCognitiveTasks.requestSha256(new JSONObject().put("pin",modelPin==null?JSONObject.NULL:modelPin)))){
+                JSONArray workRoots=continuation.getJSONArray("reviewedWorkSourceRoots");boolean backed=workRoots.length()>0;
+                for(int i=0;i<workRoots.length();i++){
+                    String root=workRoots.getString(i);backed&=root.startsWith("reviewed-work:")&&dependencies.contains(root);
+                }
+                if(backed)objective.put("originalGoalSource",origin);
+            }
+            return objective;
         }catch(Exception invalid){return null;}
     }
     static JSONObject nativeLocalWorkGoal(JSONObject result){

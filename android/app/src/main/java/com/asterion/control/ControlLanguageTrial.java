@@ -32,7 +32,7 @@ final class ControlLanguageTrial {
         JSONObject parent=task.getJSONObject("request");
         ControlRepositoryAcquisition.validateGroundingCurrent(tasks,store,parent);
         String project=parent.optString("project","General"),digest=ControlCognitiveTasks.requestSha256(model);
-        JSONObject provenance=ControlNativeCognition.evidenceDependencies(store.metadataSnapshot(),parent,model);
+        JSONObject provenance=ControlNativeCognition.evidenceDependencies(store.evidenceMetadata(),parent,model);
         String id="language-trial:"+UUID.randomUUID();
         return new JSONObject().put("operation","cognition.interact").put("retainedLanguageTrial",true).put("ownerLanguageTrialPermission",true)
             .put("candidateTaskId",taskId).put("candidateRevision",revision).put("candidateDigest",digest)
@@ -57,7 +57,7 @@ final class ControlLanguageTrial {
             !request.getString("candidateDigest").equals(ControlCognitiveTasks.requestSha256(model))||
             request.getLong("candidateBytes")!=model.toString().getBytes(StandardCharsets.UTF_8).length)
             throw new SecurityException("Pinned language candidate changed");
-        JSONObject metadata=store.metadataSnapshot();
+        JSONObject metadata=store.evidenceMetadata();
         for(String field:new String[]{"sourceDependencies","record_ids"}){
             JSONArray ids=request.getJSONArray(field);JSONObject current=metadata.getJSONObject(field.equals("sourceDependencies")?"sources":"records");
             for(int i=0;i<ids.length();i++)if(!current.has(ids.getString(i)))throw new SecurityException("Original model evidence revoked");
@@ -100,7 +100,7 @@ final class ControlLanguageTrial {
             if(!supportedModelResult(result)||!resultDigest.equals(ControlCognitiveTasks.requestSha256(result)))
                 throw new SecurityException("Exact independently supported predecessor model unavailable");
             validateModelLineage(tasks,store,parent);
-            JSONObject metadata=store.metadataSnapshot(),prior=ControlNativeCognition.evidenceDependencies(metadata,parent,model);
+            JSONObject metadata=store.evidenceMetadata(),prior=ControlNativeCognition.evidenceDependencies(metadata,parent,model);
             JSONObject incoming=ControlNativeCognition.evidenceDependencies(metadata,observations,retention);
             String project=parent.optString("project","General");
             for(String field:new String[]{"source_ids","record_ids"}){
@@ -141,7 +141,7 @@ final class ControlLanguageTrial {
                 !request.getString("candidateDigest").equals(ControlCognitiveTasks.requestSha256(model))||
                 request.getLong("candidateBytes")!=model.toString().getBytes(StandardCharsets.UTF_8).length||
                 !request.getString("project").equals(parent.optString("project","General")))throw new SecurityException("Retained language integration predecessor changed");
-            JSONObject metadata=store.metadataSnapshot();
+            JSONObject metadata=store.evidenceMetadata();
             for(String field:new String[]{"sourceDependencies","record_ids"}){
                 JSONArray ids=request.getJSONArray(field);JSONObject current=metadata.getJSONObject(field.equals("sourceDependencies")?"sources":"records");
                 for(int i=0;i<ids.length();i++)if(!current.has(ids.getString(i)))throw new SecurityException("Original model or integration evidence revoked");
@@ -206,7 +206,7 @@ final class ControlLanguageTrial {
                     throw new IllegalArgumentException("Initial conditions require a predicate, arguments and explicit polarity");
                 facts.put(new JSONObject().put("id",id+":"+i).put("atom",atom).put("epistemic","assumption").put("sources",new JSONArray().put(id)));
             }
-            JSONObject provenance=ControlNativeCognition.evidenceDependencies(store.metadataSnapshot(),parent,operator);
+            JSONObject provenance=ControlNativeCognition.evidenceDependencies(store.evidenceMetadata(),parent,operator);
             return new JSONObject().put("operation","cognition.interact").put("retainedTransitionTrial",true).put("ownerTransitionTrialPermission",true)
                 .put("candidateTaskId",taskId).put("transitionDigest",digest).put("project",project).put("objectiveId",id).put("sourceId",id)
                 .put("text",text).put("language",language).put("facts",facts).put("sourceDependencies",provenance.getJSONArray("source_ids"))
@@ -216,7 +216,7 @@ final class ControlLanguageTrial {
             if(!retained(request)||!Boolean.TRUE.equals(request.opt("ownerTransitionTrialPermission")))throw new SecurityException("Owner-admitted transition hypothesis trial required");
             JSONObject task=candidate(tasks,request.getString("candidateTaskId"),request.getString("transitionDigest"));
             if(!request.getString("project").equals(task.getJSONObject("request").optString("project","General")))throw new SecurityException("Transition trial project changed");
-            JSONObject metadata=store.metadataSnapshot();
+            JSONObject metadata=store.evidenceMetadata();
             for(String field:new String[]{"sourceDependencies","record_ids"}){
                 JSONArray ids=request.getJSONArray(field);JSONObject current=metadata.getJSONObject(field.equals("sourceDependencies")?"sources":"records");
                 for(int i=0;i<ids.length();i++)if(!current.has(ids.getString(i)))throw new SecurityException("Original transition evidence revoked");

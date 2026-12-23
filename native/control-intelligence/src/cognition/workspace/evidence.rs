@@ -100,6 +100,39 @@ impl Evidence{
     pub(super) fn is_empty(&self)->bool{self.sources.is_empty()}
     pub(super) fn roots(&self)->impl Iterator<Item=&str>{self.sources.iter().map(|s|s.source_root.as_str())}
     pub(super) fn local_work_roots(&self)->impl Iterator<Item=&str>{self.sources.iter().filter(|s|s.kind=="reviewed-local-work-result").map(|s|s.source_root.as_str())}
+    /// Reopen the original objective identity only when an explicitly
+    /// selected current Work receipt proves the same complete grounded
+    /// goal and selected roots. An unrelated old result is not continuation.
+    pub(super) fn planned_goal_origin(&self,desired:&[Atom],reference:&BTreeSet<String>,model_revision:&str)->Result<Option<Value>,String>{
+        let goal_keys=desired.iter().map(Atom::key).collect::<BTreeSet<_>>();
+        let mut origins:BTreeMap<String,(BTreeSet<String>,Value)>=BTreeMap::new();
+        for source in &self.sources{
+            if source.kind!="reviewed-local-work-result"{continue;}
+            source.local_work_result()?;
+            let body:Value=serde_json::from_str(&source.text).map_err(|e|e.to_string())?;
+            let objective=&body["objective"];
+            if objective["modelRevision"]!=model_revision||!objective["originalGoalAtoms"].is_array()||
+                !objective["referenceSourceRoots"].is_array()||objective["nativePlanDigest"].as_str().is_none_or(str::is_empty){continue;}
+            let stored:Vec<Atom>=decode(&objective["originalGoalAtoms"],"original reviewed goal atoms")?;
+            if stored.len()!=desired.len()||stored.iter().map(Atom::key).collect::<BTreeSet<_>>()!=goal_keys{continue;}
+            let roots=objective["referenceSourceRoots"].as_array().unwrap().iter().map(|root|
+                root.as_str().map(str::to_owned).ok_or("E_EVIDENCE: original selected goal root missing".to_owned()))
+                .collect::<Result<BTreeSet<_>,_>>()?;
+            if &roots!=reference{continue;}
+            let origin=objective.get("originalGoalSource").unwrap_or(&objective["sourceRoot"]).as_str()
+                .filter(|root|root.starts_with("transient:")&&root.len()==74&&root[10..].bytes().all(|b|b.is_ascii_hexdigit()))
+                .ok_or("E_EVIDENCE: original selected objective identity changed")?;
+            let pin=objective["reviewedModelPin"].clone();
+            let entry=origins.entry(origin.to_owned()).or_insert_with(||(BTreeSet::new(),pin.clone()));
+            if entry.1!=pin{return Ok(None);}
+            entry.0.insert(source.source_root.clone());
+        }
+        if origins.len()!=1{return Ok(None);}
+        let (origin,(roots,model_pin))=origins.into_iter().next().unwrap();
+        Ok(Some(json!({"originalGoalSource":origin,"reviewedWorkSourceRoots":roots,"originalGoalAtoms":desired,
+            "referenceSourceRoots":reference,"modelRevision":model_revision,"reviewedModelPin":model_pin,
+            "externalEffectsAuthorized":false})))
+    }
     pub(super) fn operators(&self)->Result<Vec<planning::Operator>,String>{
         let mut operators=Vec::new();
         for source in &self.sources{if let Some(operator)=source.transition()?{operators.push(operator);}}

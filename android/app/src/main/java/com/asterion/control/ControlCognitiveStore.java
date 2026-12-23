@@ -121,6 +121,34 @@ public final class ControlCognitiveStore {
      * spans. For host checks, not a redacted export: records can contain text. */
     public JSONObject metadataSnapshot() throws Exception {return snapshot(false);}
 
+    /** Host proof validation only. Keep the same current expiry, tombstone,
+     * source and record state without rebuilding unrelated UI/memory views or
+     * expressive personality for every cognitive quantum. */
+    JSONObject evidenceMetadata()throws Exception{return snapshot(false,false);}
+
+    /** One exact scoped metadata read for current source pins. No page text,
+     * unrelated records or expressive state is materialized. */
+    JSONObject sourceMetadataFor(java.util.Collection<String> requested)throws Exception{
+        if(requested==null)throw new IllegalArgumentException("source_ids_required");
+        synchronized(processLock){
+            try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);
+                FileLock ignored=channel.lock()){
+                Image image=liveImage();JSONObject sources=image.data.getJSONObject("sources"),out=new JSONObject();
+                for(String id:requested){
+                    if(id==null||id.isBlank())throw new IllegalArgumentException("source_id_required");
+                    JSONObject source=sources.optJSONObject(id);if(source==null)continue;
+                    JSONObject pin=new JSONObject();
+                    for(String field:new String[]{"id","kind","project","conversation_id","revision","sha256","scope","expiry_ms"}){
+                        if(source.has(field))pin.put(field,source.get(field));
+                    }
+                    out.put(id,pin);
+                }
+                return out;
+            }
+        }
+    }
+
+
     /** Read one immutable source for a host-side revision or equality check. */
     JSONObject sourceSnapshot(String id)throws Exception{
         if(id==null||id.isBlank())throw new IllegalArgumentException("source_id_required");
@@ -134,7 +162,8 @@ public final class ControlCognitiveStore {
         }
     }
 
-    private JSONObject snapshot(boolean full) throws Exception {
+    private JSONObject snapshot(boolean full) throws Exception {return snapshot(full,true);}
+    private JSONObject snapshot(boolean full,boolean deriveViews) throws Exception {
         synchronized(processLock){
             try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);
                 FileLock ignored=channel.lock()) {
@@ -151,10 +180,12 @@ public final class ControlCognitiveStore {
                         }
                     }
                 }
-                JSONObject affect=ControlAffect.derive(values(out.getJSONObject("records")),System.currentTimeMillis());
-                out.put("affect",affect).put("personality",affect.getJSONObject("personality"));
-                out.put("memory",filtered(image,"memory",full));
-                out.put("world",filtered(image,"world",full));
+                if(deriveViews){
+                    JSONObject affect=ControlAffect.derive(values(out.getJSONObject("records")),System.currentTimeMillis());
+                    out.put("affect",affect).put("personality",affect.getJSONObject("personality"));
+                    out.put("memory",filtered(image,"memory",full));
+                    out.put("world",filtered(image,"world",full));
+                }
                 out.put("storage_backend",image.pages.isEmpty()?"encrypted_atomic_working_set":"encrypted_atomic_source_pages");
                 return out;
             }

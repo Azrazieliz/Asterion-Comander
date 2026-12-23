@@ -275,7 +275,7 @@ final class ControlRepositoryAcquisition {
             !request.getString("baseModelDigest").equals(ControlCognitiveTasks.requestSha256(model))||
             request.getLong("baseModelBytes")!=model.toString().getBytes(StandardCharsets.UTF_8).length)
             throw new SecurityException("Prior acquired mechanism model changed or is not independently supported");
-        JSONObject metadata=store.metadataSnapshot();
+        JSONObject metadata=store.evidenceMetadata();
         for(String field:new String[]{"baseModelSourceIds","baseModelRecordIds"}){
             JSONArray ids=request.getJSONArray(field);JSONObject current=metadata.getJSONObject(field.equals("baseModelSourceIds")?"sources":"records");
             for(int i=0;i<ids.length();i++)if(!current.has(ids.getString(i)))throw new SecurityException("Prior acquired model evidence revoked");
@@ -333,7 +333,7 @@ final class ControlRepositoryAcquisition {
             if(!next.getString("project").equals(parent.optString("project","General"))||!ControlLanguageTrial.supportedModelResult(predecessor.getJSONObject("result")))
                 throw new SecurityException("Select an independently supported model in this project");
             validateGroundingCurrent(tasks,store,parent);
-            JSONObject evidence=ControlNativeCognition.evidenceDependencies(store.metadataSnapshot(),parent,base);
+            JSONObject evidence=ControlNativeCognition.evidenceDependencies(store.evidenceMetadata(),parent,base);
             JSONArray sources=evidence.getJSONArray("source_ids"),records=evidence.getJSONArray("record_ids");
             next.put("baseModelTaskId",baseTaskId).put("baseModelRevision",baseRevision).put("baseModelDigest",ControlCognitiveTasks.requestSha256(base))
                 .put("baseModelBytes",base.toString().getBytes(StandardCharsets.UTF_8).length).put("baseModelSourceIds",sources).put("baseModelRecordIds",records).put("record_ids",records);
@@ -569,8 +569,9 @@ final class ControlRepositoryAcquisition {
     static void validateCurrent(ControlCognitiveStore store,JSONObject request)throws Exception{
         if(!retained(request)||!Boolean.TRUE.equals(request.opt("ownerRepositoryPermission")))
             throw new SecurityException("Owner-admitted repository source selection required");
-        JSONObject metadata=store.metadataSnapshot().getJSONObject("sources");
         JSONArray refs=request.getJSONArray("repositoryReferences");
+        java.util.ArrayList<String> requested=new java.util.ArrayList<>();for(int i=0;i<refs.length();i++)requested.add(refs.getJSONObject(i).getString("sourceId"));
+        JSONObject metadata=store.sourceMetadataFor(requested);
         if(refs.length()==0)throw new SecurityException("retained_repository_source_selection_empty");
         String project=request.getString("project");Set<String> ids=new HashSet<>(),paths=new HashSet<>(),modules=new HashSet<>();
         long bytes=0,largest=0;

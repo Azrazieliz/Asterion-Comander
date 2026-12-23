@@ -16,7 +16,7 @@ final class ControlReviewedWorkProgress {
             JSONObject row=rows.optJSONObject(i),request=row==null?null:row.optJSONObject("request");
             JSONObject goal=request==null?null:request.optJSONObject("reviewedLocalWorkObjective");
             if(goal==null||!"asterion.control.reviewed-local-work/1".equals(goal.opt("schema"))||
-                !root.equals(goal.opt("sourceRoot"))||!project.equals(request.opt("project"))||
+                !root.equals(goal.optString("originalGoalSource",goal.optString("sourceRoot")))||!project.equals(request.opt("project"))||
                 !conversation.equals(request.opt("conversation_id"))||row.optBoolean("deletionPending",false))continue;
             ControlReviewedLocalWork.Capability capability=ControlReviewedLocalWork.capability(goal.optJSONObject("plan"));
             if(capability==null)continue;
@@ -37,6 +37,8 @@ final class ControlReviewedWorkProgress {
                     selected.put(new JSONObject().put("taskId",request.getString("indexedFromTaskId"))
                         .put("snapshotDigest",request.getString("retainedIndexDigest")).put("name",label));
                 summary.put("plannedOperation",true).put("originalSelectedRepositories",selected);
+                if(request.optJSONArray("reviewedGoalWorkPins")!=null)summary.put("originalReviewedWorkPins",request.getJSONArray("reviewedGoalWorkPins"));
+                if(goal.optJSONObject("reviewedModelPin")!=null)summary.put("originalReviewedModelPin",goal.getJSONObject("reviewedModelPin"));
             }
             if(row.has("reviewedWorkflowLearningChild")){
                 String child=row.getString("reviewedWorkflowLearningChild");

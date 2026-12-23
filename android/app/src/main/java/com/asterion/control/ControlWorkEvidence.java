@@ -52,8 +52,8 @@ final class ControlWorkEvidence {
                 JSONArray pins=request.optJSONArray(field);
                 for(int i=0;pins!=null&&i<pins.length();i++){
                     JSONObject pin=pins.getJSONObject(i);
-                    Admission original=open(lease.tasks(),lease.store(),lease.project(),lease.conversation(),pin.getString("taskId"),pin.getString("resultDigest"));
-                    if(!pin.getString("sourceRoot").equals(original.evidence().opt("sourceRoot")))
+                    CheckedReceipt original=checkedReceipt(lease.tasks(),lease.store(),lease.project(),lease.conversation(),pin.getString("taskId"),pin.getString("resultDigest"));
+                    if(!pin.getString("sourceRoot").equals(original.root()))
                         throw new SecurityException("reviewed_work_lineage_pin_changed");
                     collectDependencyIdentities(original.lease(),identities,seen,active);
                 }
@@ -147,13 +147,24 @@ final class ControlWorkEvidence {
             }
         }
     }
-    static Admission open(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String conversation,String id,String digest)throws Exception{
+    /** A checked receipt for internal proof lineage. Do not construct all
+     * outward-facing semantic facts or recursively re-open the same receipt
+     * just to inspect its exact original request/result and backing root. */
+    record CheckedReceipt(Lease lease,JSONObject task,String root,String kind){}
+    static CheckedReceipt checkedReceipt(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String conversation,String id,String digest)throws Exception{
         JSONObject task=tasks.task(id),choice=selection(task,project,conversation);
         if(choice==null||!digest.equals(choice.opt("resultDigest")))throw new SecurityException("reviewed_work_result_revoked_or_changed");
-        Lease lease=new Lease(tasks,store,id,digest,project,conversation,task.getJSONObject("request"));
+        JSONObject request=task.getJSONObject("request"),result=task.getJSONObject("result");
+        Lease lease=new Lease(tasks,store,id,digest,project,conversation,request);
         if(!lease.current())throw new SecurityException("reviewed_work_result_revoked_or_changed");
-        JSONObject result=task.getJSONObject("result"),request=task.getJSONObject("request");
         String root="reviewed-work:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("id",id).put("digest",digest));
+        String kind=transitionCandidate(request,result)?"reviewed-transition-work":localGoal(request)!=null?"reviewed-local-work-result":"typed-observation";
+        return new CheckedReceipt(lease,task,root,kind);
+    }
+    static Admission open(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String conversation,String id,String digest)throws Exception{
+        CheckedReceipt checked=checkedReceipt(tasks,store,project,conversation,id,digest);
+        Lease lease=checked.lease();JSONObject task=checked.task(),result=task.getJSONObject("result"),request=task.getJSONObject("request");
+        String root=checked.root();
         JSONArray facts=new JSONArray();
         observed(facts,root,"work_operation",request.getString("operation"));
         observed(facts,root,"work_objective",task.optString("objective","Native work"));
@@ -191,7 +202,7 @@ final class ControlWorkEvidence {
         if(answers!=null&&answers.optJSONObject("acquisitionObjective")!=null)observed(facts,root,"work_acquisition_objective",answers.getJSONObject("acquisitionObjective"));
         boolean transition=transitionCandidate(request,result);
         JSONObject goal=localGoal(request);
-        String kind=transition?"reviewed-transition-work":goal!=null?"reviewed-local-work-result":"typed-observation";
+        String kind=checked.kind();
         String descriptor;
         if(goal!=null){
             String snapshot=request.getString("retainedIndexDigest");

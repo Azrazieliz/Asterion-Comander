@@ -16,14 +16,14 @@ final class ControlReviewedWorkflowLearning {
         return new JSONObject().put("predicate",predicate).put("arguments",new JSONArray(java.util.Arrays.asList(args))).put("negative",false);
     }
     private static Sample sample(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String conversation,String goalRoot,String id,String digest,int projection)throws Exception{
-        ControlWorkEvidence.Admission admission=ControlWorkEvidence.open(tasks,store,project,conversation,id,digest);
-        if(!"reviewed-local-work-result".equals(admission.evidence().opt("kind")))throw new SecurityException("actual_local_work_receipt_required");
-        JSONObject task=tasks.task(id),request=task.getJSONObject("request"),result=task.getJSONObject("result"),goal=request.getJSONObject("reviewedLocalWorkObjective");
+        ControlWorkEvidence.CheckedReceipt admission=ControlWorkEvidence.checkedReceipt(tasks,store,project,conversation,id,digest);
+        if(!"reviewed-local-work-result".equals(admission.kind()))throw new SecurityException("actual_local_work_receipt_required");
+        JSONObject task=admission.task(),request=task.getJSONObject("request"),result=task.getJSONObject("result"),goal=request.getJSONObject("reviewedLocalWorkObjective");
         JSONObject plan=goal.getJSONObject("plan");
-        if(!goalRoot.equals(goal.opt("sourceRoot"))||ControlReviewedLocalWork.capability(plan)==null||
+        if(!goalRoot.equals(goal.optString("originalGoalSource",goal.optString("sourceRoot")))||ControlReviewedLocalWork.capability(plan)==null||
             !Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||!(result.opt("state") instanceof String state)||state.isBlank())
             throw new SecurityException("reviewed_workflow_original_objective_changed");
-        String snapshot=request.getString("retainedIndexDigest"),capability=plan.getString("capability"),root=admission.evidence().getString("sourceRoot");
+        String snapshot=request.getString("retainedIndexDigest"),capability=plan.getString("capability"),root=admission.root();
         // A payload is a literal observed value even when its structure
         // resembles the native planner's variable representation.
         String typedInputs=plan.getJSONObject("inputs").toString();
@@ -43,7 +43,7 @@ final class ControlReviewedWorkflowLearning {
             JSONObject ref=refs.getJSONObject(i);String sourceId=ref.getString("sourceId");
             sources.add(sourceId);originals.add("id:"+sourceId);originals.add("bytes:"+ref.getString("sourceSha256"));
         }
-        JSONObject backing=ControlNativeCognition.evidenceDependencies(store.metadataSnapshot(),request,result);
+        JSONObject backing=ControlNativeCognition.evidenceDependencies(store.evidenceMetadata(),request,result);
         for(String field:new String[]{"source_ids","record_ids"}){
             JSONArray ids=backing.getJSONArray(field);for(int i=0;i<ids.length();i++)("source_ids".equals(field)?sources:records).add(ids.getString(i));
         }

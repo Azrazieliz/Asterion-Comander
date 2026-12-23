@@ -246,11 +246,25 @@ final class AssistantSession {
         if(index<1||!"user".equals(owner.messages.get(index-1).role))return false;
         AssistantProjectSelection previous=owner.pendingReviewedSources;String draft=owner.draft();
         try{
-            java.util.ArrayList<AssistantProjectSelection.WorkRef> results=new java.util.ArrayList<>();
+            java.util.LinkedHashMap<String,AssistantProjectSelection.WorkRef> results=new java.util.LinkedHashMap<>();
             java.util.LinkedHashMap<String,AssistantProjectSelection.RepositoryRef> repositories=new java.util.LinkedHashMap<>();
+            AssistantProjectSelection.WorkRef originalModel=null;
             for(int i=0;i<rows.length();i++){
                 JSONObject row=rows.getJSONObject(i);if(!Boolean.TRUE.equals(row.opt("reviewable")))continue;
-                results.add(new AssistantProjectSelection.WorkRef(row.getString("taskId"),row.getString("name"),row.getString("resultDigest")));
+                rememberOriginalWork(results,new AssistantProjectSelection.WorkRef(row.getString("taskId"),row.getString("name"),row.getString("resultDigest")));
+                if(row.optBoolean("originalReviewedModelUnavailable"))return false;
+                JSONObject model=row.optJSONObject("originalReviewedModel");
+                if(model!=null){
+                    var ref=new AssistantProjectSelection.WorkRef(model.getString("taskId"),model.getString("name"),model.getString("resultDigest"),model.getString("revision"));
+                    if(originalModel!=null&&(!originalModel.taskId().equals(ref.taskId())||!originalModel.resultDigest().equals(ref.resultDigest())||
+                        !originalModel.modelRevision().equals(ref.modelRevision())))return false;
+                    originalModel=ref;
+                }
+                JSONArray originalWork=row.optJSONArray("originalReviewedWork");
+                for(int j=0;originalWork!=null&&j<originalWork.length();j++){
+                    JSONObject receipt=originalWork.getJSONObject(j);
+                    rememberOriginalWork(results,new AssistantProjectSelection.WorkRef(receipt.getString("taskId"),receipt.getString("name"),receipt.getString("resultDigest")));
+                }
                 JSONArray original=row.optJSONArray("originalSelectedRepositories");
                 for(int j=0;original!=null&&j<original.length();j++){
                     JSONObject repository=original.getJSONObject(j);
@@ -260,13 +274,24 @@ final class AssistantSession {
                 }
             }
             if(results.isEmpty())return false;
-            AssistantProjectSelection added=new AssistantProjectSelection(owner.project,java.util.List.of(),java.util.List.copyOf(repositories.values()),results);
+            if(originalModel!=null){
+                var current=owner.selectedNativeModel;
+                if(current!=null&&(!current.taskId().equals(originalModel.taskId())||!current.resultDigest().equals(originalModel.resultDigest())||
+                    !current.modelRevision().equals(originalModel.modelRevision())))return false;
+                rememberOriginalWork(results,originalModel);
+            }
+            AssistantProjectSelection added=new AssistantProjectSelection(owner.project,java.util.List.of(),java.util.List.copyOf(repositories.values()),java.util.List.copyOf(results.values()));
             owner.pendingReviewedSources=AssistantProjectSelection.combine(previous,added);owner.revision++;
             if(draft.isBlank())owner.replaceDraft(owner.messages.get(index-1).text);
             save(context);
             if(!persistenceIssue.isEmpty()){owner.pendingReviewedSources=previous;owner.replaceDraft(draft);owner.revision++;return false;}
             clearReviewedAction(owner);status="Reviewed local Work results attached. Send when ready.";changed();return true;
         }catch(Exception invalid){owner.pendingReviewedSources=previous;if(!owner.draft().equals(draft))owner.replaceDraft(draft);return false;}
+    }
+    private static void rememberOriginalWork(java.util.Map<String,AssistantProjectSelection.WorkRef> rows,AssistantProjectSelection.WorkRef ref){
+        var old=rows.putIfAbsent(ref.taskId(),ref);
+        if(old!=null&&!old.resultDigest().equals(ref.resultDigest()))throw new SecurityException("original_work_result_changed");
+        if(ref.modelSelected())rows.put(ref.taskId(),ref);
     }
     boolean send(Context context,String prompt){return send(context,prompt,"",null,false);}
     boolean sendDraft(Context context,AssistantConversation owner,String exactDraft){
@@ -458,7 +483,7 @@ final class AssistantSession {
                                 reviewedResearchMessageId=response.reviewedResearchQuery.isEmpty()?"":response.id;
                                 if(!response.visual&&!actionDigest.isEmpty()&&"completed".equals(deliveryState))
                                     reviewedAction=new ReviewedActionLease(project,target.id,response.id,target.revision,actionDigest,validation,nextContext);
-                                if(localWorkGoal!=null)response.reviewedLocalWorkRoot=localWorkGoal.optString("sourceRoot","");
+                                if(localWorkGoal!=null)response.reviewedLocalWorkRoot=localWorkGoal.optString("originalGoalSource",localWorkGoal.optString("sourceRoot",""));
                                 if(needsAcquisition&&!acquisitionRepositories.isEmpty()&&"unresolved".equals(deliveryState))
                                     reviewedAcquisition=new ReviewedAcquisitionLease(project,target.id,response.id,target.revision,acquisitionRepositories,validation,nextContext,localWorkPlan);
                             }else reviewedResearchMessageId="";

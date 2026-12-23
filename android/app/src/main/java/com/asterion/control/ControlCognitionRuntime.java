@@ -263,7 +263,7 @@ public final class ControlCognitionRuntime {
         cognition.apply("source.put",new JSONObject().put("id",identity).put("kind","device").put("project","Control")
             .put("revision","0fdb60ae13975f1c1f4b2d9d5e711a82123082fe")
             .put("text","Control host code binds the exact embedded WP09 source; runtime loading and competence are measured separately."),"device:control");
-        JSONObject all=cognition.metadataSnapshot().getJSONObject("records");JSONArray supersedes=new JSONArray();boolean seen=false;
+        JSONObject all=cognition.evidenceMetadata().getJSONObject("records");JSONArray supersedes=new JSONArray();boolean seen=false;
         for(java.util.Iterator<String> it=all.keys();it.hasNext();){JSONObject row=all.getJSONObject(it.next());
             if(row.optString("subject").equals("Control")&&row.optString("predicate").equals("native_runtime_loaded")&&row.optBoolean("active",true)){
                 if(row.optBoolean("value")==NativeControlKernel.available())seen=true;else supersedes.put(row.getString("id"));}}
@@ -470,7 +470,7 @@ public final class ControlCognitionRuntime {
         if(!ControlLanguageTrial.supportedModelResult(result))throw new SecurityException("Select supported original model evidence");
         ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);
         String project=request.optString("project","General");
-        JSONObject records=cognition.metadataSnapshot().getJSONObject("records");
+        JSONObject records=cognition.evidenceMetadata().getJSONObject("records");
         java.util.Set<String> all=new java.util.TreeSet<>(),current=new java.util.HashSet<>();
         for(java.util.Iterator<String> it=records.keys();it.hasNext();){
             JSONObject row=records.getJSONObject(it.next()),value=row.optJSONObject("value");
@@ -697,10 +697,10 @@ public final class ControlCognitionRuntime {
                 String id=pin.getString("taskId"),digest=pin.getString("resultDigest");
                 if(!open.add(id))throw new SecurityException("cyclic_reviewed_goal_work_evidence");
                 try{
-                    ControlWorkEvidence.Admission admission=reviewedWork(project,conversation,id,digest);
-                    if(!admission.lease().current()||!pin.getString("sourceRoot").equals(admission.evidence().opt("sourceRoot")))
+                    ControlWorkEvidence.CheckedReceipt admission=ControlWorkEvidence.checkedReceipt(tasks,cognition,project,conversation,id,digest);
+                    if(!pin.getString("sourceRoot").equals(admission.root()))
                         throw new SecurityException("reviewed_goal_work_result_changed");
-                    JSONObject task=tasks.task(id),backing=ControlNativeCognition.evidenceDependencies(cognition.metadataSnapshot(),
+                    JSONObject task=admission.task(),backing=ControlNativeCognition.evidenceDependencies(cognition.evidenceMetadata(),
                         task.getJSONObject("request"),task.getJSONObject("result"));
                     JSONArray sourceIds=backing.getJSONArray("source_ids"),recordIds=backing.getJSONArray("record_ids");
                     for(int j=0;j<sourceIds.length();j++)sources.add(sourceIds.getString(j));
@@ -800,6 +800,27 @@ public final class ControlCognitionRuntime {
                     if(!admitted.lease().current())throw new SecurityException("work_source_changed");
                 }catch(Exception revoked){
                     receipt.put("reviewable",false).put("status","source unavailable");receipt.remove("resultDigest");
+                }
+            }
+            if(row.optBoolean("reviewable")&&row.optBoolean("plannedOperation")){
+                JSONArray origins=new JSONArray(),pins=row.optJSONArray("originalReviewedWorkPins");
+                for(int j=0;pins!=null&&j<pins.length();j++){
+                    JSONObject pin=pins.getJSONObject(j);
+                    var original=reviewedWork(project,conversation,pin.getString("taskId"),pin.getString("resultDigest"));
+                    if(!original.lease().current()||!pin.getString("sourceRoot").equals(original.evidence().opt("sourceRoot")))
+                        throw new SecurityException("original_planned_goal_work_revoked");
+                    JSONObject work=tasks.task(pin.getString("taskId"));
+                    origins.put(new JSONObject().put("taskId",pin.getString("taskId")).put("name",work.optString("objective","Reviewed original Work"))
+                        .put("resultDigest",pin.getString("resultDigest")));
+                }
+                row.put("originalReviewedWork",origins);
+                JSONObject modelPin=row.optJSONObject("originalReviewedModelPin");
+                if(modelPin!=null){
+                    try{
+                        var model=reviewedNativeModel(project,conversation,modelPin.getString("taskId"),modelPin.getString("resultDigest"),modelPin.getString("revision"));
+                        if(!model.current())throw new SecurityException("original_planned_goal_model_revoked");
+                        row.put("originalReviewedModel",new JSONObject(modelPin.toString()).put("name",tasks.task(modelPin.getString("taskId")).optString("objective","Reviewed original model")));
+                    }catch(Exception unavailable){row.put("originalReviewedModelUnavailable",true);}
                 }
             }
         }
@@ -902,7 +923,7 @@ public final class ControlCognitionRuntime {
         // whose input already contains copied values from retained records.
         request.remove("hostEvidenceDependencies");
         if(operation.startsWith("cognition.")&&!operation.equals(ControlNativeCognition.OPERATION))
-            request.put("hostEvidenceDependencies",ControlNativeCognition.evidenceDependencies(cognition.metadataSnapshot(),request));
+            request.put("hostEvidenceDependencies",ControlNativeCognition.evidenceDependencies(cognition.evidenceMetadata(),request));
         spec.put("replaySafe",pure(operation));
         if(operation.equals(ControlNativeCognition.OPERATION)){
             if(!request.has("objectiveId"))request.put("objectiveId",spec.optString("id",UUID.randomUUID().toString()));
@@ -1034,7 +1055,7 @@ public final class ControlCognitionRuntime {
         String operation=operation(request);long bytes=request.toString().getBytes(StandardCharsets.UTF_8).length;
         if(ControlNativeCognition.OPERATION.equals(operation)){
             try{
-                JSONObject records=cognition.metadataSnapshot().getJSONObject("records");
+                JSONObject records=cognition.evidenceMetadata().getJSONObject("records");
                 String project=request.optString("project","General");
                 for(java.util.Iterator<String> it=records.keys();it.hasNext();){
                     JSONObject row=records.optJSONObject(it.next());
@@ -1118,7 +1139,7 @@ public final class ControlCognitionRuntime {
             case "work.resources.renew":return renewTaskResources(request.getString("id"),request.getJSONObject("renewal"));
             case "work.acquire.advance":{
                 JSONObject evidence=request.getJSONObject("advance");
-                return tasks.advanceAcquisition(request.getString("id"),evidence,ControlNativeCognition.evidenceDependencies(cognition.metadataSnapshot(),evidence));}
+                return tasks.advanceAcquisition(request.getString("id"),evidence,ControlNativeCognition.evidenceDependencies(cognition.evidenceMetadata(),evidence));}
             case "conversation.delete":return deleteConversation(app,request.getString("conversation_id"));
             case "source.delete":return forgetSource(request.getString("id"));
             case "memory.forget":return forgetMemory(request.getString("id"));
@@ -1381,7 +1402,7 @@ public final class ControlCognitionRuntime {
             if(useSavedContext||priorProjectPins!=null){
                 // History-off can reuse only pins from the already-live
                 // context. It may not discover any newly saved project source.
-                JSONObject snapshot=cognition.metadataSnapshot();
+                JSONObject snapshot=cognition.evidenceMetadata();
                 ControlProjectKnowledge.Admission knowledge=useSavedContext?
                     ControlProjectKnowledge.prepareReviewed(snapshot,project,projectModelRevision,ControlNativeCognition.languageSources(model),
                         priorProjectPins,modelTaskId,modelResultDigest,modelDigest):
@@ -1403,11 +1424,11 @@ public final class ControlCognitionRuntime {
         ControlNativeCognition.Kernel reviewedQuantum=quantum->{
             if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
             nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
-            ControlProjectKnowledge.validateReviewedPins(cognition.metadataSnapshot(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
+            ControlProjectKnowledge.validateReviewedPins(cognition.evidenceMetadata(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
             JSONObject result=cognitiveQuantum(quantum);
             if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
             nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
-            ControlProjectKnowledge.validateReviewedPins(cognition.metadataSnapshot(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
+            ControlProjectKnowledge.validateReviewedPins(cognition.evidenceMetadata(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
             return result;
         };
         JSONObject answer=transientInteraction(request,context,cancelled,reviewedQuantum,activeModel);
@@ -1432,7 +1453,7 @@ public final class ControlCognitionRuntime {
         if(localAdmissions.length()>0)answer.put("reviewedLocalCapabilityAdmissions",localAdmissions);
         if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
         nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
-        ControlProjectKnowledge.validateReviewedPins(cognition.metadataSnapshot(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
+        ControlProjectKnowledge.validateReviewedPins(cognition.evidenceMetadata(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
         // A reviewed source cannot invoke a provider. The exact direct owner
         // utterance can, however, request a live read-only catalog or a signed
         // proposal for separate owner review. Recheck all leases around the
@@ -1440,19 +1461,19 @@ public final class ControlCognitionRuntime {
         answer=ControlNativeActions.finishReviewedProposal(app,cognition,request,answer,inspection->{
             if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
             nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
-            ControlProjectKnowledge.validateReviewedPins(cognition.metadataSnapshot(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
+            ControlProjectKnowledge.validateReviewedPins(cognition.evidenceMetadata(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
             String operation=inspection.optString("operation");
             if(!java.util.Set.of("ecosystem.discover","ecosystem.capabilities","control.capabilities.read").contains(operation))
                 throw new SecurityException("reviewed_capability_inspection_only");
             JSONObject observed=execute(inspection);
             if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
             nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
-            ControlProjectKnowledge.validateReviewedPins(cognition.metadataSnapshot(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
+            ControlProjectKnowledge.validateReviewedPins(cognition.evidenceMetadata(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
             return observed;
         });
         if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
         nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
-        ControlProjectKnowledge.validateReviewedPins(cognition.metadataSnapshot(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
+        ControlProjectKnowledge.validateReviewedPins(cognition.evidenceMetadata(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
         if(transitionAdmission.pins().length()>0&&answer.optJSONObject("context")!=null){
             JSONObject retained=answer.getJSONObject("context");JSONArray dependencies=retained.optJSONArray("sourceDependencies");
             boolean all=true;for(int i=0;i<transitionAdmission.pins().length();i++){
@@ -1634,7 +1655,7 @@ public final class ControlCognitionRuntime {
             if(!model.current()||context.optJSONObject("model")!=null&&!model.modelDigest().equals(ControlCognitiveTasks.requestSha256(context.getJSONObject("model"))))return false;
             modelId=model.lease().id();resultDigest=model.lease().digest();modelDigest=model.modelDigest();
         }
-        ControlProjectKnowledge.validateReviewedPins(cognition.metadataSnapshot(),context.optJSONArray("reviewedProjectClaimPins"),project,revision,modelId,resultDigest,modelDigest);
+        ControlProjectKnowledge.validateReviewedPins(cognition.evidenceMetadata(),context.optJSONArray("reviewedProjectClaimPins"),project,revision,modelId,resultDigest,modelDigest);
         return true;
     }
     // Text jobs have no selected conversation or action grant. Use the same
@@ -1908,7 +1929,7 @@ public final class ControlCognitionRuntime {
         String conversation=request.optString("conversation_id",request.optString("conversationId","workspace"));
         String id="acquired:"+sha256(canonical(new JSONArray().put(project).put(independent?"":conversation)
             .put(request.optString("uri","")).put(request.optString("revision",digest)).put(digest)));
-        if(cognition.metadataSnapshot().getJSONObject("tombstones").has("source:"+sha256(id)))id="acquired:"+UUID.randomUUID();
+        if(cognition.evidenceMetadata().getJSONObject("tombstones").has("source:"+sha256(id)))id="acquired:"+UUID.randomUUID();
         String scope=independent?"project:"+project:"conversation:"+conversation;
         JSONObject source=new JSONObject().put("id",id).put("kind",independent?"project":"conversation").put("project",project).put("conversation_id",independent?"":conversation)
             .put("text",content).put("sha256",digest).put("uri",request.optString("uri","")).put("revision",request.optString("revision",digest));
@@ -1985,7 +2006,7 @@ public final class ControlCognitionRuntime {
         String sourceId="control:local-presence-host";
         cognition.apply("source.put",new JSONObject().put("id",sourceId).put("kind","device").put("project","Control")
             .put("text","Local Control touch and visibility observations; no sensor or action authority is transferred."),"device:control");
-        JSONObject all=cognition.metadataSnapshot().getJSONObject("records");JSONArray supersedes=new JSONArray();
+        JSONObject all=cognition.evidenceMetadata().getJSONObject("records");JSONArray supersedes=new JSONArray();
         for(java.util.Iterator<String> it=all.keys();it.hasNext();){JSONObject row=all.getJSONObject(it.next());
             if(row.optString("subject").equals("Elysium")&&row.optString("predicate").equals("embodiment_state")&&row.optBoolean("active",true))supersedes.put(row.getString("id"));}
         JSONObject receipt=cognition.apply("world.observe",new JSONObject().put("subject","Elysium").put("predicate","embodiment_state").put("project","Control")
@@ -2069,7 +2090,7 @@ public final class ControlCognitionRuntime {
     private void recordExperience(String operation,JSONObject result,JSONObject request,long elapsed,boolean completed){
         try{String project=request.optString("project","General"),conversation=request.optString("conversation_id",request.optString("conversationId",""));
             String digest=sha256(result.toString()),id="task-result:"+sha256(project)+":"+operation+":"+digest+(conversation.isEmpty()?"":":"+conversation),event="experience:"+sha256(id);
-            if(cognition.metadataSnapshot().getJSONObject("records").has(event))return;
+            if(cognition.evidenceMetadata().getJSONObject("records").has(event))return;
             String scope=conversation.isEmpty()?"task:"+id:"conversation:"+conversation;
             JSONArray evidence=new JSONArray(),recordEvidence=new JSONArray();String nativeContext="";
             if(operation.equals(ControlNativeCognition.OPERATION)){
@@ -2082,7 +2103,7 @@ public final class ControlCognitionRuntime {
                 else{String utterance=ControlNativeCognition.sourceIdentity(request);if(cognition.sourceSnapshot(utterance)!=null)evidence.put(utterance);}
             }else if(operation.startsWith("cognition.")){
                 ControlCognitiveTasks.Execution running=currentExecution.get();
-                JSONObject provenance=ControlNativeCognition.evidenceDependencies(cognition.metadataSnapshot(),request,result,running==null?null:running.checkpoint());
+                JSONObject provenance=ControlNativeCognition.evidenceDependencies(cognition.evidenceMetadata(),request,result,running==null?null:running.checkpoint());
                 evidence=provenance.getJSONArray("source_ids");recordEvidence=provenance.getJSONArray("record_ids");
             }
             if(evidence.length()==0){
@@ -2094,7 +2115,7 @@ public final class ControlCognitionRuntime {
             // The one shared, source-revocable experience store supplies all
             // Elysium manifestations, including native Work and Chat.
             boolean objectiveComplete=completed&&result.optBoolean("objectiveComplete",!operation.startsWith("cognition."));
-            ControlAffect.EventAppraisal appraisal=ControlAffect.appraise(operation,result,cognition.metadataSnapshot().getJSONObject("records"),elapsed,completed);
+            ControlAffect.EventAppraisal appraisal=ControlAffect.appraise(operation,result,cognition.evidenceMetadata().getJSONObject("records"),elapsed,completed);
             cognition.apply("experience",new JSONObject().put("id",event).put("project",project).put("subject","Control").put("predicate","computation_executed").put("value",operation)
                 .put("source_ids",evidence).put("epistemic","observation").put("elapsed_ms",elapsed).put("completion_observed",completed).put("objective_completion_observed",objectiveComplete)
                 .put("native_origin",ControlNativeCognition.SCHEMA).put("native_context_record",nativeContext).put("native_evidence_records",recordEvidence)
@@ -2169,7 +2190,7 @@ public final class ControlCognitionRuntime {
         android.content.SharedPreferences journal=app.getSharedPreferences("native_cognition_lifecycle",Context.MODE_PRIVATE);
         String intent="delete-memory:"+id,key="delete-memory-evidence:"+id,targetsKey="delete-memory-records:"+id;
         Set<String> ids=deletionEvidence(journal,key,id),targets=deletionEvidence(journal,targetsKey,id),deleted=new LinkedHashSet<>();
-        addEvidenceIdentities(targets,ControlNativeCognition.dependentRecords(cognition.metadataSnapshot(),id));ids.addAll(targets);
+        addEvidenceIdentities(targets,ControlNativeCognition.dependentRecords(cognition.evidenceMetadata(),id));ids.addAll(targets);
         if(!journal.edit().putBoolean(intent,true).putString(key,new JSONArray(ids).toString()).putString(targetsKey,new JSONArray(targets).toString()).commit())
             throw new java.io.IOException("evidence_deletion_intent_not_durable");
         final JSONObject[] work={discardTaskEvidence(ids,id,deleted)};

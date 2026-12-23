@@ -2,7 +2,7 @@
 //! expectations. Independent entries progress cooperatively; a resource
 //! refusal or unsupported source does not erase the other objectives.
 //! Patches are isolated proposals against the exact original snapshot.
-use super::{digest,required,repository,repository_contracts,repository_workflow,evaluation,resident_bytes};
+use super::{digest,required,repository,repository_contracts,repository_execution,repository_workflow,evaluation,resident_bytes};
 use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 
@@ -181,8 +181,49 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         },
         "ready"=>{
             match caller_checks(&mut job,state["jobs"].as_array().ok_or("E_CHECKPOINT: maintenance job catalog")?,available){
-                Ok(())=>job["phase"]=json!("repair"),
+                Ok(())=>{job["phase"]=json!("original-fit");job["fitCursor"]=json!(0);job["originalFitObservations"]=json!([]);},
                 Err(error) if error.starts_with("E_RESOURCE:")=>job["blocker"]=resource_blocker(&error,available),
+                Err(error)=>return Err(error),
+            }
+        },
+        // A source that already fits the declared fitting contracts does not
+        // need to acquire or search a repair grammar. Execute only the fit
+        // originals here; held labels still remain outside the fitting path.
+        // Fall back to the existing repair workflow for genuine mismatches or
+        // unresolved original execution, preserving all observed receipts.
+        "original-fit"=>{
+            let fit=job["fit"].as_array().ok_or("E_CHECKPOINT: original fit cases")?;
+            let cursor=job["fitCursor"].as_u64().ok_or("E_CHECKPOINT: original fit cursor")? as usize;
+            if cursor>=fit.len()||fit[cursor]["partition"]!="fit"||job["originalFitObservations"].as_array().is_none_or(|rows|rows.len()!=cursor){
+                return Err("E_CHECKPOINT: original fit evidence extent".into());
+            }
+            let fit_count=fit.len();let case=fit[cursor].clone();
+            let mut request=json!({"snapshot":q["snapshot"],"entry":entry,"input":case["input"],"grant":grant});
+            if let Some(inner)=job.get("inner"){request["checkpoint"]=inner.clone();}
+            match repository_execution::run(&request,cancel){
+                Ok(result) if result["complete"]==true=>{
+                    let observed=result["state"]=="repository-computed"&&result["sourceExecutionObserved"]==true&&
+                        result["ambientCodeExecuted"]==false&&result["externalEffectsAuthorized"]==false&&result["publicationAuthorized"]==false&&result.get("result").is_some();
+                    let passed=observed&&result["result"]==case["output"];
+                    job["originalFitObservations"].as_array_mut().ok_or("E_CHECKPOINT: original fit receipts")?.push(json!({
+                        "observation":case["id"],"sourceRoot":case["sourceRoot"],"partition":"fit","passed":passed,
+                        "sourceExecutionObserved":observed,"actual":result["result"],"identity":result["identity"],"receipt":result["receipt"],"blocker":result["blocker"]}));
+                    job.as_object_mut().unwrap().remove("inner");
+                    if passed{
+                        job["fitCursor"]=json!(cursor+1);
+                        if cursor+1==fit_count{
+                            job["fitAssessment"]=json!({"state":"original-satisfies-fit","receipt":job["originalFitObservations"],
+                                "heldEvaluationOpened":false,"repairGrammarAcquired":false});
+                            job["phase"]=json!("original-assessment");
+                        }
+                    }else{job["phase"]=json!("repair");}
+                },
+                Ok(result)=>child(&mut job,&result),
+                Err(error) if error.starts_with("E_RESOURCE:")||error.starts_with("E_CANCELLED:")=>job["blocker"]=resource_blocker(&error,available),
+                Err(error) if unavailable(&error)=>{
+                    job["originalFitUnresolved"]=json!({"observation":case["id"],"reason":error});
+                    job["phase"]=json!("repair");job.as_object_mut().unwrap().remove("inner");
+                },
                 Err(error)=>return Err(error),
             }
         },

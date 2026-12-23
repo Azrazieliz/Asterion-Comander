@@ -70,8 +70,13 @@ pub(super) fn ground_goal(s:&mut Interaction,grant:&Value,time:Option<i64>,cance
         sources.extend(roots.iter().cloned());
         proofs.push(json!({"bindings":bindings,"sources":roots}));
     }
-    s.meaning["atoms"]=json!(goals.into_values().collect::<Vec<_>>());
+    let grounded=goals.into_values().collect::<Vec<_>>();
+    s.meaning["atoms"]=json!(grounded);
     let mut operands=s.meaning["operandSources"].as_array().cloned().unwrap_or_default();
+    if let Some(origin)=s.evidence.planned_goal_origin(&grounded,&sources,s.model["revision"].as_str().unwrap_or(""))?{
+        for root in origin["reviewedWorkSourceRoots"].as_array().into_iter().flatten(){if !operands.contains(root){operands.push(root.clone());}}
+        s.meaning["originalGoalContinuation"]=origin;
+    }
     for source in sources{let source=json!(source);if !operands.contains(&source){operands.push(source);}}
     s.meaning["operandSources"]=json!(operands);
     s.meaning["selectionReceipt"]=json!({"quantifier":selector.quantifier,"pattern":selector.pattern,

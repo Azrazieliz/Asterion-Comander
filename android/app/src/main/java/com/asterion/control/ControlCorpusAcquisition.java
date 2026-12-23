@@ -127,8 +127,9 @@ final class ControlCorpusAcquisition {
     static void validateCurrent(ControlCognitiveStore store,JSONObject request)throws Exception{
         if(!retained(request)||!Boolean.TRUE.equals(request.opt("ownerCorpusPermission"))||
             !Boolean.FALSE.equals(request.opt("automaticModelActivation")))throw new SecurityException("Owner-admitted corpus required");
-        JSONObject metadata=store.metadataSnapshot().getJSONObject("sources");
         JSONArray refs=request.getJSONArray("corpusReferences");
+        java.util.ArrayList<String> requested=new java.util.ArrayList<>();for(int i=0;i<refs.length();i++)requested.add(refs.getJSONObject(i).getString("sourceRoot"));
+        JSONObject metadata=store.sourceMetadataFor(requested);
         Set<String> ids=new HashSet<>(),hashes=new HashSet<>();int fit=0,selection=0;
         boolean readings=READING_OPERATION.equals(request.opt("operation"));
         for(int i=0;i<refs.length();i++){

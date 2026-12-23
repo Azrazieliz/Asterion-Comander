@@ -1328,7 +1328,7 @@ fn observation_search_proposal(s:&Interaction,observation:&Atom,scope:&Value,bas
 fn planning_gap(s:&Interaction,result:&Value)->Result<Value,String>{
     if result["state"]!="requirements-regressed"||result["complete"]!=true||result["hostAuthorityGranted"]!=false{return Ok(Value::Null);}
     let rows=result["alternatives"].as_array().ok_or("E_INVARIANT: regressed planning alternatives")?;
-    let mut best:Option<((u8,usize,usize),usize,usize,Atom,String,Vec<Value>)>=None;
+    let mut best:Option<((u8,usize,usize,usize),usize,usize,Atom,String,Vec<Value>)>=None;
     for (alternative,row) in rows.iter().enumerate(){
         if row["evidenceRequired"]!=true||row["hypothesesAreFacts"]!=false||row["hostAuthorityGranted"]!=false{continue;}
         let requirements=row["requirements"].as_array().ok_or("E_INVARIANT: regressed requirements")?;
@@ -1340,7 +1340,8 @@ fn planning_gap(s:&Interaction,result:&Value)->Result<Value,String>{
             if atom.validate(true).is_err(){continue;}
             let kind=need["kind"].as_str().unwrap_or("");
             let priority=match kind{"observe-precondition" if !actions.is_empty()=>3,"acquire-transition-or-observation"=>2,"state-change-or-reconciliation"=>1,_=>continue};
-            let score=(priority,usize::MAX-requirements.len(),usize::MAX-actions.len());
+            let uncovered=requirements.iter().filter(|r|r["kind"]=="acquire-transition-or-observation").count();
+            let score=(priority,usize::MAX-uncovered,usize::MAX-requirements.len(),usize::MAX-actions.len());
             if best.as_ref().is_none_or(|(earlier,..)|score>*earlier){best=Some((score,alternative,requirement,atom,kind.into(),roots.clone()));}
         }
     }
@@ -1349,7 +1350,7 @@ fn planning_gap(s:&Interaction,result:&Value)->Result<Value,String>{
     let proposal=if kind=="state-change-or-reconciliation"{Value::Null}else{observation_search_proposal(s,&observation,&scope,"typed unresolved planning requirement")};
     Ok(json!({"schema":"asterion.control.planning-evidence-gap/1","state":"evidence-required","utteranceSource":s.source,
         "originalGoal":atoms(&s.meaning)?,"candidateObservation":observation,"candidateObservationScope":scope,
-        "alternativesEnumerated":rows.len(),"selectionCriterion":"prefer grounded prerequisites of actual acquired transitions, then direct acquisition; preserve contradictory states for reconciliation",
+        "alternativesEnumerated":rows.len(),"selectionCriterion":"prefer grounded prerequisites of actual acquired transitions and routes with fewer uncovered goals, then direct acquisition; preserve contradictory states for reconciliation",
         "observationEstablished":false,"sourceTruthEstablished":false,"externalSearchProposal":proposal,"externalEffectsAuthorized":false}))
 }
 

@@ -65,7 +65,7 @@ final class ControlReviewedEvidence {
                     lineage.remove(lease.id());lineage.remove("reviewed-work:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("id",lease.id()).put("digest",lease.digest())));
                     backing.addAll(lineage);
                 }
-                JSONObject task=lease.tasks().task(lease.id()),dependencies=ControlNativeCognition.evidenceDependencies(lease.store().metadataSnapshot(),
+                JSONObject task=lease.tasks().task(lease.id()),dependencies=ControlNativeCognition.evidenceDependencies(lease.store().evidenceMetadata(),
                     task.getJSONObject("request"),task.getJSONObject("result"));
                 for(String field:new String[]{"source_ids","record_ids"}){
                     JSONArray ids=dependencies.getJSONArray(field);for(int i=0;i<ids.length();i++)backing.add(ids.getString(i));

@@ -553,6 +553,11 @@ fn native_java_original_junit_contracts_drive_repository_maintenance_without_run
     assert_ne!(cases[0]["sourceRoot"],cases[1]["sourceRoot"]);
     let maintained=drive(json!({"operation":"cognition.engineering.repository.maintain","snapshot":source,"entries":[entry],"referenceEntries":[],"grant":{"work":1000,"steps":1000,"memoryBytes":256<<20}}));
     assert_eq!(maintained["entries"][0]["state"],"original-contracts-assessed","{}",maintained["entries"][0]["detail"]);
+    let original=&maintained["entries"][0];
+    assert_eq!(original["fitAssessment"]["repairGrammarAcquired"],false);
+    assert_eq!(original["fitAssessment"]["heldEvaluationOpened"],false);
+    assert!(original["originalFitObservations"].as_array().unwrap().iter().all(|r|r["passed"]==true&&r["sourceExecutionObserved"]==true&&r["partition"]=="fit"));
+    assert_eq!(original["detail"]["assessment"]["passed"],true);
     assert_eq!(maintained["publicationAuthorized"],false);assert_eq!(maintained["assessedRevisionProposals"],0);
 }
 
@@ -570,6 +575,7 @@ fn native_java_maintenance_acquires_an_original_mechanism_and_repairs_from_disjo
     let result=loop{let r=engineering::execute_cancelable(&q,&cancel).unwrap();if r["complete"]==true{break r;}
         q["checkpoint"]=r["checkpoint"].clone();};
     let row=&result["entries"][0];assert_eq!(row["state"],"revision-proposed-and-assessed","{}",row["detail"]);
+    assert!(row["originalFitObservations"].as_array().unwrap().iter().any(|r|r["passed"]==false&&r["sourceExecutionObserved"]==true&&r["partition"]=="fit"));
     assert_eq!(row["detail"]["detail"]["declaredCasesPassed"],true);assert_eq!(result["publicationAuthorized"],false);
     assert!(row["detail"]["proposal"]["patch"]["replacementSource"].as_str().unwrap().contains("paused:"));
 }

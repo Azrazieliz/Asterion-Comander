@@ -57,3 +57,26 @@ fn alpha_conversion_preserves_distinct_roles_with_prefix_like_source_names(){
         "operators":input["operators"],"plan":candidate["verifiedPlan"]})).unwrap();
     assert_eq!(verification["verified"],true);assert_eq!(verification["executionObserved"],false);
 }
+
+#[test]
+fn separate_missing_goals_are_not_prerequisites_of_unrelated_transition_instances(){
+    let existing=|x:Value|atom("indexed",x);
+    let first=json!("first");let second=json!("second");
+    let out=dispatch(json!({"operation":"cognition.plan.regress","initial":[existing(first.clone()),existing(second.clone())],
+        "goal":[atom("completed",first.clone()),atom("completed",second.clone())],
+        "operators":[operator("complete",&["indexed","available"],&["completed"],&[])]})).unwrap();
+    assert_eq!(out["complete"],true);
+    let alternatives=out["alternatives"].as_array().unwrap();
+    let best=&alternatives[0];assert_eq!(best["actions"].as_array().unwrap().len(),2);
+    let requirements=best["requirements"].as_array().unwrap();
+    assert_eq!(requirements.len(),2);
+    for subject in [first.clone(),second.clone()]{
+        assert!(requirements.contains(&json!({"atom":atom("available",subject),"kind":"observe-precondition"})));
+    }
+    let partials=alternatives.iter().filter(|r|r["actions"].as_array().unwrap().len()==1).collect::<Vec<_>>();
+    assert!(!partials.is_empty());
+    for row in partials{
+        let unmet=row["requirements"].as_array().unwrap().iter().find(|r|r["atom"]["predicate"]=="completed").unwrap();
+        assert_eq!(unmet["kind"],"acquire-transition-or-observation");
+    }
+}

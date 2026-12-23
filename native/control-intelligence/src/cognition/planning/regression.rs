@@ -46,16 +46,25 @@ impl State{
         if self.seen.insert(key){node.id=self.next_node;self.next_node=self.next_node.checked_add(1).ok_or("E_RESOURCE: regression identity representation")?;self.agenda.push_back(node);}Ok(())
     }
     fn record(&mut self,node:&Node)->Result<(),String>{
-        let mut requirements=node.requirements.clone();for r in &mut requirements{r.atom=substitute_atom(&r.atom,&node.bindings)?;}requirements.sort_by_key(|r|r.atom.key());requirements.dedup_by(|a,b|a.atom==b.atom&&a.kind==b.kind);
-        let mut proposals=Vec::new();let mut world=self.initial.clone();let mut plan=Vec::new();let mut replay=true;
+        let mut requirements=node.requirements.clone();for r in &mut requirements{r.atom=substitute_atom(&r.atom,&node.bindings)?;}
+        let mut precondition_keys=BTreeSet::new();let mut proposals=Vec::new();let mut world=self.initial.clone();let mut plan=Vec::new();let mut replay=true;
         for choice in node.reverse_actions.iter().rev(){
             let original=self.operators.iter().find(|op|op.id==choice.operator).ok_or("E_CONTINUATION: regressed operator identity")?;
             let mut bindings=Bindings::new();for(name,value)in &choice.bindings{bindings.insert(name.clone(),substitute(value,&node.bindings)?);}
+            for premise in &original.preconditions{precondition_keys.insert(substitute_atom(premise,&bindings)?.key());}
             let action=substitute(&original.action,&bindings)?;proposals.push(json!({"operator":original.id,"action":action,"bindings":bindings,"sources":original.sources,"constraints":original.constraints}));
             if replay&&requirements.is_empty(){match apply_operator(&world,original,&bindings){
                 Ok(Some((next,action)))=>{plan.push(PlanStep{operator:original.id.clone(),action,bindings,sources:original.sources.clone(),before:state_key(&world)?,after:state_key(&next)?});world=next;},_=>replay=false,
             }}
         }
+        // Grounded requirements belong to the actual selected transition premises,
+        // not every outstanding goal merely because the route contains an action.
+        for r in &mut requirements{
+            r.kind=if self.initial.contains(&r.atom.opposite()){"state-change-or-reconciliation"}
+                else if precondition_keys.contains(&r.atom.key()){"observe-precondition"}
+                else{"acquire-transition-or-observation"}.into();
+        }
+        requirements.sort_by_key(|r|r.atom.key());requirements.dedup_by(|a,b|a.atom==b.atom&&a.kind==b.kind);
         let verified=requirements.is_empty()&&replay&&verify(&self.initial,&self.goals,&self.operators,&plan).is_ok();
         if requirements.is_empty()&&!verified{return Ok(());}
         let key=variant(&json!({"requirements":requirements,"actions":proposals}));if self.alternatives.iter().any(|a|a["identity"]==key){return Ok(());}
@@ -84,7 +93,7 @@ impl State{
                 }
             }else if !ex.assumed{
                 ex.assumed=true;let atom=substitute_atom(&ex.goal,&ex.node.bindings)?;
-                let kind=if self.initial.contains(&atom.opposite()){"state-change-or-reconciliation"}else if ex.node.reverse_actions.is_empty(){"acquire-transition-or-observation"}else{"observe-precondition"};
+                let kind=if self.initial.contains(&atom.opposite()){"state-change-or-reconciliation"}else{"acquire-transition-or-observation"};
                 let mut node=ex.node.clone();node.goals=ex.rest.clone();node.requirements.push(Requirement{atom,kind:kind.into()});self.enqueue(node)?;
             }else{self.active=None;self.work=next_work;return Ok(());}
             self.active=Some(ex);

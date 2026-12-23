@@ -86,13 +86,16 @@ public final class ControlRepositoryAcquisitionJniTest {
         return row;
     }
     private static JSONObject alignedSelectedGoal(String id,String verb,String item,String partition,JSONObject concept)throws Exception{
+        return alignedSelectedGoal(id,verb,item,partition,concept,"unique");
+    }
+    private static JSONObject alignedSelectedGoal(String id,String verb,String item,String partition,JSONObject concept,String quantifier)throws Exception{
         JSONObject row=alignedLocalWork(id,verb,item,"repository.maintain",partition,concept);
         JSONObject root=row.getJSONObject("tree").getJSONArray("nodes").getJSONObject(1);
         JSONObject variable=new JSONObject().put("var","selectedSnapshot");
         JSONObject desired=new JSONObject().put("predicate","local_work_reported_state").put("arguments",new JSONArray().put(variable).put("repository.maintain").put("{}").put("maintenance-assessment-completed")).put("negative",false);
         JSONObject pattern=new JSONObject().put("predicate","reviewed_repository_indexed").put("arguments",new JSONArray().put(variable)).put("negative",false);
-        root.put("lexicalMeaning","unique").put("meaning",new JSONObject().put("act","goal").put("atoms",new JSONArray().put(desired))
-            .put("selectionBinding",new JSONObject().put("quantifier","unique").put("pattern",pattern)));
+        root.put("lexicalMeaning",quantifier).put("meaning",new JSONObject().put("act","goal").put("atoms",new JSONArray().put(desired))
+            .put("selectionBinding",new JSONObject().put("quantifier",quantifier).put("pattern",pattern)));
         root.put("semanticAlignment",new JSONObject().put("/selectionBinding/quantifier","$lexical").put("/atoms/0/arguments/1","object"));
         return row;
     }
@@ -606,13 +609,16 @@ public final class ControlRepositoryAcquisitionJniTest {
             .put(alignedLocalWork("work-held","ScheduleWork","RepairAssessment","repository.maintain","selection",buildConcept))
             .put(alignedSelectedGoal("selection-fit-a","ResolveSelected","Maintenance","fit",buildConcept))
             .put(alignedSelectedGoal("selection-fit-b","AssessSelected","RepairAssessment","fit",buildConcept))
-            .put(alignedSelectedGoal("selection-held","ResolveSelected","RepairAssessment","selection",buildConcept));
+            .put(alignedSelectedGoal("selection-held","ResolveSelected","RepairAssessment","selection",buildConcept))
+            .put(alignedSelectedGoal("all-fit-a","ResolveAll","Maintenance","fit",buildConcept,"all"))
+            .put(alignedSelectedGoal("all-fit-b","AssessAll","RepairAssessment","fit",buildConcept,"all"))
+            .put(alignedSelectedGoal("all-held","ResolveAll","RepairAssessment","selection",buildConcept,"all"));
         JSONArray retention=new JSONArray().put(new JSONObject().put("id","baseline-retained").put("sourceRoot","independent:retention-language")
             .put("text","Control uses Knowledge.").put("language","en").put("meaning",new JSONObject().put("act","assert")
                 .put("atoms",new JSONArray().put(new JSONObject().put("predicate","use").put("arguments",new JSONArray().put("control").put("knowledge")).put("negative",false)))));
         JSONObject grammarLimits=new JSONObject().put("maximumNodes",512).put("maximumStatesPerNode",1000).put("maximumCombinations",1000000)
             .put("maximumSegments",8).put("maximumTextBytes",65536);
-        JSONObject policy=new JSONObject().put("maximumObservations",20).put("minimumFitWorks",2).put("minimumSelectionWorks",1)
+        JSONObject policy=new JSONObject().put("maximumObservations",24).put("minimumFitWorks",2).put("minimumSelectionWorks",1)
             .put("maximumRules",100).put("maximumLexemes",100).put("costScale",1000).put("minimumSelectionExactFraction",1.0).put("grammarLimits",grammarLimits);
         String integratedId=runtime.submitLanguageIntegration(chainedId,chainedRevision,chainedDigest,aligned,retention,policy);
         JSONObject integratedTask=await(work,integratedId);
@@ -743,6 +749,17 @@ public final class ControlRepositoryAcquisitionJniTest {
         }
         var cognitionField=ControlCognitionRuntime.class.getDeclaredField("cognition");cognitionField.setAccessible(true);
         ControlReviewedWorkflowLearning.validateCurrent(work,(ControlCognitiveStore)cognitionField.get(runtime),legacy);
+        ControlCognitiveStore exactStore=(ControlCognitiveStore)cognitionField.get(runtime);
+        JSONObject broadMetadata=exactStore.metadataSnapshot(),evidenceOnly=exactStore.evidenceMetadata();
+        check(!evidenceOnly.has("affect")&&!evidenceOnly.has("memory")&&!evidenceOnly.has("world")&&
+            ControlCognitiveTasks.requestSha256(broadMetadata.getJSONObject("sources")).equals(ControlCognitiveTasks.requestSha256(evidenceOnly.getJSONObject("sources")))&&
+            ControlCognitiveTasks.requestSha256(broadMetadata.getJSONObject("records")).equals(ControlCognitiveTasks.requestSha256(evidenceOnly.getJSONObject("records"))),
+            "Native proof validation skipped or changed original metadata while avoiding unrelated view derivation");
+        JSONObject narrow=exactStore.sourceMetadataFor(List.of(localPolicy.sourceId()));
+        check(narrow.length()==1&&!narrow.getJSONObject(localPolicy.sourceId()).has("text")&&
+            localPolicy.sourceSha256().equals(narrow.getJSONObject(localPolicy.sourceId()).opt("sha256")),
+            "Exact source pin validation extracted unrelated source text or changed the source revision");
+
         // A fourth, previously unseen source is indexed but no maintenance
         // Work was selected or started. Its specialist admission supplies the
         // actual prerequisite facts for reusing the learned transition.
@@ -853,6 +870,72 @@ public final class ControlRepositoryAcquisitionJniTest {
             if(candidate!=null&&candidate.optBoolean("reviewable")&&workflowLearning.equals(candidate.opt("taskId")))candidateVisible=true;
         }
         check(candidateVisible,"The existing Chat Work progress did not expose the exact automatically acquired workflow hypothesis.");
+        // The acquired quantifier composes an actual multi-source objective.
+        // Two additional source-disjoint repositories have never been
+        // maintained by this workflow. Each step still needs exact review.
+        var multiA=source(runtime,"multi_a/task.py","multi_a.task","def calibrate(value):\n    return value * 11\n");
+        var multiAFit=source(runtime,"multi_a/test_fit.py","multi_a.test_fit","from multi_a.task import calibrate\ndef test_fit():\n    assert calibrate(5) == 55\n");
+        var multiAHeld=source(runtime,"multi_a/test_held.py","multi_a.test_held","from multi_a.task import calibrate as check_value\ndef test_held():\n    assert check_value(8) == 88\n");
+        var multiB=source(runtime,"multi_b/task.py","multi_b.task","def reserve(value):\n    return value - 9\n");
+        var multiBFit=source(runtime,"multi_b/test_fit.py","multi_b.test_fit","from multi_b.task import reserve\ndef test_fit():\n    assert reserve(29) == 20\n");
+        var multiBHeld=source(runtime,"multi_b/test_held.py","multi_b.test_held","from multi_b.task import reserve as unused_value\ndef test_held():\n    assert unused_value(43) == 34\n");
+        String indexA=runtime.submitRetainedRepository("Repository integration","owner/multi-a","original-multi-a",List.of(multiA,multiAFit,multiAHeld));
+        String indexB=runtime.submitRetainedRepository("Repository integration","owner/multi-b","original-multi-b",List.of(multiB,multiBFit,multiBHeld));
+        String digestA=await(work,indexA).getJSONObject("result").getString("snapshotDigest"),digestB=await(work,indexB).getJSONObject("result").getString("snapshotDigest");
+        var admittedA=runtime.reviewedRepository("Repository integration",indexA,digestA);
+        var admittedB=runtime.reviewedRepository("Repository integration",indexB,digestB);
+        JSONArray multiEvidence=new JSONArray(admittedA.evidence().toString());
+        for(int i=0;i<admittedB.evidence().length();i++)multiEvidence.put(admittedB.evidence().getJSONObject(i));
+        multiEvidence.put(workflowAdmission.evidence());
+        JSONObject multiRequest=new JSONObject(reviewedRequest.toString()).put("text","AssessAll Maintenance.")
+            .put("objectiveId","multi-native-goal").put("requestId","multi-native-goal");
+        java.util.function.BooleanSupplier multiCurrent=()->admittedA.lease().current()&&admittedB.lease().current()&&workflowAdmission.lease().current()&&integratedModel.current();
+        JSONObject firstMulti=runtime.converseReviewedEvidence(multiRequest,null,multiEvidence,multiCurrent,false,()->false,integratedModel);
+        JSONObject firstMultiGoal=ControlCognitivePresentation.nativeLocalWorkGoal(firstMulti);
+        check(firstMultiGoal!=null&&firstMulti.getJSONObject("meaning").getJSONArray("atoms").length()==2&&
+            firstMulti.getJSONObject("plan").getJSONArray("plan").length()==2&&firstMulti.getJSONArray("reviewedLocalCapabilityAdmissions").length()==2,
+            "The original all-repositories objective was not preserved through actual successive prerequisite acquisition: "+firstMulti.opt("state")+" / "+firstMulti.opt("answers")+" / "+firstMulti.opt("blocker"));
+        String multiRoot=firstMultiGoal.getString("sourceRoot"),firstSnapshot=firstMultiGoal.getString("snapshotDigest");
+        check(java.util.Set.of(digestA,digestB).contains(firstSnapshot),"Native multi-step plan selected a repository outside the reviewed goal scope");
+        String firstIndex=firstSnapshot.equals(digestA)?indexA:indexB;
+        JSONObject multiFirstQueue=runtime.submitReviewedLocalWork("Repository integration","reviewed-native-repo-chat",
+            new JSONArray().put(new JSONObject().put("taskId",firstIndex).put("snapshotDigest",firstSnapshot)),
+            firstMulti.getJSONObject("context"),new JSONArray(),exactTransitionPins,firstMultiGoal.getJSONObject("plan"));
+        String firstMultiId=multiFirstQueue.getJSONArray("queued").getJSONObject(0).getString("taskId");
+        JSONObject firstMultiResult=await(work,firstMultiId).getJSONObject("result");
+        check("maintenance-assessment-completed".equals(firstMultiResult.opt("state")),"First step did not return an actual original-source assessment");
+        var firstMultiOutcome=runtime.reviewedWork("Repository integration","reviewed-native-repo-chat",firstMultiId,ControlCognitiveTasks.requestSha256(firstMultiResult));
+        JSONArray firstProgress=runtime.reviewedLocalWorkProgress("Repository integration","reviewed-native-repo-chat",multiRoot);
+        check(firstProgress.length()==1&&firstProgress.getJSONObject(0).getJSONArray("originalSelectedRepositories").length()==2&&
+            firstProgress.getJSONObject(0).getJSONArray("originalReviewedWork").length()==1&&firstProgress.getJSONObject(0).has("originalReviewedModel"),
+            "The first step lost complete original source scope, workflow witness or exact model during continuation");
+        JSONArray secondEvidence=new JSONArray(multiEvidence.toString()).put(firstMultiOutcome.evidence());
+        JSONObject secondMulti=runtime.converseReviewedEvidence(new JSONObject(multiRequest.toString()).put("objectiveId","multi-native-goal-continuation").put("requestId","multi-native-goal-continuation"),
+            firstMulti.getJSONObject("context"),secondEvidence,()->multiCurrent.getAsBoolean()&&firstMultiOutcome.lease().current(),false,()->false,integratedModel);
+        JSONObject secondMultiGoal=ControlCognitivePresentation.nativeLocalWorkGoal(secondMulti);
+        String secondSnapshot=firstSnapshot.equals(digestA)?digestB:digestA,secondIndex=firstSnapshot.equals(digestA)?indexB:indexA;
+        check(secondMultiGoal!=null&&multiRoot.equals(secondMultiGoal.opt("originalGoalSource"))&&!multiRoot.equals(secondMultiGoal.opt("sourceRoot"))&&
+            secondSnapshot.equals(secondMultiGoal.opt("snapshotDigest"))&&secondMulti.getJSONObject("plan").getJSONArray("plan").length()==1,
+            "The second exact Work step lost the original multi-source objective or repeated its already observed first step: "+secondMulti.opt("state")+" / "+secondMulti.opt("answers")+" / "+secondMulti.opt("blocker"));
+        JSONObject firstPin=new JSONObject().put("taskId",firstMultiId).put("resultDigest",ControlCognitiveTasks.requestSha256(firstMultiResult))
+            .put("project","Repository integration").put("conversation","reviewed-native-repo-chat").put("sourceRoot",firstMultiOutcome.evidence().getString("sourceRoot"));
+        JSONArray secondPins=new JSONArray(exactTransitionPins.toString()).put(firstPin);
+        JSONObject multiSecondQueue=runtime.submitReviewedLocalWork("Repository integration","reviewed-native-repo-chat",
+            new JSONArray().put(new JSONObject().put("taskId",secondIndex).put("snapshotDigest",secondSnapshot)),
+            secondMulti.getJSONObject("context"),new JSONArray(),secondPins,secondMultiGoal.getJSONObject("plan"));
+        String secondMultiId=multiSecondQueue.getJSONArray("queued").getJSONObject(0).getString("taskId");
+        JSONObject secondMultiResult=await(work,secondMultiId).getJSONObject("result");
+        var secondMultiOutcome=runtime.reviewedWork("Repository integration","reviewed-native-repo-chat",secondMultiId,ControlCognitiveTasks.requestSha256(secondMultiResult));
+        JSONArray bothProgress=runtime.reviewedLocalWorkProgress("Repository integration","reviewed-native-repo-chat",multiRoot);
+        check(bothProgress.length()==2&&"maintenance-assessment-completed".equals(secondMultiResult.opt("state")),
+            "The second actual Work was not retained under the same original goal");
+        JSONObject multiFinal=runtime.converseReviewedEvidence(new JSONObject(multiRequest.toString()).put("objectiveId","multi-native-goal-observed").put("requestId","multi-native-goal-observed"),
+            secondMulti.getJSONObject("context"),new JSONArray(secondEvidence.toString()).put(secondMultiOutcome.evidence()),
+            ()->multiCurrent.getAsBoolean()&&firstMultiOutcome.lease().current()&&secondMultiOutcome.lease().current(),false,()->false,integratedModel);
+        check("observed-selected-goal".equals(multiFinal.getJSONObject("answers").opt("status"))&&multiFinal.getBoolean("objectiveComplete")&&
+            multiFinal.getJSONObject("answers").getJSONArray("observations").length()==2&&ControlCognitivePresentation.nativeLocalWorkGoal(multiFinal)==null,
+            "The original multi-source goal was not closed only after both current exact Work results");
+
 
 
 
@@ -1068,6 +1151,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",other.sourceId()));
         check(!workflowAdmission.lease().current(),"Withdrawing original Work source preserved the learned engineering transition lease");
         check(!novelOutcome.lease().current(),"Withdrawing an original learned-work witness left the dependent reviewed plan's outcome available");
+        check(!firstMultiOutcome.lease().current()&&!secondMultiOutcome.lease().current(),"Withdrawing original learned workflow evidence left a dependent multi-stage result available");
 
         removed=false;try{work.task(rustRepair);}catch(IllegalArgumentException expected){removed=true;}check(removed,"Revoked mixed snapshot unit left Rust repair accessible");
         check(!suggestion.current(runtime.snapshot()),"Withdrawn source left an exact Elysium suggestion current");
