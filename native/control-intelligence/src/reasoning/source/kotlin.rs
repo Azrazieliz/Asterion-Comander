@@ -545,11 +545,52 @@ impl Parser<'_,'_>{
             };
         }Ok(left)}
     fn branch(&mut self,env:&BTreeMap<String,Expr>,depth:usize)->Result<Expr,String>{if self.take("{"){let value=self.sequence(env.clone(),false,depth+1)?;self.must("}")?;Ok(value)}else{self.expr(env,0,depth+1)}}
-    fn sequence(&mut self,mut env:BTreeMap<String,Expr>,return_required:bool,depth:usize)->Result<Expr,String>{self.check(depth)?;
-        if self.take("val"){let name=self.ident()?;if env.contains_key(&name){return Err("E_SCOPE: Kotlin local shadowing requires exact lexical binding".into());}let declared=if self.take(":"){Some(self.linker.records.resolve(&self.linker.units[self.linker.functions[self.idx].unit].ns,&type_tokens(self.t,&mut self.at).ok_or(UNSUPPORTED)?)?)}else{None};self.must("=")?;let value=self.expr(&env,0,depth+1)?;
-            if declared.as_ref().is_some_and(|ty|!ty.accepts(&value.ty)){return Err("E_TYPE: Kotlin immutable binding type mismatch".into());}
+    fn sequence(&mut self,env:BTreeMap<String,Expr>,return_required:bool,depth:usize)->Result<Expr,String>{
+        // New nested value blocks own their local mutation scope. Until
+        // branch-join lowering is supported, a nested block may not mutate
+        // a variable owned by an outer block.
+        self.sequence_locals(env,BTreeMap::new(),return_required,depth)
+    }
+    fn sequence_locals(&mut self,mut env:BTreeMap<String,Expr>,mut mutable:BTreeMap<String,Ty>,return_required:bool,depth:usize)->Result<Expr,String>{self.check(depth)?;
+        let variable=match self.peek(){"val"=>Some(false),"var"=>Some(true),_=>None};
+        if let Some(is_mutable)=variable{
+            self.at+=1;let name=self.ident()?;if env.contains_key(&name){return Err("E_SCOPE: Kotlin local shadowing requires exact lexical binding".into());}
+            let declared=if self.take(":"){Some(self.linker.records.resolve(&self.linker.units[self.linker.functions[self.idx].unit].ns,&type_tokens(self.t,&mut self.at).ok_or(UNSUPPORTED)?)?)}else{None};
+            self.must("=")?;let value=self.expr(&env,0,depth+1)?;
+            if declared.as_ref().is_some_and(|ty|!ty.accepts(&value.ty)){return Err("E_TYPE: Kotlin local binding type mismatch".into());}
             if !self.take(";")&&self.at>0&&self.at<self.end&&self.t[self.at].line==self.t[self.at-1].line{return Err("E_SOURCE: Kotlin local statement boundary".into());}
-            let native=self.linker.unique()?;let ty=declared.unwrap_or_else(||value.ty.clone());env.insert(name,Expr::new(ty,json!({"op":"var","name":native})));let rest=self.sequence(env,return_required,depth+1)?;return Ok(Expr::new(rest.ty,json!({"op":"let","bindings":[{"name":native,"value":value.code}],"body":rest.code})));}
+            let native=self.linker.unique()?;let ty=declared.unwrap_or_else(||value.ty.clone());
+            if is_mutable{mutable.insert(name.clone(),ty.clone());}
+            env.insert(name,Expr::new(ty,json!({"op":"var","name":native})));
+            let rest=self.sequence_locals(env,mutable,return_required,depth+1)?;
+            return Ok(Expr::new(rest.ty,json!({"op":"let","bindings":[{"name":native,"value":value.code}],"body":rest.code})));
+        }
+        // Straight-line local state evolves through distinct SSA values.
+        // This admits real Kotlin assignments without guessing heap effects,
+        // mutation inside a lambda, external setters or branch phi values.
+        let op=word(self.t,self.at+1);
+        let assignment=self.t.get(self.at).is_some_and(|tok|tok.identifier)&&
+            ((op=="="&&word(self.t,self.at+2)!="=")||matches!(op,"+"|"-"|"*"|"/")&&word(self.t,self.at+2)=="=");
+        if assignment{
+            let op=op.to_owned();let name=self.ident()?;
+            let ty=mutable.get(&name).cloned().ok_or("E_SCOPE: only a local var in this exact Kotlin block may be assigned")?;
+            self.at+=if op=="="{1}else{2};
+            let rhs=self.expr(&env,0,depth+1)?;
+            let changed=if op=="="{rhs}else{
+                let lhs=env.get(&name).ok_or("E_INTEGRITY: original mutable local binding absent")?.clone();
+                if op=="+"&&ty==Ty::String{Expr::new(Ty::String,json!({"op":"concat","args":[lhs.expect(Ty::String)?,rhs.expect(Ty::String)?]}))}
+                else{
+                    let operation=match op.as_str(){"+"=>"add","-"=>"sub","*"=>"mul","/"=>"div",_=>return Err(UNSUPPORTED.into())};
+                    let id=self.linker.unique()?;
+                    Expr::new(Ty::Int,wrap_int(int(operation,lhs.expect(Ty::Int)?,rhs.expect(Ty::Int)?),&id))
+                }
+            };
+            if !ty.accepts(&changed.ty){return Err("E_TYPE: Kotlin local assignment changes declared type".into());}
+            if !self.take(";")&&self.at>0&&self.at<self.end&&self.t[self.at].line==self.t[self.at-1].line{return Err("E_SOURCE: Kotlin assignment statement boundary".into());}
+            let native=self.linker.unique()?;env.insert(name,Expr::new(ty,json!({"op":"var","name":native})));
+            let rest=self.sequence_locals(env,mutable,return_required,depth+1)?;
+            return Ok(Expr::new(rest.ty,json!({"op":"let","bindings":[{"name":native,"value":changed.code}],"body":rest.code})));
+        }
         let has_return=self.take("return");if return_required&&!has_return{return Err("E_UNSUPPORTED: Kotlin block-bodied value function needs an explicit return".into());}if !return_required&&has_return{return Err("E_UNSUPPORTED: nonlocal return inside Kotlin value expression".into());}
         let v=self.expr(&env,0,depth+1)?;self.take(";");Ok(v)
     }

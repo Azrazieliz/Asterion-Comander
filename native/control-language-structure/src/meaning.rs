@@ -368,31 +368,57 @@ fn top_meaning(rows:&[Value])->Option<Value>{
 /// only after all fit frames are sealed. Candidate stays local/hypothetical;
 /// there is no canonical replacement or automatic factual assertion.
 pub fn fit_confirmed(model:&StructureModel,base:&Bank,language_model:&Value,observations:&[Value],memory:u64,c:&AtomicBool)->Result<Value>{
+    fit_confirmed_continual(model,base,None,language_model,observations,memory,c)
+}
+/// Continual acquisition keeps the active predecessor and its original,
+/// independently held observations separate from subsequent fitting.
+pub fn fit_confirmed_continual(model:&StructureModel,base:&Bank,incumbent:Option<&Bank>,language_model:&Value,observations:&[Value],memory:u64,c:&AtomicBool)->Result<Value>{
     validate_bank(model,base)?;
+    let parent=incumbent.unwrap_or(base);validate_bank(model,parent)?;
     if observations.len()<3{return Ok(json!({"state":"awaiting-independent-evidence","confirmationCount":observations.len(),"canonicalWrite":false,"candidateActivationAuthorized":false}));}
-    let mut authored=BTreeSet::new();let mut original_texts=BTreeSet::new();
+    let mut authored=BTreeSet::new();let mut original_texts=BTreeSet::new();let mut all=BTreeMap::new();
     for row in observations{cancelled(c)?;let(source,confirmation,original)=confirmed_identity(row,model)?;
-        if !authored.insert(source)||!authored.insert(confirmation)||!original_texts.insert(original){
+        if !authored.insert(source.clone())||!authored.insert(confirmation)||!original_texts.insert(original){
             return Err("E_SEMANTIC_FRAME: distinct authored fit and held confirmations required".into());
-        }
+        }all.insert(source,row);
     }
-    let last=observations.last().unwrap();let fit=&observations[..observations.len()-1];
-    let mut candidate=base.clone();let mut sources=BTreeSet::new();let prior_ids=base.frames.iter().map(|frame|frame.id.clone()).collect::<BTreeSet<_>>();let mut additions=0usize;let mut unresolved=0usize;
-    for row in fit{cancelled(c)?;if let Some(frame)=confirmed_frame(model,base,language_model,row,memory,c)?{
+    let mut protected=BTreeSet::<String>::new();
+    if let Some(bank)=incumbent{
+        if bank.independent_selection["independentTransferPassed"]!=true{return Err("E_SCOPE: continual predecessor lacks independent transfer".into());}
+        protected.extend(bank.independent_selection["protectedHeldSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+        if let Some(previous)=bank.independent_selection["heldSource"].as_str(){protected.insert(previous.to_owned());}
+        if protected.iter().any(|id|!all.contains_key(id)){return Err("E_SCOPE: original retained independent assessment source unavailable".into());}
+    }
+    let Some(last)=observations.iter().rev().find(|row|row["originalSource"].as_str().is_some_and(|id|!protected.contains(id)))else{return Ok(json!({"state":"awaiting-independent-evidence","canonicalWrite":false}));};
+    let latest=text(last,"originalSource")?;
+    let prior_roots=parent.frames.iter().flat_map(|frame|frame.source_roots.iter().chain(frame.source_works.iter())).filter(|id|authored.contains(*id)).cloned().collect::<BTreeSet<_>>();
+    // Never use an incumbent training example as fresh held evidence.
+    if prior_roots.contains(latest){return Ok(json!({"state":"awaiting-independent-evidence","canonicalWrite":false,"assessment":{"independentTransferPassed":false,"reason":"no-untouched-new-held-observation"}}));}
+    let fit=observations.iter().filter(|row|row["originalSource"].as_str().is_some_and(|id|id!=latest&&!protected.contains(id)&&!prior_roots.contains(id))).collect::<Vec<_>>();
+    if fit.is_empty(){return Ok(json!({"state":"awaiting-independent-evidence","canonicalWrite":false,"assessment":{"independentTransferPassed":false,"reason":"need-new-disjoint-fit-observation"}}));}
+    let mut candidate=parent.clone();let mut sources=prior_roots.clone();let prior_ids=parent.frames.iter().map(|frame|frame.id.clone()).collect::<BTreeSet<_>>();let mut additions=0usize;let mut unresolved=0usize;
+    for row in &fit{cancelled(c)?;if let Some(frame)=confirmed_frame(model,parent,language_model,row,memory,c)?{
         sources.extend(frame.source_roots.iter().cloned());
         if prior_ids.contains(&frame.id){continue;}
         if let Some(known)=candidate.frames.iter_mut().find(|known|known.id==frame.id){known.source_roots.extend(frame.source_roots);known.source_works.extend(frame.source_works);}
         else{candidate.frames.push(frame);additions+=1;}
     }else{unresolved+=1;}}
     candidate.frames.sort_by(|a,b|a.id.cmp(&b.id));candidate.fit_observations+=fit.len();candidate.unresolved_observations+=unresolved;
-    candidate.independent_selection=json!({"predecessorRevision":base.revision,"heldSelectionPending":true,"fitConfirmedCount":fit.len(),"newFrames":additions,"canonicalWrite":false});
+    candidate.independent_selection=json!({"predecessorRevision":parent.revision,"heldSelectionPending":true,"fitConfirmedCount":fit.len(),"newFrames":additions,"canonicalWrite":false});
     candidate=sealed(candidate)?;
-    let(_,_,original)=confirmed_identity(last,model)?;let graph=analyze(model,&original,memory,c)?;
-    let baseline=top_meaning(&joint_hypotheses(model,base,language_model,&original,&graph,&Value::Null,&[],&BTreeSet::new(),memory,c)?);
-    let revised=top_meaning(&joint_hypotheses(model,&candidate,language_model,&original,&graph,&Value::Null,&[],&sources,memory,c)?);
-    let target=&last["meaning"];let baseline_exact=baseline.as_ref()==Some(target);let revised_exact=revised.as_ref()==Some(target);
-    let passed=additions>0&&revised_exact&&!baseline_exact;
-    let assessment=json!({"predecessorRevision":base.revision,"fitConfirmedCount":fit.len(),"fitSources":sources,"heldSource":last["originalSource"],"heldConfirmationSource":last["confirmationSource"],"baselineExact":baseline_exact,"candidateExact":revised_exact,"newFrames":additions,"candidateHeldParametersUpdated":false,"heldSemanticHypothesisTransferOnly":true,"independentOriginalSurfaceReplay":false,"priorFramesPreserved":true,"independentTransferPassed":passed,"generalUnderstandingQualified":false,"canonicalWrite":false});
+    let assess=|row:&Value|->Result<(bool,bool)>{cancelled(c)?;let(_,_,original)=confirmed_identity(row,model)?;let graph=analyze(model,&original,memory,c)?;
+        let baseline=top_meaning(&joint_hypotheses(model,parent,language_model,&original,&graph,&Value::Null,&[],&prior_roots,memory,c)?);
+        let revised=top_meaning(&joint_hypotheses(model,&candidate,language_model,&original,&graph,&Value::Null,&[],&sources,memory,c)?);
+        Ok((baseline.as_ref()==Some(&row["meaning"]),revised.as_ref()==Some(&row["meaning"])))
+    };
+    let(baseline_exact,revised_exact)=assess(last)?;
+    let mut regressions=vec![];let mut previous=vec![];
+    for id in &protected{let (before,after)=assess(all[id])?;
+        if !after{regressions.push(id.clone());}previous.push(json!({"source":id,"predecessorExact":before,"candidateExact":after}));
+    }
+    let passed=additions>0&&revised_exact&&!baseline_exact&&regressions.is_empty();
+    protected.insert(latest.to_owned());
+    let assessment=json!({"predecessorRevision":parent.revision,"fitConfirmedCount":fit.len(),"fitSources":sources,"heldSource":last["originalSource"],"heldConfirmationSource":last["confirmationSource"],"protectedHeldSources":protected,"priorIndependentAssessment":previous,"regressions":regressions,"baselineExact":baseline_exact,"candidateExact":revised_exact,"newFrames":additions,"candidateHeldParametersUpdated":false,"heldSemanticHypothesisTransferOnly":true,"independentOriginalSurfaceReplay":false,"priorFramesPreserved":true,"independentTransferPassed":passed,"generalUnderstandingQualified":false,"canonicalWrite":false});
     if passed{candidate.independent_selection=assessment.clone();candidate=sealed(candidate)?;}
     Ok(json!({"state":if passed{"local-candidate-assessed"}else{"retained-prior"},"assessment":assessment,"candidate":if passed{json!(candidate)}else{Value::Null},"canonicalWrite":false,"candidateActivationAuthorized":false,"externalEffectsAuthorized":false}))
 }

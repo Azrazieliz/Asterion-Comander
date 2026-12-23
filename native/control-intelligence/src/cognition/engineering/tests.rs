@@ -1238,3 +1238,20 @@ fn original_groovy_gradle_configuration_binds_android_manifest_source_without_bu
     let mut migrated=Value::Null;for _ in 0..100{let r=execute_cancelable(&legacy,&stop()).unwrap();if r["complete"]==true{migrated=r;break;}legacy["checkpoint"]=r["checkpoint"].clone();}
     assert_eq!(migrated["snapshotDigest"],indexed["snapshotDigest"]);assert!(migrated["progress"]["gradleUnitsReindexed"].as_u64().unwrap()>0);assert_eq!(migrated["links"],indexed["links"]);
 }
+
+#[test]
+fn kotlin_original_mutable_local_transition_is_typed_and_scope_bound(){
+    let snapshot=json!({"repositoryId":"owner/kotlin-local-state","revision":"exact","files":[
+        {"path":"State.kt","source":"package app\nfun next(current: Int, delta: Int): Int { var total: Int = current; total += delta; total = total * 2; return total }\nfun title(prefix: String): String { var label = prefix; label += \" ready\"; return label }\nfun invalid(n: Int): Int { val x = n; x = 1; return x }\nfun invalidBranch(n: Int): Int { var x = n; return if (n > 0) { x = 2; x } else x }"}
+    ]});
+    let entry=|symbol:&str,types:Value|json!({"language":"kotlin","path":"State.kt","symbol":symbol,"parameterTypes":types});
+    let execute=|entry:Value,input:Value|{let mut q=json!({"operation":"cognition.engineering.repository.execute_workflow","snapshot":snapshot,"entry":entry,"input":input,"grant":{"steps":128,"memoryBytes":256<<20}});for _ in 0..100{let result=execute_cancelable(&q,&stop()).unwrap();if result["complete"]==true{return result;}q["checkpoint"]=result["checkpoint"].clone();}panic!("Kotlin local state did not settle")};
+    for (target,data,want) in [
+        (entry("next",json!(["Int","Int"])),json!({"current":5,"delta":3}),json!(16)),
+        (entry("next",json!(["Int","Int"])),json!({"current":2147483647,"delta":1}),json!(0)),
+        (entry("title",json!(["String"])),json!({"prefix":"Nexus"}),json!("Nexus ready"))
+    ]{let actual=execute(target,data);assert_eq!(actual["state"],"repository-computed","{actual}");assert_eq!(actual["result"],want);}
+    for symbol in ["invalid","invalidBranch"]{
+        assert!(execute_cancelable(&json!({"operation":"cognition.engineering.repository.import","snapshot":snapshot,"entry":entry(symbol,json!(["Int"]))}),&stop()).is_err());
+    }
+}

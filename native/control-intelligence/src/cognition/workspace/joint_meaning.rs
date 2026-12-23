@@ -209,7 +209,8 @@ pub(super) fn advance_source_learning(s:&mut Interaction,grant:&Value,cancel:&At
     if available<control_language_structure::embedded::required_memory(){s.blocker=json!({"kind":"memory","minimumMemoryBytes":reserve.saturating_add(control_language_structure::embedded::required_memory())});return Ok(());}
     let structure=control_language_structure::embedded::model(available)?;
     let base=control_language_structure::embedded_meaning::bank(structure)?;
-    match control_language_structure::meaning::fit_confirmed(structure,base,&s.model,&rows,available,cancel){
+    let incumbent=s.learning.source_semantic.active_bank(&s.model["revision"]);
+    match control_language_structure::meaning::fit_confirmed_continual(structure,base,incumbent,&s.model,&rows,available,cancel){
         Ok(receipt)=>{
             let feedback=&mut s.learning.source_semantic;feedback.assessed_distinct=rows.len();feedback.pending_source_fit=false;
             feedback.assessment=receipt["assessment"].clone();
