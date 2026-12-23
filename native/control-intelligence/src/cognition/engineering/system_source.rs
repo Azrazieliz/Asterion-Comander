@@ -44,7 +44,10 @@ fn entity_source(package:&str,entity:&system_contract::Entity)->Result<String,St
  out.push_str("    return row;}\n}\n");Ok(out)
 }
 pub(super) fn construct(q:&Value,c:&AtomicBool)->Result<Value,String>{
- let(spec,body)=system_contract::read_reviewed(q,c)?;
+ let(spec,body)=match system_contract::read_reviewed(q,c)?{
+  system_contract::Reviewed::Ready(spec,body)=>(spec,body),
+  system_contract::Reviewed::NeedMemory(needed)=>return Ok(json!({"state":"suspended","complete":false,"blocker":{"kind":"memory","minimumMemoryBytes":needed,"requestBasis":"exact original complete-system contract replay"},"publicationAuthorized":false,"externalEffectsAuthorized":false})),
+ };
  if body["platform"]["state"]!="original-platform-source-derived"{return Ok(json!({"state":"system-contract-ready-platform-source-required","designDigest":q["design"]["designDigest"],"publicationAuthorized":false,"externalEffectsAuthorized":false}));}
  if let Some(snapshot)=q.get("snapshot").filter(|v|v.is_object()){
   let files=snapshot["files"].as_array().ok_or("E_PRODUCT: original platform source snapshot")?;
@@ -79,6 +82,27 @@ public final class Schema {{
   public final String kind,entity,field;
   Operation(String k,String e,String f){{kind=k;entity=e;field=f;}}
  }}
+ public static final class Binding {{
+  public final String parameter,entity,key;
+  Binding(String p,String e,String k){{parameter=p;entity=e;key=k;}}
+ }}
+ public static final class Guard {{
+  public final String kind,left,field,right;
+  Guard(String kind,String left,String field,String right){{this.kind=kind;this.left=left;this.field=field;this.right=right;}}
+ }}
+ public static final class Effect {{
+  public final String kind,reference,field,operand;
+  Effect(String kind,String reference,String field,String operand){{this.kind=kind;this.reference=reference;this.field=field;this.operand=operand;}}
+ }}
+ public static final class Workflow {{
+  public final String name;public final Map<String,Field> inputs;public final Map<String,Binding> bindings;public final List<Guard> guards;public final List<Effect> effects;
+  Workflow(String n,Field[] fields,Binding[] refs,Guard[] g,Effect[] e){{
+   name=n;LinkedHashMap<String,Field> m=new LinkedHashMap<>();for(Field v:fields)m.put(v.name,v);inputs=Collections.unmodifiableMap(m);
+   LinkedHashMap<String,Binding> b=new LinkedHashMap<>();for(Binding v:refs)b.put(v.parameter,v);bindings=Collections.unmodifiableMap(b);
+   guards=Collections.unmodifiableList(java.util.Arrays.asList(g));effects=Collections.unmodifiableList(java.util.Arrays.asList(e));
+  }}
+ }}
+ public static final Map<String,Workflow> WORKFLOWS;
  public static final Map<String,Entity> ENTITIES;
  public static final List<Relation> RELATIONS;
  public static final List<Operation> OPERATIONS;
@@ -95,13 +119,21 @@ public final class Schema {{
  for r in &spec.relations{schema.push_str(&format!("  relations.add(new Relation({},{},{},{}));\n",java_string(&r.entity),java_string(&r.field),java_string(&r.target),java_string(&r.target_key)));}
  schema.push_str("  RELATIONS=Collections.unmodifiableList(relations);\n  ArrayList<Operation> operations=new ArrayList<>();\n");
  for op in &spec.operations{schema.push_str(&format!("  operations.add(new Operation({},{},{}));\n",java_string(&op.kind),java_string(&op.entity),op.field.as_ref().map(|v|java_string(v)).unwrap_or("null".into())));}
- schema.push_str("  OPERATIONS=Collections.unmodifiableList(operations);\n }\n public static boolean permits(String kind,String entity,String field){for(Operation op:OPERATIONS)if(op.kind.equals(kind)&&op.entity.equals(entity)&&java.util.Objects.equals(op.field,field))return true;return false;}\n public static JSONObject normalize(String entity,JSONObject row)throws Exception{switch(entity){\n");
+ schema.push_str("  OPERATIONS=Collections.unmodifiableList(operations);\n  LinkedHashMap<String,Workflow> workflows=new LinkedHashMap<>();\n");
+ for f in spec.workflows.values(){
+  let fields=f.inputs.values().map(|v|format!("new Field({},{},false)",java_string(&v.name),java_string(&v.kind))).collect::<Vec<_>>();
+  let bindings=f.bindings.values().map(|b|format!("new Binding({},{},{})",java_string(&b.parameter),java_string(&b.entity),java_string(&b.key))).collect::<Vec<_>>();
+  let guards=f.guards.iter().map(|g|format!("new Guard({},{},{},{})",java_string(&g.kind),java_string(&g.left),g.field.as_ref().map(|v|java_string(v)).unwrap_or("null".into()),g.right.as_ref().map(|v|java_string(v)).unwrap_or("null".into()))).collect::<Vec<_>>();
+  let effects=f.effects.iter().map(|e|format!("new Effect({},{},{},{})",java_string(&e.kind),java_string(&e.reference),java_string(&e.field),java_string(&e.operand))).collect::<Vec<_>>();
+  schema.push_str(&format!("  workflows.put({}, new Workflow({},new Field[]{{{}}},new Binding[]{{{}}},new Guard[]{{{}}},new Effect[]{{{}}}));\n",java_string(&f.name),java_string(&f.name),fields.join(","),bindings.join(","),guards.join(","),effects.join(",")));
+ }
+ schema.push_str("  WORKFLOWS=Collections.unmodifiableMap(workflows);\n }\n public static boolean permits(String kind,String entity,String field){for(Operation op:OPERATIONS)if(op.kind.equals(kind)&&op.entity.equals(entity)&&java.util.Objects.equals(op.field,field))return true;return false;}\n public static JSONObject normalize(String entity,JSONObject row)throws Exception{switch(entity){\n");
  for name in spec.entities.keys(){schema.push_str(&format!("  case {}: return {}.from(row).toJson();\n",java_string(name),type_label(name)));}
  schema.push_str("  default: throw new IllegalArgumentException(\"unknown entity codec\");\n }}\n}\n");
  files.push(unit(&format!("{base}/Schema.java"),schema,"runtime-domain-contract"));
  let sources=[("DomainEngine.java",include_str!("system_runtime/DomainEngine.java"),"state-transition-engine"),
  ("Store.java",include_str!("system_runtime/Store.java"),"persistence-interface"),("MemoryStore.java",include_str!("system_runtime/MemoryStore.java"),"in-memory-store"),
- ("SystemService.java",include_str!("system_runtime/SystemService.java"),"transaction-execution-service"),("MainActivity.java",include_str!("system_runtime/MainActivity.java"),"source-derived-android-interface")];
+ ("WorkflowEngine.java",include_str!("system_runtime/WorkflowEngine.java"),"source-derived-business-workflow-engine"),("SystemService.java",include_str!("system_runtime/SystemService.java"),"transaction-execution-service"),("MainActivity.java",include_str!("system_runtime/MainActivity.java"),"source-derived-android-interface")];
  for (name,src,role)in sources{files.push(unit(&format!("{base}/{name}"),src.replace("__PACKAGE__",&package),role));}
  // MainActivity uses the durable-store type in the common source shape. Its
  // activation is entirely driven by the reviewed persistence requirement.
@@ -115,6 +147,7 @@ public final class Schema {{
  let assessment_plan=json!({"schema":"asterion.control.spec-derived-end-to-end-assessment-plan/1","designDigest":fingerprint,"scenarioSuite":body["scenarioSuite"],"oracleSource":"original reviewed executable state contract","generatedImplementationUsedAsOracle":false,"caseOrigin":"specification-derived, not independently authored original observations","requiredChecks":["compile-domain-source","compile-android-interface","execute-all-prospective-workflows","restart-durable-state","verify-transaction-failure-preserves-state","build-isolated-android-app","run-on-android"],"assessmentExecuted":false});
  let report=json!({"schema":"asterion.control.complete-system-source-draft/1","state":"isolated-interconnected-system-source-constructed","designDigest":fingerprint,"namespace":package,"architecture":body["architecture"],"files":files,"sourceDigest":digest("control.system.draft-files",&json!(files))?,"assessmentPlan":assessment_plan,
  "complete":true,"objectiveComplete":false,"originalSnapshotModified":false,"buildExecutionObserved":false,"androidDeviceExecuted":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"generalEngineeringQualified":false});
- let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);if resident_bytes(&report)?.saturating_mul(2)>memory{return Err("E_RESOURCE: isolated system source draft".into());}
+ let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let needed=resident_bytes(&report)?.saturating_mul(2);
+ if needed>memory{return Ok(json!({"state":"suspended","complete":false,"blocker":{"kind":"memory","minimumMemoryBytes":needed,"requestBasis":"measured isolated generated source and prospective scenario evidence"},"publicationAuthorized":false,"externalEffectsAuthorized":false}));}
  Ok(report)
 }

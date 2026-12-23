@@ -1699,3 +1699,26 @@ fn unsupported_original_system_requirements_are_not_silently_removed(){
     assert_eq!(result["body"]["specification"]["unresolved"][0]["text"],"Automatically predict future weather");
     assert_eq!(result["body"]["scenarioSuite"],json!([]));
 }
+
+#[test]
+fn original_cross_entity_workflow_derives_atomic_multi_record_business_behavior(){
+    let idea="Build an Android app. Each inventory has a unique string id and an integer available. Each order has a unique string id, an integer reserved and a string inventoryId. Each order inventoryId references inventory id. Create and update and list inventories. Create and update and list orders. Workflow reserve takes string stockId, string orderId and integer amount. Reserve stockId references inventory id. Reserve orderId references order id. Require reserve amount positive. Require reserve stockId available at least amount. Require reserve orderId inventoryId equals stockId. On reserve subtract amount from stockId available. On reserve add amount to orderId reserved. Persist all records across restarts.";
+    let original_platform=json!({"sourceRoot":"original-platform-requirements","rootBuild":{"path":"build.gradle","source":"plugins { id 'com.android.application' version '9.4.0' apply false }"},"appBuild":{"path":"app/build.gradle","source":"android { compileSdk { version = release(37) { minorApiLevel = 2 } } defaultConfig { minSdk 29; targetSdk 35 } }"}});
+    let q=json!({"operation":"cognition.engineering.system.design","idea":idea,"sourceRoot":"original-cross-entity-workflow-idea","platformSource":original_platform,"grant":{"memoryBytes":128<<20}});
+    let design=execute_cancelable(&q,&stop()).unwrap();
+    assert_eq!(design["state"],"executable-system-contract-proposed","{}",design["body"]["specification"]["unresolved"]);
+    let body=&design["body"];let workflow=&body["specification"]["workflows"]["reserve"];
+    assert_eq!(workflow["bindings"].as_object().unwrap().len(),2);assert_eq!(workflow["guards"].as_array().unwrap().len(),3);assert_eq!(workflow["effects"].as_array().unwrap().len(),2);
+    assert_eq!(body["architecture"]["components"].as_array().unwrap().len(),6);
+    let suite=body["scenarioSuite"].as_array().unwrap();assert_eq!(suite.len(),7);
+    let steps=suite.iter().flat_map(|case|case["steps"].as_array().unwrap()).collect::<Vec<_>>();
+    let successful=steps.iter().find(|r|r["command"]["workflow"]=="reserve"&&r["expected"]["ok"]==true).expect("successful cross-entity workflow");
+    assert_eq!(successful["changedEntities"],json!(["inventory","order"]));
+    assert_ne!(successful["stateBeforeSha256"],successful["stateAfterSha256"]);
+    let overflow=steps.iter().find(|r|r["command"]["workflow"]=="reserve"&&r["expected"]["error"]=="integer-overflow").expect("transaction-level arithmetic boundary");
+    assert_eq!(overflow["stateBeforeSha256"],overflow["stateAfterSha256"]);assert_eq!(overflow["changedEntities"],json!([]));
+    assert!(steps.iter().any(|r|r["command"]["workflow"]=="reserve"&&r["expected"]["error"]=="workflow-precondition"));
+    let draft=execute_cancelable(&json!({"operation":"cognition.engineering.system.construct","design":design,"ownerApprovedDesign":true,"grant":{"memoryBytes":128<<20}}),&stop()).unwrap();
+    assert!(draft["files"].as_array().unwrap().iter().any(|r|r["role"]=="source-derived-business-workflow-engine"));
+    assert_eq!(draft["publicationAuthorized"],false);
+}

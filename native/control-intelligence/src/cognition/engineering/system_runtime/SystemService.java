@@ -10,7 +10,7 @@ public final class SystemService {
             try{JSONObject reloaded=store.load();DomainEngine.validateSnapshot(reloaded);state=reloaded;return DomainEngine.success().put("restarted",true);}
             catch(Exception failure){return DomainEngine.error("persistence-failed");}
         }
-        DomainEngine.Result result=DomainEngine.transition(state,command);
+        DomainEngine.Result result="workflow".equals(command.optString("action"))?WorkflowEngine.transition(state,command):DomainEngine.transition(state,command);
         if(result.changed){
             try{store.commit(result.state);}catch(Exception failure){return DomainEngine.error("persistence-failed");}
             state=result.state;

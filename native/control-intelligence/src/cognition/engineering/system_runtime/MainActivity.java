@@ -14,7 +14,7 @@ import java.util.Map;
 public final class MainActivity extends Activity {
     private SystemService service;private Spinner entities,actions;private LinearLayout fields;private TextView output;
     private final Map<String,EditText> inputs=new LinkedHashMap<>();private final Map<String,CheckBox> optional=new LinkedHashMap<>();
-    private final ArrayList<Schema.Operation> available=new ArrayList<>();private Schema.Operation current;
+    private final ArrayList<Schema.Operation> available=new ArrayList<>();private final ArrayList<Schema.Workflow> workflows=new ArrayList<>();private Schema.Operation current;private Schema.Workflow currentWorkflow;
     @Override public void onCreate(Bundle state){
         super.onCreate(state);ScrollView scroll=new ScrollView(this);LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(24,24,24,24);scroll.addView(panel);setContentView(scroll);
         TextView heading=new TextView(this);heading.setText("Domain workspace");heading.setTextSize(24);panel.addView(heading);
@@ -23,15 +23,18 @@ public final class MainActivity extends Activity {
         Button run=new Button(this);run.setText("Execute");panel.addView(run);output=new TextView(this);output.setTextIsSelectable(true);panel.addView(output);
         try{service=new SystemService(Schema.PERSISTENT?new FileStore(new File(getFilesDir(),"domain-state.json")):new MemoryStore());}
         catch(Exception e){output.setText("Could not initialize domain state: "+e.getMessage());run.setEnabled(false);return;}
-        entities.setAdapter(adapter(new ArrayList<>(Schema.ENTITIES.keySet())));
+        ArrayList<String> groups=new ArrayList<>(Schema.ENTITIES.keySet());if(!Schema.WORKFLOWS.isEmpty())groups.add("Workflows");entities.setAdapter(adapter(groups));
         entities.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int pos,long id){updateActions();}});
-        actions.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int pos,long id){if(pos>=0&&pos<available.size()){current=available.get(pos);showFields();}}});
+        actions.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int pos,long id){if("Workflows".equals(entities.getSelectedItem())){if(pos>=0&&pos<workflows.size()){currentWorkflow=workflows.get(pos);current=null;showFields();}}else if(pos>=0&&pos<available.size()){current=available.get(pos);currentWorkflow=null;showFields();}}});
         run.setOnClickListener(v->run());updateActions();
     }
     private ArrayAdapter<String> adapter(ArrayList<String> values){ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,values);a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);return a;}
     private void updateActions(){
-        available.clear();current=null;fields.removeAllViews();Object selected=entities.getSelectedItem();if(selected==null)return;
-        ArrayList<String> labels=new ArrayList<>();for(Schema.Operation op:Schema.OPERATIONS)if(op.entity.equals(selected.toString())){available.add(op);labels.add(op.kind+(op.field==null?"":" by "+op.field));}
+        available.clear();workflows.clear();current=null;currentWorkflow=null;fields.removeAllViews();Object selected=entities.getSelectedItem();if(selected==null)return;
+        ArrayList<String> labels=new ArrayList<>();
+        if("Workflows".equals(selected.toString())){for(Schema.Workflow workflow:Schema.WORKFLOWS.values()){workflows.add(workflow);labels.add(workflow.name);}
+            actions.setAdapter(adapter(labels));if(!workflows.isEmpty()){currentWorkflow=workflows.get(0);showFields();}return;}
+        for(Schema.Operation op:Schema.OPERATIONS)if(op.entity.equals(selected.toString())){available.add(op);labels.add(op.kind+(op.field==null?"":" by "+op.field));}
         actions.setAdapter(adapter(labels));if(!available.isEmpty()){current=available.get(0);showFields();}
     }
     private void field(String slot,Schema.Field field,boolean patch){
@@ -42,7 +45,7 @@ public final class MainActivity extends Activity {
         fields.addView(text);inputs.put(slot,text);
     }
     private void showFields(){
-        fields.removeAllViews();inputs.clear();optional.clear();if(current==null)return;
+        fields.removeAllViews();inputs.clear();optional.clear();if(currentWorkflow!=null){for(Schema.Field f:currentWorkflow.inputs.values())field("value:"+f.name,f,false);return;}if(current==null)return;
         Schema.Entity e=Schema.ENTITIES.get(current.entity);
         if(current.kind.equals("create"))for(Schema.Field f:e.fields.values())field("value:"+f.name,f,false);
         else if(current.kind.equals("update")){field("key",e.fields.get(e.key),false);for(Schema.Field f:e.fields.values())if(!f.name.equals(e.key))field("value:"+f.name,f,true);}
@@ -55,8 +58,13 @@ public final class MainActivity extends Activity {
         return input;
     }
     private void run(){
-        if(current==null||service==null)return;
+        if(current==null&&currentWorkflow==null||service==null)return;
         try{
+            if(currentWorkflow!=null){JSONObject values=new JSONObject();for(Map.Entry<String,EditText> item:inputs.entrySet()){
+                String name=item.getKey().substring("value:".length());values.put(name,typed(currentWorkflow.inputs.get(name),item.getValue().getText().toString()));}
+                JSONObject result=service.execute(new JSONObject().put("action","workflow").put("workflow",currentWorkflow.name).put("values",values));
+                output.setText(result.toString(2)+"\n\nCurrent state:\n"+service.snapshot().toString(2));return;}
+
             Schema.Entity entity=Schema.ENTITIES.get(current.entity);JSONObject request=new JSONObject().put("action",current.kind).put("entity",current.entity);JSONObject values=new JSONObject();
             for(Map.Entry<String,EditText> item:inputs.entrySet()){
                 String slot=item.getKey(),raw=item.getValue().getText().toString();

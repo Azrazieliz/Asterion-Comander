@@ -1,0 +1,162 @@
+{
+  "actualInterfaces": {
+    "cross-entity-workflow-compact": {
+      "actualNativeKernel": true,
+      "exitCode": 0,
+      "nativeLibrarySha256": "2153946bfbbe3f869479cc6daff959ec32ca77eb5a924a4977cdaf450e976e11",
+      "sourcesUnchangedDuringExecution": true,
+      "stdout": "{\"androidDeviceExecuted\":false,\"checks\":10,\"scope\":\"natural-language interconnected system contract and isolated Android source construction\",\"actualNativeKernel\":true,\"ok\":true}\n"
+    },
+    "system-compact-base": {
+      "actualNativeKernel": true,
+      "exitCode": 0,
+      "nativeLibrarySha256": "2153946bfbbe3f869479cc6daff959ec32ca77eb5a924a4977cdaf450e976e11",
+      "sourcesUnchangedDuringExecution": true,
+      "stdout": "{\"androidDeviceExecuted\":false,\"checks\":10,\"scope\":\"natural-language interconnected system contract and isolated Android source construction\",\"actualNativeKernel\":true,\"ok\":true}\n"
+    }
+  },
+  "basicSystemRegressionHostAssessment": {
+    "actualDurableReopens": 161,
+    "androidApkBuilt": false,
+    "androidDeviceExecuted": false,
+    "androidInterfaceCompiledAgainstSdk": true,
+    "casesDerivedFromReviewedSpec": true,
+    "checks": 892,
+    "dependencies": {
+      "../control-android-compile-inputs/android.jar": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+      "/tmp/control-json.jar": "3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796"
+    },
+    "designDigest": "a2db284a756a9ad6e8e03f078577f9ea5fb9a59e09fc5927b6acc59ce93ddcf6",
+    "domainCompiledAndExecuted": true,
+    "generalEngineeringQualified": false,
+    "generatedFiles": 14,
+    "independentCompoundStoreFailureChecked": false,
+    "independentStoreFailureChecked": true,
+    "independentlyAuthoredCases": false,
+    "negativeCases": 84,
+    "ok": true,
+    "scenarios": 7,
+    "schema": "asterion.control.generated-system-host-assessment/1",
+    "sourceDigest": "a9116b2bdefb83802655876c7fe8846b825edf012c55031847a4dea209206eb4",
+    "sourcePins": {
+      "app/build.gradle": "cbc507418b0aa7319122207535645c9adf50a783e30fdc87f16fb60bede21779",
+      "app/src/main/AndroidManifest.xml": "d824925ef9d4e4e80d7ea44c473f3e3e09ccf983e7f01448d2de021a0df7e542",
+      "app/src/main/java/com/asterion/generated/pa2db284a756a/DomainEngine.java": "32c7121d464f490d66504d84c6f5d7e694c650864d27551d2a52783512195770",
+      "app/src/main/java/com/asterion/generated/pa2db284a756a/DomainProject.java": "ada411a1e0a4afeec59c322fb8e2ddea0e75d86142cad481f81b80b3695d174a",
+      "app/src/main/java/com/asterion/generated/pa2db284a756a/DomainTask.java": "da91d92f2e362e2f21befbc2fac6e12239043d4257b766e6c1099e9a75fc4a4b",
+      "app/src/main/java/com/asterion/generated/pa2db284a756a/FileStore.java": "a08ec7535af6f9b1c005c09401a887a565c181923c390c9584d87d5fe134ae09",
+      "app/src/main/java/com/asterion/generated/pa2db284a756a/MainActivity.java": "e2ea0602d68a6e20d2c38a238382242a0e0169c8ad9081ff7079f4af837c7309",
+      "app/src/main/java/com/asterion/generated/pa2db284a756a/MemoryStore.java": "c7dff478142f3d1fb9d899106b65353c975d9b828749fa18e640adbec603306a",
+      "app/src/main/java/com/asterion/generated/pa2db284a756a/Schema.java": "31641071118ef0c73aab928d5d97aaf7fa79883fd4a9d69f3323a9c6ef47c9d4",
+      "app/src/main/java/com/asterion/generated/pa2db284a756a/Store.java": "affe4d90243be825b4d788002c88dc3dceb12346ee818baa76600b3513c534f8",
+      "app/src/main/java/com/asterion/generated/pa2db284a756a/SystemService.java": "9439ee98dad6d4e41d29f36b3a411514e64fcc56a879569f2eaa452d263d9f2b",
+      "app/src/main/java/com/asterion/generated/pa2db284a756a/WorkflowEngine.java": "d8ae42a75f399656bfc977a77006d6ca764c1cf1117add35091442c8afa1f4ee",
+      "build.gradle": "0537c547218629772f95b8cc26803dfeca0e85b6d7ace78f42fd4af02dfc1162",
+      "settings.gradle": "763d86222c8849986c2eeb4d926d9324962dd29acff90ce99a57b8fec09bf8ce"
+    },
+    "sourceUnchangedDuringVerification": true,
+    "workflowSteps": 161
+  },
+  "generatedWorkflowHostAssessment": {
+    "actualDurableReopens": 217,
+    "androidApkBuilt": false,
+    "androidDeviceExecuted": false,
+    "androidInterfaceCompiledAgainstSdk": true,
+    "casesDerivedFromReviewedSpec": true,
+    "checks": 1202,
+    "dependencies": {
+      "../control-android-compile-inputs/android.jar": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+      "/tmp/control-json.jar": "3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796"
+    },
+    "designDigest": "c48b92c4f9da1144b3f31802597dcd9ef9a30835139fd913896a43bd060a273a",
+    "domainCompiledAndExecuted": true,
+    "generalEngineeringQualified": false,
+    "generatedFiles": 14,
+    "independentCompoundStoreFailureChecked": true,
+    "independentStoreFailureChecked": true,
+    "independentlyAuthoredCases": false,
+    "negativeCases": 112,
+    "ok": true,
+    "scenarios": 7,
+    "schema": "asterion.control.generated-system-host-assessment/1",
+    "sourceDigest": "a40ab299860a68a303d75d9ce9c832c9ac3b117bb608c4102a3d44934dc39665",
+    "sourcePins": {
+      "app/build.gradle": "ba04f531e621cd13aadcce037f9dc04c303dabfdda0c5831427b4795d6d27d69",
+      "app/src/main/AndroidManifest.xml": "b419d5dc78bbb0a8d20c44f9c8d5c2fb143721ca6edce66e4310a8083a050894",
+      "app/src/main/java/com/asterion/generated/pc48b92c4f9da/DomainEngine.java": "863a70e60a0d5d608643d73d45211af9d773b57610e114535febb0780c974bfc",
+      "app/src/main/java/com/asterion/generated/pc48b92c4f9da/DomainInventory.java": "ff94e5e28b4d59a24db8f7f187899f4e0bfc1ebd631810d09fd92c9c236d01d8",
+      "app/src/main/java/com/asterion/generated/pc48b92c4f9da/DomainOrder.java": "3ff80137a189b1c2f1f7954a90309674a59d6efcfcf364d0a7219289ca887e9b",
+      "app/src/main/java/com/asterion/generated/pc48b92c4f9da/FileStore.java": "c0b5b7fdff190cee1cd0d9506290f730fa5e7273e80cd12bb5a230aac9e5237e",
+      "app/src/main/java/com/asterion/generated/pc48b92c4f9da/MainActivity.java": "95ca7cd62c11efd40a930fd9239739c2b7014bbfcc3f9b04ebb6a1fce209d5a6",
+      "app/src/main/java/com/asterion/generated/pc48b92c4f9da/MemoryStore.java": "895d860e3d8b13bc1201c39df5f1b0392da4fd824d360b9c0f1dd321ea4e51ff",
+      "app/src/main/java/com/asterion/generated/pc48b92c4f9da/Schema.java": "d8df962578c753fc943fdcc00df4a58fa84c8b4d716fd63fde63e28303c18432",
+      "app/src/main/java/com/asterion/generated/pc48b92c4f9da/Store.java": "508ebdd1c82d1019294e41e5a809f95913eaa90a6f8db2c38a2596c40f1af2f5",
+      "app/src/main/java/com/asterion/generated/pc48b92c4f9da/SystemService.java": "14ba60b006ada45410fd77a1a75d6ba2e6dc551006d0e095e1b3dcf5d71b4b44",
+      "app/src/main/java/com/asterion/generated/pc48b92c4f9da/WorkflowEngine.java": "00a24178c81f0a438c62bf2e3d3a63e2d693d8299ef1669f4374dd9c2d5b400a",
+      "build.gradle": "0537c547218629772f95b8cc26803dfeca0e85b6d7ace78f42fd4af02dfc1162",
+      "settings.gradle": "763d86222c8849986c2eeb4d926d9324962dd29acff90ce99a57b8fec09bf8ce"
+    },
+    "sourceUnchangedDuringVerification": true,
+    "workflowSteps": 217
+  },
+  "generatedWorkflowUnsignedApkAssessment": {
+    "androidApkAssembled": true,
+    "androidBytecodeCompiled": true,
+    "androidDeviceExecuted": false,
+    "apkBytes": 15050,
+    "apkSha256": "17eeb906bd0951cf331b977f60302a1482d908907f7a5b72616eeef1fdb207ef",
+    "badging": "package: name='com.asterion.generated.pc48b92c4f9da' versionCode='1' versionName='1.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'\napplication: label='Domain workspace' icon=''\nlaunchable-activity: name='com.asterion.generated.pc48b92c4f9da.MainActivity'  label='' icon=''\nminSdkVersion:'29'\ntargetSdkVersion:'35'\nfeature-group: label=''\n  uses-feature: name='android.hardware.faketouch'\n  uses-implied-feature: name='android.hardware.faketouch' reason='default feature for all apps'\nmain\nsupports-screens: 'small' 'normal' 'large' 'xlarge'\nsupports-any-density: 'true'\nlocales:\ndensities:\n",
+    "designDigest": "c48b92c4f9da1144b3f31802597dcd9ef9a30835139fd913896a43bd060a273a",
+    "dexFiles": 1,
+    "generatedFiles": 14,
+    "package": "com.asterion.generated.pc48b92c4f9da",
+    "permissions": "package: com.asterion.generated.pc48b92c4f9da\n",
+    "publicationAuthorized": false,
+    "schema": "asterion.control.generated-system-unsigned-apk-assessment/1",
+    "sourceDigest": "a40ab299860a68a303d75d9ce9c832c9ac3b117bb608c4102a3d44934dc39665",
+    "sourcePins": {
+      "app/build.gradle": "ba04f531e621cd13aadcce037f9dc04c303dabfdda0c5831427b4795d6d27d69",
+      "app/src/main/AndroidManifest.xml": "b419d5dc78bbb0a8d20c44f9c8d5c2fb143721ca6edce66e4310a8083a050894",
+      "app/src/main/java/com/asterion/generated/pc48b92c4f9da/DomainEngine.java": "863a70e60a0d5d608643d73d45211af9d773b57610e114535febb0780c974bfc",
+      "app/src/main/java/com/asterion/generated/pc48b92c4f9da/DomainInventory.java": "ff94e5e28b4d59a24db8f7f187899f4e0bfc1ebd631810d09fd92c9c236d01d8",
+      "app/src/main/java/com/asterion/generated/pc48b92c4f9da/DomainOrder.java": "3ff80137a189b1c2f1f7954a90309674a59d6efcfcf364d0a7219289ca887e9b",
+      "app/src/main/java/com/asterion/generated/pc48b92c4f9da/FileStore.java": "c0b5b7fdff190cee1cd0d9506290f730fa5e7273e80cd12bb5a230aac9e5237e",
+      "app/src/main/java/com/asterion/generated/pc48b92c4f9da/MainActivity.java": "95ca7cd62c11efd40a930fd9239739c2b7014bbfcc3f9b04ebb6a1fce209d5a6",
+      "app/src/main/java/com/asterion/generated/pc48b92c4f9da/MemoryStore.java": "895d860e3d8b13bc1201c39df5f1b0392da4fd824d360b9c0f1dd321ea4e51ff",
+      "app/src/main/java/com/asterion/generated/pc48b92c4f9da/Schema.java": "d8df962578c753fc943fdcc00df4a58fa84c8b4d716fd63fde63e28303c18432",
+      "app/src/main/java/com/asterion/generated/pc48b92c4f9da/Store.java": "508ebdd1c82d1019294e41e5a809f95913eaa90a6f8db2c38a2596c40f1af2f5",
+      "app/src/main/java/com/asterion/generated/pc48b92c4f9da/SystemService.java": "14ba60b006ada45410fd77a1a75d6ba2e6dc551006d0e095e1b3dcf5d71b4b44",
+      "app/src/main/java/com/asterion/generated/pc48b92c4f9da/WorkflowEngine.java": "00a24178c81f0a438c62bf2e3d3a63e2d693d8299ef1669f4374dd9c2d5b400a",
+      "build.gradle": "0537c547218629772f95b8cc26803dfeca0e85b6d7ace78f42fd4af02dfc1162",
+      "settings.gradle": "763d86222c8849986c2eeb4d926d9324962dd29acff90ce99a57b8fec09bf8ce"
+    },
+    "sourceUnchangedDuringVerification": true,
+    "toolSha256": {
+      "aapt2": "7f0587c898f8401986b9c32385fb25d1ecea1e9007907376215f30f99c4894a9",
+      "android.jar": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+      "r8.jar": "8a66c15e50565c853fb5e975aba7e1ed4158ea7cfcdbffb99e7011bf2026c7b8"
+    },
+    "unsigned": true
+  },
+  "mobileResourceRegression": {
+    "actualReservationBytesAfter": 37333504,
+    "actualReservationBytesBefore": 37333504,
+    "afterConstructionAndHostChecksPassed": true,
+    "afterDesignState": "workshop-design-proposed",
+    "beforeExactNativeError": "E_RESOURCE: retained complete-system architecture/scenarios",
+    "beforeTaskStatus": "failed",
+    "mechanism": "prospective canonical state digests and exact changed entity sets replace repeated full state snapshots; renewable typed memory grant when genuinely insufficient",
+    "wholeStateOracleStillExecuted": true
+  },
+  "nativeTests": {
+    "failed": 0,
+    "ignored": 4,
+    "passed": 180
+  },
+  "originalRepositoryModifiedByGeneratedProduct": false,
+  "publicationAuthorizedForGeneratedProduct": false,
+  "schema": "asterion.control.cross-entity-system-engineering-evidence/1",
+  "scope": "Natural-language typed named multi-record workflow, source-derived guards and effects, cross-entity referential constraints, overflow and atomic rollback. Actual ordinary Chat, reviewed Work and approved isolated construction. Generated cases derived from executable requirement contract, not independently authored original observations. No device execution or final product qualification.",
+  "testedLocalSourceCommit": "6da6da3074909a34f1a7cc4d50845bf0db72e8d2",
+  "testedLocalSourceTree": "cda4cf05a5d46c0e7178f44acb2dde3d3971b17d"
+}

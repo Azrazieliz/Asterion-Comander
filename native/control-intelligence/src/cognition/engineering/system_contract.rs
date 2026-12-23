@@ -15,7 +15,7 @@ pub(super) struct Relation{pub entity:String,pub field:String,pub target:String,
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 pub(super) struct Operation{pub kind:String,pub entity:String,pub field:Option<String>,pub source:String}
 #[derive(Clone,Debug,Serialize,Deserialize)]
-pub(super) struct Spec{pub entities:BTreeMap<String,Entity>,pub relations:Vec<Relation>,pub operations:Vec<Operation>,pub persistent:bool,pub persistence_source:Option<String>,pub original_root:String,pub original_sha:String,pub requirements:Vec<Value>,pub unresolved:Vec<Value>}
+pub(super) struct Spec{pub entities:BTreeMap<String,Entity>,pub relations:Vec<Relation>,pub operations:Vec<Operation>,pub workflows:BTreeMap<String,super::system_workflows::Workflow>,pub persistent:bool,pub persistence_source:Option<String>,pub original_root:String,pub original_sha:String,pub requirements:Vec<Value>,pub unresolved:Vec<Value>}
 fn hash(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn ident(s:&str)->bool{!s.is_empty()&&s.chars().enumerate().all(|(i,c)|if i==0{c.is_ascii_alphabetic()}else{c.is_ascii_alphanumeric()||c=='_'})}
 fn words(s:&str)->Vec<String>{s.split(|c:char|!c.is_alphanumeric()&&c!='_').filter(|v|!v.is_empty()).map(str::to_lowercase).collect()}
@@ -68,7 +68,7 @@ fn operation_clause(w:&[String],entities:&BTreeMap<String,Entity>,source:&str)->
  }}Some(out)
 }
 pub(super) fn derive(original:&str,root:&str,c:&AtomicBool)->Result<Spec,String>{
- let mut spec=Spec{entities:BTreeMap::new(),relations:vec![],operations:vec![],persistent:false,persistence_source:None,original_root:root.into(),original_sha:hash(original),requirements:vec![],unresolved:vec![]};
+ let mut spec=Spec{entities:BTreeMap::new(),relations:vec![],operations:vec![],workflows:BTreeMap::new(),persistent:false,persistence_source:None,original_root:root.into(),original_sha:hash(original),requirements:vec![],unresolved:vec![]};
  let mut pending=vec![];
  for (a,b,text) in source_clauses(original){if c.load(Ordering::Acquire){return Err("E_CANCELLED: product system requirement".into());}
   let source=digest("control.system.original-requirement",&json!({"root":root,"start":a,"end":b,"text":text}))?;
@@ -76,9 +76,17 @@ pub(super) fn derive(original:&str,root:&str,c:&AtomicBool)->Result<Spec,String>
   if let Some(entity)=entity_declaration(&w,&source){
    if spec.entities.insert(entity.name.clone(),entity).is_some(){return Err("E_PRODUCT: conflicting original entity declarations".into());}
    spec.requirements.push(json!({"source":row,"role":"entity-schema"}));
+  }else if let Some(workflow)=super::system_workflows::declaration(&w,&source){
+   if spec.workflows.insert(workflow.name.clone(),workflow).is_some(){return Err("E_PRODUCT: conflicting original workflow declarations".into());}
+   spec.requirements.push(json!({"source":row,"role":"typed-workflow-contract"}));
   }else{pending.push((w,row,source));}
  }
+ pending.sort_by_key(|(w,_,_)|if w.len()==5&&w[2]=="references"&&spec.workflows.contains_key(&w[0]){0}else if w.first().is_some_and(|v|matches!(v.as_str(),"require"|"on")){2}else{1});
  for (w,row,source) in pending{if c.load(Ordering::Acquire){return Err("E_CANCELLED: product relation or operation".into());}
+  match super::system_workflows::attach(&w,&spec.entities,&mut spec.workflows,&source){
+   Ok(Some(role))=>{spec.requirements.push(json!({"source":row,"role":role}));continue;},
+   Ok(None)=>{},Err(error)=>{spec.unresolved.push(json!({"source":row,"reason":error}));continue;},
+  }
   let i=if w.first().is_some_and(|v|matches!(v.as_str(),"each"|"every"|"a"|"an")){1}else{0};
   if w.len()==i+5&&w.get(i+2).is_some_and(|v|v=="references"){
    let Some(entity)=entity_key(&w[i],&spec.entities)else{spec.unresolved.push(row);continue;};
@@ -109,14 +117,15 @@ pub(super) fn order(spec:&Spec)->Result<Vec<String>,String>{
   remaining.remove(&next);ready.push(next);
  }Ok(ready)
 }
-type State=BTreeMap<String,BTreeMap<String,Value>>;
+pub(super) type State=BTreeMap<String,BTreeMap<String,Value>>;
 fn empty_state(spec:&Spec)->State{spec.entities.keys().map(|n|(n.clone(),BTreeMap::new())).collect()}
-fn key(v:&Value)->String{match v{Value::String(s)=>format!("s:{s}"),Value::Bool(b)=>format!("b:{b}"),Value::Number(n)=>format!("i:{n}"),_=>v.to_string()}}
-fn valid(field:&Field,v:&Value)->bool{match field.kind.as_str(){"string"=>v.is_string(),"integer"=>v.as_i64().is_some_and(|n|i32::try_from(n).is_ok()),"boolean"=>v.is_boolean(),_=>false}}
+pub(super) fn key(v:&Value)->String{match v{Value::String(s)=>format!("s:{s}"),Value::Bool(b)=>format!("b:{b}"),Value::Number(n)=>format!("i:{n}"),_=>v.to_string()}}
+pub(super) fn valid(field:&Field,v:&Value)->bool{match field.kind.as_str(){"string"=>v.is_string(),"integer"=>v.as_i64().is_some_and(|n|i32::try_from(n).is_ok()),"boolean"=>v.is_boolean(),_=>false}}
 fn snapshot(s:&State)->Value{json!(s.iter().map(|(name,rows)|(name.clone(),rows.values().cloned().collect::<Vec<_>>())).collect::<BTreeMap<_,_>>())}
-fn error(code:&str)->Value{json!({"ok":false,"error":code})}
+pub(super) fn error(code:&str)->Value{json!({"ok":false,"error":code})}
 fn matching_operation(spec:&Spec,entity:&str,kind:&str,filter:Option<&str>)->bool{spec.operations.iter().any(|r|r.entity==entity&&r.kind==kind&&r.field.as_deref()==filter)}
 fn oracle(spec:&Spec,state:&mut State,command:&Value)->Value{
+ if command["action"]=="workflow"{return super::system_workflows::execute(spec,state,command);}
  if command["action"]=="restart"{return if spec.persistent{json!({"ok":true,"restarted":true})}else{error("persistence-unavailable")};}
  let Some(entity)=command["entity"].as_str().and_then(|n|spec.entities.get(n))else{return error("unknown-entity");};let action=command["action"].as_str().unwrap_or("");let field=command["field"].as_str();
  if !matching_operation(spec,&entity.name,action,field){return error("unknown-operation");}
@@ -180,42 +189,116 @@ fn case(spec:&Spec,ordered:&[String],part:&str,serial:u64,c:&AtomicBool)->Result
    let mut query=json!({"action":op.kind,"entity":name});if let Some(field)=&op.field{query["field"]=json!(field);query["value"]=record[field].clone();}commands.push(query);
   }
  }
+ // Generate prospective multi-record workflows from the source bindings
+ // and preconditions. Secondary referenced records are distinct original
+ // spec-derived values, and all final expected states come from the oracle.
+ let mut secondary=BTreeMap::<String,Value>::new();
+ for flow in spec.workflows.values(){
+  let mut seen=BTreeMap::<String,usize>::new();let mut args=serde_json::Map::new();
+  for (i,(name,field)) in flow.inputs.iter().enumerate(){args.insert(name.clone(),sample(field,seed+500+i as u64));}
+  for binding in flow.bindings.values(){
+   let entity=&spec.entities[&binding.entity];let selected=seen.entry(binding.entity.clone()).or_insert(0);
+   let reference=if *selected==0{rows[&binding.entity].clone()}else{
+    if !secondary.contains_key(&binding.entity){
+     let mut row=json!(entity.fields.iter().map(|(k,f)|(k.clone(),sample(f,seed+2000+entity.name.len()as u64))).collect::<BTreeMap<_,_>>());
+     for r in spec.relations.iter().filter(|r|r.entity==binding.entity){row[&r.field]=rows[&r.target][&r.target_key].clone();}
+     if row[&entity.key]==rows[&binding.entity][&entity.key]{let old=&rows[&binding.entity][&entity.key];row[&entity.key]=match old{Value::Bool(b)=>json!(!b),Value::Number(n)=>json!(n.as_i64().unwrap_or(0).saturating_add(1)),Value::String(s)=>json!(format!("{s}_next")),_=>old.clone()};}
+     if row[&entity.key]!=rows[&binding.entity][&entity.key]{
+      commands.push(json!({"action":"create","entity":binding.entity,"values":row}));secondary.insert(binding.entity.clone(),row.clone());
+     }else{secondary.insert(binding.entity.clone(),rows[&binding.entity].clone());}
+    }secondary[&binding.entity].clone()
+   };*selected+=1;args.insert(binding.parameter.clone(),reference[&binding.key].clone());
+  }
+  let mut predicted=empty_state(spec);for command in &commands{let _=oracle(spec,&mut predicted,command);}
+  for guard in &flow.guards{match guard.kind.as_str(){
+    "positive"|"nonnegative"=>{args.insert(guard.left.clone(),json!(1));},
+    "at-least"=>{args.insert(guard.right.as_ref().unwrap().clone(),json!(1));},
+    "at-most"=>{args.insert(guard.right.as_ref().unwrap().clone(),json!(7001));},
+    "field-equals"=>{let binding=&flow.bindings[&guard.left];if let Some(row)=predicted[&binding.entity].get(&key(&args[&guard.left])){args.insert(guard.right.as_ref().unwrap().clone(),row[guard.field.as_ref().unwrap()].clone());}},
+    "distinct"=>{let right=guard.right.as_ref().unwrap();if args[&guard.left]==args[right]&&!flow.bindings.contains_key(right){let f=&flow.inputs[right];args.insert(right.clone(),if f.kind=="boolean"{json!(!args[&guard.left].as_bool().unwrap_or(false))}else{sample(f,seed+777)});}},
+    _=>{},
+  }}
+  commands.push(json!({"action":"workflow","workflow":flow.name,"values":args}));
+  for guard in &flow.guards{let mut broken=args.clone();match guard.kind.as_str(){
+   "positive"=>{broken.insert(guard.left.clone(),json!(0));},"nonnegative"=>{broken.insert(guard.left.clone(),json!(-1));},
+   "distinct"=>{broken.insert(guard.right.as_ref().unwrap().clone(),args[&guard.left].clone());},
+   "at-least"=>{broken.insert(guard.right.as_ref().unwrap().clone(),json!(i32::MAX));},
+   "at-most"=>{broken.insert(guard.right.as_ref().unwrap().clone(),json!(i32::MIN));},
+   "field-equals"=>{let right=guard.right.as_ref().unwrap();let f=&flow.inputs[right];let v=sample(f,seed+9876);if v==args[right]{continue;}broken.insert(right.clone(),v);},_=>continue,
+  }commands.push(json!({"action":"workflow","workflow":flow.name,"values":broken}));}
+  // Construct an overflow-boundary trial from the reviewed effect
+  // algebra. If the source allows updating the destination, temporarily
+  // set the exact involved field to its integer boundary, attempt the
+  // transaction, then restore the prior value. The oracle decides the
+  // outcome; no generated source behavior is consulted.
+  for effect in &flow.effects{
+   if !matches!(effect.kind.as_str(),"add"|"subtract"){continue;}
+   let binding=&flow.bindings[&effect.reference];if !matching_operation(spec,&binding.entity,"update",None){continue;}
+   let identity=args[&binding.parameter].clone();let mut predicted=empty_state(spec);for cmd in &commands{let _=oracle(spec,&mut predicted,cmd);}
+   let Some(record)=predicted[&binding.entity].get(&key(&identity))else{continue;};
+   let restore=record[&effect.field].clone();let bound=if effect.kind=="add"{i32::MAX}else{i32::MIN};
+   commands.push(json!({"action":"update","entity":binding.entity,"key":identity,"values":{(effect.field.clone()):bound}}));
+   commands.push(json!({"action":"workflow","workflow":flow.name,"values":args}));
+   commands.push(json!({"action":"update","entity":binding.entity,"key":identity,"values":{(effect.field.clone()):restore}}));
+  }
+  let mut missing=args.clone();if let Some(parameter)=flow.inputs.keys().next(){missing.remove(parameter);commands.push(json!({"action":"workflow","workflow":flow.name,"values":missing}));}
+  for binding in flow.bindings.values(){let mut invalid=args.clone();let field=&flow.inputs[&binding.parameter];let candidate=sample(field,seed+3333);
+   if candidate!=args[&binding.parameter]&&candidate!=rows[&binding.entity][&binding.key]&&secondary.get(&binding.entity).is_none_or(|r|candidate!=r[&binding.key]){
+    invalid.insert(binding.parameter.clone(),candidate);commands.push(json!({"action":"workflow","workflow":flow.name,"values":invalid}));break;
+   }}
+ }
  if spec.persistent{commands.push(json!({"action":"restart"}));}
  for r in &spec.relations{if matching_operation(spec,&r.target,"delete",None){let row=&rows[&r.target];commands.push(json!({"action":"delete","entity":r.target,"key":row[&r.target_key]}));}}
  for name in ordered.iter().rev(){let entity=&spec.entities[name];let row=&rows[name];
-  if matching_operation(spec,name,"delete",None){commands.push(json!({"action":"delete","entity":name,"key":row[&entity.key]}));commands.push(json!({"action":"delete","entity":name,"key":row[&entity.key]}));}
+  if matching_operation(spec,name,"delete",None){if let Some(extra)=secondary.get(name){if extra[&entity.key]!=row[&entity.key]{commands.push(json!({"action":"delete","entity":name,"key":extra[&entity.key]}));}}
+   commands.push(json!({"action":"delete","entity":name,"key":row[&entity.key]}));commands.push(json!({"action":"delete","entity":name,"key":row[&entity.key]}));}
   if matching_operation(spec,name,"list",None){commands.push(json!({"action":"list","entity":name}));}
  }
  if spec.persistent{commands.push(json!({"action":"restart"}));}
- let steps=commands.into_iter().map(|command|{let before=snapshot(&state);let expected=oracle(spec,&mut state,&command);json!({"command":command,"expected":expected,"stateBefore":before,"stateAfter":snapshot(&state)})}).collect::<Vec<_>>();
+ let steps=commands.into_iter().map(|command|{
+  let before=snapshot(&state);let expected=oracle(spec,&mut state,&command);let after=snapshot(&state);
+  let changed=spec.entities.keys().filter(|name|before.get(*name)!=after.get(*name)).collect::<Vec<_>>();
+  let before_sha=hash(&before.to_string());let after_sha=hash(&after.to_string());
+  json!({"command":command,"expected":expected,"stateBeforeSha256":before_sha,"stateAfterSha256":after_sha,"changedEntities":changed})
+ }).collect::<Vec<_>>();
  Ok(json!({"id":identity,"partition":part,"sourceRoot":spec.original_root,"derivation":"executable-original-requirement-contract","steps":steps,"independentlyAuthored":false,"generatedImplementationUsedAsOracle":false}))
 }
 pub(super) fn design(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let original=nonempty(q,"idea")?;let root=nonempty(q,"sourceRoot")?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
  if original.len()as u64*128>memory{return Err("E_RESOURCE: system requirement source".into());}
  let mut spec=derive(&original,&root,c)?;for name in spec.entities.keys(){if !spec.operations.iter().any(|op|op.entity==*name&&op.kind=="create"){spec.unresolved.push(json!({"entity":name,"reason":"no original creation or initial-state semantics for this state owner"}));}}let ordered=order(&spec);
- let complete=!spec.entities.is_empty()&&!spec.operations.is_empty()&&spec.unresolved.is_empty()&&ordered.is_ok();
+ for workflow in spec.workflows.values(){if !super::system_workflows::validate(workflow){spec.unresolved.push(json!({"workflow":workflow.name,"reason":"original workflow has no complete typed reference/effect contract"}));}}
+ let mut complete=!spec.entities.is_empty()&&!spec.operations.is_empty()&&spec.unresolved.is_empty()&&ordered.is_ok();
  let mut architecture=json!({"components":[],"dependencyGraph":[]});
  if complete{
   let mut components=vec![json!({"id":"schema","responsibility":"typed domain model and exact constraints"}),json!({"id":"state-engine","responsibility":"validated state transitions and queries"}),json!({"id":"application-service","responsibility":"transactional execution and error handling"}),json!({"id":"android-interface","responsibility":"generated form and result presentation"})];
   let mut links=vec![json!(["state-engine","schema"]),json!(["application-service","state-engine"]),json!(["android-interface","application-service"])];
+  if !spec.workflows.is_empty(){components.push(json!({"id":"workflow-engine","responsibility":"typed multi-record transactions, preconditions and atomic effects"}));links.push(json!(["application-service","workflow-engine"]));links.push(json!(["workflow-engine","state-engine"]));}
   if spec.persistent{components.push(json!({"id":"durable-store","responsibility":"atomic persistence and restart recovery"}));links.push(json!(["application-service","durable-store"]));links.push(json!(["durable-store","schema"]));}
   architecture=json!({"components":components,"dependencyGraph":links,"entityCreationOrder":ordered.as_ref().unwrap(),"sourceRequirements":spec.requirements,"architectureEstablished":false});
  }
  let mut scenarios=vec![];if complete{for (part,n)in [("fit",2),("candidate-selection",2),("final-evaluation",3)]{for i in 0..n{scenarios.push(case(&spec,ordered.as_ref().unwrap(),part,i,c)?);}}}
+ for workflow in spec.workflows.keys(){
+   if complete&&!scenarios.iter().filter(|case|case["partition"]=="final-evaluation").any(|case|case["steps"].as_array().into_iter().flatten().any(|step|step["command"]["workflow"]==*workflow&&step["expected"]["ok"]==true)){
+    spec.unresolved.push(json!({"workflow":workflow,"reason":"no satisfying prospective workflow scenario found from the original contract; requires further reasoning"}));complete=false;
+   }
+ }
  let platform=super::system_source::platform(q.get("platformSource"))?;
  let body=json!({"schema":"asterion.control.complete-system-contract/1","originalIdea":original,"sourceRoot":root,"specification":spec,"architecture":architecture,"scenarioSuite":scenarios,"platformSource":q["platformSource"],"platform":platform,
   "contractComplete":complete,"blocked":ordered.err(),"caseOrigin":"prospective specification-derived cases, not independently authored original observations",
-  "generatedImplementationUsedAsOracle":false,"ownerReviewRequired":true,"publicationAuthorized":false,"externalEffectsAuthorized":false,"generalEngineeringQualified":false});
- if resident_bytes(&body)?.saturating_mul(2)>memory{return Err("E_RESOURCE: retained complete-system architecture/scenarios".into());}
+  "generatedImplementationUsedAsOracle":false,"stateEvidence":"canonical SHA-256 per step and exact changed entity set; no repeated whole state copies retained","ownerReviewRequired":true,"publicationAuthorized":false,"externalEffectsAuthorized":false,"generalEngineeringQualified":false});
+ let needed=resident_bytes(&body)?.saturating_mul(2);
+ if needed>memory{return Ok(json!({"state":"suspended","complete":false,"blocker":{"kind":"memory","minimumMemoryBytes":needed,"requestBasis":"measured retained complete-system architecture and prospective scenario evidence"},"externalEffectsAuthorized":false,"publicationAuthorized":false}));}
  Ok(json!({"state":if complete{"executable-system-contract-proposed"}else{"system-contract-incomplete"},"designDigest":digest("control.system.contract",&body)?,"body":body}))
 }
-pub(super) fn read_reviewed(q:&Value,c:&AtomicBool)->Result<(Spec,Value),String>{
+pub(super) enum Reviewed{Ready(Spec,Value),NeedMemory(u64)}
+pub(super) fn read_reviewed(q:&Value,c:&AtomicBool)->Result<Reviewed,String>{
  let approved=q.get("design").ok_or("E_PRODUCT: source system contract design required")?;let body=&approved["body"];
  if q["ownerApprovedDesign"]!=true||body["schema"]!="asterion.control.complete-system-contract/1"||body["contractComplete"]!=true||approved["designDigest"]!=digest("control.system.contract",body)?{return Err("E_SCOPE: exact source-derived system architecture approval required".into());}
  let spec:Spec=serde_json::from_value(body["specification"].clone()).map_err(|e|e.to_string())?;
  if body["originalIdea"].as_str().map(hash)!=Some(spec.original_sha.clone()){return Err("E_REVISION: original system objective changed".into());}
  let replay=design(&json!({"idea":body["originalIdea"],"sourceRoot":body["sourceRoot"],"grant":q["grant"],"platformSource":body["platformSource"]}),c)?;
+ if replay["state"]=="suspended"&&replay["blocker"]["kind"]=="memory"{return Ok(Reviewed::NeedMemory(replay["blocker"]["minimumMemoryBytes"].as_u64().ok_or("E_RESOURCE: complete system replay grant")?));}
  if replay["designDigest"]!=approved["designDigest"]||replay["body"]!=*body{return Err("E_REVISION: original system contract did not independently replay".into());}
- Ok((spec,body.clone()))
+ Ok(Reviewed::Ready(spec,body.clone()))
 }

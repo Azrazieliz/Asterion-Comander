@@ -27,6 +27,7 @@ mod product_workshop_bridge;
 mod product_outline;
 mod system_contract;
 mod system_source;
+mod system_workflows;
 mod primitive_fit_search;
 mod element_fit_search;
 pub(crate) mod repository_learning;

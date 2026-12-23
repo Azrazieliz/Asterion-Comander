@@ -189,6 +189,7 @@ fn placement(index:&Value,candidates:&[Value],scope:&Value,source_proposal:Optio
 fn system_workshop(q:&Value,index:&Value,body:&Value,original:&str,grant:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let chosen=&body["decision"]["selected"]["systemContract"];let root=nonempty(body,"originalSource")?;
     let initial=super::system_contract::design(&json!({"idea":original,"sourceRoot":root,"grant":grant}),cancel)?;
+    if initial["state"]=="suspended"{return Ok(initial);}
     if initial["state"]!="executable-system-contract-proposed"||initial["designDigest"]!=chosen["designDigest"]{return Err("E_REVISION: original complete system contract changed".into());}
     let snapshot=&q["snapshot"];let files=snapshot["files"].as_array().ok_or("E_PRODUCT: original platform source files")?;
     let mut profiles=vec![];
@@ -206,6 +207,7 @@ fn system_workshop(q:&Value,index:&Value,body:&Value,original:&str,grant:&Value,
     }
     if profiles.len()!=1{return Ok(json!({"state":"system-workshop-platform-unresolved","originalWorkshopDigest":q["workshop"]["digest"],"sourceIndexDigest":index["snapshotDigest"],"candidatePlatforms":profiles.len(),"complete":false,"ownerReviewRequired":true,"publicationAuthorized":false,"externalEffectsAuthorized":false}));}
     let design=super::system_contract::design(&json!({"idea":original,"sourceRoot":root,"grant":grant,"platformSource":profiles.pop().unwrap()}),cancel)?;
+    if design["state"]=="suspended"{return Ok(design);}
     if design["state"]!="executable-system-contract-proposed"||design["body"]["platform"]["state"]!="original-platform-source-derived"{return Err("E_PRODUCT: complete system platform source not established".into());}
     let architecture=json!({"state":"architecture-proposed","designDigest":design["designDigest"],"systemContract":true,"components":design["body"]["architecture"]["components"],"dependencyGraph":design["body"]["architecture"]["dependencyGraph"],"scenarios":design["body"]["scenarioSuite"].as_array().map_or(0,Vec::len),"externalEffectsAuthorized":false});
     let design_request=json!({"originalObjective":original,"requirements":body["outline"]["requirements"],"components":architecture["components"],"systemDesign":design});
@@ -227,7 +229,11 @@ pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         index.clone()
     }else{repository::index(&request,cancel)?};
     if index["complete"]!=true{return Ok(json!({"state":"suspended","checkpoint":index["checkpoint"],"blocker":index["blocker"],"progress":index["progress"],"externalEffectsAuthorized":false}));}
-    if body["decision"]["selected"]["systemContract"].is_object(){return system_workshop(q,&index,body,&original,&grant,cancel);}
+    if body["decision"]["selected"]["systemContract"].is_object(){
+        let mut result=system_workshop(q,&index,body,&original,&grant,cancel)?;
+        if result["state"]=="suspended"{super::include_parent_memory(&mut result["blocker"],reserved);}
+        return Ok(result);
+    }
     let candidates=source_candidates(&index);
     let source_catalog=crate::reasoning::source::kotlin::RepositoryCatalog::new(snapshot,local,cancel)?;
     // Source discovery must remain tied to the exact approved index, when
