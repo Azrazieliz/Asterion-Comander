@@ -1554,3 +1554,29 @@ fn product_constructor_adds_original_primitive_vocabulary_when_reviewed_source_i
         }q["checkpoint"]=r["checkpoint"].clone();
     }panic!("mixed original source and primitive construction did not settle");
 }
+
+#[test]
+fn product_constructor_composes_original_complex_call_with_new_generic_operator(){
+    let original="Scale the original bracket value.";
+    let original_core="package app.core\nfun bracket(code: Int): Int = if (code < 0) 7 else if (code < 10) 17 else 29";
+    let snapshot=json!({"repositoryId":"owner/mixed-call-product","revision":"exact","files":[{"path":"core/Bracket.kt","source":original_core}]});
+    let ob=|id:&str,part:&str,code:i32,factor:i32|json!({"id":id,"sourceRoot":id,"partition":part,"input":{"code":code,"factor":factor},"output":(if code<0{7}else if code<10{17}else{29})*factor});
+    let component=json!({"id":"1","path":"src/main/kotlin/Scaled.kt","package":"app","name":"scaled","requirementIds":["scale"],
+        "fit":[ob("mixed-call-fit-one","fit",-3,4),ob("mixed-call-fit-two","fit",3,3),ob("mixed-call-fit-three","fit",25,2)],"selection":[ob("mixed-call-selection","evaluation",-40,7)],"evaluation":[ob("mixed-call-final","evaluation",8,9)],
+        "references":[{"scope":"base","entry":{"language":"kotlin","path":"core/Bracket.kt","symbol":"bracket","parameterTypes":["Int"]}}]});
+    let mut q=json!({"operation":"cognition.engineering.product.design","originalObjective":original,"snapshot":snapshot,
+        "requirements":[{"id":"scale","sourceRoot":"original-idea","sourceSpan":[0,original.len()],"text":original,"kind":"responsibility"}],"components":[component],"grant":{"steps":256,"work":1000,"memoryBytes":256<<20}});
+    let design=execute_cancelable(&q,&stop()).unwrap();
+    q["operation"]=json!("cognition.engineering.product.construct");q["ownerApprovedDesign"]=json!(true);q["designDigest"]=design["designDigest"].clone();
+    for _ in 0..400{
+        let r=execute_cancelable(&q,&stop()).unwrap();
+        if r["complete"]==true{
+            assert_eq!(r["state"],"new-components-independently-assessed","{r}");
+            let component=&r["completedComponents"][0];let source=component["source"]["source"].as_str().unwrap();
+            assert!(source.contains("app.core.bracket(code)")&&source.contains('*'),"{source}");
+            assert_eq!(component["referenceAdmission"]["independentPrimitiveFallback"]["applicationBehaviorPredefined"],false);
+            assert_eq!(r["finalAssessments"][0]["relinkedSourceReceipt"]["passed"],true);
+            return;
+        }q["checkpoint"]=r["checkpoint"].clone();
+    }panic!("original complex source call and new operator composition did not settle");
+}

@@ -82,6 +82,21 @@ fn append_primitive_grammar(prior:&Value,qualified:&Value)->Result<Value,String>
     }
     existing.validate()?;super::encode(&existing)
 }
+/// A compact priority schedule can compose *original repository calls*
+/// with newly acquired primitives. Preserve their complete admitted source
+/// semantics; only closed direct-call productions join the fit vector DAG.
+fn mixed_priority_grammar(prior:&Value,qualified:&Value)->Result<Value,String>{
+    let original=grammar::Grammar::read(prior)?;let mut priority=grammar::Grammar::read(qualified)?;
+    priority.functions=original.functions;
+    for (root,pin) in original.source_digests{if priority.source_digests.insert(root,pin.clone()).is_some_and(|old|old!=pin){return Err("E_REVISION: priority original source changed".into());}}
+    let mut ids=priority.productions.iter().map(|p|p.id.clone()).collect::<BTreeSet<_>>();
+    for p in original.productions{
+        if p.template["op"]=="call"&&p.requires.is_empty()&&p.template["name"].as_str().is_some_and(|name|priority.functions.contains_key(name))&&ids.insert(p.id.clone()){
+            priority.productions.push(p);
+        }
+    }
+    priority.validate()?;super::encode(&priority)
+}
 fn fit_value_kind(values:&[&Value])->String{
     let kinds=values.iter().map(|value|{let v=super::analysis::scalar_type(value);if v=="integer"{"number".to_owned()}else{v}}).collect::<BTreeSet<_>>();
     if kinds.len()==1{kinds.into_iter().next().unwrap()}else{"any".into()}
@@ -388,8 +403,8 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             if primitive_mode{
                 let qualified=qualified_primitive_grammar(&r["grammar"],&state["corpus"])?;
                 if primitive_fallback{
+                    state["primitivePriorityGrammar"]=mixed_priority_grammar(&state["grammar"],&qualified)?;
                     state["grammar"]=append_primitive_grammar(&state["grammar"],&qualified)?;
-                    state["primitivePriorityGrammar"]=qualified;
                 }else{state["grammar"]=qualified;}
             }else{state["grammar"]=r["grammar"].clone();}
             state["corpus"]=json!([]);phase(&mut state,if primitive_mode{"primitive-seed"}else{"construct"});

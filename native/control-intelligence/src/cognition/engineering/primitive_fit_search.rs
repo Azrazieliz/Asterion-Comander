@@ -24,15 +24,32 @@ fn partitions(total:usize,n:usize)->Vec<Vec<usize>>{
 fn advance(pos:&mut Vec<usize>,choices:&[Vec<usize>])->bool{
     if pos.is_empty(){return false;}for i in (0..pos.len()).rev(){pos[i]+=1;if pos[i]<choices[i].len(){return true;}pos[i]=0;}false
 }
-fn execute_term(production:&grammar::Production,children:&[usize],terms:&[Term],fit:&[Observation],grant:&Value,cancel:&AtomicBool)->Result<Option<Vec<Value>>,String>{
+/// Reuse only source functions actually reachable from the evaluated
+/// production. Other reviewed functions need not be cloned or compiled for
+/// each independent fitting observation.
+fn reachable_functions(body:&Value,functions:&BTreeMap<String,Value>)->Result<BTreeMap<String,Value>,String>{
+    let mut pending=vec![body];let mut names=BTreeSet::new();let mut result=BTreeMap::new();
+    while let Some(row)=pending.pop(){
+        if row["op"]=="const"{continue;}
+        if row["op"]=="call"{
+            let name=row["name"].as_str().ok_or("E_SCOPE: primitive source call identity")?;
+            if names.insert(name){let function=functions.get(name).ok_or("E_SCOPE: primitive source call is not admitted")?;
+                pending.push(&function["body"]);result.insert(name.to_owned(),function.clone());}
+        }
+        match row{Value::Array(rows)=>pending.extend(rows),Value::Object(rows)=>pending.extend(rows.values()),_=>{}}
+    }Ok(result)
+}
+fn execute_term(production:&grammar::Production,children:&[usize],terms:&[Term],fit:&[Observation],functions:&BTreeMap<String,Value>,grant:&Value,cancel:&AtomicBool)->Result<Option<Vec<Value>>,String>{
     let mut keys=BTreeMap::new();grammar::holes(&production.template,&mut keys)?;
     if keys.len()!=children.len(){return Err("E_SCOPE: primitive fit scheduler operands".into());}
     let mut values=vec![];
     for (i,row) in fit.iter().enumerate(){
         if cancel.load(Ordering::Acquire){return Ok(None);}
         let holes=keys.keys().zip(children).map(|(key,&child)|(key.clone(),json!({"op":"const","value":terms[child].values[i]}))).collect();
-        let body=substitute(&production.template,&holes)?;let source=program(body,&BTreeMap::new());
-        let vm=continuation::start(&source,&row.input)?;
+        let body=substitute(&production.template,&holes)?;let deps=reachable_functions(&body,functions)?;let source=program(body,&deps);
+        // An ill-typed or unbound composition is merely an unsuccessful
+        // priority proposal. Exact full search and independent replay remain.
+        let vm=match continuation::start(&source,&row.input){Ok(vm)=>vm,Err(e)if e.starts_with("E_TYPE")||e.starts_with("E_SCOPE")||e.starts_with("E_UNSUPPORTED")=>return Ok(None),Err(e)=>return Err(e)};
         let result=continuation::resume(&vm,&json!({"steps":grant["executionSteps"].as_u64().unwrap_or(512),"memoryBytes":grant["memoryBytes"],"primitiveWork":grant["primitiveWork"].as_u64().unwrap_or(1_000_000)}),cancel)?;
         if result["state"]!="completed"{return Ok(None);}values.push(result["result"].clone());
     }Ok(Some(values))
@@ -96,7 +113,7 @@ pub(super) fn resume(grammar_value:&Value,fit_value:&Value,checkpoint:Option<&Va
         let children=s.positions.iter().zip(&choices).map(|(&at,options)|options[at]).collect::<Vec<_>>();
         let production=s.production;let cost=s.cost;if !advance(&mut s.positions,&choices){s.partition+=1;s.positions.clear();}
         s.attempted+=1;used=used.saturating_add(fit.len().max(1)as u64);
-        let Some(values)=execute_term(p,&children,&s.terms,&fit,grant,cancel)?else{continue;};
+        let Some(values)=execute_term(p,&children,&s.terms,&fit,&grammar.functions,grant,cancel)?else{continue;};
         let signature=digest("control.product.fit-vector",&json!({"kind":p.result_type,"values":values}))?;
         let novel=s.seen.insert(signature);let matches=analysis::compatible(&grammar.start,&p.result_type)&&values==target;
         // Preserve distinct original input identities even when their fit
