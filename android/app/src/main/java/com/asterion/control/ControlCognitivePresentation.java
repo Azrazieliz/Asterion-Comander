@@ -956,6 +956,14 @@ public final class ControlCognitivePresentation {
     }
     /** A typed native evidence-gap receipt, never a marker parsed from document or image text. */
     static String nativeResearchQuery(JSONObject result){return result==null?null:verifiedResearchGap(result,result.optJSONObject("answers"));}
+    /** Native, exactly verified unestablished read-only question. This may
+     * request existing local project evidence, not execution or external fetch. */
+    static String nativeLocalEvidenceGapQuery(JSONObject result){
+        JSONObject meaning=result==null?null:result.optJSONObject("meaning"),answers=result==null?null:result.optJSONObject("answers");
+        if(meaning==null||answers==null||!"query".equals(meaning.opt("act"))||
+            !"unknown".equals(answers.opt("status"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))return null;
+        return verifiedResearchGap(result,answers);
+    }
     static String nativeResearchQuestionSha256(JSONObject result){
         if(nativeResearchQuery(result)==null)return "";
         JSONObject answers=result.optJSONObject("answers"),gap=answers==null?null:answers.optJSONObject("evidenceGap");

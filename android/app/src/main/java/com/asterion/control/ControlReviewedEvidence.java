@@ -418,6 +418,15 @@ final class ControlReviewedEvidence {
         if(!roots.add(reviewed.getString("sourceRoot")))throw new SecurityException("duplicate_reviewed_image");
         sources.put(reviewed);
     }
+    /** Fork only temporary inert evidence. Failed local expansion leaves
+     * the original reviewed result and its exact leases intact. */
+    ControlReviewedEvidence forkForReadOnlyExpansion()throws Exception{
+        ControlReviewedEvidence next=new ControlReviewedEvidence(app);
+        next.inherit(validation());next.roots.addAll(roots);
+        for(int i=0;i<sources.length();i++)next.sources.put(sources.getJSONObject(i));
+        next.imageSummary=imageSummary;next.imageEvidence=imageEvidence;next.model=model;
+        return next;
+    }
     JSONArray sources(){return sources;}
     ControlLanguageTrial.ReviewedModel model(){return model;}
     String imageSummary(){return imageSummary;}

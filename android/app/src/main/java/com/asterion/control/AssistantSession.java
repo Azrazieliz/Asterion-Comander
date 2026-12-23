@@ -545,9 +545,9 @@ final class AssistantSession {
                         evidence.document(project,source.sourceId,source.sourceName);
                     }
                     evidence.documents(project,target.id,reviewedSources,request::isCancelled);
-                    final java.util.List<ControlAssistantMemory.ProjectPassage> admittedPassages=hasAutomaticSources?
+                    final java.util.List<ControlAssistantMemory.ProjectPassage> initialPassages=hasAutomaticSources?
                         evidence.projectPassages(project,automaticSources,request::isCancelled):java.util.List.of();
-                    final boolean specialistImageOnly=imageOnly&&admittedPassages.isEmpty();
+                    final boolean initialSpecialistImageOnly=imageOnly&&initialPassages.isEmpty();
                     if(hasAutomaticWork)evidence.automaticWork(project,target.id,automaticWork,request::isCancelled);
                     if(connection!=null)evidence.automaticConnection(project,target.id,connection);
                     if(reviewedFollowup&&priorCurrent)evidence.reopenConditionalWitnesses(admittedPrior,request::isCancelled);
@@ -572,9 +572,40 @@ final class AssistantSession {
                     catch(Exception unavailable){
                         // Preserve the established local measurement, even when
                         // the general reasoning engine cannot admit this turn.
-                        if(!specialistImageOnly||measurement==null||request.isCancelled())throw unavailable;
+                        if(!initialSpecialistImageOnly||measurement==null||request.isCancelled())throw unavailable;
                         result=null;
                     }
+                    java.util.ArrayList<ControlAssistantMemory.ProjectPassage> combinedPassages=new java.util.ArrayList<>(initialPassages);
+                    String gapQuery=ControlCognitivePresentation.nativeLocalEvidenceGapQuery(result);
+                    boolean expandedLocal=false;String gapCoverage="not attempted";
+                    // Search existing permitted project originals on the
+                    // native result's actual unresolved reading, including
+                    // contextual aliases, instead of guessing from a pronoun.
+                    if(gapQuery!=null&&automaticRetrieval&&!BrowserResearchText.PROJECT.equals(project)&&
+                        (automaticLookup||mixedLookupCandidate||reviewedFollowup&&priorValidation!=null&&priorValidation.automatic())&&
+                        (reviewedSources==null||reviewedSources.work.isEmpty())&&
+                        !(initialSpecialistImageOnly&&measurement!=null&&measurement.complete())&&!request.isCancelled()){
+                        try{
+                            ControlAssistantMemory.ProjectSearch local=ControlAssistantMemory.projectSourceEvidence(app,project,gapQuery,request);
+                            gapCoverage=local.coverage();
+                            ControlReviewedEvidence expansion=evidence.forkForReadOnlyExpansion();
+                            java.util.List<ControlAssistantMemory.ProjectPassage> added=expansion.projectPassages(project,local,request::isCancelled);
+                            if(!added.isEmpty()){
+                                expansion.requireCurrent();
+                                JSONObject replay=runtime.converseReviewedEvidence(computation,priorCurrent?admittedPrior:previousContext,
+                                    expansion.sources(),expansion::current,retain,request::isCancelled,expansion.model());
+                                expansion.requireCurrent();
+                                if(replay!=null&&!request.isCancelled()){
+                                    result=replay;evidence=expansion;combinedPassages.addAll(added);expandedLocal=true;
+                                }
+                            }
+                        }catch(InterruptedException stopped){throw stopped;}
+                        catch(Exception unavailable){gapCoverage="unavailable";/* Preserve original exact result; no source or success fabricated. */}
+                    }
+                    final java.util.List<ControlAssistantMemory.ProjectPassage> admittedPassages=java.util.List.copyOf(combinedPassages);
+                    final boolean localGapExpanded=expandedLocal;
+                    final String localGapCoverage=gapCoverage;
+                    final boolean specialistImageOnly=imageOnly&&admittedPassages.isEmpty();
                     final boolean nativeReturned=result!=null;
                     final String measurementState=measurement==null?"unresolved":measurement.complete()?"completed":"unresolved";
                     if(result==null)result=new JSONObject();
@@ -613,11 +644,15 @@ final class AssistantSession {
                         if(!stopped){
                             if(!summary.isEmpty())answer+="\n\n"+summary;
                             if(!admittedPassages.isEmpty()){
-                                answer+="\n\nProject memory: "+admittedPassages.size()+" relevant original passage(s) retrieved; "+searchCoverage+
+                                answer+="\n\nProject memory: "+admittedPassages.size()+" relevant original passage(s) retrieved"+
+                                    (searchCoverage.isEmpty()?"":"; initial search: "+searchCoverage)+
+                                    (localGapExpanded?"; native evidence-gap search: "+localGapCoverage:"")+
                                     (usedSemanticHints?" (native semantic query hints, exact lexical selection; not complete understanding).":" (lexical selection, not complete understanding).");
                                 for(ControlAssistantMemory.ProjectPassage part:admittedPassages)
                                     answer+="\n• "+part.name()+" · UTF-16 ["+part.start()+","+part.end()+") · "+part.digest().substring(0,12);
                             }else if(incompleteRetrieval)answer+="\n\nProject memory retrieval was incomplete this turn.";
+                            if(!localGapExpanded&&java.util.Set.of("bounded/partial","incomplete/damaged","unavailable").contains(localGapCoverage))
+                                answer+="\n\nAdditional local evidence retrieval was incomplete this turn.";
                             if(hasAutomaticWork&&!automaticWork.sources().isEmpty()){
                                 answer+="\n\nRelevant settled Work references:";
                                 for(ControlCognitionRuntime.AutomaticWorkSource workSource:automaticWork.sources()){

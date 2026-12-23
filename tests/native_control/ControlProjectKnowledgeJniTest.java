@@ -519,12 +519,17 @@ public final class ControlProjectKnowledgeJniTest{
         check(researchHistory!=null&&questionSha.equals(ControlReviewedContinuation.validate(researchHistory,project,referenceConversation,"research-reply").opt("researchQuestionSha256")),
             "The exact question digest could not survive the encrypted-history record format");
         String contextualSearch=ControlCognitivePresentation.nativeResearchQuery(unavailableAnswer);
+        check(contextualSearch!=null&&contextualSearch.equals(ControlCognitivePresentation.nativeLocalEvidenceGapQuery(unavailableAnswer)),
+            "Verified contextual evidence gap could not guide read-only local retrieval");
+
         check(contextualSearch!=null&&contextualSearch.toLowerCase(java.util.Locale.ROOT).contains("preserve")&&
             contextualSearch.toLowerCase(java.util.Locale.ROOT).contains("knowledge")&&unavailableText.contains("review the proposed search"),
             "A confirmed reading with unknown answer did not become an owner-reviewable genuine research objective");
         JSONObject substituted=new JSONObject(unavailableAnswer.toString());
         substituted.getJSONObject("answers").getJSONObject("evidenceGap").getJSONObject("candidateObservationScope")
             .getJSONObject("contextualInterpretation").put("exactQuestionAtoms",new JSONArray());
+        check(ControlCognitivePresentation.nativeLocalEvidenceGapQuery(substituted)==null,
+            "A substituted native question could guide local evidence retrieval");
         check(ControlCognitivePresentation.nativeResearchQuery(substituted)==null,
             "The original reviewed question could be replaced in the proposed acquisition");
         JSONObject changedObservation=new JSONObject(unavailableAnswer.toString());
