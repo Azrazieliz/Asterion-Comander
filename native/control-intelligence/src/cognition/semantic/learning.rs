@@ -1,7 +1,8 @@
 //! Structural concepts, analogical transfer and abductive missing-evidence search.
 //! Hypotheses never acquire the authority of observations merely by being useful.
 use super::terms::{anti_unify, substitute, substitute_atom, unify, unify_atom, variables, Atom, Bindings};
-use super::reason::{Fact,Rule,validate_rule};
+use super::reason::{Fact,Interval,Rule,validate_rule};
+use super::BaseFactIndex;
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet,VecDeque};
@@ -55,12 +56,15 @@ pub fn analogy(q:&Value)->Result<Value,String>{
         "missingVariables":missing,"sources":sources,"epistemic":"hypothesis","independentValidationRequired":true,"nativeConstructed":true,"canonicalWrite":false}))
 }
 #[derive(Clone,Debug,Serialize,Deserialize)]
-struct Hypothesis {goals:Vec<Atom>,assumptions:Vec<Atom>,bindings:Bindings,sources:BTreeSet<String>,rules:Vec<String>,ancestors:BTreeSet<String>}
+struct Hypothesis {goals:Vec<Atom>,assumptions:Vec<Atom>,bindings:Bindings,sources:BTreeSet<String>,rules:Vec<String>,ancestors:BTreeSet<String>,
+    #[serde(default)] valid:Interval,#[serde(default)] constraint_sources:BTreeSet<String>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Expand {node:Hypothesis,goal:Atom,rest:Vec<Atom>,fact:usize,rule:usize,assumption_done:bool}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 pub struct AbductState{schema:String,facts:Vec<Fact>,rules:Vec<Rule>,agenda:VecDeque<Hypothesis>,expansion:Option<Expand>,
-    explanations:Vec<Value>,visited:BTreeSet<String>,work:u64,fresh:u64,contradictions:BTreeSet<String>}
+    explanations:Vec<Value>,visited:BTreeSet<String>,work:u64,fresh:u64,contradictions:BTreeSet<String>,
+    #[serde(default)] initial_query:Vec<Atom>,#[serde(default)] query_variables:BTreeSet<String>,#[serde(default)] time:Option<i64>,
+    #[serde(default)] prior_legacy_work:u64}
 
 fn alpha_key(value:&Value)->String{
     fn walk(v:&Value,names:&mut BTreeMap<String,String>)->Value{
@@ -69,8 +73,42 @@ fn alpha_key(value:&Value)->String{
     }
     serde_json::to_string(&walk(value,&mut BTreeMap::new())).expect("serializable term")
 }
-fn known_opposite(goal:&Atom,facts:&[Fact],bindings:&Bindings)->Result<bool,String>{
-    for f in facts{if f.epistemic.conditional(){continue;}let mut b=bindings.clone();if unify_atom(&goal.opposite(),&f.atom,&mut b)?{return Ok(true);}}Ok(false)
+fn subtract_interval(within:&Interval,excluded:&Interval)->Vec<Interval>{
+    let Some(overlap)=within.intersect(excluded)else{return vec![within.clone()];};let mut out=vec![];
+    if overlap.from!=within.from&&overlap.from.is_some(){out.push(Interval{from:within.from,until:overlap.from});}
+    if overlap.until!=within.until&&overlap.until.is_some(){out.push(Interval{from:overlap.until,until:within.until});}
+    out
+}
+fn next_fact(index:Option<&BaseFactIndex>,facts:&[Fact],goal:&Atom,bindings:&Bindings,at:usize)->Result<Option<usize>,String>{
+    match index{Some(index)=>index.next(&json!(goal),bindings,at),None=>Ok(facts.get(at).map(|_|at))}
+}
+// An opposing observation about one entity does not refute an unbound
+// hypothesis about all entities. Ground hypotheses are constrained by the
+// actual time intervals of their opposing source evidence.
+fn allowed_intervals(goal:&Atom,facts:&[Fact],bindings:&Bindings,within:&Interval,time:Option<i64>,
+                     index:Option<&BaseFactIndex>)->Result<(Vec<Interval>,BTreeSet<String>),String>{
+    let grounded=substitute_atom(goal,bindings)?;
+    if grounded.arguments.iter().any(|v|!variables(v).is_empty()){return Ok((vec![within.clone()],BTreeSet::new()));}
+    let opposite=grounded.opposite();let mut at=0;let mut intervals=vec![within.clone()];let mut constraints=BTreeSet::new();
+    while let Some(i)=next_fact(index,facts,&opposite,&Bindings::new(),at)?{
+        at=i+1;let f=&facts[i];
+        if f.epistemic.conditional()||f.atom!=opposite{continue;}
+        if intervals.iter().any(|valid|valid.intersect(&f.valid).is_some()){
+            constraints.extend(f.sources.iter().cloned());
+            intervals=intervals.iter().flat_map(|valid|subtract_interval(valid,&f.valid)).filter(|valid|valid.contains(time)).collect();
+        }
+        if intervals.is_empty(){break;}
+    }
+    Ok((intervals,constraints))
+}
+struct RuleIndex(BTreeMap<String,Vec<usize>>);
+impl RuleIndex{
+    fn new(rules:&[Rule],available:u64)->Option<Self>{
+        let estimate=rules.iter().fold(0u64,|sum,r|sum.saturating_add(160+r.conclusion.predicate.len()as u64));
+        if estimate>available/2{return None;}let mut rows=BTreeMap::<String,Vec<usize>>::new();
+        for (i,r) in rules.iter().enumerate(){rows.entry(r.conclusion.index_key()).or_default().push(i);}Some(Self(rows))
+    }
+    fn next(&self,goal:&Atom,at:usize)->Option<usize>{let slots=self.0.get(&goal.index_key())?;slots.get(slots.partition_point(|&i|i<at)).copied()}
 }
 fn standardized(rule:&Rule,serial:u64,occupied:&BTreeSet<String>)->Result<Rule,String>{
     let vars=rule.premises.iter().chain(std::iter::once(&rule.conclusion)).flat_map(|a|a.arguments.iter().flat_map(variables)).collect::<BTreeSet<_>>();
@@ -83,42 +121,103 @@ fn standardized(rule:&Rule,serial:u64,occupied:&BTreeSet<String>)->Result<Rule,S
     Ok(Rule{id:rule.id.clone(),premises:rule.premises.iter().map(|p|substitute_atom(p,&bindings)).collect::<Result<_,_>>()?,conclusion:substitute_atom(&rule.conclusion,&bindings)?,sources:rule.sources.clone(),epistemic:rule.epistemic.clone()})
 }
 impl AbductState{
+    fn query_bindings(&self,h:&Hypothesis)->Result<Bindings,String>{
+        self.query_variables.iter().map(|name|Ok((name.clone(),substitute(&json!({"var":name}),&h.bindings)?))).collect()
+    }
     fn enqueue(&mut self,mut h:Hypothesis)->Result<(),String>{
         h.goals=h.goals.iter().map(|g|substitute_atom(g,&h.bindings)).collect::<Result<_,_>>()?;
         let mut unique=BTreeSet::new();h.goals.retain(|g|unique.insert(g.key()));
         h.assumptions=h.assumptions.iter().map(|g|substitute_atom(g,&h.bindings)).collect::<Result<_,_>>()?;
-        let key=digest("control.abduction.state",&json!({"goals":h.goals,"assumptions":h.assumptions,"sources":h.sources,"rules":h.rules}))?;
+        h.assumptions.sort_by_key(Atom::key);h.assumptions.dedup();
+        // Keep actual query bindings and evidence alternatives. Equivalent
+        // rule-local variable renaming alone does not create a new state.
+        let key=digest("control.abduction.state/2",&json!(alpha_key(&json!({"goals":h.goals,"assumptions":h.assumptions,
+            "queryBindings":self.query_bindings(&h)?,"sources":h.sources,"constraintSources":h.constraint_sources,"rules":h.rules,"ancestors":h.ancestors,"valid":h.valid}))))?;
         if self.visited.insert(key){self.agenda.push_back(h);}Ok(())
     }
-    fn step(&mut self)->Result<bool,String>{
+    fn finish_hypothesis(&mut self,mut h:Hypothesis,index:Option<&BaseFactIndex>)->Result<(),String>{
+        h.assumptions=h.assumptions.iter().map(|a|substitute_atom(a,&h.bindings)).collect::<Result<_,_>>()?;
+        h.assumptions.sort_by_key(Atom::key);h.assumptions.dedup();
+        if let Some(conflict)=h.assumptions.iter().find(|a|h.assumptions.contains(&a.opposite())){
+            self.contradictions.insert(conflict.key());return Ok(());
+        }
+        // A later relational binding can ground an earlier unknown
+        // assumption. Recheck every final assumption after all bindings,
+        // including actual temporal validity, rather than overlooking that
+        // newly established contradiction.
+        let mut intervals=vec![h.valid.clone()];
+        for assumption in &h.assumptions{
+            let mut allowed=vec![];
+            for valid in &intervals{
+                let (parts,roots)=allowed_intervals(assumption,&self.facts,&h.bindings,valid,self.time,index)?;
+                allowed.extend(parts);h.constraint_sources.extend(roots);
+            }
+            intervals=allowed;
+            if intervals.is_empty(){self.contradictions.insert(assumption.key());return Ok(());}
+        }
+        let query=self.query_bindings(&h)?;
+        let unresolved=h.assumptions.iter().flat_map(|a|a.arguments.iter().flat_map(variables))
+            .chain(query.values().flat_map(variables)).collect::<BTreeSet<_>>();
+        let mut all_sources=h.sources.clone();all_sources.extend(h.constraint_sources.iter().cloned());
+        let keys=h.assumptions.iter().map(Atom::key).collect::<BTreeSet<_>>();
+        for valid in intervals{
+            let query_json=json!(query);let source_json=json!(all_sources);let valid_json=json!(valid);
+            let comparable=|e:&Value|e["queryBindings"]==query_json&&e["sources"]==source_json&&e["valid"]==valid_json&&
+                e["rules"]==json!(h.rules)&&e["constraintSources"]==json!(h.constraint_sources);
+            let dominated=self.explanations.iter().any(|e|comparable(e)&&e["assumptions"].as_array().is_some_and(|a|
+                a.iter().all(|v|decode::<Atom>(v,"stored assumption").is_ok_and(|a|keys.contains(&a.key())))));
+            if !dominated{
+                self.explanations.retain(|e|{
+                    if !comparable(e){return true;}
+                    let old=e["assumptions"].as_array().into_iter().flatten().filter_map(|v|decode::<Atom>(v,"stored assumption").ok()).map(|a|a.key()).collect::<BTreeSet<_>>();
+                    !keys.is_subset(&old)
+                });
+                self.explanations.push(json!({"assumptions":h.assumptions,"bindings":h.bindings,"queryBindings":query,"unresolvedVariables":unresolved,
+                    "sources":all_sources,"supportSources":h.sources,"constraintSources":h.constraint_sources,"rules":h.rules,"valid":valid,
+                    "epistemic":"hypothesis","established":false}));
+            }
+        }
+        Ok(())
+    }
+    fn step(&mut self,index:Option<&BaseFactIndex>,rule_index:Option<&RuleIndex>)->Result<bool,String>{
         if let Some(mut ex)=self.expansion.clone(){
-            if ex.fact<self.facts.len(){let f=&self.facts[ex.fact];ex.fact+=1;let mut b=ex.node.bindings.clone();
-                if !f.epistemic.conditional()&&unify_atom(&ex.goal,&f.atom,&mut b)?&&!known_opposite(&substitute_atom(&ex.goal,&b)?,&self.facts,&b)?{
-                    let mut h=ex.node.clone();h.goals=ex.rest.clone();h.bindings=b;h.sources.extend(f.sources.iter().cloned());self.enqueue(h)?;
+            if let Some(slot)=next_fact(index,&self.facts,&ex.goal,&ex.node.bindings,ex.fact)?{
+                let f=&self.facts[slot];ex.fact=slot+1;let mut b=ex.node.bindings.clone();
+                if !f.epistemic.conditional()&&f.valid.contains(self.time)&&unify_atom(&ex.goal,&f.atom,&mut b)?{
+                    if let Some(valid)=ex.node.valid.intersect(&f.valid){
+                        let (intervals,constraints)=allowed_intervals(&ex.goal,&self.facts,&b,&valid,self.time,index)?;
+                        if intervals.is_empty(){self.contradictions.insert(substitute_atom(&ex.goal,&b)?.key());}
+                        let source=f.sources.clone();
+                        for span in intervals{
+                            let mut h=ex.node.clone();h.goals=ex.rest.clone();h.bindings=b.clone();h.sources.extend(source.iter().cloned());
+                            h.constraint_sources.extend(constraints.iter().cloned());h.valid=span;self.enqueue(h)?;
+                        }
+                    }
                 }
-            }else if ex.rule<self.rules.len(){
+            }else if let Some(slot)=match rule_index{Some(index)=>index.next(&ex.goal,ex.rule),None=>self.rules.get(ex.rule).map(|_|ex.rule)}{
+                ex.fact=self.facts.len();
                 let mut occupied=ex.node.goals.iter().chain(&ex.rest).chain(&ex.node.assumptions).chain(std::iter::once(&ex.goal))
                     .flat_map(|a|a.arguments.iter().flat_map(variables)).collect::<BTreeSet<_>>();
                 occupied.extend(ex.node.bindings.keys().cloned());for value in ex.node.bindings.values(){occupied.extend(variables(value));}
                 let serial=self.fresh.checked_add(1).ok_or("E_RESOURCE: abductive scope identity")?;
-                let r=standardized(&self.rules[ex.rule],serial,&occupied)?;self.fresh=serial;ex.rule+=1;let mut b=ex.node.bindings.clone();
+                let r=standardized(&self.rules[slot],serial,&occupied)?;self.fresh=serial;ex.rule=slot+1;let mut b=ex.node.bindings.clone();
                 if unify_atom(&ex.goal,&r.conclusion,&mut b)?{
                     let mut h=ex.node.clone();h.goals=r.premises;h.goals.extend(ex.rest.clone());h.bindings=b;h.sources.extend(r.sources);h.rules.push(r.id);self.enqueue(h)?;
                 }
-            }else if !ex.assumption_done{ex.assumption_done=true;
+            }else if !ex.assumption_done{
+                ex.fact=self.facts.len();ex.rule=self.rules.len();ex.assumption_done=true;
                 let grounded=substitute_atom(&ex.goal,&ex.node.bindings)?;
-                if !known_opposite(&grounded,&self.facts,&ex.node.bindings)?{
-                    let mut h=ex.node.clone();h.goals=ex.rest.clone();if !h.assumptions.contains(&grounded){h.assumptions.push(grounded);}self.enqueue(h)?;
-                }else{self.contradictions.insert(grounded.key());}
+                let (intervals,constraints)=allowed_intervals(&grounded,&self.facts,&ex.node.bindings,&ex.node.valid,self.time,index)?;
+                if intervals.is_empty(){self.contradictions.insert(grounded.key());}
+                for span in intervals{
+                    let mut h=ex.node.clone();h.goals=ex.rest.clone();if !h.assumptions.contains(&grounded){h.assumptions.push(grounded.clone());}
+                    h.valid=span;h.constraint_sources.extend(constraints.iter().cloned());self.enqueue(h)?;
+                }
             }else{self.expansion=None;self.work+=1;return Ok(true);}
             self.expansion=Some(ex);
         }else if let Some(mut h)=self.agenda.pop_front(){
-            if h.goals.is_empty(){
-                h.assumptions.sort_by_key(Atom::key);h.assumptions.dedup();let keys=h.assumptions.iter().map(Atom::key).collect::<BTreeSet<_>>();
-                let dominated=self.explanations.iter().any(|e|e["assumptions"].as_array().is_some_and(|a|a.iter().all(|v|decode::<Atom>(v,"stored assumption").is_ok_and(|a|keys.contains(&a.key())))));
-                if !dominated{self.explanations.retain(|e|{let old=e["assumptions"].as_array().unwrap().iter().filter_map(|v|decode::<Atom>(v,"stored assumption").ok()).map(|a|a.key()).collect::<BTreeSet<_>>();!keys.is_subset(&old)});
-                    self.explanations.push(json!({"assumptions":h.assumptions,"bindings":h.bindings,"sources":h.sources,"rules":h.rules,"epistemic":"hypothesis","established":false}));}
-            }else{let goal=h.goals.remove(0);let key=alpha_key(&json!(goal));
+            if h.goals.is_empty(){self.finish_hypothesis(h,index)?;}
+            else{let goal=h.goals.remove(0);let key=alpha_key(&json!(goal));
                 // A repeated variant may use evidence or a disclosed assumption, but does not expand rules again.
                 let rule=if h.ancestors.insert(key){0}else{self.rules.len()};let rest=h.goals.clone();self.expansion=Some(Expand{node:h,goal,rest,fact:0,rule,assumption_done:false});
             }
@@ -126,25 +225,67 @@ impl AbductState{
         self.work+=1;Ok(true)
     }
 }
+fn query(q:&Value)->Result<Vec<Atom>,String>{
+    if q["query"].is_array(){decode(&q["query"],"goals")}else{Ok(vec![decode(&q["query"],"goal")?])}
+}
+fn query_time(q:&Value)->Result<Option<i64>,String>{
+    q.get("time").map(|v|if v.is_null(){Ok(None)}else{v.as_i64().map(Some).ok_or("E_TYPE: exact abductive time")}).transpose().map(Option::flatten).map_err(str::to_owned)
+}
+fn start_abduction(facts:Vec<Fact>,rules:Vec<Rule>,goals:Vec<Atom>,time:Option<i64>,legacy:u64)->Result<AbductState,String>{
+    for f in &facts{super::reason::validate_fact(f)?;}
+    for r in &rules{validate_rule(r)?;}for g in &goals{g.validate(false)?;}
+    if goals.is_empty(){return Err("E_INPUT: nonempty abductive query".into());}
+    let query_variables=goals.iter().flat_map(|g|g.arguments.iter().flat_map(variables)).collect();
+    Ok(AbductState{schema:"asterion.control.abductive-continuation/2".into(),facts,rules,initial_query:goals.clone(),query_variables,time,prior_legacy_work:legacy,
+        agenda:VecDeque::from([Hypothesis{goals,assumptions:vec![],bindings:Bindings::new(),sources:BTreeSet::new(),rules:vec![],ancestors:BTreeSet::new(),
+            valid:Interval::default(),constraint_sources:BTreeSet::new()}]),expansion:None,explanations:vec![],visited:BTreeSet::new(),work:0,fresh:0,contradictions:BTreeSet::new()})
+}
+fn encoded<T:Serialize>(v:&T)->Result<Value,String>{serde_json::to_value(v).map_err(|e|e.to_string())}
 pub fn abduce(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut s=if let Some(v)=q.get("checkpoint"){
-        let s:AbductState=decode(v,"abductive continuation")?;if s.schema!="asterion.control.abductive-continuation/1"{return Err("E_VERSION: abductive continuation".into());}s
+        if v["schema"]=="asterion.control.abductive-continuation/1"{
+            let old:AbductState=decode(v,"legacy abductive continuation")?;
+            if q.get("query").is_none(){return Err("E_REVISION: original query required to repair a legacy abductive branch-pruning cursor".into());}
+            if q.get("facts").is_some()&&encoded(&decode::<Vec<Fact>>(&q["facts"],"observed facts")?)?!=encoded(&old.facts)?||
+                q.get("rules").is_some()&&encoded(&decode::<Vec<Rule>>(&q["rules"],"rules")?)?!=encoded(&old.rules)?{
+                return Err("E_REVISION: legacy abductive original evidence changed".into());
+            }
+            start_abduction(old.facts,old.rules,query(q)?,query_time(q)?,old.work)?
+        }else{
+            if v["digest"]!=digest("control.abduction.cursor",&v["state"])?{return Err("E_INTEGRITY: abductive continuation digest".into());}
+            let s:AbductState=decode(&v["state"],"abductive continuation")?;
+            if s.schema!="asterion.control.abductive-continuation/2"||s.initial_query.is_empty(){return Err("E_VERSION: abductive continuation".into());}
+            if q.get("query").is_some()&&query(q)?!=s.initial_query||q.get("time").is_some()&&query_time(q)?!=s.time{
+                return Err("E_REVISION: abductive original objective or time changed".into());
+            }
+            if q.get("facts").is_some()&&encoded(&decode::<Vec<Fact>>(&q["facts"],"observed facts")?)?!=encoded(&s.facts)?||
+                q.get("rules").is_some()&&encoded(&decode::<Vec<Rule>>(&q["rules"],"rules")?)?!=encoded(&s.rules)?{
+                return Err("E_REVISION: abductive original evidence changed".into());
+            }
+            s
+        }
     }else{
-        let facts:Vec<Fact>=decode(&q["facts"],"observed facts")?;let rules:Vec<Rule>=decode(&q["rules"],"rules")?;let goals:Vec<Atom>=if q["query"].is_array(){decode(&q["query"],"goals")?}else{vec![decode(&q["query"],"goal")?]};
-        for f in &facts{f.atom.validate(true)?;if f.id.is_empty()||f.sources.is_empty(){return Err("E_PROVENANCE: abductive observations need source dependencies".into());}}
-        for r in &rules{validate_rule(r)?;}for g in &goals{g.validate(false)?;}
-        AbductState{schema:"asterion.control.abductive-continuation/1".into(),facts,rules,agenda:VecDeque::from([Hypothesis{goals,assumptions:vec![],bindings:Bindings::new(),sources:BTreeSet::new(),rules:vec![],ancestors:BTreeSet::new()}]),expansion:None,explanations:vec![],visited:BTreeSet::new(),work:0,fresh:0,contradictions:BTreeSet::new()}
+        start_abduction(decode(&q["facts"],"observed facts")?,decode(&q["rules"],"rules")?,query(q)?,query_time(q)?,0)?
     };
     let grant=q.get("workGrant").map_or(Ok(10000),|v|v.as_u64().ok_or("E_TYPE: workGrant"))?;
     let memory=q.get("memoryBytes").map_or(Ok(64u64<<20),|v|v.as_u64().filter(|&n|n>0).ok_or("E_TYPE: memoryBytes"))?;
     let start=s.work;let mut size=serde_json::to_vec(&s).map_err(|e|e.to_string())?.len()as u64*8;let mut reason="work-grant";
+    let available=memory.saturating_sub(size);
+    let index=BaseFactIndex::build(&s.facts,available,cancel)?;
+    let index_bytes=index.as_ref().map_or(0,BaseFactIndex::reservation);
+    let rule_index=RuleIndex::new(&s.rules,available.saturating_sub(index_bytes));
+    let index_bytes=index_bytes.saturating_add(rule_index.as_ref().map_or(0,|_|s.rules.iter().fold(0u64,|sum,r|sum.saturating_add(160+r.conclusion.predicate.len()as u64))));
     while s.work-start<grant&&(!s.agenda.is_empty()||s.expansion.is_some()){
-        if cancel.load(Ordering::Acquire){reason="cancelled";break;}if size>memory{reason="memory-grant";break;}
-        let count=s.agenda.len();s.step()?;if s.agenda.len()>count{size=size.saturating_add((s.agenda.len()-count)as u64*8192);}
+        if cancel.load(Ordering::Acquire){reason="cancelled";break;}if size.saturating_add(index_bytes)>memory{reason="memory-grant";break;}
+        let count=s.agenda.len();let explanations=s.explanations.len();
+        s.step(index.as_ref(),rule_index.as_ref())?;
+        if s.agenda.len()>count{size=size.saturating_add((s.agenda.len()-count)as u64*8192);}
+        if s.explanations.len()!=explanations||(s.work-start)%64==0{size=(serde_json::to_vec(&s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);}
     }
-    let complete=s.agenda.is_empty()&&s.expansion.is_none();
+    let complete=s.agenda.is_empty()&&s.expansion.is_none();let checkpoint=encoded(&s)?;
     Ok(json!({"state":if complete{"alternatives-enumerated"}else{"suspended"},"complete":complete,"objectiveComplete":false,"explanations":s.explanations,"contradictions":s.contradictions,
-        "reason":if complete{"hypotheses-require-discriminating-observation"}else{reason},"progress":{"workThisGrant":s.work-start,"workTotal":s.work,"previousWorkReplayed":0},"checkpoint":s,"hypothesesAreFacts":false}))
+        "reason":if complete{"hypotheses-require-discriminating-observation"}else{reason},"progress":{"workThisGrant":s.work-start,"workTotal":s.work,"previousWorkReplayed":0,"priorLegacyWorkDiscarded":s.prior_legacy_work},
+        "checkpoint":{"state":checkpoint,"digest":digest("control.abduction.cursor",&checkpoint)?},"hypothesesAreFacts":false}))
 }
 
 #[cfg(test)]mod tests{
@@ -163,5 +304,65 @@ pub fn abduce(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         let stop=AtomicBool::new(false);let mut iterations=0;
         let result=loop{let r=abduce(&q,&stop).unwrap();if r["complete"]==true{break r;}q=json!({"operation":"cognition.semantic.abduce","checkpoint":r["checkpoint"],"workGrant":1});iterations+=1;assert!(iterations<1000);};
         assert!(result["explanations"].as_array().unwrap().iter().any(|e|decode::<Vec<Atom>>(&e["assumptions"],"hypotheses").is_ok_and(|a|a==vec![decode::<Atom>(&atom("calibrated",json!(["sensor"])),"expected").unwrap()])));assert_eq!(result["hypothesesAreFacts"],false);
+    }
+}
+
+#[cfg(test)]
+mod contextual_abduction_tests{
+    use super::*;
+    fn atom(p:&str,args:Value,negative:bool)->Value{json!({"predicate":p,"arguments":args,"negative":negative})}
+    fn fact(id:&str,p:&str,args:Value,negative:bool,source:&str,valid:Value)->Value{
+        json!({"id":id,"atom":atom(p,args,negative),"epistemic":"observed","sources":[source],"valid":valid})
+    }
+    fn settle(mut q:Value)->Value{
+        let cancel=AtomicBool::new(false);let mut rounds=0;
+        loop{let result=abduce(&q,&cancel).unwrap();
+            if result["complete"]==true{return result;}
+            q["checkpoint"]=result["checkpoint"].clone();rounds+=1;assert!(rounds<3000,"{}",result["progress"]);
+        }
+    }
+    #[test]
+    fn abduction_preserves_each_ground_binding_from_the_same_actual_source(){
+        let result=settle(json!({"query":atom("ready",json!([{"var":"entity"}]),false),"rules":[],
+            "facts":[fact("a","ready",json!(["A"]),false,"same-inspection",json!({})),fact("b","ready",json!(["B"]),false,"same-inspection",json!({}))],
+            "workGrant":1}));
+        let rows=result["explanations"].as_array().unwrap();
+        let matched=rows.iter().filter(|row|row["assumptions"]==json!([])).filter_map(|row|row["queryBindings"]["entity"].as_str()).collect::<BTreeSet<_>>();
+        assert_eq!(matched,BTreeSet::from(["A","B"]));
+        assert_eq!(result["hypothesesAreFacts"],false);
+    }
+    #[test]
+    fn earlier_symbolic_assumptions_are_rechecked_after_later_bindings(){
+        let result=settle(json!({"query":[atom("ready",json!([{"var":"entity"}]),false),atom("available",json!([{"var":"entity"}]),false)],"rules":[],
+            "facts":[fact("not-a","ready",json!(["A"]),true,"actual-obstacle",json!({})),
+                fact("a","available",json!(["A"]),false,"inventory",json!({})),fact("b","available",json!(["B"]),false,"inventory",json!({}))],
+            "workGrant":2}));
+        let rows=result["explanations"].as_array().unwrap();
+        assert!(rows.iter().any(|row|row["queryBindings"]["entity"]=="B"&&row["assumptions"]==json!([atom("ready",json!(["B"]),false)])));
+        assert!(!rows.iter().any(|row|row["queryBindings"]["entity"]=="A"&&row["assumptions"].as_array().unwrap().contains(&atom("ready",json!(["A"]),false))));
+        assert!(result["contradictions"].as_array().unwrap().iter().any(|key|key.as_str().unwrap_or("").contains("A")));
+        let impossible=settle(json!({"query":[atom("ready",json!(["A"]),false),atom("ready",json!(["A"]),true)],"facts":[],"rules":[],"workGrant":1}));
+        assert_eq!(impossible["explanations"],json!([]));
+    }
+    #[test]
+    fn abduction_preserves_nonoverlapping_temporal_explanations_and_exact_resume(){
+        let q=json!({"query":atom("ready",json!(["sensor"]),false),"rules":[],
+            "facts":[fact("positive","ready",json!(["sensor"]),false,"observed-operation",json!({"from":0,"until":20})),
+                fact("negative","ready",json!(["sensor"]),true,"observed-outage",json!({"from":5,"until":10}))],"workGrant":1});
+        let result=settle(q.clone());let rows=result["explanations"].as_array().unwrap();
+        let intervals=rows.iter().filter(|row|row["assumptions"]==json!([])).map(|row|{
+            assert_eq!(row["constraintSources"],json!(["observed-outage"]));
+            (row["valid"]["from"].as_i64().unwrap(),row["valid"]["until"].as_i64().unwrap())
+        }).collect::<BTreeSet<_>>();
+        assert_eq!(intervals,BTreeSet::from([(0,5),(10,20)]));
+        let mut during=q.clone();during["time"]=json!(7);
+        assert!(settle(during)["explanations"].as_array().unwrap().is_empty());
+        let mut after=q.clone();after["time"]=json!(12);
+        assert!(settle(after)["explanations"].as_array().unwrap().iter().any(|row|row["assumptions"]==json!([])&&row["valid"]==json!({"from":10,"until":20})));
+        let first=abduce(&q,&AtomicBool::new(false)).unwrap();
+        let mut changed=q.clone();changed["checkpoint"]=first["checkpoint"].clone();changed["query"]=atom("unknown",json!(["sensor"]),false);
+        assert!(abduce(&changed,&AtomicBool::new(false)).unwrap_err().starts_with("E_REVISION:"));
+        let mut tampered=q;tampered["checkpoint"]=first["checkpoint"].clone();tampered["checkpoint"]["state"]["work"]=json!(999);
+        assert!(abduce(&tampered,&AtomicBool::new(false)).unwrap_err().starts_with("E_INTEGRITY:"));
     }
 }

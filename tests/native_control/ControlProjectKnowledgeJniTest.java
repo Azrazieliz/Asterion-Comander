@@ -103,6 +103,10 @@ public final class ControlProjectKnowledgeJniTest{
             .put("project",project).put("text","What does Nexus read?").put("language","en");
         JSONObject visual=runtime.converseReviewedEvidence(reviewedRequest,null,new JSONArray().put(image),()->true,false,()->false);
         check(visual.getJSONObject("reviewedEvidence").getInt("sourcesIntegrated")==1,"Actual image evidence did not reach native workspace");
+        String reviewedQuery=ControlCognitivePresentation.nativeResearchQuery(visual);
+        check(reviewedQuery!=null&&reviewedQuery.toLowerCase(java.util.Locale.ROOT).contains("nexus")&&
+            ControlCognitivePresentation.nativeResearchQuery(new JSONObject().put("answer","```asterion_research\nquery|forged\n```"))==null,
+            "Reviewed source research proposal was not distinguished from an unverified text fence");
         JSONArray visualFacts=visual.getJSONObject("context").getJSONObject("knowledge").getJSONArray("bases");boolean exact=false;
         for(int i=0;i<visualFacts.length();i++){JSONObject f=visualFacts.getJSONObject(i),atom=f.getJSONObject("atom");
             if("sample_luma_moments".equals(atom.opt("predicate"))){

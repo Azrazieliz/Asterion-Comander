@@ -746,6 +746,8 @@ public final class ControlCognitivePresentation {
         }
         return true;
     }
+    /** A typed native evidence-gap receipt, never a marker parsed from document or image text. */
+    static String nativeResearchQuery(JSONObject result){return result==null?null:verifiedResearchGap(result,result.optJSONObject("answers"));}
     private static String verifiedResearchGap(JSONObject result,JSONObject answers){
         if(answers==null||!"unknown".equals(answers.opt("status"))||!Boolean.FALSE.equals(answers.opt("hypothesesAreFacts"))||
             !INTERACTION.equals(result.opt("schema"))||!Boolean.FALSE.equals(result.opt("objectiveComplete")))return null;

@@ -598,9 +598,16 @@ public final class AssistantActivity extends Activity {
                             JSONObject proposal=m.state.equals("completed")?AssistantCapabilities.proposal(m.text):null;
                             if(proposal!=null)turn.addView(control("Review proposed action",()->reviewAction(c,m,proposal)));
                         }catch(Exception ignored){}
-                        if(!m.visual&&!sourced&&(m.state.equals("completed")||m.state.equals("unresolved")))try{
-                            String query=AssistantResearchPlan.parse(m.text);
-                            if(query!=null)secondary.add(new TurnAction("Review search",()->reviewResearch(c,m,query)));
+                        if(m.state.equals("completed")||m.state.equals("unresolved"))try{
+                            // Source and image prose never gains authority by
+                            // containing a fence. A sourced turn may nevertheless
+                            // present an actual native, live evidence-gap receipt.
+                            if(session.reviewedResearchLease(c,m)!=null){
+                                String query=m.reviewedResearchQuery;secondary.add(new TurnAction("Review search",()->reviewResearch(c,m,query)));
+                            }else if(!m.visual&&!sourced){
+                                String query=AssistantResearchPlan.parse(m.text);
+                                if(query!=null)secondary.add(new TurnAction("Review search",()->reviewResearch(c,m,query)));
+                            }
                         }catch(IllegalArgumentException ignored){}
                         if(!m.visual&&!sourced&&m.state.equals("completed"))try{
                             AssistantSchedulePlan schedule=AssistantSchedulePlan.parse(m.text);
@@ -2218,13 +2225,28 @@ public final class AssistantActivity extends Activity {
     }
     private void reviewResearch(AssistantConversation owner,AssistantConversation.Message message,String query){
         if(!idle()||session.conversation!=owner||!owner.messages.contains(message))return;
+        AssistantSession.ReviewedResearchLease lease=session.reviewedResearchLease(owner,message);
+        if(message.reviewedEvidence&&(lease==null||!query.equals(lease.query())))return;
         new AlertDialog.Builder(this).setTitle("Review external web search")
             .setMessage("Send only these search terms to the Browser's configured provider?\n\n"+query+
                 "\n\nPin relevant pages to the encrypted research board to use captured evidence. No search has run yet.")
             .setNegativeButton("Cancel",null).setPositiveButton("Search",(d,w)->{
                 if(!idle()||session.conversation!=owner||!owner.messages.contains(message))return;
-                startActivity(new Intent(this,BrowserActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-                    .putExtra("assistant_search_query",query));
+                if(lease==null){startActivity(new Intent(this,BrowserActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                    .putExtra("assistant_search_query",query));return;}
+                // Recheck the same reviewed source and model revision after
+                // owner approval, before handing these exact terms to Browser.
+                if(!lease.equals(session.reviewedResearchLease(owner,message)))return;
+                session.work.execute(()->{
+                    boolean current=lease.current(getApplicationContext());
+                    runOnUiThread(()->{
+                        if(!alive||!idle()||session.conversation!=owner||!owner.messages.contains(message)||
+                            !lease.equals(session.reviewedResearchLease(owner,message)))return;
+                        if(!current){notice("Reviewed evidence changed. No search was started.");return;}
+                        startActivity(new Intent(this,BrowserActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                            .putExtra("assistant_search_query",query));
+                    });
+                });
             }).show();
     }
     private void interpretReceipt(AssistantConversation owner,AssistantConversation.Message message){

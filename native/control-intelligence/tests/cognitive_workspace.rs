@@ -1453,3 +1453,21 @@ fn explicit_project_aliases_resolve_read_only_context_without_guessing_or_losing
     assert_ne!(contradicted["meaning"]["composition"],"exact-source-reference/1");
     assert_eq!(contradicted["objectiveComplete"],false);
 }
+
+#[test]
+fn acquisition_gap_preserves_temporal_and_entity_scope_without_counting_duplicate_proofs(){
+    let mut q=request("What does Nexus read?","utterance:scoped-evidence-gap");
+    q["time"]=json!(7);
+    let premise=atom("authorized",json!(["nexus","source"]),false);
+    let conclusion=atom("read",json!(["nexus","source"]),false);
+    q["rules"]=json!([{"id":"rule-a","premises":[premise],"conclusion":conclusion,"sources":["owner/spec-a"],"epistemic":"trusted"},
+        {"id":"rule-b","premises":[premise],"conclusion":conclusion,"sources":["owner/spec-b"],"epistemic":"trusted"}]);
+    let result=finish(q,20000);
+    let gap=&result["answers"]["evidenceGap"];
+    assert_eq!(gap["schema"],"asterion.control.evidence-gap/1","{}",brief(&result));
+    assert_eq!(gap["candidateObservationScope"]["requestedTime"],7);
+    assert!(gap["candidateObservationScope"]["queryBindings"].is_object());
+    assert!(gap["proofAlternativesRetained"].as_u64().unwrap()>gap["alternativesEnumerated"].as_u64().unwrap());
+    assert_eq!(gap["externalSearchProposal"]["observationScope"],gap["candidateObservationScope"]);
+    assert_eq!(gap["externalEffectsAuthorized"],false);
+}

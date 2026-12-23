@@ -1241,23 +1241,33 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
 /// The result is a question, not a fact, URL, command or permission to fetch.
 fn acquisition_gap(s:&Interaction,explanations:&Value)->Result<Value,String>{
     let rows=explanations.as_array().ok_or("E_INVARIANT: abductive explanations")?;
-    let alternatives=rows.len();let mut counts:BTreeMap<String,(Atom,usize)>=BTreeMap::new();
+    let mut logical=BTreeSet::new();let mut counts:BTreeMap<String,(Atom,Value,usize)>=BTreeMap::new();
     for row in rows{
+        // Independent source proofs remain visible, but multiple proofs
+        // of the same hypothetical conditions are not multiple logical
+        // alternatives. Distinct bindings and time windows do matter.
+        let scope=json!({"valid":row["valid"],"queryBindings":row["queryBindings"],"requestedTime":s.time});
+        let signature=digest("control.evidence-gap.logical-alternative",&json!({"assumptions":row["assumptions"],"scope":scope}))?;
+        if !logical.insert(signature){continue;}
         let assumptions:Vec<Atom>=decode(&row["assumptions"],"missing explanation conditions")?;
         let mut unique=BTreeSet::new();
         for atom in assumptions{
-            let key=atom.key();if unique.insert(key.clone()){let value=counts.entry(key).or_insert((atom,0));value.1+=1;}
+            let key=digest("control.evidence-gap.scoped-observation",&json!({"atom":atom,"scope":scope}))?;
+            if unique.insert(key.clone()){let value=counts.entry(key).or_insert((atom,scope.clone(),0));value.2+=1;}
         }
     }
+    let alternatives=logical.len();
     // An unsolved relation is itself an evidence need when the current rule
     // graph supplies no more informative alternative. Do not invent a cause.
-    if counts.is_empty(){for atom in atoms(&s.meaning)?{counts.insert(atom.key(),(atom,0));}}
-    let best=counts.values().max_by_key(|(atom,count)|{
+    if counts.is_empty(){for atom in atoms(&s.meaning)?{
+        counts.insert(atom.key(),(atom,json!({"valid":null,"queryBindings":{},"requestedTime":s.time}),0));
+    }}
+    let best=counts.values().max_by_key(|(atom,_,count)|{
         let split=(*count).min(alternatives.saturating_sub(*count));
         let grounded=atom.arguments.iter().filter(|v|semantic::variables(v).is_empty()).count();
         (split,grounded,*count)
     });
-    let Some((observation,count))=best else{return Ok(Value::Null);};
+    let Some((observation,scope,count))=best else{return Ok(Value::Null);};
     let labels=dialogue::labels(s);let mut terms=Vec::new();let mut reviewable=true;let mut entity_count=0;
     let admissible=|term:&str|!term.trim().is_empty()&&term.chars().count()<=128&&!term.chars().any(|c|c.is_control()||matches!(c,'`'|'@'|'/'|'\\'|'\u{2028}'|'\u{2029}'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'));
     let predicate=observation.predicate.replace('_'," ");
@@ -1271,12 +1281,12 @@ fn acquisition_gap(s:&Interaction,explanations:&Value)->Result<Value,String>{
     }
     let query=terms.join(" ");
     let proposal=if reviewable&&entity_count>0&&query.chars().count()<=500{
-        json!({"query":query,"requiresOwnerReview":true,"externalFetchPerformed":false,"utteranceSource":s.source,"derivedFrom":"typed unresolved semantic observation"})
+        json!({"query":query,"requiresOwnerReview":true,"externalFetchPerformed":false,"utteranceSource":s.source,"derivedFrom":"typed unresolved semantic observation","observationScope":scope})
     }else{Value::Null};
     Ok(json!({"schema":"asterion.control.evidence-gap/1","state":"evidence-required","utteranceSource":s.source,
-        "originalGoal":atoms(&s.meaning)?,"candidateObservation":observation,"alternativesEnumerated":alternatives,
+                "originalGoal":atoms(&s.meaning)?,"candidateObservation":observation,"candidateObservationScope":scope,"alternativesEnumerated":alternatives,"proofAlternativesRetained":rows.len(),
         "alternativesContainingAssumption":count,"alternativesWithoutAssumption":alternatives.saturating_sub(*count),"distinctMissingObservations":counts.len(),
-        "selectionCriterion":"maximize separation of enumerated alternatives, then grounded arguments and shared support",
+        "selectionCriterion":"maximize separation of distinct logical alternatives with matching entity and temporal scope, then grounded arguments and shared support",
         "observationEstablished":false,"sourceTruthEstablished":false,"externalSearchProposal":proposal,"externalEffectsAuthorized":false}))
 }
 

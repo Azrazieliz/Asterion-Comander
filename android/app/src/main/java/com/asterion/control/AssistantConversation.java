@@ -17,6 +17,9 @@ final class AssistantConversation {
         AssistantInterfaceState interfaceState;
         boolean visual,captureComparison,reviewedEvidence;
         String visualEvidence="";
+        // A reviewed-source research proposal is actionable only with its
+        // live native source lease. Never restore this from message text.
+        String reviewedResearchQuery="";
         Message(String id,String role,String text,String state){
             if(!role.equals("user")&&!role.equals("assistant"))throw new IllegalArgumentException("invalid_role");
             this.id=id;this.role=role;this.text=text;this.state=state;

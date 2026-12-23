@@ -39,8 +39,21 @@ final class AssistantSession {
     private JSONObject reviewedCognition;
     private ControlReviewedEvidence.Validation reviewedValidation;
     private String reviewedScope="";
+    private String reviewedResearchMessageId="";
+    record ReviewedResearchLease(String project,String conversation,String messageId,String query,
+                                  ControlReviewedEvidence.Validation validation,JSONObject nativeContext){
+        boolean current(Context app){
+            try{return validation.current()&&ControlCognitionRuntime.get(app).reviewedResearchContextCurrent(project,conversation,nativeContext);}
+            catch(Exception unavailable){return false;}
+        }
+    }
+    ReviewedResearchLease reviewedResearchLease(AssistantConversation owner,AssistantConversation.Message message){
+        if(conversation!=owner||!owner.messages.contains(message)||message.reviewedResearchQuery.isEmpty()||
+            !reviewedScope.equals(owner.id+"/"+owner.project)||!reviewedResearchMessageId.equals(message.id)||reviewedValidation==null||reviewedCognition==null)return null;
+        return new ReviewedResearchLease(owner.project,owner.id,message.id,message.reviewedResearchQuery,reviewedValidation,reviewedCognition);
+    }
     void clearReviewedContext(AssistantConversation owner){
-        if(reviewedScope.startsWith(owner.id+"/")){reviewedCognition=null;reviewedValidation=null;reviewedScope="";}
+        if(reviewedScope.startsWith(owner.id+"/")){reviewedCognition=null;reviewedValidation=null;reviewedScope="";reviewedResearchMessageId="";}
     }
 
     private InferenceGate.Request modelImportRequest;
@@ -152,7 +165,7 @@ final class AssistantSession {
         final AssistantResearchSelection captures=target.researchSelection;
         if(captures!=null&&!BrowserResearchText.PROJECT.equals(target.project))return false;
         String reviewedTurnScope=target.id+"/"+target.project;
-        if(!reviewedTurnScope.equals(reviewedScope)){reviewedCognition=null;reviewedValidation=null;reviewedScope="";}
+        if(!reviewedTurnScope.equals(reviewedScope)){reviewedCognition=null;reviewedValidation=null;reviewedScope="";reviewedResearchMessageId="";}
         final JSONObject priorReviewed=reviewedCognition;
         final ControlReviewedEvidence.Validation priorValidation=reviewedValidation;
         PendingSourceEvidence waiting=pendingSourceEvidence;
@@ -239,6 +252,7 @@ final class AssistantSession {
                     final String measurementState=measurement==null?"unresolved":measurement.complete()?"completed":"unresolved";
                     if(result==null)result=new JSONObject();
                     ControlCognitivePresentation.Reply reply=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,result);
+                    final String nativeSearch=ControlCognitivePresentation.nativeResearchQuery(result);
                     String summary=ControlReviewedEvidence.summary(result,2000);
                     String measured=evidence.imageSummary(),frameEvidence=evidence.imageEvidence();
                     JSONObject nextContext=result.optJSONObject("context");
@@ -265,7 +279,9 @@ final class AssistantSession {
                             if(!frameEvidence.isEmpty())response.visualEvidence=frameEvidence;
                             if(nextContext!=null&&nextContext.optJSONObject("knowledge")!=null&&nextContext.optJSONObject("selfModel")!=null){
                                 reviewedCognition=nextContext;reviewedValidation=validation;reviewedScope=scope;
-                            }
+                                response.reviewedResearchQuery=nativeSearch==null?"":nativeSearch;
+                                reviewedResearchMessageId=response.reviewedResearchQuery.isEmpty()?"":response.id;
+                            }else reviewedResearchMessageId="";
                         }
                         status=stopped?"Stopped":imageOnly&&"completed".equals(measurementState)?"Image measured locally":"completed".equals(shown.state())?"Reviewed sources reasoned jointly":"Reviewed evidence · objective incomplete";
                         save(app);changed();

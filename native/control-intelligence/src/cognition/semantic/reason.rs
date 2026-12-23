@@ -17,8 +17,8 @@ impl Epistemic {pub fn conditional(&self)->bool{matches!(self,Self::Hypothesis|S
 #[serde(deny_unknown_fields)]
 pub struct Interval {#[serde(default)]pub from:Option<i64>,#[serde(default)]pub until:Option<i64>}
 impl Interval{
-    fn validate(&self)->Result<(),String>{if self.from.zip(self.until).is_some_and(|(a,z)|a>=z){Err("E_TIME: half-open nonempty validity interval".into())}else{Ok(())}}
-    fn intersect(&self,other:&Self)->Option<Self>{
+    pub(crate) fn validate(&self)->Result<(),String>{if self.from.zip(self.until).is_some_and(|(a,z)|a>=z){Err("E_TIME: half-open nonempty validity interval".into())}else{Ok(())}}
+    pub(crate) fn intersect(&self,other:&Self)->Option<Self>{
         let from=match(self.from,other.from){(Some(a),Some(b))=>Some(a.max(b)),(a,b)=>a.or(b)};
         let until=match(self.until,other.until){(Some(a),Some(b))=>Some(a.min(b)),(a,b)=>a.or(b)};
         let v=Self{from,until};if v.validate().is_ok(){Some(v)}else{None}

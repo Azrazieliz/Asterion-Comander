@@ -1021,6 +1021,19 @@ public final class ControlCognitionRuntime {
         }
         return answer.put("retention","reviewed-evidence-turn-scoped").put("externalEffectsAuthorized",false);
     }
+    boolean reviewedResearchContextCurrent(String project,String conversation,JSONObject context)throws Exception{
+        if(context==null)return false;
+        nativeCognition.validateReviewedContextPin(context,project,conversation);
+        String modelId="",resultDigest="",modelDigest="",revision=context.optString("modelRevision","");
+        if(context.has("reviewedNativeModelTaskId")){
+            ControlLanguageTrial.ReviewedModel model=reviewedNativeModel(project,conversation,context.getString("reviewedNativeModelTaskId"),
+                context.getString("reviewedNativeModelResultDigest"),revision);
+            if(!model.current()||context.optJSONObject("model")!=null&&!model.modelDigest().equals(ControlCognitiveTasks.requestSha256(context.getJSONObject("model"))))return false;
+            modelId=model.lease().id();resultDigest=model.lease().digest();modelDigest=model.modelDigest();
+        }
+        ControlProjectKnowledge.validateReviewedPins(cognition.metadataSnapshot(),context.optJSONArray("reviewedProjectClaimPins"),project,revision,modelId,resultDigest,modelDigest);
+        return true;
+    }
     // Text jobs have no selected conversation or action grant. Use the same
     // local calculation and resource admission, without calling the host's
     // action resolver, looking up personal memory or retaining the prompt.
