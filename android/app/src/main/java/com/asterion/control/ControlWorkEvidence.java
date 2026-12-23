@@ -223,7 +223,68 @@ final class ControlWorkEvidence {
     private static void observed(JSONArray facts,String entity,String predicate,Object value,String sourceRoot)throws Exception{
         observedArguments(facts,sourceRoot,predicate,new JSONArray().put(entity).put(value));
     }
-    private static void observedMaintenance(JSONArray facts,String root,JSONObject result)throws Exception{
+    // Binary relation facts can be witnessed by several independently
+    // selected Work receipts. Their identities include the receipt root;
+    // agreement must not replace the first proof or merge their provenance.
+    private static void linkedRelation(JSONArray facts,Set<String> identities,String root,String predicate,String entity,Object value)throws Exception{
+        JSONObject atom=new JSONObject().put("predicate",predicate).put("arguments",new JSONArray().put(entity).put(value)).put("negative",false);
+        String identity="work-link-observation:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("root",root).put("atom",atom));
+        if(!identities.add(identity))return;
+        facts.put(new JSONObject().put("id",identity).put("atom",atom).put("epistemic","observed").put("sources",new JSONArray().put(root)));
+    }
+    /** Rejoin a source-backed pure linker receipt to the exact retained
+     * repository member/entry identities used by ordinary source reasoning.
+     * This is a report of native static linkage, not host/runtime binding.
+     * No bytes, executable plan or source publication enters Chat. */
+    private static void observedLinkedClosure(JSONArray facts,Set<String> identities,String workRoot,JSONObject request,JSONObject entry,
+                                               String closure,JSONArray linkedUnits,JSONArray resolvedSymbols)throws Exception{
+        if(!ControlRepositoryAcquisition.retained(request)||!Boolean.TRUE.equals(request.opt("ownerRepositoryPermission"))||
+            !proofPin(request.opt("retainedIndexDigest"))||!proofPin(closure)||entry==null||linkedUnits==null)return;
+        String index=request.getString("retainedIndexDigest");JSONArray references=request.getJSONArray("repositoryReferences");
+        java.util.Map<String,JSONObject> byPath=new java.util.HashMap<>();JSONObject entryRef=null;
+        for(int i=0;i<references.length();i++){
+            JSONObject row=references.getJSONObject(i);String path=row.getString("path");
+            if(byPath.put(path,row)!=null)throw new SecurityException("linked_source_path_ambiguous");
+            boolean matches=entry.has("path")?path.equals(entry.opt("path")):entry.getString("module").equals(row.opt("module"));
+            if(matches){if(entryRef!=null)throw new SecurityException("linked_entry_ambiguous");entryRef=row;}
+        }
+        if(entryRef==null)throw new SecurityException("linked_entry_source_missing");
+        String callerFile=ControlRepositoryEvidence.sourceRoot(index,entryRef.getString("sourceId"),entryRef.getString("path"));
+        String caller=ControlRepositoryEvidence.entryEntity(callerFile,entry);
+        java.util.TreeMap<String,String> nativeFiles=new java.util.TreeMap<>();
+        for(int i=0;i<linkedUnits.length();i++){
+            JSONObject row=linkedUnits.getJSONObject(i);String path=row.getString("path");JSONObject ref=byPath.get(path);
+            if(ref==null||!ControlRepositoryAcquisition.effectiveSourceSha256(ref).equals(row.opt("sourceSha256")))throw new SecurityException("linked_source_revision_changed");
+            nativeFiles.put(path,ControlRepositoryEvidence.sourceRoot(index,ref.getString("sourceId"),path));
+        }
+        if(!nativeFiles.containsKey(entryRef.getString("path")))throw new SecurityException("linked_entry_not_reached");
+        observedArguments(facts,workRoot,"work_native_linked_entry",new JSONArray().put(workRoot).put(caller).put(closure));
+        linkedRelation(facts,identities,workRoot,"alias_of","entry-"+caller.substring(caller.lastIndexOf(':')+1,caller.lastIndexOf(':')+13),caller);
+        for(var file:nativeFiles.entrySet()){
+            observedArguments(facts,workRoot,"work_native_linked_file",new JSONArray().put(workRoot).put(caller).put(file.getValue()));
+            linkedRelation(facts,identities,workRoot,"native_linked_file",caller,file.getValue());
+            linkedRelation(facts,identities,workRoot,"file_path",file.getValue(),file.getKey());
+        }
+        java.util.Set<String> seen=new java.util.HashSet<>();
+        for(int i=0;resolvedSymbols!=null&&i<resolvedSymbols.length();i++){
+            JSONObject row=resolvedSymbols.getJSONObject(i);String path=row.getString("path"),symbol=row.getString("symbol");JSONObject ref=byPath.get(path);
+            if(!nativeFiles.containsKey(path)||ref==null||!ControlRepositoryAcquisition.effectiveSourceSha256(ref).equals(row.opt("sourceSha256")))throw new SecurityException("linked_symbol_source_changed");
+            JSONObject bound=new JSONObject().put("symbol",symbol);
+            if(row.has("parameterTypes"))bound.put("language","java").put("path",path).put("type",row.getString("type")).put("parameterTypes",row.getJSONArray("parameterTypes"));
+            else if(path.endsWith(".rs"))bound.put("language","rust").put("path",path);
+            else bound.put("module",row.getString("module"));
+            // Include the actual scoped qualified source symbol as well as
+            // the selector. Nested Rust symbols need not be mapped entries.
+            String qualified=row.getString("qualifiedSymbol");
+            String key=ControlCognitiveTasks.requestSha256(new JSONObject().put("file",nativeFiles.get(path)).put("symbol",qualified));
+            if(seen.add(key)){
+                JSONObject symbolRecord=new JSONObject().put("selector",bound).put("qualifiedSymbol",qualified).put("file",nativeFiles.get(path));
+                observedArguments(facts,workRoot,"work_native_linked_symbol",new JSONArray().put(workRoot).put(caller).put(nativeFiles.get(path)).put(symbolRecord));
+                linkedRelation(facts,identities,workRoot,"native_linked_symbol",caller,symbolRecord);
+            }
+        }
+    }
+    private static void observedMaintenance(JSONArray facts,Set<String> identities,String root,JSONObject request,JSONObject result)throws Exception{
         if(!"asterion.control.repository-maintenance/1".equals(result.opt("schema"))||
             !"maintenance-assessment-completed".equals(result.opt("state"))||
             !Boolean.FALSE.equals(result.opt("generalRepositoryQualification"))||
@@ -240,6 +301,16 @@ final class ControlWorkEvidence {
             observedArguments(facts,root,"work_maintenance_entry",new JSONArray().put(root).put(identity)
                 .put(entry.optString("module",entry.optString("path"))).put(entry.getString("symbol")));
             observedArguments(facts,root,"work_maintenance_entry_state",new JSONArray().put(root).put(identity).put(row.getString("state")));
+            JSONArray resolved=row.optJSONArray("resolvedSymbols");
+            if(resolved!=null&&resolved.length()>0&&proofPin(row.opt("closureDigest"))){
+                // Older maintenance records retained resolved symbols but not
+                // all import-only closure members. Report only proven reached
+                // symbol files; do not manufacture a complete closure.
+                JSONArray reached=new JSONArray();for(int k=0;k<resolved.length();k++){
+                    JSONObject unit=resolved.getJSONObject(k);reached.put(new JSONObject().put("path",unit.getString("path")).put("sourceSha256",unit.getString("sourceSha256")));
+                }
+                observedLinkedClosure(facts,identities,root,request,entry,row.getString("closureDigest"),reached,resolved);
+            }
             if(row.opt("contractCount") instanceof Number count)
                 observedArguments(facts,root,"work_maintenance_contract_count",new JSONArray().put(root).put(identity).put(count));
             JSONObject detail=row.optJSONObject("detail"),proposal=detail==null?null:detail.optJSONObject("proposal"),patch=proposal==null?null:proposal.optJSONObject("patch");
@@ -297,7 +368,17 @@ final class ControlWorkEvidence {
             JSONObject proposal=result.optJSONObject("proposal"),patch=proposal==null?null:proposal.optJSONObject("patch");
             if(patch!=null&&patch.opt("sourcePath") instanceof String path)observed(facts,root,"work_repair_source_path",path);
         }
-        observedMaintenance(facts,root,result);
+        Set<String> identities=new java.util.HashSet<>();
+        observedMaintenance(facts,identities,root,request,result);
+        if("asterion.control.repository-contracts/1".equals(result.opt("schema"))&&"contracts-discovered".equals(result.opt("state"))&&
+            Boolean.TRUE.equals(result.opt("complete"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&
+            request.optJSONObject("entry")!=null&&ControlCognitiveTasks.requestSha256(request.getJSONObject("entry")).equals(ControlCognitiveTasks.requestSha256(result.getJSONObject("entry"))))
+            observedLinkedClosure(facts,identities,root,request,result.getJSONObject("entry"),result.optString("closureDigest"),result.optJSONArray("sourceClosure"),result.optJSONArray("resolvedSymbols"));
+        JSONObject sourceIdentity=result.optJSONObject("identity");
+        if("asterion.control.repository-source-execution/1".equals(result.opt("schema"))&&"repository-computed".equals(result.opt("state"))&&Boolean.TRUE.equals(result.opt("sourceExecutionObserved"))&&
+            Boolean.FALSE.equals(result.opt("ambientCodeExecuted"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&sourceIdentity!=null&&
+            request.optJSONObject("entry")!=null&&ControlCognitiveTasks.requestSha256(request.getJSONObject("entry")).equals(ControlCognitiveTasks.requestSha256(sourceIdentity.getJSONObject("entry"))))
+            observedLinkedClosure(facts,identities,root,request,sourceIdentity.getJSONObject("entry"),sourceIdentity.optString("closureDigest"),sourceIdentity.optJSONArray("sourceClosure"),sourceIdentity.optJSONArray("resolvedSymbols"));
         if("asterion.control.repository-assembly/1".equals(result.opt("schema"))&&
             "draft-contracts-assessed".equals(result.opt("state"))&&Boolean.FALSE.equals(result.opt("generalRepositoryQualification"))&&
             Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("originalSnapshotModified"))){

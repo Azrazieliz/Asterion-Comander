@@ -497,6 +497,41 @@ public final class ControlRepositoryAcquisitionJniTest {
             }
         }
         check(actualReported,"Reviewed engineering Chat evidence lost the exact re-executed caller result");
+        String originalIndex=contractIndexed.getString("snapshotDigest");
+        String policyFile=ControlRepositoryEvidence.sourceRoot(originalIndex,repairSource.sourceId(),repairSource.path()),
+            callerFile=ControlRepositoryEvidence.sourceRoot(originalIndex,caller.sourceId(),caller.path());
+        String callerEntry=ControlRepositoryEvidence.entryEntity(callerFile,consumer),callerAlias="entry-"+callerEntry.substring(callerEntry.lastIndexOf(':')+1,callerEntry.lastIndexOf(':')+13);
+        boolean linkedPolicy=false,linkedBuild=false;String workRoot=maintenanceEvidence.evidence().getString("sourceRoot");
+        for(int i=0;i<maintenanceFacts.length();i++){
+            JSONObject row=maintenanceFacts.getJSONObject(i),atom=row.getJSONObject("atom");JSONArray linkedArgs=atom.getJSONArray("arguments");
+            if(!"observed".equals(row.opt("epistemic"))||!workRoot.equals(row.getJSONArray("sources").optString(0)))continue;
+            if("native_linked_file".equals(atom.opt("predicate"))&&callerEntry.equals(linkedArgs.optString(0))&&policyFile.equals(linkedArgs.optString(1)))linkedPolicy=true;
+            if("native_linked_symbol".equals(atom.opt("predicate"))&&callerEntry.equals(linkedArgs.optString(0))&&linkedArgs.optJSONObject(1)!=null){
+                JSONObject symbol=linkedArgs.getJSONObject(1);linkedBuild|=policyFile.equals(symbol.opt("file"))&&"build".equals(symbol.getJSONObject("selector").opt("symbol"));
+            }
+        }
+        check(linkedPolicy&&linkedBuild,"Actual native reached source and linked symbol were not joined to the original indexed entry");
+        var originalRepository=runtime.reviewedRepository("Repository integration",contractIndex,originalIndex);
+        JSONArray joinedSources=new JSONArray(originalRepository.evidence().toString()).put(maintenanceEvidence.evidence());
+        String linkedConversation="linked-native-maintenance-chat";
+        JSONObject linkQuestion=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project","Repository integration")
+            .put("conversation_id",linkedConversation).put("objectiveId",linkedConversation).put("requestId",linkedConversation)
+            .put("language","fr").put("text","Quels objets observe "+callerAlias+" ?");
+        JSONObject linking=runtime.converseReviewedEvidence(linkQuestion,null,joinedSources,()->maintenanceEvidence.lease().current()&&originalRepository.lease().current(),false,()->false);
+        JSONArray linkChoices=linking.getJSONObject("capabilityPlans").optJSONArray("pendingReferenceChoices");int linkedChoice=0;
+        for(int i=0;linkChoices!=null&&i<linkChoices.length();i++){
+            JSONObject option=linkChoices.getJSONObject(i);JSONArray refsForChoice=option.getJSONArray("references");boolean relation=false,entity=false;
+            for(int j=0;j<refsForChoice.length();j++){
+                JSONObject ref=refsForChoice.getJSONObject(j);relation|="predicate".equals(ref.opt("semanticRole"))&&"native_linked_symbol".equals(ref.opt("candidateMeaning"));
+                entity|="reference".equals(ref.opt("semanticRole"))&&callerEntry.equals(ref.opt("candidateMeaning"));
+            }
+            if(relation&&entity){linkedChoice=option.getInt("option");break;}
+        }
+        check(linkedChoice>0,"Native reasoning could not select the actual linked source relation");
+        JSONObject linkedAnswer=runtime.converseReviewedEvidence(new JSONObject(linkQuestion.toString()).put("objectiveId","linked-native-maintenance-answer").put("requestId","linked-native-maintenance-answer")
+            .put("language","auto").put("text","Option "+linkedChoice),linking.getJSONObject("context"),joinedSources,
+            ()->maintenanceEvidence.lease().current()&&originalRepository.lease().current(),false,()->false);
+        check("supported".equals(linkedAnswer.getJSONObject("answers").opt("status"))&&ControlCognitivePresentation.interaction(linkedAnswer).text().contains("build")&&!linkedAnswer.getBoolean("externalEffectsAuthorized"),"Native reasoning did not answer with the actual statically linked dependency");
         String assemblyId=awaitDraftChild(work,maintenanceId);
         check(assemblyId.equals(runtime.submitRepositoryAssembly(maintenanceId,ControlCognitiveTasks.requestSha256(maintenance))),
             "The original reviewed maintenance objective did not automatically claim one exact assembly");

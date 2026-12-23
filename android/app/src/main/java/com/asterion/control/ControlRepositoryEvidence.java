@@ -39,8 +39,11 @@ final class ControlRepositoryEvidence {
         String id="repository-observation:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("atom",atom).put("epistemic",epistemic));
         if(seen.add(id))facts.put(new JSONObject().put("id",id).put("atom",atom).put("epistemic",epistemic).put("sources",new JSONArray().put(root)));
     }
-    private static String sourceRoot(String digest,String source,String path)throws Exception{
+    static String sourceRoot(String digest,String source,String path)throws Exception{
         return "reviewed-repository:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("index",digest).put("source",source).put("path",path));
+    }
+    static String entryEntity(String root,JSONObject selector)throws Exception{
+        return root+":entry:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("file",root).put("selector",selector));
     }
     private static void binary(JSONArray facts,Set<String> seen,String source,String predicate,Object left,Object right)throws Exception{
         factArguments(facts,seen,source,predicate,"observed",new JSONArray().put(left).put(right));
@@ -133,8 +136,7 @@ final class ControlRepositoryEvidence {
             JSONArray mapped=ControlRepositoryAcquisition.mappedEntriesForUnit(unit,true);
             for(int j=0;j<mapped.length();j++){
                 JSONObject selector=mapped.getJSONObject(j);
-                String identity=ControlCognitiveTasks.requestSha256(new JSONObject().put("file",root).put("selector",selector));
-                String entry=root+":entry:"+identity;
+                String entry=entryEntity(root,selector),identity=entry.substring(entry.lastIndexOf(':')+1);
                 binary(facts,seen,root,"snapshot_entry",snapshot,entry);
                 binary(facts,seen,root,"file_entry",root,entry);
                 binary(facts,seen,root,"entry_symbol",entry,selector.getString("symbol"));
