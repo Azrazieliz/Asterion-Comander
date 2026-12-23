@@ -349,7 +349,82 @@ final class ControlRepositoryAcquisition {
         request.put("operation",BULK_GROUND_OPERATION).put("language",language).put("sourceCatalogProfile",2);
         return attachGroundingBase(tasks,store,request,baseTaskId,baseRevision);
     }
-    private static JSONObject predecessorBulkGrounding(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
+    private record GoalPredecessor(JSONObject task,JSONObject request,JSONObject result){}
+    private static GoalPredecessor goalPredecessor(ControlCognitiveTasks tasks,ControlCognitiveStore store,String id,String digest)throws Exception{
+        JSONObject task=tasks.task(id),request=task.optJSONObject("request"),result=task.optJSONObject("result");
+        if(request==null||result==null||!retained(request)||!BULK_GROUND_OPERATION.equals(request.opt("operation"))||
+            !java.util.Set.of("completed","blocked").contains(task.optString("status"))||task.optBoolean("workerActive",false)||
+            task.optBoolean("deletionPending",false)||!task.optString("requestedControl","").isEmpty()||
+            !ControlCognitiveTasks.requestSha256(result).equals(digest)||
+            ControlReviewedGoalOutcome.classify(result)!=ControlReviewedGoalOutcome.State.UNESTABLISHED)
+            throw new SecurityException("exact_unresolved_repository_goal_result_required");
+        JSONObject goal=request.optJSONObject("reviewedGoal"),replay=result.getJSONObject("reviewedGoalReplay");
+        if(goal==null||!"asterion.control.reviewed-goal-replay-request/1".equals(goal.opt("schema"))||
+            !goal.getString("sourceRoot").equals(replay.opt("sourceRoot"))||
+            !goal.getString("predecessorRevision").equals(result.opt("predecessorRevision"))||
+            !ControlCognitiveTasks.requestSha256(goal.getJSONObject("objective")).equals(ControlCognitiveTasks.requestSha256(replay.getJSONObject("objective"))))
+            throw new SecurityException("original_reviewed_goal_identity_changed");
+        validateBulkSource(tasks,store,request);
+        return new GoalPredecessor(task,request,result);
+    }
+    private static String continuationBaseId(GoalPredecessor prior)throws Exception{
+        if(ControlLanguageTrial.supportedModelResult(prior.result()))return prior.task().getString("id");
+        // No independently supported successor was acquired. Reuse the
+        // exact previous base, not an unqualified new model or a fresh default.
+        if(!prior.result().getJSONObject("model").getString("revision").equals(prior.result().getString("predecessorRevision")))
+            throw new SecurityException("unqualified_successor_cannot_be_continued");
+        return prior.request().optString("baseModelTaskId","");
+    }
+    private static Set<String> reviewedGoalHistory(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject current)throws Exception{
+        Set<String> tasksSeen=new HashSet<>(),snapshots=new HashSet<>();
+        snapshots.add(current.getString("retainedIndexDigest"));
+        while(current.has("reviewedGoalContinuationTaskId")){
+            String id=current.getString("reviewedGoalContinuationTaskId");
+            if(!tasksSeen.add(id))throw new SecurityException("cyclic_reviewed_goal_continuation");
+            GoalPredecessor prior=goalPredecessor(tasks,store,id,current.getString("reviewedGoalContinuationResultDigest"));
+            JSONObject earlier=prior.request(),goal=current.getJSONObject("reviewedGoal"),earlierGoal=earlier.getJSONObject("reviewedGoal");
+            String expectedBase=continuationBaseId(prior),revision=prior.result().getJSONObject("model").getString("revision");
+            if(!snapshots.add(earlier.getString("retainedIndexDigest"))||!current.getString("project").equals(earlier.opt("project"))||
+                !current.optString("conversation_id","").equals(earlier.optString("conversation_id",""))||
+                !goal.getString("sourceRoot").equals(earlierGoal.opt("sourceRoot"))||!revision.equals(goal.opt("predecessorRevision"))||
+                !expectedBase.equals(current.optString("baseModelTaskId",""))||
+                !ControlCognitiveTasks.requestSha256(goal.getJSONObject("objective")).equals(ControlCognitiveTasks.requestSha256(earlierGoal.getJSONObject("objective"))))
+                throw new SecurityException("reviewed_goal_continuation_scope_changed");
+            if(!expectedBase.isEmpty()&&!revision.equals(current.opt("baseModelRevision")))
+                throw new SecurityException("reviewed_goal_continuation_model_changed");
+            current=earlier;
+        }
+        return snapshots;
+    }
+    static Set<String> reviewedGoalSnapshots(ControlCognitiveTasks tasks,ControlCognitiveStore store,String id,String digest)throws Exception{
+        GoalPredecessor prior=goalPredecessor(tasks,store,id,digest);
+        validateGroundingCurrent(tasks,store,prior.request());
+        return reviewedGoalHistory(tasks,store,prior.request());
+    }
+    static JSONObject continueReviewedGoal(ControlCognitiveTasks tasks,ControlCognitiveStore store,String priorId,String priorDigest,
+                                          String indexId,String digest)throws Exception{
+        GoalPredecessor prior=goalPredecessor(tasks,store,priorId,priorDigest);
+        validateGroundingCurrent(tasks,store,prior.request());
+        if(reviewedGoalHistory(tasks,store,prior.request()).contains(digest))
+            throw new SecurityException("exact_repository_snapshot_already_reviewed_for_goal");
+        JSONObject old=prior.request();String project=old.getString("project"),conversation=old.getString("conversation_id");
+        ControlRepositoryEvidence.Admission repository=ControlRepositoryEvidence.open(tasks,store,project,indexId,digest);
+        if(!repository.lease().current())throw new SecurityException("reviewed_repository_revoked");
+        String base=continuationBaseId(prior),revision=prior.result().getJSONObject("model").getString("revision");
+        JSONObject next=bulkGroundingRequest(tasks,store,indexId,digest,"und",base,base.isEmpty()?"":revision);
+        JSONObject goal=new JSONObject(old.getJSONObject("reviewedGoal").toString()).put("predecessorRevision",revision);
+        next.put("conversation_id",conversation).put("reviewedGoal",goal)
+            .put("reviewedGoalContinuationTaskId",priorId).put("reviewedGoalContinuationResultDigest",priorDigest);
+        // Keep every original scope in the durable deletion/evidence fence,
+        // even when a prior attempt did not produce a new model.
+        java.util.LinkedHashSet<String> sources=new java.util.LinkedHashSet<>();
+        for(JSONArray lane:new JSONArray[]{old.getJSONArray("sourceDependencies"),next.getJSONArray("sourceDependencies")})
+            for(int i=0;i<lane.length();i++)sources.add(lane.getString(i));
+        next.put("sourceDependencies",new JSONArray(sources));
+        if(!repository.lease().current())throw new SecurityException("reviewed_repository_revoked");
+        reviewedGoalHistory(tasks,store,next);return next;
+    }
+    private static void validateBulkSource(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
         int profile=request.optInt("sourceCatalogProfile",1);if(profile!=1&&profile!=2)throw new SecurityException("Unknown original repository mechanism catalog profile");
         JSONObject index=maintenanceRequest(tasks,store,request.getString("indexedFromTaskId"),request.getString("retainedIndexDigest"),profile==2);
         for(String field:new String[]{"project","repositoryId","repositoryRevision","repositoryReferences","entries"}){
@@ -358,6 +433,10 @@ final class ControlRepositoryAcquisition {
             if(!a.equals(b))throw new SecurityException("Original repository mechanism catalog changed");
         }
         validateCurrent(store,request);
+    }
+    private static JSONObject predecessorBulkGrounding(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
+        validateBulkSource(tasks,store,request);
+        if(request.has("reviewedGoalContinuationTaskId"))reviewedGoalHistory(tasks,store,request);
         return hasGroundingBase(request)?baseCandidate(tasks,store,request).getJSONObject("request"):null;
     }
     private static JSONObject contractSourceIdentity(JSONObject report)throws Exception{

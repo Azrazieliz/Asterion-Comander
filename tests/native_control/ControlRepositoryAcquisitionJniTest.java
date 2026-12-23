@@ -581,12 +581,28 @@ public final class ControlRepositoryAcquisitionJniTest {
         ControlRepositoryEvidence.Admission positiveAdmission=runtime.reviewedRepository("Repository integration",positiveIndex,positiveIndexed.getString("snapshotDigest"));
         JSONObject positiveGoal=runtime.converseReviewedEvidence(new JSONObject(reviewedRequest.toString()).put("text","PrepareGoal Beta.")
             .put("objectiveId","reviewed-positive-unmet").put("requestId","reviewed-positive-unmet"),ordinaryMechanism.getJSONObject("context"),
-            positiveAdmission.evidence(),()->positiveAdmission.lease().current()&&integratedModel.current(),false,()->false,integratedModel);
+            admitted.evidence(),()->admitted.lease().current()&&integratedModel.current(),false,()->false,integratedModel);
         check(ControlCognitivePresentation.nativeMechanismAcquisitionNeeded(positiveGoal),
             "Original positive goal was not actually unresolved before acquiring its missing source mechanism: "+positiveGoal.opt("answers"));
-        String positiveTaskId=runtime.submitReviewedMechanismAcquisition("Repository integration","reviewed-native-repo-chat",positiveIndex,
-            positiveIndexed.getString("snapshotDigest"),positiveGoal.getJSONObject("context"));
+        String firstPositiveId=runtime.submitReviewedMechanismAcquisition("Repository integration","reviewed-native-repo-chat",rustIndex,
+            rustIndexResult.getString("snapshotDigest"),positiveGoal.getJSONObject("context"));
+        JSONObject firstPositiveTask=await(work,firstPositiveId),firstPositive=firstPositiveTask.getJSONObject("result");
+        check(ControlReviewedGoalOutcome.classify(firstPositive)==ControlReviewedGoalOutcome.State.UNESTABLISHED,
+            "The first repository did not actually lack the original typed mechanism");
+        String firstDigest=ControlCognitiveTasks.requestSha256(firstPositive);
+        JSONArray nextChoices=runtime.reviewedGoalContinuationChoices(firstPositiveId,firstDigest);
+        check(nextChoices.toString().contains(positiveIndex)&&!nextChoices.toString().contains(rustIndex),
+            "Exact new repository choices included the already studied original snapshot or excluded new evidence");
+        boolean repeatedRepository=false;try{runtime.submitReviewedGoalContinuation(firstPositiveId,firstDigest,rustIndex,rustIndexResult.getString("snapshotDigest"));}
+        catch(SecurityException expected){repeatedRepository=true;}
+        check(repeatedRepository,"Repeated source snapshot was accepted as a new independent continuation");
+        String positiveTaskId=runtime.submitReviewedGoalContinuation(firstPositiveId,firstDigest,positiveIndex,positiveIndexed.getString("snapshotDigest"));
         JSONObject positiveTask=await(work,positiveTaskId),positive=positiveTask.getJSONObject("result");
+        JSONObject beforeGoal=firstPositiveTask.getJSONObject("request").getJSONObject("reviewedGoal"),afterGoal=positiveTask.getJSONObject("request").getJSONObject("reviewedGoal");
+        check(beforeGoal.getString("sourceRoot").equals(afterGoal.opt("sourceRoot"))&&
+            ControlCognitiveTasks.requestSha256(beforeGoal.getJSONObject("objective")).equals(ControlCognitiveTasks.requestSha256(afterGoal.getJSONObject("objective")))&&
+            firstPositive.getJSONObject("model").getString("revision").equals(afterGoal.opt("predecessorRevision")),
+            "Multi-repository native continuation silently changed the original typed goal or exact predecessor");
         check(ControlReviewedGoalOutcome.classify(positive)==ControlReviewedGoalOutcome.State.ESTABLISHED,
             "Actual positive source-acquired candidate goal replay did not have independently checked outcome: "+positive.opt("state")+
             " / "+positive.opt("blockKind")+" / "+positive.opt("blocker")+" / "+positive.opt("reviewedGoalReplay"));

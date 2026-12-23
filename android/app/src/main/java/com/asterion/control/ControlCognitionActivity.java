@@ -719,6 +719,11 @@ public final class ControlCognitionActivity extends Activity {
             .setNegativeButton("Keep working",null).setPositiveButton("Cancel task",(d,w)->taskAction(id,"cancel")).show());
         dependencyAction(actions,task);
         WorkRows snapshot=workRows;
+        if(result instanceof JSONObject goalResult&&!task.optBoolean("workerActive",false)&&
+            ("completed".equals(status)||"blocked".equals(status))&&ControlReviewedGoalOutcome.classify(goalResult)==ControlReviewedGoalOutcome.State.UNESTABLISHED)
+            addAction(actions,"Try another repository",()->{
+                if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)continueReviewedRepositoryGoal(id,goalResult);
+            });
         if(result!=null&&result!=JSONObject.NULL)addAction(actions,"Open result",()->{
             if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)showResult(objective,result,new WorkEvidence(index),workResultPreview(operation,task,50000));
         });
@@ -1974,6 +1979,25 @@ public final class ControlCognitionActivity extends Activity {
                     r->{select("Work");toast("Combined source assessment queued");refresh();});}
                 catch(Exception invalid){showNotice("The original assessed repair is no longer available.");}
             }).show();
+    }
+    private void continueReviewedRepositoryGoal(String taskId,JSONObject result){
+        try{
+            String digest=ControlCognitiveTasks.requestSha256(result);
+            perform(()->new JSONObject().put("choices",runtime.reviewedGoalContinuationChoices(taskId,digest)),response->{
+                JSONArray choices=response.optJSONArray("choices");
+                if(choices==null||choices.length()==0){showNotice("No additional current indexed repository in this project. Index another original source revision first.");return;}
+                String[] labels=new String[choices.length()];for(int i=0;i<labels.length;i++)labels[i]=choices.optJSONObject(i).optString("name");
+                new AlertDialog.Builder(this).setTitle("Continue the original goal in another repository").setItems(labels,(d,i)->{
+                    JSONObject selected=choices.optJSONObject(i);if(selected==null)return;
+                    new AlertDialog.Builder(this).setTitle("Continue isolated native acquisition?")
+                        .setMessage(selected.optString("name")+"\n\nKeep the identical original typed objective, exact prior result and last independently supported model. Search new source contracts and replay the goal locally. No files are modified or models automatically activated.")
+                        .setNegativeButton("Cancel",null).setPositiveButton("Continue",(confirm,which)->{
+                            perform(()->new JSONObject().put("id",runtime.submitReviewedGoalContinuation(taskId,digest,selected.getString("taskId"),selected.getString("snapshotDigest"))),
+                                r->{select("Work");toast("Original goal continuation queued");refresh();});
+                        }).show();
+                }).setNegativeButton("Cancel",null).show();
+            });
+        }catch(Exception invalid){showNotice("The original reviewed goal result is no longer available.");}
     }
     private void repositoryMaintenanceTask(String indexId,JSONObject index){
         new AlertDialog.Builder(this).setTitle("Maintain the indexed repository")

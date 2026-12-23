@@ -512,6 +512,21 @@ public final class ControlCognitionRuntime {
         return submit(new JSONObject().put("objective","Acquire additional native mechanisms from reviewed repository contracts")
             .put("request",request),false,true);
     }
+    JSONArray reviewedGoalContinuationChoices(String priorId,String priorDigest)throws Exception{
+        Set<String> studied=ControlRepositoryAcquisition.reviewedGoalSnapshots(tasks,cognition,priorId,priorDigest);
+        String project=tasks.task(priorId).getJSONObject("request").getString("project");
+        JSONArray choices=reviewedRepositoryChoices(project),available=new JSONArray();
+        for(int i=0;i<choices.length();i++){
+            JSONObject row=choices.getJSONObject(i);
+            if(!studied.contains(row.getString("snapshotDigest")))available.put(row);
+        }
+        return available;
+    }
+    String submitReviewedGoalContinuation(String priorId,String priorDigest,String indexId,String digest)throws Exception{
+        JSONObject request=ControlRepositoryAcquisition.continueReviewedGoal(tasks,cognition,priorId,priorDigest,indexId,digest);
+        return submit(new JSONObject().put("objective","Continue original native goal across another reviewed repository")
+            .put("request",request),false,true);
+    }
     String submitRepositoryMaintenance(String indexId,String digest)throws Exception{
         JSONObject request=ControlRepositoryAcquisition.maintenanceRequest(tasks,cognition,indexId,digest);
         return submit(new JSONObject().put("objective","Maintain indexed original repository from actual test contracts").put("request",request),false,true);
