@@ -7,7 +7,7 @@ use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 #[derive(Clone,Debug,Serialize,Deserialize)]
-pub(super) struct Field{pub name:String,pub kind:String,pub unique:bool,pub source:String}
+pub(super) struct Field{pub name:String,pub kind:String,pub unique:bool,pub source:String,#[serde(default,skip_serializing_if="Option::is_none")]pub initial:Option<Value>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 pub(super) struct Entity{pub name:String,pub fields:BTreeMap<String,Field>,pub key:String,pub source:String}
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -15,7 +15,7 @@ pub(super) struct Relation{pub entity:String,pub field:String,pub target:String,
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 pub(super) struct Operation{pub kind:String,pub entity:String,pub field:Option<String>,pub source:String}
 #[derive(Clone,Debug,Serialize,Deserialize)]
-pub(super) struct Spec{pub entities:BTreeMap<String,Entity>,pub relations:Vec<Relation>,pub operations:Vec<Operation>,pub workflows:BTreeMap<String,super::system_workflows::Workflow>,pub persistent:bool,pub persistence_source:Option<String>,pub original_root:String,pub original_sha:String,pub requirements:Vec<Value>,pub unresolved:Vec<Value>}
+pub(super) struct Spec{pub entities:BTreeMap<String,Entity>,pub relations:Vec<Relation>,pub operations:Vec<Operation>,pub workflows:BTreeMap<String,super::system_workflows::Workflow>,pub persistent:bool,pub persistence_source:Option<String>,pub original_root:String,pub original_sha:String,pub requirements:Vec<Value>,pub unresolved:Vec<Value>,#[serde(default,skip_serializing_if="Vec::is_empty")]pub assumptions:Vec<Value>}
 fn hash(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn ident(s:&str)->bool{!s.is_empty()&&s.chars().enumerate().all(|(i,c)|if i==0{c.is_ascii_alphabetic()}else{c.is_ascii_alphanumeric()||c=='_'})}
 fn words(s:&str)->Vec<String>{s.split(|c:char|!c.is_alphanumeric()&&c!='_').filter(|v|!v.is_empty()).map(str::to_lowercase).collect()}
@@ -39,7 +39,7 @@ fn entity_declaration(w:&[String],source:&str)->Option<Entity>{
   while w.get(j).is_some_and(|s|matches!(s.as_str(),"a"|"an"|"and"|"required")){j+=1;}
   if j==w.len(){break;}let unique=w[j]=="unique";if unique{j+=1;}
   let kind=field_type(w.get(j)?)?.to_owned();let field=w.get(j+1)?.clone();j+=2;
-  if !ident(&field)||fields.insert(field.clone(),Field{name:field,kind,unique,source:source.into()}).is_some(){return None;}
+  if !ident(&field)||fields.insert(field.clone(),Field{name:field,kind,unique,source:source.into(),initial:None}).is_some(){return None;}
  }
  let keys=fields.values().filter(|f|f.unique).map(|f|f.name.clone()).collect::<Vec<_>>();
  // A primary identity is required for mutable state. Multiple unique
@@ -68,7 +68,7 @@ fn operation_clause(w:&[String],entities:&BTreeMap<String,Entity>,source:&str)->
  }}Some(out)
 }
 pub(super) fn derive(original:&str,root:&str,c:&AtomicBool)->Result<Spec,String>{
- let mut spec=Spec{entities:BTreeMap::new(),relations:vec![],operations:vec![],workflows:BTreeMap::new(),persistent:false,persistence_source:None,original_root:root.into(),original_sha:hash(original),requirements:vec![],unresolved:vec![]};
+ let mut spec=Spec{entities:BTreeMap::new(),relations:vec![],operations:vec![],workflows:BTreeMap::new(),persistent:false,persistence_source:None,original_root:root.into(),original_sha:hash(original),requirements:vec![],unresolved:vec![],assumptions:vec![]};
  let mut pending=vec![];
  for (a,b,text) in source_clauses(original){if c.load(Ordering::Acquire){return Err("E_CANCELLED: product system requirement".into());}
   let source=digest("control.system.original-requirement",&json!({"root":root,"start":a,"end":b,"text":text}))?;
@@ -137,8 +137,12 @@ fn oracle(spec:&Spec,state:&mut State,command:&Value)->Value{
  }
  let mut next=state.clone();
  if action=="create"{
-  let Some(values)=command["values"].as_object()else{return error("invalid-values");};
+  let Some(input)=command["values"].as_object()else{return error("invalid-values");};let mut values=input.clone();
   if values.keys().any(|k|!entity.fields.contains_key(k)){return error("invalid-field");}
+  for field in entity.fields.values(){if let Some(initial)=&field.initial{
+   if values.get(&field.name).is_some_and(|v|v!=initial){return error("fixed-initial-field");}
+   values.entry(field.name.clone()).or_insert_with(||initial.clone());
+  }}
   if entity.fields.keys().any(|k|!values.contains_key(k)){return error("missing-field");}
   if entity.fields.values().any(|f|!valid(f,&values[&f.name])){return error("invalid-type");}
   let k=key(&values[&entity.key]);if rows.contains_key(&k){return error("duplicate-key");}
@@ -166,19 +170,24 @@ fn case(spec:&Spec,ordered:&[String],part:&str,serial:u64,c:&AtomicBool)->Result
  let seed=u64::from_str_radix(&identity[..12],16).map_err(|e|e.to_string())?;
  let mut state=empty_state(spec);let mut commands=vec![];let mut rows=BTreeMap::<String,Value>::new();
  for (i,name) in ordered.iter().enumerate(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: prospective workflow generation".into());}
-  let entity=&spec.entities[name];let ordinal=seed.saturating_add(i as u64*19);let mut record=json!(entity.fields.iter().map(|(k,f)|(k.clone(),sample(f,ordinal))).collect::<BTreeMap<_,_>>());
+  let entity=&spec.entities[name];let ordinal=seed.saturating_add(i as u64*19);let mut record=json!(entity.fields.iter().map(|(k,f)|(k.clone(),f.initial.clone().unwrap_or_else(||sample(f,ordinal)))).collect::<BTreeMap<_,_>>());
   for r in spec.relations.iter().filter(|r|&r.entity==name){if let Some(parent)=rows.get(&r.target){record[&r.field]=parent[&r.target_key].clone();}}
   rows.insert(name.clone(),record.clone());
   if matching_operation(spec,name,"create",None){
-   commands.push(json!({"action":"create","entity":name,"values":record}));
-   commands.push(json!({"action":"create","entity":name,"values":record}));
-   let mut missing=record.clone();missing.as_object_mut().unwrap().remove(&entity.key);
+   let mut create_values=record.clone();for f in entity.fields.values().filter(|f|f.initial.is_some()){create_values.as_object_mut().unwrap().remove(&f.name);}
+   commands.push(json!({"action":"create","entity":name,"values":create_values}));
+   commands.push(json!({"action":"create","entity":name,"values":create_values}));
+   let mut missing=create_values.clone();missing.as_object_mut().unwrap().remove(&entity.key);
    commands.push(json!({"action":"create","entity":name,"values":missing}));
    if let Some(r)=spec.relations.iter().find(|r|&r.entity==name){
-    let mut invalid=record.clone();invalid[&entity.key]=sample(&entity.fields[&entity.key],ordinal+7);invalid[&r.field]=sample(&entity.fields[&r.field],ordinal+999);
+    let mut invalid=create_values.clone();invalid[&entity.key]=sample(&entity.fields[&entity.key],ordinal+7);invalid[&r.field]=sample(&entity.fields[&r.field],ordinal+999);
     if invalid[&r.field]!=record[&r.field]{commands.push(json!({"action":"create","entity":name,"values":invalid}));}
    }
   }
+  if matching_operation(spec,name,"create",None){for f in entity.fields.values().filter(|f|f.initial.is_some()){
+   let mut invalid=record.clone();let original=f.initial.as_ref().unwrap();let value=match original{Value::Bool(b)=>json!(!b),Value::Number(n)=>json!(n.as_i64().unwrap_or(0)+1),Value::String(s)=>json!(format!("{s}_different")),_=>continue};invalid[&f.name]=value;
+   commands.push(json!({"action":"create","entity":name,"values":invalid}));
+  }}
   if matching_operation(spec,name,"update",None){
    let mut patch=serde_json::Map::new();for (field,definition)in &entity.fields{if field!=&entity.key&&!spec.relations.iter().any(|r|r.entity==*name&&r.field==*field){patch.insert(field.clone(),sample(definition,ordinal+33));}}
    if !patch.is_empty(){commands.push(json!({"action":"update","entity":name,"key":record[&entity.key],"values":patch}));}
@@ -200,7 +209,7 @@ fn case(spec:&Spec,ordered:&[String],part:&str,serial:u64,c:&AtomicBool)->Result
    let entity=&spec.entities[&binding.entity];let selected=seen.entry(binding.entity.clone()).or_insert(0);
    let reference=if *selected==0{rows[&binding.entity].clone()}else{
     if !secondary.contains_key(&binding.entity){
-     let mut row=json!(entity.fields.iter().map(|(k,f)|(k.clone(),sample(f,seed+2000+entity.name.len()as u64))).collect::<BTreeMap<_,_>>());
+     let mut row=json!(entity.fields.iter().map(|(k,f)|(k.clone(),f.initial.clone().unwrap_or_else(||sample(f,seed+2000+entity.name.len()as u64)))).collect::<BTreeMap<_,_>>());
      for r in spec.relations.iter().filter(|r|r.entity==binding.entity){row[&r.field]=rows[&r.target][&r.target_key].clone();}
      if row[&entity.key]==rows[&binding.entity][&entity.key]{let old=&rows[&binding.entity][&entity.key];row[&entity.key]=match old{Value::Bool(b)=>json!(!b),Value::Number(n)=>json!(n.as_i64().unwrap_or(0).saturating_add(1)),Value::String(s)=>json!(format!("{s}_next")),_=>old.clone()};}
      if row[&entity.key]!=rows[&binding.entity][&entity.key]{
@@ -266,7 +275,11 @@ fn case(spec:&Spec,ordered:&[String],part:&str,serial:u64,c:&AtomicBool)->Result
 pub(super) fn design(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let original=nonempty(q,"idea")?;let root=nonempty(q,"sourceRoot")?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
  if original.len()as u64*128>memory{return Err("E_RESOURCE: system requirement source".into());}
- let mut spec=derive(&original,&root,c)?;for name in spec.entities.keys(){if !spec.operations.iter().any(|op|op.entity==*name&&op.kind=="create"){spec.unresolved.push(json!({"entity":name,"reason":"no original creation or initial-state semantics for this state owner"}));}}let ordered=order(&spec);
+ let mut spec=derive(&original,&root,c)?;
+ if !spec.unresolved.is_empty()||spec.entities.is_empty(){if let Some(inferred)=super::system_inference::infer(&original,&root,c)?{
+   if inferred.unresolved.len()<spec.unresolved.len()||spec.entities.is_empty(){spec=inferred;}
+ }}
+ for name in spec.entities.keys(){if !spec.operations.iter().any(|op|op.entity==*name&&op.kind=="create"){spec.unresolved.push(json!({"entity":name,"reason":"no original creation or initial-state semantics for this state owner"}));}}let ordered=order(&spec);
  for workflow in spec.workflows.values(){if !super::system_workflows::validate(workflow){spec.unresolved.push(json!({"workflow":workflow.name,"reason":"original workflow has no complete typed reference/effect contract"}));}}
  let mut complete=!spec.entities.is_empty()&&!spec.operations.is_empty()&&spec.unresolved.is_empty()&&ordered.is_ok();
  let mut architecture=json!({"components":[],"dependencyGraph":[]});
@@ -275,7 +288,7 @@ pub(super) fn design(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let mut links=vec![json!(["state-engine","schema"]),json!(["application-service","state-engine"]),json!(["android-interface","application-service"])];
   if !spec.workflows.is_empty(){components.push(json!({"id":"workflow-engine","responsibility":"typed multi-record transactions, preconditions and atomic effects"}));links.push(json!(["application-service","workflow-engine"]));links.push(json!(["workflow-engine","state-engine"]));}
   if spec.persistent{components.push(json!({"id":"durable-store","responsibility":"atomic persistence and restart recovery"}));links.push(json!(["application-service","durable-store"]));links.push(json!(["durable-store","schema"]));}
-  architecture=json!({"components":components,"dependencyGraph":links,"entityCreationOrder":ordered.as_ref().unwrap(),"sourceRequirements":spec.requirements,"architectureEstablished":false});
+  architecture=json!({"components":components,"dependencyGraph":links,"entityCreationOrder":ordered.as_ref().unwrap(),"sourceRequirements":spec.requirements,"engineeringAssumptions":spec.assumptions,"architectureEstablished":false});
  }
  let mut scenarios=vec![];if complete{for (part,n)in [("fit",2),("candidate-selection",2),("final-evaluation",3)]{for i in 0..n{scenarios.push(case(&spec,ordered.as_ref().unwrap(),part,i,c)?);}}}
  for workflow in spec.workflows.keys(){

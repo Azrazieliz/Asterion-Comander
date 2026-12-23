@@ -47,7 +47,7 @@ public final class MainActivity extends Activity {
     private void showFields(){
         fields.removeAllViews();inputs.clear();optional.clear();if(currentWorkflow!=null){for(Schema.Field f:currentWorkflow.inputs.values())field("value:"+f.name,f,false);return;}if(current==null)return;
         Schema.Entity e=Schema.ENTITIES.get(current.entity);
-        if(current.kind.equals("create"))for(Schema.Field f:e.fields.values())field("value:"+f.name,f,false);
+        if(current.kind.equals("create"))for(Schema.Field f:e.fields.values()){if(f.hasInitial){TextView initial=new TextView(this);initial.setText(f.name+" starts as "+f.initial);fields.addView(initial);}else field("value:"+f.name,f,false);}
         else if(current.kind.equals("update")){field("key",e.fields.get(e.key),false);for(Schema.Field f:e.fields.values())if(!f.name.equals(e.key))field("value:"+f.name,f,true);}
         else if(current.kind.equals("delete"))field("key",e.fields.get(e.key),false);
         else if(current.field!=null)field("query",e.fields.get(current.field),false);

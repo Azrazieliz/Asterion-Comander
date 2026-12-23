@@ -8,7 +8,7 @@ pub(super) struct Binding{pub parameter:String,pub entity:String,pub key:String,
 #[derive(Clone,Debug,Serialize,Deserialize)]
 pub(super) struct Guard{pub kind:String,pub left:String,pub field:Option<String>,pub right:Option<String>,pub source:String}
 #[derive(Clone,Debug,Serialize,Deserialize)]
-pub(super) struct Effect{pub kind:String,pub reference:String,pub field:String,pub operand:String,pub source:String}
+pub(super) struct Effect{pub kind:String,pub reference:String,pub field:String,pub operand:String,#[serde(default,skip_serializing_if="Option::is_none")]pub constant:Option<Value>,pub source:String}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 pub(super) struct Workflow{pub name:String,pub inputs:BTreeMap<String,Field>,pub bindings:BTreeMap<String,Binding>,pub guards:Vec<Guard>,pub effects:Vec<Effect>,pub source:String}
 fn field_type(s:&str)->Option<&'static str>{match s{"string"|"text"=>Some("string"),"integer"|"int"|"number"=>Some("integer"),"boolean"|"bool"=>Some("boolean"),_=>None}}
@@ -19,7 +19,7 @@ pub(super) fn declaration(w:&[String],source:&str)->Option<Workflow>{
  let mut inputs=BTreeMap::new();let mut i=3;while i<w.len(){
   while w.get(i).is_some_and(|s|matches!(s.as_str(),"a"|"an"|"and"|"required")){i+=1;}
   if i==w.len(){break;}let kind=field_type(w.get(i)?)?.to_owned();let field=w.get(i+1)?.clone();i+=2;
-  if !ident(&field)||inputs.insert(field.clone(),Field{name:field,kind,unique:false,source:source.into()}).is_some(){return None;}
+  if !ident(&field)||inputs.insert(field.clone(),Field{name:field,kind,unique:false,source:source.into(),initial:None}).is_some(){return None;}
  }
  if inputs.is_empty(){return None;}Some(Workflow{name,inputs,bindings:BTreeMap::new(),guards:vec![],effects:vec![],source:source.into()})
 }
@@ -60,7 +60,7 @@ pub(super) fn attach(w:&[String],entities:&BTreeMap<String,Entity>,flows:&mut BT
   let binding=f.bindings.get(&reference).ok_or("E_PRODUCT: original effect reference")?;let entity=&entities[&binding.entity];let target=entity.fields.get(&field).ok_or("E_PRODUCT: original effect field")?;
   let input=f.inputs.get(&operand).ok_or("E_PRODUCT: original effect input operand")?;
   if field==entity.key||target.kind!=input.kind||(kind!="set"&&target.kind!="integer"){return Err("E_PRODUCT: original workflow effect type or immutable identity".into());}
-  f.effects.push(Effect{kind,reference,field,operand,source:source.into()});return Ok(Some("workflow-state-effect"));
+  f.effects.push(Effect{kind,reference,field,operand,constant:None,source:source.into()});return Ok(Some("workflow-state-effect"));
  }
  Ok(None)
 }
@@ -85,7 +85,7 @@ pub(super) fn execute(spec:&Spec,state:&mut State,command:&Value)->Value{
  let mut next=state.clone();
  for effect in &flow.effects{
   let binding=&flow.bindings[&effect.reference];let id=key(&values[&binding.parameter]);let row=next.get_mut(&binding.entity).unwrap().get_mut(&id).unwrap();
-  let argument=&values[&effect.operand];
+  let argument=if let Some(constant)=&effect.constant{constant}else{&values[&effect.operand]};
   let value=if effect.kind=="set"{argument.clone()}else{
    let a=row[&effect.field].as_i64().and_then(|v|i32::try_from(v).ok()).unwrap();let b=argument.as_i64().and_then(|v|i32::try_from(v).ok()).unwrap();
    let Some(result)=(if effect.kind=="add"{a.checked_add(b)}else{a.checked_sub(b)})else{return error("integer-overflow");};json!(result)

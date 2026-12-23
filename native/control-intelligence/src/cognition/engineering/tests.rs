@@ -1722,3 +1722,25 @@ fn original_cross_entity_workflow_derives_atomic_multi_record_business_behavior(
     assert!(draft["files"].as_array().unwrap().iter().any(|r|r["role"]=="source-derived-business-workflow-engine"));
     assert_eq!(draft["publicationAuthorized"],false);
 }
+
+#[test]
+fn ordinary_natural_language_product_infers_typed_state_and_workflows_for_review(){
+    let idea="Build a project manager where people can create projects, add tasks to projects, rename tasks, mark tasks complete, show tasks by project, and preserve the data across restarts.";
+    let result=execute_cancelable(&json!({"operation":"cognition.engineering.system.design","idea":idea,"sourceRoot":"original-informal-system","grant":{"memoryBytes":64<<20}}),&stop()).unwrap();
+    assert_eq!(result["state"],"executable-system-contract-proposed","{}",result["body"]["specification"]["unresolved"]);
+    let spec=&result["body"]["specification"];assert_eq!(spec["entities"].as_object().unwrap().len(),2);
+    assert_eq!(spec["entities"]["task"]["fields"]["complete"]["initial"],false);
+    assert_eq!(spec["entities"]["task"]["fields"]["project_id"]["kind"],"string");
+    assert_eq!(spec["workflows"]["mark_task_complete"]["effects"][0]["constant"],true);
+    assert_eq!(spec["workflows"]["set_task_name"]["effects"][0]["field"],"name");
+    assert!(spec["assumptions"].as_array().unwrap().len()>=3);assert!(spec["assumptions"].as_array().unwrap().iter().all(|r|r["originalRequirement"]==false));
+    for r in spec["requirements"].as_array().unwrap(){let source=&r["source"];let a=source["sourceSpan"][0].as_u64().unwrap()as usize;let b=source["sourceSpan"][1].as_u64().unwrap()as usize;assert_eq!(source["text"],&idea[a..b]);}
+    let cases=result["body"]["scenarioSuite"].as_array().unwrap();
+    assert!(cases.iter().flat_map(|r|r["steps"].as_array().unwrap()).any(|step|step["command"]["workflow"]=="mark_task_complete"&&step["expected"]["ok"]==true));
+    assert!(cases.iter().flat_map(|r|r["steps"].as_array().unwrap()).any(|step|step["expected"]["error"]=="fixed-initial-field"));
+    let different="Build an inventory tracker where people can register warehouses, add supplies to warehouses, rename supplies, mark supplies reserved, show supplies by warehouse and preserve data across restarts.";
+    let second=execute_cancelable(&json!({"operation":"cognition.engineering.system.design","idea":different,"sourceRoot":"different-original-informal-system","grant":{"memoryBytes":64<<20}}),&stop()).unwrap();
+    assert_eq!(second["state"],"executable-system-contract-proposed","{}",second["body"]["specification"]["unresolved"]);
+    assert_eq!(second["body"]["specification"]["entities"]["supply"]["fields"]["reserved"]["initial"],false);
+    assert_eq!(second["body"]["specification"]["workflows"]["mark_supply_reserved"]["effects"][0]["constant"],true);
+}

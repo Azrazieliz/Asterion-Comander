@@ -43,6 +43,7 @@ fn entity_source(package:&str,entity:&system_contract::Entity)->Result<String,St
  out.push_str("  public JSONObject toJson()throws Exception{JSONObject row=new JSONObject();\n");for(i,f)in fields.iter().enumerate(){out.push_str(&format!("    row.put({},f{i});\n",java_string(&f.name)));}
  out.push_str("    return row;}\n}\n");Ok(out)
 }
+fn java_scalar(v:&Value)->String{match v{Value::String(s)=>java_string(s),Value::Bool(b)=>b.to_string(),Value::Number(n)=>n.to_string(),_=>"null".into()}}
 pub(super) fn construct(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let(spec,body)=match system_contract::read_reviewed(q,c)?{
   system_contract::Reviewed::Ready(spec,body)=>(spec,body),
@@ -67,8 +68,9 @@ public final class Schema {{
  public static final String FINGERPRINT={};
  public static final boolean PERSISTENT={};
  public static final class Field {{
-  public final String name,kind; public final boolean unique;
-  Field(String n,String k,boolean u){{name=n;kind=k;unique=u;}}
+  public final String name,kind; public final boolean unique,hasInitial;public final Object initial;
+  Field(String n,String k,boolean u){{this(n,k,u,false,null);}}
+  Field(String n,String k,boolean u,boolean hi,Object value){{name=n;kind=k;unique=u;hasInitial=hi;initial=value;}}
  }}
  public static final class Entity {{
   public final String name,key; public final Map<String,Field> fields;
@@ -91,8 +93,8 @@ public final class Schema {{
   Guard(String kind,String left,String field,String right){{this.kind=kind;this.left=left;this.field=field;this.right=right;}}
  }}
  public static final class Effect {{
-  public final String kind,reference,field,operand;
-  Effect(String kind,String reference,String field,String operand){{this.kind=kind;this.reference=reference;this.field=field;this.operand=operand;}}
+  public final String kind,reference,field,operand;public final boolean hasConstant;public final Object constant;
+  Effect(String kind,String reference,String field,String operand,boolean hc,Object value){{this.kind=kind;this.reference=reference;this.field=field;this.operand=operand;hasConstant=hc;constant=value;}}
  }}
  public static final class Workflow {{
   public final String name;public final Map<String,Field> inputs;public final Map<String,Binding> bindings;public final List<Guard> guards;public final List<Effect> effects;
@@ -111,7 +113,7 @@ public final class Schema {{
 "#,java_string(&fingerprint),spec.persistent);
  for entity in spec.entities.values(){
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: compile original system component".into());}
-  let fields=entity.fields.values().map(|f|format!("new Field({},{},{})",java_string(&f.name),java_string(&f.kind),f.unique)).collect::<Vec<_>>();
+  let fields=entity.fields.values().map(|f|format!("new Field({},{},{},{},{})",java_string(&f.name),java_string(&f.kind),f.unique,f.initial.is_some(),f.initial.as_ref().map(java_scalar).unwrap_or("null".into()))).collect::<Vec<_>>();
   schema.push_str(&format!("  entities.put({},new Entity({},{},{}));\n",java_string(&entity.name),java_string(&entity.name),java_string(&entity.key),fields.join(",")));
   files.push(unit(&format!("{base}/{}.java",type_label(&entity.name)),entity_source(&package,entity)?,"typed-domain-entity"));
  }
@@ -124,7 +126,7 @@ public final class Schema {{
   let fields=f.inputs.values().map(|v|format!("new Field({},{},false)",java_string(&v.name),java_string(&v.kind))).collect::<Vec<_>>();
   let bindings=f.bindings.values().map(|b|format!("new Binding({},{},{})",java_string(&b.parameter),java_string(&b.entity),java_string(&b.key))).collect::<Vec<_>>();
   let guards=f.guards.iter().map(|g|format!("new Guard({},{},{},{})",java_string(&g.kind),java_string(&g.left),g.field.as_ref().map(|v|java_string(v)).unwrap_or("null".into()),g.right.as_ref().map(|v|java_string(v)).unwrap_or("null".into()))).collect::<Vec<_>>();
-  let effects=f.effects.iter().map(|e|format!("new Effect({},{},{},{})",java_string(&e.kind),java_string(&e.reference),java_string(&e.field),java_string(&e.operand))).collect::<Vec<_>>();
+  let effects=f.effects.iter().map(|e|format!("new Effect({},{},{},{},{},{})",java_string(&e.kind),java_string(&e.reference),java_string(&e.field),java_string(&e.operand),e.constant.is_some(),e.constant.as_ref().map(java_scalar).unwrap_or("null".into()))).collect::<Vec<_>>();
   schema.push_str(&format!("  workflows.put({}, new Workflow({},new Field[]{{{}}},new Binding[]{{{}}},new Guard[]{{{}}},new Effect[]{{{}}}));\n",java_string(&f.name),java_string(&f.name),fields.join(","),bindings.join(","),guards.join(","),effects.join(",")));
  }
  schema.push_str("  WORKFLOWS=Collections.unmodifiableMap(workflows);\n }\n public static boolean permits(String kind,String entity,String field){for(Operation op:OPERATIONS)if(op.kind.equals(kind)&&op.entity.equals(entity)&&java.util.Objects.equals(op.field,field))return true;return false;}\n public static JSONObject normalize(String entity,JSONObject row)throws Exception{switch(entity){\n");

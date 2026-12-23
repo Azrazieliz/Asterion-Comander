@@ -2096,6 +2096,8 @@ public final class ControlCognitionActivity extends Activity {
             StringBuilder description=new StringBuilder("Proposed interconnected system architecture\n");
             JSONArray components=architecture.optJSONArray("components");
             if(components!=null)for(int i=0;i<components.length();i++){JSONObject c=components.optJSONObject(i);if(c!=null)description.append("\n• ").append(c.optString("id")).append(": ").append(c.optString("responsibility"));}
+            JSONArray assumptions=architecture.optJSONArray("engineeringAssumptions");
+            if(assumptions!=null)for(int i=0;i<assumptions.length();i++){JSONObject a=assumptions.optJSONObject(i);if(a!=null)description.append("\nProposed engineering default for ").append(a.optString("entity","the system")).append(": ").append(a.optString("proposal"));}
             return description.append("\n\n").append(architecture.optInt("scenarios")).append(" prospective workflow scenarios derived from original requirements. These are not independently authored original observations. Source construction will be isolated; build and device validation remain separate.").toString();
         }
         if(design==null)return "Product architecture not yet established.";

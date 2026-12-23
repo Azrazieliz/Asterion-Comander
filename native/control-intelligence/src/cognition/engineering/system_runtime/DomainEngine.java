@@ -71,8 +71,12 @@ public final class DomainEngine {
         }
         JSONObject next=new JSONObject(original.toString());TreeMap<String,JSONObject> rows=index(next,entity);
         if(action.equals("create")){
-            JSONObject values=command.optJSONObject("values");if(values==null)return no(original,"invalid-values");
+            JSONObject values=command.optJSONObject("values");if(values==null)return no(original,"invalid-values");values=new JSONObject(values.toString());
             Iterator<String> keys=values.keys();while(keys.hasNext())if(!entity.fields.containsKey(keys.next()))return no(original,"invalid-field");
+            for(Schema.Field field:entity.fields.values())if(field.hasInitial){
+                if(values.has(field.name)&&!equal(values.get(field.name),field.initial))return no(original,"fixed-initial-field");
+                values.put(field.name,field.initial);
+            }
             for(Schema.Field field:entity.fields.values())if(!values.has(field.name))return no(original,"missing-field");
             for(Schema.Field field:entity.fields.values())if(!valid(field,values.opt(field.name)))return no(original,"invalid-type");
             String id=identity(values.get(entity.key));if(rows.containsKey(id))return no(original,"duplicate-key");

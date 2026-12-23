@@ -26,6 +26,8 @@ fn format_outline(outline:&Value)->String{
         if let Some(components)=row["components"].as_array(){for component in components{result.push_str(&format!("\n   • {}",component["candidateName"].as_str().filter(|v|!v.is_empty()).unwrap_or("Proposed responsibility")));}}
     }
     if let Some(contract)=outline["alternatives"].as_array().into_iter().flatten().find_map(|r|r.get("systemContract")){
+        let assumptions=contract["architecture"]["engineeringAssumptions"].as_array().into_iter().flatten();
+        for assumption in assumptions{if let Some(proposal)=assumption["proposal"].as_str(){result.push_str(&format!("\nProposed engineering default for {}: {proposal}",assumption["entity"].as_str().unwrap_or("the system")));}}
         result.push_str(&format!("\nI derived {} prospective workflow scenarios with {} steps from the stated entities, relations, and operation contracts. The cases are specification-derived, not original independent observations. Select the architecture to review the exact source platform; no manually authored examples are required for these explicit requirements.",contract["scenarioCount"],contract["workflowSteps"]));
     }else{result.push_str("\nWhich architecture should we explore? We still need concrete behavior examples and ownership decisions before constructing the source.");}
     result

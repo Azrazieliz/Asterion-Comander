@@ -41,7 +41,7 @@ public final class WorkflowEngine {
             TreeMap<String,JSONObject> rows=DomainEngine.index(next,entity);
             String key=DomainEngine.identity(values.get(b.parameter));JSONObject record=rows.get(key);
             Object result;
-            if(effect.kind.equals("set"))result=values.get(effect.operand);
+            if(effect.kind.equals("set"))result=effect.hasConstant?effect.constant:values.get(effect.operand);
             else{
                 int a=record.getInt(effect.field),v=values.getInt(effect.operand);
                 try{result=effect.kind.equals("add")?Math.addExact(a,v):Math.subtractExact(a,v);}
