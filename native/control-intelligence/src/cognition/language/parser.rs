@@ -1044,7 +1044,8 @@ fn unanswered(result:&Value)->bool{
         result["interpretations"].as_array().is_some_and(Vec::is_empty)
 }
 
-pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{super::compound::parse(request,cancel)}
+pub(super) fn parse_single(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let raw=text(request,"text")?;
     let prior=request.get("checkpoint");
     let work=request["grant"]["work"].as_u64().unwrap_or(100000);

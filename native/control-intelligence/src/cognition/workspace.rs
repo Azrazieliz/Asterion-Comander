@@ -20,6 +20,7 @@ mod goal_input;
 mod concept_input;
 mod work_results;
 mod selection;
+mod compound;
 
 const SCHEMA:&str="asterion.control.interaction/1";
 const LEARNED_CONTEXT:&str="native-context-model/1";
@@ -33,6 +34,7 @@ struct Interaction{
     schema:String,id:String,text:String,language:String,source:String,model:Value,
     knowledge:ReasonState,operators:Vec<planning::Operator>,phase:String,
     #[serde(default)] discourse:Value,
+    #[serde(default,skip_serializing_if="Value::is_null")] compound:Value,
     #[serde(default)] learning:adaptation::Learning,
     #[serde(default,skip_serializing_if="Option::is_none")] context_feedback_parent:Option<String>,
     #[serde(default,skip_serializing_if="Value::is_null")] context_learning_receipt:Value,
@@ -54,7 +56,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     if let Some(cp)=q.get("checkpoint"){
         if cp["digest"]!=digest("control.interaction.checkpoint",&cp["value"])?{return Err("E_INTEGRITY: interaction checkpoint".into());}
         let s:Interaction=decode(&cp["value"],"interaction checkpoint")?;
-        if s.schema!=SCHEMA||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||!compound::valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources"]{
@@ -88,7 +90,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     Ok(Interaction{schema:SCHEMA.into(),id,text,language,source,model,knowledge,operators,discourse,learning,input_bindings,time,revision_receipt:Value::Null,
         context_feedback_parent,context_learning_receipt:Value::Null,
         context_revisions:BTreeSet::new(),latest_context_revision:String::new(),phase:if evidence.is_empty(){"parse-native"}else{"evidence-acquire"}.into(),pending:None,meaning:Value::Null,interpretations:Value::Null,answers:Value::Null,
-        response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences,evidence,image_projection:None})
+        compound:Value::Null,response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences,evidence,image_projection:None})
 }
 // Keep reusable source-bound solution hypotheses in the existing durable
 // discourse. Recent success affects order, not admission or qualification.
@@ -173,6 +175,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
         .into_iter().any(|record|reference_sources(record).any(|source|removed.contains(source)));
     // Every pending computation or cached response can contain copied deleted
     // values. Retain only independently surviving source-backed knowledge.
+    if compound::active(s)||s.meaning["act"]=="compound-comprehension"{s.compound=Value::Null;s.meaning=Value::Null;}
     s.pending=None;s.interpretations=Value::Null;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.experiences.clear();
     s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;
     s.learning=adaptation::Learning::default();s.context_learning_receipt=Value::Null;
@@ -218,10 +221,10 @@ fn rebase(s:&mut Interaction,q:&Value)->Result<(),String>{
     s.learning=context.get("nativeLearning").map(|v|decode(v,"rebased parameters")).transpose()?.unwrap_or_default();
     s.context_revisions.insert(revision.clone());s.latest_context_revision=revision.clone();
     // A deictic reading and its correction target are valid for one head.
-    if s.meaning.get("selectionBinding").is_some()||s.meaning["composition"]=="relational-discourse/1"||read_only_context(&s.meaning)||
+    if compound::active(s)||s.meaning["act"]=="compound-comprehension"||s.meaning.get("selectionBinding").is_some()||s.meaning["composition"]=="relational-discourse/1"||read_only_context(&s.meaning)||
         matches!(s.meaning["act"].as_str(),Some("formal-computation"|"invoke"|"translate"|"apply-concept"|"compose-concepts"|"discover-composition"|"counterfactual-query"|"causal-query"))||matches!(s.phase.as_str(),"adapt"|"linguistic-ground"|"linguistic-goal-ground"|"linguistic-investigate")||
         matches!(s.meaning["act"].as_str(),Some("teach-relation"|"rollback-learning"|"teach-context"|"teach-context-correction"|"rollback-context"|"request-source-edit")){
-        s.context_learning_receipt=Value::Null;
+        s.context_learning_receipt=Value::Null;s.compound=Value::Null;
         s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;
         s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();
         s.plan=Value::Null;s.blocker=Value::Null;s.phase="parse-native".into();
@@ -826,7 +829,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             // pre-upgrade checkpoint continues against its original input.
             let exact=s.phase=="parse-native";
             let surface=if exact{s.text.clone()}else{chat_surface(&s.model,&s.text)};
-            let mut request=json!({"model":s.model,"text":surface,"grant":grant});
+            let mut request=json!({"model":s.model,"text":surface,"grant":grant});if exact{request["compoundComprehension"]=json!(true);}
             if s.language!="auto"{request["language"]=json!(s.language);}
             if exact&&matches!(s.language.as_str(),"en"|"auto"){request["editorialReplay"]=json!(true);}
             if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
@@ -841,7 +844,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 }
             }
             let terminal=result["state"]!="suspended";
-            experience(s,"language.parse",result["progress"]["grantWork"].as_u64().unwrap_or(0),terminal.then_some(result["state"]=="understood"),result.clone());
+            experience(s,"language.parse",result["progress"]["grantWork"].as_u64().unwrap_or(0),terminal.then_some(matches!(result["state"].as_str(),Some("understood"|"compound-understood"))),result.clone());
             if exact&&result["state"]=="unresolved"&&result["completeSearch"]==true&&
                 s.interpretations.as_array().is_some_and(|readings|readings.is_empty())&&can_admit_bootstrap_surface(&s.model,&s.text){
                 // Only an exhausted, meaning-free native reading can
@@ -851,6 +854,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 return Ok(());
             }
             if !terminal{s.pending=Some(result["checkpoint"].clone());s.blocker=json!({"kind":result["suspension"],"detail":result["verificationDiagnostic"],"policyBoundary":result["policyBoundary"]});}
+            else if matches!(result["state"].as_str(),Some("compound-understood"|"compound-partial")){compound::begin(s,&result)?;}
             else if result["state"]=="understood"{
                 let interpretation=&result["interpretations"][0];
                 if s.language=="auto"{
@@ -1816,8 +1820,8 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         let phase=s.phase.clone();let work=s.total_work;let time=s.time;
         if let Err(error)=step(&mut s,&grant,time,cancel){
             if error.starts_with("E_CANCELLED")||error.starts_with("E_RESOURCE")||error.starts_with("E_LIMIT"){s.blocker=json!({"kind":"resource","detail":error});zero_progress=true;}
-            else{reject(&mut s,"native-evidence-or-mechanism",json!({"phase":phase,"detail":error}));}break;
-        }transitions+=1;
+            else{reject(&mut s,"native-evidence-or-mechanism",json!({"phase":phase,"detail":error}));compound::advance(&mut s)?;}break;
+        }compound::advance(&mut s)?;transitions+=1;
         if phase==s.phase&&s.total_work==work&&!matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"|"deleted"){
             zero_progress=true;break;
         }
@@ -1840,7 +1844,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             "Reviewed source claims (not independently established; contrary evidence also exists):"
         }else{"Reviewed source claims (not independently established):"});
     }
-    let completed=s.phase=="done"&&s.meaning["composition"]!=SOURCE_REFERENCE&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"|"linear-solved"|"learning-updated"|"translated"|"grounded-concept-computed"|"observed-selected-goal"|"catalog"));
+    let completed=s.phase=="done"&&s.meaning["composition"]!=SOURCE_REFERENCE&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"|"linear-solved"|"learning-updated"|"translated"|"grounded-concept-computed"|"observed-selected-goal"|"catalog"))||s.phase=="done"&&s.answers["status"]=="compound-answered"&&s.answers["allAnswered"]==true;
     let status=match s.phase.as_str(){"done"=>"answered","blocked"=>"unresolved","awaiting-action"=>"awaiting-action","deleted"=>"deleted",_=>"suspended"};
     let sources=dependencies(&s);
     // A verified answer to a proposed query establishes the answer, not the

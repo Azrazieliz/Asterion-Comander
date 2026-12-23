@@ -22,6 +22,7 @@ mod goal_search;
 #[path="language/corpus.rs"] mod corpus;
 #[path="language/generation.rs"] mod generation;
 #[path="language/parser.rs"] mod parser;
+#[path="language/compound.rs"] mod compound;
 #[path="language/translation.rs"] mod translation;
 #[path="language/learning.rs"] mod learning;
 #[path="language/integration.rs"] mod integration;

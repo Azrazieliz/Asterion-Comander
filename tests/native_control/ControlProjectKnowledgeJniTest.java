@@ -72,6 +72,20 @@ public final class ControlProjectKnowledgeJniTest{
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
         String project="Native project knowledge";
         if("1".equals(System.getenv("CONTROL_JNI_VISUAL_ONLY"))){verifyVisualRecognition(runtime,project);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","actual generated raster reading and compact image source evidence").put("generalVisualQualified",false));return;}
+        if("1".equals(System.getenv("CONTROL_JNI_COMPOUND_ONLY"))){
+            String chat="compound-comprehension";
+            for(String text:new String[]{"Control uses Knowledge.","Nexus preserves source."}){
+                JSONObject stored=runtime.converse(new JSONObject().put("objectiveId",java.util.UUID.randomUUID().toString()).put("project",project).put("conversation_id",chat).put("language","en").put("text",text),()->false);
+                check(stored.getBoolean("objectiveComplete"),"Actual independent owner statement did not settle: "+stored.opt("answer"));
+            }
+            JSONObject answer=runtime.converse(new JSONObject().put("objectiveId","compound-question").put("project",project).put("conversation_id",chat).put("language","en").put("text","What does Control use? What does Nexus preserve?"),()->false);
+            JSONArray clauses=answer.getJSONObject("answers").getJSONArray("clauses");
+            check(answer.getBoolean("objectiveComplete")&&"compound-answered".equals(answer.getJSONObject("answers").opt("status"))&&clauses.length()==2,"Actual native Chat lost a compound independent inquiry");
+            check("knowledge".equals(clauses.getJSONObject(0).getJSONObject("answer").getJSONArray("solutions").getJSONObject(0).getJSONObject("bindings").opt("object"))&&"source".equals(clauses.getJSONObject(1).getJSONObject("answer").getJSONArray("solutions").getJSONObject(0).getJSONObject("bindings").opt("object")),"Actual native Chat conflated independent query bindings");
+            JSONObject partial=runtime.converse(new JSONObject().put("objectiveId","compound-partial").put("project",project).put("conversation_id",chat).put("language","en").put("text","What does Control use? Xqzx zqv claim."),()->false);
+            check(!partial.getBoolean("objectiveComplete")&&"compound-comprehension-partial".equals(partial.getJSONObject("answers").opt("status"))&&partial.optString("answer").contains("Xqzx zqv claim."),"Actual native Chat discarded an unrecognized clause");
+            System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","acquired compound comprehension and source-bound independent query answers"));return;
+        }
         String contextProject="Native contextual retrieval",contextChat="retrieval-pronoun";
         JSONObject asserted=runtime.converse(new JSONObject().put("objectiveId","context-retrieval-focus")
             .put("project",contextProject).put("conversation_id",contextChat).put("language","en").put("text","Nexus is ready."),()->false);

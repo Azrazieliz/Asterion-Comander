@@ -2124,3 +2124,24 @@ fn candidate_dependency_reachability_resumes_exact_conditional_proof_without_cro
     let after=finish(withdrawn,20000);
     assert!(!after["context"]["knowledge"]["beliefs"].as_array().unwrap().iter().any(|b|b["atom"]["predicate"]=="candidate_dependency_path"&&(b["atom"]["arguments"]==json!([roots[0],roots[2]])||b["atom"]["arguments"]==json!([roots[0],roots[3]]))));
 }
+
+#[test]
+fn acquired_compound_requests_preserve_independent_meaning_and_query_evidence(){
+    let mut q=request("What does Control use? Does Nexus preserve source?","utterance:compound/read-only");
+    q["facts"]=json!([fact("control-use","use",json!(["control","knowledge"]),false,"observation/control"),fact("nexus-refuted","preserve",json!(["nexus","source"]),true,"observation/nexus")]);
+    let result=finish(q.clone(),1024);
+    assert_eq!(result["state"],"answered","{}",brief(&result));
+    assert_eq!(result["answers"]["status"],"compound-answered","{}",brief(&result));
+    assert_eq!(result["answers"]["clauses"][0]["answer"]["solutions"][0]["bindings"]["object"],"knowledge");
+    assert_eq!(result["answers"]["clauses"][1]["answer"]["status"],"refuted");
+    assert_eq!(result["objectiveComplete"],true);
+    assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
+    assert_eq!(result["context"]["knowledge"]["bases"].as_array().unwrap().len(),2);
+    q["text"]=json!("What does Control use? Xqzx zqv claim.");
+    let partial=finish(q,20000);
+    assert_eq!(partial["answers"]["status"],"compound-comprehension-partial","{}",brief(&partial));
+    assert_eq!(partial["answers"]["understoodClauses"],1);
+    assert_eq!(partial["objectiveComplete"],false);
+    assert!(partial["answer"].as_str().unwrap_or("").contains("Xqzx zqv claim."));
+    assert_eq!(partial["context"]["knowledge"]["bases"].as_array().unwrap().len(),2);
+}
