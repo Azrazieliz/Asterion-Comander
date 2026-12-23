@@ -372,7 +372,7 @@ final class ControlNativeActions {
         JSONObject reusableInvocation=new JSONObject(observed.toString());
         reusableInvocation.remove("result");
         reusableInvocation.put("sourceId",utterance).put("conversation",conversation).put("project",project);
-        discourse.remove("lastValueSources");discourse.remove("exactValueSource");
+        discourse.remove("lastValueSources");discourse.remove("lastGroundedValue");discourse.remove("exactValueSource");
         context.put("discourse",discourse.put("lastInvocation",observed).put("lastReusableSkill",reusableInvocation)
             .put("lastValue",receipt.get("result")).put("lastValueSource",utterance)
             .put("lastValueConversation",conversation).put("lastValueProject",project));
@@ -728,7 +728,7 @@ final class ControlNativeActions {
         // Partner status and projected metadata are not independently verified
         // scalar outputs. Do not bind a subsequent result reference to an older calculation.
         discourse.remove("lastValue");discourse.remove("lastValueSource");
-        discourse.remove("lastValueSources");discourse.remove("exactValueSource");
+        discourse.remove("lastValueSources");discourse.remove("lastGroundedValue");discourse.remove("exactValueSource");
         discourse.remove("lastValueConversation");discourse.remove("lastValueProject");
         boolean refresh=plan.optBoolean("refresh",false);
         boolean observed=false,authorityUnavailable=false;

@@ -17,6 +17,7 @@ mod equations;
 mod evidence;
 mod lexical_context;
 mod goal_input;
+mod concept_input;
 mod work_results;
 mod selection;
 
@@ -119,7 +120,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     sources.extend(lexical_context::roots(s).map(str::to_owned));
     sources.extend(lexical_context::confirmed_roots(s).map(str::to_owned));
     sources.extend(work_results::roots(s).map(str::to_owned));
-    for roots in [&s.meaning["operandSources"],&s.discourse["lastValueSources"]]{
+    for roots in [&s.meaning["operandSources"],&s.discourse["lastValueSources"],&s.discourse["lastGroundedValue"]["body"]["sourceDependencies"]]{
         sources.extend(roots.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
     }
     for template in goal_template_catalog(&s.discourse){
@@ -275,13 +276,16 @@ fn concept_reference(model:&Value,meaning:&Value,allow_prior:bool)->Result<(Stri
     if candidates.len()!=1{return Err("E_SEMANTIC_GAP: absent or ambiguous acquired operational concept".into());}
     Ok((candidates.into_iter().next().unwrap(),program,evidence,input))
 }
-fn grounded_output(s:&mut Interaction,value:Value,roots:&[Value],answers:Value)->Result<(),String>{
+fn grounded_output(s:&mut Interaction,value:Value,roots:&[Value],mut answers:Value)->Result<(),String>{
     if roots.is_empty(){return Err("E_EVIDENCE: grounded concept has no source evidence".into());}
-    s.meaning["operandSources"]=json!(roots);
+    let mut dependencies=roots.to_vec();dependencies.extend(concept_input::input_roots(s)?);dependencies.sort_by_key(Value::to_string);dependencies.dedup();
+    s.meaning["operandSources"]=json!(dependencies);
+    if s.meaning["priorGroundedInput"].is_object()&&s.meaning["act"]=="apply-concept"{answers["priorGroundedInput"]=s.meaning["priorGroundedInput"].clone();}
     if !s.discourse.is_object(){s.discourse=json!({});}
-    let mut value_sources=roots.to_vec();value_sources.push(json!(s.source));value_sources.sort_by_key(Value::to_string);value_sources.dedup();
+    let mut value_sources=dependencies;value_sources.push(json!(s.source));value_sources.sort_by_key(Value::to_string);value_sources.dedup();
     s.discourse["lastValue"]=value.clone();s.discourse["lastValueSource"]=json!(s.source);
     s.discourse["lastValueSources"]=json!(value_sources);s.discourse["lastInvocation"]=Value::Null;
+    concept_input::remember(s,&value,&value_sources)?;
     if let Some(record)=s.discourse.as_object_mut(){record.remove("exactValueSource");record.remove("lastQuantity");}
     let text=value.as_str().map(str::to_owned).unwrap_or_else(||value.to_string());
     s.answers=answers;
@@ -797,6 +801,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&lexical_context::interpret_pending(s,grant)?{return Ok(());}
             if s.pending.is_none()&&contextual_instruction(s)?{goal_input::clear(s);lexical_context::clear_pending(s);return Ok(());}
             if s.pending.is_none()&&goal_input::interpret(s,grant)?{lexical_context::clear_pending(s);return Ok(());}
+            if s.pending.is_none()&&concept_input::explicit(s,grant)?{goal_input::clear(s);lexical_context::clear_pending(s);return Ok(());}
             if s.pending.is_none(){
                 if let Some((source,french,explicit))=equations::surface(&s.text,&s.language){
                     // Explicit solve requests are interpreted as formal math.
@@ -940,6 +945,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                         s.discourse["lastValue"]=result["result"].clone();
                         if let Some(record)=s.discourse.as_object_mut(){record.remove("lastQuantity");}
                     }
+                    if let Some(record)=s.discourse.as_object_mut(){record.remove("lastGroundedValue");}
                     s.discourse["lastValueSources"]=Value::Array(roots);
                     // Only the completed native evaluation binds this value to
                     // an attributed turn for a later scoped skill invocation.
@@ -964,7 +970,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     if error.starts_with("E_CANCELLED"){return Err(error);}
                     if exact&&error=="E_ARITHMETIC: zero denominator"{
                         if let Some(record)=s.discourse.as_object_mut(){
-                            for key in ["lastValue","lastValueSource","lastValueSources","exactValueSource",
+                            for key in ["lastValue","lastValueSource","lastValueSources","lastGroundedValue","exactValueSource",
                                 "lastValueConversation","lastValueProject","lastQuantity"]{record.remove(key);}
                         }
                         reject(s,"undefined-division",json!({"reason":"zero-denominator"}));
@@ -1243,7 +1249,10 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 },
                 "goal"=>{atoms(&s.meaning)?;if selection::ground_goal(s,grant,time,cancel)?{s.meaning["utteranceSource"]=json!(s.source);s.phase="reason".into();}},
                 "query"|"count-query"|"alternative-query"=>{atoms(&s.meaning)?;s.phase="reason".into();},
-                "apply-concept"=>{match concept_reference(&s.model,&s.meaning,false){Ok(_)=>s.phase="grounded-concept".into(),Err(e)=>reject(s,"operational-concept-evidence",json!({"detail":e}))}},
+                "apply-concept"=>{match concept_input::prepare(s,grant,cancel){
+                    Ok(true)=>match concept_reference(&s.model,&s.meaning,false){Ok(_)=>s.phase="grounded-concept".into(),Err(e)=>reject(s,"operational-concept-evidence",json!({"detail":e}))},
+                    Ok(false)=>{},Err(e) if e.starts_with("E_CANCELLED:")=>return Err(e),Err(e)=>reject(s,"operational-concept-input-evidence",json!({"detail":e})),
+                }},
                 "compose-concepts"=>s.phase="grounded-composition".into(),
                 "discover-composition"=>s.phase="grounded-goal".into(),
                 "invoke"=>calls::interpret_acquired(s,cancel)?,

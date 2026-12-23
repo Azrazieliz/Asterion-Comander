@@ -207,7 +207,7 @@ pub(super) fn solve(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
     // after a system with multiple solutions or variables.
     if !s.discourse.is_object(){s.discourse=json!({});}
     if let Some(record)=s.discourse.as_object_mut(){
-        for key in ["lastValue","lastValueSource","lastValueSources","exactValueSource","lastValueConversation","lastValueProject","lastQuantity"]{record.remove(key);}
+        for key in ["lastValue","lastValueSource","lastValueSources","lastGroundedValue","exactValueSource","lastValueConversation","lastValueProject","lastQuantity"]{record.remove(key);}
     }
     if result["status"]=="unique"&&result["names"].as_array().is_some_and(|names|names.len()==1){
         s.discourse["lastValue"]=result["particular"][0].clone();

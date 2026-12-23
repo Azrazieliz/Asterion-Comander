@@ -1762,6 +1762,25 @@ fn repository_sources_become_independently_grounded_reusable_mechanisms_without_
     let steps=goal["discoveredComposition"].as_array().unwrap();assert_eq!(steps.len(),2);
     assert_eq!(steps[0]["lexeme"],"repo:prepare");assert_eq!(steps[1]["lexeme"],"repo:archive");
     assert_eq!(goal["externalEffectsAuthorized"],false);
+    // Any current independently source-grounded typed procedure may be
+    // selected in ordinary Chat without forcing its operands into integers.
+    let structured=json!({"name":{"title":"unfamiliar","parts":[{"ready":true},42]}});
+    let mut typed=request(&format!("apply concept repo:prepare with {structured}"),"owner/typed-operational-input");typed["model"]=model.clone();
+    let prepared=finish(typed,20000);
+    assert_eq!(prepared["answers"]["status"],"grounded-concept-computed","{}",brief(&prepared));
+    assert_eq!(prepared["answers"]["result"],structured);
+    let input=json!({"record":{"kind":"prior-grounded-result","path":""}});
+    let mut following=request(&format!("apply concept repo:archive with {input}"),"owner/typed-operational-followup");following["model"]=model.clone();
+    for field in ["knowledge","discourse","nativeLearning"]{following[field]=prepared["context"][field].clone();}
+    let archived=finish(following.clone(),20000);
+    assert_eq!(archived["answers"]["status"],"grounded-concept-computed","{}",brief(&archived));
+    assert_eq!(archived["answers"]["result"],json!({"summary":structured}));
+    assert_eq!(archived["answers"]["priorGroundedInput"]["originalResultSource"],"owner/typed-operational-input");
+    assert!(archived["context"]["discourse"]["lastValueSources"].as_array().unwrap().contains(&json!("owner/typed-operational-input")));
+    assert_eq!(archived["answers"]["externalEffectsAuthorized"],false);
+    assert_eq!(archived["grounding"]["worldEffectsExecuted"],false);
+    following["discourse"]["lastValue"]["name"]=json!("changed prior value");
+    let changed=finish(following,20000);assert_ne!(changed["answers"]["status"],"grounded-concept-computed");assert_eq!(changed["objectiveComplete"],false);
     let concept=&model["lexicalMeanings"]["repo:prepare"][0]["value"];
     let aligned=|id:&str,verb:&str,item:&str,partition:&str|{
         let text=format!("{verb} {item}.");let value=item.to_lowercase();let end=text.chars().count();let ve=verb.chars().count();
