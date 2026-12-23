@@ -403,6 +403,36 @@ public final class ControlCognitionRuntime {
         }
         return result;
     }
+    record AutomaticWorkSource(String name,ControlWorkEvidence.Admission admission){}
+    record AutomaticWorkRecall(java.util.List<AutomaticWorkSource> sources,boolean partial){}
+    /** The actual acquired query interpretation gates automatic Work
+     * recall. The resulting receipt is current scoped reference evidence,
+     * never authority to continue, execute or learn a new transition. */
+    AutomaticWorkRecall automaticWorkRecall(String project,String conversation,String original,String language,
+                                           java.util.function.BooleanSupplier cancelled)throws Exception{
+        if(!tasks.hasAutomaticWork(project,conversation,cancelled))return new AutomaticWorkRecall(java.util.List.of(),false);
+        String query=projectRetrievalQuery(project,conversation,original,language,cancelled);
+        if(query.isBlank())return new AutomaticWorkRecall(java.util.List.of(),false);
+        JSONArray choices=tasks.automaticWorkChoices(project,conversation,original+" "+query,cancelled);
+        java.util.ArrayList<AutomaticWorkSource> selected=new java.util.ArrayList<>();boolean partial=false;
+        for(int i=0;i<choices.length();i++){
+            if(cancelled.getAsBoolean())throw new InterruptedException("work_retrieval_cancelled");
+            JSONObject choice=choices.getJSONObject(i);
+            try{
+                ControlWorkEvidence.Admission admission=reviewedAutomaticWork(project,conversation,choice.getString("taskId"),choice.getString("resultDigest"));
+                selected.add(new AutomaticWorkSource(choice.getString("name"),admission));
+            }catch(SecurityException|IllegalArgumentException unavailable){partial=true;}
+        }
+        return new AutomaticWorkRecall(java.util.List.copyOf(selected),partial);
+    }
+    ControlWorkEvidence.Admission reviewedAutomaticWork(String project,String conversation,String id,String digest)throws Exception{
+        JSONObject choice=tasks.automaticWorkChoice(id,project,conversation);
+        if(choice==null||!digest.equals(choice.opt("resultDigest")))throw new SecurityException("automatic_work_receipt_revoked");
+        ControlWorkEvidence.Admission admission=reviewedWork(project,conversation,id,digest);
+        if(!"typed-observation".equals(admission.evidence().opt("kind"))||!admission.lease().current())
+            throw new SecurityException("automatic_work_reference_only");
+        return admission;
+    }
     ControlWorkEvidence.Admission reviewedWork(String project,String conversation,String task,String digest)throws Exception{
         return ControlWorkEvidence.open(tasks,cognition,project,conversation,task,digest);
     }

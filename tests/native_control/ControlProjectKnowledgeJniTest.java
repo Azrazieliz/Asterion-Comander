@@ -48,6 +48,42 @@ public final class ControlProjectKnowledgeJniTest{
         Context context=new Context(Files.createTempDirectory("native-project-knowledge-").toFile());
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
         String project="Native project knowledge";
+        // Exact settled Work recall from an actual original source execution,
+        // not an invented result or a plan. The native acquired question
+        // gates read-only recall and cannot start another Work task.
+        String workProject="Native settled Work recall",workChat="work-recall-chat";
+        JSONObject workSource=runtime.execute(new JSONObject().put("operation","source.acquire").put("project",workProject)
+            .put("content","def use(name):\n    return name\n").put("title","control.py").put("uri","fixture:control.py").put("retention","project"));
+        String workSourceId=workSource.getString("source_id");
+        JSONObject workMeta=runtime.snapshot().getJSONObject("sources").getJSONObject(workSourceId);
+        String workIndexId=runtime.submitRetainedRepository(workProject,"fixture/work-recall","original",java.util.List.of(
+            new ControlRepositoryAcquisition.Selection(workSourceId,workMeta.getString("revision"),workMeta.getString("sha256"),"control.py","control")));
+        JSONObject workIndex=terminal(tasks(runtime),workIndexId).getJSONObject("result");
+        String executionId=runtime.submitRepositoryExecution(workIndexId,workIndex.getString("snapshotDigest"),
+            new JSONObject().put("module","control").put("symbol","use"),
+            new JSONObject().put("name","memory"));
+        JSONObject execution=terminal(tasks(runtime),executionId).getJSONObject("result");
+        check("repository-computed".equals(execution.opt("state"))&&"memory".equals(execution.opt("result")),
+            "The original repository Work fixture did not actually compute its result");
+        ControlCognitionRuntime.AutomaticWorkRecall recalled=runtime.automaticWorkRecall(workProject,workChat,"What does Control use?","en",()->false);
+        check(recalled.sources().size()==1&&!recalled.partial()&&executionId.equals(recalled.sources().get(0).admission().lease().id()),
+            "Actual acquired query failed to recall the exact settled Work receipt");
+        ControlWorkEvidence.Admission workAdmission=recalled.sources().get(0).admission();
+        boolean exactValue=false;JSONArray workFacts=workAdmission.evidence().getJSONArray("facts");
+        for(int i=0;i<workFacts.length();i++){
+            JSONObject row=workFacts.getJSONObject(i),atom=row.getJSONObject("atom");
+            if("work_native_computed_value".equals(atom.opt("predicate"))&&"memory".equals(atom.getJSONArray("arguments").optString(1)))exactValue=true;
+        }
+        check(exactValue&&"typed-observation".equals(workAdmission.evidence().opt("kind"))&&workAdmission.lease().current(),
+            "Work recall substituted an unverified outcome or acquired authority");
+        check(runtime.automaticWorkRecall(workProject,workChat,"Use Knowledge.","en",()->false).sources().isEmpty()&&
+            runtime.automaticWorkRecall("Foreign Work project",workChat,"What does Control use?","en",()->false).sources().isEmpty(),
+            "A goal or other project crossed the automatic read-only Work retrieval boundary");
+        runtime.execute(new JSONObject().put("operation","source.delete").put("id",workSourceId));
+        boolean workRevoked=false;try{runtime.reviewedAutomaticWork(workProject,workChat,executionId,workAdmission.lease().digest());}
+        catch(SecurityException|IllegalArgumentException expected){workRevoked=true;}
+        check(workRevoked&&!workAdmission.lease().current(),"Automatic Work recall remained valid after original source withdrawal");
+
         // An actual separately indexed two-file repository is brought into
         // ordinary Chat. The user can choose the precise conditional relation
         // without learning an unsupported fact or enabling execution.

@@ -35,6 +35,10 @@ final class ControlReviewedEvidence {
         for(int i=0;project!=null&&i<project.length();i++){
             JSONObject row=project.optJSONObject(i);if(row!=null&&row.has("ordinal"))return true;
         }
+        JSONArray work=receipt==null?null:receipt.optJSONArray("work");
+        for(int i=0;work!=null&&i<work.length();i++){
+            JSONObject row=work.optJSONObject(i);if(row!=null&&Boolean.TRUE.equals(row.opt("automatic")))return true;
+        }
         return false;
     }
     /** Only source identities survive a delivered turn. No original text or
@@ -44,8 +48,11 @@ final class ControlReviewedEvidence {
         private final Context app;private final java.util.List<Pin> pins;
         private final java.util.List<ControlRepositoryEvidence.Lease> repositories;
         private final java.util.List<ControlWorkEvidence.Lease> work;
-        Validation(Context app,java.util.List<Pin> pins,java.util.List<ControlRepositoryEvidence.Lease> repositories,java.util.List<ControlWorkEvidence.Lease> work){
-            this.app=app;this.pins=java.util.List.copyOf(pins);this.repositories=java.util.List.copyOf(repositories);this.work=java.util.List.copyOf(work);
+        private final java.util.Set<String> automaticWork;
+        Validation(Context app,java.util.List<Pin> pins,java.util.List<ControlRepositoryEvidence.Lease> repositories,
+                   java.util.List<ControlWorkEvidence.Lease> work,java.util.Set<String> automaticWork){
+            this.app=app;this.pins=java.util.List.copyOf(pins);this.repositories=java.util.List.copyOf(repositories);
+            this.work=java.util.List.copyOf(work);this.automaticWork=java.util.Set.copyOf(automaticWork);
         }
         JSONArray durableProjectPins()throws Exception{
             JSONArray out=new JSONArray();
@@ -56,8 +63,10 @@ final class ControlReviewedEvidence {
             JSONArray out=new JSONArray();
             for(ControlWorkEvidence.Lease lease:work){
                 String root="reviewed-work:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("id",lease.id()).put("digest",lease.digest()));
-                out.put(new JSONObject().put("taskId",lease.id()).put("resultDigest",lease.digest()).put("project",lease.project())
-                    .put("conversation",lease.conversation()).put("sourceRoot",root));
+                JSONObject row=new JSONObject().put("taskId",lease.id()).put("resultDigest",lease.digest()).put("project",lease.project())
+                    .put("conversation",lease.conversation()).put("sourceRoot",root);
+                if(automaticWork.contains(lease.id()))row.put("automatic",true);
+                out.put(row);
             }
             return out;
         }
@@ -95,11 +104,19 @@ final class ControlReviewedEvidence {
             }
             return new JSONObject().put("project",durableProjectPins()).put("work",durableWorkPins()).put("repositories",repo).put("backing",new JSONArray(backing));
         }
-        boolean automatic(){return pins.stream().anyMatch(Pin::automatic);}
+        boolean automatic(){return !automaticWork.isEmpty()||pins.stream().anyMatch(Pin::automatic);}
         boolean current(){
             try{for(Pin pin:pins)if(!pin.current(app))return false;
                 for(ControlRepositoryEvidence.Lease repository:repositories)if(!repository.current())return false;
-                for(ControlWorkEvidence.Lease item:work)if(!item.current())return false;return true;}
+                if(!automaticWork.isEmpty()&&!ControlAssistantPreferences.reuseHistory(app))return false;
+                for(ControlWorkEvidence.Lease item:work){
+                    if(!item.current())return false;
+                    if(automaticWork.contains(item.id())){
+                        JSONObject choice=item.tasks().automaticWorkChoice(item.id(),item.project(),item.conversation());
+                        if(choice==null||!item.digest().equals(choice.opt("resultDigest")))return false;
+                    }
+                }
+                return true;}
             catch(Exception unavailable){return false;}
         }
     }
@@ -145,14 +162,19 @@ final class ControlReviewedEvidence {
             if(!ControlCognitiveTasks.requestSha256(row).equals(ControlCognitiveTasks.requestSha256(repositoryPin(lease))))throw new SecurityException("reviewed_repository_context_changed");
             repositories.add(lease);
         }
+        HashSet<String> automaticWork=new HashSet<>();
         for(int i=0;i<items.length();i++){
             JSONObject row=items.getJSONObject(i);
-            if(row.length()!=5||!project.equals(row.opt("project"))||!conversation.equals(row.opt("conversation")))throw new SecurityException("reviewed_work_context_scope");
-            ControlWorkEvidence.Admission admission=runtime.reviewedWork(project,conversation,row.getString("taskId"),row.getString("resultDigest"));
+            boolean automatic=Boolean.TRUE.equals(row.opt("automatic"));
+            if(row.length()!=(automatic?6:5)||row.has("automatic")&&!automatic||!project.equals(row.opt("project"))||
+                !conversation.equals(row.opt("conversation")))throw new SecurityException("reviewed_work_context_scope");
+            if(automatic&&!ControlAssistantPreferences.reuseHistory(app))throw new SecurityException("automatic_work_retrieval_disabled");
+            ControlWorkEvidence.Admission admission=automatic?runtime.reviewedAutomaticWork(project,conversation,row.getString("taskId"),row.getString("resultDigest")):
+                runtime.reviewedWork(project,conversation,row.getString("taskId"),row.getString("resultDigest"));
             if(!row.getString("sourceRoot").equals(admission.evidence().opt("sourceRoot")))throw new SecurityException("reviewed_work_context_changed");
-            work.add(admission.lease());
+            work.add(admission.lease());if(automatic)automaticWork.add(admission.lease().id());
         }
-        Validation validation=new Validation(app,pins,repositories,work);
+        Validation validation=new Validation(app,pins,repositories,work,automaticWork);
         String exact=ControlCognitiveTasks.requestSha256(receipt);
         if(!validation.current()||(!exact.equals(ControlCognitiveTasks.requestSha256(validation.durableContinuationPins()))&&
             !exact.equals(ControlCognitiveTasks.requestSha256(validation.durableContinuationPins(false)))))
@@ -163,6 +185,7 @@ final class ControlReviewedEvidence {
     private final ArrayList<Pin> pins=new ArrayList<>();
     private final ArrayList<ControlRepositoryEvidence.Lease> repositories=new ArrayList<>();
     private final ArrayList<ControlWorkEvidence.Lease> work=new ArrayList<>();
+    private final HashSet<String> automaticWork=new HashSet<>();
     private final HashSet<String> roots=new HashSet<>();
     private final JSONArray sources=new JSONArray();
     private String imageSummary="",imageEvidence="";
@@ -259,6 +282,32 @@ final class ControlReviewedEvidence {
                 JSONObject row=rows.getJSONObject(i);if(roots.add(row.getString("sourceRoot")))sources.put(row);
             }
         }
+        for(ControlWorkEvidence.Lease lease:java.util.List.copyOf(work)){
+            String root="reviewed-work:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("id",lease.id()).put("digest",lease.digest()));
+            if(!needed.contains(root)||roots.contains(root))continue;
+            if(cancelled.getAsBoolean())throw new InterruptedException("reviewed_source_cancelled");
+            ControlCognitionRuntime runtime=ControlCognitionRuntime.get(app);
+            ControlWorkEvidence.Admission admission=automaticWork.contains(lease.id())?
+                runtime.reviewedAutomaticWork(lease.project(),lease.conversation(),lease.id(),lease.digest()):
+                runtime.reviewedWork(lease.project(),lease.conversation(),lease.id(),lease.digest());
+            addWorkLease(admission.lease());
+            JSONObject row=admission.evidence();if(roots.add(row.getString("sourceRoot")))sources.put(row);
+        }
+    }
+    void automaticWork(String project,String conversation,ControlCognitionRuntime.AutomaticWorkRecall recalled,BooleanSupplier cancelled)throws Exception{
+        if(recalled==null||recalled.sources().isEmpty())return;
+        if(!ControlAssistantPreferences.reuseHistory(app))throw new SecurityException("automatic_work_retrieval_disabled");
+        for(ControlCognitionRuntime.AutomaticWorkSource source:recalled.sources()){
+            if(cancelled.getAsBoolean())throw new InterruptedException("reviewed_source_cancelled");
+            ControlWorkEvidence.Admission admission=source.admission();ControlWorkEvidence.Lease lease=admission.lease();
+            if(!project.equals(lease.project())||!conversation.equals(lease.conversation())||
+                !"typed-observation".equals(admission.evidence().opt("kind"))||!lease.current())
+                throw new SecurityException("automatic_work_reference_scope");
+            JSONObject choice=lease.tasks().automaticWorkChoice(lease.id(),project,conversation);
+            if(choice==null||!lease.digest().equals(choice.opt("resultDigest")))throw new SecurityException("automatic_work_receipt_revoked");
+            addWorkLease(lease);automaticWork.add(lease.id());
+            JSONObject row=admission.evidence();if(roots.add(row.getString("sourceRoot")))sources.put(row);
+        }
     }
     void document(String project,String id,String name)throws Exception{
         if(id.isEmpty())return;
@@ -326,8 +375,8 @@ final class ControlReviewedEvidence {
         for(ControlWorkEvidence.Lease prior:work)if(prior.id().equals(lease.id())&&prior.digest().equals(lease.digest())&&prior.project().equals(lease.project())&&prior.conversation().equals(lease.conversation()))return;
         work.add(lease);
     }
-    void inherit(Validation prior){if(prior!=null){for(Pin pin:prior.pins)if(!pins.contains(pin))pins.add(pin);for(ControlRepositoryEvidence.Lease lease:prior.repositories)addRepositoryLease(lease);for(ControlWorkEvidence.Lease lease:prior.work)addWorkLease(lease);}}
-    Validation validation(){return new Validation(app,pins,repositories,work);}
+    void inherit(Validation prior){if(prior!=null){for(Pin pin:prior.pins)if(!pins.contains(pin))pins.add(pin);for(ControlRepositoryEvidence.Lease lease:prior.repositories)addRepositoryLease(lease);for(ControlWorkEvidence.Lease lease:prior.work)addWorkLease(lease);automaticWork.addAll(prior.automaticWork);}}
+    Validation validation(){return new Validation(app,pins,repositories,work,automaticWork);}
     boolean current(){return validation().current();}
     void requireCurrent(){if(!current())throw new SecurityException("reviewed_source_revision_revoked");}
     static String summary(JSONObject response,int limit){

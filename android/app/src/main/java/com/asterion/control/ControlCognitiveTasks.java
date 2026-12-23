@@ -986,6 +986,39 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             .put("health",copy(health)).put("persistenceProblem",persistenceProblem).put("persistenceRetryable",retryableWrite);
     }
     public synchronized JSONObject task(String id)throws Exception{return publicTask(requireTask(id));}
+    synchronized boolean hasAutomaticWork(String project,String conversation,java.util.function.BooleanSupplier cancelled)throws Exception{
+        for(JSONObject task:tasks.values()){
+            if(cancelled.getAsBoolean())throw new InterruptedException("work_retrieval_cancelled");
+            if(!active.containsKey(task.getString("id"))&&ControlWorkEvidence.automaticSelectable(task,project,conversation))return true;
+        }
+        return false;
+    }
+    /** Rank lightweight exact scoped Work metadata with the existing
+     * source relevance mechanism. No copy of the complete Work journal or
+     * unrelated result/checkpoint is required. */
+    synchronized JSONArray automaticWorkChoices(String project,String conversation,String query,
+                                                java.util.function.BooleanSupplier cancelled)throws Exception{
+        AssistantMemorySearch ranker=new AssistantMemorySearch(query);
+        for(JSONObject task:tasks.values()){
+            if(cancelled.getAsBoolean())throw new InterruptedException("work_retrieval_cancelled");
+            String id=task.getString("id");if(active.containsKey(id)||!ControlWorkEvidence.automaticSelectable(task,project,conversation))continue;
+            JSONObject request=task.getJSONObject("request"),result=task.getJSONObject("result");
+            ranker.add(id,project,request.getString("operation"),task.optString("objective","Native work")+" "+result.optString("state","settled"),
+                task.optLong("updatedAt",task.optLong("createdAt",0)),true);
+        }
+        JSONArray selected=new JSONArray();
+        for(AssistantMemorySearch.Hit hit:ranker.selectedHits()){
+            if(cancelled.getAsBoolean())throw new InterruptedException("work_retrieval_cancelled");
+            JSONObject choice=automaticWorkChoice(hit.id,project,conversation);
+            if(choice!=null)selected.put(choice);
+        }
+        return selected;
+    }
+    synchronized JSONObject automaticWorkChoice(String id,String project,String conversation)throws Exception{
+        JSONObject task=tasks.get(id);
+        if(task==null||active.containsKey(id)||!ControlWorkEvidence.automaticSelectable(task,project,conversation))return null;
+        return ControlWorkEvidence.selection(task,project,conversation);
+    }
     /** Bound reviewed Work result; reject withdrawal or any changed receipt. */
     synchronized boolean reviewedResultCurrent(String id,String digest,String project,String conversation){
         try{

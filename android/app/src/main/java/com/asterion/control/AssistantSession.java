@@ -469,12 +469,22 @@ final class AssistantSession {
                     }catch(InterruptedException stopped){throw stopped;}
                     catch(Exception unavailable){if(retrieved==null||retrieved.passages().isEmpty())retrieved=new ControlAssistantMemory.ProjectSearch("","unavailable",java.util.List.of());}
                 }
+                ControlCognitionRuntime.AutomaticWorkRecall workRecall=null;
+                if(automaticLookup){
+                    try{workRecall=ControlCognitionRuntime.get(app).automaticWorkRecall(project,target.id,admittedPrompt,
+                        responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0],request::isCancelled);}
+                    catch(InterruptedException stopped){throw stopped;}
+                    catch(Exception unavailable){workRecall=new ControlCognitionRuntime.AutomaticWorkRecall(java.util.List.of(),true);}
+                }
+                final ControlCognitionRuntime.AutomaticWorkRecall automaticWork=workRecall;
+                final boolean hasAutomaticWork=automaticWork!=null&&!automaticWork.sources().isEmpty(),
+                    incompleteWorkRecall=automaticWork!=null&&automaticWork.partial();
                 final boolean usedSemanticHints=semanticHints;
                 final ControlAssistantMemory.ProjectSearch automaticSources=retrieved;
                 final boolean hasAutomaticSources=automaticSources!=null&&!automaticSources.passages().isEmpty();
                 final String searchCoverage=automaticSources==null?"":automaticSources.coverage();
                 final boolean incompleteRetrieval=java.util.Set.of("bounded/partial","incomplete/damaged","unavailable").contains(searchCoverage);
-                reviewedPath=reviewedTurn||hasAutomaticSources;
+                reviewedPath=reviewedTurn||hasAutomaticSources||hasAutomaticWork;
                 if(reviewedPath){
                     ControlReviewedEvidence evidence=new ControlReviewedEvidence(app);
                     ControlCognitionRuntime runtime=ControlCognitionRuntime.get(app);
@@ -510,6 +520,7 @@ final class AssistantSession {
                     }
                     evidence.documents(project,target.id,reviewedSources,request::isCancelled);
                     if(hasAutomaticSources)evidence.projectPassages(project,automaticSources,request::isCancelled);
+                    if(hasAutomaticWork)evidence.automaticWork(project,target.id,automaticWork,request::isCancelled);
                     if(reviewedFollowup&&priorCurrent)evidence.reopenConditionalWitnesses(admittedPrior,request::isCancelled);
                     ControlImageMeasurements.Result measurement=null;
                     if(image!=null){
@@ -578,6 +589,15 @@ final class AssistantSession {
                                 for(ControlAssistantMemory.ProjectPassage part:automaticSources.passages())
                                     answer+="\n• "+part.name()+" · UTF-16 ["+part.start()+","+part.end()+") · "+part.digest().substring(0,12);
                             }else if(incompleteRetrieval)answer+="\n\nProject memory retrieval was incomplete this turn.";
+                            if(hasAutomaticWork){
+                                answer+="\n\nRelevant settled Work references:";
+                                for(ControlCognitionRuntime.AutomaticWorkSource workSource:automaticWork.sources()){
+                                    String label=workSource.name().replaceAll("\\R"," ").replace("```","\\u0060\\u0060\\u0060");
+                                    if(label.codePointCount(0,label.length())>160)label=label.substring(0,label.offsetByCodePoints(0,160))+"…";
+                                    answer+="\n• "+label;
+                                }
+                            }
+                            if(incompleteWorkRecall)answer+="\n\nWork recall was incomplete this turn.";
                             if(!measured.isEmpty())answer+="\n\nObserved image measurements (not object recognition):\n"+measured;
                         }
                         // A direct, explicitly requested pixel measurement is
@@ -714,7 +734,8 @@ final class AssistantSession {
                     if(activeRequest!=request)return;activeRequest=null;activeNativeInvocation="";
                     ControlCognitivePresentation.Reply shown=reply.forDelivery(request.isCancelled());
                     boolean delivered=target.update(generation,shown.text()+
-                        (incompleteRetrieval&&!request.isCancelled()?"\n\nProject memory retrieval was incomplete this turn.":""),shown.state());
+                        (incompleteRetrieval&&!request.isCancelled()?"\n\nProject memory retrieval was incomplete this turn.":"")+
+                        (incompleteWorkRecall&&!request.isCancelled()?"\n\nWork recall was incomplete this turn.":""),shown.state());
                     // Stop can win after native return but before this callback. Do not remember
                     // a turn that the owner never received, or discard history on a contextless reply.
                     if(delivered&&conversation==target&&project.equals(target.project)&&scope.equals(transientConversation)

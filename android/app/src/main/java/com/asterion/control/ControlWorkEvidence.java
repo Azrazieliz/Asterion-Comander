@@ -87,7 +87,7 @@ final class ControlWorkEvidence {
         if(inputs.has("input")&&(!request.has("input")||!ControlCognitiveTasks.requestSha256(new JSONObject().put("value",inputs.get("input"))).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("value",request.get("input"))))))return null;
         return goal;
     }
-    static JSONObject selection(JSONObject task,String project,String conversation)throws Exception{
+    private static boolean selectable(JSONObject task,String project,String conversation)throws Exception{
         JSONObject request=task==null?null:task.optJSONObject("request"),result=task==null?null:task.optJSONObject("result");
         if(request==null||result==null||!request.optString("operation").startsWith("cognition.")||
             !project.equals(request.optString("project","General"))||
@@ -96,14 +96,33 @@ final class ControlWorkEvidence {
             task.optBoolean("workerActive",false)||task.optBoolean("deletionPending",false)||!task.optString("requestedControl","").isEmpty()||
             !Boolean.TRUE.equals(result.opt("ok"))||result.has("hostRejectedResult")&&!Boolean.FALSE.equals(result.opt("hostRejectedResult"))||
             Boolean.TRUE.equals(result.opt("worldEffectsExecuted"))||Boolean.TRUE.equals(result.opt("authorizationPending"))||
-            Boolean.TRUE.equals(result.opt("providerCompleted")))return null;
+            Boolean.TRUE.equals(result.opt("providerCompleted")))return false;
         JSONObject grounding=result.optJSONObject("grounding");
         boolean bounded=Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||
             Boolean.FALSE.equals(result.opt("publicationAuthorized"))||
             grounding!=null&&Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))||transitionCandidate(request,result);
-        if(!bounded||Boolean.TRUE.equals(result.opt("ambientCodeExecuted")))return null;
+        if(!bounded||Boolean.TRUE.equals(result.opt("ambientCodeExecuted")))return false;
+        return true;
+    }
+    static JSONObject selection(JSONObject task,String project,String conversation)throws Exception{
+        if(!selectable(task,project,conversation))return null;
+        JSONObject result=task.getJSONObject("result");
         return new JSONObject().put("taskId",task.getString("id")).put("name",task.optString("objective","Native work"))
             .put("resultDigest",ControlCognitiveTasks.requestSha256(result)).put("state",result.optString("state","settled"));
+    }
+    /** Automatic recall is reference-only. Do not select transition
+     * hypotheses, candidate model/workflow succession, original-goal
+     * continuation receipts, ordinary Chat records or specialist indexes
+     * whose exact source ownership is different. */
+    static boolean automaticSelectable(JSONObject task,String project,String conversation)throws Exception{
+        if(!selectable(task,project,conversation)||!"completed".equals(task.optString("status")))return false;
+        JSONObject request=task.getJSONObject("request"),result=task.getJSONObject("result");
+        String operation=request.getString("operation");
+        return !transitionCandidate(request,result)&&localGoal(request)==null&&
+            !ControlNativeCognition.OPERATION.equals(operation)&&!ControlRepositoryAcquisition.OPERATION.equals(operation)&&
+            !ControlDocumentAcquisition.OPERATION.equals(operation)&&
+            !operation.startsWith("cognition.language.learn")&&!operation.startsWith("cognition.language.integrate")&&
+            !operation.startsWith("cognition.language.ground")&&!operation.startsWith("cognition.language.acquire");
     }
     private static void observed(JSONArray facts,String root,String predicate,Object value)throws Exception{
         // Compound results are exact inert JSON text. A returned {"var":...}
