@@ -1,0 +1,82 @@
+package com.asterion.control;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.util.Set;
+
+/** The schedule journal remains the existing encrypted owner-owned store.
+ * Admit real memory/disk work, not a lifetime count of owner assignments.
+ * Per-wake work is still bounded so reminders cannot starve the device. */
+final class AssistantScheduleAdmission {
+    private AssistantScheduleAdmission(){}
+    static long availableHeap(){
+        Runtime runtime=Runtime.getRuntime();
+        return Math.max(0,runtime.maxMemory()-(runtime.totalMemory()-runtime.freeMemory()));
+    }
+    private static long size(long value,long factor,long overhead){
+        if(value<0)throw new IllegalArgumentException("negative_schedule_extent");
+        try{return Math.addExact(Math.multiplyExact(value,factor),overhead);}
+        catch(ArithmeticException overflow){return Long.MAX_VALUE;}
+    }
+    static long utf8Bytes(String text){
+        long bytes=0;
+        for(int i=0;i<text.length();i++){
+            char ch=text.charAt(i);
+            if(ch<0x80)bytes++;
+            else if(ch<0x800)bytes+=2;
+            else if(Character.isHighSurrogate(ch)&&i+1<text.length()&&Character.isLowSurrogate(text.charAt(i+1))){bytes+=4;i++;}
+            else if(Character.isSurrogate(ch))bytes++; // Java UTF-8 replacement for an unpaired surrogate
+            else bytes+=3;
+        }
+        return bytes;
+    }
+    // Estimate the actual UTF-8 journal extent one existing row at a time,
+    // before allocating a second serialized copy of the complete schedule set.
+    static long journalUtf8Bytes(JSONArray rows){
+        long extent=2;
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.optJSONObject(i);
+            if(row==null)throw new IllegalArgumentException("invalid_schedule_row");
+            extent=Math.addExact(extent,Math.addExact(utf8Bytes(row.toString()),i==0?0L:1L));
+        }
+        return extent;
+    }
+    private static void heap(long bytes,long available){
+        if(bytes>available)throw new IllegalStateException("schedule_memory_budget: requires "+bytes+" available bytes");
+    }
+    static void admitEncryptedRead(long encodedChars,long availableHeap){
+        // Base64 decode, cipher plaintext, UTF-16/string and parsed JSON
+        // coexist during a read; retain headroom for essential services.
+        heap(size(encodedChars,12,4096),availableHeap);
+    }
+    static void admitCachedRead(long plainBytes,long availableHeap){
+        heap(size(plainBytes,8,4096),availableHeap);
+    }
+    static void admitWrite(long plainBytes,long availableHeap,long availableStorage){
+        heap(size(plainBytes,8,4096),availableHeap);
+        // GCM adds 12-byte nonce and 16-byte tag; base64 and the atomic
+        // preferences replacement require working disk, including backup.
+        long sealed=size(plainBytes,1,28);
+        long encoded=size(sealed/3+(sealed%3==0?0L:1L),4,0);
+        long disk=size(encoded,2,8192);
+        if(disk>availableStorage)throw new IllegalStateException("schedule_storage_budget: requires "+disk+" available bytes");
+    }
+    static boolean active(JSONObject row){
+        return "submitted".equals(row.optString("last_state"))||"reserved".equals(row.optString("last_state"));
+    }
+    /** The oldest eligible due item anywhere in the owner collection. A
+     * per-wake quantum does not restrict which rows can ever run. */
+    static JSONObject nextConditionalDue(JSONArray rows,long now,Set<String> checked){
+        JSONObject selected=null;long earliest=Long.MAX_VALUE;String id="";
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.optJSONObject(i);if(row==null||!"conditional".equals(row.optString("kind"))||
+                active(row)||!row.optBoolean("enabled"))continue;
+            String candidate=row.optString("id");long due=row.optLong("next_ms");
+            if(candidate.isBlank()||checked.contains(candidate)||due<=0||due>now)continue;
+            if(selected==null||due<earliest||due==earliest&&candidate.compareTo(id)<0){
+                selected=row;earliest=due;id=candidate;
+            }
+        }
+        return selected;
+    }
+}

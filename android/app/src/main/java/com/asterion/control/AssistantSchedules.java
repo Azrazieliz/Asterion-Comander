@@ -15,14 +15,12 @@ import java.util.UUID;
  */
 final class AssistantSchedules {
     private static final Object LOCK=new Object();
-    private static final int MAX=32;
+    private static final int CONDITIONAL_CHECKS_PER_WAKE=32;
     private static final String CHANNEL="asterion_local_schedules";
     private static final String DURABLE_NATIVE="control_native_durable/1";
     private static boolean durable(JSONObject row){return DURABLE_NATIVE.equals(row.optString("execution_engine"));}
     private static JSONArray copy(Context c)throws Exception{
-        JSONArray loaded=ControlAssistantMemory.loadSchedules(c);
-        if(loaded.length()>MAX)throw new IllegalStateException("schedule_count_budget");
-        return loaded;
+        return ControlAssistantMemory.loadSchedules(c);
     }
     private static void commit(Context c,JSONArray updated)throws Exception{
         ControlAssistantMemory.saveSchedules(c,updated);
@@ -32,7 +30,7 @@ final class AssistantSchedules {
         throw new IllegalArgumentException("Schedule unavailable");
     }
     static JSONArray list(Context c)throws Exception{synchronized(LOCK){return copy(c);}}
-    static boolean active(JSONObject r){return "submitted".equals(r.optString("last_state"))||"reserved".equals(r.optString("last_state"));}
+    static boolean active(JSONObject r){return AssistantScheduleAdmission.active(r);}
     static boolean local(JSONObject r){return "reminder".equals(r.optString("kind"))||"conditional".equals(r.optString("kind"));}
     static String createConditional(Context c,String title,String prompt,ConditionalScheduleRule rule,
         int delay,int checkMinutes,boolean once,String prerequisite)throws Exception{
@@ -42,7 +40,6 @@ final class AssistantSchedules {
         if(checkMinutes<15)throw new IllegalArgumentException("Minimum check interval is 15 minutes");
         synchronized(LOCK){
             JSONArray a=copy(c);
-            if(a.length()>=MAX)throw new IllegalStateException("32 local schedules maximum; review old tasks");
             String id=UUID.randomUUID().toString();
             String previousOccurrence="";
             if(prerequisite!=null&&!prerequisite.isEmpty()){
@@ -78,7 +75,6 @@ final class AssistantSchedules {
                     return id;
                 }
             }
-            if(a.length()>=MAX)throw new IllegalStateException("32 local schedules maximum; review old tasks");
             a.put(new JSONObject().put("id",id).put("kind",p.kind).put("title",p.title).put("prompt",p.prompt)
                 .put("delay_minutes",p.delayMinutes).put("interval_minutes",p.intervalMinutes)
                 .put("enabled",true).put("next_ms",AssistantSchedulePlan.first(System.currentTimeMillis(),p.delayMinutes))
@@ -289,15 +285,12 @@ final class AssistantSchedules {
     }
     private static void runConditionalChecksLocked(Context c,ConditionalScheduleRule.Observer observer)throws Exception{
         // Bound each callback's work. Never synthesize catch-up observations.
-        int fired=0,checked=0;
-        for(int i=0;i<MAX&&fired<4&&checked<MAX;i++){
-            JSONArray a=copy(c);
-            if(i>=a.length())break;
-            JSONObject r=a.getJSONObject(i);
-            if(!"conditional".equals(r.optString("kind"))||active(r)||!r.optBoolean("enabled"))continue;
-            long now=System.currentTimeMillis(),due=r.getLong("next_ms");
-            if(due<=0||due>now)continue;
-            checked++;
+        int fired=0;java.util.HashSet<String> checked=new java.util.HashSet<>();
+        while(fired<4&&checked.size()<CONDITIONAL_CHECKS_PER_WAKE){
+            JSONArray a=copy(c);long now=System.currentTimeMillis();
+            JSONObject r=AssistantScheduleAdmission.nextConditionalDue(a,now,checked);
+            if(r==null)break;
+            checked.add(r.getString("id"));long due=r.getLong("next_ms");
             ConditionalScheduleRule rule=new ConditionalScheduleRule(r.getString("condition"),r.getInt("condition_threshold"));
             ConditionalScheduleRule.Match sample;
             try{sample=observer.observe(rule);}catch(RuntimeException unavailable){sample=ConditionalScheduleRule.Match.UNKNOWN;}

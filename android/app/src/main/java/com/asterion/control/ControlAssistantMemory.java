@@ -826,9 +826,11 @@ final class ControlAssistantMemory {
                 if(scheduleStore==store){scheduleStore=null;scheduleCiphertext=null;schedulePlaintext=null;}
                 return new JSONArray();
             }
-            if(scheduleStore==store&&sealed.equals(scheduleCiphertext)&&schedulePlaintext!=null)
+            if(scheduleStore==store&&sealed.equals(scheduleCiphertext)&&schedulePlaintext!=null){
+                AssistantScheduleAdmission.admitCachedRead(AssistantScheduleAdmission.utf8Bytes(schedulePlaintext),AssistantScheduleAdmission.availableHeap());
                 return new JSONArray(schedulePlaintext);
-            if(sealed.length()>2_000_000)throw new IllegalStateException("schedule_storage_budget");
+            }
+            AssistantScheduleAdmission.admitEncryptedRead(sealed.length(),AssistantScheduleAdmission.availableHeap());
             byte[] bytes=android.util.Base64.decode(sealed,android.util.Base64.NO_WRAP);
             if(bytes.length<28)throw new IllegalStateException("invalid_schedule_ciphertext");
             Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
@@ -842,9 +844,11 @@ final class ControlAssistantMemory {
     }
     static void saveSchedules(Context c,JSONArray rows)throws Exception{
         synchronized(LOCK){
+            long extent=AssistantScheduleAdmission.journalUtf8Bytes(rows);
+            AssistantScheduleAdmission.admitWrite(extent,AssistantScheduleAdmission.availableHeap(),c.getFilesDir().getUsableSpace());
             String serialized=rows.toString();
             byte[] plain=serialized.getBytes(StandardCharsets.UTF_8);
-            if(rows.length()>32||plain.length>1_000_000)throw new IllegalStateException("schedule_storage_budget");
+            if(plain.length!=extent)throw new IllegalStateException("schedule_extent_changed");
             Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE,key());
             cipher.updateAAD(SCHEDULE_AAD);
