@@ -1226,7 +1226,11 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             digest.update(encoded.getBytes(StandardCharsets.UTF_8));
         }
     }
-    private static final String DEDUCE="reasoning.deduce";
+    private static final String DEDUCE="reasoning.deduce",COUNTERFACTUAL="reasoning.counterfactual";
+    private static boolean groundedOperation(Object op){return DEDUCE.equals(op)||COUNTERFACTUAL.equals(op);}
+    private static boolean branchPin(Object op,JSONObject object){
+        return object!=null&&(COUNTERFACTUAL.equals(op)?pin(object.opt("branch_digest")):!object.has("branch_digest"));
+    }
     private static final String CONTINUATION="asterion.control.reasoning-continuation/1";
     private static final String GROUND="asterion.control.grounded-reasoning/1";
     private static final class InvalidContinuation extends Exception {
@@ -1273,28 +1277,29 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             valid(row!=null&&row.opt("id") instanceof String&&!row.getString("id").isEmpty()&&ids.add(row.getString("id")));
         }
     }
-    private static void validateSeed(JSONObject seed)throws Exception{
-        valid(seed!=null&&pin(seed.opt("input_digest"))&&!seed.has("branch_digest"));
+    private static void validateSeed(Object operation,JSONObject seed)throws Exception{
+        valid(seed!=null&&pin(seed.opt("input_digest"))&&branchPin(operation,seed));
         validateProofIds(seed.optJSONArray("derivations"));
     }
     // Persistence protects the transport. The native operation must still
     // replay the steps: this boundary does not confer truth or qualification.
     private static void validateEnvelope(JSONObject task,JSONObject value,long attempt)throws Exception{
         JSONObject request=task.getJSONObject("request");
-        valid(value!=null&&task.optBoolean("replaySafe",false)&&DEDUCE.equals(task.opt("operation"))
-            &&DEDUCE.equals(request.has("operation")?request.opt("operation"):request.opt("op"))
-            &&(!request.has("op")||DEDUCE.equals(request.opt("op"))));
-        valid(CONTINUATION.equals(value.opt("schema"))&&DEDUCE.equals(value.opt("operation"))
+        String operation=task.optString("operation");
+        valid(value!=null&&task.optBoolean("replaySafe",false)&&groundedOperation(operation)
+            &&operation.equals(request.has("operation")?request.opt("operation"):request.opt("op"))
+            &&(!request.has("op")||operation.equals(request.opt("op"))));
+        valid(CONTINUATION.equals(value.opt("schema"))&&operation.equals(value.opt("operation"))
             &&task.getString("id").equals(value.opt("taskId"))&&attempt>0&&integer(value.opt("attempt"),attempt)
             &&requestSha256(request).equals(value.opt("requestSha256"))&&pin(value.opt("queryDigest")));
         JSONObject kernel=value.optJSONObject("kernelCheckpoint");
-        valid(kernel!=null&&pin(kernel.opt("input_digest"))&&!kernel.has("branch_digest"));
+        valid(kernel!=null&&pin(kernel.opt("input_digest"))&&branchPin(operation,kernel));
         JSONArray steps=kernel.optJSONArray("derivations");
         valid(steps!=null&&integer(value.opt("completedWork"),steps.length()));
         validateProofIds(steps);
         JSONObject seed=request.optJSONObject("checkpoint");
         if(request.has("checkpoint")){
-            valid(seed!=null&&kernel.getString("input_digest").equals(seed.opt("input_digest")));
+            valid(seed!=null&&branchPin(operation,seed)&&same(kernel.opt("branch_digest"),seed.opt("branch_digest"))&&kernel.getString("input_digest").equals(seed.opt("input_digest")));
             extendsProof(seed.optJSONArray("derivations"),steps,true);
         }else if(steps.length()==0)throw new InvalidContinuation("reasoning_no_progress");
     }
@@ -1303,6 +1308,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         if(previous==null)return;
         JSONObject current=next.getJSONObject("kernelCheckpoint"),prior=previous.getJSONObject("kernelCheckpoint");
         valid(current.getString("input_digest").equals(prior.opt("input_digest"))
+            &&same(current.opt("branch_digest"),prior.opt("branch_digest"))
             &&next.getString("queryDigest").equals(previous.opt("queryDigest")));
         extendsProof(prior.optJSONArray("derivations"),current.optJSONArray("derivations"),true);
     }
@@ -1463,8 +1469,8 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     private boolean prepareAdmissionLocked(JSONObject task,long now)throws Exception{
         JSONObject resume=continuation(task),request=task.getJSONObject("request");
         try{
-            if(DEDUCE.equals(task.opt("operation"))&&request.has("checkpoint"))
-                validateSeed(request.optJSONObject("checkpoint"));
+            if(groundedOperation(task.opt("operation"))&&request.has("checkpoint"))
+                validateSeed(task.opt("operation"),request.optJSONObject("checkpoint"));
             if(cognitivePending(task)&&(!task.optString("operation").startsWith("cognition.")||!hasNativeCursor(task)))
                 throw new InvalidContinuation("native_continuation_not_committed");
             if(pending(task)||task.getJSONObject("checkpoint").has("continuation")){
@@ -1636,12 +1642,15 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         boolean signal="reasoning_checkpoint".equals(result.opt("blockKind"));
         if(Boolean.FALSE.equals(result.opt("objectiveComplete"))&&!signal)return false;
         boolean groundedPartial=checkpoint&&GROUND.equals(result.opt("schema"));
-        if(!signal&&!groundedPartial&&!DEDUCE.equals(task.opt("operation"))&&!pending(task))return false;
-        valid(DEDUCE.equals(task.opt("operation"))&&GROUND.equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("ok")));
+        if(!signal&&!groundedPartial&&!groundedOperation(task.opt("operation"))&&!pending(task))return false;
+        valid(groundedOperation(task.opt("operation"))&&GROUND.equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("ok")));
         JSONObject verification=result.optJSONObject("verification"),slice=result.optJSONObject("work_slice");
         JSONArray steps=result.optJSONArray("derivations");
         valid(verification!=null&&Boolean.TRUE.equals(verification.opt("proof_replayed"))&&steps!=null&&slice!=null
-            &&pin(verification.opt("query_digest"))&&pin(verification.opt("input_digest")));
+            &&pin(verification.opt("query_digest"))&&pin(verification.opt("input_digest"))&&branchPin(task.opt("operation"),verification));
+        if(COUNTERFACTUAL.equals(task.opt("operation"))){
+            JSONObject delta=result.optJSONObject("counterfactual");valid(delta!=null&&Boolean.TRUE.equals(delta.opt("isolated"))&&Boolean.FALSE.equals(delta.opt("base_modified")));
+        }else valid(!result.has("counterfactual"));
         JSONObject current=continuation(task);
         if(current!=null)valid(current.getString("queryDigest").equals(verification.opt("query_digest")));
         // A request can be submitted with a valid proof prefix that is
@@ -1650,7 +1659,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         JSONObject prior=current==null?task.getJSONObject("request").optJSONObject("checkpoint"):
             current.getJSONObject("kernelCheckpoint");
         if(prior!=null){
-            valid(prior.getString("input_digest").equals(verification.opt("input_digest")));
+            valid(prior.getString("input_digest").equals(verification.opt("input_digest"))&&same(prior.opt("branch_digest"),verification.opt("branch_digest")));
             extendsProof(prior.optJSONArray("derivations"),steps,false);
         }
         if(!signal){
@@ -1665,7 +1674,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         if(!execution.advanced)throw new InvalidContinuation("reasoning_no_progress");
         validateEnvelope(task,current,execution.attempt);
         JSONObject kernel=current.getJSONObject("kernelCheckpoint");
-        valid(same(kernel,result.opt("checkpoint"))&&same(kernel.opt("derivations"),steps));
+        valid(same(kernel,result.opt("checkpoint"))&&same(kernel.opt("derivations"),steps)&&same(kernel.opt("branch_digest"),verification.opt("branch_digest")));
         valid(("round_limit".equals(slice.opt("stop"))&&Boolean.FALSE.equals(slice.opt("round_incomplete")))
            ||("resource_grant".equals(slice.opt("stop"))&&Boolean.TRUE.equals(slice.opt("round_incomplete"))));
         return true;
@@ -1712,7 +1721,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             // Validate before the durable transition. A malformed return is a
             // local worker problem, not an outage of the shared task store.
             if(!validCompletionFlags(result))throw new InvalidContinuation(
-                DEDUCE.equals(request.opt("operation"))||GROUND.equals(result.opt("schema"))
+                groundedOperation(request.opt("operation"))||GROUND.equals(result.opt("schema"))
                     ?"reasoning_checkpoint_invalid":"objective_completion_invalid");
         }catch(Throwable error){failure=error;}
         final JSONObject outcome=result;
@@ -1752,7 +1761,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                     }else{
                         task.put("status","completed").put("reason","computation_returned").put("completedAt",now);
                         if(task.optString("operation").startsWith("cognition."))task.put("objectiveComplete",true);
-                        if(DEDUCE.equals(task.opt("operation"))){
+                        if(groundedOperation(task.opt("operation"))){
                             task.put("objectiveComplete",true);task.getJSONObject("checkpoint").remove("continuation");
                             task.remove("blockKind");task.remove("suspensionReason");
                         }

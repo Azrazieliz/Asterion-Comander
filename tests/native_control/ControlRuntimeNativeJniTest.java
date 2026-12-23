@@ -148,6 +148,23 @@ public final class ControlRuntimeNativeJniTest {
             "An independently capped task could not close after a real resumed slice");
         checkNoGrantRetry(runtime,id,"E_RESOURCE: proof records exceed memory grant");
     }
+    private static void counterfactualContinuation(ControlCognitionRuntime runtime)throws Exception{
+        String id="jni-isolated-counterfactual";
+        JSONObject request=clockProof(id).put("operation","reasoning.counterfactual").put("rounds",1)
+            .put("remove_sources",new JSONArray().put("clock"));
+        JSONObject hypothetical=new JSONObject(request.getJSONArray("facts").getJSONObject(0).toString()).put("id","hypothetical-tick");
+        request.put("add_facts",new JSONArray().put(hypothetical));
+        JSONObject first=runtime.execute(request);
+        check("checkpointed".equals(first.opt("status"))&&first.getJSONObject("checkpoint").optString("branch_digest").matches("[0-9a-f]{64}"),
+            "Native counterfactual did not provide an exact branch-bound checkpoint");
+        runtime.submit(new JSONObject().put("id",id).put("objective","Assess isolated hypothetical readiness").put("request",request));
+        JSONObject finalProof=completed(runtime,id),row=task(runtime,id);
+        check(row.getLong("attempts")==2&&!row.getJSONObject("checkpoint").has("continuation")&&
+            first.getJSONObject("checkpoint").getString("branch_digest").equals(finalProof.getJSONObject("verification").opt("branch_digest"))&&
+            finalProof.getJSONArray("queries").getJSONObject(0).getJSONArray("support").getJSONObject(0).getBoolean("hypothetical")&&
+            finalProof.getJSONObject("counterfactual").getBoolean("isolated")&&!finalProof.getJSONObject("counterfactual").getBoolean("base_modified"),
+            "Actual JNI durable counterfactual lost the original hypothetical branch or closure");
+    }
     private static void firstGrant(ControlCognitionRuntime runtime)throws Exception{
         String id="jni-first-work";
         runtime.submit(new JSONObject().put("id",id).put("objective","Check one tick")
@@ -395,6 +412,7 @@ public final class ControlRuntimeNativeJniTest {
         JSONObject continued=groundedContinuation(runtime);
         callerGrant(runtime);
         firstGrant(runtime);
+        counterfactualContinuation(runtime);
         JSONObject guardedDescriptor=observeResourceRule(runtime);
         String blindChallenge=testBlindMeasurement(runtime);
         String source="package inspected; class RuntimeImported501 { static long square(long x) { return x * x; } }";

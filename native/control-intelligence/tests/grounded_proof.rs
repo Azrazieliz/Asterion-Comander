@@ -205,6 +205,44 @@ fn fixed_point_join_uses_one_bounded_grant_without_materializing_the_product() {
 }
 
 #[test]
+fn isolated_counterfactual_resumes_with_exact_background_intervention_and_question() {
+    let mut branch=clock();
+    branch["operation"]=json!("reasoning.counterfactual");
+    branch["remove_sources"]=json!(["fixture-up"]);
+    branch["add_facts"]=json!([fact("new",atom("ready",&["spare"]),"observation")]);
+    let full=dispatch(branch.clone()).unwrap();
+    branch["rounds"]=json!(1);
+    let slice=dispatch(branch.clone()).unwrap();
+    assert_eq!(slice["status"],"checkpointed");
+    assert_eq!(slice["checkpoint"]["branch_digest"],full["verification"]["branch_digest"]);
+    assert_eq!(check(&slice).unwrap()["closure_verified"],false);
+    branch["checkpoint"]=slice["checkpoint"].clone();
+    for change in 0..5{
+        let mut tampered=branch.clone();
+        match change{
+            0=>tampered["remove_sources"]=json!(["fixture-up","absent"]),
+            // Even if removed from the effective proof, the background is bound.
+            1=>tampered["facts"][0]["atom"]["args"][0]=json!("changed-background"),
+            2=>tampered["queries"]=json!([atom("scheduled",&["spare"])]),
+            3=>{tampered["checkpoint"].as_object_mut().unwrap().remove("branch_digest");},
+            _=>tampered["operation"]=json!("reasoning.deduce"),
+        }
+        assert!(matches!(dispatch(tampered),Err(e) if e.starts_with("E_CHECKPOINT:")));
+    }
+    let next=dispatch(branch.clone()).unwrap();
+    assert_eq!(next["status"],"checkpointed");
+    assert_eq!(next["derivations"].as_array().unwrap().len(),full["derivations"].as_array().unwrap().len());
+    branch["checkpoint"]=next["checkpoint"].clone();
+    let closed=dispatch(branch).unwrap();
+    assert_eq!(closed["status"],"complete");
+    for key in ["derivations","queries","facts","conflicts","counterfactual"]{
+        assert_eq!(closed[key],full[key],"{key}");
+    }
+    let receipt=check(&closed).unwrap();
+    assert_eq!(receipt["closure_verified"],true);
+    assert_eq!(receipt["counterfactual_base_verified"],false);
+}
+#[test]
 fn counterfactual_claims_are_checked_as_hypotheses_not_certified_observations() {
     let mut branch = clock();
     branch["operation"] = json!("reasoning.counterfactual");

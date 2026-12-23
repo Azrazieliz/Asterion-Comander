@@ -64,7 +64,7 @@ public final class ControlRuntimeIntegrationTest {
         return new JSONObject().put("predicate",name).put("args",new JSONArray()).put("negative",false);
     }
     static JSONObject reasoning(String id)throws Exception{
-        JSONObject spec=specification(id,id.equals("counter")?"reasoning.counterfactual":"reasoning.deduce");
+        JSONObject spec=specification(id,id.startsWith("counter")?"reasoning.counterfactual":"reasoning.deduce");
         JSONObject fact=new JSONObject().put("id","f").put("atom",atom("start"))
             .put("source",new JSONObject().put("kind","observation").put("id","fixture"));
         JSONArray rules=new JSONArray();
@@ -114,7 +114,13 @@ public final class ControlRuntimeIntegrationTest {
                 .put("queries",new JSONArray().put(new JSONObject().put("query",atom("done")).put("status",count==2?"supported":"unknown")
                     .put("support",count==2?new JSONArray().put(new JSONObject().put("proof","derived:2").put("hypothetical",false)):JSONObject.NULL)
                     .put("opposition",JSONObject.NULL)));
-            if(project.equals("counter"))report.put("counterfactual",new JSONObject().put("isolated",true).put("base_modified",false));
+            if(project.startsWith("counter")){
+                report.put("counterfactual",new JSONObject().put("isolated",true).put("base_modified",false));
+                if(!project.equals("counter-missing")){
+                    String branch=project.equals("counter-changed")&&n>0?"d".repeat(64):"e".repeat(64);
+                    verification.put("branch_digest",branch);checkpoint.put("branch_digest",branch);
+                }
+            }
             if(project.equals("final-stop")&&closed)report.getJSONObject("work_slice").put("round_incomplete",true);
             if(project.equals("final-typed")&&closed)report.put("objectiveComplete","true");
             if(project.equals("shape"))checkpoint.getJSONArray("derivations").getJSONObject(0).put("rule","wrong");
@@ -276,9 +282,15 @@ public final class ControlRuntimeIntegrationTest {
             check(cp.getString("input_digest").equals(INPUT)&&cp.getJSONArray("derivations").length()==prefix[i]&&
                 cp.getJSONArray("derivations").getJSONObject(0).getString("id").equals("derived:1"),"Lost exact native prefix or ID");
         }
+        probe=new Slices();NativeControlKernel.reasoning=probe;runtime.submit(reasoning("counter"));
+        JSONObject branch=awaitState(runtime,"counter","completed");
+        check(branch.getBoolean("objectiveComplete")&&probe.calls.size()==3&&!branch.getJSONObject("checkpoint").has("continuation")&&
+            "e".repeat(64).equals(branch.getJSONObject("result").getJSONObject("verification").opt("branch_digest"))&&
+            "e".repeat(64).equals(probe.calls.get(1).getJSONObject("checkpoint").opt("branch_digest"))&&successCount(runtime,"counter")==1,
+            "The exact isolated hypothetical branch failed durable continuation");
         for(String[] row:new String[][]{
             {"zero","reasoning_no_progress","1"},{"stalled","reasoning_no_progress","2"},
-            {"counter","reasoning_resume_unsupported","1"},{"resource","reasoning_resource","2"},
+            {"counter-missing","reasoning_checkpoint_invalid","1"},{"counter-changed","reasoning_checkpoint_invalid","2"},{"resource","reasoning_resource","2"},
             {"unverified","reasoning_checkpoint_invalid","1"},{"mismatch","reasoning_checkpoint_invalid","1"},
             {"diverged","reasoning_checkpoint_invalid","2"},{"query-changed","reasoning_checkpoint_invalid","2"},
             {"rejected","reasoning_checkpoint_invalid","2"},{"shape","reasoning_checkpoint_invalid","1"},
@@ -292,7 +304,7 @@ public final class ControlRuntimeIntegrationTest {
             JSONObject detail=blocked.getJSONObject("result");
             check(Boolean.TRUE.equals(detail.opt("blocked"))&&Boolean.FALSE.equals(detail.opt("continuationSaved")),
                 "A blocked result claimed to advance the durable proof: "+key);
-            if(key.equals("counter"))check(detail.getJSONObject("counterfactual").getBoolean("isolated")&&
+            if(key.startsWith("counter"))check(detail.getJSONObject("counterfactual").getBoolean("isolated")&&
                 !detail.getJSONObject("counterfactual").getBoolean("base_modified")&&detail.has("checkpoint"),
                 "Counterfactual branch evidence was discarded");
             if(probe.calls.size()>1)check(blocked.getJSONObject("checkpoint").getJSONObject("continuation").getLong("completedWork")==probe.calls.size()-1,

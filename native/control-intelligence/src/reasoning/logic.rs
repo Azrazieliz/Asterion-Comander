@@ -217,6 +217,9 @@ fn input_digest(facts: &[Fact], rules: &[Rule]) -> String {
     )
 }
 pub(super) fn deduce(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
+    if request.get("checkpoint").is_some_and(|c| c.get("branch_digest").is_some()) {
+        return Err("E_CHECKPOINT: counterfactual branch cannot resume as deduction".into());
+    }
     derive(request, cancel, &mut Work::new(request, cancel)?)
 }
 fn derive(request: &Value, cancel: &AtomicBool, work: &mut Work<'_>) -> Result<Value, String> {
@@ -245,8 +248,17 @@ fn derive(request: &Value, cancel: &AtomicBool, work: &mut Work<'_>) -> Result<V
     // accepting more work. New steps pay for their own replay as they emerge.
     work.replay(&rules, &steps)?;
     work.replay(&rules, &steps)?;
-    let verified = replay(&facts, &rules, &steps, cancel)?;
+    let mut verified = replay(&facts, &rules, &steps, cancel)?;
+    // Replay validates the proof map by ID; reconstruct the producer's
+    // original insertion order rather than sorting previous derivations by
+    // their hashes. A resumed slice must retain the exact delivered prefix
+    // and make the same later deterministic join choices as a full run.
+    let mut prefix = Vec::with_capacity(steps.len());
+    for step in &steps {
+        prefix.push(verified.remove(&step.id).ok_or("E_VERIFY: replayed step missing")?);
+    }
     let mut known = verified.into_values().collect::<Vec<_>>();
+    known.append(&mut prefix);
     let mut producer = join::Producer::new(&known, &qs, work)?;
     let resumed = steps.len();
     let mut interrupted = false;
@@ -348,6 +360,7 @@ pub(super) fn counterfactual(request: &Value, cancel: &AtomicBool) -> Result<Val
         }
     }
     let (mut facts, rules) = parse(request)?;
+    let base_digest = input_digest(&facts, &rules);
     let removed_sources = request
         .get("remove_sources")
         .and_then(Value::as_array)
@@ -385,13 +398,34 @@ pub(super) fn counterfactual(request: &Value, cancel: &AtomicBool) -> Result<Val
             facts.push(f);
         }
     }
+    // Bind the original background, declared intervention and question,
+    // not merely the effective fact set. Two interventions which happen
+    // to produce the same facts are still distinct counterfactuals.
+    let branch_digest = asterion_store::persistence::hash(
+        serde_json::to_string(&json!({"schema":"asterion.control.counterfactual-branch/1",
+            "base":base_digest,"removed_sources":removed_sources,"removed_facts":removed_facts,
+            "added_facts":request.get("add_facts").unwrap_or(&Value::Null),
+            "queries":request.get("queries").unwrap_or(&Value::Null)}))
+            .map_err(|e|format!("E_INPUT: branch binding: {e}"))?.as_bytes());
     let mut branch = json!({"facts":facts,"rules":rules});
+    if let Some(checkpoint)=request.get("checkpoint") {
+        if checkpoint.get("branch_digest").and_then(Value::as_str)!=Some(branch_digest.as_str()) {
+            return Err("E_CHECKPOINT: counterfactual background, intervention or query changed".into());
+        }
+        // derive independently replays every admitted step against this
+        // isolated effective branch before any new work is accepted.
+        branch["checkpoint"]=checkpoint.clone();
+    }
     for key in ["queries", "rounds"] {
         if let Some(v) = request.get(key) {
             branch[key] = v.clone();
         }
     }
     let mut result = derive(&branch, cancel, &mut work)?;
+    result["verification"]["branch_digest"]=json!(branch_digest);
+    if result["checkpoint"].is_object(){
+        result["checkpoint"]["branch_digest"]=json!(branch_digest);
+    }
     result["counterfactual"] = json!({"isolated":true,"base_modified":false,"removed_sources":removed_sources,"removed_facts":removed_facts,"added_facts":request.get("add_facts").unwrap_or(&Value::Null)});
     Ok(result)
 }

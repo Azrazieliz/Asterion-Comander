@@ -157,6 +157,15 @@ fn report(
         }
         _ => return Err("E_PROOF: invalid closure or checkpoint claim".into()),
     };
+    if let Some(binding)=v.get("branch_digest"){
+        let valid=binding.as_str().is_some_and(|id| id.len()==64&&id.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f')));
+        if !valid||p.get("counterfactual").is_none()||(!complete&&p["checkpoint"].get("branch_digest")!=Some(binding)){
+            return Err("E_PROOF: inconsistent counterfactual branch binding".into());
+        }
+    }else if p["checkpoint"].get("branch_digest").is_some(){
+        return Err("E_PROOF: unbound counterfactual checkpoint".into());
+    }
+
     // Index the replayed DAG, not the claimed conclusions. Order of supports
     // may legitimately change after resuming from a checkpoint.
     let mut support = BTreeMap::<&Atom, Links<'_>>::new();

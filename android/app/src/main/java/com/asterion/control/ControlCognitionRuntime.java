@@ -1329,6 +1329,14 @@ public final class ControlCognitionRuntime {
             ||!Boolean.TRUE.equals(verification.opt("proof_replayed"))||!proofPin(verification.opt("input_digest"))
             ||!proofPin(verification.opt("query_digest")))return invalidProof(result);
         String input=verification.getString("input_digest"),query=verification.getString("query_digest");
+        boolean counterfactual="reasoning.counterfactual".equals(operation);
+        Object branch=verification.opt("branch_digest");
+        JSONObject delta=result.optJSONObject("counterfactual");
+        if(counterfactual?(!proofPin(branch)||delta==null||!Boolean.TRUE.equals(delta.opt("isolated"))||
+            !Boolean.FALSE.equals(delta.opt("base_modified"))):(verification.has("branch_digest")||delta!=null))
+            return invalidProof(result);
+        if(prior!=null&&(counterfactual?!branch.equals(prior.opt("branch_digest")):prior.has("branch_digest")))
+            return invalidProof(result);
         if(saved!=null&&!query.equals(saved.opt("queryDigest")))return invalidProof(result);
         JSONArray previous=prior==null?new JSONArray():prior.optJSONArray("derivations");
         if(prior!=null&&(!input.equals(prior.opt("input_digest"))||!proofPrefix(previous,steps,execution)))return invalidProof(result);
@@ -1352,11 +1360,8 @@ public final class ControlCognitionRuntime {
         if(!"checkpointed".equals(result.opt("status"))||!(bounded||limited)||checkpoint==null
             ||!input.equals(checkpoint.opt("input_digest"))||!proofPrefix(steps,checkpoint.optJSONArray("derivations"),execution)
             ||steps.length()!=checkpoint.getJSONArray("derivations").length())return invalidProof(result);
-        // Current counterfactual evaluation rebuilds the branch from scratch.
-        // Reissuing the same call would only repeat its first slice.
-        if("reasoning.counterfactual".equals(operation))
-            return reasoningBlock(result,"reasoning_resume_unsupported","counterfactual_resume_unsupported");
-        if(checkpoint.has("branch_digest"))return invalidProof(result);
+        if(counterfactual?!branch.equals(checkpoint.opt("branch_digest")):checkpoint.has("branch_digest"))
+            return invalidProof(result);
         if(steps.length()==previous.length())return reasoningBlock(result,"reasoning_no_progress","reasoning_no_progress");
         result.put("objectiveComplete",false).put("blockKind","reasoning_checkpoint");
         if(execution==null)return result.put("reason","reasoning_checkpoint_available").put("continuationSaved",false);
