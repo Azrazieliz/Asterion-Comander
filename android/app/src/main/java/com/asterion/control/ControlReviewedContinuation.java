@@ -56,8 +56,11 @@ final class ControlReviewedContinuation {
         if(nativeResult!=null){
             String research=ControlCognitivePresentation.nativeResearchQuery(nativeResult);
             JSONObject actual=nativeResult.optJSONObject("context");
-            if(research!=null&&actual!=null&&ControlCognitiveTasks.requestSha256(context).equals(ControlCognitiveTasks.requestSha256(actual)))
+            if(research!=null&&actual!=null&&ControlCognitiveTasks.requestSha256(context).equals(ControlCognitiveTasks.requestSha256(actual))){
                 body.put("researchQuery",AssistantResearchPlan.query(research));
+                String question=ControlCognitivePresentation.nativeResearchQuestionSha256(nativeResult);
+                if(!question.isEmpty())body.put("researchQuestionSha256",question);
+            }
         }
         return new JSONObject().put("body",body).put("digest",ControlCognitiveTasks.requestSha256(body));
     }
@@ -94,7 +97,9 @@ final class ControlReviewedContinuation {
     static JSONObject validate(JSONObject record,String project,String conversation,String reply)throws Exception{
         if(record==null||record.length()!=2)return null;
         JSONObject body=record.optJSONObject("body");
-        if(body==null||body.length()!=(body.has("researchQuery")?7:6)||!SCHEMA.equals(body.opt("schema"))||!project.equals(body.opt("project"))||
+        if(body==null||body.length()!=6+(body.has("researchQuery")?1:0)+(body.has("researchQuestionSha256")?1:0)||
+            body.has("researchQuestionSha256")&&(!body.has("researchQuery")||!body.optString("researchQuestionSha256").matches("[0-9a-f]{64}"))||
+            !SCHEMA.equals(body.opt("schema"))||!project.equals(body.opt("project"))||
             !conversation.equals(body.opt("conversation"))||!reply.equals(body.opt("replyId"))||
             !(record.opt("digest") instanceof String digest)||!digest.equals(ControlCognitiveTasks.requestSha256(body)))return null;
         if(body.has("researchQuery"))try{

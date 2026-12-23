@@ -84,7 +84,7 @@ final class AssistantSession {
         actionBusy=false;status=lease.localWork()?(queued?"Local engineering Work queued":"Local engineering Work not started"):
             (queued?"Source acquisition queued":"Source acquisition not started");changed();
     }
-    record ReviewedResearchLease(String project,String conversation,String messageId,String query,
+    record ReviewedResearchLease(String project,String conversation,String messageId,String query,String questionSha256,
                                   ControlReviewedEvidence.Validation validation,JSONObject nativeContext,JSONObject history){
         boolean current(Context app){
             try{
@@ -92,7 +92,7 @@ final class AssistantSession {
                 if(history==null)return validation!=null&&validation.current()&&runtime.reviewedResearchContextCurrent(project,conversation,nativeContext);
                 String digest=history.getString("digest");
                 JSONObject retained=ControlReviewedContinuation.validate(history,project,conversation,messageId);
-                if(retained==null||!query.equals(retained.opt("researchQuery"))||
+                if(retained==null||!query.equals(retained.opt("researchQuery"))||!questionSha256.equals(retained.optString("researchQuestionSha256",""))||
                     !ControlAssistantMemory.reviewedContinuationCurrent(app,project,conversation,messageId,digest))return false;
                 ControlReviewedEvidence.Validation restored=ControlReviewedEvidence.restore(app,project,conversation,retained.getJSONObject("pins"));
                 return restored.current()&&runtime.reviewedResearchContextCurrent(project,conversation,retained.getJSONObject("context"))&&
@@ -103,14 +103,15 @@ final class AssistantSession {
     ReviewedResearchLease reviewedResearchLease(AssistantConversation owner,AssistantConversation.Message message){
         if(conversation!=owner||!owner.messages.contains(message)||message.reviewedResearchQuery.isEmpty()||!message.reviewedEvidence)return null;
         if(reviewedScope.equals(owner.id+"/"+owner.project)&&reviewedResearchMessageId.equals(message.id)&&reviewedValidation!=null&&reviewedCognition!=null)
-            return new ReviewedResearchLease(owner.project,owner.id,message.id,message.reviewedResearchQuery,reviewedValidation,reviewedCognition,null);
+            return new ReviewedResearchLease(owner.project,owner.id,message.id,message.reviewedResearchQuery,message.reviewedResearchQuestionSha256,reviewedValidation,reviewedCognition,null);
         // Keep the exact history anchor only; reopen and recheck all source
         // and model leases on the worker before any reviewed search or retry.
         JSONObject history=owner.reviewedContinuation();
         JSONObject body=history==null?null:history.optJSONObject("body");
         if(body!=null&&owner.project.equals(body.opt("project"))&&owner.id.equals(body.opt("conversation"))&&
-            message.id.equals(body.opt("replyId"))&&message.reviewedResearchQuery.equals(body.opt("researchQuery")))
-            return new ReviewedResearchLease(owner.project,owner.id,message.id,message.reviewedResearchQuery,null,null,history);
+            message.id.equals(body.opt("replyId"))&&message.reviewedResearchQuery.equals(body.opt("researchQuery"))&&
+            message.reviewedResearchQuestionSha256.equals(body.optString("researchQuestionSha256","")))
+            return new ReviewedResearchLease(owner.project,owner.id,message.id,message.reviewedResearchQuery,message.reviewedResearchQuestionSha256,null,null,history);
         return null;
     }
     void clearReviewedAction(AssistantConversation owner){
@@ -237,8 +238,10 @@ final class AssistantSession {
         if(resumeReply!=null&&!resumeReply.isEmpty()){
             int n=owner.messages.size();if(n<2||!draft.isBlank())return false;
             AssistantConversation.Message response=owner.messages.get(n-1),question=owner.messages.get(n-2);
-            if(!resumeReply.equals(response.id)||!"user".equals(question.role)||reviewedResearchLease(owner,response)==null)return false;
-            restored=question.text;
+            ReviewedResearchLease research=reviewedResearchLease(owner,response);
+            if(!resumeReply.equals(response.id)||!"user".equals(question.role)||research==null)return false;
+            restored=owner.researchOriginalQuestion(response.id,research.questionSha256());
+            if(restored==null)return false;
         }
         try{
             AssistantProjectSelection selection=new AssistantProjectSelection(owner.project,java.util.List.of(),java.util.List.of(),java.util.List.of(),captures);
@@ -489,6 +492,7 @@ final class AssistantSession {
                     if(result==null)result=new JSONObject();
                     ControlCognitivePresentation.Reply reply=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,result);
                     final String nativeSearch=ControlCognitivePresentation.nativeResearchQuery(result);
+                    final String nativeQuestionSha=ControlCognitivePresentation.nativeResearchQuestionSha256(result);
                     final JSONObject nativeAction=ControlCognitivePresentation.reviewedOwnerAction(result);
                     final String actionDigest=nativeAction==null?"":ControlCognitiveTasks.requestSha256(nativeAction);
                     final JSONObject localWorkGoal=ControlCognitivePresentation.nativeLocalWorkGoal(result);
@@ -533,6 +537,7 @@ final class AssistantSession {
                                 reviewedCognition=nextContext;reviewedValidation=validation;reviewedScope=scope;
                                 target.savedReviewedContinuation=retain?savedCandidate:null;
                                 response.reviewedResearchQuery=nativeSearch==null?"":nativeSearch;
+                                response.reviewedResearchQuestionSha256=nativeQuestionSha;
                                 reviewedResearchMessageId=response.reviewedResearchQuery.isEmpty()?"":response.id;
                                 if(!response.visual&&!actionDigest.isEmpty()&&"completed".equals(deliveryState))
                                     reviewedAction=new ReviewedActionLease(project,target.id,response.id,target.revision,actionDigest,validation,nextContext);

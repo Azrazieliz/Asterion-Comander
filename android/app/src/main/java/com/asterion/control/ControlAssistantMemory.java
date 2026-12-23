@@ -677,7 +677,10 @@ final class ControlAssistantMemory {
                         if(validated==null)out.savedReviewedContinuation=null;
                         else if(validated.opt("researchQuery") instanceof String search){
                             for(AssistantConversation.Message message:out.messages)
-                                if(message.id.equals(validated.opt("replyId"))&&message.reviewedEvidence)message.reviewedResearchQuery=search;
+                                if(message.id.equals(validated.opt("replyId"))&&message.reviewedEvidence){
+                                    message.reviewedResearchQuery=search;
+                                    message.reviewedResearchQuestionSha256=validated.optString("researchQuestionSha256","");
+                                }
                         }
                     }catch(Exception invalid){out.savedReviewedContinuation=null;}
                 }

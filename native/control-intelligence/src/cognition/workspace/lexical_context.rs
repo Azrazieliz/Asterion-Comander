@@ -2,6 +2,7 @@
 //! lexical roles. Unify the whole partial atom conjunction against retained
 //! attributed facts. These are possible references, not learned meanings.
 use super::*;
+use sha2::{Digest,Sha256};
 
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Template {patterns:Vec<Value>,references:BTreeMap<String,Value>,
@@ -399,8 +400,8 @@ fn remember(s:&mut Interaction,candidates:&[Value])->Result<(),String>{
     if choices.is_empty(){return Ok(());}
     let mut sources=choices.iter().flat_map(|row|row["sourceRoots"].as_array().into_iter().flatten().cloned()).collect::<Vec<_>>();
     sources.push(json!(s.source));sources.sort_by_key(Value::to_string);sources.dedup();
-    let body=json!({"schema":PENDING_SCHEMA,"originalSource":s.source,"modelRevision":s.model["revision"],"language":s.language,
-        "time":s.time,"choices":choices,"sourceDependencies":sources});
+    let body=json!({"schema":PENDING_SCHEMA,"originalSource":s.source,"originalQuestionTextSha256":format!("{:x}",Sha256::digest(s.text.as_bytes())),
+        "modelRevision":s.model["revision"],"language":s.language,"time":s.time,"choices":choices,"sourceDependencies":sources});
     let pin=digest("control.pending-contextual-reference",&body)?;
     if !s.discourse.is_object(){s.discourse=json!({});}
     s.discourse[PENDING]=json!({"body":body,"digest":pin});
@@ -437,7 +438,8 @@ pub(super) fn interpret_pending(s:&mut Interaction,grant:&Value)->Result<bool,St
     meaning["composition"]=json!(if goal{"owner-selected-contextual-goal/1"}else{SOURCE_REFERENCE});meaning["operandSources"]=json!(roots);
     if goal{meaning["utteranceSource"]=json!(s.source);}
     meaning["clarifiedBy"]=json!({"source":original,"referenceSources":roots,"ownerSelectionSource":s.source,
-        "choice":choice["label"],"choiceDigest":record["digest"],"lexicalMeaningAcquired":false,"externalEffectsAuthorized":false});
+        "choice":choice["label"],"choiceDigest":record["digest"],"originalQuestionTextSha256":body["originalQuestionTextSha256"],
+        "lexicalMeaningAcquired":false,"externalEffectsAuthorized":false});
     remember_owner_references(s,choice,&roots,&original)?;
     s.time=time;if let Some(language)=body["language"].as_str(){s.language=language.into();}
     s.meaning=meaning.clone();s.interpretations=json!([{"meaning":meaning,"utteranceSource":s.source,"interpretationAuthority":"owner-selected-source-reference"}]);

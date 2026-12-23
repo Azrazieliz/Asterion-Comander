@@ -23,11 +23,31 @@ final class AssistantConversation {
         String visualEvidence="";
         // A reviewed-source research proposal is actionable only with its
         // live native source lease. Never restore this from message text.
-        String reviewedResearchQuery="";
+        String reviewedResearchQuery="",reviewedResearchQuestionSha256="";
         Message(String id,String role,String text,String state){
             if(!role.equals("user")&&!role.equals("assistant"))throw new IllegalArgumentException("invalid_role");
             this.id=id;this.role=role;this.text=text;this.state=state;
         }
+    }
+    /** Locate the exact original owner wording in this conversation. The
+     * digest is owned by the source-reviewed native record, not display text.
+     * Legacy direct questions retain their prior adjacent-message behavior.
+     */
+    String researchOriginalQuestion(String replyId,String questionSha256){
+        int n=messages.size();if(n<2||!replyId.equals(messages.get(n-1).id)||!"user".equals(messages.get(n-2).role))return null;
+        if(questionSha256.isEmpty())return messages.get(n-2).text;
+        if(!questionSha256.matches("[0-9a-f]{64}"))return null;
+        try{
+            for(int i=n-2;i>=0;i--){
+                Message message=messages.get(i);
+                if("user".equals(message.role)){
+                    String pin=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(
+                        message.text.strip().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                    if(questionSha256.equals(pin))return message.text;
+                }
+            }
+        }catch(Exception invalid){return null;}
+        return null;
     }
     final String id;
     String title="New conversation",project="General";

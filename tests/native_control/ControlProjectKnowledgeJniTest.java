@@ -170,6 +170,10 @@ public final class ControlProjectKnowledgeJniTest{
         JSONObject selectedRelation=runtime.converseReviewedEvidence(new JSONObject(referenceRequest.toString()).put("objectiveId","contextual-relation-confirmed")
             .put("requestId","contextual-relation-confirmed").put("language","auto").put("text","Option "+relationChoice),
             relationQuestion.getJSONObject("context"),new JSONArray(),()->true,false,()->false);
+        String originalRelationshipSha=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(
+            "Quels objets observe Control ?".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        check(originalRelationshipSha.equals(selectedRelation.getJSONObject("meaning").getJSONObject("clarifiedBy").opt("originalQuestionTextSha256")),
+            "The original exact question identity was lost during short owner clarification");
         check("owner-selected-contextual-reference".equals(selectedRelation.getJSONObject("contextInterpretation").opt("basis"))&&
             "supported".equals(selectedRelation.getJSONObject("answers").opt("status"))&&!selectedRelation.getBoolean("externalEffectsAuthorized"),
             "The original unknown relationship was not resolved using the actual owner selection");
@@ -190,6 +194,14 @@ public final class ControlProjectKnowledgeJniTest{
         String unavailableText=ControlCognitivePresentation.interaction(unavailableAnswer).text();
         check(unavailableText.contains("reused the reference")&&unavailableText.contains("don’t have a verified answer"),
             "Chat did not distinguish an established reading from unknown answer evidence");
+        String questionSha=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(
+            "Quels objets observe Knowledge ?".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        check(questionSha.equals(ControlCognitivePresentation.nativeResearchQuestionSha256(unavailableAnswer)),
+            "Actual native acquisition did not retain the exact original wording digest");
+        JSONObject emptyPins=new JSONObject().put("project",new JSONArray()).put("work",new JSONArray()).put("repositories",new JSONArray()).put("backing",new JSONArray());
+        JSONObject researchHistory=ControlReviewedContinuation.create(project,referenceConversation,"research-reply",unavailableAnswer.getJSONObject("context"),emptyPins,unavailableAnswer);
+        check(researchHistory!=null&&questionSha.equals(ControlReviewedContinuation.validate(researchHistory,project,referenceConversation,"research-reply").opt("researchQuestionSha256")),
+            "The exact question digest could not survive the encrypted-history record format");
         String contextualSearch=ControlCognitivePresentation.nativeResearchQuery(unavailableAnswer);
         check(contextualSearch!=null&&contextualSearch.toLowerCase(java.util.Locale.ROOT).contains("preserve")&&
             contextualSearch.toLowerCase(java.util.Locale.ROOT).contains("knowledge")&&unavailableText.contains("review the proposed search"),

@@ -1317,9 +1317,16 @@ fn contextual_owner_gap(s:&Interaction)->Result<Value,String>{
     if !owner_confirmed||roots.iter().any(|root|root.as_str().is_none_or(str::is_empty)){return Ok(Value::Null);}
     let mut gap=acquisition_gap(s,&json!([]))?;
     if !gap.is_object(){return Ok(Value::Null);}
+    use sha2::{Digest,Sha256};
     let question_source=s.meaning["clarifiedBy"]["source"].as_str().unwrap_or(&s.source);
+    // Persist only the exact original wording digest. The owner Chat keeps
+    // the actual message; a short disambiguation is not a substitute for it.
+    let question_digest=if s.meaning["clarifiedBy"].is_object(){
+        let Some(pin)=s.meaning["clarifiedBy"]["originalQuestionTextSha256"].as_str().filter(|pin|pin.len()==64&&pin.bytes().all(|b|b.is_ascii_hexdigit()))else{return Ok(Value::Null);};
+        pin.to_owned()
+    }else{format!("{:x}",Sha256::digest(s.text.as_bytes()))};
     let interpretation=json!({"schema":"asterion.control.contextual-evidence-need/1",
-        "originalQuestionSource":question_source,"interpretationSourceRoots":roots,"exactQuestionAtoms":s.meaning["atoms"],
+        "originalQuestionSource":question_source,"originalQuestionTextSha256":question_digest,"interpretationSourceRoots":roots,"exactQuestionAtoms":s.meaning["atoms"],
         "excludedBinding":s.meaning["excludedBinding"],"conditionalReading":true,"lexicalMeaningAcquired":false});
     gap["candidateObservationScope"]["contextualInterpretation"]=interpretation.clone();
     if gap["externalSearchProposal"].is_object(){

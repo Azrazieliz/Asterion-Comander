@@ -840,6 +840,12 @@ public final class ControlCognitivePresentation {
     }
     /** A typed native evidence-gap receipt, never a marker parsed from document or image text. */
     static String nativeResearchQuery(JSONObject result){return result==null?null:verifiedResearchGap(result,result.optJSONObject("answers"));}
+    static String nativeResearchQuestionSha256(JSONObject result){
+        if(nativeResearchQuery(result)==null)return "";
+        JSONObject answers=result.optJSONObject("answers"),gap=answers==null?null:answers.optJSONObject("evidenceGap");
+        JSONObject scope=gap==null?null:gap.optJSONObject("candidateObservationScope"),interpretation=scope==null?null:scope.optJSONObject("contextualInterpretation");
+        return interpretation==null?"":interpretation.optString("originalQuestionTextSha256","");
+    }
     private static boolean ownerContinuedGoal(JSONObject result,String original,Object current){
         JSONObject meaning=result.optJSONObject("meaning"),receipt=meaning==null?null:meaning.optJSONObject("goalInputContinuation");
         if(receipt==null||!"asterion.control.owner-goal-input/1".equals(receipt.opt("schema"))||
@@ -1121,6 +1127,7 @@ public final class ControlCognitivePresentation {
                 !("owner-selected-contextual-reference".equals(contextual.opt("basis"))||"owner-confirmed-contextual-alias".equals(contextual.opt("basis")))||
                 !"asterion.control.contextual-evidence-need/1".equals(binding.opt("schema"))||
                 !Boolean.TRUE.equals(binding.opt("conditionalReading"))||!Boolean.FALSE.equals(binding.opt("lexicalMeaningAcquired"))||
+                !binding.optString("originalQuestionTextSha256").matches("[0-9a-f]{64}")||
                 !Boolean.FALSE.equals(contextual.opt("symbolicallyVerified"))||
                 !grounding.optString("utteranceSource").equals(contextual.opt("utteranceSource")))return null;
             JSONArray roots=binding.optJSONArray("interpretationSourceRoots"),dependencies=context.optJSONArray("sourceDependencies"),
@@ -1141,7 +1148,8 @@ public final class ControlCognitivePresentation {
                 for(int i=0;i<roots.length();i++)if(!current.contains(roots.getString(i)))return null;
                 JSONObject clarified=meaning.optJSONObject("clarifiedBy");
                 String originalQuestion=clarified==null?grounding.getString("utteranceSource"):clarified.getString("source");
-                if(!originalQuestion.equals(binding.opt("originalQuestionSource")))return null;
+                if(!originalQuestion.equals(binding.opt("originalQuestionSource"))||
+                    clarified!=null&&!binding.optString("originalQuestionTextSha256").equals(clarified.opt("originalQuestionTextSha256")))return null;
             }catch(Exception invalid){return null;}
         }
         if(planning){

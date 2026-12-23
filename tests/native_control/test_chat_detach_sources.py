@@ -143,7 +143,23 @@ final class DetachHost {
         check(sources.selectedDocument.desc.contains("Pinned:"),"Pinned reviewed source identity not visible");
         sources.selectedDocument.capture().run();
         check(pinnedOwner.pinnedReviewedSources==null&&sources.selectedDocument.visibility==View.GONE,"Detach did not remove persistent reviewed evidence pin");
-
+        // Native research records carry only the original wording digest.
+        // Capture return must prepare the actual earlier owner question,
+        // never the subsequent short clarification.
+        try{
+            AssistantConversation research=new AssistantConversation();
+            String original="Quels objets observe Control ?";
+            String digest=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(original.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            research.messages.add(new AssistantConversation.Message("original","user",original,"completed"));
+            research.messages.add(new AssistantConversation.Message("clarifier","assistant","Which relationship?","unresolved"));
+            research.messages.add(new AssistantConversation.Message("selection","user","Option 1","completed"));
+            research.messages.add(new AssistantConversation.Message("proposal","assistant","Review search","unresolved"));
+            check(original.equals(research.researchOriginalQuestion("proposal",digest)),"Capture preparation replaced the original objective with an option label");
+            check("Option 1".equals(research.researchOriginalQuestion("proposal","")),"Legacy adjacent direct question was not preserved");
+            check(research.researchOriginalQuestion("different",digest)==null,"Stale reply could resume a different research target");
+            research.messages.remove(0);
+            check(research.researchOriginalQuestion("proposal",digest)==null,"Deleted original question was silently replaced");
+        }catch(Exception invalid){throw new AssertionError(invalid);}
     }
 }
 """, encoding="utf-8")
