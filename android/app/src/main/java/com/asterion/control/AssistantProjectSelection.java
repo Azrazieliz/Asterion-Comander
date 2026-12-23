@@ -37,14 +37,14 @@ final class AssistantProjectSelection {
         for(Ref r:captures){if(r==null||r.id()==null||!r.id().matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")||r.name()==null||r.name().isBlank()||r.sha256()==null||!r.sha256().matches("[0-9a-f]{64}")||r.bytes()<0||!captureIds.add(r.id()))throw new IllegalArgumentException("invalid_browser_capture_selection");}
         HashSet<String> taskIds=new HashSet<>();
         for(RepositoryRef repository:repositories){
-            if(repository==null||repository.taskId()==null||!repository.taskId().matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")||
+            if(repository==null||!ControlTaskIdentity.valid(repository.taskId())||
                 repository.name()==null||repository.name().isBlank()||repository.snapshotDigest()==null||
                 !repository.snapshotDigest().matches("[0-9a-f]{64}")||!taskIds.add(repository.taskId()))
                 throw new IllegalArgumentException("invalid_repository_selection");
         }
         HashSet<String> workIds=new HashSet<>();int modelCount=0;
         for(WorkRef selected:work){
-            if(selected==null||selected.taskId()==null||!selected.taskId().matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")||
+            if(selected==null||!ControlTaskIdentity.valid(selected.taskId())||
                 selected.name()==null||selected.name().isBlank()||selected.resultDigest()==null||
                 !selected.resultDigest().matches("[0-9a-f]{64}")||!workIds.add(selected.taskId())||selected.modelRevision()==null||
                 selected.modelSelected()&&!selected.modelRevision().matches("[0-9a-f]{64}"))throw new IllegalArgumentException("invalid_work_selection");

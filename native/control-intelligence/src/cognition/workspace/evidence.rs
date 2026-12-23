@@ -94,6 +94,7 @@ impl Source{
 pub(super) struct Evidence{
     sources:Vec<Source>,cursor:usize,pending:Option<Value>,receipts:Vec<Value>,
     #[serde(default)] link_cursor:usize,#[serde(default)] cross_candidates:u64,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] supplemental:Vec<Value>,
 }
 impl Evidence{
     pub(super) fn is_empty(&self)->bool{self.sources.is_empty()}
@@ -132,7 +133,7 @@ impl Evidence{
                 return Err("E_EVIDENCE: typed reviewed observations cannot supply authority or other source roots".into());
             }
         }
-        Ok(Self{sources,cursor:0,pending:None,receipts:vec![],link_cursor:0,cross_candidates:0})
+        Ok(Self{sources,cursor:0,pending:None,receipts:vec![],link_cursor:0,cross_candidates:0,supplemental:vec![]})
     }
     // Only conditionals that genuinely depend on currently reviewed
     // sources may be presented as source findings. Internal hypotheses or
@@ -178,9 +179,11 @@ impl Evidence{
     }
     pub(super) fn valid_cursor(&self)->bool{self.cursor<=self.sources.len()&&self.receipts.len()==self.cursor}
     pub(super) fn progress(&self)->Value{
-        json!({"sourcesTotal":self.sources.len(),"sourcesIntegrated":self.cursor,"sourceReceipts":self.receipts,
+        let mut report=json!({"sourcesTotal":self.sources.len(),"sourcesIntegrated":self.cursor,"sourceReceipts":self.receipts,
             "sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false,
-            "crossSourceCallSitesProcessed":self.link_cursor,"crossSourceCandidates":self.cross_candidates})
+            "crossSourceCallSitesProcessed":self.link_cursor,"crossSourceCandidates":self.cross_candidates});
+        if !self.supplemental.is_empty(){report["supplementalObservations"]=json!(self.supplemental);}
+        report
     }
     pub(super) fn reset(&mut self){self.cursor=0;self.pending=None;self.receipts.clear();self.link_cursor=0;self.cross_candidates=0;}
 }
@@ -202,6 +205,38 @@ fn integrate(s:&mut Interaction,facts:Vec<Fact>,rules:Vec<Rule>)->Result<(),Stri
         s.knowledge.revise(&BTreeSet::new(),&BTreeSet::new(),new_facts,new_rules)?;
     }
     Ok(())
+}
+/// Add one host-measured prerequisite under the same exact pre-existing
+/// source identity. The caller has already checked the exact regressed
+/// native requirement; the observation is not an executable capability.
+pub(super) fn append_planning_observation(s:&mut Interaction,value:&Value,required:&Atom)->Result<Value,String>{
+    let invalid=||"E_EVIDENCE: reviewed planning observation changed or lacks its original source".to_owned();
+    if value.as_object().map_or(0,|v|v.len())!=4||s.evidence.cursor!=s.evidence.sources.len()||s.evidence.pending.is_some(){return Err(invalid());}
+    let root=value["sourceRoot"].as_str().ok_or_else(invalid)?;
+    let revision=value["sourceRevision"].as_str().ok_or_else(invalid)?;
+    let sha=value["sourceSha256"].as_str().ok_or_else(invalid)?;
+    let fact:Fact=decode(&value["fact"],"actual specialist planning observation")?;
+    if fact.epistemic!=Epistemic::Observed||fact.atom!=*required||fact.sources!=vec![root.to_owned()]||fact.id.is_empty()||
+        fact.valid!=Interval::default()||fact.atom.negative||fact.atom.predicate!="local_work_capability_admitted"||
+        fact.atom.arguments.len()!=3||!root.starts_with("reviewed-repository:"){return Err(invalid());}
+    fact.atom.validate(true)?;
+    let index=s.evidence.sources.iter().position(|source|source.source_root==root&&source.source_revision==revision&&
+        source.source_sha256==sha&&source.kind=="typed-observation").ok_or_else(invalid)?;
+    let source=&s.evidence.sources[index];
+    if !source.facts.iter().any(|f|f.epistemic==Epistemic::Observed&&!f.atom.negative&&f.atom.predicate=="reviewed_repository_indexed"&&
+        f.atom.arguments==vec![fact.atom.arguments[0].clone()])||
+        s.knowledge.bases.iter().any(|f|f.id==fact.id||!f.epistemic.conditional()&&(f.atom==fact.atom||f.atom==fact.atom.opposite())){
+        return Err(invalid());
+    }
+    integrate(s,vec![fact.clone()],vec![])?;
+    s.evidence.sources[index].facts.push(fact.clone());
+    let receipt=json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha,"atom":fact.atom,"factId":fact.id,
+        "epistemic":"observed","externalEffectsAuthorized":false,"originalSourcePreserved":true});
+    s.evidence.supplemental.push(receipt.clone());
+    // After an incremental host observation the original raw reviewedSources
+    // payload is intentionally no longer accepted as a replacement.
+    s.input_bindings.remove("reviewedSources");
+    Ok(receipt)
 }
 // Join the actual observed syntax facts across reviewed original code
 // units. Same-name references remain conditional candidates, not runtime

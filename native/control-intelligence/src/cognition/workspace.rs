@@ -52,7 +52,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     if let Some(cp)=q.get("checkpoint"){
         if cp["digest"]!=digest("control.interaction.checkpoint",&cp["value"])?{return Err("E_INTEGRITY: interaction checkpoint".into());}
         let s:Interaction=decode(&cp["value"],"interaction checkpoint")?;
-        if s.schema!=SCHEMA||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources"]{
@@ -782,6 +782,7 @@ fn clarify_source_edit(s:&mut Interaction)->bool{
 fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Result<(),String>{
     match s.phase.as_str(){
         "evidence-acquire"=>evidence::advance(s,grant,cancel)?,
+        "reviewed-prerequisite-admission"=>advance_reviewed_planning(s,grant)?,
         "adapt"=>adaptation::advance(s,grant,cancel)?,
         "context-adapt"=>{
             let receipt=s.learning.contextual.advance(grant["work"].as_u64().unwrap_or(10000),cancel)?;
@@ -1678,8 +1679,53 @@ fn resource_hint(s:&mut Interaction,grant:&Value){
     }
 }
 
+/// Continue the very same interpreted objective with one authenticated
+/// observation of its exact independently regressed missing prerequisite.
+fn reviewed_planning_requirement(s:&Interaction)->Result<Atom,String>{
+    let invalid=||"E_EVIDENCE: original regressed planning requirement changed".to_owned();
+    if s.meaning["act"]!="goal"||s.answers["status"]!="planning-evidence-required"||
+        s.capability_plans["state"]!="requirements-regressed"||s.capability_plans["complete"]!=true||s.capability_plans["hostAuthorityGranted"]!=false{return Err(invalid());}
+    let gap=&s.answers["evidenceGap"];let scope=&gap["candidateObservationScope"];
+    if gap["schema"]!="asterion.control.planning-evidence-gap/1"||gap["utteranceSource"]!=s.source||gap["observationEstablished"]!=false||
+        gap["externalEffectsAuthorized"]!=false||scope["requirementKind"]!="observe-precondition"||gap["originalGoal"]!=json!(atoms(&s.meaning)?){
+        return Err(invalid());
+    }
+    let alternative=scope["alternativeIndex"].as_u64().and_then(|i|usize::try_from(i).ok()).ok_or_else(invalid)?;
+    let index=scope["requirementIndex"].as_u64().and_then(|i|usize::try_from(i).ok()).ok_or_else(invalid)?;
+    let plan=&s.capability_plans["alternatives"][alternative];
+    let requirement=&plan["requirements"][index];
+    if plan["evidenceRequired"]!=true||plan["hostAuthorityGranted"]!=false||plan["hypothesesAreFacts"]!=false||
+        requirement["kind"]!="observe-precondition"||requirement["atom"]!=gap["candidateObservation"]{return Err(invalid());}
+    decode(&gap["candidateObservation"],"exact regressed planning prerequisite")
+}
+fn resume_reviewed_planning(s:&mut Interaction,q:&Value)->Result<(),String>{
+    let Some(value)=q.get("appendReviewedObservation")else{return Ok(());};
+    if q.get("checkpoint").is_none()||q.get("rebaseContext").is_some()||q.get("removeSources").is_some()||q.get("removeRules").is_some()||
+        s.phase!="blocked"||s.pending.is_some(){return Err("E_EVIDENCE: original blocked planning checkpoint required".into());}
+    reviewed_planning_requirement(s)?;
+    s.pending=Some(value.clone());s.phase="reviewed-prerequisite-admission".into();s.blocker=Value::Null;
+    Ok(())
+}
+fn advance_reviewed_planning(s:&mut Interaction,grant:&Value)->Result<(),String>{
+    let atom=reviewed_planning_requirement(s)?;
+    let value=s.pending.as_ref().ok_or("E_EVIDENCE: reviewed prerequisite observation missing")?;
+    let parent=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
+    let additional=crate::cognition::engineering::resident_bytes(value)?.saturating_mul(8);
+    let required=parent.saturating_add(additional).saturating_add(4096);
+    if required>grant["memoryBytes"].as_u64().unwrap_or(64<<20){
+        s.blocker=json!({"kind":"memory","minimumMemoryBytes":required});return Ok(());
+    }
+    let previous_work=s.total_work;let value=value.clone();
+    let receipt=evidence::append_planning_observation(s,&value,&atom)?;
+    s.pending=None;s.answers=Value::Null;s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;
+    s.response_meanings.clear();s.response_index=0;s.responses.clear();s.phase="reason".into();
+    s.revision_receipt=json!({"kind":"reviewed-planning-prerequisite","originalObjectivePreserved":true,"previousWorkTotal":previous_work,
+        "languageInterpretationPreserved":true,"previousLanguageWorkReplayed":0,"knowledgeRevision":s.knowledge.revision,"observation":receipt});
+    experience(s,"plan.reviewed-prerequisite-observed",1,Some(true),Value::Null);
+    Ok(())
+}
 pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
-    let mut s=open(q,cancel)?;rebase(&mut s,q)?;retract(&mut s,q)?;let mut grant=q.get("grant").cloned().unwrap_or(json!({}));
+    let mut s=open(q,cancel)?;rebase(&mut s,q)?;retract(&mut s,q)?;resume_reviewed_planning(&mut s,q)?;let mut grant=q.get("grant").cloned().unwrap_or(json!({}));
     if !grant.is_object(){return Err("E_TYPE: cognitive grant object".into());}
     let turns=grant.get("transitions").map(|v|v.as_u64().ok_or("E_TYPE: cognitive transition grant")).transpose()?.unwrap_or(8);
     let limit=grant.get("work").map(|v|v.as_u64().ok_or("E_TYPE: cognitive work grant")).transpose()?.unwrap_or(10000);

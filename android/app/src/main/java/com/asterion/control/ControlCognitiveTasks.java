@@ -1845,7 +1845,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     }
     private void requireActive(JSONObject task,Execution execution){if(!ownsAttempt(task,execution))throw new IllegalStateException("stale_worker_checkpoint");}
     private JSONObject requireTask(String id){JSONObject task=tasks.get(id);if(task==null)throw new IllegalArgumentException("task_not_found");return task;}
-    private static void requireIdentifier(String value){if(value==null||value.isEmpty()||value.length()>200||!value.matches("[A-Za-z0-9._:-]+"))throw new IllegalArgumentException("invalid_task_id");}
+    private static void requireIdentifier(String value){if(!ControlTaskIdentity.valid(value))throw new IllegalArgumentException("invalid_task_id");}
     private static boolean terminal(JSONObject task){String state=task.optString("status");return "completed".equals(state)||"failed".equals(state)||"cancelled".equals(state);}
     private static JSONObject copy(JSONObject value)throws Exception{return new JSONObject(value.toString());}
     private static String hex(byte[] value){StringBuilder text=new StringBuilder();for(byte b:value)text.append(String.format(java.util.Locale.ROOT,"%02x",b&255));return text.toString();}

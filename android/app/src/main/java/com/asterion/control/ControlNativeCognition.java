@@ -104,7 +104,7 @@ final class ControlNativeCognition {
         return model;
     }
     private JSONObject prepare(JSONObject request,Kernel kernel)throws Exception{
-        for(String forbidden:new String[]{"checkpoint","rebaseContext","knowledge","selfModel","sourceId","facts","rules","operators","model","discourse","nativeLearning","reviewedSources","reviewedSourcePins"})
+        for(String forbidden:new String[]{"checkpoint","rebaseContext","knowledge","selfModel","sourceId","facts","rules","operators","model","discourse","nativeLearning","reviewedSources","reviewedSourcePins","appendReviewedObservation"})
             if(request.has(forbidden))throw new SecurityException("conversation_context_is_host_owned:"+forbidden);
         String conversation=required(request,"conversation_id"),project=request.optString("project","General");
         JSONObject snapshot=store.metadataSnapshot(),records=snapshot.getJSONObject("records"),prior=null;String priorId="";
@@ -554,7 +554,7 @@ final class ControlNativeCognition {
             return report;
         }
         if(request==null){
-            if(original.has("checkpoint")||original.has("generationCheckpoint")||original.has("rebaseContext")||original.has("nativeLearning")||original.has("discourse"))throw new SecurityException("caller_cannot_supply_authenticated_continuation");
+            if(original.has("checkpoint")||original.has("generationCheckpoint")||original.has("rebaseContext")||original.has("appendReviewedObservation")||original.has("nativeLearning")||original.has("discourse"))throw new SecurityException("caller_cannot_supply_authenticated_continuation");
             // The first retained-corpus quantum is hydrated just like a
             // resumed one. Do not copy the large original documents merely
             // to replace the duplicate with the same host-owned reference.
@@ -722,6 +722,21 @@ final class ControlNativeCognition {
         if(original.has("reviewedSources"))request.put("reviewedSources",original.getJSONArray("reviewedSources"));
         if(reviewedModel!=null)request.put("model",reviewedModel);
         else if(context!=null&&context.optJSONObject("model")!=null)request.put("model",context.getJSONObject("model"));
+        return runTransientRequest(original,context,kernel,cancelled,admission,request);
+    }
+    static JSONObject continueReviewedPlanning(JSONObject original,JSONObject context,JSONObject previous,JSONObject observation,
+                                              Kernel kernel,java.util.function.BooleanSupplier cancelled,VolatileAdmission admission)throws Exception{
+        JSONObject grounding=previous.optJSONObject("grounding");
+        if(grounding==null||!transientSourceIdentity(original).equals(grounding.opt("utteranceSource"))||
+            !original.getString("objectiveId").equals(previous.opt("objectiveId"))||!"blocked".equals(previous.opt("phase"))||
+            previous.optJSONObject("checkpoint")==null)throw new SecurityException("original_planning_checkpoint_required");
+        JSONObject request=new JSONObject().put("operation","cognition.interact").put("requestId",original.getString("requestId"))
+            .put("sourceId",transientSourceIdentity(original)).put("objectiveId",original.getString("objectiveId"))
+            .put("checkpoint",previous.getJSONObject("checkpoint")).put("appendReviewedObservation",observation);
+        return runTransientRequest(original,context,kernel,cancelled,admission,request);
+    }
+    private static JSONObject runTransientRequest(JSONObject original,JSONObject context,Kernel kernel,java.util.function.BooleanSupplier cancelled,
+                                                  VolatileAdmission admission,JSONObject request)throws Exception{
         long reservation=original.optLong("memory_bytes",32L<<20);
         JSONObject grant=new JSONObject().put("work",20000).put("transitions",8).put("memoryBytes",reservation/4);
         request.put("grant",grant).put("memory_bytes",reservation);
@@ -747,7 +762,7 @@ final class ControlNativeCognition {
                 result.put("objectiveComplete",false).put("blocked",true).put("context",context==null?JSONObject.NULL:context);
                 return result.put("retention","volatile-history-disabled");
             }
-            request.put("checkpoint",checkpoint);request.remove("nativeLearning");request.remove("discourse");
+            request.put("checkpoint",checkpoint);request.remove("appendReviewedObservation");request.remove("nativeLearning");request.remove("discourse");
             request.remove("knowledge");request.remove("selfModel");request.remove("reviewedSources");request.remove("model");
         }
     }

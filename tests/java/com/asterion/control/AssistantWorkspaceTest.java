@@ -198,6 +198,26 @@ public final class AssistantWorkspaceTest {
         try{evidencePin.begin("Conflicting pinned revision");throw new AssertionError("Conflicting source revision silently rebound");}
         catch(SecurityException expected){truth(evidencePin.messages.size()==history);}
         evidencePin.pinnedReviewedSources=null;evidencePin.pendingReviewedSources=null;
+        // Host-generated reviewed Work and workflow candidates are not UUIDs.
+        // They still need to reach ordinary Chat under their exact result digest.
+        AssistantConversation learnedWork=new AssistantConversation();learnedWork.project="Engineering";
+        var actualWork=new AssistantProjectSelection.WorkRef("reviewed-work:"+"a".repeat(64),"Actual reviewed Work","b".repeat(64));
+        var learnedFlow=new AssistantProjectSelection.WorkRef("reviewed-workflow:"+"c".repeat(64),"Learned engineering workflow","d".repeat(64));
+        var workSelection=new AssistantProjectSelection(learnedWork.project,List.of(),List.of(),List.of(actualWork,learnedFlow));
+        learnedWork.selectReviewedSources(workSelection);learnedWork.pinReviewedSources();
+        long nextObjective=learnedWork.begin("Use the assessed workflow on a new objective.");
+        equal(learnedWork.messages.get(0).reviewedSources.work,List.of(actualWork,learnedFlow));
+        truth(learnedWork.update(nextObjective,"Observed result", "completed"));
+        equal(learnedWork.fork().pinnedReviewedSources.work,List.of(actualWork,learnedFlow));
+        boolean badWork=false;try{
+            new AssistantProjectSelection(learnedWork.project,List.of(),List.of(),List.of(new AssistantProjectSelection.WorkRef("../escape","Invalid","a".repeat(64))));
+        }catch(IllegalArgumentException expected){badWork=true;}
+        truth(badWork);
+        boolean differentDigest=false;try{
+            AssistantProjectSelection.combine(workSelection,new AssistantProjectSelection(learnedWork.project,List.of(),List.of(),
+                List.of(new AssistantProjectSelection.WorkRef(learnedFlow.taskId(),learnedFlow.name(),"e".repeat(64)))));
+        }catch(SecurityException expected){differentDigest=true;}
+        truth(differentDigest);
         AssistantConversation cross=new AssistantConversation();cross.project="Engineering";
         AssistantProjectSelection.Ref browserCapture=new AssistantProjectSelection.Ref("cccccccc-cccc-cccc-cccc-cccccccccccc","Original browser capture","d".repeat(64),140);
         AssistantProjectSelection captureOnly=new AssistantProjectSelection(cross.project,List.of(),List.of(),List.of(),List.of(browserCapture));

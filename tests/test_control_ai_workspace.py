@@ -1,6 +1,7 @@
 """Execute production Java presentation/state logic, without Android or an inference surrogate."""
 from pathlib import Path
 import re
+import os
 import shutil
 import subprocess
 import pytest
@@ -13,13 +14,15 @@ def test_executable_split_utf8_reasoning_and_conversation_regressions(tmp_path):
     runtime=shutil.which('java')
     if not compiler or not runtime:
         pytest.skip('JDK required for executable Java behavior tests')
-    subprocess.run([compiler,'-encoding','UTF-8','-d',str(tmp_path),str(JAVA/'AssistantOutput.java'),
-                    str(JAVA/'AssistantConversation.java'),str(JAVA/'AssistantProjectSelection.java'),str(JAVA/'DocumentEvidence.java'),str(JAVA/'AssistantInterfaceState.java'),
+    jar=os.environ.get('CONTROL_JSON_JAR') or os.environ.get('ASTERION_JSON_JAR')
+    assert jar and Path(jar).is_file(), 'Set CONTROL_JSON_JAR to the real org.json runtime for encrypted conversation evidence.'
+    subprocess.run([compiler,'-encoding','UTF-8','-cp',jar,'-d',str(tmp_path),str(JAVA/'AssistantOutput.java'),
+                    str(JAVA/'AssistantConversation.java'),str(JAVA/'AssistantProjectSelection.java'),str(JAVA/'ControlTaskIdentity.java'),str(JAVA/'DocumentEvidence.java'),str(JAVA/'AssistantInterfaceState.java'),
                     str(JAVA/'AssistantActionRecord.java'),str(JAVA/'InferenceGate.java'),
                     str(JAVA/'AssistantResearchSelection.java'),str(JAVA/'BrowserResearchText.java'),
                     str(ROOT/'tests/java/com/asterion/control/AssistantWorkspaceTest.java')],
                    check=True,text=True)
-    result=subprocess.run([runtime,'-cp',str(tmp_path),'com.asterion.control.AssistantWorkspaceTest'],
+    result=subprocess.run([runtime,'-cp',os.pathsep.join((str(tmp_path),jar)),'com.asterion.control.AssistantWorkspaceTest'],
                           check=True,capture_output=True,text=True,timeout=30)
     match = re.fullmatch(r"(\d+) assistant output and conversation behavior assertions passed; no model/device acceptance claimed", result.stdout.strip())
     assert match, result.stdout

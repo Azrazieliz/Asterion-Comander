@@ -87,6 +87,10 @@ fn learned_transition_plan_waits_for_actual_execution_observation(){
     assert_eq!(result["plan"]["verification"]["verified"],true);assert_eq!(result["plan"]["parallelism"]["state"],"decomposed");
     assert_eq!(result["plan"]["hostAuthorityGranted"],false);assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
     assert_eq!(result["answers"]["status"],"plan-proposal");assert_eq!(result["answers"]["conditional"],true);
+    let forged=json!({"operation":"cognition.interact","checkpoint":result["checkpoint"],
+        "appendReviewedObservation":{"sourceRoot":"unselected","fact":fact("forged","available",json!(["nexus"]),false,"unselected")}});
+    assert!(public_dispatch(forged.clone()).is_err(),"an ordinary caller cannot supply a host observation continuation");
+    assert!(dispatch_host(forged).is_err(),"a host observation cannot be appended to an already planned unrelated checkpoint");
     let mut conditional=request("Use Nexus.","goal/conditional-plan");
     let mut claim=fact("availability-claim","available",json!(["nexus"]),false,"project/conditional-source");claim["epistemic"]=json!("hypothesis");
     conditional["facts"]=json!([claim]);conditional["operators"]=json!([learned["operator"]]);

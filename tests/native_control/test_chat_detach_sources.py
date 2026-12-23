@@ -148,7 +148,7 @@ final class DetachHost {
 }
 """, encoding="utf-8")
     classes = [src / f"{name}.java" for name in ("AssistantConversation", "AssistantActionRecord",
-                "AssistantInterfaceState", "AssistantProjectSelection", "AssistantResearchSelection", "BrowserResearchText", "InferenceGate")]
+                "AssistantInterfaceState", "AssistantProjectSelection", "ControlTaskIdentity", "AssistantResearchSelection", "BrowserResearchText", "InferenceGate")]
     subprocess.run([java, "-m", "jdk.compiler/com.sun.tools.javac.Main", "-encoding", "UTF-8", "-cp", jar,
                     "-d", tmp_path, source, *classes], check=True, timeout=30)
     subprocess.run([java, "-cp", os.pathsep.join((str(tmp_path), jar)), "com.asterion.control.DetachHost"],

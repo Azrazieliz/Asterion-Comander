@@ -787,6 +787,13 @@ public final class ControlRepositoryAcquisitionJniTest {
         check(acquiredAdmissions!=null&&acquiredAdmissions.length()==1&&acquiredAdmissions.getJSONObject(0).getBoolean("specialistPreparedRequest")&&
             !acquiredAdmissions.getJSONObject(0).getBoolean("workQueued")&&novelDigest.equals(acquiredAdmissions.getJSONObject(0).opt("snapshotDigest")),
             "Native regressed requirement did not acquire the exact missing typed specialist applicability before planning");
+        JSONObject resumed=selectedProposal.getJSONObject("revisionReceipt");
+        check("reviewed-planning-prerequisite".equals(resumed.opt("kind"))&&resumed.getBoolean("originalObjectivePreserved")&&
+            resumed.getBoolean("languageInterpretationPreserved")&&resumed.getInt("previousLanguageWorkReplayed")==0&&
+            resumed.getLong("previousWorkTotal")>0&&selectedProposal.getJSONObject("progress").getLong("workTotal")>=resumed.getLong("previousWorkTotal")&&
+            selectedProposal.getJSONObject("reviewedEvidence").getJSONArray("supplementalObservations").length()==1,
+            "The original native language/evidence work was restarted instead of continuing its exact authenticated planning checkpoint");
+
 
         check(plannedGoal!=null&&novelDigest.equals(plannedGoal.opt("snapshotDigest"))&&selectedProposal.has("reviewedPlannedLocalWork")&&
             novelDigest.equals(selectedProposal.getJSONObject("meaning").getJSONArray("atoms").getJSONObject(0).getJSONArray("arguments").getString(0))&&

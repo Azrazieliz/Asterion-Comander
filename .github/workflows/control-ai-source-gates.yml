@@ -30,6 +30,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+      - name: Prepare pinned real org.json runtime for conversation evidence tests
+        run: |
+          curl --fail --silent --show-error --location \
+            https://repo.maven.apache.org/maven2/org/json/json/20250517/json-20250517.jar \
+            --output "$RUNNER_TEMP/control-json.jar"
+          echo "3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796  $RUNNER_TEMP/control-json.jar" | sha256sum --check
+          echo "CONTROL_JSON_JAR=$RUNNER_TEMP/control-json.jar" >> "$GITHUB_ENV"
       - name: Verify executable AI source contracts, adaptation and persistence
         run: |
           python -m pip install --disable-pip-version-check pytest httpx fastapi

@@ -1422,11 +1422,12 @@ public final class ControlCognitionRuntime {
             if(observed==null)break;
             String objective=ControlCognitiveTasks.requestSha256(new JSONObject().put("atoms",prerequisite.getJSONArray("originalGoal")));
             request.put("memory_bytes",Math.max(request.getLong("memory_bytes"),resourceReservation(request)));
-            JSONObject replay=transientInteraction(request,context,cancelled,reviewedQuantum,activeModel);
+            JSONObject replay=transientInteraction(request,context,cancelled,reviewedQuantum,activeModel,
+                answer,observed.getJSONObject("checkpointObservation"));
             JSONObject meaning=replay.optJSONObject("meaning");
             if(!"suspended".equals(replay.opt("state"))&&(meaning==null||!objective.equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("atoms",meaning.getJSONArray("atoms"))))))
                 throw new SecurityException("local_capability_retry_changed_original_objective");
-            localAdmissions.put(observed);answer=replay;
+            observed.remove("checkpointObservation");localAdmissions.put(observed);answer=replay;
         }
         if(localAdmissions.length()>0)answer.put("reviewedLocalCapabilityAdmissions",localAdmissions);
         if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
@@ -1532,8 +1533,11 @@ public final class ControlCognitionRuntime {
                 if(existing)return null;
                 if(!reviewed.lease().current())throw new SecurityException("reviewed_repository_revoked");
                 facts.put(fact);request.put("reviewedSources",supplied);
+                JSONObject checkpointObservation=new JSONObject().put("sourceRoot",observed.getString("sourceRoot"))
+                    .put("sourceRevision",target.getString("sourceRevision")).put("sourceSha256",target.getString("sourceSha256")).put("fact",fact);
                 return new JSONObject().put("sourceRoot",observed.getString("sourceRoot")).put("snapshotDigest",snapshot)
-                    .put("atom",fact.getJSONObject("atom")).put("specialistPreparedRequest",true).put("workQueued",false).put("externalEffectsAuthorized",false);
+                    .put("checkpointObservation",checkpointObservation).put("atom",fact.getJSONObject("atom"))
+                    .put("specialistPreparedRequest",true).put("workQueued",false).put("externalEffectsAuthorized",false);
             }catch(IllegalArgumentException unavailable){/* Typed entry or capability is not currently applicable. */}
         }
         return null;
@@ -1645,9 +1649,13 @@ public final class ControlCognitionRuntime {
     }
     private JSONObject transientInteraction(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled,
                                            ControlNativeCognition.Kernel kernel,JSONObject reviewedModel)throws Exception{
+        return transientInteraction(original,context,cancelled,kernel,reviewedModel,null,null);
+    }
+    private JSONObject transientInteraction(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled,
+                                           ControlNativeCognition.Kernel kernel,JSONObject reviewedModel,JSONObject previous,JSONObject observation)throws Exception{
         conversationalCancellation.set(cancelled);
-        try{return ControlNativeCognition.runTransient(original,context,kernel,cancelled,reviewedModel,
-            (grant,reservation,blocker)->{
+        try{
+            ControlNativeCognition.VolatileAdmission admission=(grant,reservation,blocker)->{
                 while(true){
                     if(cancelled.getAsBoolean())throw new InterruptedException("conversation_cancelled");
                     if(hostActive.get())updateDeviceHealth();
@@ -1656,8 +1664,10 @@ public final class ControlCognitionRuntime {
                     if(!pendingAdmission(decision)&&!"renew".equals(decision.opt("state")))return null;
                     Thread.sleep(500);
                 }
-            });}
-        finally{conversationalCancellation.remove();}
+            };
+            return previous==null?ControlNativeCognition.runTransient(original,context,kernel,cancelled,reviewedModel,admission):
+                ControlNativeCognition.continueReviewedPlanning(original,context,previous,observation,kernel,cancelled,admission);
+        }finally{conversationalCancellation.remove();}
     }
     JSONObject analyzeSelectedSource(String project,String sourceId,String original,String language,String invocation,
                                      java.util.function.BooleanSupplier cancelled)throws Exception{

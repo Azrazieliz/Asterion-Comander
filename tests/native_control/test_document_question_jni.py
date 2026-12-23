@@ -15,7 +15,7 @@ def test_selected_document_native_question(tmp_path):
     library=Path(os.environ.get("CONTROL_NATIVE_LIBRARY",ROOT/"native/control-intelligence/target/debug/libcontrol_intelligence.so"))
     if not javac or not java or not jar or not Path(jar).is_file() or not library.is_file():
         pytest.skip("JDK, JSON and actual native shared library required")
-    files=[SRC/(name+".java") for name in ("ControlCognitiveTasks","ControlAttentionPolicy",
+    files=[SRC/(name+".java") for name in ("ControlCognitiveTasks","ControlTaskIdentity","ControlAttentionPolicy",
         "ControlNativeCognition","ControlCorpusAcquisition","ControlRepositoryAcquisition","ControlLanguageTrial","ControlProjectKnowledge","ControlCognitiveStore","ControlAffect","NativeControlKernel","DocumentLookup","DocumentEvidence","SourceStructureLookup")]
     files.append(ROOT/"tests/native_control/ControlDocumentQuestionJniTest.java")
     subprocess.run([javac,"--release","17","-encoding","UTF-8","-cp",jar,"-d",str(tmp_path),*map(str,files)],
