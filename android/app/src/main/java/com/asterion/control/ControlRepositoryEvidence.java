@@ -195,6 +195,13 @@ final class ControlRepositoryEvidence {
                     String candidate=candidates.optString(j),other=roots.get(candidate);if(other!=null)fact(pathFacts.get(path),pathSeen.get(path),root,"candidate_import_source","hypothesis",target,other);
                 }continue;
             }
+            if("gradle-project-link".equals(link.opt("kind"))&&Boolean.FALSE.equals(link.opt("buildExecutionObserved"))&&Boolean.FALSE.equals(link.opt("dependencyResolutionObserved"))){
+                String settings=roots.get(link.optString("settingsSourcePath"));
+                if(settings!=null)fact(pathFacts.get(path),pathSeen.get(path),root,"gradle_project_settings_source","observed",target,settings);
+                JSONArray candidates=link.optJSONArray("candidateSourcePaths");for(int j=0;candidates!=null&&j<candidates.length();j++){
+                    String other=roots.get(candidates.optString(j));if(other!=null)fact(pathFacts.get(path),pathSeen.get(path),root,"candidate_gradle_project_build","hypothesis",target,other);
+                }continue;
+            }
             if(!"call-site".equals(link.opt("kind")))continue;
             JSONArray candidates=link.optJSONArray("candidateSymbols");
             for(int j=0;candidates!=null&&j<candidates.length();j++){

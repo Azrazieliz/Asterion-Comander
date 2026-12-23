@@ -894,7 +894,10 @@ fn kotlin_original_test_contracts_drive_native_repair_and_downstream_replay(){
 fn kotlin_android_declared_architecture_preserves_module_and_source_scope(){
     let snapshot=json!({"repositoryId":"owner/android-architecture","revision":"exact","files":[
         {"path":"settings.gradle.kts","source":r#"rootProject.name = "Example"
-include(":app", ":core")
+include(":app", ":core", ":other")
+for (module in listOf("core", "other")) {
+ project(":$module").projectDir = file("vendor/$module")
+}
 project(":core").projectDir = file("modules/core")
 "#},
         {"path":"app/build.gradle.kts","source":r#"plugins {
@@ -909,6 +912,7 @@ android {
 }
 dependencies {
  implementation(project(":core"))
+ implementation(project(":other"))
  implementation(libs.androidx.activity.compose)
 }
 "#},
@@ -922,13 +926,29 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun Screen() { Text(formatTitle("example")) }
 "#},
+        {"path":"modules/core/build.gradle.kts","source":"plugins { id(\"org.jetbrains.kotlin.jvm\") }\n"},
+        {"path":"vendor/other/build.gradle.kts","source":"plugins { id(\"org.jetbrains.kotlin.jvm\") }\n"},
         {"path":"modules/core/Format.kt","source":"package app.core\nfun format(title: String): String = title\n"},
         {"path":"modules/core/Other.java","source":"package app.other; class Other { static String format(String x){return x;} }"}
     ]});
-    let mut q=json!({"operation":"cognition.engineering.repository.index","snapshot":snapshot,"grant":{"work":2,"memoryBytes":256<<20}});
+    let mut q=json!({"operation":"cognition.engineering.repository.index","snapshot":snapshot,"grant":{"work":5,"memoryBytes":256<<20}});
+    let first=execute_cancelable(&q,&stop()).unwrap();assert_eq!(first["progress"]["filesProcessed"],5);
+    // Migrate an actual retained profile-4 cursor rather than restarting
+    // unrelated Kotlin and Java source units.
+    let mut old=first["checkpoint"]["state"].clone();old["structuralProfile"]=json!(4);
+    let mut stale=0;let mut original_java=Value::Null;
+    for unit in old["units"].as_array_mut().unwrap(){
+        if unit["file"]["gradleStructure"].is_object(){unit["file"]["gradleStructure"]["schema"]=json!("asterion.control.gradle-kotlin-declarations/1");stale+=1;}
+        if unit["language"]=="java"{original_java=unit.clone();}
+    }
+    assert!(stale>0&&original_java.is_object());
+    let pin=asterion_store::operative::digest("control.engineering.repository-index-checkpoint",&old).unwrap();
+    q["checkpoint"]=json!({"state":old,"digest":pin});q["grant"]["work"]=json!(2);
     let mut completed=Value::Null;
     for _ in 0..100 {let r=execute_cancelable(&q,&stop()).unwrap();if r["complete"]==true{completed=r;break;}q["checkpoint"]=r["checkpoint"].clone();}
     assert_eq!(completed["state"],"indexed","{completed}");
+    assert_eq!(completed["progress"]["kotlinUnitsReindexed"],stale);
+    assert!(completed["units"].as_array().unwrap().contains(&original_java));
     let units=completed["units"].as_array().unwrap();
     let unit=|path:&str| units.iter().find(|u|u["path"]==path).unwrap();
     let settings=unit("settings.gradle.kts")["file"]["gradleStructure"]["declarations"].as_array().unwrap();
@@ -950,5 +970,50 @@ fun Screen() { Text(formatTitle("example")) }
     assert_eq!(alias["kotlinLexicalScope"]["candidateSymbols"][0]["path"],"modules/core/Format.kt","{alias}");
     assert_eq!(alias["kotlinLexicalScope"]["candidateSymbols"].as_array().unwrap().len(),1);
     assert!(links.iter().any(|r|r["target"]=="setContent"&&r["path"]=="app/src/Main.kt"));
+    let project=links.iter().find(|r|r["kind"]=="gradle-project-link"&&r["path"]=="app/build.gradle.kts"&&r["target"]==":core").unwrap();
+    assert_eq!(project["candidateSourcePaths"],json!(["modules/core/build.gradle.kts"]));
+    assert_eq!(project["settingsSourcePath"],"settings.gradle.kts");
+    assert_eq!(project["declaredProjectDirectory"],"modules/core");
+    assert_eq!(project["buildExecutionObserved"],false);
+    let other=links.iter().find(|r|r["kind"]=="gradle-project-link"&&r["path"]=="app/build.gradle.kts"&&r["target"]==":other").unwrap();
+    assert_eq!(other["candidateSourcePaths"],json!(["vendor/other/build.gradle.kts"]));
+    assert!(settings.iter().any(|r|r["module"]==":other"&&r["value"]["path"]=="vendor/other"&&r["staticLiteralBindings"]["module"]=="other"));
+    assert!(links.iter().any(|r|r["kind"]=="gradle-project-link"&&r["path"]=="settings.gradle.kts"&&r["target"]==":app"&&r["candidateSourcePaths"]==json!(["app/build.gradle.kts"])));
     assert_eq!(completed["ambientCodeExecuted"],false);
+}
+
+#[test]
+fn kotlin_assembly_combines_actual_disjoint_source_repairs_and_relinks_both_callers(){
+    let entry=|path:&str,symbol:&str|json!({"language":"kotlin","path":path,"symbol":symbol,"parameterTypes":["Boolean"]});
+    let badge=entry("src/main/kotlin/app/Badge.kt","badge");
+    let status=entry("src/main/kotlin/app/Status.kt","status");
+    let badge_ref=entry("src/main/kotlin/app/Reference.kt","badgeReference");
+    let status_ref=entry("src/main/kotlin/app/Reference.kt","statusReference");
+    let badge_caller=entry("src/main/kotlin/app/Caller.kt","badgeView");
+    let status_caller=entry("src/main/kotlin/app/Caller.kt","statusView");
+    let tests="package app\nimport kotlin.test.Test\nimport kotlin.test.assertEquals\n";
+    let snapshot=json!({"repositoryId":"owner/kotlin-assembled","revision":"exact","files":[
+        {"path":"src/main/kotlin/app/Badge.kt","source":"package app\nfun badge(flag: Boolean): String = \"broken badge\"\n"},
+        {"path":"src/main/kotlin/app/Status.kt","source":"package app\nfun status(flag: Boolean): String = \"broken status\"\n"},
+        {"path":"src/main/kotlin/app/Reference.kt","source":"package app\nfun badgeReference(flag: Boolean): String = if (flag) \"ready\" else \"idle\"\nfun statusReference(flag: Boolean): String = if (flag) \"open\" else \"closed\"\n"},
+        {"path":"src/main/kotlin/app/Caller.kt","source":"package app\nfun badgeView(flag: Boolean): String = badge(flag)\nfun statusView(flag: Boolean): String = status(flag)\n"},
+        {"path":"src/test/kotlin/app/Fit.kt","source":format!("{tests}class Fit {{ @Test fun fit() {{ assertEquals(\"ready\", badge(true)); assertEquals(\"idle\", badge(false)); assertEquals(\"open\", status(true)); assertEquals(\"closed\", status(false)) }} }}\n")},
+        {"path":"src/test/kotlin/app/Held.kt","source":format!("{tests}class Held {{ @Test fun held() {{ assertEquals(\"idle\", badge(false)); assertEquals(\"closed\", status(false)) }} }}\n")},
+        {"path":"src/test/kotlin/app/CallerHeld.kt","source":format!("{tests}class CallerHeld {{ @Test fun held() {{ assertEquals(\"idle\", badgeView(false)); assertEquals(\"closed\", statusView(false)) }} }}\n")}
+    ]});
+    let mut q=json!({"operation":"cognition.engineering.repository.maintain","snapshot":snapshot,"entries":[badge,status,badge_ref,status_ref,badge_caller,status_caller],"referenceEntries":[badge_ref,status_ref],"grant":{"steps":128,"executionSteps":128,"memoryBytes":256<<20}});
+    let mut maintenance=Value::Null;
+    for _ in 0..4000{let r=execute_cancelable(&q,&stop()).unwrap();if r["complete"]==true{maintenance=r;break;}q["checkpoint"]=r["checkpoint"].clone();}
+    assert_eq!(maintenance["state"],"maintenance-assessment-completed");
+    assert_eq!(maintenance["assessedRevisionProposals"],2,"{}",maintenance["entries"]);
+    let mut assemble=json!({"operation":"cognition.engineering.repository.assemble","snapshot":snapshot,"maintenance":maintenance,"grant":{"steps":128,"executionSteps":128,"memoryBytes":256<<20}});
+    let mut draft=Value::Null;
+    for _ in 0..2000{let r=execute_cancelable(&assemble,&stop()).unwrap();if r["complete"]==true{draft=r;break;}assemble["checkpoint"]=r["checkpoint"].clone();}
+    assert_eq!(draft["state"],"draft-contracts-assessed","{}",draft["entries"]);
+    assert_eq!(draft["draft"]["changes"].as_array().unwrap().len(),2);
+    assert_eq!(draft["draft"]["proposals"],2);
+    assert_eq!(draft["assessedEntries"],4);
+    assert_eq!(draft["publicationAuthorized"],false);
+    assert_eq!(draft["originalSnapshotModified"],false);
+    for change in draft["draft"]["changes"].as_array().unwrap(){assert!(!change["replacementSource"].as_str().unwrap().contains("broken"));}
 }

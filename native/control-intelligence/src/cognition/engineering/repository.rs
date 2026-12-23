@@ -1008,6 +1008,8 @@ fn source_language(path:&str)->&str{
 fn index_links(unit:&Value)->impl Iterator<Item=(&'static str,&Value)>{
     unit["calls"].as_array().into_iter().flatten().map(|r|("call-site",r))
         .chain(unit["dependencies"].as_array().into_iter().flatten().map(|r|("import",r)))
+        .chain(unit["file"]["gradleStructure"]["declarations"].as_array().into_iter().flatten()
+            .filter(|r|r["kind"]=="included-project"||r["kind"]=="dependency"&&r["dependency"]["kind"]=="project").map(|r|("gradle-project-link",r)))
 }
 fn indexed_import(manifest:&[Value],row:&Value,unit:&Value,java:&crate::reasoning::source::JavaSourceIndex,kotlin:&crate::reasoning::source::kotlin::KotlinSourceIndex)->Value{
     let mut candidates=BTreeSet::new();
@@ -1086,9 +1088,22 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             state.kotlin_reindex=state.units.iter().enumerate().filter(|(_,unit)|unit["language"]=="kotlin"&&unit["file"]["kotlinSemanticProfile"]!=2).map(|(i,_)|i).collect();
             if !state.kotlin_reindex.is_empty(){state.prior_legacy_work=state.prior_legacy_work.saturating_add(state.link_cursor as u64);state.work=state.work.saturating_sub(state.link_cursor as u64);state.link_cursor=0;state.links.clear();}
             state.structural_profile=4;
-        }else if state.structural_profile!=4{return Err("E_REVISION: unsupported repository structural index profile".into());}
+        }
+        if state.structural_profile==4{
+            // The new Gradle linkage pass changes only source candidates.
+            // Retain every admitted unit and the actual reindex cursor.
+            let stale_gradle=state.units.iter().enumerate().filter(|(_,u)|u["file"]["gradleStructure"].is_object()&&u["file"]["gradleStructure"]["schema"]!="asterion.control.gradle-kotlin-declarations/2").map(|(i,_)|i).collect::<Vec<_>>();
+            if !stale_gradle.is_empty(){
+                state.kotlin_reindex.extend(stale_gradle);state.kotlin_reindex.sort_unstable();state.kotlin_reindex.dedup();
+            }
+            if state.units.iter().any(|u|u["file"]["gradleStructure"].is_object())||!state.kotlin_reindex.is_empty(){
+                state.prior_legacy_work=state.prior_legacy_work.saturating_add(state.link_cursor as u64);
+                state.work=state.work.saturating_sub(state.link_cursor as u64);state.link_cursor=0;state.links.clear();
+            }
+            state.structural_profile=5;
+        }else if state.structural_profile!=5{return Err("E_REVISION: unsupported repository structural index profile".into());}
         state
-    }else{RepositoryIndex{schema:"asterion.control.repository-index/1".into(),repository_id,revision,snapshot_digest,manifest,cursor:0,units:vec![],link_cursor:0,links:vec![],work:0,structural_profile:4,prior_legacy_work:0,kotlin_reindex:vec![],reindexed_units:0}};
+    }else{RepositoryIndex{schema:"asterion.control.repository-index/1".into(),repository_id,revision,snapshot_digest,manifest,cursor:0,units:vec![],link_cursor:0,links:vec![],work:0,structural_profile:5,prior_legacy_work:0,kotlin_reindex:vec![],reindexed_units:0}};
     let start=state.work;let reindexed_before=state.reindexed_units;let mut blocker=Value::Null;
     let mut resident=super::resident_bytes(&serde_json::to_value(&state).map_err(|e|e.to_string())?)?.saturating_mul(4).saturating_add(snapshot_bytes);
     // Only the incompatible Kotlin units are reacquired; previously
@@ -1127,7 +1142,8 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }
     let total_links=state.units.iter().map(|unit|index_links(unit).count()).sum::<usize>();
     let java_bytes=state.units.iter().filter(|u|u["language"]=="java"||u["language"]=="kotlin").try_fold(0u64,|sum,u|Ok::<u64,String>(sum.saturating_add(super::resident_bytes(&u["file"][if u["language"]=="java"{"javaNamespace"}else{"kotlinNamespace"}])?.saturating_mul(4)).saturating_add((u["file"]["symbols"].as_array().map_or(0,Vec::len)as u64).saturating_mul(768))))?;
-    let index_bytes=(total_links as u64).saturating_mul(40).saturating_add(state.units.iter()
+    let gradle_bytes=state.units.iter().filter(|u|u["file"]["gradleStructure"].is_object()).try_fold(0u64,|sum,u|Ok::<u64,String>(sum.saturating_add(super::resident_bytes(&u["file"]["gradleStructure"])?.saturating_mul(4))))?;
+    let index_bytes=(total_links as u64).saturating_mul(40).saturating_add(gradle_bytes).saturating_add(state.units.iter()
         .map(|unit|unit["file"]["symbols"].as_array().map_or(0,Vec::len) as u64)
         .sum::<u64>().saturating_mul(384)).saturating_add(java_bytes);
     if blocker.is_null()&&state.kotlin_reindex.is_empty()&&state.cursor==state.manifest.len()&&state.link_cursor<total_links&&state.work-start<work_grant
@@ -1147,11 +1163,12 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         }
         let java=crate::reasoning::source::JavaSourceIndex::new(state.units.iter().map(|u|&u["file"]));
         let kotlin=crate::reasoning::source::kotlin::KotlinSourceIndex::new(state.units.iter().map(|u|&u["file"]));
+        let gradle=crate::reasoning::source::gradle_kotlin::ProjectIndex::new(state.units.iter());
         let rows=state.units.iter().flat_map(|u|index_links(u).map(move |(kind,row)|(u,kind,row))).collect::<Vec<_>>();
         while state.work-start<work_grant&&state.link_cursor<total_links{
             if cancel.load(Ordering::Acquire){blocker=json!({"kind":"interrupted"});break;}
             let (unit,kind,row)=rows[state.link_cursor];
-            let link=if kind=="import"{indexed_import(&state.manifest,row,unit,&java,&kotlin)}else{
+            let link=if kind=="import"{indexed_import(&state.manifest,row,unit,&java,&kotlin)}else if kind=="gradle-project-link"{gradle.link(unit,row)}else{
                 let target=row["target"].as_str().unwrap_or("");
                 let kotlin_scope=if unit["language"]=="kotlin"{kotlin.call_scope(unit["path"].as_str().unwrap_or(""),row)}else{Value::Null};
                 let candidates=if unit["language"]=="kotlin"{kotlin_scope["candidateSymbols"].as_array().map(Vec::as_slice).unwrap_or(&[])}else{symbols.get(target).map(Vec::as_slice).unwrap_or(&[])};

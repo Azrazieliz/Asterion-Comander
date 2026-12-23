@@ -5,7 +5,7 @@ mod java;
 mod rust;
 pub(crate) mod java_values;
 pub(crate) mod kotlin;
-mod gradle_kotlin;
+pub(crate) mod gradle_kotlin;
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -723,7 +723,7 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
         if language=="kotlin"{
             let memory=request["memory_bytes"].as_u64().unwrap_or(64<<20);
             let (mut unit,mut observed_calls,mut observed_imports)=kotlin::analyze(source,path,file.get("revision"),memory,cancel)?;
-            if path.ends_with(".gradle.kts"){unit["gradleStructure"]=gradle_kotlin::analyze(source,path,cancel)?;}
+            if path.ends_with(".gradle.kts"){unit["gradleStructure"]=gradle_kotlin::analyze(source,path,memory,cancel)?;}
             file_results.push(unit);calls.append(&mut observed_calls);dependencies.append(&mut observed_imports);continue;
         }
         let ts = tokens(source, &language, cancel)?;

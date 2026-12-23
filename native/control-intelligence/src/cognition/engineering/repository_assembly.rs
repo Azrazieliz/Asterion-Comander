@@ -172,6 +172,10 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if cases.is_empty(){settle(&mut state,json!({"entry":entry,"state":"linked-no-contracts","programDigest":new["programDigest"]}))?;return suspended(&state,Value::Null);}
         if entry["language"]=="rust"{super::rust_repository::validate_inputs(&snapshot,entry,cases.iter().map(|case|&case["input"]))?;}
         if entry["language"]=="java"{for case in &cases{crate::reasoning::source::java_values::validate_input(&new["originalEntryBinding"],&case["input"])?;}}
+        if entry["language"]=="kotlin"{
+            if a["inputProjection"]!=b["inputProjection"]{settle(&mut state,json!({"entry":entry,"state":"relink-regression","reason":"original Kotlin input projection changed"}))?;return suspended(&state,Value::Null);}
+            for case in &cases{if !super::source_projection::matches(&a["inputProjection"],&case["input"])?||!super::source_projection::matches(&b["inputProjection"],&case["input"])?{return Err("E_SCOPE: Kotlin assembled independent input does not match the original source projection".into());}}
+        }
         // This is compatibility with original source requirements, including
         // earlier fit and held roots. It is not a new independent trial.
         state["inner"]=evaluation::start_evaluation(&json!({"program":new["program"],"cases":cases,"trainingRoots":[]}))?;

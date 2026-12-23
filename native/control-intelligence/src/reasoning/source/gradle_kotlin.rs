@@ -8,11 +8,24 @@ use std::{collections::BTreeMap,sync::atomic::{AtomicBool,Ordering}};
 fn word(t:&[Token],i:usize)->&str{t.get(i).map(|t|t.word.as_str()).unwrap_or("")}
 fn ident(t:&[Token],at:&mut usize,end:usize)->Option<String>{if *at>=end||!t[*at].identifier{return None;}let mut id=t[*at].word.clone();*at+=1;
     while *at+1<end&&word(t,*at)=="."&&t[*at+1].identifier{id.push('.');id.push_str(&t[*at+1].word);*at+=2;}Some(id)}
-struct Parser<'a>{source:&'a str,path:&'a str,t:Vec<Token>,pairs:BTreeMap<usize,usize>,rows:Vec<Value>,cancel:&'a AtomicBool}
+struct Parser<'a>{source:&'a str,path:&'a str,t:Vec<Token>,pairs:BTreeMap<usize,usize>,rows:Vec<Value>,bindings:BTreeMap<String,String>,memory:u64,cancel:&'a AtomicBool}
 impl Parser<'_>{
     fn text(&self,start:usize,end:usize)->Option<&str>{if start>=end{return None;}self.source.get(self.t.get(start)?.byte..self.t.get(end-1)?.end)}
-    fn string(&self,start:usize,end:usize)->Option<String>{if end!=start+1||word(&self.t,start)!="<literal>"{return None;}let raw=self.text(start,end)?;let triple=raw.starts_with("\"\"\"");if !raw.starts_with('"')||!raw.ends_with('"'){return None;}let width=if triple{3}else{1};let body=raw.get(width..raw.len().checked_sub(width)?)?;let mut result=String::new();let mut chars=body.chars();while let Some(c)=chars.next(){if !triple&&c=='\\'{result.push(match chars.next()?{'n'=>'\n','r'=>'\r','t'=>'\t','b'=>'\x08','"'=>'"','\\'=>'\\','$'=>'$',_=>return None});}
-        else if c=='$'{return None;}else{result.push(c);}}Some(result)}
+    fn string(&self,start:usize,end:usize)->Option<String>{
+        if end!=start+1{return None;}
+        if self.t.get(start)?.identifier{return self.bindings.get(word(&self.t,start)).cloned();}
+        if word(&self.t,start)!="<literal>"{return None;}let raw=self.text(start,end)?;
+        let triple=raw.starts_with("\"\"\"");if !raw.starts_with('"')||!raw.ends_with('"'){return None;}let width=if triple{3}else{1};
+        let body=raw.get(width..raw.len().checked_sub(width)?)?;let mut result=String::new();let mut chars=body.chars().peekable();
+        while let Some(c)=chars.next(){
+            if !triple&&c=='\\'{result.push(match chars.next()?{'n'=>'\n','r'=>'\r','t'=>'\t','b'=>'\x08','"'=>'"','\\'=>'\\','$'=>'$',_=>return None});}
+            else if c=='$'{
+                let mut name=String::new();if chars.peek()==Some(&'{'){chars.next();let mut closed=false;while let Some(v)=chars.next(){if v=='}'{closed=true;break;}if !v.is_alphanumeric()&&v!='_'{return None;}name.push(v);}if !closed{return None;}}
+                else{while chars.peek().is_some_and(|v|v.is_alphanumeric()||*v=='_'){name.push(chars.next()?);}}
+                if name.is_empty(){return None;}result.push_str(self.bindings.get(&name)?);
+            }else{result.push(c);}
+        }Some(result)
+    }
     fn args(&self,open:usize,close:usize)->Option<Vec<(usize,usize)>>{let mut result=vec![];let mut at=open+1;let mut start=at;while at<close{
         match word(&self.t,at){"("|"["|"{"=>{at=self.pairs.get(&at)?.checked_add(1)?;},","=>{if start==at{return None;}result.push((start,at));at+=1;start=at;},_=>at+=1}}
         if start<close{result.push((start,close));}Some(result)}
@@ -31,7 +44,7 @@ impl Parser<'_>{
         if call=="project"{if word(&self.t,a)=="path"&&word(&self.t,a+1)=="="{a+=2;}let module=self.string(a,b)?;if !module.starts_with(':'){return None;}return Some(json!({"kind":"project","module":module,"resolved":false}));}
         if matches!(call.as_str(),"platform"|"enforcedPlatform"|"testFixtures"){return Some(json!({"kind":call,"dependency":self.dependency(a,b)?}));}None
     }
-    fn record(&mut self,scope:&[String],kind:&str,start:usize,end:usize,fields:Value){let mut row=json!({"kind":kind,"scope":scope,"path":self.path,"startByte":self.t[start].byte,"endByte":self.t[end-1].end,"line":self.t[start].line,"sourceDeclared":true,"buildExecutionObserved":false});if let Some(fields)=fields.as_object(){for(key,value)in fields{row[key]=value.clone();}}self.rows.push(row);}
+    fn record(&mut self,scope:&[String],kind:&str,start:usize,end:usize,fields:Value){let mut row=json!({"kind":kind,"scope":scope,"path":self.path,"startByte":self.t[start].byte,"endByte":self.t[end-1].end,"line":self.t[start].line,"sourceDeclared":true,"buildExecutionObserved":false});if !self.bindings.is_empty(){row["staticLiteralBindings"]=json!(self.bindings);}if let Some(fields)=fields.as_object(){for(key,value)in fields{row[key]=value.clone();}}self.rows.push(row);}
     fn boundary(&self,start:usize,end:usize)->usize{let mut at=start;while at<end{if word(&self.t,at)==";"{return at;}if at>start&&self.t[at].line>self.t[at-1].line&&!matches!(word(&self.t,at),"."|"+"){return at;}if matches!(word(&self.t,at),"("|"["|"{"){if let Some(close)=self.pairs.get(&at){at=close+1;continue;}}at+=1;}at}
     fn known_scope(scope:&[String],name:&str)->bool{
         match scope.last().map(String::as_str){None=>matches!(name,"plugins"|"android"|"dependencies"|"pluginManagement"|"dependencyResolutionManagement"|"buildscript"|"kotlin"),
@@ -43,6 +56,24 @@ impl Parser<'_>{
     fn scan(&mut self,start:usize,end:usize,scope:&[String],depth:usize)->Result<(),String>{
         if depth>=256{return Err("E_RESOURCE: Gradle DSL scope stack admission".into());}let mut i=start;
         while i<end{if self.cancel.load(Ordering::Acquire){return Err("E_CANCELLED: Gradle original source analysis".into());}
+            let needed=(self.source.len() as u64).saturating_mul(64).saturating_add((self.rows.len()as u64).saturating_mul(2048));
+            if needed>self.memory{return Err("E_RESOURCE: Gradle static declaration and loop expansion admission".into());}
+            // Interpret only finite, source-literal iteration and interpolation.
+            // No arbitrary settings code, function evaluation or environment access.
+            if word(&self.t,i)=="for"&&word(&self.t,i+1)=="("{
+                if let Some(close)=self.pairs.get(&(i+1)).copied(){if word(&self.t,close+1)=="{"{
+                    if let Some(body_end)=self.pairs.get(&(close+1)).copied(){
+                        let variable=self.t.get(i+2).filter(|token|token.identifier).map(|token|token.word.clone());
+                        let values=if word(&self.t,i+3)=="in"{self.call(i+4,close).filter(|(name,_)|name=="listOf").and_then(|(_,args)|args.into_iter().map(|(a,b)|self.string(a,b)).collect::<Option<Vec<_>>>())}else{None};
+                        if let(Some(variable),Some(values))=(variable,values){
+                            let previous=self.bindings.get(&variable).cloned();
+                            for value in values{self.bindings.insert(variable.clone(),value);self.scan(close+2,body_end,scope,depth+1)?;}
+                            if let Some(previous)=previous{self.bindings.insert(variable,previous);}else{self.bindings.remove(&variable);}
+                        }else{self.record(scope,"dynamic-loop-unresolved",i,body_end+1,json!({"expressionSha256":self.text(i,body_end+1).map(|text|asterion_store::persistence::hash(text.as_bytes()))}));}
+                        i=body_end+1;continue;
+                    }
+                }}
+            }
             if matches!(word(&self.t,i),"{"|"("|"["){i=self.pairs.get(&i).map_or(i+1,|close|close+1);continue;}
             let mut at=i;let Some(name)=ident(&self.t,&mut at,end)else{i+=1;continue;};
             if word(&self.t,at)=="="&&word(&self.t,at+1)!="="{let stop=self.boundary(at+1,end);if stop>at+1{
@@ -69,7 +100,75 @@ impl Parser<'_>{
         }Ok(())
     }
 }
-pub(super) fn analyze(source:&str,path:&str,cancel:&AtomicBool)->Result<Value,String>{
-    let t=tokens(source,"kotlin",cancel)?;let p=pairs(&t)?;let mut parser=Parser{source,path,t,pairs:p,rows:vec![],cancel};let end=parser.t.len();parser.scan(0,end,&[],0)?;
-    Ok(json!({"schema":"asterion.control.gradle-kotlin-declarations/1","kind":if path.ends_with("settings.gradle.kts"){"settings"}else{"build"},"declarations":parser.rows,"buildExecutionObserved":false,"dependencyResolutionObserved":false,"dynamicDeclarationsEvaluated":false}))
+pub(super) fn analyze(source:&str,path:&str,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
+    let t=tokens(source,"kotlin",cancel)?;let p=pairs(&t)?;let mut parser=Parser{source,path,t,pairs:p,rows:vec![],bindings:BTreeMap::new(),memory,cancel};let end=parser.t.len();parser.scan(0,end,&[],0)?;
+    Ok(json!({"schema":"asterion.control.gradle-kotlin-declarations/2","kind":if path.rsplit('/').next()==Some("settings.gradle.kts"){"settings"}else{"build"},"declarations":parser.rows,"buildExecutionObserved":false,"dependencyResolutionObserved":false,"dynamicDeclarationsEvaluated":false}))
+}
+
+
+/// Resolve declared Gradle project paths against the exact retained settings
+/// roots and build units. This is source-level candidate linkage, never
+/// execution of settings/build scripts or dependency resolution.
+#[derive(Default)]
+pub(crate) struct ProjectIndex{
+    roots:BTreeMap<String,RootProject>,
+    build_paths:std::collections::BTreeSet<String>,
+}
+#[derive(Default)]
+struct RootProject{
+    settings_path:String,
+    modules:BTreeMap<String,Option<String>>,
+    mappings:BTreeMap<String,Vec<Option<String>>>,
+}
+fn source_dir(path:&str)->&str{path.rsplit_once('/').map_or("",|(dir,_)|dir)}
+fn local_path(path:&str)->bool{!path.is_empty()&&!path.starts_with('/')&&!path.contains('\\')&&!path.chars().any(char::is_control)&&path.split('/').all(|part|!part.is_empty()&&part!="."&&part!="..")}
+fn root_join(root:&str,path:&str)->String{if root.is_empty(){path.into()}else if path.is_empty(){root.into()}else{format!("{root}/{path}")}}
+fn relative_project_path(root:&str,path:&str)->Option<String>{
+    if path.starts_with('/')||path.contains('\\')||path.chars().any(char::is_control){return None;}
+    let mut parts=root.split('/').filter(|part|!part.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+    for part in path.split('/'){match part{""|"."=>{},".."=>{parts.pop()?;},_=>parts.push(part.into())}}
+    Some(parts.join("/"))
+}
+fn gradle_module_dir(module:&str)->Option<String>{
+    if module==":"{return Some(String::new());}
+    let path=module.strip_prefix(':')?.replace(':',"/");local_path(&path).then_some(path)
+}
+impl ProjectIndex{
+    pub(crate) fn new<'a>(units:impl Iterator<Item=&'a Value>)->Self{
+        let units=units.collect::<Vec<_>>();let mut result=Self::default();
+        for unit in &units{let path=unit["path"].as_str().unwrap_or("");let name=path.rsplit('/').next().unwrap_or("");
+            if matches!(name,"build.gradle.kts"|"build.gradle"){result.build_paths.insert(path.into());}
+            if name!="settings.gradle.kts"{continue;}
+            let mut root=RootProject{settings_path:path.into(),..RootProject::default()};
+            root.modules.insert(":".into(),Some(String::new()));
+            for declaration in unit["file"]["gradleStructure"]["declarations"].as_array().into_iter().flatten(){
+                let Some(module)=declaration["module"].as_str()else{continue;};
+                if declaration["kind"]=="included-project"{root.modules.insert(module.into(),gradle_module_dir(module));}
+                else if declaration["kind"]=="project-directory"{
+                    let directory=if declaration["value"]["kind"]=="file-path"{declaration["value"]["path"].as_str().filter(|relative|relative_project_path(source_dir(path),relative).is_some()).map(str::to_owned)}else{None};
+                    root.mappings.entry(module.into()).or_default().push(directory);
+                }
+            }
+            result.roots.insert(source_dir(path).into(),root);
+        }
+        result
+    }
+    pub(crate) fn link(&self,unit:&Value,row:&Value)->Value{
+        let path=unit["path"].as_str().unwrap_or("");let module=row["module"].as_str().or_else(||row["dependency"]["module"].as_str()).unwrap_or("");
+        let directory=source_dir(path);let settings=row["kind"]=="included-project";
+        let selected=if settings{self.roots.get_key_value(directory)}else{self.roots.iter().filter(|(root,_)|root.is_empty()||directory==root.as_str()||directory.strip_prefix(root.as_str()).is_some_and(|tail|tail.starts_with('/'))).max_by_key(|(root,_)|root.len())};
+        let(mut candidates,mut settings_path,mut module_dir,mut reason)=(vec![],Value::Null,Value::Null,"settings-source-unavailable");
+        if let Some((root_dir,root))=selected{
+            settings_path=json!(root.settings_path);
+            if let Some(default)=root.modules.get(module){
+                let resolved=match root.mappings.get(module){Some(mappings)=>mappings.last().and_then(Option::as_ref),None=>default.as_ref()};
+                if let Some(full)=resolved.and_then(|relative|relative_project_path(root_dir,relative)){module_dir=json!(full);
+                    for name in ["build.gradle.kts","build.gradle"]{let build=root_join(&full,name);if self.build_paths.contains(&build){candidates.push(build);}}
+                    reason=if candidates.is_empty(){"declared-module-build-source-unavailable"}else if candidates.len()==1{"declared-project-source-candidate"}else{"ambiguous-build-source"};
+                }else{reason="dynamic-or-ambiguous-project-directory";}
+            }else{reason="project-not-declared-in-retained-settings";}
+        }
+        json!({"kind":"gradle-project-link","path":path,"line":row["line"],"target":module,"configuration":row["configuration"],"settingsSourcePath":settings_path,
+            "declaredProjectDirectory":module_dir,"candidateSourcePaths":candidates,"resolution":reason,"sourceDeclarationKind":row["kind"],"runtimeBindingEstablished":false,"buildExecutionObserved":false,"dependencyResolutionObserved":false})
+    }
 }
