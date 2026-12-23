@@ -445,6 +445,10 @@ public final class ControlCognitionRuntime {
         JSONObject request=ControlRepositoryAcquisition.assemblyRequest(tasks,cognition,maintenanceId,digest);
         return submit(new JSONObject().put("objective","Assemble isolated assessed repository repairs and recheck original contracts").put("request",request),false,true);
     }
+    String submitRepositoryConceptAcquisition(String indexId,String digest,String language,String baseTaskId,String baseRevision)throws Exception{
+        JSONObject request=ControlRepositoryAcquisition.bulkGroundingRequest(tasks,cognition,indexId,digest,language,baseTaskId,baseRevision);
+        return submit(new JSONObject().put("objective","Acquire reusable native mechanisms from original repository contracts").put("request",request),false,true);
+    }
     String submitRepositoryMaintenance(String indexId,String digest)throws Exception{
         JSONObject request=ControlRepositoryAcquisition.maintenanceRequest(tasks,cognition,indexId,digest);
         return submit(new JSONObject().put("objective","Maintain indexed original repository from actual test contracts").put("request",request),false,true);

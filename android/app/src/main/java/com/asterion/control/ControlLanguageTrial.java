@@ -67,6 +67,10 @@ final class ControlLanguageTrial {
     static boolean supportedModelResult(JSONObject result){
         if(result==null)return false;
         if("grounded-within-observations".equals(result.opt("state")))return Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"));
+        if("asterion.control.repository-concept-acquisition/1".equals(result.opt("schema"))&&"grounded-within-repository-contracts".equals(result.opt("state")))
+            return result.optInt("acquiredConcepts")>0&&Boolean.TRUE.equals(result.opt("sourceRolesAssignedBeforeCandidateExecution"))&&
+                Boolean.TRUE.equals(result.opt("candidateDerivedFromOriginalSource"))&&Boolean.FALSE.equals(result.opt("activationAuthorized"))&&
+                Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))&&Boolean.FALSE.equals(result.opt("generalLanguageQualified"));
         return "asterion.control.language-integration/1".equals(result.opt("schema"))&&"integrated-within-observations".equals(result.opt("state"))&&
             Boolean.TRUE.equals(result.opt("independentRetentionPassed"))&&Boolean.TRUE.equals(result.opt("independentSelectionPassed"))&&
             Boolean.FALSE.equals(result.opt("activationAuthorized"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"));
@@ -74,7 +78,7 @@ final class ControlLanguageTrial {
     static void validateModelLineage(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
         java.util.HashSet<String> visited=new java.util.HashSet<>();
         while(true){
-            if(ControlRepositoryAcquisition.GROUND_OPERATION.equals(request.opt("operation"))){
+            if(ControlRepositoryAcquisition.groundingOperation(request)){
                 String base=request.optString("baseModelTaskId","");
                 if(!base.isEmpty()&&!visited.add(base))throw new SecurityException("cyclic_native_model_dependency");
                 JSONObject prior=ControlRepositoryAcquisition.predecessorGroundingStep(tasks,store,request);

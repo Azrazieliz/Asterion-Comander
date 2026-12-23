@@ -24,6 +24,13 @@ public final class ControlCognitivePresentation {
         if(detail.length()<=budget)return detail;
         return lead.length()<=budget?lead:budget==0?"":"…";
     }
+    static String repositoryLearningPreview(JSONObject result,int budget){
+        if(result==null||!"asterion.control.repository-concept-acquisition/1".equals(result.opt("schema")))return null;
+        int count=result.optInt("acquiredConcepts");
+        JSONArray entries=result.optJSONArray("entries");int total=entries==null?0:entries.length();
+        String label=count+" reusable original source mechanisms acquired from "+total+" mapped entries. One source-separated contract partition was assigned before execution. The candidate is not activated; unrestricted language or engineering competence remains unqualified.";
+        return limitText(label,budget);
+    }
     static String repositoryAssemblyPreview(JSONObject result,int budget){
         if(result==null||!"asterion.control.repository-assembly/1".equals(result.opt("schema")))return null;
         if("overlapping-proposals".equals(result.opt("state")))return limitText("The assessed proposals overlap in the same original source. No combined draft was created.",budget);
@@ -153,6 +160,7 @@ public final class ControlCognitivePresentation {
             return hint.length()<=budget?hint:budget==0?"":"…";
         }
         String execution=repositoryExecutionPreview(result,budget);if(execution!=null)return execution;
+        String repositoryLearning=repositoryLearningPreview(result,budget);if(repositoryLearning!=null)return repositoryLearning;
         String assembly=repositoryAssemblyPreview(result,budget);if(assembly!=null)return assembly;
         String maintenance=repositoryMaintenancePreview(result,budget);if(maintenance!=null)return maintenance;
         String contracts=repositoryContractPreview(result,budget);if(contracts!=null)return contracts;

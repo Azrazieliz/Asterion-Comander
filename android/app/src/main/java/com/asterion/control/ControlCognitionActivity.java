@@ -762,6 +762,7 @@ public final class ControlCognitionActivity extends Activity {
             addAction(actions,"Run function locally",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryExecutionTask(id,report);});
             addAction(actions,"Recover test contracts",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryContractsTask(id,report);});
             addAction(actions,"Maintain from original tests",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryMaintenanceTask(id,report);});
+            addAction(actions,"Learn repository mechanisms",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryConceptTask(id,task,report);});
         }
         if(ControlRepositoryAcquisition.MAINTENANCE_OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject maintenance&&
             "maintenance-assessment-completed".equals(maintenance.opt("state"))&&Boolean.TRUE.equals(maintenance.opt("complete"))&&maintenance.optInt("assessedRevisionProposals")>0){
@@ -1924,6 +1925,32 @@ public final class ControlCognitionActivity extends Activity {
                 dialog.dismiss();perform(()->new JSONObject().put("id",runtime.submitRepositoryCorrection(executionId,digest,wanted,checks)),
                     result->{select("Work");toast("Native correction objective queued");refresh();});
             }catch(Exception invalid){showNotice("Provide an expected JSON result and independent target/caller checks.");}
+        }));dialog.show();
+    }
+    private void repositoryConceptTask(String indexId,JSONObject task,JSONObject index){
+        JSONObject request=task.optJSONObject("request");if(request==null)return;
+        LinearLayout form=form();
+        form.addView(text("Acquire reusable original source functions from their own test expectations. Each original test file is assigned one role before candidate execution. No external model or automatic activation.",14,DesignSystem.MUTED,false));
+        EditText language=editor("Identifier language (und = unspecified)",false);language.setText("und");form.addView(language);
+        String[] baseId={""},baseRevision={""};TextView baseLabel=text("Base: new native model candidate",14,DesignSystem.TEXT,true);form.addView(baseLabel);
+        form.addView(button("Choose acquired model to extend",()->perform(()->new JSONObject().put("choices",runtime.repositoryGroundingBases(request.optString("project","General"))),r->{
+            if(!form.isAttachedToWindow())return;
+            JSONArray choices=r.optJSONArray("choices");int count=choices==null?0:choices.length();
+            String[] labels=new String[count+1],ids=new String[count+1],revisions=new String[count+1];
+            labels[0]="New native model candidate";ids[0]="";revisions[0]="";
+            for(int i=0;i<count;i++){JSONObject choice=choices.optJSONObject(i);labels[i+1]=choice.optString("name","Acquired native model");
+                ids[i+1]=choice.optString("taskId","");revisions[i+1]=choice.optString("revision","");}
+            new AlertDialog.Builder(this).setTitle("Retained model candidate").setItems(labels,(d,i)->{baseId[0]=ids[i];baseRevision[0]=revisions[i];baseLabel.setText("Base: "+labels[i]);}).setNegativeButton("Cancel",null).show();
+        })));
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Learn from the indexed repository").setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Acquire",null).create();
+        dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            try{String lang=language.getText().toString().trim().toLowerCase(Locale.ROOT);
+                if(!lang.matches("[a-z]{2,3}")){showNotice("Enter a language code, or und.");return;}
+                String digest=index.getString("snapshotDigest"),prior=baseId[0],revision=baseRevision[0];dialog.dismiss();
+                perform(()->new JSONObject().put("id",runtime.submitRepositoryConceptAcquisition(indexId,digest,lang,prior,revision)),
+                    r->{select("Work");toast("Native repository mechanism acquisition queued");refresh();});
+            }catch(Exception invalid){showNotice("The original repository index is no longer available.");}
         }));dialog.show();
     }
     private void repositoryAssemblyTask(String taskId,JSONObject maintenance){

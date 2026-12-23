@@ -17,12 +17,13 @@ final class ControlRepositoryAcquisition {
     static final String REPAIR_OPERATION="cognition.engineering.repository.repair_workflow";
     static final String EXECUTE_OPERATION="cognition.engineering.repository.execute_workflow";
     static final String GROUND_OPERATION="cognition.language.ground_repository";
+    static final String BULK_GROUND_OPERATION="cognition.language.acquire_repository";
     static final String CONTRACT_OPERATION="cognition.engineering.repository.contracts";
     static final String MAINTENANCE_OPERATION="cognition.engineering.repository.maintain";
     static final String ASSEMBLY_OPERATION="cognition.engineering.repository.assemble";
     record Selection(String sourceId,String sourceRevision,String sourceSha256,String path,String module){}
     private ControlRepositoryAcquisition(){}
-    static boolean retained(JSONObject request){return (OPERATION.equals(request.opt("operation"))||REPAIR_OPERATION.equals(request.opt("operation"))||EXECUTE_OPERATION.equals(request.opt("operation"))||GROUND_OPERATION.equals(request.opt("operation"))||CONTRACT_OPERATION.equals(request.opt("operation"))||MAINTENANCE_OPERATION.equals(request.opt("operation"))||ASSEMBLY_OPERATION.equals(request.opt("operation")))&&Boolean.TRUE.equals(request.opt("retainedRepository"));}
+    static boolean retained(JSONObject request){return (OPERATION.equals(request.opt("operation"))||REPAIR_OPERATION.equals(request.opt("operation"))||EXECUTE_OPERATION.equals(request.opt("operation"))||groundingOperation(request)||CONTRACT_OPERATION.equals(request.opt("operation"))||MAINTENANCE_OPERATION.equals(request.opt("operation"))||ASSEMBLY_OPERATION.equals(request.opt("operation")))&&Boolean.TRUE.equals(request.opt("retainedRepository"));}
     private static String hash(String content)throws Exception{
         StringBuilder out=new StringBuilder(64);
         for(byte b:MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8)))
@@ -262,7 +263,8 @@ final class ControlRepositoryAcquisition {
                                        String name,String language,JSONArray evaluation)throws Exception{
         return groundingRequest(tasks,store,executionId,digest,name,language,evaluation,"","");
     }
-    static boolean hasGroundingBase(JSONObject request){return GROUND_OPERATION.equals(request.opt("operation"))&&request.optString("baseModelTaskId","").length()>0;}
+    static boolean groundingOperation(JSONObject request){return GROUND_OPERATION.equals(request.opt("operation"))||BULK_GROUND_OPERATION.equals(request.opt("operation"));}
+    static boolean hasGroundingBase(JSONObject request){return groundingOperation(request)&&request.optString("baseModelTaskId","").length()>0;}
     private static JSONObject baseCandidate(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
         JSONObject task=ControlLanguageTrial.candidate(tasks,request.getString("baseModelTaskId"),request.getString("baseModelRevision"));
         JSONObject parent=task.getJSONObject("request"),result=task.getJSONObject("result"),model=result.getJSONObject("model");
@@ -339,6 +341,22 @@ final class ControlRepositoryAcquisition {
         }
         return next;
     }
+    static JSONObject bulkGroundingRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,String language,String baseTaskId,String baseRevision)throws Exception{
+        if(language==null||!language.matches("[a-z]{2,3}"))throw new IllegalArgumentException("Select the source identifier language, or und");
+        JSONObject request=maintenanceRequest(tasks,store,indexId,digest);request.remove("referenceEntries");
+        request.put("operation",BULK_GROUND_OPERATION).put("language",language);
+        return attachGroundingBase(tasks,store,request,baseTaskId,baseRevision);
+    }
+    private static JSONObject predecessorBulkGrounding(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
+        JSONObject index=maintenanceRequest(tasks,store,request.getString("indexedFromTaskId"),request.getString("retainedIndexDigest"));
+        for(String field:new String[]{"project","repositoryId","repositoryRevision","repositoryReferences","entries"}){
+            String a=ControlCognitiveTasks.requestSha256(new JSONObject().put("value",request.get(field)));
+            String b=ControlCognitiveTasks.requestSha256(new JSONObject().put("value",index.get(field)));
+            if(!a.equals(b))throw new SecurityException("Original repository mechanism catalog changed");
+        }
+        validateCurrent(store,request);
+        return hasGroundingBase(request)?baseCandidate(tasks,store,request).getJSONObject("request"):null;
+    }
     private static JSONObject contractSourceIdentity(JSONObject report)throws Exception{
         JSONObject identity=new JSONObject().put("entry",report.getJSONObject("entry"));
         for(String key:new String[]{"snapshotDigest","closureDigest","programDigest"}){
@@ -378,7 +396,8 @@ final class ControlRepositoryAcquisition {
         ControlLanguageTrial.validateModelLineage(tasks,store,request);
     }
     static JSONObject predecessorGroundingStep(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
-        if(!GROUND_OPERATION.equals(request.opt("operation")))return null;
+        if(!groundingOperation(request))return null;
+        if(BULK_GROUND_OPERATION.equals(request.opt("operation")))return predecessorBulkGrounding(tasks,store,request);
         if(request.has("groundedFromContractsTaskId"))return predecessorContractGrounding(tasks,store,request);
         JSONObject task=checkedExecution(tasks,store,request.getString("groundedFromExecutionTaskId"),request.getString("groundedFromExecutionDigest"));
         JSONObject prior=task.getJSONObject("request"),result=task.getJSONObject("result"),fit=request.getJSONArray("observations").getJSONObject(0);

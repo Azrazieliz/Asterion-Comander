@@ -733,3 +733,37 @@ fn repository_assembly_relinks_two_actual_nonoverlapping_proposals_and_rechecks_
     assembly["snapshot"]["files"][1]["source"]=json!("def sample():\n    return False\n");
     assert!(execute_cancelable(&assembly,&stop()).unwrap_err().starts_with("E_REVISION:"));
 }
+
+#[test]
+fn repository_learning_acquires_original_mechanisms_with_one_prospective_source_partition(){
+    let one=json!({"module":"pkg.source","symbol":"build"});
+    let two=json!({"module":"pkg.source","symbol":"prepare"});
+    let bad=json!({"module":"pkg.source","symbol":"broken"});
+    let snapshot=json!({"repositoryId":"owner/learning","revision":"exact","files":[
+        {"path":"pkg/source.py","module":"pkg.source","source":"def build(name):\n    return {\"name\": name, \"ready\": True}\n\ndef prepare(name):\n    return {\"name\": name, \"valid\": False}\n\ndef broken(name):\n    return {\"name\": name, \"ready\": False}\n"},
+        {"path":"tests/a_fit.py","module":"tests.a_fit","source":"from pkg.source import build, prepare, broken\ndef test_values():\n    assert build('alpha') == {'name':'alpha','ready':True}\n    assert prepare('alpha') == {'name':'alpha','valid':False}\n    assert broken('alpha') == {'name':'alpha','ready':True}\n"},
+        {"path":"tests/b_held.py","module":"tests.b_held","source":"from pkg.source import build, prepare, broken\ndef test_values():\n    assert build('beta') == {'name':'beta','ready':True}\n    assert prepare('beta') == {'name':'beta','valid':False}\n    assert broken('beta') == {'name':'beta','ready':True}\n"}]});
+    let mut request=json!({"operation":"cognition.language.acquire_repository","snapshot":snapshot,"entries":[one,two,bad],"language":"en",
+        "grant":{"steps":32,"executionSteps":128,"memoryBytes":256<<20}});
+    let mut count=0;let mut assigned=false;
+    let result=loop{
+        let r=crate::cognition::language::execute_cancelable(&request,&stop()).unwrap();
+        if r["complete"]==true{break r;}
+        let state=&r["checkpoint"]["state"];
+        if state["phase"]=="acquire"&&state["cursor"]==0&&state["acquired"]==0{
+            assert_eq!(state["partition"].as_object().unwrap().len(),2);assigned=true;
+        }
+        request["checkpoint"]=r["checkpoint"].clone();count+=1;assert!(count<1000,"{}",r["progress"]);
+    };
+    assert!(assigned);
+    assert_eq!(result["state"],"grounded-within-repository-contracts");
+    assert_eq!(result["acquiredConcepts"],2);assert_eq!(result["entries"][2]["state"],"unresolved");
+    assert_eq!(result["externalEffectsAuthorized"],false);assert_eq!(result["activationAuthorized"],false);
+    assert_eq!(result["sourceRolesAssignedBeforeCandidateExecution"],true);
+    let lexemes=result["model"]["grammar"]["lexemes"].as_array().unwrap();
+    let lexeme=lexemes.iter().find(|row|row["lemma"]=="prepare"&&row["id"].as_str().unwrap_or("").starts_with("repository-concept:")).unwrap()["id"].clone();
+    assert!(!lexemes.iter().any(|row|row["lemma"]=="broken"&&row["id"].as_str().unwrap_or("").starts_with("repository-concept:")));
+    let applied=crate::cognition::language::execute_cancelable(&json!({"operation":"cognition.language.apply_grounded","model":result["model"],"lexeme":lexeme,
+        "input":{"name":"novel-source-value"},"grant":{"executionSteps":1000,"memoryBytes":64<<20}}),&stop()).unwrap();
+    assert_eq!(applied["result"],json!({"name":"novel-source-value","valid":false}));
+}

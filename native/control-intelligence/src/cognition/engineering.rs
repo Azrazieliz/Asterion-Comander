@@ -22,6 +22,7 @@ mod repository_execution;
 mod repository_contracts;
 mod repository_maintenance;
 mod repository_assembly;
+pub(crate) mod repository_learning;
 pub(crate) mod repository_grounding;
 mod python_backend;
 mod python_scan;

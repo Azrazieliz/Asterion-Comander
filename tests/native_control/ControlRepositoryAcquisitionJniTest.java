@@ -262,8 +262,22 @@ public final class ControlRepositoryAcquisitionJniTest {
             "Source-contract mechanism changed original program or independent evidence identity");
         ControlLanguageTrial.ReviewedModel learnedModel=runtime.reviewedNativeModel("Repository integration","original-contract-chat",learnedId,ControlCognitiveTasks.requestSha256(learned),learned.getJSONObject("model").getString("revision"));
         check(learnedModel.current(),"Source-authored mechanism was not available as a reviewed native model");
+        String bulkId=runtime.submitRepositoryConceptAcquisition(correctIndex,correctIndexed.getString("snapshotDigest"),"en","","");
+        JSONObject bulkTask=await(work,bulkId);if(!bulkTask.has("result"))throw new AssertionError("Bulk source acquisition failed: "+bulkTask.opt("status")+" / "+bulkTask.opt("error"));
+        JSONObject bulk=bulkTask.getJSONObject("result");
+        check("grounded-within-repository-contracts".equals(bulk.opt("state"))&&bulk.getInt("acquiredConcepts")==1&&
+            bulk.getBoolean("sourceRolesAssignedBeforeCandidateExecution")&&!bulk.getBoolean("activationAuthorized"),"Actual retained source index did not acquire its original mechanism");
+        ControlLanguageTrial.ReviewedModel bulkModel=runtime.reviewedNativeModel("Repository integration","original-contract-chat",bulkId,ControlCognitiveTasks.requestSha256(bulk),bulk.getJSONObject("model").getString("revision"));
+        check(bulkModel.current(),"Bulk acquired source mechanism was unavailable through reviewed model integration");
+        String bulkRevision=bulk.getJSONObject("model").getString("revision");
+        String repeatedBulkId=runtime.submitRepositoryConceptAcquisition(correctIndex,correctIndexed.getString("snapshotDigest"),"en",bulkId,bulkRevision);
+        JSONObject repeatedBulk=await(work,repeatedBulkId).getJSONObject("result");
+        check("unresolved".equals(repeatedBulk.opt("state"))&&repeatedBulk.optInt("acquiredConcepts",-1)==0&&
+            bulkRevision.equals(repeatedBulk.getJSONObject("model").opt("revision")),
+            "Repository acquisition reused already opened original contract roots as independent successor evidence");
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",correctHeld.sourceId()));
         check(!learnedModel.current(),"Revoking an original independent test left the source-authored mechanism available");
+        check(!bulkModel.current(),"Revoking an original independent source left bulk acquired concepts available");
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",rustHeld.sourceId()));
         boolean rustContractRevoked=false;try{work.task(rustContractRepair);}catch(IllegalArgumentException expected){rustContractRevoked=true;}
         check(rustContractRevoked,"Revoked original Rust test contract left repair accessible");
