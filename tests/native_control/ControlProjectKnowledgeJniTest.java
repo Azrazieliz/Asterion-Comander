@@ -43,6 +43,14 @@ public final class ControlProjectKnowledgeJniTest{
         return count;
     }
     private static void verifyVisualRecognition(ControlCognitionRuntime runtime,String project)throws Exception{
+        // Exact first original held Open Images object-pair annotation, not
+        // a synthetic relation or a pretrained vision answer.
+        JSONObject relation=NativeControlKernel.call(new JSONObject().put("operation","cognition.vision.relationships").put("requestId","original-visual-relationship-lookup")
+            .put("subject","Coffee cup").put("object","Coffee (drink)").put("subjectBox",new JSONArray().put(.425).put(0).put(.6625).put(.24375))
+            .put("objectBox",new JSONArray().put(.478125).put(.0125).put(.603125).put(.04375)).put("grant",new JSONObject().put("memoryBytes",32L<<20)));
+        check("ranked".equals(relation.opt("state"))&&relation.getInt("heldCorrectCandidate")==602&&relation.getInt("heldCorrectBaseline")==579&&relation.getInt("heldTotal")==656&&!relation.getBoolean("relationshipExistsEstablished"),"Actual original source visual relation model or uncertainty boundary unavailable");
+        check("contain".equals(relation.getJSONArray("relationCandidates").getJSONObject(0).opt("relation"))&&relation.getBoolean("conditionalOnObjectCandidatesAndRelationshipExistence")&&!relation.getBoolean("externalModel"),"Actual held original geometric relation did not produce source-accountable native candidate");
+
         // The text candidates originate from actual supervised raster
         // recognition of an unseen rendered line, not supplied OCR strings.
         var textFixture=ControlVisualTextLinesTest.fixture();

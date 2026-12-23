@@ -1,0 +1,58 @@
+{
+  "baseline": {
+    "alpha": 0.0,
+    "beta": 4.0,
+    "prior": 1.0
+  },
+  "chosen": {
+    "alpha": 0.35,
+    "beta": 12.0,
+    "prior": 1.0
+  },
+  "externalModel": false,
+  "fitImages": 1275,
+  "fitPairs": 3202,
+  "generalVisualQualified": false,
+  "geometryContextIndependentlyImproved": true,
+  "held": [
+    {
+      "seen_pair": 599,
+      "top1": 579,
+      "top3": 605,
+      "total": 656
+    },
+    {
+      "seen_pair": 599,
+      "top1": 602,
+      "top3": 645,
+      "total": 656
+    }
+  ],
+  "heldParametersUpdated": false,
+  "learnedFeatureRows": 2236,
+  "originalAnnotationSha256": {
+    "class-descriptions-boxable.csv": "1839e0e7e84130ae281f7f67413768601b031581c0c42e7fc17527b8e2a99aa9",
+    "validation-annotations-vrd.csv": "347d92ab753b4975f274732914e3fcd645942437dee496c2174f93dde570b82f"
+  },
+  "originalSource": "https://storage.googleapis.com/openimages/web/download_v7.html",
+  "partitionSha256": "54bdef26623351ea141be61e5a92cd4699da80e3cfdb3d407a9a0de5695bc588",
+  "positiveAnnotatedPairsOnly": true,
+  "relationLabels": 26,
+  "schema": "asterion.control.original-visual-relationship-assessment/1",
+  "selection": [
+    {
+      "seen_pair": 664,
+      "top1": 628,
+      "top3": 670,
+      "total": 715
+    },
+    {
+      "seen_pair": 664,
+      "top1": 665,
+      "top3": 707,
+      "total": 715
+    }
+  ],
+  "sourcePairs": 351,
+  "unlabeledPairsUsedAsNegatives": false
+}

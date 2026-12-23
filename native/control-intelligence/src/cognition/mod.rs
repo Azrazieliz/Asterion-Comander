@@ -9,6 +9,7 @@ pub mod science;
 pub mod semantic;
 pub mod planning;
 pub mod workspace;
+pub mod vision;
 
 use serde_json::{json, Value};
 use std::sync::atomic::AtomicBool;
@@ -25,6 +26,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
             "independentRetentionAuthority":"existing host cognition and task stores"}));
     }
     if op.starts_with("cognition.program."){return continuation::execute_cancelable(request,cancel);}
+    if op.starts_with("cognition.vision."){return vision::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.language."){return language::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.engineering."){return engineering::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.induction."){return induction::execute_cancelable(request,cancel);}
