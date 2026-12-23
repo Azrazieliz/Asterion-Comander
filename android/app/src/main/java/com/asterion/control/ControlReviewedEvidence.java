@@ -25,6 +25,12 @@ final class ControlReviewedEvidence {
         Validation(Context app,java.util.List<Pin> pins,java.util.List<ControlRepositoryEvidence.Lease> repositories,java.util.List<ControlWorkEvidence.Lease> work){
             this.app=app;this.pins=java.util.List.copyOf(pins);this.repositories=java.util.List.copyOf(repositories);this.work=java.util.List.copyOf(work);
         }
+        JSONArray durableProjectPins()throws Exception{
+            JSONArray out=new JSONArray();
+            for(Pin pin:pins)out.put(new JSONObject().put("project",pin.project()).put("id",pin.id()).put("sha256",pin.sha256())
+                .put("sourceRoot","reviewed-project:"+sha(pin.project()+"\n"+pin.id()+"\n"+pin.sha256())));
+            return out;
+        }
         boolean current(){
             try{for(Pin pin:pins)if(!ControlAssistantMemory.projectSourceRevisionCurrent(app,pin.project(),pin.id(),pin.sha256()))return false;
                 for(ControlRepositoryEvidence.Lease repository:repositories)if(!repository.current())return false;

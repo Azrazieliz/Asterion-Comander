@@ -118,7 +118,7 @@ public final class ControlCognitionRuntime {
             if(ControlRepositoryAcquisition.retained(request)){
                 if(request.has("snapshot"))throw new SecurityException("retained_repository_sources_must_be_host_loaded");
                 ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);
-                ControlRepositoryAcquisition.validateContractCurrent(tasks,cognition,request);
+                ControlRepositoryAcquisition.validateContractCurrent(tasks,cognition,request);validateReviewedGoalProjectPins(request);
                 request.put("snapshot",ControlRepositoryAcquisition.hydrate(cognition,request));
                 if(ControlRepositoryAcquisition.ASSEMBLY_OPERATION.equals(operation)){
                     if(request.has("maintenance"))throw new SecurityException("retained_maintenance_report_must_be_host_loaded");
@@ -148,7 +148,7 @@ public final class ControlCognitionRuntime {
                     if(ControlDocumentAcquisition.retained(request)){ControlDocumentAcquisition.validateCurrent(cognition,request);
                         if(ControlDocumentAcquisition.hasModel(request))ControlDocumentAcquisition.hydrateModel(tasks,cognition,request);}
                     if(ControlCorpusAcquisition.retained(request))ControlCorpusAcquisition.validateCurrent(cognition,request);
-                    if(ControlRepositoryAcquisition.retained(request)){ControlRepositoryAcquisition.validateCurrent(cognition,request);ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);ControlRepositoryAcquisition.validateContractCurrent(tasks,cognition,request);}
+                    if(ControlRepositoryAcquisition.retained(request)){ControlRepositoryAcquisition.validateCurrent(cognition,request);ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);ControlRepositoryAcquisition.validateContractCurrent(tasks,cognition,request);validateReviewedGoalProjectPins(request);}
                     if(ControlLanguageTrial.retained(request))ControlLanguageTrial.validateCurrent(tasks,cognition,request);
                     if(ControlLanguageTrial.Integration.retained(request))ControlLanguageTrial.validateModelLineage(tasks,cognition,request);
                     if(ControlLanguageTrial.TransitionTrial.retained(request))ControlLanguageTrial.TransitionTrial.verifyQuantum(quantum,ControlLanguageTrial.TransitionTrial.current(tasks,cognition,request));
@@ -156,7 +156,7 @@ public final class ControlCognitionRuntime {
                     if(ControlDocumentAcquisition.retained(request)){ControlDocumentAcquisition.validateCurrent(cognition,request);
                         if(ControlDocumentAcquisition.hasModel(request))ControlDocumentAcquisition.hydrateModel(tasks,cognition,request);}
                     if(ControlCorpusAcquisition.retained(request))ControlCorpusAcquisition.validateCurrent(cognition,request);
-                    if(ControlRepositoryAcquisition.retained(request)){ControlRepositoryAcquisition.validateCurrent(cognition,request);ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);ControlRepositoryAcquisition.validateContractCurrent(tasks,cognition,request);}
+                    if(ControlRepositoryAcquisition.retained(request)){ControlRepositoryAcquisition.validateCurrent(cognition,request);ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);ControlRepositoryAcquisition.validateContractCurrent(tasks,cognition,request);validateReviewedGoalProjectPins(request);}
                     if(ControlLanguageTrial.retained(request))ControlLanguageTrial.validateCurrent(tasks,cognition,request);
                     if(ControlLanguageTrial.Integration.retained(request))ControlLanguageTrial.validateModelLineage(tasks,cognition,request);
                     if(ControlLanguageTrial.TransitionTrial.retained(request))ControlLanguageTrial.TransitionTrial.current(tasks,cognition,request);
@@ -494,6 +494,9 @@ public final class ControlCognitionRuntime {
         return submitReviewedMechanismAcquisitionSequence(project,conversation,new JSONArray().put(new JSONObject().put("taskId",indexId).put("snapshotDigest",digest)),context);
     }
     String submitReviewedMechanismAcquisitionSequence(String project,String conversation,JSONArray choices,JSONObject context)throws Exception{
+        return submitReviewedMechanismAcquisitionSequence(project,conversation,choices,context,new JSONArray());
+    }
+    String submitReviewedMechanismAcquisitionSequence(String project,String conversation,JSONArray choices,JSONObject context,JSONArray projectPins)throws Exception{
         if(!reviewedResearchContextCurrent(project,conversation,context))throw new SecurityException("reviewed_goal_context_revoked");
         ReviewedGoalScope scope=new ReviewedGoalScope(project,conversation);
         ReviewedGoalOffer offer=reviewedGoalOffers.get(scope);
@@ -503,6 +506,14 @@ public final class ControlCognitionRuntime {
         java.util.HashSet<String> roots=new java.util.HashSet<>(),digests=new java.util.HashSet<>();
         JSONArray dependencies=context.getJSONArray("sourceDependencies"),approved=new JSONArray();
         for(int i=0;i<dependencies.length();i++)roots.add(dependencies.getString(i));
+        Set<String> externalRoots=new java.util.HashSet<>();
+        for(String root:roots)if(root.startsWith("reviewed-project:"))externalRoots.add(root);
+        Set<String> pinnedRoots=new java.util.HashSet<>();
+        for(int i=0;projectPins!=null&&i<projectPins.length();i++){
+            JSONObject pin=projectPins.getJSONObject(i);String root=verifiedProjectLeaseRoot(pin);
+            if(!externalRoots.contains(root)||!pinnedRoots.add(root))throw new SecurityException("reviewed_goal_project_scope_changed");
+        }
+        if(!externalRoots.equals(pinnedRoots))throw new SecurityException("reviewed_goal_original_project_sources_required");
         java.util.ArrayList<ControlRepositoryEvidence.Lease> leases=new java.util.ArrayList<>();
         for(int i=0;i<choices.length();i++){
             JSONObject row=choices.getJSONObject(i);String index=row.getString("taskId"),digest=row.getString("snapshotDigest");
@@ -523,8 +534,71 @@ public final class ControlCognitionRuntime {
         for(ControlRepositoryEvidence.Lease lease:leases)if(!lease.current())throw new SecurityException("reviewed_repository_revoked");
         if(!project.equals(request.optString("project"))||!reviewedResearchContextCurrent(project,conversation,context)||
             !reviewedGoalOffers.remove(scope,offer))throw new SecurityException("reviewed_goal_scope_changed");
+        if(!pinnedRoots.isEmpty()){
+            java.util.LinkedHashSet<String> ids=new java.util.LinkedHashSet<>();
+            JSONArray existing=request.getJSONArray("sourceDependencies");for(int i=0;i<existing.length();i++)ids.add(existing.getString(i));
+            for(int i=0;i<projectPins.length();i++){JSONObject pin=projectPins.getJSONObject(i);ids.add(retainProjectLease(pin));}
+            request.put("reviewedGoalProjectPins",new JSONArray(projectPins.toString())).put("sourceDependencies",new JSONArray(ids));
+            validateReviewedGoalProjectPins(request);
+        }
         return submit(new JSONObject().put("objective","Acquire additional native mechanisms from reviewed repository contracts")
             .put("request",request),false,true);
+    }
+    // A native Work source identity for a specialist-owned original. The
+    // device record contains only the exact revocable lease descriptor, not
+    // document text, rendered DOM, pixel data or a second source store.
+    private static String verifiedProjectLeaseRoot(JSONObject pin)throws Exception{
+        if(pin==null||pin.length()!=4)throw new SecurityException("reviewed_project_source_pin_invalid");
+        String project=pin.getString("project"),id=pin.getString("id"),digest=pin.getString("sha256");
+        if(project.isBlank()||id.isBlank()||project.contains("\n")||id.contains("\n")||!digest.matches("[0-9a-f]{64}"))
+            throw new SecurityException("reviewed_project_source_pin_invalid");
+        String root="reviewed-project:"+sha256(project+"\n"+id+"\n"+digest);
+        if(!root.equals(pin.opt("sourceRoot")))throw new SecurityException("reviewed_project_source_pin_changed");
+        return root;
+    }
+    private static String projectLeaseText(JSONObject pin)throws Exception{
+        return new JSONObject().put("schema","asterion.control.specialist-project-source-lease/1")
+            .put("project",pin.getString("project")).put("id",pin.getString("id")).put("sha256",pin.getString("sha256")).toString();
+    }
+    private boolean projectLeaseCurrent(JSONObject pin)throws Exception{
+        String root=verifiedProjectLeaseRoot(pin);
+        if(!ControlAssistantMemory.projectSourceRevisionCurrent(app,pin.getString("project"),pin.getString("id"),pin.getString("sha256")))return false;
+        JSONObject row=cognition.sourceSnapshot(root);
+        return row!=null&&"device".equals(row.opt("kind"))&&"Control".equals(row.opt("project"))&&
+            pin.getString("sha256").equals(row.opt("revision"))&&projectLeaseText(pin).equals(row.opt("text"));
+    }
+    private String retainProjectLease(JSONObject pin)throws Exception{
+        String root=verifiedProjectLeaseRoot(pin);
+        if(!ControlAssistantMemory.projectSourceRevisionCurrent(app,pin.getString("project"),pin.getString("id"),pin.getString("sha256")))
+            throw new SecurityException("reviewed_goal_project_source_revoked");
+        if(cognition.sourceSnapshot(root)==null)cognition.apply("source.put",new JSONObject().put("id",root).put("kind","device")
+            .put("project","Control").put("revision",pin.getString("sha256")).put("text",projectLeaseText(pin)),"device:control");
+        if(!projectLeaseCurrent(pin))throw new SecurityException("reviewed_goal_project_lease_changed");
+        return root;
+    }
+    void validateReviewedGoalProjectPins(JSONObject request)throws Exception{
+        JSONArray pins=request.optJSONArray("reviewedGoalProjectPins");
+        if(pins==null)return;
+        Set<String> roots=new java.util.HashSet<>();
+        JSONArray dependencies=request.getJSONArray("sourceDependencies");
+        for(int i=0;i<dependencies.length();i++)roots.add(dependencies.getString(i));
+        for(int i=0;i<pins.length();i++){
+            JSONObject pin=pins.getJSONObject(i);String root=verifiedProjectLeaseRoot(pin);
+            if(!roots.contains(root)||!projectLeaseCurrent(pin))throw new SecurityException("reviewed_goal_project_source_revoked");
+        }
+    }
+    // A pre-commit deletion witness survives a crash between the specialist
+    // SQLite transaction and the native task/store revocation fence.
+    static void prepareSpecialistSourceDeletion(Context context,String project,String id,String digest)throws Exception{
+        String root="reviewed-project:"+sha256(project+"\n"+id+"\n"+digest);
+        JSONObject pin=new JSONObject().put("project",project).put("id",id).put("sha256",digest).put("sourceRoot",root);
+        verifiedProjectLeaseRoot(pin);
+        android.content.SharedPreferences journal=context.getSharedPreferences("native_cognition_lifecycle",Context.MODE_PRIVATE);
+        if(!journal.edit().putString("reviewed-project-revoke:"+root,pin.toString()).commit())
+            throw new java.io.IOException("specialist_source_deletion_intent_not_durable");
+    }
+    static void completeSpecialistSourceDeletion(){
+        ControlCognitionRuntime current=existing();if(current!=null)current.scheduleDeletionRecovery();
     }
     JSONArray reviewedGoalContinuationChoices(String priorId,String priorDigest)throws Exception{
         Set<String> studied=ControlRepositoryAcquisition.reviewedGoalSnapshots(tasks,cognition,priorId,priorDigest);
@@ -601,7 +675,7 @@ public final class ControlCognitionRuntime {
             if(!repositoryAuthority||request.has("snapshot")||request.has("maintenance"))throw new SecurityException("retained_repository_requires_owner_admission");
             ControlRepositoryAcquisition.validateCurrent(cognition,request);
             ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);
-            ControlRepositoryAcquisition.validateContractCurrent(tasks,cognition,request);
+            ControlRepositoryAcquisition.validateContractCurrent(tasks,cognition,request);validateReviewedGoalProjectPins(request);
         }
         if(ControlLanguageTrial.retained(request)){
             if(!trialAuthority||request.has("model"))throw new SecurityException("retained_language_trial_requires_owner_admission");
@@ -1660,6 +1734,13 @@ public final class ControlCognitionRuntime {
             if(name.startsWith("delete:"))deleteConversation(app,name.substring(7));
             if(name.startsWith("delete-source:"))forgetSource(name.substring(14));}
         for(String name:journal.getAll().keySet())if(name.startsWith("delete-memory:"))forgetMemory(name.substring(14));
+        for(String name:journal.getAll().keySet())if(name.startsWith("reviewed-project-revoke:")){
+            JSONObject pin=new JSONObject(journal.getString(name,""));String root=verifiedProjectLeaseRoot(pin);
+            if(!name.equals("reviewed-project-revoke:"+root))throw new SecurityException("specialist_source_deletion_intent_changed");
+            if(!ControlAssistantMemory.projectSourceRevisionCurrent(app,pin.getString("project"),pin.getString("id"),pin.getString("sha256")))
+                forgetSource(root);
+            if(!journal.edit().remove(name).commit())throw new java.io.IOException("specialist_source_deletion_receipt_not_durable");
+        }
     }
     private synchronized void recoverWorkAdmission()throws Exception{
         // Recovery and foreground admission share the same monitor.

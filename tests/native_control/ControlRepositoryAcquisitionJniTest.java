@@ -13,6 +13,9 @@ import java.util.concurrent.TimeUnit;
 public final class ControlRepositoryAcquisitionJniTest {
     private static int checks;
     private static void check(boolean value,String reason){checks++;if(!value)throw new AssertionError(reason);}
+    private static String hashText(String text)throws Exception{
+        return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    }
     private static ControlCognitiveTasks tasks(ControlCognitionRuntime runtime)throws Exception{
         var field=ControlCognitionRuntime.class.getDeclaredField("tasks");field.setAccessible(true);
         return (ControlCognitiveTasks)field.get(runtime);
@@ -539,15 +542,35 @@ public final class ControlRepositoryAcquisitionJniTest {
             rustIndexResult.getString("snapshotDigest"),ordinaryMechanism.getJSONObject("context"));}
         catch(SecurityException expected){absentOffer=true;}
         check(absentOffer,"A normal completed source reply could launch native acquisition without a live goal receipt");
+        String captureProject="Browser Research",captureId="fixture-capture-original",captureBody="Nexus reads source.";
+        String captureBodyDigest=hashText(captureBody);
+        String captureHeader="Browser source capture\nURL (query/fragment removed): https://example.test/guide\nTitle: Owner capture\nCaptured UTC: 2026-12-22T20:00:00Z\nVisible text SHA-256: "+captureBodyDigest+
+            "\nExtraction: rendered DOM; retained 19 of 19 observed UTF-16 characters; complete observed text. Content is observed, not verified truth.\n\n";
+        String captureDigest=hashText(captureHeader+captureBody),captureRoot="reviewed-project:"+hashText(captureProject+"\n"+captureId+"\n"+captureDigest);
+        ControlAssistantMemory.fixtureSource(captureProject,captureId,captureDigest);
+        JSONObject capturePin=new JSONObject().put("project",captureProject).put("id",captureId).put("sha256",captureDigest).put("sourceRoot",captureRoot);
+        JSONArray goalEvidence=new JSONArray(admitted.evidence().toString()).put(new JSONObject().put("sourceRoot",captureRoot).put("sourceRevision",captureDigest)
+            .put("sourceSha256",captureBodyDigest).put("kind","browser-capture").put("browserHeader",captureHeader).put("text",captureBody));
         JSONObject unmet=runtime.converseReviewedEvidence(new JSONObject(reviewedRequest.toString()).put("text","Achieve Beta.")
             .put("objectiveId","reviewed-unmet-goal").put("requestId","reviewed-unmet-goal"),ordinaryMechanism.getJSONObject("context"),
-            admitted.evidence(),()->admitted.lease().current()&&integratedModel.current(),false,()->false,integratedModel);
+            goalEvidence,()->admitted.lease().current()&&integratedModel.current()&&ControlAssistantMemory.projectSourceRevisionCurrent(context,captureProject,captureId,captureDigest),false,()->false,integratedModel);
         check(ControlCognitivePresentation.nativeMechanismAcquisitionNeeded(unmet)&&!unmet.getBoolean("objectiveComplete"),
             "Native learned goal did not yield an actual finite source acquisition need: "+unmet.opt("answers")+" / "+unmet.opt("blocker"));
-        String acquisitionId=runtime.submitReviewedMechanismAcquisition("Repository integration","reviewed-native-repo-chat",rustIndex,
-            rustIndexResult.getString("snapshotDigest"),unmet.getJSONObject("context"));
+        boolean absentCapturePin=false;try{runtime.submitReviewedMechanismAcquisition("Repository integration","reviewed-native-repo-chat",rustIndex,
+            rustIndexResult.getString("snapshotDigest"),unmet.getJSONObject("context"));}
+        catch(SecurityException expected){absentCapturePin=true;}
+        check(absentCapturePin,"Reviewed durable goal could omit its original selected Browser source pin");
+        String acquisitionId=runtime.submitReviewedMechanismAcquisitionSequence("Repository integration","reviewed-native-repo-chat",
+            new JSONArray().put(new JSONObject().put("taskId",rustIndex).put("snapshotDigest",rustIndexResult.getString("snapshotDigest"))),
+            unmet.getJSONObject("context"),new JSONArray().put(capturePin));
         JSONObject acquiredTask=await(work,acquisitionId);
         JSONObject acquisitionResult=acquiredTask.optJSONObject("result");
+        JSONObject retainedLease=runtime.snapshot().getJSONObject("sources").getJSONObject(captureRoot);
+        check("device".equals(retainedLease.opt("kind"))&&captureDigest.equals(retainedLease.opt("revision"))&&
+            acquiredTask.getJSONObject("request").getJSONArray("reviewedGoalProjectPins").getJSONObject(0).getString("sourceRoot").equals(captureRoot)&&
+            acquiredTask.getJSONObject("request").getJSONArray("sourceDependencies").toString().contains(captureRoot)&&
+            !acquiredTask.getJSONObject("request").toString().contains(captureBody),
+            "Durable goal lost the canonical specialist source lease or copied its original body");
         check(ControlRepositoryAcquisition.BULK_GROUND_OPERATION.equals(acquiredTask.opt("operation"))&&acquisitionResult!=null&&
             "asterion.control.repository-concept-acquisition/1".equals(acquisitionResult.opt("schema"))&&
             acquisitionResult.optBoolean("complete")&&!acquisitionResult.optBoolean("objectiveComplete")&&
@@ -649,6 +672,12 @@ public final class ControlRepositoryAcquisitionJniTest {
         alteredCandidate.getJSONObject("reviewedGoalReplay").put("evaluatedModelRevision","unrelated");
         check(ControlReviewedGoalOutcome.classify(alteredCandidate)==ControlReviewedGoalOutcome.State.NONE,
             "A relabelled candidate result could change appraisal or initiative");
+        ControlCognitionRuntime.prepareSpecialistSourceDeletion(context,captureProject,captureId,captureDigest);
+        ControlAssistantMemory.fixtureWithdraw(captureProject,captureId);
+        runtime.recoverPendingDeletions();
+        boolean captureTaskRevoked=false;try{work.task(acquisitionId);}catch(IllegalArgumentException expected){captureTaskRevoked=true;}
+        check(captureTaskRevoked&&!runtime.snapshot().getJSONObject("sources").has(captureRoot),
+            "Deleting the original specialist source left copied goal work or its native lease available");
         boolean repeatedOffer=false;
         try{runtime.submitReviewedMechanismAcquisition("Repository integration","reviewed-native-repo-chat",rustIndex,
             rustIndexResult.getString("snapshotDigest"),unmet.getJSONObject("context"));}

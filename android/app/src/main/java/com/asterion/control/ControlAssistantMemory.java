@@ -236,14 +236,20 @@ final class ControlAssistantMemory {
             try(SQLiteDatabase db=helper.getWritableDatabase()){
                 db.beginTransaction();
                 try{
-                    if(db.delete("project_source",reviewedDigest==null?"id=? AND project=?":"id=? AND project=? AND sha256=?",
-                        reviewedDigest==null?new String[]{id,project}:new String[]{id,project,reviewedDigest})!=1)return false;
+                    String digest;try(Cursor row=db.rawQuery("SELECT sha256 FROM project_source WHERE id=? AND project=?",new String[]{id,project})){
+                        if(!row.moveToFirst())return false;digest=row.getString(0);
+                    }
+                    if(reviewedDigest!=null&&!reviewedDigest.equals(digest))return false;
+                    try{ControlCognitionRuntime.prepareSpecialistSourceDeletion(c,project,id,digest);}
+                    catch(Exception unavailable){throw new IllegalStateException("specialist_source_deletion_not_durable",unavailable);}
+                    if(db.delete("project_source","id=? AND project=? AND sha256=?",new String[]{id,project,digest})!=1)return false;
                     db.delete("project_source_passage","source_id=?",new String[]{id});
                     db.delete("project_source_index","source_id=?",new String[]{id});
-                    db.setTransactionSuccessful();return true;
+                    db.setTransactionSuccessful();
                 }finally{db.endTransaction();}
             }finally{helper.close();}
         }
+        ControlCognitionRuntime.completeSpecialistSourceDeletion();return true;
     }
     private static final class SourceSpan {
         final int ordinal,start,end;
