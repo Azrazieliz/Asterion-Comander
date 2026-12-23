@@ -142,6 +142,13 @@ final class ControlRepositoryEvidence {
                     else if("plugin".equals(kind))binary(facts,seen,root,"gradle_plugin",root,d.getJSONObject("plugin"));
                 }
             }
+            JSONObject androidXml=file.optJSONObject("androidXml");
+            if(androidXml!=null&&Boolean.FALSE.equals(androidXml.opt("manifestMergeObserved"))){
+                JSONArray declarations=androidXml.optJSONArray("declarations");
+                for(int j=0;declarations!=null&&j<declarations.length();j++){
+                    JSONObject declaration=declarations.getJSONObject(j);binary(facts,seen,root,"android_source_declaration",root,declaration);
+                }
+            }
             JSONArray symbols=file.optJSONArray("symbols"),dependencies=unit.optJSONArray("dependencies"),calls=unit.optJSONArray("calls");
             for(int j=0;symbols!=null&&j<symbols.length();j++){
                 JSONObject row=symbols.getJSONObject(j);String name=row.optString("name"),kind=row.optString("kind");
@@ -217,6 +224,13 @@ final class ControlRepositoryEvidence {
                     if(settings!=null)fact(pathFacts.get(path),pathSeen.get(path),root,"candidate_gradle_source_module","hypothesis",module,settings,owner.getString("directory"));
                     if(owner.opt("conventionalSourceSet") instanceof String set&&!set.isBlank()&&Boolean.FALSE.equals(owner.opt("sourceSetResolvedByBuild")))fact(pathFacts.get(path),pathSeen.get(path),root,"candidate_gradle_source_set","hypothesis",module,set);
                     JSONArray builds=owner.optJSONArray("candidateBuildPaths");for(int k=0;builds!=null&&k<builds.length();k++){String build=roots.get(builds.optString(k));if(build!=null)fact(pathFacts.get(path),pathSeen.get(path),root,"candidate_gradle_source_build","hypothesis",module,build);}
+                }continue;
+            }
+            if(java.util.Set.of("android-component-class","android-resource-reference").contains(link.optString("kind"))){
+                binary(pathFacts.get(path),pathSeen.get(path),root,"android_source_reference",root,new JSONObject().put("kind",link.getString("kind")).put("target",target));
+                JSONArray candidates=link.optJSONArray("candidateSymbols");for(int j=0;candidates!=null&&j<candidates.length();j++){
+                    JSONObject candidate=candidates.getJSONObject(j);String other=roots.get(candidate.optString("path"));
+                    if(other!=null&&candidate.opt("symbol") instanceof String symbol&&!symbol.isBlank())fact(pathFacts.get(path),pathSeen.get(path),root,"candidate_android_source_reference","hypothesis",target,other,symbol);
                 }continue;
             }
             if("kotlin-type-reference".equals(link.opt("kind"))){

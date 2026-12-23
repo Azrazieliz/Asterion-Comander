@@ -1174,3 +1174,38 @@ fn kotlin_original_when_branches_and_named_source_arguments_preserve_order(){
     let mut revised=snapshot.clone();revised["revision"]=json!("reconstructed");revised["files"][1]["source"]=proposal["replacementSource"].clone();
     let replay=execute(&revised,target,json!({"mode":"waiting"}));assert_eq!(replay["state"],"repository-computed","{replay}");assert_eq!(replay["result"],"Task: Pending");
 }
+
+#[test]
+fn android_manifest_and_xml_resource_links_use_original_namespaces_and_source_pins(){
+    let snapshot=json!({"repositoryId":"owner/android-manifest-source","revision":"exact","files":[
+        {"path":"settings.gradle.kts","source":"include(\":app\")\n"},
+        {"path":"app/build.gradle.kts","source":"android {\n namespace = \"app.ui\"\n}\n"},
+        {"path":"app/src/main/AndroidManifest.xml","source":r#"<manifest xmlns:a="http://schemas.android.com/apk/res/android"><uses-permission a:name="android.permission.INTERNET"/><application a:theme="@style/AppTheme"><activity a:name=".MainActivity" a:exported="false"><intent-filter><action a:name="android.intent.action.MAIN"/></intent-filter></activity></application></manifest>"#},
+        {"path":"app/src/main/java/MainActivity.kt","source":"package app.ui\nclass MainActivity\n"},
+        {"path":"app/src/main/res/values/styles.xml","source":"<resources><style name=\"AppTheme\"/></resources>"},
+        {"path":"app/src/main/res/layout/main.xml","source":r#"<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/main"><TextView android:text="@string/title"/></LinearLayout>"#}
+    ]});
+    let mut q=json!({"operation":"cognition.engineering.repository.index","snapshot":snapshot,"grant":{"work":2,"memoryBytes":256<<20}});
+    let mut indexed=Value::Null;
+    for _ in 0..100{let r=execute_cancelable(&q,&stop()).unwrap();if r["complete"]==true{indexed=r;break;}q["checkpoint"]=r["checkpoint"].clone();}
+    assert_eq!(indexed["state"],"indexed","{indexed}");
+    let manifest=indexed["units"].as_array().unwrap().iter().find(|r|r["path"]=="app/src/main/AndroidManifest.xml").unwrap();
+    assert_eq!(manifest["file"]["androidXml"]["manifestMergeObserved"],false);
+    assert!(manifest["file"]["androidXml"]["declarations"].as_array().unwrap().iter().any(|r|r["kind"]=="android-component"&&r["className"]==".MainActivity"&&r["exportedDeclared"]=="false"));
+    let links=indexed["links"].as_array().unwrap();
+    assert!(links.iter().any(|r|r["kind"]=="android-component-class"&&r["target"]==".MainActivity"&&r["candidateSymbols"].as_array().is_some_and(|rows|rows.iter().any(|row|row["path"]=="app/src/main/java/MainActivity.kt"))&&r["runtimeBindingEstablished"]==false),"{links:?}");
+    assert!(links.iter().any(|r|r["kind"]=="android-resource-reference"&&r["target"]=="AppTheme"&&r["candidateSymbols"].as_array().is_some_and(|rows|rows.iter().any(|row|row["path"]=="app/src/main/res/values/styles.xml"))));
+    assert!(links.iter().any(|r|r["kind"]=="android-resource-reference"&&r["target"]=="title"&&r["resolution"]=="unresolved"));
+    // Reconstruct a real legacy checkpoint with unresolved XML source pins.
+    let mut q=json!({"operation":"cognition.engineering.repository.index","snapshot":snapshot,"grant":{"work":3,"memoryBytes":256<<20}});
+    let first=execute_cancelable(&q,&stop()).unwrap();let mut prior=first["checkpoint"]["state"].clone();
+    prior["structuralProfile"]=json!(10);
+    for row in prior["manifest"].as_array_mut().unwrap(){if row["language"]=="xml"{row["language"]=json!("unresolved");}}
+    for row in prior["units"].as_array_mut().unwrap(){if row["language"]=="xml"{row["language"]=json!("unresolved");row["status"]=json!("unresolved");row.as_object_mut().unwrap().remove("file");}}
+    prior["snapshotDigest"]=json!(asterion_store::operative::digest("control.engineering.repository-index",&json!({"repositoryId":prior["repositoryId"],"revision":prior["revision"],"files":prior["manifest"]})).unwrap());
+    q["checkpoint"]=json!({"digest":asterion_store::operative::digest("control.engineering.repository-index-checkpoint",&prior).unwrap(),"state":prior});
+    let mut migrated=Value::Null;for _ in 0..100{let r=execute_cancelable(&q,&stop()).unwrap();if r["complete"]==true{migrated=r;break;}q["checkpoint"]=r["checkpoint"].clone();}
+    assert_eq!(migrated["snapshotDigest"],indexed["snapshotDigest"]);assert!(migrated["progress"]["xmlUnitsReindexed"].as_u64().unwrap()>0);assert_eq!(migrated["links"],indexed["links"]);
+    let bad=crate::reasoning::execute_cancelable(&json!({"operation":"reasoning.analyze_source","files":[{"path":"AndroidManifest.xml","source":"<!DOCTYPE manifest SYSTEM \"https://example.invalid/external\"><manifest/>","language":"xml"}]}),&stop());
+    assert!(bad.is_err());
+}

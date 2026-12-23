@@ -14,7 +14,7 @@ final class SourceStructureLookup {
         int dot=name.lastIndexOf('.');
         if(dot<0)return "";
         return switch(name.substring(dot+1).toLowerCase(Locale.ROOT)){
-            case "rs"->"rust";case "java"->"java";case "kt","kts"->"kotlin";case "py","pyw"->"python";
+            case "rs"->"rust";case "java"->"java";case "kt","kts"->"kotlin";case "xml"->"xml";case "py","pyw"->"python";
             case "c","h"->"c";case "cc","cpp","cxx","hpp","hh","hxx"->"cpp";
             case "cs"->"csharp";case "js","mjs","cjs"->"javascript";case "ts","mts","cts"->"typescript";
             default->"";

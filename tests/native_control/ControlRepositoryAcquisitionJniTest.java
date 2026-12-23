@@ -456,11 +456,22 @@ public final class ControlRepositoryAcquisitionJniTest {
         var bundle=source(runtime,"support/Bundle.java","","package android.os; public class Bundle {}");
 
         var coreBuild=source(runtime,"core/build.gradle.kts","","plugins { id(\"org.jetbrains.kotlin.jvm\") }\n");
-        var work=tasks(runtime);String index=runtime.submitRetainedRepository("Repository integration","owner/android-kotlin-app","declared-original",List.of(settings,build,main,core,coreBuild,model,bundle));
+        var manifest=source(runtime,"app/src/main/AndroidManifest.xml","","<manifest xmlns:a=\"http://schemas.android.com/apk/res/android\"><application a:theme=\"@style/AppTheme\"><activity a:name=\".MainActivity\" a:exported=\"false\"/></application></manifest>");
+        var styles=source(runtime,"app/src/main/res/values/styles.xml","","<resources><style name=\"AppTheme\"/></resources>");
+        var work=tasks(runtime);String index=runtime.submitRetainedRepository("Repository integration","owner/android-kotlin-app","declared-original",List.of(settings,build,main,core,coreBuild,model,bundle,manifest,styles));
         JSONObject indexed=await(work,index).getJSONObject("result");
-        check(indexed.getBoolean("complete")&&indexed.getJSONObject("progress").getInt("structuralProfile")==10,"Native Android structure did not finish exact source indexing");
+        check(indexed.getBoolean("complete")&&indexed.getJSONObject("progress").getInt("structuralProfile")==11,"Native Android structure did not finish exact source indexing");
         var reviewed=runtime.reviewedRepository("Repository integration",index,indexed.getString("snapshotDigest"));
         String evidence=reviewed.evidence().toString();
+        check(evidence.contains("android_source_declaration")&&evidence.contains("candidate_android_source_reference"),"Original XML manifest/resources and source class evidence did not reach reviewed Work");
+        boolean manifestClass=false,styleReference=false;
+        JSONArray androidLinks=indexed.getJSONArray("links");for(int i=0;i<androidLinks.length();i++){
+            JSONObject link=androidLinks.getJSONObject(i);
+            if("android-component-class".equals(link.opt("kind"))&&".MainActivity".equals(link.opt("target"))&&!link.getBoolean("runtimeBindingEstablished"))manifestClass=link.getJSONArray("candidateSymbols").toString().contains(main.path());
+            if("android-resource-reference".equals(link.opt("kind"))&&"AppTheme".equals(link.opt("target"))&&!link.getBoolean("resourceSelectionObserved"))styleReference=link.getJSONArray("candidateSymbols").toString().contains(styles.path());
+        }
+        check(manifestClass&&styleReference,"Actual retained Android XML source class or style linkage was not recovered");
+
         check(evidence.contains("gradle_android_setting")&&evidence.contains("gradle_project_dependency")&&evidence.contains("gradle_includes_module"),"Original Gradle module and Android declarations did not reach reviewed Work evidence");
         check(evidence.contains("candidate_gradle_project_build")&&evidence.contains("gradle_project_settings_source"),"Original declared Gradle project dependency did not link to retained build source");
         JSONArray links=indexed.getJSONArray("links");boolean exactModule=false;for(int i=0;i<links.length();i++){JSONObject link=links.getJSONObject(i);if("gradle-project-link".equals(link.opt("kind"))&&"app/build.gradle.kts".equals(link.opt("path"))&&":core".equals(link.opt("target"))&&link.getJSONArray("candidateSourcePaths").toString().contains("core/build.gradle.kts")&&!link.getBoolean("dependencyResolutionObserved"))exactModule=true;}
