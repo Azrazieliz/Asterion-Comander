@@ -41,6 +41,23 @@ final class AssistantSession {
     private String reviewedScope="";
     private String reviewedResearchMessageId="";
     private ReviewedAcquisitionLease reviewedAcquisition;
+    private ReviewedActionLease reviewedAction;
+    record ReviewedActionLease(String project,String conversation,String messageId,long conversationRevision,String actionDigest,
+                               ControlReviewedEvidence.Validation validation,JSONObject nativeContext){
+        boolean current(Context app,JSONObject action){
+            try{return actionDigest.equals(ControlCognitiveTasks.requestSha256(action))&&validation.current()&&
+                ControlCognitionRuntime.get(app).reviewedResearchContextCurrent(project,conversation,nativeContext);}
+            catch(Exception unavailable){return false;}
+        }
+    }
+    ReviewedActionLease reviewedActionLease(AssistantConversation owner,AssistantConversation.Message message,JSONObject action){
+        ReviewedActionLease offer=reviewedAction;
+        if(conversation!=owner||offer==null||!owner.messages.contains(message)||!message.reviewedEvidence||message.visual||
+            !"assistant".equals(message.role)||!"completed".equals(message.state)||message.actionRecord!=null||
+            !offer.messageId().equals(message.id)||offer.conversationRevision()!=owner.revision||!offer.conversation().equals(owner.id)||!offer.project().equals(owner.project)||
+            !reviewedScope.equals(owner.id+"/"+owner.project))return null;
+        try{return offer.actionDigest().equals(ControlCognitiveTasks.requestSha256(action))?offer:null;}catch(Exception invalid){return null;}
+    }
     record ReviewedAcquisitionLease(String project,String conversation,String messageId,
                                     java.util.List<AssistantProjectSelection.RepositoryRef> repositories,
                                     ControlReviewedEvidence.Validation validation,JSONObject nativeContext){
@@ -76,9 +93,12 @@ final class AssistantSession {
             !reviewedScope.equals(owner.id+"/"+owner.project)||!reviewedResearchMessageId.equals(message.id)||reviewedValidation==null||reviewedCognition==null)return null;
         return new ReviewedResearchLease(owner.project,owner.id,message.id,message.reviewedResearchQuery,reviewedValidation,reviewedCognition);
     }
+    void clearReviewedAction(AssistantConversation owner){
+        if(reviewedAction!=null&&owner.id.equals(reviewedAction.conversation()))reviewedAction=null;
+    }
     void clearReviewedContext(AssistantConversation owner){
         owner.savedReviewedContinuation=null;
-        if(reviewedScope.startsWith(owner.id+"/")){reviewedCognition=null;reviewedValidation=null;reviewedScope="";reviewedResearchMessageId="";reviewedAcquisition=null;}
+        if(reviewedScope.startsWith(owner.id+"/")){reviewedCognition=null;reviewedValidation=null;reviewedScope="";reviewedResearchMessageId="";reviewedAcquisition=null;reviewedAction=null;}
     }
 
     private InferenceGate.Request modelImportRequest;
@@ -173,6 +193,7 @@ final class AssistantSession {
             if(restored!=null)owner.replaceDraft(restored);
             save(context);
             if(!persistenceIssue.isEmpty()){owner.pendingReviewedSources=previous;if(restored!=null)owner.replaceDraft(draft);owner.revision++;return false;}
+            clearReviewedAction(owner);
             status=restored==null?"Reviewed browser evidence attached. Nothing sent.":"Original question prepared with reviewed captures. Send when ready.";changed();return true;
         }catch(Exception invalid){owner.pendingReviewedSources=previous;if(restored!=null&&!owner.draft().equals(draft))owner.replaceDraft(draft);return false;}
     }
@@ -212,7 +233,7 @@ final class AssistantSession {
         final AssistantResearchSelection captures=target.researchSelection;
         if(captures!=null&&!BrowserResearchText.PROJECT.equals(target.project))return false;
         String reviewedTurnScope=target.id+"/"+target.project;
-        if(!reviewedTurnScope.equals(reviewedScope)){reviewedCognition=null;reviewedValidation=null;reviewedScope="";reviewedResearchMessageId="";reviewedAcquisition=null;}
+        if(!reviewedTurnScope.equals(reviewedScope)){reviewedCognition=null;reviewedValidation=null;reviewedScope="";reviewedResearchMessageId="";reviewedAcquisition=null;reviewedAction=null;}
         final JSONObject priorReviewed=reviewedCognition;
         final ControlReviewedEvidence.Validation priorValidation=reviewedValidation;
         final boolean retain=ControlAssistantPreferences.saveHistory(app);
@@ -227,7 +248,7 @@ final class AssistantSession {
         try{generation=consumeDraft?target.beginDraft(prompt):target.begin(prompt);}
         catch(SecurityException conflict){status="A pinned source revision conflicts with this selection. Detach or review the pinned sources before sending.";changed();return false;}
         if(generation<0)return false;
-        pendingSourceEvidence=null;reviewedAcquisition=null;
+        pendingSourceEvidence=null;reviewedAcquisition=null;reviewedAction=null;
         String admittedPrompt=consumeDraft?prompt.trim():prompt;
         AssistantConversation.Message response=target.messages.get(target.messages.size()-1);
         response.visual=image!=null;
@@ -321,6 +342,8 @@ final class AssistantSession {
                     if(result==null)result=new JSONObject();
                     ControlCognitivePresentation.Reply reply=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,result);
                     final String nativeSearch=ControlCognitivePresentation.nativeResearchQuery(result);
+                    final JSONObject nativeAction=ControlCognitivePresentation.reviewedOwnerAction(result);
+                    final String actionDigest=nativeAction==null?"":ControlCognitiveTasks.requestSha256(nativeAction);
                     final boolean needsAcquisition=ControlCognitivePresentation.nativeMechanismAcquisitionGoal(result)!=null;
                     final java.util.List<AssistantProjectSelection.RepositoryRef> acquisitionRepositories=
                         reviewedSources==null?java.util.List.of():java.util.List.copyOf(reviewedSources.repositories);
@@ -359,6 +382,8 @@ final class AssistantSession {
                                 target.savedReviewedContinuation=retain?savedCandidate:null;
                                 response.reviewedResearchQuery=nativeSearch==null?"":nativeSearch;
                                 reviewedResearchMessageId=response.reviewedResearchQuery.isEmpty()?"":response.id;
+                                if(!response.visual&&!actionDigest.isEmpty()&&"completed".equals(deliveryState))
+                                    reviewedAction=new ReviewedActionLease(project,target.id,response.id,target.revision,actionDigest,validation,nextContext);
                                 if(needsAcquisition&&!acquisitionRepositories.isEmpty()&&"unresolved".equals(deliveryState))
                                     reviewedAcquisition=new ReviewedAcquisitionLease(project,target.id,response.id,acquisitionRepositories,validation,nextContext);
                             }else reviewedResearchMessageId="";
@@ -716,11 +741,12 @@ final class AssistantSession {
     }
     private boolean canOperate(AssistantConversation owner,AssistantConversation.Message message){
         int index=owner.messages.indexOf(message);
-        return !busy()&&conversation==owner&&index>0&&owner.messages.get(index-1).sourceId.isEmpty()&&
-            message.role.equals("assistant")&&message.state.equals("completed")&&!message.visual;
+        return !busy()&&conversation==owner&&index>0&&(owner.messages.get(index-1).sourceId.isEmpty()||
+            message.reviewedEvidence&&message.actionRecord!=null)&&message.role.equals("assistant")&&message.state.equals("completed")&&!message.visual;
     }
     void authorize(Context context,AssistantConversation owner,AssistantConversation.Message message,JSONObject proposal){
-        if(!canOperate(owner,message)||message.actionRecord!=null)return;
+        final ReviewedActionLease reviewed=message.reviewedEvidence?reviewedActionLease(owner,message,proposal):null;
+        if(busy()||message.actionRecord!=null||(message.reviewedEvidence?reviewed==null:!canOperate(owner,message)))return;
         Context app=context.getApplicationContext();
         AssistantActionRecord initial=new AssistantActionRecord("assistant-"+UUID.randomUUID(),
             proposal.optString("package"),proposal.optString("action"),"submission_pending","outcome_unknown");
@@ -729,12 +755,15 @@ final class AssistantSession {
         if(ControlAssistantPreferences.saveHistory(app)&&!persistenceIssue.isEmpty()){
             message.actionRecord=null;status="Action was not submitted: history could not be saved.";changed();return;
         }
+        if(reviewed!=null&&reviewedAction==reviewed)reviewedAction=null;
         actionBusy=true;owner.revision++;status="Checking signed capability";changed();
         work.execute(()->{
             AssistantActionRecord observed=initial;
             boolean invoking=false;
             try{
+                if(reviewed!=null&&!reviewed.current(app,proposal))throw new SecurityException("reviewed_action_source_revoked");
                 AssistantCapabilities.validate(app,proposal);
+                if(reviewed!=null&&!reviewed.current(app,proposal))throw new SecurityException("reviewed_action_source_revoked");
                 JSONObject request=new JSONObject(proposal.toString()).put("request_id",initial.requestId);
                 invoking=true;
                 JSONObject receipt=AppBridge.invoke(app,request);

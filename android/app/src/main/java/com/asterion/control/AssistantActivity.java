@@ -594,9 +594,10 @@ public final class AssistantActivity extends Activity {
                             if(m.actionRecord.canRequestCancellation()&&!AppBridge.cancellationClaimed(this,m.actionRecord.requestId))
                                 secondary.add(new TurnAction("Cancel app action",()->reviewPartnerCancellation(c,m)));
                             secondary.add(new TurnAction("Interpret receipt",()->interpretReceipt(c,m)));
-                        }else if(!m.visual&&!sourced)try{
+                        }else if(!m.visual&&(!sourced||m.reviewedEvidence))try{
                             JSONObject proposal=m.state.equals("completed")?AssistantCapabilities.proposal(m.text):null;
-                            if(proposal!=null)turn.addView(control("Review proposed action",()->reviewAction(c,m,proposal)));
+                            if(proposal!=null&&(!m.reviewedEvidence||session.reviewedActionLease(c,m,proposal)!=null))
+                                turn.addView(control("Review proposed action",()->reviewAction(c,m,proposal)));
                         }catch(Exception ignored){}
                         if(m.state.equals("completed")||m.state.equals("unresolved"))try{
                             // Source and image prose never gains authority by
@@ -1938,7 +1939,7 @@ public final class AssistantActivity extends Activity {
                                 if(!session.persistenceIssue.isEmpty()){
                                     owner.pendingReviewedSources=prior;owner.pendingSourceId=id;owner.pendingSourceName=name;owner.selectedNativeModel=priorModel;owner.savedReviewedContinuation=priorContinuation;notice("Could not save your selection. Previous attachments were kept.");
                                 }else if(picked==null)session.clearReviewedContext(owner);
-                                else notice("Reviewed model selected for this conversation until you clear it. Sources are rechecked every turn; no default activation.");
+                                else{session.clearReviewedAction(owner);notice("Reviewed model selected for this conversation until you clear it. Sources are rechecked every turn; no default activation.");}
                                 render();composer.requestFocus();
                             }catch(Exception invalid){notice("The exact acquired model could not be selected.");}
                         }).setNegativeButton("Cancel",null).show();
@@ -2319,7 +2320,8 @@ public final class AssistantActivity extends Activity {
             }).show();
     }
     private void reviewAction(AssistantConversation owner,AssistantConversation.Message message,JSONObject proposal){
-        if(!idle()||session.conversation!=owner||message.actionRecord!=null)return;
+        if(!idle()||session.conversation!=owner||message.actionRecord!=null||
+            message.reviewedEvidence&&session.reviewedActionLease(owner,message,proposal)==null)return;
         new AlertDialog.Builder(this).setTitle("Review application action").setMessage(proposal.optString("package")+"\n"+proposal.optString("action")+"\n\n"+proposal.optJSONObject("payload").toString())
             .setNegativeButton("Cancel",null).setPositiveButton("Authorize once",(d,w)->{
                 try{session.authorize(this,owner,message,proposal);}

@@ -72,6 +72,12 @@ final class ControlNativeActions{
         }
         return result;
     }
+    static JSONObject finishReviewedProposal(Context app,ControlCognitiveStore store,JSONObject owner,JSONObject result,ControlNativeCognition.Kernel kernel)throws Exception{
+        if(!ControlCognitivePresentation.directReviewedInvocation(owner,result))return result;
+        JSONObject plan=result.optJSONObject("plan");
+        if("catalog".equals(plan.opt("kind"))&&"capabilities".equals(plan.opt("resource")))return ControlCapabilityReadout.resolve(owner,result,kernel);
+        return result; // No signed partner or action dispatch is simulated here.
+    }
     static JSONObject editSelectedSource(ControlCognitiveStore store,JSONObject owner,ControlNativeCognition.Kernel kernel){
         throw new AssertionError("Unexpected document edit in runtime-only fixture");}
 }''',

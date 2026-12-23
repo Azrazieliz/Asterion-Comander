@@ -912,6 +912,21 @@ public final class ControlCognitivePresentation {
         text.append("\nNothing was executed; the actual outcome still needs authorized action and observation.");
         return inertAnswer(text.toString());
     }
+    static boolean directReviewedInvocation(JSONObject owner,JSONObject result)throws Exception{
+        if(!"awaiting-action".equals(result.opt("state"))||!Boolean.FALSE.equals(result.opt("objectiveComplete")))return false;
+        JSONObject meaning=result.optJSONObject("meaning"),grounding=result.optJSONObject("grounding"),plan=result.optJSONObject("plan");
+        if(meaning==null||grounding==null||plan==null||!"invoke".equals(meaning.opt("act"))||
+            !Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))||meaning.optJSONObject("arguments")==null)return false;
+        String source=ControlNativeCognition.transientSourceIdentity(owner);
+        return source.equals(grounding.opt("utteranceSource"))&&source.equals(meaning.opt("utteranceSource"))&&
+            ControlCognitiveTasks.requestSha256(plan).equals(ControlCognitiveTasks.requestSha256(meaning.getJSONObject("arguments")));
+    }
+    static JSONObject reviewedOwnerAction(JSONObject result){
+        if(!Boolean.TRUE.equals(result.opt("reviewedOwnerActionProposal"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))return null;
+        JSONObject answers=result.optJSONObject("answers");
+        if(reviewableProposal(result,answers)==null)return null;
+        try{return new JSONObject(answers.getJSONObject("action").toString());}catch(Exception invalid){return null;}
+    }
     private static String reviewableProposal(JSONObject result,JSONObject answers){
         if(!INTERACTION.equals(result.opt("schema"))||!"awaiting-action".equals(result.opt("state"))
                 ||!Boolean.FALSE.equals(result.opt("objectiveComplete"))

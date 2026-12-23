@@ -1262,6 +1262,26 @@ public final class ControlCognitionRuntime {
         if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
         nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
         ControlProjectKnowledge.validateReviewedPins(cognition.metadataSnapshot(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
+        // A reviewed source cannot invoke a provider. The exact direct owner
+        // utterance can, however, request a live read-only catalog or a signed
+        // proposal for separate owner review. Recheck all leases around the
+        // local inspection; no provider action is submitted by this route.
+        answer=ControlNativeActions.finishReviewedProposal(app,cognition,request,answer,inspection->{
+            if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
+            nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
+            ControlProjectKnowledge.validateReviewedPins(cognition.metadataSnapshot(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
+            String operation=inspection.optString("operation");
+            if(!java.util.Set.of("ecosystem.discover","ecosystem.capabilities","control.capabilities.read").contains(operation))
+                throw new SecurityException("reviewed_capability_inspection_only");
+            JSONObject observed=execute(inspection);
+            if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
+            nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
+            ControlProjectKnowledge.validateReviewedPins(cognition.metadataSnapshot(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
+            return observed;
+        });
+        if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
+        nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
+        ControlProjectKnowledge.validateReviewedPins(cognition.metadataSnapshot(),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
         if(transitionAdmission.pins().length()>0&&answer.optJSONObject("context")!=null){
             JSONObject retained=answer.getJSONObject("context");JSONArray dependencies=retained.optJSONArray("sourceDependencies");
             boolean all=true;for(int i=0;i<transitionAdmission.pins().length();i++){

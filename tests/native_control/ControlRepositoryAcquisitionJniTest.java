@@ -65,6 +65,16 @@ public final class ControlRepositoryAcquisitionJniTest {
             .put("partition",partition).put("language","en").put("text",literal).put("events",new JSONArray())
             .put("tree",new JSONObject().put("root","objective").put("nodes",new JSONArray().put(entity).put(root)));
     }
+    private static JSONObject alignedCatalog(String id,String verb,String item,String resource,String partition,JSONObject concept)throws Exception{
+        JSONObject row=alignedOperation(id,verb,item,"catalog:"+verb.toLowerCase(java.util.Locale.ROOT),concept,partition);
+        JSONArray nodes=row.getJSONObject("tree").getJSONArray("nodes");
+        JSONObject entity=nodes.getJSONObject(0),root=nodes.getJSONObject(1);
+        entity.put("meaning",resource).put("lexicalMeaning",resource);
+        root.put("lexicalMeaning","catalog").put("meaning",new JSONObject().put("act","invoke")
+            .put("arguments",new JSONObject().put("kind","catalog").put("resource",resource)));
+        root.put("semanticAlignment",new JSONObject().put("/arguments/kind","$lexical").put("/arguments/resource","object"));
+        return row;
+    }
     private static JSONObject alignedGoal(String id,String item,String partition,JSONObject concept)throws Exception{
         return alignedGoal(id,"Achieve",item,"ready","unavailable",partition,concept);
     }
@@ -566,7 +576,10 @@ public final class ControlRepositoryAcquisitionJniTest {
             .put(alignedGoal("goal-held","Beta","selection",buildConcept))
             .put(alignedGoal("positive-goal-fit-a","PrepareGoal","Alpha","valid",false,"fit",buildConcept))
             .put(alignedGoal("positive-goal-fit-b","PrepareGoal","Gamma","valid",false,"fit",buildConcept))
-            .put(alignedGoal("positive-goal-held","PrepareGoal","Beta","valid",false,"selection",buildConcept));
+            .put(alignedGoal("positive-goal-held","PrepareGoal","Beta","valid",false,"selection",buildConcept))
+            .put(alignedCatalog("catalog-fit-a","InventoryView","AvailableAbilities","capabilities","fit",buildConcept))
+            .put(alignedCatalog("catalog-fit-b","SurveyView","QualifiedSkills","skills","fit",buildConcept))
+            .put(alignedCatalog("catalog-held","InventoryView","QualifiedSkills","skills","selection",buildConcept));
         JSONArray retention=new JSONArray().put(new JSONObject().put("id","baseline-retained").put("sourceRoot","independent:retention-language")
             .put("text","Control uses Knowledge.").put("language","en").put("meaning",new JSONObject().put("act","assert")
                 .put("atoms",new JSONArray().put(new JSONObject().put("predicate","use").put("arguments",new JSONArray().put("control").put("knowledge")).put("negative",false)))));
@@ -591,6 +604,12 @@ public final class ControlRepositoryAcquisitionJniTest {
             "beta".equals(ordinaryMechanism.getJSONObject("answers").getJSONObject("result").opt("name"))&&
             !ordinaryMechanism.getJSONObject("answers").getJSONObject("result").getBoolean("ready")&&!ordinaryMechanism.getBoolean("externalEffectsAuthorized"),
             "Ordinary natural instruction did not invoke the actually acquired repository mechanism");
+        JSONObject actualCatalog=runtime.converseReviewedEvidence(new JSONObject(reviewedRequest.toString()).put("text","SurveyView AvailableAbilities.")
+            .put("objectiveId","reviewed-learned-catalog").put("requestId","reviewed-learned-catalog"),ordinaryMechanism.getJSONObject("context"),
+            admitted.evidence(),()->admitted.lease().current()&&integratedModel.current(),false,()->false,integratedModel);
+        check(actualCatalog.getJSONObject("meaning").optBoolean("acquiredInvocation")&&"capabilities".equals(actualCatalog.getJSONObject("plan").opt("resource"))&&
+            "capability-inventory".equals(actualCatalog.getJSONObject("answers").opt("status"))&&actualCatalog.getBoolean("objectiveComplete")&&!actualCatalog.getBoolean("externalEffectsAuthorized"),
+            "Acquired unfamiliar language did not reach actual live capability inventory through the reviewed Chat owner boundary: "+actualCatalog.opt("answers")+" / "+actualCatalog.opt("blocker"));
         boolean absentOffer=false;
         try{runtime.submitReviewedMechanismAcquisition("Repository integration","reviewed-native-repo-chat",rustIndex,
             rustIndexResult.getString("snapshotDigest"),ordinaryMechanism.getJSONObject("context"));}

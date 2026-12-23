@@ -25,6 +25,25 @@ final class ControlNativeActions {
             default:return result;
         }
     }
+    /** Reviewed document/image/Work content never authorizes invocation.
+     * Only the native interpreter's direct owner utterance can request a
+     * live read-only catalog or a signed proposal. No provider is invoked. */
+    static JSONObject finishReviewedProposal(Context app,ControlCognitiveStore store,JSONObject owner,JSONObject result,
+                                              ControlNativeCognition.Kernel inspect)throws Exception{
+        if(!ControlCognitivePresentation.directReviewedInvocation(owner,result))return result;
+        JSONObject plan=result.getJSONObject("plan");
+        if("catalog".equals(plan.opt("kind")))return catalog(store,owner,plan,result,inspect);
+        if("signed-action".equals(plan.opt("kind"))){
+            JSONObject proposed=proposal(app,plan,result,inspect);
+            if(Boolean.TRUE.equals(proposed.opt("authorizationPending"))&&Boolean.FALSE.equals(proposed.opt("providerCompleted"))&&
+                "reviewable-proposal".equals(proposed.getJSONObject("answers").opt("status")))
+                proposed.put("reviewedOwnerActionProposal",true);
+            return proposed;
+        }
+        // Retained computations have their own scoped result provenance.
+        // Do not widen the reviewed route to arbitrary capability dispatch.
+        return result;
+    }
     private static void bindFormalResultScope(JSONObject owner,JSONObject result)throws Exception{
         JSONObject meaning=result.optJSONObject("meaning"),grounding=result.optJSONObject("grounding"),
             context=result.optJSONObject("context"),answers=result.optJSONObject("answers");

@@ -79,6 +79,7 @@ final class ControlNativeCognition {
             .put(q.optString("project","General")).put(required(q,"text")).put(q.optString("language","en")).toString());
     }
     static String sourceIdentity(JSONObject request)throws Exception{return "utterance:"+requestIdentity(request);}
+    static String transientSourceIdentity(JSONObject request)throws Exception{return "transient:"+requestIdentity(request);}
     static TreeSet<String> languageSources(JSONObject model)throws Exception{
         TreeSet<String> sources=new TreeSet<>();
         for(String key:new String[]{"evidence","sourceWorks"}){
@@ -714,7 +715,7 @@ final class ControlNativeCognition {
     static JSONObject runTransient(JSONObject original,JSONObject context,Kernel kernel,java.util.function.BooleanSupplier cancelled,
                                    JSONObject reviewedModel,VolatileAdmission admission)throws Exception{
         JSONObject request=new JSONObject().put("operation","cognition.interact").put("text",required(original,"text"))
-            .put("sourceId","transient:"+requestIdentity(original)).put("objectiveId",original.getString("objectiveId"))
+            .put("sourceId",transientSourceIdentity(original)).put("objectiveId",original.getString("objectiveId"))
             .put("language",original.optString("language","en")).put("requestId",original.getString("requestId"));
         if(context!=null)request.put("knowledge",context.getJSONObject("knowledge")).put("selfModel",context.getJSONObject("selfModel")).put("discourse",context.optJSONObject("discourse"))
                 .put("nativeLearning",context.optJSONObject("nativeLearning"));

@@ -1692,6 +1692,39 @@ fn missing_typed_goal_value_continues_exact_original_owner_objective(){
     assert!(revoked["context"]["discourse"].get("pendingGroundedGoalInput").is_none());
 }
 #[test]
+fn acquired_compositional_invocations_describe_host_arguments_without_authority(){
+    let annotated=|id:&str,verb:&str,item:&str,partition:&str,bad:bool|{
+        let text=format!("{verb} {item}.");let entity=item.to_ascii_lowercase();let end=text.chars().count();let ve=verb.chars().count();
+        let features=json!({"language":"en","number":"singular"});
+        let mut arguments=json!({"kind":"signed-action","partner":entity,"action":"inspect","payload":{"mode":"read-only"}});
+        if bad{arguments["authorizationGranted"]=json!(true);}
+        json!({"id":id,"sourceWork":format!("invocation-observation-{id}"),"sourceRoots":[format!("invocation-original-{id}")],
+            "partition":partition,"language":"en","text":text,"events":[],"tree":{"root":"objective","nodes":[
+            {"id":"entity","category":"entity","features":features,"children":[],"lexeme":format!("invocation-entity:{entity}"),"lemma":item,"language":"en",
+                "lexicalFeatures":features,"lexicalSpan":[ve+1,end-1],"spans":[[ve+1,end-1]],"meaning":entity,"lexicalMeaning":entity},
+            {"id":"objective","category":"utterance","features":features,"children":[{"role":"object","id":"entity"}],
+                "lexeme":format!("invocation-verb:{}",verb.to_lowercase()),"lemma":verb.to_lowercase(),"language":"en","lexicalFeatures":features,
+                "lexicalSpan":[0,ve],"spans":[[0,end]],"meaning":{"act":"invoke","arguments":arguments},
+                "lexicalMeaning":"signed-action","semanticAlignment":{"/arguments/partner":"object","/arguments/kind":"$lexical"}}]}})
+    };
+    let acquire=|bad:bool|{
+        dispatch(json!({"operation":"cognition.language.acquire","observations":[annotated("a","InspectApp","Alpha","fit",bad),
+            annotated("b","ReviewApp","Beta","fit",bad),annotated("held","InspectApp","Beta","selection",bad)],
+            "policy":{"maximumObservations":20,"minimumFitWorks":2,"minimumSelectionWorks":1,"maximumRules":100,"maximumLexemes":100,
+                "costScale":1000,"minimumSelectionExactFraction":1.0,"grammarLimits":{"maximumNodes":512,"maximumStatesPerNode":1000,"maximumCombinations":1000000,"maximumSegments":8,"maximumTextBytes":65536}}})).unwrap()
+    };
+    let model=acquire(false);assert!(model["semanticSelection"].as_array().unwrap().iter().all(|row|row["exact"]==true));
+    let mut q=request("ReviewApp Alpha.","owner/new-invocation");q["model"]=model["model"].clone();
+    let result=finish(q,20000);
+    assert_eq!(result["state"],"awaiting-action","{}",brief(&result));assert_eq!(result["meaning"]["acquiredInvocation"],true);
+    assert_eq!(result["plan"],json!({"kind":"signed-action","partner":"alpha","action":"inspect","payload":{"mode":"read-only"}}));
+    assert_eq!(result["grounding"]["utteranceSource"],"owner/new-invocation");assert_eq!(result["grounding"]["worldEffectsExecuted"],false);assert_eq!(result["objectiveComplete"],false);
+    let mut q=request("ReviewApp Alpha.","owner/authority-not-granted");q["model"]=acquire(true)["model"].clone();
+    let rejected=finish(q,20000);assert_eq!(rejected["state"],"unresolved","{}",brief(&rejected));
+    assert_eq!(rejected["blocker"]["kind"],"invocation");assert_eq!(rejected["grounding"]["worldEffectsExecuted"],false);
+}
+
+#[test]
 fn typed_acquired_source_argument_domains_drive_resumable_unfamiliar_goal_search(){
     let source=json!({"repositoryId":"owner/typed-goal","revision":"original","files":[{"path":"app/Label.java","source":"package app; class Label { static String join(boolean flag,String a,String b){return flag?a+b:b+a;} }"}]});
     let entry=json!({"language":"java","path":"app/Label.java","type":"app.Label","symbol":"join","parameterTypes":["boolean","String","String"]});
