@@ -59,6 +59,24 @@ fn primitive_template(value:&Value,types:&Value)->Result<Value,String>{
     Ok(match value{Value::Array(rows)=>Value::Array(rows.iter().map(|row|primitive_template(row,types)).collect::<Result<_,_>>()?),
         Value::Object(rows)=>Value::Object(rows.iter().map(|(key,row)|Ok((key.clone(),primitive_template(row,types)?))).collect::<Result<_,String>>()?),_=>value.clone()})
 }
+fn insert_qualified(ordered:&mut BTreeMap<String,grammar::Production>,template:Value,result_type:String,requires:BTreeMap<String,String>,roots:BTreeSet<String>)->Result<(),String>{
+    let id=digest("control.engineering.production",&json!({"type":result_type,"template":template,"requires":requires}))?;
+    if let Some(prior)=ordered.get_mut(&id){let mut old=prior.source_roots.iter().cloned().collect::<BTreeSet<_>>();old.extend(roots);prior.source_roots=old.into_iter().collect();}
+    else{ordered.insert(id.clone(),grammar::Production{id,result_type,template,requires,source_roots:roots.into_iter().collect()});}Ok(())
+}
+/// Generalize only the actual lambda body slot in an original compiler-
+/// lowered map. The receiver and named binder are retained verbatim; the
+/// scoped hole's type follows the actual source declaration.
+fn generalize_map(template:&Value,item_kind:&str,body_kind:&str)->Option<(Value,String)>{
+    if template["op"]=="map"{
+        let binder=template["itemName"].as_str()?.to_owned();
+        let mut result=template.clone();result["body"]=json!({"$hole":"__control_original_map_body","type":body_kind,"bind":BTreeMap::from([(binder.clone(),item_kind.to_owned())])});
+        return Some((result,binder));
+    }
+    if template["op"]=="let"{
+        let (body,binder)=generalize_map(&template["body"],item_kind,body_kind)?;let mut result=template.clone();result["body"]=body;return Some((result,binder));
+    }None
+}
 /// Exact source-lowered language primitives preserve their wrapper and
 /// operator together, instead of treating JVM integer semantics as optional.
 /// The owners' observed input terminals remain separate productions.
@@ -70,9 +88,13 @@ fn qualified_primitive_grammar(acquired:&Value,corpus:&Value)->Result<Value,Stri
         let projected=row.get("primitiveResultKind").is_some();let template=if projected{primitive_template(&original["body"],&row["inputTypes"])?}else{original["body"].clone()};
         let result_type=if projected{nonempty(row,"primitiveResultKind")?}else{nonempty(row,"fitTerminalKind")?};
         let mut roots=BTreeSet::from([root]);for root in row["sourceLineage"].as_array().into_iter().flatten(){roots.insert(root.as_str().ok_or("E_PROVENANCE: primitive lineage")?.to_owned());}
-        let id=digest("control.engineering.production",&json!({"type":result_type,"template":template,"requires":{}}))?;
-        if let Some(prior)=ordered.get_mut(&id){let mut old=prior.source_roots.iter().cloned().collect::<BTreeSet<_>>();old.extend(roots);prior.source_roots=old.into_iter().collect();}
-        else{ordered.insert(id.clone(),grammar::Production{id,result_type,template,requires:BTreeMap::new(),source_roots:roots.into_iter().collect()});}
+        insert_qualified(&mut ordered,template.clone(),result_type.clone(),BTreeMap::new(),roots.clone())?;
+        if let (Some(item_kind),Some(body_kind))=(row["primitiveCollectionItemKind"].as_str(),row["primitiveCollectionOutputKind"].as_str()){
+            if let Some((generic,binder))=generalize_map(&template,item_kind,body_kind){
+                insert_qualified(&mut ordered,generic,result_type.clone(),BTreeMap::new(),roots.clone())?;
+                insert_qualified(&mut ordered,json!({"op":"var","name":binder}),item_kind.to_owned(),BTreeMap::from([(binder,item_kind.to_owned())]),roots)?;
+            }
+        }
     }
     result.productions=ordered.into_values().collect();result.functions.clear();result.validate()?;super::encode(&result)
 }
@@ -187,7 +209,12 @@ fn primitive_row(index:usize,grant:&Value,protected:&BTreeSet<&str>,cancel:&Atom
     }
     let projected=super::program(project_primitive(&function["body"],&parameters)?,&BTreeMap::new());
     let projection=digest("control.product.original-primitive-projection",&json!({"closure":closure,"program":projected}))?;
-    Ok(Some(json!({"sourceRoot":format!("primitive-projection:{projection}"),"sourceDigest":digest("control.engineering.source",&projected)?,"sourceLineage":[root,closure],"program":projected,"inputTypes":types,"primitiveResultKind":native_value_kind(linked["originalEntryBinding"]["returnType"].as_str().ok_or("E_TYPE: original primitive return")?)})))
+    let output=linked["originalEntryBinding"]["returnType"].as_str().ok_or("E_TYPE: original primitive return")?;
+    let mut row=json!({"sourceRoot":format!("primitive-projection:{projection}"),"sourceDigest":digest("control.engineering.source",&projected)?,"sourceLineage":[root,closure],"program":projected,"inputTypes":types,"primitiveResultKind":native_value_kind(output)});
+    if let (Some(input),Some(output))=(params.first().and_then(|ty|ty.strip_prefix("List<")?.strip_suffix('>')),output.strip_prefix("List<").and_then(|ty|ty.strip_suffix('>'))){
+        row["primitiveCollectionItemKind"]=json!(native_value_kind(input));row["primitiveCollectionOutputKind"]=json!(native_value_kind(output));
+    }
+    Ok(Some(row))
 }
 fn reference_tier(reference:&Value)->Result<u64,String>{
     match reference.get("tier"){None=>Ok(0),Some(value)=>value.as_u64().ok_or("E_PRODUCT: exact reference admission tier".into())}
@@ -283,7 +310,7 @@ fn binding(q:&Value)->Result<String,String>{
 }
 fn suspended(state:&Value,blocker:Value)->Result<Value,String>{Ok(json!({"state":"suspended","schema":"asterion.control.new-product-construction/1",
     "checkpoint":{"state":state,"digest":digest("control.product.construction-cursor",state)?},"blocker":blocker,
-    "progress":{"component":state["index"],"stage":state["phase"],"completedComponents":state["generated"].as_array().map_or(0,Vec::len),"referenceTier":state["activeReferenceTier"],"referenceIndex":state["referenceIndex"],"sourceWidenings":state["widenings"],"primitiveSeedAttempts":state["primitiveSeedAttempts"],"primitiveSeedOutcome":state["primitiveSeedOutcome"],"candidateRejections":state["rejections"].as_array().map_or(0,Vec::len)},"objectiveComplete":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
+    "progress":{"component":state["index"],"stage":state["phase"],"completedComponents":state["generated"].as_array().map_or(0,Vec::len),"referenceTier":state["activeReferenceTier"],"referenceIndex":state["referenceIndex"],"sourceWidenings":state["widenings"],"primitiveSeedAttempts":state["primitiveSeedAttempts"],"primitiveSeedOutcome":state["primitiveSeedOutcome"],"elementSeedAttempts":state["elementSeedAttempts"],"elementSeedOutcome":state["elementSeedOutcome"],"candidateRejections":state["rejections"].as_array().map_or(0,Vec::len)},"objectiveComplete":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
 fn draft(q:&Value,s:&Value,extra:Option<&Value>)->Result<Value,String>{
     let mut base=q["snapshot"].clone();let rows=base["files"].as_array_mut().ok_or("E_PRODUCT: original source snapshot")?;
     let mut paths=rows.iter().filter_map(|row|row["path"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
@@ -342,6 +369,8 @@ fn result(q:&Value,s:&Value,status:&str)->Result<Value,String>{
 fn child_blocker(result:&Value,reserved:u64)->Value{let mut b=result.get("blocker").or_else(||result.get("reason")).cloned().unwrap_or(Value::Null);include_parent_memory(&mut b,reserved);b}
 fn phase(s:&mut Value,value:&str){s["phase"]=json!(value);if let Some(o)=s.as_object_mut(){o.remove("inner");}}
 fn resume_after_candidate_rejection(state:&mut Value,cursor:Value){
+    let element=state["elementSeedCursor"].take();
+    if element.is_object(){state["elementSearchCursor"]=cursor;phase(state,"element-seed");state["inner"]=element;return;}
     let next_seed=state["primitiveSeedCursor"].take();
     if next_seed.is_object(){state["primitiveSearchCursor"]=cursor;phase(state,"primitive-seed");state["inner"]=next_seed;}
     else{phase(state,"construct");state["inner"]=cursor;}
@@ -424,12 +453,24 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                     state["grammar"]=append_primitive_grammar(&state["grammar"],&qualified)?;
                 }else{state["grammar"]=qualified;}
             }else{state["grammar"]=r["grammar"].clone();}
-            state["corpus"]=json!([]);phase(&mut state,if primitive_mode{"primitive-seed"}else{"construct"});
+            state["corpus"]=json!([]);phase(&mut state,if primitive_mode{"element-seed"}else{"construct"});
             if state["widenSearch"].is_object(){
                 let old=state["widenSearch"].take();
                 let refined=search::refine(&json!({"checkpoint":old,"grammar":state["grammar"]}))?;
                 if primitive_fallback{state["primitiveSearchCursor"]=refined["checkpoint"].clone();}else{state["inner"]=refined["checkpoint"].clone();}
                 state["lastSourceRefinement"]=json!({"sourceExtended":refined["sourceExtended"],"previousRejectedTrialsRevisited":refined["previousRejectedTrialsRevisited"],"previousFitObservationsReplayed":refined["previousFitObservationsReplayed"]});
+            }
+        },
+        "element-seed"=>{
+            let component=component.unwrap();let seed=super::element_fit_search::resume(&state["grammar"],&component["fit"],state.get("inner"),&grant,cancel)?;
+            state["elementSeedOutcome"]=seed["state"].clone();state["elementSeedAttempts"]=seed["attempted"].clone();
+            if seed["state"]=="suspended"{state["inner"]=seed["checkpoint"].clone();return suspended(&state,child_blocker(&seed,reserve));}
+            let prior=state["elementSearchCursor"].take();let prior=if prior.is_object(){prior}else{state["primitiveSearchCursor"].take()};
+            if seed["state"]=="seed"{
+                phase(&mut state,"construct");let cursor=if prior.is_object(){prior}else{search::start_search(&json!({"operation":"cognition.engineering.construct","grammar":state["grammar"],"observations":component["fit"],"grant":grant}),false)?};
+                state["elementSeedCursor"]=seed["checkpoint"].clone();state["inner"]=search::prioritize_primitive_seed(&cursor,&seed)?;
+            }else{
+                phase(&mut state,"primitive-seed");if prior.is_object(){state["primitiveSearchCursor"]=prior;}
             }
         },
         "primitive-seed"=>{
@@ -506,12 +547,12 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             }
             let mut generated=json!({"component":component["id"],"source":state["proposed"],"candidateProgram":state["candidate"]["program"],"trainingRoots":roots,
                 "linkedProgramDigest":state["linked"]["programDigest"],"selectionReceipt":r,"independentFinalEvaluationPending":true,
-                "referenceAdmission":{"admitted":state["referenceIndex"],"reviewedTotal":component["references"].as_array().map_or(0,Vec::len),"tier":state["activeReferenceTier"],"widenings":state["widenings"],"lastSourceRefinement":state["lastSourceRefinement"],"primitiveSourcesAdmitted":state["primitiveIndex"].as_u64().unwrap_or(0),"primitiveSeedAttempts":state["primitiveSeedAttempts"].as_u64().unwrap_or(0)}});
+                "referenceAdmission":{"admitted":state["referenceIndex"],"reviewedTotal":component["references"].as_array().map_or(0,Vec::len),"tier":state["activeReferenceTier"],"widenings":state["widenings"],"lastSourceRefinement":state["lastSourceRefinement"],"primitiveSourcesAdmitted":state["primitiveIndex"].as_u64().unwrap_or(0),"primitiveSeedAttempts":state["primitiveSeedAttempts"].as_u64().unwrap_or(0),"elementSeedAttempts":state["elementSeedAttempts"].as_u64().unwrap_or(0),"elementSeedOutcome":state["elementSeedOutcome"]}});
             if state["primitiveFallbackAdmitted"]==true{generated["referenceAdmission"]["independentPrimitiveFallback"]=primitive_identity();}
             if state["primitiveIndex"].as_u64().unwrap_or(0)>BASE_PRIMITIVES as u64{generated["referenceAdmission"]["originalCollectionVocabulary"]=collection_identity();}
             state["generated"].as_array_mut().unwrap().push(generated);
-            let next=index+1;state["index"]=json!(next);state["referenceIndex"]=json!(0);state["primitiveIndex"]=json!(0);state["primitiveFallbackAdmitted"]=json!(false);state["targetInputProjectionsAdmitted"]=json!(false);state["primitiveSeedAttempts"]=json!(0);state["activeReferenceTier"]=json!(0);state["tierStartExpanded"]=json!(0);state["tierSchedulingWork"]=json!(0);state["widenings"]=json!(0);state["corpus"]=json!([]);state["linkedDependencies"]=json!([]);
-            for key in ["candidate","proposed","linked","grammar","searchCursor","widenSearch","lastSourceRefinement","primitiveSeedCursor","primitiveSearchCursor","primitivePriorityGrammar"]{state.as_object_mut().unwrap().remove(key);}
+            let next=index+1;state["index"]=json!(next);state["referenceIndex"]=json!(0);state["primitiveIndex"]=json!(0);state["primitiveFallbackAdmitted"]=json!(false);state["targetInputProjectionsAdmitted"]=json!(false);state["primitiveSeedAttempts"]=json!(0);state["elementSeedAttempts"]=json!(0);state["elementSeedOutcome"]=Value::Null;state["activeReferenceTier"]=json!(0);state["tierStartExpanded"]=json!(0);state["tierSchedulingWork"]=json!(0);state["widenings"]=json!(0);state["corpus"]=json!([]);state["linkedDependencies"]=json!([]);
+            for key in ["candidate","proposed","linked","grammar","searchCursor","widenSearch","lastSourceRefinement","primitiveSeedCursor","primitiveSearchCursor","primitivePriorityGrammar","elementSeedCursor","elementSearchCursor"]{state.as_object_mut().unwrap().remove(key);}
             if next>=components.len(){state["index"]=json!(0);phase(&mut state,"final-candidate");}else{phase(&mut state,"references");}
         },
         "final-candidate"=>{

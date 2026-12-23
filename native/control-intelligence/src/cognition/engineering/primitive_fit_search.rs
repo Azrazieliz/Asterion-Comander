@@ -17,6 +17,11 @@ fn substitute(value:&Value,holes:&BTreeMap<String,Value>)->Result<Value,String>{
     Ok(match value{Value::Array(rows)=>Value::Array(rows.iter().map(|row|substitute(row,holes)).collect::<Result<_,_>>()?),
         Value::Object(rows)=>Value::Object(rows.iter().map(|(key,row)|Ok((key.clone(),substitute(row,holes)?))).collect::<Result<_,String>>()?),_=>value.clone()})
 }
+fn scoped_hole(value:&Value)->bool{
+    if grammar::hole(value).is_some(){return value["bind"].as_object().is_some_and(|o|!o.is_empty());}
+    if value["op"]=="const"{return false;}
+    match value{Value::Array(rows)=>rows.iter().any(scoped_hole),Value::Object(rows)=>rows.values().any(scoped_hole),_=>false}
+}
 fn partitions(total:usize,n:usize)->Vec<Vec<usize>>{
     if n==0{return if total==0{vec![vec![]]}else{vec![]};}
     if total<n{return vec![];}let mut out=vec![];for first in 1..=total-n+1{for mut tail in partitions(total-first,n-1){tail.insert(0,first);out.push(tail);}}out
@@ -107,7 +112,7 @@ pub(super) fn resume(grammar_value:&Value,fit_value:&Value,checkpoint:Option<&Va
         if resident>memory/2{return Ok(json!({"state":"suspended","checkpoint":seal(&s)?,"attempted":s.attempted,"cost":s.cost,"blocker":{"kind":"memory","minimumMemoryBytes":resident.saturating_mul(2).saturating_add(1<<20)}}));}
         if s.production>=grammar.productions.len(){s.cost+=1;s.production=0;s.partition=0;s.positions.clear();continue;}
         let p=&grammar.productions[s.production];let mut hole_types=BTreeMap::new();grammar::holes(&p.template,&mut hole_types)?;
-        if !p.requires.is_empty()||hole_types.len()>4||(!collection_values&&(p.result_type=="array"||hole_types.values().any(|kind|kind=="array"))){s.production+=1;s.partition=0;s.positions.clear();continue;}
+        if !p.requires.is_empty()||scoped_hole(&p.template)||hole_types.len()>4||(!collection_values&&(p.result_type=="array"||hole_types.values().any(|kind|kind=="array"))){s.production+=1;s.partition=0;s.positions.clear();continue;}
         let splits=partitions(s.cost-1,hole_types.len());if s.partition>=splits.len(){s.production+=1;s.partition=0;s.positions.clear();continue;}
         let choices=hole_types.values().zip(&splits[s.partition]).map(|(kind,cost)|s.terms.iter().enumerate().filter(|(_,term)|term.cost==*cost&&analysis::compatible(kind,&term.kind)).map(|(i,_)|i).collect::<Vec<_>>()).collect::<Vec<_>>();
         if choices.iter().any(Vec::is_empty){s.partition+=1;s.positions.clear();continue;}

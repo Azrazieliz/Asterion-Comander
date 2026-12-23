@@ -26,6 +26,7 @@ mod repository_components;
 mod product_workshop_bridge;
 mod product_outline;
 mod primitive_fit_search;
+mod element_fit_search;
 pub(crate) mod repository_learning;
 pub(crate) mod repository_grounding;
 mod python_backend;

@@ -1606,3 +1606,29 @@ fn greenfield_constructor_composes_original_typed_collection_transformations(){
         }q["checkpoint"]=r["checkpoint"].clone();
     }panic!("original collection construction did not settle");
 }
+
+#[test]
+fn original_element_correspondence_constructs_a_new_scoped_lambda_expression(){
+    let original="Transform each original state count independently.";
+    let snapshot=json!({"repositoryId":"owner/element-product","revision":"exact","files":[{"path":"README.md","source":"No reusable implementation."}]});
+    let ob=|id:&str,part:&str,values:Vec<i32>,delta:i32|{let output=values.iter().map(|v|v*v+delta).collect::<Vec<_>>();
+        json!({"id":id,"sourceRoot":id,"partition":part,"input":{"values":values,"delta":delta},"output":output})};
+    let component=json!({"id":"1","path":"src/main/kotlin/Transform.kt","package":"app","name":"transform","requirementIds":["transform"],
+        "fit":[ob("element-fit-one","fit",vec![-2,3,7],2),ob("element-fit-two","fit",vec![0,4,-3],3)],
+        "selection":[ob("element-selection","evaluation",vec![8,2,-5],-1)],"evaluation":[ob("element-final","evaluation",vec![4,7,-2,7],2)],"references":[]});
+    let mut q=json!({"operation":"cognition.engineering.product.design","originalObjective":original,"snapshot":snapshot,
+        "requirements":[{"id":"transform","sourceRoot":"original-idea","sourceSpan":[0,original.len()],"text":original,"kind":"responsibility"}],"components":[component],"grant":{"steps":256,"work":1000,"memoryBytes":256<<20}});
+    let design=execute_cancelable(&q,&stop()).unwrap();
+    q["operation"]=json!("cognition.engineering.product.construct");q["ownerApprovedDesign"]=json!(true);q["designDigest"]=design["designDigest"].clone();
+    for _ in 0..800{
+        let r=execute_cancelable(&q,&stop()).unwrap();
+        if r["complete"]==true{
+            assert_eq!(r["state"],"new-components-independently-assessed","{r}");
+            let component=&r["completedComponents"][0];let source=component["source"]["source"].as_str().unwrap();
+            assert!(source.contains(".map")&&source.contains('*')&&source.contains("List<Int>"),"{source}");
+            assert_eq!(component["referenceAdmission"]["elementSeedOutcome"],"seed");assert!(component["referenceAdmission"]["elementSeedAttempts"].as_u64().unwrap()>0);
+            assert_eq!(r["finalAssessments"][0]["relinkedSourceReceipt"]["passed"],true);
+            return;
+        }q["checkpoint"]=r["checkpoint"].clone();
+    }panic!("original elementwise scoped synthesis did not settle");
+}
