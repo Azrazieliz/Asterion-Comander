@@ -33,9 +33,24 @@ pub(super) fn definitions(source:&str,t:&[Token],p:&BTreeMap<usize,usize>,ns:&Na
         if meta["classKind"]!="data"||meta["constructorSyntaxComplete"]!=true||meta["supertypeSyntaxComplete"]!=true||
             meta["typeParameters"].as_array().is_none_or(|rows|!rows.is_empty())||
             meta["supertypes"].as_array().is_none_or(|rows|!rows.is_empty()){continue;}
-        // No user-defined constructor body, init expression or custom accessor
-        // is evaluated as a pure value record.
-        if symbol.body.is_some_and(|open|word(t,open+1)!="}"){continue;}
+        // Permit an original data class body containing only explicitly
+        // declared ordinary methods. No property initializer, init block,
+        // accessor, nested type, delegation or constructor side effect can
+        // enter this value lane. Reached method bodies are lowered separately.
+        let mut members=vec![];let mut body_admitted=true;
+        if let Some(open)=symbol.body{
+            let Some(&close)=p.get(&open)else{continue;};let mut at=open+1;
+            while at<close{
+                check(cancel)?;if word(t,at)==";"{at+=1;continue;}
+                let mut fun=at;while matches!(word(t,fun),"public"|"private"|"internal"){fun+=1;}
+                if word(t,fun)!="fun"{body_admitted=false;break;}
+                let Some((decl,next))=signature(t,p,fun,true)else{body_admitted=false;break;};
+                if next<=at||next>close||!decl.sig.as_ref().is_some_and(|sig|sig.admitted){body_admitted=false;break;}
+                members.push(json!({"funToken":fun,"name":decl.name,"nameStartByte":t[decl.index].byte}));
+                at=next;
+            }
+        }
+        if !body_admitted{continue;}
         if !annotations(t,p,symbol.start,ns).is_empty(){continue;}
         let Some(parameters)=meta["primaryConstructorParameters"].as_array().filter(|v|!v.is_empty())else{continue;};
         let mut fields=vec![];let mut seen=BTreeSet::new();let mut valid=true;
@@ -49,7 +64,7 @@ pub(super) fn definitions(source:&str,t:&[Token],p:&BTreeMap<usize,usize>,ns:&Na
         let qualified=if ns.package.is_empty(){symbol.name.clone()}else{format!("{}.{}",ns.package,symbol.name)};
         let imports=ns.imports.iter().map(|(target,alias,wildcard)|json!({"target":target,"alias":alias,"wildcard":wildcard})).collect::<Vec<_>>();
         result.push(json!({"qualifiedName":qualified,"symbol":symbol.id,"sourceName":symbol.name,"path":path,"sourceSha256":sha,"package":ns.package,
-            "imports":imports,"fields":fields,"constructorStartByte":t[symbol.start].byte,"constructorEndByte":t[symbol.end].end,"immutableValueConstructor":true,"compilerBindingEstablished":false}));
+            "imports":imports,"fields":fields,"memberFunctions":members,"constructorStartByte":t[symbol.start].byte,"constructorEndByte":t[symbol.end].end,"immutableValueConstructor":true,"compilerBindingEstablished":false}));
     }
     Ok(result)
 }

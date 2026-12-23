@@ -128,6 +128,10 @@ final class ControlRepositoryAcquisition {
         validateCurrent(store,request);
         return parent;
     }
+    static JSONObject hydrateProductSourceIndex(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
+        if(!PRODUCT_DESIGN_OPERATION.equals(request.opt("operation")))throw new SecurityException("invalid_product_source_index_operation");
+        return requireIndex(tasks,store,request.getString("indexedFromTaskId"),request.getString("retainedIndexDigest")).getJSONObject("result");
+    }
     static JSONObject productWorkshopRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,String objective,String workshopDigest)throws Exception{
         if(!workshopDigest.matches("[0-9a-f]{64}")||objective.isBlank())throw new SecurityException("invalid_product_workshop_identity");
         JSONObject prior=requireIndex(tasks,store,indexId,digest).getJSONObject("request"),request=new JSONObject();
@@ -445,6 +449,7 @@ final class ControlRepositoryAcquisition {
     }
     static void validateContractCurrent(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
         validateProductConstructionCurrent(tasks,store,request);
+        if(PRODUCT_DESIGN_OPERATION.equals(request.opt("operation")))hydrateProductSourceIndex(tasks,store,request);
         if(ASSEMBLY_OPERATION.equals(request.opt("operation"))){hydrateAssembly(tasks,store,request);return;}
         if(!request.has("contractTaskId"))return;
         if(!REPAIR_OPERATION.equals(request.opt("operation")))throw new SecurityException("Invalid contract-derived objective");

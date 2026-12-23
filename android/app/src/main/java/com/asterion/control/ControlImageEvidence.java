@@ -43,6 +43,18 @@ final class ControlImageEvidence {
     }
     static JSONObject source(String pin,int originalWidth,int originalHeight,int width,int height,
                              ControlImageMeasurements.Result measured,ControlVisualTextLines.Result recognition)throws Exception{
+        return source(pin,originalWidth,originalHeight,width,height,measured,recognition,null);
+    }
+    static String iconSummary(ControlVisualIconRecognition.Result result){
+        if(result==null)return "";
+        StringBuilder text=new StringBuilder("Local visual interface-symbol hypotheses (not verified actions):");
+        if(!result.resourceAdmitted())return "Local visual symbol recognition unavailable within current phone resources.";
+        if(result.icons().isEmpty())return "No independently calibrated interface-symbol candidates admitted.";
+        for(var icon:result.icons())text.append("\n• ").append(icon.label().replace('|','/')).append(" · sample bounds (").append(icon.left()).append(',').append(icon.top()).append(")–(").append(icon.right()).append(',').append(icon.bottom()).append(')');
+        return text.toString();
+    }
+    static JSONObject source(String pin,int originalWidth,int originalHeight,int width,int height,
+                             ControlImageMeasurements.Result measured,ControlVisualTextLines.Result recognition,ControlVisualIconRecognition.Result icons)throws Exception{
         if(measured==null||width<1||height<1||width>originalWidth||height>originalHeight)throw new IllegalArgumentException("invalid_measured_frame");
         String root="reviewed-image:"+pin,body=ControlImageMeasurements.bindFrameEvidence(measured.evidence(),pin)+"\n"+measured.answer();
         JSONArray facts=new JSONArray().put(observed(root,"width","width",new JSONArray().put(root).put(originalWidth)))
@@ -123,6 +135,40 @@ final class ControlImageEvidence {
                 // Inferred text is a hypothesis; the fact above only attests
                 // the recognizer produced this candidate, not its truth.
                 JSONObject hypothesis=observed(root,"ocr-hypothesis:"+ordinal,"image_text_hypothesis",new JSONArray().put(entity).put(line.tentative()));hypothesis.put("epistemic","hypothesis");facts.put(hypothesis);
+            }
+        }
+        if(icons!=null){
+            body+="\n"+iconSummary(icons);relation(facts,root,"local_visual_symbol_resource_admitted",root,icons.resourceAdmitted());
+            relation(facts,root,"local_visual_symbol_proposals",root,icons.proposals(),icons.inspected());
+            var c=icons.calibration();if(c!=null){
+                if(!icons.revision().matches("[0-9a-f]{64}"))throw new IllegalArgumentException("invalid_visual_symbol_model_revision");
+                relation(facts,root,"local_visual_symbol_model_revision",root,icons.revision());
+                relation(facts,root,"local_visual_symbol_original_style_evaluation",root,c.classes(),c.fit(),c.calibrationExamples(),c.evaluationExamples(),c.evaluationAccepted(),c.evaluationCorrect(),c.evaluationWrong());
+            }
+            int ordinal=0;for(var icon:icons.icons()){
+                if(icon.left()<0||icon.top()<0||icon.right()>width||icon.bottom()>height||icon.left()>=icon.right()||icon.top()>=icon.bottom())throw new IllegalArgumentException("invalid_visual_symbol_extent");
+                String entity=root+":visual-symbol:"+(++ordinal);
+                relation(facts,root,"image_interface_symbol_candidate",root,entity);
+                relation(facts,root,"image_visual_symbol_candidate_label",entity,icon.label());
+                relation(facts,root,"image_visual_symbol_bounds",entity,icon.left(),icon.top(),icon.right(),icon.bottom());
+                relation(facts,root,"image_visual_symbol_support",entity,icon.distance(),icon.margin(),icon.foreground());
+                JSONObject hypothesis=observed(root,"visual-symbol-hypothesis:"+ordinal,"image_symbol_identity_hypothesis",new JSONArray().put(entity).put(icon.label()));
+                hypothesis.put("epistemic","hypothesis");facts.put(hypothesis);
+                // Combine actual symbol and OCR regions geometrically. A
+                // neighboring text candidate is not proof of a button action.
+                if(recognition!=null){int lineIndex=0;
+                    for(var line:recognition.lines()){lineIndex++;
+                        int verticalOverlap=Math.max(0,Math.min(icon.bottom(),line.bottom())-Math.max(icon.top(),line.top()));
+                        int distance=Math.max(0,Math.max(icon.left(),line.left())-Math.min(icon.right(),line.right()));
+                        int scale=Math.max(icon.bottom()-icon.top(),line.bottom()-line.top());
+                        if(verticalOverlap*2>=Math.min(icon.bottom()-icon.top(),line.bottom()-line.top())&&distance<=scale*3){
+                            String lineEntity=root+":ocr-line:"+lineIndex;
+                            relation(facts,root,"image_symbol_text_horizontal_alignment",entity,lineEntity,distance,verticalOverlap);
+                            if(icon.right()<=line.left())relation(facts,root,"left_of",entity,lineEntity);
+                            else if(line.right()<=icon.left())relation(facts,root,"left_of",lineEntity,entity);
+                        }
+                    }
+                }
             }
         }
         return new JSONObject().put("sourceRoot",root).put("sourceRevision",pin)

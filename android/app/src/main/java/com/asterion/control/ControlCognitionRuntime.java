@@ -124,6 +124,10 @@ public final class ControlCognitionRuntime {
                 ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);
                 ControlRepositoryAcquisition.validateContractCurrent(tasks,cognition,request);validateReviewedGoalProjectPins(request);
                 request.put("snapshot",ControlRepositoryAcquisition.hydrate(tasks,cognition,request));
+                if(ControlRepositoryAcquisition.PRODUCT_DESIGN_OPERATION.equals(operation)){
+                    if(request.has("reviewedSourceIndex"))throw new SecurityException("product_source_index_must_be_host_loaded");
+                    request.put("reviewedSourceIndex",ControlRepositoryAcquisition.hydrateProductSourceIndex(tasks,cognition,request));
+                }
                 if(ControlRepositoryAcquisition.ASSEMBLY_OPERATION.equals(operation)){
                     if(request.has("maintenance"))throw new SecurityException("retained_maintenance_report_must_be_host_loaded");
                     request.put("maintenance",ControlRepositoryAcquisition.hydrateAssembly(tasks,cognition,request));
@@ -1051,7 +1055,7 @@ public final class ControlCognitionRuntime {
             ControlCorpusAcquisition.validateCurrent(cognition,request);
         }
         if(ControlRepositoryAcquisition.retained(request)){
-            if(!repositoryAuthority||request.has("snapshot")||request.has("maintenance"))throw new SecurityException("retained_repository_requires_owner_admission");
+            if(!repositoryAuthority||request.has("snapshot")||request.has("maintenance")||request.has("reviewedSourceIndex"))throw new SecurityException("retained_repository_requires_owner_admission");
             ControlRepositoryAcquisition.validateCurrent(cognition,request);
             ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);
             ControlRepositoryAcquisition.validateContractCurrent(tasks,cognition,request);validateReviewedGoalProjectPins(request);

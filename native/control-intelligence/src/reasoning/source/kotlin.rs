@@ -179,10 +179,10 @@ pub(super) fn analyze(source:&str,path:&str,revision:Option<&Value>,memory:u64,c
     }
     let imports=ns.imports.iter().map(|(target,alias,wildcard)|json!({"target":target,"alias":alias,"wildcard":wildcard})).collect::<Vec<_>>();
     let data_classes=records::definitions(source,&t,&p,&ns,path,&asterion_store::persistence::hash(source.as_bytes()),cancel)?;
-    Ok((json!({"path":path,"language":"kotlin","source_sha256":asterion_store::persistence::hash(source.as_bytes()),"revision_claim":revision,"lines":source.lines().count(),"tokens":t.len(),"symbols":rows,"kotlinNamespace":{"package":ns.package,"imports":imports,"compilerBindingEstablished":false},"kotlinSemanticProfile":6,"kotlinTypeReferences":references,"kotlinDataClasses":data_classes,"parser":"native Kotlin token/owned declaration and signature analysis","lexicalOnly":false,"semanticQualification":false}),calls,deps))
+    Ok((json!({"path":path,"language":"kotlin","source_sha256":asterion_store::persistence::hash(source.as_bytes()),"revision_claim":revision,"lines":source.lines().count(),"tokens":t.len(),"symbols":rows,"kotlinNamespace":{"package":ns.package,"imports":imports,"compilerBindingEstablished":false},"kotlinSemanticProfile":7,"kotlinTypeReferences":references,"kotlinDataClasses":data_classes,"parser":"native Kotlin token/owned declaration and signature analysis","lexicalOnly":false,"semanticQualification":false}),calls,deps))
 }
 #[derive(Clone)]struct Unit<'a>{path:String,sha:String,source:&'a str,ns:Namespace}
-#[derive(Clone)]struct Function{unit:usize,decl:Decl,id:String}
+#[derive(Clone)]struct Function{unit:usize,decl:Decl,id:String,receiver:Option<String>}
 #[derive(Clone)]struct Expr{ty:Ty,code:Value}
 impl Expr{fn new(ty:Ty,code:Value)->Self{Self{ty,code}}fn expect(self,ty:Ty)->Result<Value,String>{if ty.accepts(&self.ty){Ok(self.code)}else{Err("E_TYPE: Kotlin source value type mismatch".into())}}}
 fn constant(value:Value)->Value{json!({"op":"const","value":value})}
@@ -230,7 +230,7 @@ impl<'a> Linker<'a>{
     fn construct(&mut self,caller:usize,target:&str,args:&[Expr],names:&[Option<String>])->Result<Option<Expr>,String>{
         let unit=self.functions[caller].unit;
         let Some(def)=self.records.select(&self.units[unit].ns,target)?.cloned()else{return Ok(None);};
-        if self.functions.iter().any(|f|f.decl.name==def.symbol&&self.units[f.unit].ns.package==def.ns.package){return Err("E_SCOPE: Kotlin constructor and source callable require overload resolution".into());}
+        if self.functions.iter().any(|f|f.receiver.is_none()&&f.decl.name==def.symbol&&self.units[f.unit].ns.package==def.ns.package){return Err("E_SCOPE: Kotlin constructor and source callable require overload resolution".into());}
         let ty=self.records.type_for(&def)?;
         let Ty::Record{fields,..}=&ty else{return Err("E_INTEGRITY: record type resolution".into());};
         let order=argument_order(fields,names).ok_or("E_TYPE: Kotlin data-class value constructor argument names")?;
@@ -250,11 +250,20 @@ impl<'a> Linker<'a>{
         let unit=&self.units[f.unit];let source=unit.source;let need=(source.len()as u64).saturating_mul(64);if self.resident.saturating_add(need)>self.memory{return Err("E_RESOURCE: reached Kotlin source syntax memory admission".into());}
         let t=tokens(source,"kotlin",self.cancel)?;if sig.end>t.len()||sig.body>=sig.end{return Err("E_INVARIANT: Kotlin function source span changed".into());}
         self.resident=self.resident.saturating_add(need);
-        let env=sig.params.iter().map(|(name,ty)|(name.clone(),Expr::new(ty.clone(),json!({"op":"var","name":name})))).collect();
+        let mut env:BTreeMap<String,Expr>=sig.params.iter().map(|(name,ty)|(name.clone(),Expr::new(ty.clone(),json!({"op":"var","name":name})))).collect();
+        let mut parameters=sig.params.iter().map(|(name,_)|name.clone()).collect::<Vec<_>>();
+        if let Some(owner)=&f.receiver{
+            let receiver=self.records.resolve(&self.units[f.unit].ns,&Ty::Named(owner.clone()))?;
+            let Ty::Record{fields,..}=&receiver else{return Err("E_TYPE: Kotlin member receiver must be an admitted immutable data class".into());};
+            let mut receiver_name="__asterion_receiver".to_owned();while parameters.contains(&receiver_name)||fields.iter().any(|(name,_)|name==&receiver_name){receiver_name.push('_');}
+            receiver.record_names(&mut self.used_records);let value=json!({"op":"var","name":receiver_name});
+            for(name,ty)in fields{env.entry(name.clone()).or_insert_with(||Expr::new(ty.clone(),json!({"op":"get","value":value,"path":format!("/{name}")})));}
+            env.insert("this".into(),Expr::new(receiver.clone(),value));parameters.insert(0,receiver_name);
+        }
         let mut parser=Parser{linker:self,idx,t:&t,source,at:sig.body,end:sig.end};
         let expr=if sig.block{parser.sequence(env,true,0)?}else{parser.expr(&env,0,0)?};if parser.at!=sig.end{return Err("E_UNSUPPORTED: unparsed Kotlin source function body".into());}
         if sig.result.as_ref().is_some_and(|ty|!ty.accepts(&expr.ty)){return Err("E_TYPE: Kotlin declared return type mismatch".into());}
-        let ty=sig.result.clone().unwrap_or_else(||expr.ty.clone());ty.record_names(&mut self.used_records);let function=json!({"parameters":sig.params.iter().map(|(name,_)|name).collect::<Vec<_>>(),"body":expr.code});
+        let ty=sig.result.clone().unwrap_or_else(||expr.ty.clone());ty.record_names(&mut self.used_records);let function=json!({"parameters":parameters,"body":expr.code});
         self.resident=self.resident.saturating_sub(need).saturating_add(resident_bytes(&function)?.saturating_mul(4));
         if self.resident>self.memory{return Err("E_RESOURCE: Kotlin reached program memory admission".into());}
         self.compiled.insert(f.id,function);self.types.insert(idx,ty.clone());self.active.remove(&idx);self.reached.insert(idx);Ok(ty)
@@ -288,6 +297,37 @@ impl<'a> Linker<'a>{
             for arg in args{let id=self.unique()?;bindings.push(json!({"name":id,"value":arg.code}));values.push(json!({"op":"var","name":id}));}
         }else{values=args.into_iter().map(|arg|arg.code).collect();}
         let call=json!({"op":"call","name":name,"args":order.into_iter().map(|index|values[index].clone()).collect::<Vec<_>>()});
+        Ok(Expr::new(ty,if bindings.is_empty(){call}else{json!({"op":"let","bindings":bindings,"body":call})}))
+    }
+    fn member_exists(&self,receiver:&Ty,name:&str)->bool{
+        matches!(receiver,Ty::Record{qualified,..} if self.functions.iter().any(|f|f.receiver.as_ref()==Some(qualified)&&f.decl.name==name))
+    }
+    fn member_call(&mut self,caller:usize,receiver:Expr,target:&str,args:Vec<Expr>,names:&[Option<String>])->Result<Expr,String>{
+        let Ty::Record{qualified,..}=&receiver.ty else{return Err("E_TYPE: Kotlin method receiver".into());};
+        let mut matched=vec![];let mut exact=vec![];
+        for(i,f)in self.functions.iter().enumerate(){
+            if f.receiver.as_ref()!=Some(qualified)||f.decl.name!=target{continue;}
+            let raw=f.decl.sig.as_ref().ok_or("E_SCOPE: original member signature")?;
+            if !raw.admitted{return Err("E_SCOPE: unresolved original Kotlin member semantics".into());}
+            if raw.private&&self.functions[caller].receiver.as_ref()!=Some(qualified){continue;}
+            let sig=self.resolved_signature(f.unit,raw)?;
+            let Some(order)=argument_order(&sig.params,names)else{continue;};
+            if sig.params.iter().zip(&order).all(|((_,ty),&index)|ty.accepts(&args[index].ty)){
+                matched.push(i);if sig.params.iter().zip(&order).all(|((_,ty),&index)|ty==&args[index].ty){exact.push(i);}
+            }
+        }
+        if !exact.is_empty(){matched=exact;}if matched.len()!=1{return Err(format!("E_DEPENDENCY: exact Kotlin member {qualified}.{target} missing or ambiguous"));}
+        let idx=matched[0];let ty=self.compile(idx)?;let f=&self.functions[idx];let from=&self.functions[caller];
+        self.routes.push(json!({"fromPath":self.units[from.unit].path,"fromSymbol":from.decl.name,"originalCall":target,
+            "targetPath":self.units[f.unit].path,"targetSymbol":f.decl.name,"qualifiedSymbol":f.id,"receiverOwner":qualified}));
+        let name=f.id.clone();let sig=f.decl.sig.as_ref().ok_or(UNSUPPORTED)?;
+        let order=argument_order(&sig.params,names).ok_or("E_SCOPE: Kotlin original member arguments changed")?;
+        let mut bindings=vec![];let mut values=vec![];
+        let receiver_value=if names.iter().any(Option::is_some){let id=self.unique()?;bindings.push(json!({"name":id,"value":receiver.code}));json!({"op":"var","name":id})}else{receiver.code};
+        if names.iter().any(Option::is_some){for arg in args{let id=self.unique()?;bindings.push(json!({"name":id,"value":arg.code}));values.push(json!({"op":"var","name":id}));}}
+        else{values=args.into_iter().map(|arg|arg.code).collect();}
+        let mut operands=vec![receiver_value];operands.extend(order.into_iter().map(|index|values[index].clone()));
+        let call=json!({"op":"call","name":name,"args":operands});
         Ok(Expr::new(ty,if bindings.is_empty(){call}else{json!({"op":"let","bindings":bindings,"body":call})}))
     }
     fn standard_extension(&self,idx:usize,method:&str,package:&str)->Result<(),String>{
@@ -412,6 +452,9 @@ impl Parser<'_,'_>{
                 if args.iter().any(|arg|!item.accepts(&arg.ty)){return Err("E_TYPE: Kotlin collection element type mismatch".into());}
                 return Ok(Expr::new(Ty::List(Box::new(item)),json!({"op":"array","items":args.into_iter().map(|arg|arg.code).collect::<Vec<_>>()})));
             }
+            if let Some(receiver)=env.get("this").filter(|value|self.linker.member_exists(&value.ty,&id)){
+                return self.linker.member_call(self.idx,receiver.clone(),&id,args,&names);
+            }
             if let Some(record)=self.linker.construct(self.idx,&id,&args,&names)?{return Ok(record);}
             return self.linker.call(self.idx,&id,args,&names);}
         env.get(&id).cloned().ok_or_else(||format!("E_SCOPE: Kotlin unbound source value {id}"))
@@ -465,10 +508,20 @@ impl Parser<'_,'_>{
                         _=>return Err("E_UNSUPPORTED: Kotlin List operation not admitted".into()),
                     }
                 },
-                Ty::Record{fields,..}=>{
-                    if self.peek()=="("{return Err("E_UNSUPPORTED: Kotlin data-class method dispatch".into());}
-                    let (_,field)=fields.iter().find(|(name,_)|name==&method).ok_or("E_SCOPE: original Kotlin record property not declared")?;
-                    (field.clone(),json!({"op":"get","value":var.clone(),"path":format!("/{method}")}))
+                Ty::Record{ref fields,..}=>{
+                    if self.take("("){
+                        let mut args=vec![];let mut names=vec![];
+                        if !self.take(")"){loop{
+                            let named=self.t.get(self.at).is_some_and(|tok|tok.identifier)&&word(self.t,self.at+1)=="="&&word(self.t,self.at+2)!="=";
+                            let name=if named{let name=self.ident()?;self.must("=")?;Some(name)}else{None};
+                            names.push(name);args.push(self.expr(env,0,depth+1)?);if self.take(")"){break;}self.must(",")?;if self.take(")"){break;}
+                        }}
+                        let called=self.linker.member_call(self.idx,Expr::new(base.clone(),var.clone()),&method,args,&names)?;
+                        (called.ty,called.code)
+                    }else{
+                        let (_,field)=fields.iter().find(|(name,_)|name==&method).ok_or("E_SCOPE: original Kotlin record property not declared")?;
+                        (field.clone(),json!({"op":"get","value":var.clone(),"path":format!("/{method}")}))
+                    }
                 },
                 _=>return Err("E_UNSUPPORTED: Kotlin member receiver type".into()),
             };
@@ -545,14 +598,26 @@ pub(crate) fn import(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             t.iter().enumerate().any(|(i,tok)|matches!(tok.word.as_str(),"class"|"interface"|"object"|"typealias")&&(Ty::parse(word(&t,i+1)).is_some()||word(&t,i+1)=="List")){
             return Err("E_SCOPE: Kotlin built-in value type ownership shadowed in selected source".into());
         }
-        let defs=records::definitions(source,&t,&p,&ns,&source_path,&sha,cancel)?;resident=resident.saturating_add(resident_bytes(&json!(defs))?.saturating_mul(4));record_defs.extend(defs);let unit=units.len();for d in declarations(&t,&p){if !d.top{continue;}let id=format!("kotlin:{}:{}:{}",source_path,t[d.index].byte,d.name);functions.push(Function{unit,decl:d,id});}
+        let defs=records::definitions(source,&t,&p,&ns,&source_path,&sha,cancel)?;resident=resident.saturating_add(resident_bytes(&json!(defs))?.saturating_mul(4));let unit=units.len();
+        for definition in &defs{let owner=nonempty(definition,"qualifiedName")?;
+            for member in definition["memberFunctions"].as_array().into_iter().flatten(){
+                let at=member["funToken"].as_u64().ok_or("E_SOURCE: original member token")?as usize;
+                let(mut d,_)=signature(&t,&p,at,true).ok_or("E_SOURCE: original member signature")?;
+                if member["name"].as_str()!=Some(d.name.as_str())||!d.sig.as_ref().is_some_and(|sig|sig.admitted){return Err("E_REVISION: original data class method declaration changed".into());}d.top=false;
+                let id=format!("kotlin:{}:{}:{}",source_path,t[d.index].byte,d.name);functions.push(Function{unit,decl:d,id,receiver:Some(owner.clone())});
+            }
+        }
+        record_defs.extend(defs);
+        for d in declarations(&t,&p){if !d.top{continue;}let id=format!("kotlin:{}:{}:{}",source_path,t[d.index].byte,d.name);functions.push(Function{unit,decl:d,id,receiver:None});}
         resident=resident.saturating_add((t.len()as u64).saturating_mul(4));if resident>memory{return Err("E_RESOURCE: Kotlin declarations memory admission".into());}units.push(Unit{path:source_path,sha,source,ns});
     }
-    manifest.sort_by_key(|row|row["path"].as_str().unwrap_or("").to_owned());let selected=functions.iter().enumerate().filter(|(_,f)|units[f.unit].path==path&&f.decl.name==symbol_name&&f.decl.sig.as_ref().is_some_and(|sig|sig.admitted&&sig.params.iter().map(|(_,ty)|ty.clone()).eq(params.iter().cloned()))).map(|(i,_)|i).collect::<Vec<_>>();
+    manifest.sort_by_key(|row|row["path"].as_str().unwrap_or("").to_owned());let selected=functions.iter().enumerate().filter(|(_,f)|f.receiver.is_none()&&units[f.unit].path==path&&f.decl.name==symbol_name&&f.decl.sig.as_ref().is_some_and(|sig|sig.admitted&&sig.params.iter().map(|(_,ty)|ty.clone()).eq(params.iter().cloned()))).map(|(i,_)|i).collect::<Vec<_>>();
     if selected.len()!=1{return Err("E_SCOPE: unique exact admitted Kotlin source entry required".into());}let root=selected[0];let f=functions[root].clone();let raw_sig=f.decl.sig.as_ref().unwrap().clone();let mut linker=Linker{units,functions,records:records::Catalog::from_definitions(record_defs.into_iter())?,used_records:BTreeSet::new(),compiled:BTreeMap::new(),types:BTreeMap::new(),active:BTreeSet::new(),reached:BTreeSet::new(),routes:vec![],memory,resident,serial:0,cancel};
-    let sig=linker.resolved_signature(f.unit,&raw_sig)?;let declaration_bindings=linker.functions.iter().map(|f|{let u=&linker.units[f.unit];let sig=f.decl.sig.as_ref();json!({"path":u.path,"sourceSha256":u.sha,"symbol":f.decl.name,"qualified":if u.ns.package.is_empty(){f.decl.name.clone()}else{format!("{}.{}",u.ns.package,f.decl.name)},"private":sig.is_some_and(|s|s.private),"admitted":sig.is_some_and(|s|s.admitted),"parameterTypes":sig.map(|s|s.params.iter().map(|(_,ty)|ty.name()).collect::<Vec<_>>()),"parameters":sig.map(|s|s.params.iter().map(|(name,ty)|json!({"name":name,"type":ty.name()})).collect::<Vec<_>>())})}).collect::<Vec<_>>();
+    let sig=linker.resolved_signature(f.unit,&raw_sig)?;let declaration_bindings=linker.functions.iter().map(|f|{let u=&linker.units[f.unit];let sig=f.decl.sig.as_ref();json!({"path":u.path,"sourceSha256":u.sha,"symbol":f.decl.name,"qualified":if u.ns.package.is_empty(){f.decl.name.clone()}else{format!("{}.{}",u.ns.package,f.decl.name)},"receiverOwner":f.receiver,"private":sig.is_some_and(|s|s.private),"admitted":sig.is_some_and(|s|s.admitted),"parameterTypes":sig.map(|s|s.params.iter().map(|(_,ty)|ty.name()).collect::<Vec<_>>()),"parameters":sig.map(|s|s.params.iter().map(|(name,ty)|json!({"name":name,"type":ty.name()})).collect::<Vec<_>>())})}).collect::<Vec<_>>();
     if linker.resident.saturating_add(resident_bytes(&json!(declaration_bindings))?.saturating_mul(4))>memory{return Err("E_RESOURCE: Kotlin declaration binding catalog admission".into());}
-    let result=linker.compile(root)?;let reached=linker.reached.iter().map(|&i|{let f=&linker.functions[i];let u=&linker.units[f.unit];let raw=f.decl.sig.as_ref().ok_or(UNSUPPORTED)?;let resolved=linker.resolved_signature(f.unit,raw)?;Ok(json!({"path":u.path,"sourceSha256":u.sha,"symbol":f.decl.name,"qualifiedSymbol":f.id,"package":u.ns.package,"parameterTypes":raw.params.iter().map(|(_,ty)|ty.name()).collect::<Vec<_>>(),"returnType":linker.types[&i].name(),"resolvedValueTypes":{"parameters":resolved.params.iter().map(|(_,ty)|ty.clone()).collect::<Vec<_>>(),"return":linker.types[&i]}}))}).collect::<Result<Vec<_>,String>>()?;
+    let result=linker.compile(root)?;let reached=linker.reached.iter().map(|&i|{let f=&linker.functions[i];let u=&linker.units[f.unit];let raw=f.decl.sig.as_ref().ok_or(UNSUPPORTED)?;let resolved=linker.resolved_signature(f.unit,raw)?;let mut parameters=resolved.params.iter().map(|(_,ty)|ty.clone()).collect::<Vec<_>>();
+        if let Some(owner)=&f.receiver{parameters.insert(0,linker.records.resolve(&u.ns,&Ty::Named(owner.clone()))?);}
+        Ok(json!({"path":u.path,"sourceSha256":u.sha,"symbol":f.decl.name,"qualifiedSymbol":f.id,"package":u.ns.package,"parameterTypes":raw.params.iter().map(|(_,ty)|ty.name()).collect::<Vec<_>>(),"receiverOwner":f.receiver,"private":raw.private,"returnType":linker.types[&i].name(),"resolvedValueTypes":{"parameters":parameters,"return":linker.types[&i]}}))}).collect::<Result<Vec<_>,String>>()?;
     let mut closure_units=linker.reached.iter().map(|&i|linker.functions[i].unit).collect::<BTreeSet<_>>();
     let mut record_bindings=vec![];
     for qualified in &linker.used_records{

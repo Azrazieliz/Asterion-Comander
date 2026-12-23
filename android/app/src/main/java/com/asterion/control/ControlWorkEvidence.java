@@ -404,6 +404,20 @@ final class ControlWorkEvidence {
                 observedArguments(facts,root,"work_draft_source_revision",new JSONArray().put(root).put(change.getString("path")).put(change.getString("afterSha256")));
             }
         }
+        if(ControlRepositoryAcquisition.PRODUCT_CONSTRUCTION_OPERATION.equals(request.opt("operation"))&&
+            "asterion.control.new-product-construction/1".equals(result.opt("schema"))&&"new-components-independently-assessed".equals(result.opt("state"))&&
+            Boolean.FALSE.equals(result.opt("originalSnapshotModified"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("generalEngineeringQualified"))){
+            JSONArray components=result.getJSONArray("completedComponents"),checks=result.getJSONArray("finalAssessments");
+            observed(facts,root,"work_product_constructed_components",components.length());
+            observed(facts,root,"work_product_independently_assessed_components",checks.length());
+            observed(facts,root,"work_draft_revision",result.getString("isolatedRevision"));
+            observed(facts,root,"work_product_draft_identity",result.getString("isolatedSnapshotDigest"));
+            observed(facts,root,"work_general_engineering_qualified",false);
+            for(int i=0;i<components.length();i++){
+                JSONObject source=components.getJSONObject(i).getJSONObject("source");
+                observedArguments(facts,root,"work_product_new_source",new JSONArray().put(root).put(source.getString("path")).put(source.getString("sha256")));
+            }
+        }
         if(Boolean.FALSE.equals(result.opt("publicationAuthorized")))observed(facts,root,"work_publication_authorized",false);
         if(answers!=null&&answers.optJSONObject("acquisitionObjective")!=null)observed(facts,root,"work_acquisition_objective",answers.getJSONObject("acquisitionObjective"));
         boolean transition=transitionCandidate(request,result);

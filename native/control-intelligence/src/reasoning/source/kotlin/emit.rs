@@ -5,7 +5,7 @@ use super::*;
 #[derive(Clone)]struct Rendered{ty:Ty,text:String}
 impl Rendered{fn expect(self,ty:Ty)->Result<String,String>{if ty.accepts(&self.ty){Ok(self.text)}else{Err("E_TYPE: Kotlin reconstruction value type mismatch".into())}}}
 fn kotlin_string(value:&str)->Result<String,String>{let mut out=String::from("\"");for c in value.chars(){match c{'"'=>out.push_str("\\\""),'\\'=>out.push_str("\\\\"),'$'=>out.push_str("\\$"),'\n'=>out.push_str("\\n"),'\r'=>out.push_str("\\r"),'\t'=>out.push_str("\\t"),'\x08'=>out.push_str("\\b"),c if c.is_control()=>return Err(UNSUPPORTED.into()),_=>out.push(c)}}out.push('"');Ok(out)}
-struct NewRoute{qualified:String,types:Vec<Ty>,result:Ty,function:Value}
+struct NewRoute{qualified:String,member:bool,types:Vec<Ty>,result:Ty,function:Value}
 struct Emitter<'a>{program:&'a Value,original:&'a Value,entry:&'a Value,new_routes:Option<&'a BTreeMap<String,NewRoute>>,new_records:&'a [Ty],params:BTreeMap<String,Ty>,stack:BTreeSet<String>,prefix:String,serial:u64}
 fn wrapped(node:&Value)->Option<&Value>{
     if node["op"]!="let"{return None;}let bindings=node["bindings"].as_array()?;if bindings.len()!=1{return None;}
@@ -29,11 +29,24 @@ impl Emitter<'_>{
                 !route.types.iter().zip(args).all(|(expected,provided)|expected.accepts(&provided.ty)){
                 return Err("E_SCOPE: new Kotlin source dependency does not match the independently linked function".into());
             }
-            return Ok(Some(Rendered{ty:route.result.clone(),text:format!("{}({})",route.qualified,args.iter().map(|value|value.text.as_str()).collect::<Vec<_>>().join(", "))}));
+            let text=if route.member{
+                let receiver=args.first().ok_or("E_TYPE: Kotlin new source member receiver")?;
+                format!("({}).{}({})",receiver.text,route.qualified,args.iter().skip(1).map(|value|value.text.as_str()).collect::<Vec<_>>().join(", "))
+            }else{format!("{}({})",route.qualified,args.iter().map(|value|value.text.as_str()).collect::<Vec<_>>().join(", "))};
+            return Ok(Some(Rendered{ty:route.result.clone(),text}));
         }
         if self.original["program"]["functions"].get(name)!=self.program["functions"].get(name){return Ok(None);}
         let Some(symbol)=self.original["resolvedSymbols"].as_array().into_iter().flatten().find(|row|row["qualifiedSymbol"]==name)else{return Ok(None);};
         if symbol["path"]==self.entry["path"]&&symbol["symbol"]==self.entry["symbol"]&&symbol["parameterTypes"]==self.entry["parameterTypes"]{return Ok(None);}
+        if symbol["receiverOwner"].is_string(){
+            let types=symbol["resolvedValueTypes"]["parameters"].as_array().filter(|v|v.len()==args.len()).ok_or(UNSUPPORTED)?;
+            if symbol["private"]==true||!types.iter().zip(args).all(|(ty,actual)|serde_json::from_value::<Ty>(ty.clone()).is_ok_and(|expected|expected.accepts(&actual.ty))){return Err("E_SCOPE: Kotlin original member receiver or access changed".into());}
+            let method=nonempty(symbol,"symbol")?;if !identifier(&method){return Err(UNSUPPORTED.into());}
+            let route_exists=self.original["dependencyRoutes"].as_array().into_iter().flatten().any(|r|r["fromPath"]==self.entry["path"]&&r["fromSymbol"]==self.entry["symbol"]&&r["qualifiedSymbol"]==name&&r["receiverOwner"]==symbol["receiverOwner"]);
+            if !route_exists{return Err("E_SCOPE: original Kotlin member call route not established".into());}
+            let ty=serde_json::from_value::<Ty>(symbol["resolvedValueTypes"]["return"].clone()).map_err(|e|e.to_string())?;
+            return Ok(Some(Rendered{ty,text:format!("({}).{}({})",args[0].text,method,args.iter().skip(1).map(|v|v.text.as_str()).collect::<Vec<_>>().join(", "))}));
+        }
         let types=symbol["parameterTypes"].as_array().filter(|v|v.len()==args.len()).ok_or(UNSUPPORTED)?;
         if !args.iter().zip(types).enumerate().all(|(index,(value,ty))|symbol["resolvedValueTypes"]["parameters"].get(index).cloned().and_then(|ty|serde_json::from_value::<Ty>(ty).ok()).or_else(||ty.as_str().and_then(Ty::parse)).is_some_and(|ty|ty.accepts(&value.ty))){return Err("E_SCOPE: original Kotlin helper input type changed".into());}
         let routes=self.original["dependencyRoutes"].as_array().into_iter().flatten().filter(|r|r["fromPath"]==self.entry["path"]&&r["fromSymbol"]==self.entry["symbol"]&&r["qualifiedSymbol"]==name).filter_map(|r|r["originalCall"].as_str()).collect::<BTreeSet<_>>();
@@ -269,13 +282,15 @@ pub(crate) fn emit_new(declaration:&Value,program_value:&Value,linked_dependenci
             if program_value["functions"].get(&name)!=Some(body){continue;}
             let package=symbol["package"].as_str().ok_or("E_SOURCE: linked Kotlin package")?;
             let symbol_name=nonempty(symbol,"symbol")?;
-            let route=if package.is_empty(){symbol_name}else{format!("{package}.{symbol_name}")};
+            let member=symbol["receiverOwner"].is_string();
+            if member&&symbol["private"]==true{continue;}
+            let route=if member||package.is_empty(){symbol_name}else{format!("{package}.{symbol_name}")};
             if !qualified(&route){return Err("E_SOURCE: linked Kotlin route identity".into());}
             let types=symbol["resolvedValueTypes"]["parameters"].as_array().ok_or("E_TYPE: owned dependency parameter types")?
                 .iter().map(|v|serde_json::from_value::<Ty>(v.clone()).map_err(|e|e.to_string())).collect::<Result<Vec<_>,_>>()?;
             let result:Ty=serde_json::from_value(symbol["resolvedValueTypes"]["return"].clone()).map_err(|e|e.to_string())?;
-            if let Some(previous)=routes.get(&name){let previous:&NewRoute=previous;if previous.function!=*body||previous.qualified!=route{return Err("E_SOURCE: ambiguous new Kotlin dependency identity".into());}}
-            else{routes.insert(name,NewRoute{qualified:route,types,result,function:body.clone()});}
+            if let Some(previous)=routes.get(&name){let previous:&NewRoute=previous;if previous.function!=*body||previous.qualified!=route||previous.member!=member{return Err("E_SOURCE: ambiguous new Kotlin dependency identity".into());}}
+            else{routes.insert(name,NewRoute{qualified:route,member,types,result,function:body.clone()});}
         }
     }
     let original=Value::Null;let entry=json!({"language":"kotlin","path":path,"symbol":function,"parameterTypes":parameters.iter().map(|p|p["type"].clone()).collect::<Vec<_>>()});

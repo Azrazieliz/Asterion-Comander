@@ -92,6 +92,44 @@ final class ControlVisualGlyphModel {
         for(Sample row:evaluation){check(cancelled);String identity=identity(row);if(fitFeatures.contains(identity)||selectionFeatures.contains(identity)||!seen.add(identity))continue;checked++;Candidate c=nearest(fit,row.feature,cancelled);Limits l=limits.get(c.label);if(l!=null&&c.distance<=l.maxDistance&&c.margin>=l.minMargin){accepted++;if(row.label.equals(c.label))correct++;else wrong++;}}
         return new ControlVisualGlyphModel(fit,limits,new Calibration(limits.size(),fit.size(),selectionCount,checked,accepted,correct,wrong));
     }
+    /** Portable owner-trained raster classifier. The same matcher and
+     * independent evidence thresholds are used by training and phone serving. */
+    static float[] quantized(float[] features){
+        float[] out=features.clone();for(int i=0;i<out.length;i++)out[i]=Math.round(out[i]*127f)/127f;return out;
+    }
+    void write(java.io.DataOutputStream out)throws java.io.IOException{
+        write(out,false);
+    }
+    void write(java.io.DataOutputStream out,boolean quantize)throws java.io.IOException{
+        out.writeUTF(quantize?"control-local-supervised-glyph/2-int8":"control-local-supervised-glyph/1");out.writeUTF(revision);out.writeInt(fit.size());
+        for(Sample row:fit){out.writeUTF(row.label);out.writeUTF(row.source);for(float v:row.feature){if(quantize){int n=Math.round(v*127f);if(v!=n/127f)throw new java.io.IOException("untrained_visual_quantization");out.writeByte(n);}else out.writeFloat(v);}}
+        out.writeInt(limits.size());for(var entry:new java.util.TreeMap<>(limits).entrySet()){
+            Limits row=entry.getValue();out.writeUTF(entry.getKey());out.writeDouble(row.maxDistance);out.writeDouble(row.minMargin);out.writeInt(row.correct);out.writeInt(row.total);
+        }
+        out.writeInt(calibration.classes);out.writeInt(calibration.fit);out.writeInt(calibration.calibrationExamples);out.writeInt(calibration.evaluationExamples);
+        out.writeInt(calibration.evaluationAccepted);out.writeInt(calibration.evaluationCorrect);out.writeInt(calibration.evaluationWrong);
+    }
+    static ControlVisualGlyphModel read(java.io.DataInputStream in,long memory,BooleanSupplier cancelled)throws java.io.IOException,InterruptedException{
+        String schema=in.readUTF();boolean quantized="control-local-supervised-glyph/2-int8".equals(schema);
+        if(!quantized&&!"control-local-supervised-glyph/1".equals(schema))throw new java.io.IOException("visual_model_schema");
+        String revision=in.readUTF();int count=in.readInt();
+        if(count<1||(long)count*(FEATURES*8L+1024)>memory)throw new java.io.IOException("visual_model_memory_admission");
+        var samples=new ArrayList<Sample>(count);var labels=new java.util.HashSet<String>();
+        for(int i=0;i<count;i++){check(cancelled);String label=in.readUTF(),source=in.readUTF();float[] f=new float[FEATURES];
+            for(int j=0;j<f.length;j++){f[j]=quantized?in.readByte()/127f:in.readFloat();if(!Float.isFinite(f[j])||f[j]<-1||f[j]>1)throw new java.io.IOException("invalid_visual_model_feature");}
+            samples.add(new Sample(label,f,source));labels.add(label);
+        }
+        int n=in.readInt();if(n<1||n>labels.size())throw new java.io.IOException("visual_model_class_count");
+        var limits=new HashMap<String,Limits>();for(int i=0;i<n;i++){check(cancelled);String label=in.readUTF();double distance=in.readDouble(),margin=in.readDouble();int correct=in.readInt(),total=in.readInt();
+            if(!labels.contains(label)||!Double.isFinite(distance)||distance<0||!Double.isFinite(margin)||margin<=0||correct<1||total<correct||
+                limits.put(label,new Limits(distance,margin,correct,total))!=null)throw new java.io.IOException("invalid_visual_model_calibration");
+        }
+        Calibration calibration=new Calibration(in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readInt());
+        if(calibration.classes!=n||calibration.fit!=count||calibration.calibrationExamples<1||calibration.evaluationExamples<1||
+            calibration.evaluationAccepted<0||calibration.evaluationAccepted>calibration.evaluationExamples||calibration.evaluationCorrect<0||
+            calibration.evaluationWrong<0||calibration.evaluationCorrect+calibration.evaluationWrong!=calibration.evaluationAccepted||in.read()!=-1)throw new java.io.IOException("visual_model_evaluation_receipt");
+        var result=new ControlVisualGlyphModel(samples,limits,calibration);if(!revision.equals(result.revision))throw new java.io.IOException("visual_model_revision_changed");return result;
+    }
     Candidate recognize(float[] feature,BooleanSupplier cancelled)throws InterruptedException{
         if(feature.length!=FEATURES)throw new IllegalArgumentException("visual_feature_shape");Candidate c=nearest(fit,feature,cancelled);Limits l=limits.get(c.label);
         return new Candidate(c.label,c.distance,c.margin,l!=null&&c.distance<=l.maxDistance&&c.margin>=l.minMargin);

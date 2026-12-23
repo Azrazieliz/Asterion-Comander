@@ -414,10 +414,12 @@ final class ControlReviewedEvidence {
             addProject(BrowserResearchText.PROJECT,selected.ids.get(i),selected.digests.get(i),"browser-capture","","");
     }
     void image(OnDeviceVisionImage frame,ControlImageMeasurements.Result measured)throws Exception{image(frame,measured,null);}
-    void image(OnDeviceVisionImage frame,ControlImageMeasurements.Result measured,ControlVisualTextLines.Result recognition)throws Exception{
+    void image(OnDeviceVisionImage frame,ControlImageMeasurements.Result measured,ControlVisualTextLines.Result recognition)throws Exception{image(frame,measured,recognition,null);}
+    void image(OnDeviceVisionImage frame,ControlImageMeasurements.Result measured,ControlVisualTextLines.Result recognition,ControlVisualIconRecognition.Result icons)throws Exception{
         imageSummary=measured.answer();if(recognition!=null&&recognition.hasCandidates())imageSummary+="\n\n"+ControlImageEvidence.recognitionSummary(recognition);
+        if(icons!=null&&!icons.icons().isEmpty())imageSummary+="\n\n"+ControlImageEvidence.iconSummary(icons);
         imageEvidence=ControlImageMeasurements.bindFrameEvidence(measured.evidence(),frame.sha256);
-        JSONObject reviewed=ControlImageEvidence.source(frame.sha256,frame.originalWidth,frame.originalHeight,frame.width,frame.height,measured,recognition);
+        JSONObject reviewed=ControlImageEvidence.source(frame.sha256,frame.originalWidth,frame.originalHeight,frame.width,frame.height,measured,recognition,icons);
         if(!roots.add(reviewed.getString("sourceRoot")))throw new SecurityException("duplicate_reviewed_image");
         sources.put(reviewed);
     }

@@ -482,7 +482,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         var styles=source(runtime,"app/src/main/res/values/styles.xml","","<resources><style name=\"AppTheme\"/></resources>");
         var work=tasks(runtime);String index=runtime.submitRetainedRepository("Repository integration","owner/android-kotlin-app","declared-original",List.of(settings,build,main,core,coreBuild,model,bundle,manifest,styles));
         JSONObject indexed=await(work,index).getJSONObject("result");
-        check(indexed.getBoolean("complete")&&indexed.getJSONObject("progress").getInt("structuralProfile")==12,"Native Android structure did not finish exact source indexing");
+        check(indexed.getBoolean("complete")&&indexed.getJSONObject("progress").getInt("structuralProfile")==13,"Native Android structure did not finish exact source indexing");
         var reviewed=runtime.reviewedRepository("Repository integration",index,indexed.getString("snapshotDigest"));
         String evidence=reviewed.evidence().toString();
         check(evidence.contains("android_source_declaration")&&evidence.contains("candidate_android_source_reference"),"Original XML manifest/resources and source class evidence did not reach reviewed Work");
@@ -701,11 +701,24 @@ public final class ControlRepositoryAcquisitionJniTest {
         String output=System.getenv("CONTROL_JNI_PRODUCT_OUTPUT");if(output!=null&&!output.isBlank())Files.writeString(java.nio.file.Path.of(output),constructed.toString());
 
     }
+    private static void retainedKotlinMembers(ControlCognitionRuntime runtime)throws Exception{
+        var state=source(runtime,"src/main/kotlin/core/DownloadState.kt","","package app.core\ndata class DownloadState(val count: Int, val ready: Boolean) {\n fun advance(delta: Int): DownloadState = DownloadState(count + delta, ready)\n fun label(): String = if (ready) \"Ready\" else \"Waiting\"\n fun summary(delta: Int): String = advance(delta).label()\n}\n");
+        var entrySource=source(runtime,"src/main/kotlin/ui/Queue.kt","","package app.ui\nimport app.core.DownloadState\nfun next(state: DownloadState, delta: Int): String = state.advance(delta).summary(1)\n");
+        ControlCognitiveTasks work=tasks(runtime);String index=runtime.submitRetainedRepository("Repository integration","owner/kotlin-members","v1",List.of(state,entrySource));
+        JSONObject indexed=await(work,index).getJSONObject("result");String digest=indexed.getString("snapshotDigest");
+        JSONObject entry=new JSONObject().put("language","kotlin").put("path",entrySource.path()).put("symbol","next").put("parameterTypes",new JSONArray().put("DownloadState").put("Int"));
+        String task=runtime.submitRepositoryExecution(index,digest,entry,new JSONObject().put("state",new JSONObject().put("count",1).put("ready",true)).put("delta",2));
+        JSONObject completed=await(work,task);check(completed.has("result"),"Actual Kotlin receiver source task failed: "+completed);
+        JSONObject result=completed.getJSONObject("result");
+        check("repository-computed".equals(result.opt("state"))&&"Ready".equals(result.opt("result"))&&!result.getBoolean("ambientCodeExecuted"),"Actual class-owned immutable state and member dispatch not executed: "+result);
+        JSONObject identity=result.getJSONObject("identity");check(identity.getJSONArray("resolvedSymbols").toString().contains("app.core.DownloadState")&&identity.getJSONArray("resolvedSymbols").toString().contains("advance"),"Exact class receiver source ownership absent");
+    }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual Rust JNI library is unavailable");
         Security.addProvider(new ControlRuntimeNativeJniTest.TestProvider());
         Context context=new Context(Files.createTempDirectory("native-repository-index-").toFile());
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
+        if("1".equals(System.getenv("CONTROL_JNI_KOTLIN_MEMBERS_ONLY"))){retainedKotlinMembers(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","immutable original Kotlin class receivers, chained state transitions, and exact member source dispatch"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_REVIEWED_PRODUCT_ONLY"))){reviewedProductWorkshop(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","ordinary reviewed product workshop to source-discovered typed architecture from actual retained repository"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_PRODUCT_DIALOGUE_ONLY"))){productDefinitionDialogue(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","ordinary persistent product definition, owner architecture direction and source-separated new Kotlin interface evidence"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_SOURCE_TRANSFER_ONLY"))){sourceSemanticTransfer(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","three source-confirmed questions, independent held semantic frame acquisition, and original remembered answers"));return;}

@@ -1,0 +1,35 @@
+{
+  "schema": "asterion.control.visual-icon-source-acquisition/1",
+  "source": "https://github.com/google/material-design-icons",
+  "revision": "10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7",
+  "license": "Apache-2.0",
+  "sourceSha256": {
+    "MaterialIcons-Regular.codepoints": "530f25bf7b2d71c8e1da9476d53f9a9bb6b7e187bff69bb7128bb679b8194894",
+    "MaterialIcons-Regular.ttf": "ef149f08bdd2ff09a4e2c8573476b7b0f3fbb15b623954ade59899e7175bedda",
+    "MaterialIconsOutlined-Regular.codepoints": "c57e7279a7ef29925cd98e538c618a037a42b43120576f4660a6732c7a5a4d4a",
+    "MaterialIconsOutlined-Regular.otf": "b63fa9edd75e3c20328e04ad31dcc38ce76411f3f9ea1a1ff87f49e5ba874b05",
+    "MaterialIconsRound-Regular.codepoints": "534fc87caafe6c7529a390fbe5b669c158d560caa5e9358c8e49054b817603d8",
+    "MaterialIconsRound-Regular.otf": "bad85e5454b6288104ce03806c37323bcd8f145e3094e727860173ac8c91062e",
+    "MaterialIconsSharp-Regular.codepoints": "534fc87caafe6c7529a390fbe5b669c158d560caa5e9358c8e49054b817603d8",
+    "MaterialIconsSharp-Regular.otf": "095a95043a8574c90770ecdc0af53f8b8b5043a816320107e55e2d237d8ff9de"
+  },
+  "modelSha256": "94084556b0b9150a579a7a46f5a955834bef375250c143d81f6e9730e161961b",
+  "modelRevision": "32017d2f94be1b3b9df487609e48f13ab5c377e2093f7f39119930832a5dd3c6",
+  "fittingSources": [
+    "MaterialIcons-Regular.ttf",
+    "MaterialIconsOutlined-Regular.otf"
+  ],
+  "selectionSource": "MaterialIconsRound-Regular.otf",
+  "independentEvaluationSource": "MaterialIconsSharp-Regular.otf",
+  "coverage": {
+    "calibratedLabels": 1791,
+    "fit": 4292,
+    "selection": 2146,
+    "evaluation": 2144,
+    "accepted": 917,
+    "correctAccepted": 904,
+    "wrongAccepted": 13
+  },
+  "externalModelUsed": false,
+  "generalVisualQualification": false
+}

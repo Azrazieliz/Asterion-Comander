@@ -590,7 +590,12 @@ final class AssistantSession {
                             catch(InterruptedException stopped){throw stopped;}
                             catch(OutOfMemoryError unavailable){recognition=new ControlVisualTextLines.Result(java.util.List.of(),null,"",false);}
                             catch(RuntimeException unavailable){recognition=null;}
-                            evidence.image(frame,measurement,recognition);
+                            ControlVisualIconRecognition.Result icons=null;
+                            try{icons=ControlVisualIconAsset.inspect(app,frame.width,frame.height,frame.rgb,recognition,request::isCancelled);}
+                            catch(InterruptedException stopped){throw stopped;}
+                            catch(OutOfMemoryError unavailable){icons=null;}
+                            catch(Exception unavailable){icons=null;}
+                            evidence.image(frame,measurement,recognition,icons);
                         }
                     }
                     evidence.requireCurrent();

@@ -1038,16 +1038,14 @@ fn indexed_import(manifest:&[Value],row:&Value,unit:&Value,java:&crate::reasonin
         "candidateSourcePaths":candidates,"resolution":if candidates.is_empty(){"unresolved"}else if candidates.len()==1{"source-candidate"}else{"ambiguous"},
         "runtimeBindingEstablished":false})
 }
-pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
-    let snapshot=required(request,"snapshot")?;
+/// Shared exact identity of an original retained source index. A trusted
+/// host may reuse its already-completed index without reparsing every source
+/// unit. All byte digests, paths, languages and modules are independently
+/// reproduced from the actual current snapshot.
+fn snapshot_index_identity<'a>(snapshot:&'a Value,cancel:&AtomicBool)->Result<(BTreeMap<String,&'a Value>,Vec<Value>,String),String>{
     let repository_id=nonempty(snapshot,"repositoryId")?;
     let revision=nonempty(snapshot,"revision")?;
     let files=snapshot["files"].as_array().filter(|v|!v.is_empty()).ok_or("E_SOURCE: supplied repository source units required")?;
-    let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
-    let work_grant=request["grant"]["work"].as_u64().unwrap_or(32);
-    if memory==0||work_grant==0{return Err("E_RESOURCE: positive repository index grants required".into());}
-    let snapshot_bytes=super::resident_bytes(snapshot)?.saturating_mul(4);
-    if snapshot_bytes>memory{return Err("E_RESOURCE: repository index input memory admission".into());}
     let mut ordered=BTreeMap::new();let mut modules=BTreeSet::new();
     for row in files{
         if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: repository snapshot admission".into());}
@@ -1068,6 +1066,26 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         manifest.push(json!({"path":path,"module":row.get("module"),"language":language,"sourceSha256":sha,"bytes":source.len()}));
     }
     let snapshot_digest=digest("control.engineering.repository-index",&json!({"repositoryId":repository_id,"revision":revision,"files":manifest}))?;
+    Ok((ordered,manifest,snapshot_digest))
+}
+pub(super) fn validate_completed_index(snapshot:&Value,index:&Value,cancel:&AtomicBool)->Result<(),String>{
+    let(_,manifest,pin)=snapshot_index_identity(snapshot,cancel)?;
+    if index["state"]!="indexed"||index["complete"]!=true||index["repositoryId"]!=snapshot["repositoryId"]||index["revision"]!=snapshot["revision"]||
+        index["snapshotDigest"]!=pin||index["sourceManifest"]!=json!(manifest){return Err("E_REVISION: reviewed source index identity changed".into());}
+    let units=index["units"].as_array().ok_or("E_SOURCE: completed original source index units")?;
+    if units.len()!=manifest.len()||units.iter().zip(&manifest).any(|(unit,pin)|unit["path"]!=pin["path"]||unit["sourceSha256"]!=pin["sourceSha256"]||unit["language"]!=pin["language"]||unit["module"]!=pin["module"]){return Err("E_REVISION: reviewed source index unit ownership changed".into());}
+    Ok(())
+}
+pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let snapshot=required(request,"snapshot")?;
+    let repository_id=nonempty(snapshot,"repositoryId")?;
+    let revision=nonempty(snapshot,"revision")?;
+    let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
+    let work_grant=request["grant"]["work"].as_u64().unwrap_or(32);
+    if memory==0||work_grant==0{return Err("E_RESOURCE: positive repository index grants required".into());}
+    let snapshot_bytes=super::resident_bytes(snapshot)?.saturating_mul(4);
+    if snapshot_bytes>memory{return Err("E_RESOURCE: repository index input memory admission".into());}
+    let (ordered,manifest,snapshot_digest)=snapshot_index_identity(snapshot,cancel)?;
     let mut state=if let Some(cp)=request.get("checkpoint"){
         if cp["digest"]!=digest("control.engineering.repository-index-checkpoint",&cp["state"])?{return Err("E_INTEGRITY: repository index checkpoint".into());}
         let mut state:RepositoryIndex=serde_json::from_value(cp["state"].clone()).map_err(|e|format!("E_CHECKPOINT: repository index: {e}"))?;
@@ -1156,9 +1174,15 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             state.kotlin_reindex.extend(stale);state.kotlin_reindex.sort_unstable();state.kotlin_reindex.dedup();
             if !state.kotlin_reindex.is_empty(){state.prior_legacy_work=state.prior_legacy_work.saturating_add(state.link_cursor as u64);state.work=state.work.saturating_sub(state.link_cursor as u64);state.link_cursor=0;state.links.clear();}
             state.structural_profile=12;
-        }else if state.structural_profile!=12{return Err("E_REVISION: unsupported repository structural index profile".into());}
+        }
+        if state.structural_profile==12{
+            let stale=state.units.iter().enumerate().filter(|(_,u)|u["language"]=="kotlin"&&u["file"]["kotlinSemanticProfile"]!=7).map(|(i,_)|i).collect::<Vec<_>>();
+            state.kotlin_reindex.extend(stale);state.kotlin_reindex.sort_unstable();state.kotlin_reindex.dedup();
+            if !state.kotlin_reindex.is_empty(){state.prior_legacy_work=state.prior_legacy_work.saturating_add(state.link_cursor as u64);state.work=state.work.saturating_sub(state.link_cursor as u64);state.link_cursor=0;state.links.clear();}
+            state.structural_profile=13;
+        }else if state.structural_profile!=13{return Err("E_REVISION: unsupported repository structural index profile".into());}
         state
-    }else{RepositoryIndex{schema:"asterion.control.repository-index/1".into(),repository_id,revision,snapshot_digest,manifest,cursor:0,units:vec![],link_cursor:0,links:vec![],work:0,structural_profile:12,prior_legacy_work:0,kotlin_reindex:vec![],reindexed_units:0,record_cursor:0,xml_reindexed_units:0,gradle_reindexed_units:0}};
+    }else{RepositoryIndex{schema:"asterion.control.repository-index/1".into(),repository_id,revision,snapshot_digest,manifest,cursor:0,units:vec![],link_cursor:0,links:vec![],work:0,structural_profile:13,prior_legacy_work:0,kotlin_reindex:vec![],reindexed_units:0,record_cursor:0,xml_reindexed_units:0,gradle_reindexed_units:0}};
     let start=state.work;let reindexed_before=state.reindexed_units;let mut blocker=Value::Null;
     let mut resident=super::resident_bytes(&serde_json::to_value(&state).map_err(|e|e.to_string())?)?.saturating_mul(4).saturating_add(snapshot_bytes);
     // Only the incompatible Kotlin units are reacquired; previously

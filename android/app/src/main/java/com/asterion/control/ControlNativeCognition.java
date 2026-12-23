@@ -551,7 +551,7 @@ final class ControlNativeCognition {
         JSONObject next=new JSONObject();
         for(java.util.Iterator<String> keys=previous.keys();keys.hasNext();){
             String key=keys.next();
-            if((retainedCorpus&&"documents".equals(key))||(retainedDocument&&"sourceText".equals(key))||(retainedRepository&&("snapshot".equals(key)||"maintenance".equals(key)))||(retainedTrial&&"model".equals(key))
+            if((retainedCorpus&&"documents".equals(key))||(retainedDocument&&"sourceText".equals(key))||(retainedRepository&&("snapshot".equals(key)||"maintenance".equals(key)||"reviewedSourceIndex".equals(key)))||(retainedTrial&&"model".equals(key))
                 ||(successor!=null&&field.equals(key)))continue;
             Object value=previous.get(key);
             next.put(key,value instanceof JSONObject object?copy(object):
@@ -593,6 +593,8 @@ final class ControlNativeCognition {
             request.put("documents",original.getJSONArray("documents"));
         }
         if(ControlRepositoryAcquisition.retained(original))request.put("snapshot",original.getJSONObject("snapshot"));
+        if(ControlRepositoryAcquisition.retained(original)&&ControlRepositoryAcquisition.PRODUCT_DESIGN_OPERATION.equals(original.opt("operation")))
+            request.put("reviewedSourceIndex",original.getJSONObject("reviewedSourceIndex"));
         if(ControlRepositoryAcquisition.retained(original)&&ControlRepositoryAcquisition.ASSEMBLY_OPERATION.equals(original.opt("operation")))
             request.put("maintenance",original.getJSONObject("maintenance"));
         if(ControlRepositoryAcquisition.hasGroundingBase(original)||ControlLanguageTrial.Integration.retained(original))request.put("model",original.getJSONObject("model"));
@@ -662,7 +664,7 @@ final class ControlNativeCognition {
             if(checkpoint!=null&&"cognition.language.document.acquire".equals(operation)&&Boolean.TRUE.equals(request.opt("retainedDocument")))
                 next.remove("sourceText");
             if(ControlCorpusAcquisition.retained(original))next.remove("documents");
-            if(ControlRepositoryAcquisition.retained(original)){next.remove("snapshot");next.remove("maintenance");}
+            if(ControlRepositoryAcquisition.retained(original)){next.remove("snapshot");next.remove("maintenance");next.remove("reviewedSourceIndex");}
             if(ControlLanguageTrial.retained(original)||ControlRepositoryAcquisition.hasGroundingBase(original)||ControlLanguageTrial.Integration.retained(original)||ControlDocumentAcquisition.hasModel(original))next.remove("model");
             JSONObject previous=request.optJSONObject(field);
             boolean advanced=unfinished&&!stalled(previous,checkpoint,result);

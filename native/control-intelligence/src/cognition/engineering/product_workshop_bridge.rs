@@ -42,7 +42,10 @@ pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut grant=q.get("grant").cloned().unwrap_or_else(||json!({}));grant["memoryBytes"]=json!(local);
     let mut request=json!({"snapshot":snapshot,"grant":grant});
     if let Some(cp)=q.get("checkpoint"){request["checkpoint"]=cp.clone();}
-    let index=repository::index(&request,cancel)?;
+    let index=if let Some(index)=q.get("reviewedSourceIndex"){
+        repository::validate_completed_index(snapshot,index,cancel)?;
+        index.clone()
+    }else{repository::index(&request,cancel)?};
     if index["complete"]!=true{return Ok(json!({"state":"suspended","checkpoint":index["checkpoint"],"blocker":index["blocker"],"progress":index["progress"],"externalEffectsAuthorized":false}));}
     let candidates=source_candidates(&index);
     // Source discovery must remain tied to the exact approved index, when
