@@ -2281,3 +2281,27 @@ fn native_paraphrase_acquisition_learns_new_lexical_forms_from_owner_confirmed_m
     let held=dispatch(json!({"operation":"cognition.language.parse","model":learned["model"],"text":"Utilize Knowledge.","language":"en","grant":{"work":20000,"memoryBytes":256<<20}})).unwrap();
     assert_eq!(held["state"],"understood","{held}");assert_eq!(held["interpretations"][0]["meaning"],goal("use","knowledge"));assert_eq!(held["interpretations"][0]["surfaceReplayed"],true);
 }
+#[test]
+fn ordinary_conversation_confirms_source_pairs_and_assesses_local_wording_without_activation(){
+    let source=|n:u64|format!("utterance:{n:064x}");
+    let mut previous=Value::Null;let mut turn=0u64;
+    let mut ask=|text:&str,prior:&Value|{turn+=1;let mut q=request(text,&source(turn));if prior.is_object(){for k in ["knowledge","discourse","nativeLearning"]{q[k]=prior["context"][k].clone();}}finish(q,20000)};
+    previous=ask("Control uses Knowledge.",&previous);
+    assert_eq!(previous["context"]["nativeLearning"]["paraphrase"]["retention"]["text"],"Control uses Knowledge.");
+    for (unknown,known) in [("Utilize Nexus.","Use Nexus."),("Utilize source.","Use source."),("Inspect Knowledge.","Read Knowledge."),("Utilize Knowledge.","Use Knowledge.")]{
+        previous=ask(unknown,&previous);assert!(previous["meaning"].is_null(),"{}",brief(&previous));
+        previous=ask(known,&previous);let offer=&previous["paraphraseFeedbackOffer"];
+        assert_eq!(offer["earlierText"],unknown,"{}",brief(&previous));assert_eq!(offer["verifiedText"],known);assert_eq!(offer["confirmedEquivalent"],false);
+        assert!(previous["context"]["sourceDependencies"].as_array().unwrap().contains(&offer["earlierSource"]));
+        previous=ask("remember equivalent wording",&previous);assert_eq!(previous["paraphraseFeedback"]["candidateActivationAuthorized"],false,"{}",brief(&previous));
+    }
+    assert_eq!(previous["paraphraseFeedback"]["state"],"candidate-assessed","{}",brief(&previous));
+    assert_ne!(previous["paraphraseFeedback"]["candidateRevision"],model()["revision"]);assert_eq!(previous["context"]["modelRevision"],model()["revision"]);
+    assert_eq!(previous["context"]["nativeLearning"]["paraphrase"]["pairs"].as_array().unwrap().len(),4);
+    let candidate_revision=previous["paraphraseFeedback"]["candidateRevision"].clone();
+    let held=ask("Utilize Control.",&previous);
+    assert_eq!(held["answers"]["status"],"paraphrase-goal-confirmation","{}",brief(&held));assert!(held["meaning"].is_null());assert_eq!(held["grounding"]["worldEffectsExecuted"],false);
+    let confirmed=ask("confirm learned meaning",&held);
+    assert_eq!(confirmed["meaning"]["act"],"goal","{}",brief(&confirmed));assert_eq!(confirmed["meaning"]["atoms"][0],atom("use",json!(["control","control"]),false));assert_eq!(confirmed["grounding"]["worldEffectsExecuted"],false);
+    assert_eq!(confirmed["context"]["nativeLearning"]["paraphrase"]["candidate"]["revision"],candidate_revision);assert_eq!(confirmed["context"]["modelRevision"],model()["revision"]);
+}

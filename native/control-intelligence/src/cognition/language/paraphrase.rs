@@ -270,16 +270,17 @@ pub(super) fn integrate_pairs(q:&Value,cancel:&AtomicBool)->Result<Value,String>
         value.clone()
     }else{json!({"schema":"asterion.control.paraphrase-integration-cursor/1","binding":binding,"phase":"derive","quanta":0})};
     state["quanta"]=json!(state["quanta"].as_u64().ok_or("E_CHECKPOINT: paraphrase integration work")?.checked_add(1).ok_or("E_RESOURCE: paraphrase integration work")?);
+    state["grantWork"]=json!(0);
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
     let reserve=crate::cognition::engineering::resident_bytes(q)?.saturating_mul(2).saturating_add(crate::cognition::engineering::resident_bytes(&state)?.saturating_mul(2));
     let suspend=|state:&Value,blocker:Value|->Result<Value,String>{Ok(json!({"state":"suspended","complete":false,"objectiveComplete":false,"blocker":blocker,
-        "checkpoint":{"state":state,"digest":digest("control.paraphrase-integration-cursor",state)?},"progress":{"stage":state["phase"],"quanta":state["quanta"],"childProgress":state["childProgress"]},"activationAuthorized":false,"externalEffectsAuthorized":false}))};
+        "checkpoint":{"state":state,"digest":digest("control.paraphrase-integration-cursor",state)?},"progress":{"grantWork":state["grantWork"],"stage":state["phase"],"quanta":state["quanta"],"childProgress":state["childProgress"]},"activationAuthorized":false,"externalEffectsAuthorized":false}))};
     if reserve>=memory{return suspend(&state,json!({"kind":"memory","minimumMemoryBytes":reserve.saturating_add(1)}));}
     let mut grant=q.get("grant").cloned().unwrap_or_else(||json!({}));grant["memoryBytes"]=json!(memory-reserve);
     if state["phase"]=="derive"{
         let mut request=json!({"model":q["model"],"pairs":q["paraphrasePairs"],"grant":grant});
         if let Some(cp)=state.get("child"){request["checkpoint"]=cp.clone();}
-        let result=derive(&request,cancel)?;state["childProgress"]=result["progress"].clone();
+        let result=derive(&request,cancel)?;state["grantWork"]=result["progress"]["grantWork"].clone();state["childProgress"]=result["progress"].clone();
         if result["complete"]==true{
             state["observations"]=result["observations"].clone();state["derivationReceipts"]=result["derivationReceipts"].clone();
             state.as_object_mut().ok_or("E_CHECKPOINT: paraphrase integration state")?.remove("child");state["phase"]=json!("integrate");
@@ -290,7 +291,7 @@ pub(super) fn integrate_pairs(q:&Value,cancel:&AtomicBool)->Result<Value,String>
     if state["phase"]!="integrate"{return Err("E_CHECKPOINT: paraphrase integration stage".into());}
     let mut request=json!({"model":q["model"],"observations":state["observations"],"retention":q["retention"],"policy":q["policy"],"grant":grant});
     if let Some(cp)=state.get("child"){request["checkpoint"]=cp.clone();}
-    let mut result=integration::integrate(&request,cancel)?;
+    let mut result=integration::integrate(&request,cancel)?;state["grantWork"]=result["progress"]["grantWork"].clone();
     if result["complete"]==true{
         result["automaticallyDerivedAnnotations"]=json!(true);result["paraphraseDerivationReceipts"]=state["derivationReceipts"].clone();return Ok(result);
     }

@@ -71,6 +71,41 @@ public final class ControlProjectKnowledgeJniTest{
         Context context=new Context(Files.createTempDirectory("native-project-knowledge-").toFile());
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
         String project="Native project knowledge";
+        if("1".equals(System.getenv("CONTROL_JNI_CONVERSATION_PARAPHRASE_ONLY"))){
+            String chat="ordinary-wording-feedback";
+            java.util.function.Function<String,JSONObject> ask=text->{String id=java.util.UUID.randomUUID().toString();try{
+                java.util.concurrent.CompletableFuture<JSONObject> running=java.util.concurrent.CompletableFuture.supplyAsync(()->{try{return runtime.converse(new JSONObject().put("objectiveId",id).put("project",project).put("conversation_id",chat).put("language","en").put("text",text),()->false);}catch(Exception e){throw new RuntimeException(e);}});
+                long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(90),blockedSince=0;JSONObject observed=null;
+                while(!running.isDone()&&System.nanoTime()<until){
+                    try{observed=tasks(runtime).task(id);}catch(Exception notRegistered){Thread.sleep(100);continue;}
+                    JSONObject admission=observed.optJSONObject("automaticResources");boolean waiting="blocked".equals(observed.opt("status"))&&admission!=null&&java.util.Set.of("waiting-physical","waiting-telemetry").contains(admission.optString("state"));
+                    if(waiting){if(blockedSince==0)blockedSince=System.nanoTime();if(System.nanoTime()-blockedSince>TimeUnit.SECONDS.toNanos(15))break;}else blockedSince=0;
+                    Thread.sleep(100);
+                }
+                if(!running.isDone())throw new AssertionError("Retained ordinary Chat did not settle on: "+text+" / "+observed);
+                JSONObject result=running.get();System.err.println("Verified fixture turn: "+text+" -> "+result.opt("phase")+" / "+result.opt("taskState"));return result;
+            }catch(Exception e){throw new RuntimeException(e);}};
+            JSONObject retained=ask.apply("Control uses Knowledge.");
+            check(retained.optJSONObject("context")!=null&&!retained.optString("contextRecordId").isBlank(),"Original independent conversation retention was not published");
+            String confirmRoot="";
+            for(String[] pair:new String[][]{{"Utilize Nexus.","Use Nexus."},{"Utilize source.","Use source."},{"Inspect Knowledge.","Read Knowledge."},{"Utilize Knowledge.","Use Knowledge."}}){
+                JSONObject unresolved=ask.apply(pair[0]);check(unresolved.isNull("meaning"),"Unknown wording acquired an unsupported original meaning: "+unresolved.opt("meaning"));
+                JSONObject known=ask.apply(pair[1]),offer=known.optJSONObject("paraphraseFeedbackOffer");
+                check(offer!=null&&pair[0].equals(offer.opt("earlierText"))&&pair[1].equals(offer.opt("verifiedText"))&&ControlCognitivePresentation.interaction(known).text().contains("remember equivalent wording"),"Native offer did not surface through retained ordinary chat: "+known.opt("blocker"));
+                retained=ask.apply("remember equivalent wording");JSONObject feedback=retained.optJSONObject("paraphraseFeedback");
+                check(feedback!=null&&Boolean.FALSE.equals(feedback.opt("candidateActivationAuthorized"))&&!retained.optString("contextRecordId").isBlank(),"Owner feedback did not retain an independently scoped candidate example");
+                if(confirmRoot.isEmpty())confirmRoot=retained.getJSONObject("grounding").getString("utteranceSource");
+            }
+            check("candidate-assessed".equals(retained.getJSONObject("paraphraseFeedback").opt("state"))&&ControlCognitivePresentation.interaction(retained).text().contains("not activated"),"Actual conversational learning did not establish the candidate: "+retained.opt("blocker")+" / "+retained.opt("paraphraseFeedback"));
+            JSONObject proposed=ask.apply("Utilize Control.");
+            check("paraphrase-goal-confirmation".equals(proposed.getJSONObject("answers").opt("status"))&&proposed.isNull("meaning")&&ControlCognitivePresentation.interaction(proposed).text().contains("confirm learned meaning"),"Actual unknown owner objective did not enter the assessed candidate confirmation route");
+            JSONObject confirmed=ask.apply("confirm learned meaning");
+            check("goal".equals(confirmed.getJSONObject("meaning").opt("act"))&&!confirmed.getJSONObject("grounding").getBoolean("worldEffectsExecuted"),"Confirmed local candidate goal missing or gained external effect authority");
+            runtime.execute(new JSONObject().put("operation","source.delete").put("id",confirmRoot));
+            JSONObject revoked=ask.apply("Utilize Control.");
+            check(!"paraphrase-goal-confirmation".equals(revoked.optJSONObject("answers")==null?"":revoked.getJSONObject("answers").optString("status")),"Deleted original owner evidence left learned candidate serving");
+            System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","ordinary retained conversation feedback, independent native candidate assessment, scoped goal confirmation and source revocation"));return;
+        }
         if("1".equals(System.getenv("CONTROL_JNI_VISUAL_ONLY"))){verifyVisualRecognition(runtime,project);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","actual generated raster reading and compact image source evidence").put("generalVisualQualified",false));return;}
         if("1".equals(System.getenv("CONTROL_JNI_SEMANTIC_CHOICE_ONLY"))){
             JSONObject bootstrap=NativeControlKernel.callAuthenticatedContinuation(new JSONObject().put("operation","cognition.language.bootstrap")).getJSONObject("model");

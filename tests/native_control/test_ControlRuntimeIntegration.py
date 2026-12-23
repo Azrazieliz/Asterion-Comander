@@ -63,8 +63,12 @@ final class ControlNativeActions{
     static JSONObject finish(Context app,ControlCognitiveStore store,JSONObject owner,JSONObject result,
             ControlNativeCognition.Kernel kernel,List<AssistantActionRecord> live){
         if("awaiting-action".equals(result.opt("state"))){
-            JSONObject plan=result.optJSONObject("plan");
-            if(plan!=null&&"catalog".equals(plan.opt("kind"))&&"capabilities".equals(plan.opt("resource"))){
+            JSONObject meaning=result.optJSONObject("meaning"),plan=result.optJSONObject("plan");
+            // Production finish returns a symbolic non-invocation goal plan
+            // unchanged. The fixture still refuses any real provider/skill
+            // resolution that it cannot faithfully execute.
+            if(meaning==null||!"invoke".equals(meaning.opt("act"))||plan==null)return result;
+            if("catalog".equals(plan.opt("kind"))&&"capabilities".equals(plan.opt("resource"))){
                 try{return ControlCapabilityReadout.resolve(owner,result,kernel);}
                 catch(Exception unavailable){throw new IllegalStateException(unavailable);}
             }

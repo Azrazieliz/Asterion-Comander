@@ -150,7 +150,7 @@ pub(super) fn child_blocker(result:&Value,available:u64,reserve:u64,grant:&Value
 fn suspended(state:&Value,blocker:Value)->Result<Value,String>{
     Ok(json!({"state":"suspended","complete":false,"objectiveComplete":false,"blocker":blocker,
         "checkpoint":{"state":state,"digest":digest("control-language-integration-cursor",state)?},
-        "progress":{"stage":state["phase"],"index":state["index"],"quanta":state["quanta"],"fragmentProgress":state["fragmentProgress"],"childProgress":state["childProgress"]},
+        "progress":{"grantWork":state["grantWork"],"stage":state["phase"],"index":state["index"],"quanta":state["quanta"],"fragmentProgress":state["fragmentProgress"],"childProgress":state["childProgress"]},
         "activationAuthorized":false,"externalEffectsAuthorized":false}))
 }
 fn result(base:&LanguageModel,state:&Value,passed:bool,reason:&str)->Value{
@@ -159,7 +159,7 @@ fn result(base:&LanguageModel,state:&Value,passed:bool,reason:&str)->Value{
         "complete":true,"objectiveComplete":false,"reason":reason,"baselineRetention":state["baselineRetention"],"mergedRetention":state["mergedRetention"],
          "fragmentSelection":state["fragmentSelection"],"fragmentSurfaceSelection":state["fragmentSurfaceSelection"],"fragmentSurfaceSelectionState":state["fragmentSurfaceSelectionState"],
         "fragmentSemanticSelectionExact":state["fragmentSemanticSelectionExact"],"mergedSelection":state["mergedSelection"],"independentRetentionPassed":passed,"independentSelectionPassed":passed,
-        "canonicalWrite":false,"activationAuthorized":false,"externalEffectsAuthorized":false,"generalLanguageQualified":false})
+        "progress":{"grantWork":state["grantWork"],"stage":state["phase"],"quanta":state["quanta"]},"canonicalWrite":false,"activationAuthorized":false,"externalEffectsAuthorized":false,"generalLanguageQualified":false})
 }
 pub(super) fn integrate(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let base=read_model(q)?;let binding=input_binding(q,&base)?;
@@ -171,6 +171,7 @@ pub(super) fn integrate(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         json!({"schema":"asterion.control.language-integration-cursor/1","binding":binding,"phase":"baseline","index":0,"quanta":0,
             "baselineRetention":[],"mergedRetention":[],"fragmentSelection":[],"mergedSelection":[]})
     };
+    state["grantWork"]=json!(0);
     if cancel.load(Ordering::Acquire){return suspended(&state,json!({"kind":"interrupted"}));}
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
     let reserve=super::super::engineering::resident_bytes(q)?.saturating_mul(2).saturating_add(super::super::engineering::resident_bytes(&state)?.saturating_mul(2));
@@ -181,7 +182,7 @@ pub(super) fn integrate(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if phase=="acquire"{
         let mut request=json!({"observations":q["observations"],"policy":q["policy"],"grant":grant});
         if let Some(inner)=state.get("inner"){request["checkpoint"]=inner.clone();}
-        let acquired=super::learning::learn(&request,cancel)?;
+        let acquired=super::learning::learn(&request,cancel)?;state["grantWork"]=acquired["progress"]["grantWork"].clone();
         if acquired["state"]=="suspended"{
             state["inner"]=acquired["checkpoint"].clone();state["fragmentProgress"]=acquired["progress"].clone();
             let blocker=child_blocker(&acquired,available,reserve,&grant);
@@ -212,7 +213,7 @@ pub(super) fn integrate(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let model=if phase=="baseline"{json!(base)}else{state["candidate"].clone()};
     let mut request=json!({"model":model,"text":row["text"],"language":row["language"],"grant":grant});
     if let Some(inner)=state.get("inner"){request["checkpoint"]=inner.clone();}
-    let checked=super::parse(&request,cancel)?;
+    let checked=super::parse(&request,cancel)?;state["grantWork"]=checked["progress"]["grantWork"].clone();
     if checked["state"]=="suspended"{
         state["inner"]=checked["checkpoint"].clone();
         state["childProgress"]=checked["progress"].clone();

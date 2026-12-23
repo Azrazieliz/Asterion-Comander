@@ -284,6 +284,21 @@ public final class ControlCognitivePresentation {
      * unfinished receipt can therefore contain convincing but partial text.
      * Chat, recovered turns and Native work must share the same decision. */
     static Reply interaction(JSONObject envelope){
+        Reply reply=interactionCore(envelope);
+        JSONObject nested=envelope.optJSONObject("result"),result=!INTERACTION.equals(envelope.opt("schema"))&&nested!=null&&INTERACTION.equals(nested.opt("schema"))?nested:envelope;
+        JSONObject offer=result.optJSONObject("paraphraseFeedbackOffer"),grounding=result.optJSONObject("grounding");
+        if(offer==null||grounding==null||!"asterion.control.paraphrase-feedback-offer/1".equals(offer.opt("schema"))||
+            !Boolean.FALSE.equals(offer.opt("confirmedEquivalent"))||!grounding.optString("utteranceSource").equals(offer.opt("utteranceSource"))||
+            "volatile-history-disabled".equals(result.opt("retention"))||"volatile-history-disabled".equals(envelope.opt("retention"))||
+            !saveAllowed(result)||!saveAllowed(envelope)||result.optString("contextRecordId").isBlank()||result.optJSONObject("contextCorrectionOffer")!=null||
+            !offer.optString("utteranceSource").matches("utterance:[a-fA-F0-9]{64}")||!offer.optString("earlierSource").matches("utterance:[a-fA-F0-9]{64}")||
+            offer.optString("utteranceSource").equals(offer.optString("earlierSource")))return reply;
+        String earlier=offer.optString("earlierText"),verified=offer.optString("verifiedText");
+        if(earlier.isBlank()||verified.isBlank()||earlier.codePoints().anyMatch(c->Character.isISOControl(c)||Character.getType(c)==Character.FORMAT)||
+            verified.codePoints().anyMatch(c->Character.isISOControl(c)||Character.getType(c)==Character.FORMAT)||earlier.contains("`")||verified.contains("`")||earlier.contains("](")||verified.contains("](")||earlier.contains("**")||verified.contains("**"))return reply;
+        return new Reply(inertAnswer(reply.text()+"\n\nDid your earlier wording ‘"+earlier+"’ mean the same thing as ‘"+verified+"’? If so, reply ‘remember equivalent wording’ to keep it as a learning example."),reply.state());
+    }
+    private static Reply interactionCore(JSONObject envelope){
         JSONObject nested=envelope.optJSONObject("result");
         JSONObject result=!INTERACTION.equals(envelope.opt("schema"))&&nested!=null&&
             INTERACTION.equals(nested.opt("schema"))?nested:envelope;
@@ -303,6 +318,20 @@ public final class ControlCognitivePresentation {
         String state="unresolved",message;
         if(taskState(envelope,"cancelled")||taskState(result,"cancelled")){
             state="cancelled";message="Work was cancelled.";
+        }else if("paraphrase-goal-confirmation".equals(status)&&answers!=null&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))&&answers.opt("proposedGoal") instanceof String goal&&!goal.isBlank()){
+            message=inertAnswer("I may have understood the objective: "+goal+(historyOff||!saveAllowed(result)||!saveAllowed(envelope)||result.optString("contextRecordId").isBlank()?". Please restate the intended objective.":". Reply ‘confirm learned meaning’ if that is what you intended.")+" No action has been taken.");
+        }else if(result.optJSONObject("paraphraseFeedback")!=null){
+            JSONObject feedback=result.optJSONObject("paraphraseFeedback"),grounding=result.optJSONObject("grounding");
+            boolean valid=grounding!=null&&"asterion.control.paraphrase-feedback/1".equals(feedback.opt("schema"))&&grounding.optString("utteranceSource").equals(feedback.opt("feedbackSource"))&&Boolean.FALSE.equals(feedback.opt("candidateActivationAuthorized"));
+            if(!valid||historyOff)message="I couldn’t retain the wording feedback in this conversation.";
+            else if("training".equals(feedback.opt("state"))){message="I’m assessing the retained wording. No model has been activated.";state="suspended";}
+            else if(!saveAllowed(result)||!saveAllowed(envelope)||result.optString("contextRecordId").isBlank())message="I couldn’t verify that the wording feedback was saved.";
+            else message=switch(feedback.optString("state")){
+                case "candidate-assessed" -> "The new wording passed a separate assessment. The candidate is retained, not activated.";
+                case "candidate-rejected" -> "The possible update didn’t pass its independent assessment. What I already use hasn’t changed.";
+                case "awaiting-independent-evidence" -> "I retained the wording. Separate learning, selection and retention evidence is still needed.";
+                default -> "There is no current wording comparison to confirm.";
+            };
         }else if(result.optJSONObject("contextLearning")!=null){
             Reply feedback=contextualLearning(envelope,result,historyOff);
             state=feedback.state();message=feedback.text();
@@ -766,7 +795,7 @@ public final class ControlCognitivePresentation {
             "I matched the unfamiliar written reference to actual source evidence, but the interpretation is still conditional.":
             "explicit-source-alias".equals(marker.opt("basis"))?
             "I matched the reference using an explicitly attested source alias, but the interpretation is still conditional.":
-            "I’m not certain I understood the question.");
+            "assessed-local-paraphrase".equals(marker.opt("basis"))?"I found a possible reading using the independently assessed wording candidate. It is not a confirmed interpretation.":"I’m not certain I understood the question.");
         InterpretedQuestion interpreted=interpretedQuestion(meaning);
         if(interpreted!=null)text.append("\n").append(interpreted.text());
         String outcome=interpreted!=null&&Boolean.TRUE.equals(marker.opt("symbolicallyVerified"))?
