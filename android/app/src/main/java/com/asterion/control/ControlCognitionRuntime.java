@@ -716,6 +716,21 @@ public final class ControlCognitionRuntime {
                 JSONObject request=ControlReviewedLocalWork.request(plan,tasks,cognition,row.getString("taskId"),row.getString("snapshotDigest"))
                     .put("conversation_id",conversation).put("reviewedLocalWorkObjective",offer.objective());
                 if(!project.equals(request.optString("project")))throw new SecurityException("reviewed_work_scope_changed");
+                if(ControlRepositoryAcquisition.PRODUCT_DESIGN_OPERATION.equals(request.opt("operation"))){
+                    // The single-use reviewed owner offer already binds the
+                    // exact delivered context. Load the workshop from that
+                    // context, never caller supplied plan data.
+                    JSONObject workshop=context.getJSONObject("discourse").getJSONObject("productArchitectureDraft"),body=workshop.getJSONObject("body");
+                    if(!request.getString("workshopDigest").equals(workshop.opt("digest"))||
+                        !request.getString("originalWorkshopObjective").equals(body.getJSONObject("outline").opt("originalIdea"))||
+                        !"asterion.control.product-definition-dialogue/1".equals(body.opt("schema")))
+                        throw new SecurityException("reviewed_product_workshop_changed");
+                    java.util.HashSet<String> roots=new java.util.HashSet<>();
+                    JSONArray contextRoots=context.getJSONArray("sourceDependencies"),workshopRoots=body.getJSONArray("sourceDependencies");
+                    for(int j=0;j<contextRoots.length();j++)roots.add(contextRoots.getString(j));
+                    for(int j=0;j<workshopRoots.length();j++)if(!roots.contains(workshopRoots.getString(j)))throw new SecurityException("reviewed_product_original_source_missing");
+                    request.put("workshop",new JSONObject(workshop.toString()));
+                }
                 bindReviewedRepositoryScope(request,admission);
                 if(!plannedSnapshot.isEmpty())bindPlannedRepositoryContext(request,context,offer.objective());
                 prepared.add(request);

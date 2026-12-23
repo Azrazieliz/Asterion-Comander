@@ -665,11 +665,36 @@ public final class ControlRepositoryAcquisitionJniTest {
         java.util.HashSet<String> roots=new java.util.HashSet<>();for(int i=0;i<examples.length();i++)roots.add(examples.getJSONObject(i).getString("sourceRoot"));
         check(roots.size()==4&&!draft.getJSONObject("decision").getBoolean("sourceChangesAuthorized"),"Review lost separate source identity or authorized an unapproved implementation");
     }
+    private static void reviewedProductWorkshop(ControlCognitionRuntime runtime)throws Exception{
+        String project="Repository integration",chat="reviewed-product-workshop";
+        var first=source(runtime,"src/main/kotlin/core/Greetings.kt","","package app.core\nfun greeting(name: String): String = \"Hello \" + name\n");
+        var second=source(runtime,"src/main/kotlin/core/Punctuation.kt","","package app.core\nfun exclaim(value: String): String = value + \"!\"\n");
+        ControlCognitiveTasks work=tasks(runtime);String index=runtime.submitRetainedRepository(project,"owner/product-workshop","v1",List.of(first,second));
+        JSONObject indexed=await(work,index).getJSONObject("result");String digest=indexed.getString("snapshotDigest");
+        var admission=runtime.reviewedRepository(project,index,digest);
+        JSONObject request=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project).put("conversation_id",chat).put("language","en");
+        String[] messages={"Design a software product that produces a greeting and presents it with punctuation.","option 1","name=Alice → Hello Alice!","name=Ben → Hello Ben!","name=Mara → Hello Mara!","name=Ren → Hello Ren!"};
+        JSONObject latest=null;
+        for(int i=0;i<messages.length;i++){
+            String key="reviewed-product-"+i;
+            latest=runtime.converseReviewedEvidence(new JSONObject(request.toString()).put("objectiveId",key).put("requestId",key).put("text",messages[i]),latest==null?null:latest.getJSONObject("context"),admission.evidence(),()->admission.lease().current(),false,()->false);
+            String expected=i==0?"product-architecture-proposed":i==1?"product-architecture-direction-recorded":i<5?"product-behavior-example-recorded":"reviewable-local-work";
+            check(expected.equals(latest.getJSONObject("answers").opt("status")),"Actual reviewed product workshop did not reach "+expected+": "+latest.opt("answers")+" / "+latest.opt("blocker"));
+        }
+        JSONObject local=ControlCognitivePresentation.nativeLocalWorkGoal(latest);
+        check(local!=null&&"product.workshop_design".equals(local.getJSONObject("plan").opt("capability")),"Completed workshop did not produce reviewed source design work");
+        JSONObject queued=runtime.submitReviewedLocalWork(project,chat,new JSONArray().put(new JSONObject().put("taskId",index).put("snapshotDigest",digest)),latest.getJSONObject("context"),new JSONArray(),new JSONArray(),local.getJSONObject("plan"));
+        String taskId=queued.getJSONArray("queued").getJSONObject(0).getString("taskId");JSONObject result=await(work,taskId).getJSONObject("result");
+        check("workshop-design-proposed".equals(result.opt("state"))&&!result.getBoolean("publicationAuthorized")&&digest.equals(result.opt("sourceIndexDigest")),"Actual workshop to original reviewed source construction design unresolved: "+result.opt("blocker")+" / "+result.opt("state"));
+        JSONObject design=result.getJSONObject("designRequest"),comp=design.getJSONArray("components").getJSONObject(0);
+        check(comp.getJSONArray("references").length()==2&&comp.getJSONArray("fit").length()==2&&comp.getJSONArray("selection").length()==1&&comp.getJSONArray("evaluation").length()==1&&!design.has("snapshot"),"Source-discovered design did not retain actual source mechanisms and isolated evaluation partitions");
+    }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual Rust JNI library is unavailable");
         Security.addProvider(new ControlRuntimeNativeJniTest.TestProvider());
         Context context=new Context(Files.createTempDirectory("native-repository-index-").toFile());
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
+        if("1".equals(System.getenv("CONTROL_JNI_REVIEWED_PRODUCT_ONLY"))){reviewedProductWorkshop(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","ordinary reviewed product workshop to source-discovered typed architecture from actual retained repository"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_PRODUCT_DIALOGUE_ONLY"))){productDefinitionDialogue(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","ordinary persistent product definition, owner architecture direction and source-separated new Kotlin interface evidence"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_SOURCE_TRANSFER_ONLY"))){sourceSemanticTransfer(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","three source-confirmed questions, independent held semantic frame acquisition, and original remembered answers"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_JOINT_MEANING_ONLY"))){sourceSemanticQuestion(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","ordinary previously unparsed question to source-grounded meaning clarification and remembered evidence"));return;}

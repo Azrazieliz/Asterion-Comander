@@ -23,6 +23,7 @@ mod repository_contracts;
 mod repository_maintenance;
 mod repository_assembly;
 mod repository_components;
+mod product_workshop_bridge;
 mod product_outline;
 pub(crate) mod repository_learning;
 pub(crate) mod repository_grounding;
@@ -181,6 +182,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.repository.assemble" => repository_assembly::run(request,cancel),
         "cognition.engineering.product.outline" => product_outline::outline(request,cancel),
         "cognition.engineering.product.design" => repository_components::design(request,cancel),
+        "cognition.engineering.product.workshop_design" => product_workshop_bridge::propose(request,cancel),
         "cognition.engineering.product.construct" => repository_components::run(request,cancel),
         "cognition.engineering.python.emit" => python_source::emit(request),
         "cognition.engineering.python.scan" => python_scan::scan(request,cancel),

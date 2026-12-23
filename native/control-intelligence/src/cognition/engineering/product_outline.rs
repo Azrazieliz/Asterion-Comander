@@ -65,11 +65,27 @@ pub(super) fn outline(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             "implementationEstablished":false}));
     }
     let mut edges=BTreeSet::new();for clause in &clauses{if let(Some(&from),Some(&to))=(map.get(&clause.id),map.get(&clause.parent)){if from!=to{edges.insert((from,to));}}}
+    let mut alternatives=vec![json!({"name":"cohesive source unit","proposedComponentCount":1,"crossComponentDependencies":0,"basis":"all responsibility clauses together; ownership not yet decided"})];
+    if groups.len()>1{
+        alternatives.push(json!({"name":"source-cohesive component groups","components":components,"proposedComponentCount":groups.len(),"crossComponentDependencies":edges.len(),"candidateDependencies":edges,"basis":"exact shared original entity roles and observed inter-clause attachment"}));
+    }
+    // A requirement boundary can be a better component boundary than a
+    // shared noun. Explicitly compare those architectures when they differ.
+    if clauses.len()>1&&groups.len()!=clauses.len(){
+        let ids=clauses.iter().enumerate().map(|(i,c)|(c.id,i+1)).collect::<BTreeMap<_,_>>();
+        let mut separated=vec![];let mut links=BTreeSet::new();
+        for(i,c)in clauses.iter().enumerate(){
+            separated.push(json!({"component":i+1,"candidateName":camel(&c.labels),"responsibilities":[c.requirement],"sourceSemanticRoles":[c.scope],"typedBehaviorNeeded":true,"implementationEstablished":false}));
+            if let Some(&j)=ids.get(&c.parent){if i+1!=j{links.insert((i+1,j));}}
+        }
+        let shared=clauses.iter().enumerate().flat_map(|(i,a)|clauses.iter().enumerate().skip(i+1).filter_map(move |(j,b)|{
+            let terms=a.entity_terms.intersection(&b.entity_terms).cloned().collect::<Vec<_>>();(!terms.is_empty()).then(||json!({"components":[i+1,j+1],"sharedOriginalEntities":terms,"runtimeDependencyEstablished":false}))
+        })).collect::<Vec<_>>();
+        alternatives.push(json!({"name":"responsibility-separated source units","components":separated,"proposedComponentCount":clauses.len(),"crossComponentDependencies":links.len(),"candidateDependencies":links,"sharedDomainEntities":shared,"basis":"distinct original responsibility clauses with explicit shared-domain boundaries and observed clause dependencies"}));
+    }
     Ok(json!({"schema":"asterion.control.product-idea-outline/1","state":"architecture-hypotheses","originalIdea":original,"originalSha256":asterion_store::persistence::hash(original.as_bytes()),
         "requirements":requirements,"globalConstraints":constraints,"sourceStructure":graph,"sourceSemanticGraph":semantic,
-        "alternatives":[
-            {"name":"cohesive source unit","proposedComponentCount":1,"crossComponentDependencies":0,"basis":"all responsibility clauses together; ownership not yet decided"},
-            {"name":"source-cohesive component groups","components":components,"proposedComponentCount":groups.len(),"crossComponentDependencies":edges.len(),"candidateDependencies":edges,"basis":"exact shared original entity roles and observed inter-clause attachment"}],
+        "alternatives":alternatives,
         "nextRequiredEvidence":"review product responsibilities, choose component ownership, and provide or acquire separate fit, selection and final behavior evidence for new source synthesis",
         "ownerReviewRequired":true,"architectureEstablished":false,"generalEngineeringQualified":false,"externalEffectsAuthorized":false}))
 }

@@ -118,7 +118,9 @@ pub(super) fn example(s:&mut Interaction)->Result<bool,String>{
     let Some((choice,input,output))=behavior_example(&s.text)else{return Ok(false);};
     let Some(record)=s.discourse.get(FIELD).cloned()else{return Ok(false);};let body=&record["body"];
     if body["schema"]!=SCHEMA||record["digest"]!=digest("control.product-dialogue",body)?||!body["decision"].is_object(){return Ok(false);}
-    if !registered_utterance(&s.source){return Ok(false);} // don't retain history-disabled product examples
+    if !registered_utterance(&s.source)&&!(s.objective_analysis_authorized&&s.source.strip_prefix("transient:").is_some_and(|id|id.len()==64&&id.bytes().all(|c|c.is_ascii_hexdigit()))){return Ok(false);}
+    // Transient direct-owner workshop data may live in the returned scoped
+    // context; only the host's history permission can retain that context.
     let components=recordable_components(body);
     let index=match choice{Some(n)if n>0&&n<=components.len()=>n-1,None if components.len()==1=>0,_=>{
         s.meaning=json!({"act":"product-example-clarification"});s.answers=json!({"status":"product-example-needs-component","architectureEstablished":false,"externalEffectsAuthorized":false});
@@ -155,6 +157,20 @@ pub(super) fn example(s:&mut Interaction)->Result<bool,String>{
     else{note.push_str(" This component now has separated fitting, selection and final behavior evidence. We still need reviewed source mechanisms and an approved implementation architecture before generating its source.");}
     updated["sourceDependencies"].as_array_mut().ok_or("E_PRODUCT: source attribution")?.push(json!(s.source));
     let pin=digest("control.product-dialogue",&updated)?;s.discourse[FIELD]=json!({"body":updated,"digest":pin});
+    let ready=(1..=components.len()).all(|i|{
+        let key=i.to_string();let rows=s.discourse[FIELD]["body"]["behaviorExamples"][&key].as_array();
+        s.discourse[FIELD]["body"]["inferredDeclarations"][&key].is_object()&&rows.is_some_and(|rows|["fit","candidate-selection","final-evaluation"].iter().all(|part|rows.iter().any(|r|r["partition"]==*part)))
+    });
+    let registered=s.objective_catalog["descriptors"].as_array().into_iter().flatten().any(|d|d["id"]=="product.workshop_design");
+    if ready&&registered{
+        let plan=json!({"kind":"local-work","capability":"product.workshop_design","inputs":{"objective":s.discourse[FIELD]["body"]["outline"]["originalIdea"],"workshopDigest":pin}});
+        // The actual owner still chooses the exact reviewed repository in
+        // the existing Work route. This is a pure proposal, no source effect.
+        s.meaning=json!({"act":"invoke","arguments":plan,"utteranceSource":s.source,"acquiredInvocation":true,"operandSources":s.discourse[FIELD]["body"]["sourceDependencies"]});
+        s.plan=plan;s.phase="awaiting-action".into();s.blocker=Value::Null;s.pending=None;
+        s.answers=json!({"status":"product-workshop-design-ready","architectureEstablished":false,"externalEffectsAuthorized":false});
+        return Ok(true);
+    }
     s.meaning=json!({"act":"product-original-behavior-example","source":s.source});
     s.answers=json!({"status":"product-behavior-example-recorded","component":index+1,"partition":partition,"architectureEstablished":false,"externalEffectsAuthorized":false});
     s.responses.clear();s.response_meanings.clear();s.response_index=0;s.responses.push(json!({"text":note}));s.phase="done".into();s.blocker=Value::Null;Ok(true)

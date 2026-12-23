@@ -21,9 +21,10 @@ final class ControlRepositoryAcquisition {
     static final String CONTRACT_OPERATION="cognition.engineering.repository.contracts";
     static final String MAINTENANCE_OPERATION="cognition.engineering.repository.maintain";
     static final String ASSEMBLY_OPERATION="cognition.engineering.repository.assemble";
+    static final String PRODUCT_DESIGN_OPERATION="cognition.engineering.product.workshop_design";
     record Selection(String sourceId,String sourceRevision,String sourceSha256,String path,String module){}
     private ControlRepositoryAcquisition(){}
-    static boolean retained(JSONObject request){return (OPERATION.equals(request.opt("operation"))||REPAIR_OPERATION.equals(request.opt("operation"))||EXECUTE_OPERATION.equals(request.opt("operation"))||groundingOperation(request)||CONTRACT_OPERATION.equals(request.opt("operation"))||MAINTENANCE_OPERATION.equals(request.opt("operation"))||ASSEMBLY_OPERATION.equals(request.opt("operation")))&&Boolean.TRUE.equals(request.opt("retainedRepository"));}
+    static boolean retained(JSONObject request){return (OPERATION.equals(request.opt("operation"))||REPAIR_OPERATION.equals(request.opt("operation"))||EXECUTE_OPERATION.equals(request.opt("operation"))||groundingOperation(request)||CONTRACT_OPERATION.equals(request.opt("operation"))||MAINTENANCE_OPERATION.equals(request.opt("operation"))||ASSEMBLY_OPERATION.equals(request.opt("operation"))||PRODUCT_DESIGN_OPERATION.equals(request.opt("operation")))&&Boolean.TRUE.equals(request.opt("retainedRepository"));}
     private static String hash(String content)throws Exception{
         StringBuilder out=new StringBuilder(64);
         for(byte b:MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8)))
@@ -125,6 +126,15 @@ final class ControlRepositoryAcquisition {
             throw new SecurityException("The selected repository index is no longer available");
         validateCurrent(store,request);
         return parent;
+    }
+    static JSONObject productWorkshopRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,String objective,String workshopDigest)throws Exception{
+        if(!workshopDigest.matches("[0-9a-f]{64}")||objective.isBlank())throw new SecurityException("invalid_product_workshop_identity");
+        JSONObject prior=requireIndex(tasks,store,indexId,digest).getJSONObject("request"),request=new JSONObject();
+        for(String field:new String[]{"retainedRepository","ownerRepositoryPermission","project","repositoryId","repositoryRevision","repositoryReferences","repositoryBytes","largestRepositorySourceBytes","sourceDependencies"})
+            request.put(field,prior.get(field));
+        copyDraftPins(prior,request);
+        return request.put("operation",PRODUCT_DESIGN_OPERATION).put("indexedFromTaskId",indexId).put("retainedIndexDigest",digest)
+            .put("workshopDigest",workshopDigest).put("originalWorkshopObjective",objective);
     }
     static JSONObject executionRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexTaskId,String indexDigest,JSONObject entry,Object input)throws Exception{
         JSONObject parent=requireIndex(tasks,store,indexTaskId,indexDigest),request=parent.getJSONObject("request");
