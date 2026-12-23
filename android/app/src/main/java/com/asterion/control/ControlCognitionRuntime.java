@@ -462,21 +462,39 @@ public final class ControlCognitionRuntime {
     }
     JSONArray repositoryGroundingBases(String project)throws Exception{return ControlRepositoryAcquisition.groundingBases(tasks,cognition,project);}
     synchronized String submitAssessedDraftIndex(String assemblyId,String digest)throws Exception{
-        JSONObject request=ControlRepositoryAcquisition.draftIndexRequest(tasks,cognition,assemblyId,digest);
+        JSONObject request=ControlRepositoryAcquisition.draftIndexRequest(tasks,cognition,assemblyId,digest),anchor=tasks.task(assemblyId);
         String id="draft-index:"+sha256(assemblyId+"\n"+digest);
+        boolean continueApproved=Boolean.TRUE.equals(anchor.getJSONObject("request").opt("reviewedDraftContinuationAuthorized"));
+        if(continueApproved)request.put("reviewedDraftParentTaskId",assemblyId).put("reviewedDraftParentResultDigest",digest);
         try{
             JSONObject prior=tasks.task(id),old=prior.getJSONObject("request");
             if(!ControlRepositoryAcquisition.OPERATION.equals(old.opt("operation"))||!assemblyId.equals(old.opt("draftAssemblyTaskId"))||
-                !digest.equals(old.opt("draftAssemblyResultDigest"))||!request.getString("repositoryRevision").equals(old.opt("repositoryRevision")))
+                !digest.equals(old.opt("draftAssemblyResultDigest"))||!request.getString("repositoryRevision").equals(old.opt("repositoryRevision"))||
+                continueApproved&&!id.equals(anchor.opt("reviewedDraftContinuationChild")))
                 throw new SecurityException("assessed_draft_index_identity_conflict");
             return id;
         }catch(IllegalArgumentException absent){/* Explicit owner review may create the exact candidate once. */}
+        if(continueApproved&&anchor.has("reviewedDraftContinuationChild"))throw new SecurityException("reviewed_draft_continuation_already_consumed");
         return submit(new JSONObject().put("id",id).put("objective","Index assessed isolated draft "+request.getString("repositoryId")+" at "+request.getString("repositoryRevision"))
             .put("request",request),false,true);
     }
-    String submitRepositoryAssembly(String maintenanceId,String digest)throws Exception{
-        JSONObject request=ControlRepositoryAcquisition.assemblyRequest(tasks,cognition,maintenanceId,digest);
-        return submit(new JSONObject().put("objective","Assemble isolated assessed repository repairs and recheck original contracts").put("request",request),false,true);
+    synchronized String submitRepositoryAssembly(String maintenanceId,String digest)throws Exception{
+        JSONObject request=ControlRepositoryAcquisition.assemblyRequest(tasks,cognition,maintenanceId,digest),anchor=tasks.task(maintenanceId);
+        JSONObject spec=new JSONObject().put("objective","Assemble isolated assessed repository repairs and recheck original contracts").put("request",request);
+        if(Boolean.TRUE.equals(anchor.getJSONObject("request").opt("reviewedDraftContinuationAuthorized"))){
+            String id="draft-assembly:"+sha256(maintenanceId+"\n"+digest);
+            if(anchor.has("reviewedDraftContinuationChild")){
+                if(!id.equals(anchor.opt("reviewedDraftContinuationChild")))throw new SecurityException("reviewed_draft_continuation_identity_conflict");
+                JSONObject existing=tasks.task(id).getJSONObject("request");
+                if(!maintenanceId.equals(existing.opt("maintenanceTaskId"))||!digest.equals(existing.opt("maintenanceResultDigest")))
+                    throw new SecurityException("reviewed_draft_continuation_identity_conflict");
+                return id;
+            }
+            request.put("reviewedDraftContinuationAuthorized",true).put("reviewedDraftParentTaskId",maintenanceId)
+                .put("reviewedDraftParentResultDigest",digest);
+            spec.put("id",id);
+        }
+        return submit(spec,false,true);
     }
     String submitDocumentModelAcquisition(String sourceId,String modelTaskId,String revision)throws Exception{
         JSONObject request=ControlDocumentAcquisition.modelRequest(tasks,cognition,sourceId,modelTaskId,revision);
@@ -850,9 +868,12 @@ public final class ControlCognitionRuntime {
         if(prior!=null){ControlReviewedWorkflowLearning.validateCurrent(tasks,cognition,prior.getJSONObject("request"));return id;}
         return submit(new JSONObject().put("id",id).put("objective","Acquire reusable engineering transition from actual source-disjoint Work receipts").put("request",request),false,false,true);
     }
-    String submitRepositoryMaintenance(String indexId,String digest)throws Exception{
+    String submitRepositoryMaintenance(String indexId,String digest)throws Exception{return submitRepositoryMaintenance(indexId,digest,false);}
+    String submitRepositoryMaintenance(String indexId,String digest,boolean prepareCandidate)throws Exception{
         JSONObject request=ControlRepositoryAcquisition.maintenanceRequest(tasks,cognition,indexId,digest);
-        return submit(new JSONObject().put("objective","Maintain indexed original repository from actual test contracts").put("request",request),false,true);
+        if(prepareCandidate)request.put("reviewedDraftContinuationAuthorized",true);
+        return submit(new JSONObject().put("objective",prepareCandidate?"Assess original repository and prepare a compatible isolated candidate":"Maintain indexed original repository from actual test contracts")
+            .put("request",request),false,true);
     }
     String submitRepositoryContracts(String indexId,String digest,JSONObject entry)throws Exception{
         JSONObject request=ControlRepositoryAcquisition.contractsRequest(tasks,cognition,indexId,digest,entry);
@@ -963,7 +984,9 @@ public final class ControlCognitionRuntime {
             spec.put("memoryBytes",reservation);
             request.put("memory_bytes",memoryLimit);
         }else spec.remove("memoryBytes");
-        JSONObject task=request.has("reviewedWorkflowAnchorTaskId")&&trialAuthority&&ControlReviewedWorkflowLearning.retained(request)?
+        JSONObject task=request.has("reviewedDraftParentTaskId")&&repositoryAuthority?
+            tasks.submitReviewedDraftContinuation(spec,request.getString("reviewedDraftParentTaskId"),request.getString("reviewedDraftParentResultDigest")):
+            request.has("reviewedWorkflowAnchorTaskId")&&trialAuthority&&ControlReviewedWorkflowLearning.retained(request)?
             tasks.submitReviewedWorkflowCandidate(spec,request.getString("reviewedWorkflowAnchorTaskId"),request.getString("reviewedWorkflowAnchorResultDigest")):
             request.has("reviewedGoalContinuationTaskId")&&repositoryAuthority?
                 tasks.submitReviewedGoalContinuation(spec,request.getString("reviewedGoalContinuationTaskId"),request.getString("reviewedGoalContinuationResultDigest")):
@@ -2361,7 +2384,8 @@ public final class ControlCognitionRuntime {
             try{
                 while(goalScanPending.getAndSet(false)&&hostActive.get()&&!tasks.storageBlocked()){
                     try{recoverReviewedGoalContinuations();}catch(Exception unavailable){/* independent workflow learning may still proceed */}
-                    recoverApprovedWorkflowLearning();
+                    try{recoverApprovedWorkflowLearning();}catch(Exception unavailable){/* independent draft work may still proceed */}
+                    recoverApprovedDraftContinuations();
                 }
             }catch(Exception unavailable){/* Durable queues remain in Work for the next recovery. */}
             finally{
@@ -2369,6 +2393,25 @@ public final class ControlCognitionRuntime {
                 if(goalScanPending.get()&&hostActive.get())scheduleReviewedGoalRecovery();
             }
         });}catch(java.util.concurrent.RejectedExecutionException closed){goalScanRunning.set(false);}
+    }
+    /** Continue only the exact owner-approved local assessment pipeline. A
+     * complete positive repair can produce one assembly, and a compatible
+     * assessed assembly one immutable draft index. Nothing is published. */
+    private void recoverApprovedDraftContinuations()throws Exception{
+        JSONArray candidates=tasks.reviewedDraftContinuationCandidates();
+        for(int i=0;i<candidates.length()&&hostActive.get();i++){
+            JSONObject row=candidates.getJSONObject(i);String id=row.getString("id"),digest=row.getString("digest");
+            try{
+                JSONObject task=tasks.task(id),request=task.getJSONObject("request"),result=task.getJSONObject("result");
+                if(ControlRepositoryAcquisition.MAINTENANCE_OPERATION.equals(request.opt("operation"))&&
+                    "maintenance-assessment-completed".equals(result.opt("state"))&&result.optInt("assessedRevisionProposals",0)>0)
+                    submitRepositoryAssembly(id,digest);
+                else if(ControlRepositoryAcquisition.ASSEMBLY_OPERATION.equals(request.opt("operation"))&&
+                    "draft-contracts-assessed".equals(result.opt("state"))&&Boolean.TRUE.equals(result.opt("compatibilityChecksPassed")))
+                    submitAssessedDraftIndex(id,digest);
+                else tasks.markReviewedDraftContinuationStopped(id,digest,"no_compatible_assessed_candidate");
+            }catch(SecurityException|IllegalArgumentException unavailable){/* A withdrawn or changed original cannot be replaced. */}
+        }
     }
     private void recoverReviewedGoalContinuations()throws Exception{
         JSONArray candidates=tasks.reviewedGoalContinuationCandidates();

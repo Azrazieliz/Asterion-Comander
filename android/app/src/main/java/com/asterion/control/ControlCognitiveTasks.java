@@ -145,14 +145,24 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             scheduleLocked();
         }changed();
     }
-    public JSONObject submit(JSONObject specification)throws Exception{return submit(specification,null,null,false);}
+    private enum ContinuationClaim{
+        GOAL("reviewedGoalContinuationChild","reviewedGoalContinuationTaskId","reviewedGoalContinuationResultDigest"),
+        WORKFLOW("reviewedWorkflowLearningChild","reviewedWorkflowAnchorTaskId","reviewedWorkflowAnchorResultDigest"),
+        DRAFT("reviewedDraftContinuationChild","reviewedDraftParentTaskId","reviewedDraftParentResultDigest");
+        final String marker,parent,digest;
+        ContinuationClaim(String marker,String parent,String digest){this.marker=marker;this.parent=parent;this.digest=digest;}
+    }
+    public JSONObject submit(JSONObject specification)throws Exception{return submit(specification,null,null,ContinuationClaim.GOAL);}
     JSONObject submitReviewedGoalContinuation(JSONObject specification,String parentId,String parentDigest)throws Exception{
-        return submit(specification,parentId,parentDigest,false);
+        return submit(specification,parentId,parentDigest,ContinuationClaim.GOAL);
     }
     JSONObject submitReviewedWorkflowCandidate(JSONObject specification,String parentId,String parentDigest)throws Exception{
-        return submit(specification,parentId,parentDigest,true);
+        return submit(specification,parentId,parentDigest,ContinuationClaim.WORKFLOW);
     }
-    private JSONObject submit(JSONObject specification,String continuationParent,String continuationDigest,boolean workflowClaim)throws Exception{
+    JSONObject submitReviewedDraftContinuation(JSONObject specification,String parentId,String parentDigest)throws Exception{
+        return submit(specification,parentId,parentDigest,ContinuationClaim.DRAFT);
+    }
+    private JSONObject submit(JSONObject specification,String continuationParent,String continuationDigest,ContinuationClaim claim)throws Exception{
         JSONObject result;
         synchronized(this){
             ensureOpen();if(specification==null)throw new IllegalArgumentException("task_specification_required");
@@ -161,10 +171,13 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             String objective=spec.optString("objective","").trim();JSONObject request=spec.optJSONObject("request");
             if(objective.isEmpty()||request==null)throw new IllegalArgumentException("objective_and_typed_request_required");
             JSONObject continuationTask=continuationParent==null?null:requireTask(continuationParent);
-            String marker=workflowClaim?"reviewedWorkflowLearningChild":"reviewedGoalContinuationChild";
-            String parentField=workflowClaim?"reviewedWorkflowAnchorTaskId":"reviewedGoalContinuationTaskId",digestField=workflowClaim?"reviewedWorkflowAnchorResultDigest":"reviewedGoalContinuationResultDigest";
-            if(continuationTask==null&&(request.has("reviewedGoalContinuationTaskId")||request.has("reviewedWorkflowAnchorTaskId")))throw new SecurityException("reviewed_continuation_requires_host_claim");
-            if(continuationTask!=null&&(workflowClaim?request.has("reviewedGoalContinuationTaskId"):request.has("reviewedWorkflowAnchorTaskId")))throw new SecurityException("reviewed_continuation_claim_kind_changed");
+            String marker=claim.marker,parentField=claim.parent,digestField=claim.digest;
+            for(ContinuationClaim possible:ContinuationClaim.values()){
+                if(request.has(possible.parent)||request.has(possible.digest)){
+                    if(continuationTask==null)throw new SecurityException("reviewed_continuation_requires_host_claim");
+                    if(possible!=claim)throw new SecurityException("reviewed_continuation_claim_kind_changed");
+                }
+            }
             if(continuationTask!=null){
                 JSONObject prior=continuationTask.optJSONObject("result");
                 if(prior==null||!java.util.Set.of("completed","blocked").contains(continuationTask.optString("status"))||active.containsKey(continuationParent)||
@@ -172,7 +185,8 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                     !continuationParent.equals(request.opt(parentField))||
                     !continuationDigest.equals(request.opt(digestField))||
                     !continuationDigest.equals(requestSha256(prior))||continuationTask.has(marker)||
-                    workflowClaim&&!workflowScopeMatches(continuationTask,request))
+                    claim==ContinuationClaim.WORKFLOW&&!workflowScopeMatches(continuationTask,request)||
+                    claim==ContinuationClaim.DRAFT&&!draftScopeMatches(continuationTask,request))
                     throw new SecurityException("reviewed_goal_continuation_already_claimed_or_changed");
             }
             String operation=request.optString("operation",request.optString("op","")).trim();
@@ -208,6 +222,54 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             mutateLocked(()->{tasks.put(id,task);if(continuationTask!=null)continuationTask.put(marker,id);});
             scheduleLocked();result=publicTask(tasks.get(id));
         }changed();return result;
+    }
+    private static boolean draftScopeMatches(JSONObject anchor,JSONObject candidate)throws Exception{
+        JSONObject prior=anchor.optJSONObject("request"),result=anchor.optJSONObject("result");
+        if(prior==null||result==null||!Boolean.TRUE.equals(prior.opt("reviewedDraftContinuationAuthorized"))||
+            !Boolean.TRUE.equals(result.opt("complete"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||
+            !Boolean.FALSE.equals(result.opt("publicationAuthorized"))||
+            !java.util.Objects.equals(prior.opt("project"),candidate.opt("project"))||
+            !java.util.Objects.equals(prior.opt("repositoryId"),candidate.opt("repositoryId")))return false;
+        String id=anchor.getString("id"),digest=requestSha256(result);
+        if(ControlRepositoryAcquisition.MAINTENANCE_OPERATION.equals(prior.opt("operation"))){
+            return ControlRepositoryAcquisition.ASSEMBLY_OPERATION.equals(candidate.opt("operation"))&&
+                "maintenance-assessment-completed".equals(result.opt("state"))&&result.optInt("assessedRevisionProposals",0)>0&&
+                Boolean.TRUE.equals(candidate.opt("reviewedDraftContinuationAuthorized"))&&id.equals(candidate.opt("maintenanceTaskId"))&&digest.equals(candidate.opt("maintenanceResultDigest"))&&
+                java.util.Objects.equals(prior.opt("repositoryRevision"),candidate.opt("repositoryRevision"))&&
+                java.util.Objects.equals(prior.opt("indexedFromTaskId"),candidate.opt("indexedFromTaskId"))&&
+                java.util.Objects.equals(prior.opt("retainedIndexDigest"),candidate.opt("retainedIndexDigest"))&&
+                requestSha256(new JSONObject().put("v",prior.getJSONArray("repositoryReferences"))).equals(requestSha256(new JSONObject().put("v",candidate.getJSONArray("repositoryReferences"))));
+        }
+        JSONObject draft=result.optJSONObject("draft");
+        return ControlRepositoryAcquisition.ASSEMBLY_OPERATION.equals(prior.opt("operation"))&&ControlRepositoryAcquisition.OPERATION.equals(candidate.opt("operation"))&&
+            "draft-contracts-assessed".equals(result.opt("state"))&&Boolean.TRUE.equals(result.opt("compatibilityChecksPassed"))&&
+            Boolean.FALSE.equals(result.opt("originalSnapshotModified"))&&draft!=null&&
+            !candidate.has("reviewedDraftContinuationAuthorized")&&id.equals(candidate.opt("draftAssemblyTaskId"))&&digest.equals(candidate.opt("draftAssemblyResultDigest"))&&
+            java.util.Objects.equals(prior.opt("repositoryRevision"),candidate.opt("draftBaseRepositoryRevision"))&&
+            java.util.Objects.equals(draft.opt("revision"),candidate.opt("repositoryRevision"));
+    }
+    synchronized JSONArray reviewedDraftContinuationCandidates()throws Exception{
+        JSONArray rows=new JSONArray();
+        for(JSONObject task:tasks.values()){
+            JSONObject request=task.optJSONObject("request"),result=task.optJSONObject("result");
+            if(request==null||result==null||!Boolean.TRUE.equals(request.opt("reviewedDraftContinuationAuthorized"))||
+                !Set.of(ControlRepositoryAcquisition.MAINTENANCE_OPERATION,ControlRepositoryAcquisition.ASSEMBLY_OPERATION).contains(request.optString("operation"))||
+                !Set.of("completed","blocked").contains(task.optString("status"))||active.containsKey(task.optString("id"))||
+                task.optBoolean("deletionPending",false)||!task.optString("requestedControl","").isEmpty()||
+                task.has("reviewedDraftContinuationChild")||task.has("reviewedDraftContinuationStopped")||!Boolean.TRUE.equals(result.opt("complete")))continue;
+            rows.put(new JSONObject().put("id",task.getString("id")).put("digest",requestSha256(result)));
+        }
+        return rows;
+    }
+    void markReviewedDraftContinuationStopped(String id,String digest,String reason)throws Exception{
+        synchronized(this){
+            JSONObject task=requireTask(id),request=task.getJSONObject("request"),result=task.optJSONObject("result");
+            if(!Boolean.TRUE.equals(request.opt("reviewedDraftContinuationAuthorized"))||result==null||!digest.equals(requestSha256(result))||
+                !Set.of("completed","blocked").contains(task.optString("status"))||active.containsKey(id)||task.optBoolean("deletionPending",false)||
+                task.has("reviewedDraftContinuationChild")||task.has("reviewedDraftContinuationStopped")||!Boolean.TRUE.equals(result.opt("complete")))return;
+            mutateLocked(()->task.put("reviewedDraftContinuationStopped",reason));
+        }
+        changed();
     }
     private static boolean workflowScopeMatches(JSONObject anchor,JSONObject candidate)throws Exception{
         JSONObject request=anchor.optJSONObject("request"),goal=request==null?null:request.optJSONObject("reviewedLocalWorkObjective");

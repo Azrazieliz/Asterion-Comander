@@ -41,6 +41,16 @@ public final class ControlRepositoryAcquisitionJniTest {
             Thread.sleep(10);}
         throw new AssertionError("Retained native work did not settle: "+task);
     }
+    private static String awaitDraftChild(ControlCognitiveTasks work,String parent)throws Exception{
+        long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(60);
+        while(System.nanoTime()<until){
+            JSONObject task=work.task(parent);String child=task.optString("reviewedDraftContinuationChild","");
+            if(!child.isEmpty())return child;
+            if(task.has("reviewedDraftContinuationStopped"))throw new AssertionError("Approved draft continuation unexpectedly stopped: "+task.opt("reviewedDraftContinuationStopped"));
+            Thread.sleep(20);
+        }
+        throw new AssertionError("Approved exact draft continuation did not queue its single child");
+    }
     private static JSONObject observation(String id,String partition,String name,boolean caller)throws Exception{
         JSONObject output=new JSONObject().put("name",name).put("ready",true);
         return new JSONObject().put("id",id).put("sourceRoot","original-evidence:"+id).put("partition",partition)
@@ -147,6 +157,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         JSONObject recovered=await(tasks(runtime),contracts).getJSONObject("result");JSONArray cases=recovered.getJSONArray("contracts");
         check(cases.length()==2&&!cases.getJSONObject(0).getBoolean("observedPass")&&!cases.getJSONObject(0).getString("sourceRoot").equals(cases.getJSONObject(1).getString("sourceRoot")),"Actual Java Work contract recovery did not retain separate original source expectations");
         String maintenance=runtime.submitRepositoryMaintenance(id,result.getString("snapshotDigest"));
+        check(!tasks(runtime).task(maintenance).getJSONObject("request").has("reviewedDraftContinuationAuthorized"),"Ordinary assessment acquired a new automatic draft authority");
         JSONObject maintained=await(tasks(runtime),maintenance).getJSONObject("result");boolean assessed=false;
         JSONArray entries=maintained.getJSONArray("entries");for(int i=0;i<entries.length();i++){JSONObject item=entries.getJSONObject(i);
             if("tag".equals(item.getJSONObject("entry").opt("symbol")))assessed="original-contracts-assessed".equals(item.opt("state"));}
@@ -330,7 +341,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         JSONObject derivedRequest=work.task(contractRepair).getJSONObject("request");
         boolean forgedContracts=false;try{runtime.submit(new JSONObject().put("objective","Forged contract-derived request").put("request",derivedRequest));}
         catch(SecurityException expected){forgedContracts=true;}check(forgedContracts,"Generic submission admitted a retained original source contract repair");
-        String maintenanceId=runtime.submitRepositoryMaintenance(contractIndex,contractIndexed.getString("snapshotDigest"));
+        String maintenanceId=runtime.submitRepositoryMaintenance(contractIndex,contractIndexed.getString("snapshotDigest"),true);
         JSONObject maintenanceTask=await(work,maintenanceId);
         if(!maintenanceTask.has("result"))throw new AssertionError("Native maintenance work did not settle: "+maintenanceTask.opt("status")+" / "+maintenanceTask.opt("error"));
         JSONObject maintenance=maintenanceTask.getJSONObject("result");
@@ -361,7 +372,9 @@ public final class ControlRepositoryAcquisitionJniTest {
             }
         }
         check(actualReported,"Reviewed engineering Chat evidence lost the exact re-executed caller result");
-        String assemblyId=runtime.submitRepositoryAssembly(maintenanceId,ControlCognitiveTasks.requestSha256(maintenance));
+        String assemblyId=awaitDraftChild(work,maintenanceId);
+        check(assemblyId.equals(runtime.submitRepositoryAssembly(maintenanceId,ControlCognitiveTasks.requestSha256(maintenance))),
+            "The original reviewed maintenance objective did not automatically claim one exact assembly");
         JSONObject assemblyTask=await(work,assemblyId);
         if(!assemblyTask.has("result"))throw new AssertionError("Combined source draft did not settle: "+assemblyTask.opt("status")+" / "+assemblyTask.opt("error"));
         JSONObject draft=assemblyTask.getJSONObject("result");
@@ -380,7 +393,9 @@ public final class ControlRepositoryAcquisitionJniTest {
         check(draftEvidence.evidence().getJSONArray("facts").toString().contains(changed.getString("afterSha256"))&&draftEvidence.lease().current(),
             "Reviewed source draft did not preserve the exact proposed revision evidence");
 
-        String reviewedDraftIndex=runtime.submitAssessedDraftIndex(assemblyId,ControlCognitiveTasks.requestSha256(draft));
+        String reviewedDraftIndex=awaitDraftChild(work,assemblyId);
+        check(reviewedDraftIndex.equals(runtime.submitAssessedDraftIndex(assemblyId,ControlCognitiveTasks.requestSha256(draft))),
+            "The actual compatible assembly did not automatically claim one exact isolated candidate index");
         check(reviewedDraftIndex.equals(runtime.submitAssessedDraftIndex(assemblyId,ControlCognitiveTasks.requestSha256(draft))),"Repeated owner review queued a duplicate exact draft index");
         JSONObject indexedDraftTask=await(work,reviewedDraftIndex),indexedDraft=indexedDraftTask.getJSONObject("result");
         String reviewedDraftDigest=indexedDraft.getString("snapshotDigest");

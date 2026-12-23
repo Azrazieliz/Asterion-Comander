@@ -718,6 +718,13 @@ public final class ControlCognitionActivity extends Activity {
         if(!steps.isEmpty()){gap(c,10);c.addView(text(steps,14,DesignSystem.MUTED,false));}
         JSONObject checkpoint=task.optJSONObject("checkpoint");if(checkpoint!=null){String detail=checkpoint.optString("message",checkpoint.optString("stage",""));if(!detail.isBlank()){gap(c,10);c.addView(text(detail,14,DesignSystem.MUTED,false));}}
         Object result=task.opt("result");if(result!=null&&result!=JSONObject.NULL){gap(c,12);TextView summary=text(workResultPreview(operation,task,1200),14,DesignSystem.TEXT,false);summary.setTextIsSelectable(true);c.addView(summary);}
+        if(request!=null&&Boolean.TRUE.equals(request.opt("reviewedDraftContinuationAuthorized"))){
+            String progress=task.has("reviewedDraftContinuationChild")?
+                (ControlRepositoryAcquisition.MAINTENANCE_OPERATION.equals(operation)?"Assessed candidate assembly recorded in Work.":"Isolated candidate indexing recorded in Work."):
+                task.has("reviewedDraftContinuationStopped")?"No compatible candidate was established. Original source retained.":
+                "Approved isolated candidate preparation. No publication.";
+            gap(c,8);c.addView(text(progress,13,DesignSystem.MUTED,false));
+        }
         gap(c,12);HorizontalScrollView actionsScroll=new HorizontalScrollView(this);actionsScroll.setHorizontalScrollBarEnabled(false);LinearLayout actions=DesignSystem.horizontal(this);
         if(!controls.primary().isBlank())addAction(actions,human(controls.primary()),()->taskAction(id,controls.primary()));
         if(!controls.requested().isBlank()){
@@ -786,8 +793,9 @@ public final class ControlCognitionActivity extends Activity {
             if(!repositoryEntries(report,true).isEmpty())addAction(actions,"Learn repository mechanisms",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryConceptTask(id,task,report);});
         }
         if(ControlRepositoryAcquisition.MAINTENANCE_OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject maintenance&&
-            "maintenance-assessment-completed".equals(maintenance.opt("state"))&&Boolean.TRUE.equals(maintenance.opt("complete"))&&maintenance.optInt("assessedRevisionProposals")>0){
-            addAction(actions,"Assemble source draft",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryAssemblyTask(id,maintenance);});
+            "maintenance-assessment-completed".equals(maintenance.opt("state"))&&Boolean.TRUE.equals(maintenance.opt("complete"))&&maintenance.optInt("assessedRevisionProposals")>0&&
+            !task.has("reviewedDraftContinuationChild")&&!task.has("reviewedDraftContinuationStopped")){
+            addAction(actions,request!=null&&Boolean.TRUE.equals(request.opt("reviewedDraftContinuationAuthorized"))?"Continue approved candidate":"Assemble source draft",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryAssemblyTask(id,maintenance);});
         }
         if(ControlRepositoryAcquisition.CONTRACT_OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject contracts&&
             "contracts-discovered".equals(contracts.opt("state"))&&Boolean.TRUE.equals(contracts.opt("complete"))&&contracts.optJSONArray("contracts")!=null&&contracts.optJSONArray("contracts").length()>1){
@@ -2009,13 +2017,15 @@ public final class ControlCognitionActivity extends Activity {
         }catch(Exception invalid){showNotice("The original reviewed goal result is no longer available.");}
     }
     private void repositoryMaintenanceTask(String indexId,JSONObject index){
+        java.util.function.Consumer<Boolean> start=prepareCandidate->{
+            try{String digest=index.getString("snapshotDigest");perform(()->new JSONObject().put("id",runtime.submitRepositoryMaintenance(indexId,digest,prepareCandidate)),
+                r->{select("Work");toast(prepareCandidate?"Assessment and isolated candidate objective queued":"Native repository maintenance objective queued");refresh();});}
+            catch(Exception invalid){showNotice("The original repository index is no longer available.");}
+        };
         new AlertDialog.Builder(this).setTitle("Maintain the indexed repository")
-            .setMessage("Recover original test expectations for each mapped function, reserve separate held sources, assess original behavior and search for supported repairs. Independent entries continue without waiting for a blocked entry. No repository files are written or published.")
-            .setNegativeButton("Cancel",null).setPositiveButton("Start maintenance",(d,w)->{
-                try{String digest=index.getString("snapshotDigest");perform(()->new JSONObject().put("id",runtime.submitRepositoryMaintenance(indexId,digest)),
-                    r->{select("Work");toast("Native repository maintenance objective queued");refresh();});}
-                catch(Exception invalid){showNotice("The original repository index is no longer available.");}
-            }).show();
+            .setMessage("Assess original contracts, reserve separate held sources and search for supported repairs. Choose Prepare candidate to also assemble compatible assessed changes and index the isolated revision automatically. The original and remote repository remain unchanged; nothing is published.")
+            .setNegativeButton("Cancel",null).setNeutralButton("Assess only",(d,w)->start.accept(false))
+            .setPositiveButton("Prepare candidate",(d,w)->start.accept(true)).show();
     }
     private void repositoryContractsTask(String indexId,JSONObject index){
         java.util.List<RepositoryEntry> entries=repositoryEntries(index,true);
