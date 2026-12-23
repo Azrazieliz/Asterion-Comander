@@ -85,6 +85,7 @@ final class ControlRepositoryEvidence {
             binary(facts,seen,root,"has_digest",root,effective);
             if(i==0){
                 binary(facts,seen,root,"snapshot_digest",snapshot,digest);
+                binary(facts,seen,root,"snapshot_file_count",snapshot,references.length());
                 binary(facts,seen,root,"snapshot_repository",snapshot,request.getString("repositoryId"));
                 binary(facts,seen,root,"snapshot_revision",snapshot,request.getString("repositoryRevision"));
                 binary(facts,seen,root,"snapshot_kind",snapshot,draft?"isolated-draft":"original-retained");

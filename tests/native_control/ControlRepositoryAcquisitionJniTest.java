@@ -468,6 +468,19 @@ public final class ControlRepositoryAcquisitionJniTest {
             .put("requestId","candidate-context-selection").put("language","auto").put("text","Option "+exactComparison),
             proposedComparison.getJSONObject("context"),comparisonSources,
             ()->baseAdmission.lease().current()&&reviewedDraftAdmission.lease().current(),false,()->false);
+        JSONObject snapshotComparison=proposedComparison.getJSONObject("reviewedEvidence").getJSONObject("reviewedSnapshotComparisons");
+        check(snapshotComparison.getInt("completed")==1&&!snapshotComparison.getBoolean("wholeRepositoryQualification"),
+            "The two exact reviewed repository indexes were not compared in the native source workspace");
+        boolean actualChanged=false;
+        JSONArray nativeComparisonFacts=proposedComparison.getJSONObject("context").getJSONObject("knowledge").getJSONArray("bases");
+        for(int i=0;i<nativeComparisonFacts.length();i++){
+            JSONObject row=nativeComparisonFacts.getJSONObject(i),atom=row.getJSONObject("atom");JSONArray ar=atom.getJSONArray("arguments");
+            if("comparison_changed_path".equals(atom.opt("predicate"))&&changed.getString("path").equals(ar.optString(1))){
+                JSONArray evidenceRoots=row.getJSONArray("sources");
+                actualChanged=evidenceRoots.toString().contains(originalFile)&&evidenceRoots.toString().contains(revisedFile)&&"observed".equals(row.opt("epistemic"));
+            }
+        }
+        check(actualChanged,"Native comparison did not derive actual changed path from both independently selected original/candidate source roots");
         check("owner-selected-contextual-reference".equals(comparisonAnswer.getJSONObject("contextInterpretation").opt("basis"))&&
             "supported".equals(comparisonAnswer.getJSONObject("answers").opt("status"))&&
             comparisonAnswer.getJSONObject("answers").getJSONArray("solutions").toString().contains(baseSnapshot)&&

@@ -2,6 +2,7 @@
 //! observations. The document interpreter and semantic truth-maintenance
 //! engine are the existing mechanisms; no new truth authority is introduced.
 use super::*;
+mod repository_compare;
 fn is_zero(value:&u64)->bool{*value==0}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
@@ -95,6 +96,7 @@ pub(super) struct Evidence{
     sources:Vec<Source>,cursor:usize,pending:Option<Value>,receipts:Vec<Value>,
     #[serde(default)] link_cursor:usize,#[serde(default)] cross_candidates:u64,
     #[serde(default,skip_serializing_if="Vec::is_empty")] supplemental:Vec<Value>,
+    #[serde(default,skip_serializing_if="Option::is_none")] comparison:Option<repository_compare::Cursor>,
 }
 impl Evidence{
     pub(super) fn is_empty(&self)->bool{self.sources.is_empty()}
@@ -166,7 +168,7 @@ impl Evidence{
                 return Err("E_EVIDENCE: typed reviewed observations cannot supply authority or other source roots".into());
             }
         }
-        Ok(Self{sources,cursor:0,pending:None,receipts:vec![],link_cursor:0,cross_candidates:0,supplemental:vec![]})
+        Ok(Self{sources,cursor:0,pending:None,receipts:vec![],link_cursor:0,cross_candidates:0,supplemental:vec![],comparison:None})
     }
     // Only conditionals that genuinely depend on currently reviewed
     // sources may be presented as source findings. Internal hypotheses or
@@ -210,15 +212,16 @@ impl Evidence{
         }
         result
     }
-    pub(super) fn valid_cursor(&self)->bool{self.cursor<=self.sources.len()&&self.receipts.len()==self.cursor}
+    pub(super) fn valid_cursor(&self)->bool{self.cursor<=self.sources.len()&&self.receipts.len()==self.cursor&&self.comparison.as_ref().is_none_or(|cursor|cursor.valid())}
     pub(super) fn progress(&self)->Value{
         let mut report=json!({"sourcesTotal":self.sources.len(),"sourcesIntegrated":self.cursor,"sourceReceipts":self.receipts,
             "sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false,
             "crossSourceCallSitesProcessed":self.link_cursor,"crossSourceCandidates":self.cross_candidates});
         if !self.supplemental.is_empty(){report["supplementalObservations"]=json!(self.supplemental);}
+        if let Some(comparison)=&self.comparison{report["reviewedSnapshotComparisons"]=json!({"completed":comparison.completed(),"total":comparison.total(),"wholeRepositoryQualification":false});}
         report
     }
-    pub(super) fn reset(&mut self){self.cursor=0;self.pending=None;self.receipts.clear();self.link_cursor=0;self.cross_candidates=0;}
+    pub(super) fn reset(&mut self){self.cursor=0;self.pending=None;self.receipts.clear();self.link_cursor=0;self.cross_candidates=0;self.comparison=None;}
 }
 
 fn integrate(s:&mut Interaction,facts:Vec<Fact>,rules:Vec<Rule>)->Result<(),String>{
@@ -304,7 +307,7 @@ fn link_reviewed_code(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
 }
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
     if s.evidence.cursor>=s.evidence.sources.len(){
-        if link_reviewed_code(s,grant,cancel)?{s.phase="parse-native".into();s.blocker=Value::Null;}
+        if link_reviewed_code(s,grant,cancel)?&&repository_compare::advance(s,grant,cancel)?{s.phase="parse-native".into();s.blocker=Value::Null;}
         return Ok(());
     }
     if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: reviewed source integration".into());}

@@ -1262,6 +1262,64 @@ fn explicit_owner_reference_choice_rechecks_original_query_without_learning_its_
 }
 
 #[test]
+fn reviewed_snapshot_comparison_keeps_both_source_roots_and_exact_selected_extent(){
+    use control_intelligence::voice::scorer::sha256;
+    let left="repository-snapshot:".to_owned()+&"a".repeat(64);let right="repository-snapshot:".to_owned()+&"b".repeat(64);
+    let source=|root:&str,snapshot:&str,revision:&str,path:&str,hash:&str,header:bool|{
+        let text=format!("Exact owner-reviewed source pin {path} at {revision}");
+        let mut facts=vec![
+            fact(&format!("{root}:descriptor"),"repository_source",json!([root,"Example",revision,path]),false,root),
+            fact(&format!("{root}:member"),"snapshot_file",json!([snapshot,root]),false,root),
+            fact(&format!("{root}:path"),"file_path",json!([root,path]),false,root),
+            fact(&format!("{root}:digest"),"has_digest",json!([root,hash]),false,root)];
+        if header{
+            facts.push(fact(&format!("{root}:count"),"snapshot_file_count",json!([snapshot,2]),false,root));
+            facts.push(fact(&format!("{root}:snapshot"),"snapshot_digest",json!([snapshot,snapshot.strip_prefix("repository-snapshot:").unwrap()]),false,root));
+        }
+        json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha256(text.as_bytes()),"kind":"typed-observation","text":text,"facts":facts})
+    };
+    let roots=["reviewed-repository:left-common","reviewed-repository:left-only","reviewed-repository:right-common","reviewed-repository:right-only"];
+    let mut q=request("Control uses Knowledge.","owner/independent-snapshot-comparison");
+    q["reviewedSources"]=json!([source(roots[0],&left,"left","src/app.py",&"c".repeat(64),true),
+        source(roots[1],&left,"left","src/old.py",&"d".repeat(64),false),
+        source(roots[2],&right,"right","src/app.py",&"e".repeat(64),true),
+        source(roots[3],&right,"right","src/new.py",&"f".repeat(64),false)]);
+    let single=finish(q.clone(),20000);let result=finish(q,2);
+    assert_eq!(result["context"]["knowledge"]["revision"],single["context"]["knowledge"]["revision"]);
+    assert_eq!(result["context"]["knowledge"]["bases"],single["context"]["knowledge"]["bases"]);
+    assert_eq!(result["progress"]["workTotal"],single["progress"]["workTotal"]);
+    assert_eq!(result["reviewedEvidence"]["reviewedSnapshotComparisons"]["completed"],1,"{}",brief(&result));
+    assert_eq!(result["reviewedEvidence"]["reviewedSnapshotComparisons"]["wholeRepositoryQualification"],false);
+    let facts=result["context"]["knowledge"]["bases"].as_array().unwrap();
+    let changed=facts.iter().find(|f|f["atom"]["predicate"]=="comparison_changed_path").unwrap();
+    assert_eq!(changed["atom"]["arguments"][1],"src/app.py");
+    assert_eq!(changed["sources"],json!([roots[0],roots[2]]));
+    let comparison=changed["atom"]["arguments"][0].clone();
+    let counts=facts.iter().find(|f|f["atom"]["predicate"]=="comparison_path_counts").unwrap();
+    assert_eq!(counts["atom"]["arguments"],json!([comparison,1,1,0,1,1]));
+    assert_eq!(counts["sources"],json!(roots));
+    let only_left=facts.iter().find(|f|f["atom"]["predicate"]=="comparison_left_only_paths").unwrap();
+    let only_right=facts.iter().find(|f|f["atom"]["predicate"]=="comparison_right_only_paths").unwrap();
+    assert_eq!(only_left["atom"]["arguments"][1],json!(["src/old.py"]));
+    assert_eq!(only_right["atom"]["arguments"][1],json!(["src/new.py"]));
+    assert_eq!(only_left["sources"],json!(roots));assert_eq!(only_right["sources"],json!(roots));
+    let mut ask=request("Quels objets observe Comparison ?","owner/comparison-question");ask["language"]=json!("fr");
+    ask["knowledge"]=result["context"]["knowledge"].clone();
+    let proposed=finish(ask,20000);
+    let options=proposed["capabilityPlans"]["pendingReferenceChoices"].as_array().unwrap();
+    let option=options.iter().find(|o|o["references"].as_array().is_some_and(|refs|refs.iter().any(|r|r["semanticRole"]=="predicate"&&r["candidateMeaning"]=="comparison_changed_path"))).unwrap()["option"].as_u64().unwrap();
+    let mut selected=request(&format!("Option {option}"),"owner/comparison-relation-selected");
+    selected["knowledge"]=proposed["context"]["knowledge"].clone();selected["discourse"]=proposed["context"]["discourse"].clone();
+    let answer=finish(selected.clone(),20000);
+    assert_eq!(answer["answers"]["status"],"supported","{}",brief(&answer));
+    assert!(answer["answers"]["solutions"][0]["evidence"].as_array().unwrap().iter().any(|row|row["atom"]["arguments"]==json!([comparison,"src/app.py"])));
+    selected["removeSources"]=json!([roots[2]]);
+    let withdrawn=finish(selected,20000);
+    assert!(!withdrawn["context"]["knowledge"]["bases"].as_array().unwrap().iter().any(|f|matches!(f["atom"]["predicate"].as_str(),Some("comparison_changed_path"|"comparison_path_counts"|"comparison_left_only_paths"|"comparison_right_only_paths"))));
+    assert_eq!(withdrawn["grounding"]["worldEffectsExecuted"],false);
+}
+
+#[test]
 fn an_explicitly_identified_source_constrains_unknown_relation_choices_and_their_provenance(){
     let mut q=request("Quels objets observe Candidate ?","context/partial-source-alias");q["language"]=json!("fr");
     q["facts"]=json!([fact("candidate-alias","alias_of",json!(["candidate","repository-snapshot:isolated"]),false,"project/exact-candidate-label"),
