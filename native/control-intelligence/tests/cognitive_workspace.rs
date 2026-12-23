@@ -1004,6 +1004,11 @@ fn reviewed_browser_capture_retains_exact_origin_across_reasoning_and_rejects_re
     q["reviewedSources"]=json!([{"sourceRoot":"reviewed/capture","sourceRevision":revision,"sourceSha256":body_sha,
         "kind":"browser-capture","text":body,"browserHeader":header}]);
     let result=finish(q.clone(),19);
+    assert_eq!(result["answers"]["status"],"conditional","{}",brief(&result));
+    assert_eq!(result["state"],"answered","{}",brief(&result));
+    assert_eq!(result["objectiveComplete"],false);
+    assert_eq!(result["answers"]["conditionalSolutions"][0]["bindings"]["object"],"source");
+    assert!(result["answer"].as_str().unwrap().contains("not independently established"));
     let provenance=&result["reviewedEvidence"]["sourceReceipts"][0]["browserProvenance"];
     assert_eq!(provenance["recordDigest"],revision);
     assert_eq!(provenance["bodySha256"],body_sha);
@@ -1012,6 +1017,12 @@ fn reviewed_browser_capture_retains_exact_origin_across_reasoning_and_rejects_re
     assert_eq!(provenance["sourceTruthIndependentlyEstablished"],false);
     assert!(result["context"]["knowledge"]["bases"].as_array().unwrap().iter().any(|f|
         f["epistemic"]=="hypothesis"&&f["sources"].as_array().unwrap().contains(&json!("reviewed/capture"))));
+    let mut unrelated=q.clone();
+    unrelated["facts"]=json!([{"id":"internal-guess","atom":{"predicate":"read","arguments":["nexus","secret"],"negative":false},
+        "epistemic":"hypothesis","sources":["internal-guess-root"],"valid":{}}]);
+    let grounded=finish(unrelated,20000);
+    assert_eq!(grounded["answers"]["conditionalSolutions"].as_array().unwrap().len(),1);
+    assert_eq!(grounded["answers"]["conditionalSolutions"][0]["bindings"]["object"],"source");
     let mut changed=q.clone();changed["reviewedSources"][0]["browserHeader"]=json!(header.replace("example.test","other.test"));
     assert!(dispatch(changed).unwrap_err().starts_with("E_EVIDENCE"));
     q["reviewedSources"][0].as_object_mut().unwrap().remove("browserHeader");

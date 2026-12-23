@@ -49,7 +49,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     if let Some(cp)=q.get("checkpoint"){
         if cp["digest"]!=digest("control.interaction.checkpoint",&cp["value"])?{return Err("E_INTEGRITY: interaction checkpoint".into());}
         let s:Interaction=decode(&cp["value"],"interaction checkpoint")?;
-        if s.schema!=SCHEMA||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources"]{
@@ -1367,6 +1367,12 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                         }else{"I couldn’t verify a count. No verified matches does not mean there are none."};
                         reject(s,"invocation",json!(detail));
                     }
+                }else if s.answers["status"]=="unknown"&&s.meaning["act"]=="query"&&
+                    !read_only_context(&s.meaning)&&!s.evidence.is_empty(){
+                    // A normal request first seeks established evidence.
+                    // If that fails, an attached source can still support a
+                    // conditional answer, without granting factual authority.
+                    s.phase="answer-reviewed-source".into();s.blocker=Value::Null;
                 }else if read_only_context(&s.meaning)&&!qualified_query_answers(s){
                     // The hypothesis earned a read-only query, not an
                     // answer. Preserve the checked outcome without running
@@ -1381,6 +1387,23 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                 }else{s.phase="formulate".into();s.blocker=Value::Null;}
             }else{s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();}
         },
+        "answer-reviewed-source"=>{
+            let queries=atoms(&s.meaning)?;
+            let result=query::execute(&s.knowledge,&queries,time,s.pending.as_ref(),grant,query::Projection::SourceConditional,
+                s.meaning.get("excludedBinding"),cancel)?;
+            experience(s,"semantic.reviewed-source-query",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),None,Value::Null);
+            if result["complete"]==true{
+                s.pending=None;
+                let rows=s.evidence.reviewed_query_rows(&result["answer"]);
+                if !rows.is_empty(){
+                    s.answers["status"]=json!("conditional");
+                    s.answers["conditionalSolutions"]=json!(rows);
+                    s.answers["reviewedSourceQuery"]=json!({"schema":"asterion.control.reviewed-source-query/1",
+                        "sourceTruthIndependentlyEstablished":false,"independentFactualSearch":"unknown"});
+                }
+                s.phase="formulate".into();s.blocker=Value::Null;
+            }else{s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();}
+        },
         "explain"=>dialogue::explain(s,grant,cancel)?,
         "formulate"=>{
             if s.meaning["explain"]==true&&s.answers["closureComplete"]==true&&
@@ -1389,7 +1412,16 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             }
             if s.meaning["act"]=="rule"{s.answers=json!({"status":"attributed-rule-retained","source":s.source});s.phase="done".into();return Ok(());}
             let queries=atoms(&s.meaning)?;let mut seen=BTreeSet::new();
-            if s.answers["status"]=="supported"{
+            if s.answers["status"]=="conditional"&&s.answers["reviewedSourceQuery"].is_object(){
+                // Render only the full, joined witness claims. Their scope is
+                // conditional and never changes the underlying knowledge.
+                for solution in s.answers["conditionalSolutions"].as_array().ok_or("E_INVARIANT: conditional source solutions")?{
+                    for evidence in solution["evidence"].as_array().ok_or("E_INVARIANT: conditional source witnesses")?{
+                        let atom=evidence["atom"].clone();let key=digest("control.communicated.atom",&atom)?;
+                        if seen.insert(key){s.response_meanings.push(json!({"act":"assert","atoms":[atom]}));}
+                    }
+                }
+            }else if s.answers["status"]=="supported"{
                 for solution in s.answers["solutions"].as_array().ok_or("E_INVARIANT: query solutions")?{
                     for evidence in solution["evidence"].as_array().ok_or("E_INVARIANT: query evidence")?{
                         let atom=evidence["atom"].clone();let key=digest("control.communicated.atom",&atom)?;
@@ -1501,7 +1533,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
         },
         "realize"=>{
             if s.response_index==s.response_meanings.len(){
-                if read_only_context(&s.meaning){s.phase="done".into();return Ok(());}
+                if read_only_context(&s.meaning)||s.answers["reviewedSourceQuery"].is_object(){s.phase="done".into();return Ok(());}
                 return adaptation::observe(s);
             }
             if matches!(s.meaning["composition"].as_str(),Some("relational-discourse/1"|LEARNED_CONTEXT)){
@@ -1588,13 +1620,20 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         resource_hint(&mut s,&grant);
     }
     s.turn=s.turn.checked_add(1).ok_or("E_RESOURCE: exact cognitive continuation counter")?;
-    let answer=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
+    let mut answer=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
+    if !answer.is_empty()&&s.answers["reviewedSourceQuery"].is_object(){
+        let contrary=s.answers["conditionalSolutions"].as_array().into_iter().flatten().any(|row|
+            row["contraryEvidence"].as_array().is_some_and(|e|!e.is_empty()));
+        answer=format!("{}\n{answer}",if contrary{
+            "Reviewed source claims (not independently established; contrary evidence also exists):"
+        }else{"Reviewed source claims (not independently established):"});
+    }
     let completed=s.phase=="done"&&s.meaning["composition"]!=SOURCE_REFERENCE&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"|"linear-solved"|"learning-updated"|"translated"|"grounded-concept-computed"));
     let status=match s.phase.as_str(){"done"=>"answered","blocked"=>"unresolved","awaiting-action"=>"awaiting-action","deleted"=>"deleted",_=>"suspended"};
     let sources=dependencies(&s);
     // A verified answer to a proposed query establishes the answer, not the
     // proposed interpretation. Future references keep the independent focus.
-    let updates_discourse=s.phase=="done"&&!read_only_context(&s.meaning)&&
+    let updates_discourse=s.phase=="done"&&!read_only_context(&s.meaning)&&!s.answers["reviewedSourceQuery"].is_object()&&
         matches!(s.meaning["act"].as_str(),Some("assert"|"query"|"count-query"));
     let mut discourse=if updates_discourse{
         let mut focus=Vec::new();let mut seen=BTreeSet::new();

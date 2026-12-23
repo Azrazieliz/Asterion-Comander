@@ -350,6 +350,9 @@ public final class ControlCognitivePresentation {
             message=draft==null?"A plan is ready. It still needs authorized execution and an observed outcome.":draft;
         }else if(conflict){
             message="The available evidence conflicts. I can’t give a reliable answer.";
+        }else if("conditional".equals(status)&&answers!=null&&answers.optJSONObject("reviewedSourceQuery")!=null){
+            String findings=reviewedConditionalQuery(envelope,result,answers);
+            message=findings==null?"I couldn’t establish a reliable source-based answer.":findings;
         }else if("unknown".equals(status)){
             String findings=partialGroundedConditions(envelope,result,answers);
             message=findings==null?"There isn’t enough evidence to answer this.":
@@ -964,6 +967,66 @@ public final class ControlCognitivePresentation {
         }else if(!"unresolved".equals(result.opt("state")))return null;
         if(!Boolean.FALSE.equals(result.opt("objectiveComplete")))return null;
         return groundedOutcome(envelope,result,answers,false);
+    }
+    /** Display exact, jointly bound source claims, not an actual-world
+     * verdict; the current source leases were checked by the reviewed host. */
+    private static String reviewedConditionalQuery(JSONObject envelope,JSONObject result,JSONObject answers){
+        JSONObject marker=answers.optJSONObject("reviewedSourceQuery"),meaning=result.optJSONObject("meaning"),
+            grounding=result.optJSONObject("grounding"),reviewed=result.optJSONObject("reviewedEvidence");
+        if(marker==null||meaning==null||grounding==null||reviewed==null||rejectedProof(envelope)||rejectedProof(result)||
+            !INTERACTION.equals(result.opt("schema"))||!"asterion.control.reviewed-source-query/1".equals(marker.opt("schema"))||
+            !"unknown".equals(marker.opt("independentFactualSearch"))||!Boolean.FALSE.equals(marker.opt("sourceTruthIndependentlyEstablished"))||
+            !Boolean.FALSE.equals(result.opt("objectiveComplete"))||!Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))||
+            !Boolean.TRUE.equals(answers.opt("closureComplete"))||!"query".equals(meaning.opt("act"))||
+            !Boolean.FALSE.equals(reviewed.opt("sourceTruthIndependentlyEstablished"))||
+            !Boolean.FALSE.equals(reviewed.opt("externalEffectsAuthorized")))return null;
+        JSONArray atoms=meaning.optJSONArray("atoms"),rows=answers.optJSONArray("conditionalSolutions"),
+            receipts=reviewed.optJSONArray("sourceReceipts"),established=answers.optJSONArray("solutions");
+        InterpretedQuestion question=interpretedQuestion(meaning);
+        if(atoms==null||question==null||rows==null||rows.length()==0||receipts==null||receipts.length()==0||
+            established==null||established.length()!=0)return null;
+        java.util.HashMap<String,Integer> roots=new java.util.HashMap<>();
+        for(int i=0;i<receipts.length();i++){
+            JSONObject row=receipts.optJSONObject(i);
+            if(row==null||!(row.opt("sourceRoot") instanceof String root)||root.isBlank()||
+                !Boolean.FALSE.equals(row.opt("sourceTruthIndependentlyEstablished")))return null;
+            roots.put(root,i+1);
+        }
+        java.util.LinkedHashSet<String> findings=new java.util.LinkedHashSet<>();
+        boolean opposed=false;
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.optJSONObject(i),bindings=row==null?null:row.optJSONObject("bindings");
+            JSONArray witnesses=row==null?null:row.optJSONArray("evidence"),contrary=row==null?null:row.optJSONArray("contraryEvidence");
+            if(bindings==null||bindings.length()!=question.values().size()||witnesses==null||witnesses.length()!=atoms.length()||
+                contrary==null||!Boolean.FALSE.equals(row.opt("sourceTruthIndependentlyEstablished")))return null;
+            java.util.TreeSet<Integer> used=new java.util.TreeSet<>();
+            boolean conditional=false;
+            for(int j=0;j<witnesses.length();j++){
+                JSONObject witness=witnesses.optJSONObject(j);
+                if(witness==null||!Boolean.TRUE.equals(witness.opt("supportsRequestedPolarity"))||
+                    !matchesInterpretedAtom(atoms.optJSONObject(j),witness.optJSONObject("atom"),bindings))return null;
+                if("hypothesis".equals(witness.opt("epistemic"))){
+                    JSONArray sources=witness.optJSONArray("sources");boolean pinned=false;
+                    for(int k=0;sources!=null&&k<sources.length();k++){
+                        Integer number=roots.get(sources.optString(k));if(number!=null){used.add(number);pinned=true;}
+                    }
+                    if(!pinned)return null;
+                    conditional=true;
+                }else if(!qualifiedWitness(witness,true))return null;
+            }
+            if(!conditional||used.isEmpty())return null;
+            java.util.StringJoiner values=new java.util.StringJoiner(" · ");
+            for(var slot:question.values().entrySet()){
+                Object value=bindings.opt(slot.getKey());if(!queryLiteral(value))return null;
+                values.add((bindings.length()==1?"":valueLabel(slot.getValue())+": ")+typedValue(value));
+            }
+            String finding=bindings.length()==0?"The requested condition is supported by source claims":values.toString();
+            findings.add("• "+finding+" (reviewed source "+used+")");
+            opposed|=contrary.length()>0;
+        }
+        return inertAnswer("The reviewed sources suggest:\n"+String.join("\n",findings)+
+            (opposed?"\nContrary evidence also exists; I can’t resolve the disagreement.":"")+
+            "\nThese claims are not independently verified.");
     }
     private static boolean needsJoinedRows(JSONObject answers){
         if(answers==null||!"supported".equals(answers.opt("status")))return false;

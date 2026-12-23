@@ -81,6 +81,29 @@ impl Evidence{
         }
         Ok(Self{sources,cursor:0,pending:None,receipts:vec![],link_cursor:0,cross_candidates:0})
     }
+    // Only conditionals that genuinely depend on currently reviewed
+    // sources may be presented as source findings. Internal hypotheses or
+    // assumptions do not become source statements simply by sharing a query.
+    pub(super) fn reviewed_query_rows(&self,answer:&Value)->Vec<Value>{
+        if answer["closureComplete"]!=true{return vec![];}
+        let roots=self.roots().collect::<BTreeSet<_>>();
+        answer["conditionalSolutions"].as_array().into_iter().flatten().filter(|row|{
+            let Some(witnesses)=row["evidence"].as_array()else{return false;};
+            let mut reviewed=false;
+            for witness in witnesses{
+                match witness["epistemic"].as_str(){
+                    Some("hypothesis")=>{
+                        if !witness["sources"].as_array().is_some_and(|sources|sources.iter().any(|root|
+                            root.as_str().is_some_and(|root|roots.contains(root)))){return false;}
+                        reviewed=true;
+                    },
+                    Some("observed"|"trusted"|"acquired"|"inferred")=>{},
+                    _=>return false,
+                }
+            }
+            reviewed
+        }).cloned().collect()
+    }
     pub(super) fn valid_cursor(&self)->bool{self.cursor<=self.sources.len()&&self.receipts.len()==self.cursor}
     pub(super) fn progress(&self)->Value{
         json!({"sourcesTotal":self.sources.len(),"sourcesIntegrated":self.cursor,"sourceReceipts":self.receipts,

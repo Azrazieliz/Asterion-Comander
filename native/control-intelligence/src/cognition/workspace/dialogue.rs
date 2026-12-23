@@ -881,10 +881,11 @@ pub(super) fn revise(s:&mut Interaction,add:Vec<Fact>)->Result<(),String>{
 }
 
 pub(super) fn render(s:&Interaction)->Option<Value>{
-    if s.language!="en"||!matches!(s.answers["status"].as_str(),Some("supported"|"refuted"))||s.answers["closureComplete"]!=true{return None;}
+    let reviewed=s.answers["status"]=="conditional"&&s.answers["reviewedSourceQuery"].is_object();
+    if s.language!="en"||(!reviewed&&!matches!(s.answers["status"].as_str(),Some("supported"|"refuted")))||s.answers["closureComplete"]!=true{return None;}
     let meaning=&s.response_meanings[s.response_index];
     let text=sentence(s,&meaning["atoms"][0])?;
-    Some(json!({"state":"realized","text":text,"meaning":meaning,"realizer":"verified-relational-clause/1"}))
+    Some(json!({"state":"realized","text":text,"meaning":meaning,"realizer":if reviewed{"reviewed-conditional-relational-clause/1"}else{"verified-relational-clause/1"}}))
 }
 fn sentence(s:&Interaction,a:&Value)->Option<String>{
     let subject=a["arguments"][0].as_str()?;

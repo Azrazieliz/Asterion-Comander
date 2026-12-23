@@ -70,6 +70,12 @@ public final class ControlProjectKnowledgeJniTest{
         JSONObject mixed=runtime.converseReviewedEvidence(mixedRequest,null,new JSONArray(),()->true,true,()->false);
         check(claims(mixed,root)==claims(first,root)&&mixed.optInt("reviewedProjectClaimCount")==1&&
             !mixed.getBoolean("externalEffectsAuthorized"),"New reviewed conversation disconnected exact project Knowledge");
+        check("conditional".equals(mixed.getJSONObject("answers").opt("status"))&&
+            Boolean.FALSE.equals(mixed.opt("objectiveComplete")),"Reviewed project evidence did not answer an ordinary query conditionally");
+        ControlCognitivePresentation.Reply conditionalReply=ControlCognitivePresentation.interaction(mixed);
+        check("unresolved".equals(conditionalReply.state())&&conditionalReply.text().contains("reviewed source")&&
+            conditionalReply.text().contains("source")&&conditionalReply.text().contains("not independently verified"),
+            "Conditional actual JNI findings were lost or promoted in Chat: "+conditionalReply);
         JSONObject mixedPrior=mixed.getJSONObject("context");
         JSONObject mixedAgain=runtime.converseReviewedEvidence(new JSONObject(mixedRequest.toString()).put("objectiveId","reviewed-project-next")
             .put("requestId","reviewed-project-next"),mixedPrior,new JSONArray(),()->true,true,()->false);
