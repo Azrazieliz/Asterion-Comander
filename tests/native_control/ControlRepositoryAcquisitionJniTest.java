@@ -509,6 +509,46 @@ public final class ControlRepositoryAcquisitionJniTest {
 
         check(!indexed.getBoolean("runtimeBindingEstablished")&&!indexed.getBoolean("ambientCodeExecuted"),"Source-only architecture incorrectly granted runtime effects");
     }
+    private static void retainedOwnControlSourceAudit(ControlCognitionRuntime runtime)throws Exception{
+        String path="native/control-intelligence/src/cognition/engineering/analysis.rs";
+        String original=Files.readString(java.nio.file.Path.of(path));
+        var exact=source(runtime,path,"",original);ControlCognitiveTasks work=tasks(runtime);
+        String index=runtime.submitRetainedRepository("Repository integration","owner/asterion-control-self-audit","exact-current-rust-analysis-source",List.of(exact));
+        JSONObject indexed=await(work,index).getJSONObject("result");String digest=indexed.getString("snapshotDigest");
+        String id=runtime.submitRepositoryProbe(index,digest,"Explore original behavior of the compatible function");
+        JSONObject task=await(work,id),report=task.getJSONObject("result");
+        check("source-probes-observed".equals(report.opt("state")),"Actual own Control source audit did not settle: "+task.opt("status")+" / "+report.optJSONObject("blocker"));
+        JSONArray entries=report.getJSONArray("sourceEntries");JSONObject found=null;
+        for(int i=0;i<entries.length();i++){JSONObject entry=entries.getJSONObject(i);if("compatible".equals(entry.getJSONObject("entry").opt("symbol"))&&path.equals(entry.getJSONObject("entry").opt("path")))found=entry;}
+        check(found!=null&&"observed".equals(found.opt("status")),"Actual Control native compatibility source was not linked and explored: "+entries);
+        JSONArray cases=found.getJSONArray("cases");boolean forward=false,reverse=false,wildcard=false;
+        for(int i=0;i<cases.length();i++){JSONObject c=cases.getJSONObject(i),input=c.getJSONObject("input");
+            String a=input.getString("expected"),b=input.getString("actual");boolean wanted=a.equals("any")||b.equals("any")||a.equals(b)||a.equals("number")&&b.equals("integer");
+            check("observed-completion".equals(c.opt("state"))&&c.getBoolean("output")==wanted,"Actual native Control source execution differed from its exact original boolean behavior");
+            if(a.equals("number")&&b.equals("integer")&&wanted)forward=true;
+            if(a.equals("integer")&&b.equals("number")&&!wanted)reverse=true;
+            if(a.equals("any")&&b.equals("hello world")&&wanted)wildcard=true;
+        }
+        check(forward&&reverse&&wildcard&&found.getJSONArray("sourceScalarLiterals").toString().contains("number"),"Actual Control source-derived literal probes did not cover asymmetric internal compatibility");
+        check(!report.getBoolean("observedOutputsEstablishIntendedCorrectness"),"Own-source observations were incorrectly promoted to general self-development competence");
+        String out=System.getenv("CONTROL_JNI_OWN_SOURCE_OUTPUT");if(out!=null)Files.writeString(java.nio.file.Path.of(out),report.toString());
+    }
+    private static void retainedObjectiveSourceRepair(ControlCognitionRuntime runtime)throws Exception{
+        var account=source(runtime,"src/main/kotlin/model/Account.kt","","package model\ndata class Account(val active: Boolean, val verified: Boolean)\n");
+        var reserve=source(runtime,"src/main/kotlin/app/Reserve.kt","","package app\nimport model.Account\nfun canReserve(account: Account, approved: Boolean): Boolean = account.active || approved\nfun respond(account: Account, approved: Boolean): String = if (canReserve(account, approved)) \"allowed\" else \"denied\"\n");
+        ControlCognitiveTasks work=tasks(runtime);String index=runtime.submitRetainedRepository("Repository integration","owner/source-only-correction","original-wrong",List.of(account,reserve));
+        String digest=await(work,index).getJSONObject("result").getString("snapshotDigest");
+        String objective="When account.active is false, canReserve must return false. When approved is false, canReserve must return false. When account.active is true and approved is true, canReserve must return true. When account.active is false, respond must return \"denied\". When approved is false, respond must return \"denied\". When account.active is true and approved is true, respond must return \"allowed\".";
+        JSONObject task=await(work,runtime.submitRepositoryObjectiveRepair(index,digest,objective)),result=task.getJSONObject("result");
+        check("objective-derived-isolated-repair-proposed".equals(result.opt("state")),"Actual original objective candidate did not correct linked source behavior: "+result);
+        JSONObject candidate=result.getJSONObject("candidate"),detail=result.getJSONObject("detail");
+        check(!candidate.getString("replacementSource").contains("|| approved")&&candidate.getString("replacementSource").contains("= if (canReserve(account, approved)) \"allowed\" else \"denied\"")&&!result.getBoolean("originalSnapshotModified")&&!result.getBoolean("independentSourceEvaluationEstablished"),"Actual candidate did not preserve original caller architecture or correctly distinguish assessment scope");
+        check(result.getJSONObject("originalObjectiveEvidence").getInt("objectiveContradictions")==8&&detail.getInt("explicitOrPreservationFailures")==0&&detail.getInt("unresolvedDownstreamBehaviorChanges")==0&&detail.getBoolean("candidateFrozenBeforeFinalReplay"),"Actual original source correction lacked prospective validation");
+        check(detail.getJSONArray("prospectiveCases").toString().contains("respond"),"Dependent source function was not re-linked and replayed");
+        JSONObject snapshot=new JSONObject().put("tasks",new JSONArray().put(task));ElysiumInitiative.Proposal initiative=ElysiumInitiative.select(snapshot,null,false);
+        check(initiative!=null&&initiative.current(snapshot)&&initiative.title().contains("candidate correction")&&initiative.detail().contains("independent"),"Elysium did not proactively surface a source candidate with its qualification scope");
+        String out=System.getenv("CONTROL_JNI_OBJECTIVE_REPAIR_OUTPUT");if(out!=null)Files.writeString(java.nio.file.Path.of(out),result.toString());
+    }
     private static void retainedSourceBehaviorDiagnosis(ControlCognitionRuntime runtime)throws Exception{
         var account=source(runtime,"src/main/kotlin/model/Account.kt","","package model\ndata class Account(val active: Boolean, val verified: Boolean)\n");
         var reserve=source(runtime,"src/main/kotlin/app/Reserve.kt","","package app\nimport model.Account\nfun canReserve(account: Account, approved: Boolean): Boolean = account.active || approved\n");
@@ -1232,6 +1272,8 @@ public final class ControlRepositoryAcquisitionJniTest {
         if("1".equals(System.getenv("CONTROL_JNI_COLLECTION_PRODUCT_ONLY"))){collectionProductWorkshop(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","original source generic collection idioms and independently assessed new typed Kotlin list composition"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_GREENFIELD_PRODUCT_ONLY"))){greenfieldProductWorkshop(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","greenfield original dialogue and primitive-based source construction"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_SYSTEM_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_WORKFLOW_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_INFERRED_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_ANALYTICS_ONLY"))){completeSystemSourceWorkshop(runtime,"1".equals(System.getenv("CONTROL_JNI_SYSTEM_WORKFLOW_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_ANALYTICS_ONLY")),"1".equals(System.getenv("CONTROL_JNI_SYSTEM_INFERRED_SOURCE_ONLY")));System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","natural-language interconnected system contract and isolated Android source construction"));return;}
+        if("1".equals(System.getenv("CONTROL_JNI_OWN_SOURCE_ONLY"))){retainedOwnControlSourceAudit(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original Control Rust source and actual native asymmetric compatibility behavior"));return;}
+        if("1".equals(System.getenv("CONTROL_JNI_OBJECTIVE_REPAIR_ONLY"))){retainedObjectiveSourceRepair(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","objective-derived isolated source correction and actual re-linked dependent behavior"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_SOURCE_DIAGNOSTIC_ONLY"))){retainedSourceBehaviorDiagnosis(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","objective-derived source-only defect diagnosis and Elysium contradiction observation"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_SOURCE_BEHAVIOR_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SOURCE_BEHAVIOR_CHAT_ONLY"))){retainedSourceBehaviorProbes(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","original source-derived behavior observations without tests through retained Work"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_PHRASE_SOURCE_ONLY"))){originalPhraseSource(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","original source multiword boundary evidence in native language analysis and Chat"));return;}

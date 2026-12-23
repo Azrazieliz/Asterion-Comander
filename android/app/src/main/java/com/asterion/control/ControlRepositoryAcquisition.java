@@ -18,6 +18,7 @@ final class ControlRepositoryAcquisition {
     static final String EXECUTE_OPERATION="cognition.engineering.repository.execute_workflow";
     static final String GROUND_OPERATION="cognition.language.ground_repository";
     static final String BULK_GROUND_OPERATION="cognition.language.acquire_repository";
+    static final String OBJECTIVE_REPAIR_OPERATION="cognition.engineering.repository.objective_repair";
     static final String PROBE_OPERATION="cognition.engineering.repository.probe_behavior";
     static final String CONTRACT_OPERATION="cognition.engineering.repository.contracts";
     static final String MAINTENANCE_OPERATION="cognition.engineering.repository.maintain";
@@ -26,7 +27,7 @@ final class ControlRepositoryAcquisition {
     static final String PRODUCT_CONSTRUCTION_OPERATION="cognition.engineering.product.construct";
     record Selection(String sourceId,String sourceRevision,String sourceSha256,String path,String module){}
     private ControlRepositoryAcquisition(){}
-    static boolean retained(JSONObject request){return (OPERATION.equals(request.opt("operation"))||REPAIR_OPERATION.equals(request.opt("operation"))||EXECUTE_OPERATION.equals(request.opt("operation"))||groundingOperation(request)||PROBE_OPERATION.equals(request.opt("operation"))||CONTRACT_OPERATION.equals(request.opt("operation"))||MAINTENANCE_OPERATION.equals(request.opt("operation"))||ASSEMBLY_OPERATION.equals(request.opt("operation"))||PRODUCT_DESIGN_OPERATION.equals(request.opt("operation"))||PRODUCT_CONSTRUCTION_OPERATION.equals(request.opt("operation")))&&Boolean.TRUE.equals(request.opt("retainedRepository"));}
+    static boolean retained(JSONObject request){return (OPERATION.equals(request.opt("operation"))||REPAIR_OPERATION.equals(request.opt("operation"))||EXECUTE_OPERATION.equals(request.opt("operation"))||groundingOperation(request)||OBJECTIVE_REPAIR_OPERATION.equals(request.opt("operation"))||PROBE_OPERATION.equals(request.opt("operation"))||CONTRACT_OPERATION.equals(request.opt("operation"))||MAINTENANCE_OPERATION.equals(request.opt("operation"))||ASSEMBLY_OPERATION.equals(request.opt("operation"))||PRODUCT_DESIGN_OPERATION.equals(request.opt("operation"))||PRODUCT_CONSTRUCTION_OPERATION.equals(request.opt("operation")))&&Boolean.TRUE.equals(request.opt("retainedRepository"));}
     private static String hash(String content)throws Exception{
         StringBuilder out=new StringBuilder(64);
         for(byte b:MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8)))
@@ -203,8 +204,12 @@ final class ControlRepositoryAcquisition {
         JSONObject request=objective.isBlank()?maintenanceRequest(tasks,store,indexId,digest):maintenanceFocusRequest(tasks,store,indexId,digest,objective);
         request.remove("referenceEntries");return request.put("operation",PROBE_OPERATION).put("probeObjective",objective);
     }
+    static JSONObject objectiveRepairRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,String objective)throws Exception{
+        if(objective.isBlank())throw new IllegalArgumentException("Describe the original expected behavior before preparing a conditional source correction");
+        return probeRequest(tasks,store,indexId,digest,objective).put("operation",OBJECTIVE_REPAIR_OPERATION);
+    }
     private static void validateProbeCurrent(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
-        if(!PROBE_OPERATION.equals(request.opt("operation")))return;
+        if(!PROBE_OPERATION.equals(request.opt("operation"))&&!OBJECTIVE_REPAIR_OPERATION.equals(request.opt("operation")))return;
         JSONObject parent=requireIndex(tasks,store,request.getString("indexedFromTaskId"),request.getString("retainedIndexDigest")).getJSONObject("request");
         for(String field:new String[]{"project","repositoryId","repositoryRevision","repositoryReferences"})
             if(!ControlCognitiveTasks.requestSha256(new JSONObject().put("value",parent.get(field))).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("value",request.get(field)))))throw new SecurityException("source_probe_index_scope_changed");

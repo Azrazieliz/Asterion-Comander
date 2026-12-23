@@ -439,6 +439,15 @@ impl Parser<'_,'_>{
         if self.take("null"){return Ok(Expr::new(Ty::Null,constant(Value::Null)));}
         if self.peek()=="<literal>"{return self.string(env);}
         let mut id=self.ident()?;if env.contains_key(&id){return Ok(env.get(&id).unwrap().clone());}while self.take("."){id.push('.');id.push_str(&self.ident()?);}
+        // A fully qualified standard Kotlin run block evaluates its local
+        // value sequence exactly once. Preserve lexical bindings and order
+        // rather than approximating a block as an eager inline expression.
+        if id=="kotlin.run"&&self.peek()=="{"{
+            if self.linker.functions.iter().any(|f|f.decl.name=="run"&&self.linker.units[f.unit].ns.package=="kotlin"){
+                return Err("E_SCOPE: original Kotlin source owns a conflicting kotlin.run declaration".into());
+            }
+            self.must("{")?;let result=self.sequence(env.clone(),false,depth+1)?;self.must("}")?;return Ok(result);
+        }
         let factory=self.linker.standard_list_factory(self.idx,&id);let explicit=if factory.is_some()&&self.take("<"){let ty=type_tokens(self.t,&mut self.at).ok_or(UNSUPPORTED)?;self.must(">")?;Some(ty)}else{None};
         if self.take("("){if id.split('.').next().is_some_and(|name|env.contains_key(name)){return Err("E_SCOPE: Kotlin member dispatch not admitted as a top-level function".into());}
             let mut args=vec![];let mut names=vec![];if !self.take(")"){loop{

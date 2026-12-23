@@ -32,6 +32,7 @@ final class ControlReviewedLocalWork {
     }
     private static final java.util.List<Capability> CAPABILITIES=java.util.List.of(
         new Capability("product.workshop_design",ControlRepositoryAcquisition.PRODUCT_DESIGN_OPERATION,"Resolve the reviewed product architecture","Use the original product workshop and exact reviewed repository mechanisms to prepare an executable typed architecture for isolated implementation.",new String[]{"objective","workshopDigest"}),
+        new Capability("repository.prepare_objective_repair",ControlRepositoryAcquisition.OBJECTIVE_REPAIR_OPERATION,"Prepare an isolated correction from explicit behavioral requirements","Generate original typed behavioral input cases from the objective, diagnose contradictions to original source, search typed source edits, and re-link and assess an isolated candidate plus dependent functions. No independent qualification or publication.",new String[]{"objective"}),
         new Capability("repository.explore_behavior",ControlRepositoryAcquisition.PROBE_OPERATION,"Explore original source behavior without existing tests","Derive typed boundary cases for relevant original entries and observe their native pure source behavior. Observations do not establish intended correctness.",new String[]{"objective"}),
         new Capability("repository.maintain",ControlRepositoryAcquisition.MAINTENANCE_OPERATION,"Assess and repair original contracts","Assess mapped source entries against original tests and construct conditional repair proposals.",new String[]{}),
         new Capability("repository.prepare_draft",ControlRepositoryAcquisition.MAINTENANCE_OPERATION,"Prepare an isolated repository correction","Assess original contracts, construct source repairs, automatically assemble and independently assess a compatible isolated draft, and index its candidate source. No publication or installation.",new String[]{}),
@@ -54,6 +55,7 @@ final class ControlReviewedLocalWork {
         JSONObject inputs=plan.getJSONObject("inputs");
         return switch(capability.id()){
             case "product.workshop_design"->ControlRepositoryAcquisition.productWorkshopRequest(tasks,store,index,digest,inputs.getString("objective"),inputs.getString("workshopDigest"));
+            case "repository.prepare_objective_repair"->ControlRepositoryAcquisition.objectiveRepairRequest(tasks,store,index,digest,inputs.getString("objective"));
             case "repository.explore_behavior"->ControlRepositoryAcquisition.probeRequest(tasks,store,index,digest,inputs.getString("objective"));
             case "repository.maintain"->ControlRepositoryAcquisition.maintenanceRequest(tasks,store,index,digest);
             case "repository.prepare_draft"->ControlRepositoryAcquisition.maintenanceRequest(tasks,store,index,digest).put("reviewedDraftContinuationAuthorized",true);

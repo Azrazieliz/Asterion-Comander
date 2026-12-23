@@ -1816,3 +1816,70 @@ fn source_probe_diagnoses_unfamiliar_defect_from_original_conditional_objective_
     let cases=r["sourceEntries"][0]["cases"].as_array().unwrap();
     assert!(cases.iter().any(|row|row["input"]["account"]["active"]==false&&row["input"]["approved"]==true&&row["output"]==true&&row["objectiveAssessment"].as_array().unwrap().iter().any(|e|e["expected"]==false&&e["matched"]==false)));
 }
+#[test]
+fn original_objective_prospective_repair_relinks_target_and_dependent_without_source_tests(){
+    let snapshot=json!({"repositoryId":"owner/reservation-policy","revision":"source-only-wrong","files":[
+        {"path":"model/Account.kt","source":"package model\ndata class Account(val active: Boolean, val verified: Boolean)\n"},
+        {"path":"app/Reserve.kt","source":"package app\nimport model.Account\nfun canReserve(account: Account, approved: Boolean): Boolean = account.active || approved\nfun respond(account: Account, approved: Boolean): String = if (canReserve(account, approved)) \"allowed\" else \"denied\"\n"}
+    ]});
+    let entry=|symbol:&str|json!({"language":"kotlin","path":"app/Reserve.kt","symbol":symbol,"parameterTypes":["Account","Boolean"]});
+    let objective="When account.active is false, canReserve must return false. When approved is false, canReserve must return false. When account.active is true and approved is true, canReserve must return true. When account.active is false, respond must return \"denied\". When approved is false, respond must return \"denied\". When account.active is true and approved is true, respond must return \"allowed\".";
+    // Deliberately submit dependent first; reached actual source dependencies
+    // must rank the foundational target before the dependent rather than use
+    // caller order as a scripted repair choice.
+    let mut q=json!({"operation":"cognition.engineering.repository.objective_repair","snapshot":snapshot,"entries":[entry("respond"),entry("canReserve")],"probeObjective":objective,"grant":{"steps":512,"memoryBytes":128<<20}});
+    let mut final_report=None;for _ in 0..400{let r=execute_cancelable(&q,&stop()).unwrap();if r["complete"]==true{final_report=Some(r);break;}q["checkpoint"]=r["checkpoint"].clone();}
+    let r=final_report.expect("original objective candidate should settle");
+    assert_eq!(r["state"],"objective-derived-isolated-repair-proposed","{r}");
+    assert_eq!(r["originalSnapshotModified"],false);assert_eq!(r["independentSourceEvaluationEstablished"],false);
+    assert_eq!(r["originalObjectiveEvidence"]["objectiveContradictions"],8);
+    let source=r["candidate"]["replacementSource"].as_str().unwrap();assert!(!source.contains("|| approved"));assert!(source.contains("fun respond(account: Account, approved: Boolean): String = if (canReserve(account, approved)) \"allowed\" else \"denied\""));
+    assert_eq!(r["candidate"]["sourcePath"],"app/Reserve.kt");
+    assert_eq!(r["detail"]["explicitOrPreservationFailures"],0);assert_eq!(r["detail"]["unresolvedDownstreamBehaviorChanges"],0);assert_eq!(r["detail"]["candidateFrozenBeforeFinalReplay"],true);
+    let cases=r["detail"]["prospectiveCases"].as_array().unwrap();assert!(cases.iter().any(|row|row["phase"]=="final"&&row["entry"]["symbol"]=="respond"&&row["matched"]==true&&row["explicitObjectiveExpectation"]==true));
+    assert!(cases.iter().any(|row|row["phase"]=="final"&&row["entry"]["symbol"]=="canReserve"&&row["inputPartition"]=="final-evaluation"&&row["matched"]==true));
+}
+#[test]
+fn original_kotlin_nested_computed_receiver_reconstructs_and_relinks_exact_lexical_value_block(){
+    let snapshot=json!({"repositoryId":"owner/nested-computed-receiver","revision":"source","files":[
+        {"path":"model/Item.kt","source":"package model\ndata class Item(val name: String, val ready: Boolean)\n"},
+        {"path":"app/Use.kt","source":"package app\nimport model.Item\nfun normalize(name: String): Item = Item(name, true)\nfun usable(name: String, approved: Boolean): Boolean = normalize(name).ready && approved\nfun originalBlock(name: String, approved: Boolean): Boolean = kotlin.run { val item = normalize(name); item.ready } && approved\n"}
+    ]});
+    let entry=|symbol:&str|json!({"language":"kotlin","path":"app/Use.kt","symbol":symbol,"parameterTypes":["String","Boolean"]});
+    let run=|snapshot:&Value,entry:Value,input:Value|{
+        let mut q=json!({"operation":"cognition.engineering.repository.execute_workflow","snapshot":snapshot,"entry":entry,"input":input,"grant":{"steps":128,"memoryBytes":128<<20}});
+        for _ in 0..100{let r=execute_cancelable(&q,&stop()).unwrap();if r["complete"]==true{return r;}q["checkpoint"]=r["checkpoint"].clone();}
+        panic!("source value block did not settle");
+    };
+    let linked=execute_cancelable(&json!({"operation":"cognition.engineering.repository.import","snapshot":snapshot,"entry":entry("usable"),"grant":{"memoryBytes":128<<20}}),&stop()).unwrap();
+    let proposal=crate::reasoning::source::kotlin::emit(&linked["originalEntryBinding"],snapshot["files"][1]["source"].as_str().unwrap(),&linked["program"],&linked,&entry("usable")).unwrap();
+    assert!(proposal["replacementSource"].as_str().unwrap().contains("kotlin.run {"));
+    let mut revised=snapshot.clone();revised["revision"]=json!("reconstructed");revised["files"][1]["source"]=proposal["replacementSource"].clone();
+    for approved in [false,true]{
+        let input=json!({"name":"Asterion","approved":approved});
+        let original=run(&snapshot,entry("usable"),input.clone());let explicit_block=run(&snapshot,entry("originalBlock"),input.clone());let candidate=run(&revised,entry("usable"),input);
+        assert_eq!(original["result"],approved);assert_eq!(explicit_block["result"],approved);assert_eq!(candidate["result"],approved,"{candidate}");
+        assert!(candidate["identity"]["sourceClosure"].as_array().unwrap().iter().any(|row|row["path"]=="model/Item.kt"));
+    }
+}
+#[test]
+fn own_control_source_comprehension_probes_actual_compatibility_branches_from_original_literals(){
+    let path="native/control-intelligence/src/cognition/engineering/analysis.rs";
+    let source=include_str!("analysis.rs");
+    let snapshot=json!({"repositoryId":"owner/asterion-control-self-source","revision":"exact-own-analysis-module","files":[{"path":path,"source":source}]});
+    let mut q=json!({"operation":"cognition.engineering.repository.probe_behavior","snapshot":snapshot,"entries":[{"language":"rust","path":path,"symbol":"compatible"}],"grant":{"steps":512,"memoryBytes":128<<20}});
+    let mut report=None;
+    for _ in 0..400{let r=execute_cancelable(&q,&stop()).unwrap();if r["complete"]==true{report=Some(r);break;}q["checkpoint"]=r["checkpoint"].clone();}
+    let r=report.expect("actual Control source exploration must settle");let observed=&r["sourceEntries"][0];
+    assert_eq!(observed["status"],"observed","{observed}");
+    let cases=observed["cases"].as_array().unwrap();let mut number_integer=false;let mut integer_number=false;let mut any=false;
+    for row in cases{let a=row["input"]["expected"].as_str().unwrap();let b=row["input"]["actual"].as_str().unwrap();
+        let wanted=a=="any"||b=="any"||a==b||(a=="number"&&b=="integer");
+        assert_eq!(row["output"],wanted,"{row}");
+        if a=="number"&&b=="integer"&&wanted{number_integer=true;}
+        if a=="integer"&&b=="number"&&!wanted{integer_number=true;}
+        if a=="any"&&b=="hello world"&&wanted{any=true;}
+    }
+    assert!(number_integer&&integer_number&&any,"Original typed source literals did not exercise actual asymmetric compatibility branches");
+    assert_eq!(r["observedOutputsEstablishIntendedCorrectness"],false);
+}

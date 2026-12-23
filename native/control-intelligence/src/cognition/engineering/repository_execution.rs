@@ -65,6 +65,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             state["kotlinInputProjection"]=projection;
         }
         analysis::pure_closed(&linked["program"])?;
+        if q["entry"]["language"]=="rust"{state["rustReturnProjection"]=linked["originalEntryBinding"]["returnProjection"].clone();}
         state["identity"]=json!({"snapshotDigest":linked["snapshotDigest"],"closureDigest":linked["closureDigest"],"programDigest":linked["programDigest"],
             "entry":q["entry"],"sourceClosure":linked["sourceClosure"],"resolvedSymbols":linked["resolvedSymbols"]});
         state["vm"]=continuation::start(&linked["program"],required(q,"input")?)?;
@@ -80,10 +81,12 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         super::include_parent_memory(&mut blocker,held);
         return suspended(&state,blocker);
     }
-    let complete=result["state"]=="completed";
+    let scalar_compatible=state["rustReturnProjection"]!="boolean"||result["result"].is_boolean();
+    let complete=result["state"]=="completed"&&scalar_compatible;
+    let blocker=if !scalar_compatible&&result["state"]=="completed"{json!({"kind":"original-return-projection","detail":"native result does not satisfy original Rust boolean return declaration"})}else{result["blocker"].clone()};
     Ok(json!({"schema":"asterion.control.repository-source-execution/1","state":if complete{"repository-computed"}else{"repository-computation-unresolved"},
         "complete":true,"objectiveComplete":complete,"blocked":!complete,"identity":state["identity"],
-        "result":result["result"],"receipt":result["receipt"],"blocker":result["blocker"],"sourceExecutionObserved":complete,"rustInputProjection":state["rustInputProjection"],"javaInputProjection":state["javaInputProjection"],"kotlinInputProjection":state["kotlinInputProjection"],
+        "result":result["result"],"receipt":result["receipt"],"blocker":blocker,"sourceExecutionObserved":complete,"rustReturnProjection":state["rustReturnProjection"],"rustInputProjection":state["rustInputProjection"],"javaInputProjection":state["javaInputProjection"],"kotlinInputProjection":state["kotlinInputProjection"],
         "scope":"original source-linked pure native program; no host-language runtime equivalence or publication",
         "ambientCodeExecuted":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"generalEngineeringQualified":false,
         "progress":{"stage":"complete","nativeStepsTotal":state["nativeSteps"]}}))

@@ -94,6 +94,24 @@ impl Emitter<'_>{
         match node["op"].as_str(){
             Some("input")=>self.input(node),Some("var")=>env.get(node["name"].as_str().unwrap_or("")).cloned().ok_or(UNSUPPORTED.into()),
             Some("const")=>{let v=&node["value"];if v.is_null(){Ok(Rendered{ty:Ty::Null,text:"null".into()})}else if let Some(value)=v.as_str(){Ok(Rendered{ty:Ty::String,text:kotlin_string(value)?})}else if let Some(value)=v.as_bool(){Ok(Rendered{ty:Ty::Boolean,text:value.to_string()})}else if let Some(value)=v.as_i64().and_then(|v|i32::try_from(v).ok()){Ok(Rendered{ty:Ty::Int,text:value.to_string()})}else{Err(UNSUPPORTED.into())}},
+            // The Kotlin frontend lowers already-evaluated record receivers
+            // and other direct values through lexical alias bindings. An
+            // alias to a bound value is total and does not change eager or
+            // short-circuit evaluation when substituted in an expression.
+            Some("let")=>{
+                let bindings=node["bindings"].as_array().ok_or(UNSUPPORTED)?;
+                if bindings.iter().all(|row|matches!(row["value"]["op"].as_str(),Some("input"|"var"|"const"))){
+                    let mut local=env.clone();for row in bindings{let name=nonempty(row,"name")?;let value=self.expr(&row["value"],&local,depth+1)?;local.insert(name,value);}
+                    self.expr(&node["body"],&local,depth+1)
+                }else{
+                    // Kotlin's fully qualified lexical value block preserves
+                    // single eager evaluation without moving a computation
+                    // across a short-circuit branch or duplicating it.
+                    if self.params.contains_key("kotlin")||env.contains_key("kotlin"){return Err("E_SCOPE: Kotlin lexical block name is shadowed by an original value".into());}
+                    let mut body=String::new();let ty=self.sequence(node,env.clone(),&mut body,false,depth+1)?;
+                    Ok(Rendered{ty,text:format!("kotlin.run {{ {body} }}")})
+                }
+            },
             Some("if")=>{let guard=self.expr(&node["condition"],env,depth+1)?.expect(Ty::Boolean)?;let mut yes_env=env.clone();let mut no_env=env.clone();
                 if let Some((name,positive_null))=null_guard(&node["condition"]){for (branch,truth) in [(&mut yes_env,true),(&mut no_env,false)]{if let Some(value)=branch.get_mut(name){if value.ty.nullable()==value.ty&&value.ty!=Ty::Null{value.ty=if truth==positive_null{Ty::Null}else{value.ty.nonnull().unwrap()};}}}}
                 let yes=self.branch(&node["then"],yes_env,depth+1)?;let no=self.branch(&node["else"],no_env,depth+1)?;let ty=yes.ty.join(&no.ty).ok_or(UNSUPPORTED)?;Ok(Rendered{ty,text:format!("(if ({guard}) {} else {})",yes.text,no.text)})},

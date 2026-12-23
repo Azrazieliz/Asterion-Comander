@@ -65,6 +65,12 @@ final class ElysiumInitiative {
         }else if("cognition.engineering.repository.repair_workflow".equals(operation)&&"repository-revision-assessed".equals(state)&&
             assessment!=null&&Boolean.TRUE.equals(assessment.opt("declaredCasesPassed"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))){
             title="A source repair is ready to review";detail="The retained candidate passed its supplied native checks. It has not been published or fully qualified.";
+        }else if(ControlRepositoryAcquisition.OBJECTIVE_REPAIR_OPERATION.equals(operation)&&"objective-derived-isolated-repair-proposed".equals(state)&&
+            "asterion.control.objective-source-repair/1".equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("complete"))&&
+            Boolean.FALSE.equals(result.opt("independentSourceEvaluationEstablished"))&&Boolean.FALSE.equals(result.opt("originalSnapshotModified"))&&
+            Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&result.optJSONObject("candidate")!=null&&result.optJSONObject("detail")!=null){
+            title="I constructed a candidate correction";
+            detail="The isolated source was re-linked and matched prospective objective cases, including dependent behavior. It still needs independent validation; no original files changed.";
         }else if(ControlRepositoryAcquisition.PROBE_OPERATION.equals(operation)&&"source-probes-observed".equals(state)&&
             "asterion.control.original-source-behavior-probes/1".equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("complete"))&&
             Boolean.FALSE.equals(result.opt("observedOutputsEstablishIntendedCorrectness"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&

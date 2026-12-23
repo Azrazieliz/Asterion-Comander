@@ -4,16 +4,26 @@
 use super::{digest,source_projection};
 use serde_json::{json,Value};use std::collections::BTreeSet;
 #[derive(Clone,Debug)]
-struct Token{word:String,start:usize,end:usize}
+struct Token{word:String,start:usize,end:usize,quoted:Option<String>}
 fn tokens(text:&str)->Vec<Token>{
- let mut out=vec![];let mut pos=None;
- for(i,c)in text.char_indices(){
-  if c.is_alphanumeric()||matches!(c,'_'|'.'|'-'){if pos.is_none(){pos=Some(i);}}
-  else if let Some(start)=pos.take(){let end=text[start..i].trim_end_matches('.').len()+start;if end>start{out.push(Token{word:text[start..end].to_lowercase(),start,end});}}
+ let mut out=vec![];let mut iter=text.char_indices().peekable();
+ let word_char=|c:char|c.is_alphanumeric()||matches!(c,'_'|'.'|'-');
+ while let Some((i,c))=iter.next(){
+  if c=='"'||c=='\''&&!text[..i].chars().next_back().is_some_and(char::is_alphanumeric){
+   let mut end=i+c.len_utf8();let mut escaped=false;let mut closed=false;
+   while let Some((j,x))=iter.next(){end=j+x.len_utf8();if escaped{escaped=false;continue;}if x=='\\'{escaped=true;continue;}if x==c{closed=true;break;}}
+   let value=if closed&&c=='"'{serde_json::from_str::<String>(&text[i..end]).ok()}else if closed{Some(text[i+1..end-1].replace("\\'","'").replace("\\\\","\\"))}else{None};
+   out.push(Token{word:"$quoted-literal".into(),start:i,end,quoted:value});continue;
+  }
+  if !word_char(c){continue;}
+  let mut end=i+c.len_utf8();
+  while let Some(&(j,x))=iter.peek(){if !word_char(x){break;}iter.next();end=j+x.len_utf8();}
+  end=text[i..end].trim_end_matches('.').len()+i;
+  if end>i{out.push(Token{word:text[i..end].to_lowercase(),start:i,end,quoted:None});}
  }
- if let Some(start)=pos{let end=text[start..].trim_end_matches('.').len()+start;if end>start{out.push(Token{word:text[start..end].to_lowercase(),start,end});}}out
+ out
 }
-fn literal(t:&str)->Option<Value>{match t{"true"=>Some(json!(true)),"false"=>Some(json!(false)),"null"=>Some(Value::Null),"zero"=>Some(json!(0)),"one"=>Some(json!(1)),_=>t.parse::<i64>().ok().map(|n|json!(n))}}
+fn literal(t:&Token)->Option<Value>{if let Some(value)=&t.quoted{return Some(json!(value));}match t.word.as_str(){"true"=>Some(json!(true)),"false"=>Some(json!(false)),"null"=>Some(Value::Null),"zero"=>Some(json!(0)),"one"=>Some(json!(1)),_=>t.word.parse::<i64>().ok().map(|n|json!(n))}}
 fn paths(shape:&Value,prefix:&mut Vec<String>,out:&mut Vec<(Vec<String>,Value)>){
  if shape["kind"]=="record"{if let Some(fields)=shape["fields"].as_object(){for(name,ty)in fields{prefix.push(name.clone());paths(ty,prefix,out);prefix.pop();}}}
  else{out.push((prefix.clone(),shape.clone()));}
@@ -45,7 +55,7 @@ fn parse_condition(words:&[Token],a:usize,b:usize,projection:&Value)->Option<Val
  for i in a+1..b{for (op,kind)in options{
   if i+op.len()+1!=b||!op.iter().zip(&words[i..i+op.len()]).all(|(p,t)|*p==t.word){continue;}
   let Some((path,shape))=match_field(words,a,i,projection)else{continue;};
-  let Some(value)=literal(&words[b-1].word)else{continue;};
+  let Some(value)=literal(&words[b-1])else{continue;};
   if !source_projection::matches_value_shape(&shape,&value).ok()?{continue;}
   if !matches!(kind,"eq"|"ne")&&(shape["kind"]!="integer"||!value.is_i64()){continue;}
   found.push(json!({"path":path,"operator":kind,"value":value,"sourceSpan":[words[a].start,words[b-1].end]}));
@@ -55,9 +65,11 @@ fn parse_condition(words:&[Token],a:usize,b:usize,projection:&Value)->Option<Val
 pub(super) fn derive(objective:&str,entry:&Value,projection:&Value)->Result<Vec<Value>,String>{
  let symbol=entry["symbol"].as_str().ok_or("E_SOURCE: original probe entry symbol")?.to_lowercase();let mut result=vec![];let mut ids=BTreeSet::new();
  // A period inside a named original field is not a sentence boundary.
- let mut spans=vec![];let mut start=0;
+ let mut spans=vec![];let mut start=0;let mut quote=None;let mut escaped=false;
  for(i,c)in objective.char_indices(){
   let end=i+c.len_utf8();
+  if let Some(q)=quote{if escaped{escaped=false;continue;}if c=='\\'{escaped=true;continue;}if c==q{quote=None;}continue;}
+  if c=='"'||c=='\''&&!objective[..i].chars().next_back().is_some_and(char::is_alphanumeric){quote=Some(c);continue;}
   if matches!(c,';'|'\n')||c=='.'&&objective[end..].chars().next().is_none_or(char::is_whitespace){
    if start<i{spans.push((start,i));}start=end;
   }
@@ -79,7 +91,7 @@ fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Valu
  }else{return Ok(None);};
  let mut j=at+1;if w.get(j).is_some_and(|t|matches!(t.word.as_str(),"must"|"should"|"shall")){j+=1;}
  if !w.get(j).is_some_and(|t|matches!(t.word.as_str(),"return"|"returns"))||j+2!=result_end{return Ok(None);}
- let Some(expected)=literal(&w[j+1].word)else{return Ok(None);};
+ let Some(expected)=literal(&w[j+1])else{return Ok(None);};
  let mut conditions=vec![];let mut begin=condition_start;
  for i in condition_start..condition_end{if w[i].word=="and"{let Some(c)=parse_condition(&w,begin,i,projection)else{return Ok(None);};conditions.push(c);begin=i+1;}}
  let Some(c)=parse_condition(&w,begin,condition_end,projection)else{return Ok(None);};conditions.push(c);

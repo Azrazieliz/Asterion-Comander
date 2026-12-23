@@ -11,7 +11,7 @@ fn suspended(state:&Value,blocker:Value)->Result<Value,String>{Ok(json!({"schema
 "checkpoint":{"state":state,"digest":digest("control.repository.probe.cursor",state)?},"blocker":blocker,"progress":{"entry":state["index"],"input":state["at"],"stage":state["phase"],"observedEntries":state["reports"].as_array().map_or(0,Vec::len)},"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
 fn distinct(rows:&mut Vec<Value>,seen:&mut BTreeSet<String>,v:Value){if seen.insert(v.to_string()){rows.push(v);}}
 fn check_mem(v:&Value,memory:u64)->Result<(),String>{let need=resident_bytes(v)?.saturating_mul(2);if need>memory{Err(format!("E_RESOURCE: source probe generation requires {need} bytes"))}else{Ok(())}}
-fn samples(shape:&Value,memory:u64,depth:usize,c:&AtomicBool)->Result<Vec<Value>,String>{
+fn samples(shape:&Value,literals:&[Value],memory:u64,depth:usize,c:&AtomicBool)->Result<Vec<Value>,String>{
  if c.load(Ordering::Acquire){return Err("E_CANCELLED: original source probe values".into());}if depth>256{return Err("E_RESOURCE: original source probe shape nesting".into());}
  let mut out=vec![];let mut seen=BTreeSet::new();match shape["kind"].as_str(){
   Some("integer")=>{let min=shape["minimum"].as_i64().unwrap_or(i64::MIN);let max=shape["maximum"].as_i64().unwrap_or(i64::MAX);if min>max{return Err("E_TYPE: original integer projection".into());}
@@ -22,13 +22,13 @@ fn samples(shape:&Value,memory:u64,depth:usize,c:&AtomicBool)->Result<Vec<Value>
   Some("string")=>out=["","a","A"," ","αβ","hello world","line\nbreak"," punctuation! ","0123"].into_iter().map(|v|json!(v)).collect(),
   Some("null")=>out.push(Value::Null),
   Some("any")=>out=vec![Value::Null,json!(false),json!(true),json!(0),json!(-1),json!(1.25),json!(""),json!("value"),json!([]),json!([1,"value"]),json!({}),json!({"value":true})],
-  Some("union")=>for shape in shape["options"].as_array().ok_or("E_TYPE: original union options")?{for value in samples(shape,memory,depth+1,c)?{distinct(&mut out,&mut seen,value);}},
-  Some("array")=>{let data=samples(&shape["items"],memory,depth+1,c)?;out.push(json!([]));for value in &data{distinct(&mut out,&mut seen,json!([value]));}
+  Some("union")=>for shape in shape["options"].as_array().ok_or("E_TYPE: original union options")?{for value in samples(shape,literals,memory,depth+1,c)?{distinct(&mut out,&mut seen,value);}},
+  Some("array")=>{let data=samples(&shape["items"],literals,memory,depth+1,c)?;out.push(json!([]));for value in &data{distinct(&mut out,&mut seen,json!([value]));}
    if let Some(first)=data.first(){for value in &data{distinct(&mut out,&mut seen,json!([first,value]));distinct(&mut out,&mut seen,json!([value,first]));distinct(&mut out,&mut seen,json!([value,value]));}}
    if data.len()>2{distinct(&mut out,&mut seen,json!(data.iter().take(6).collect::<Vec<_>>()));distinct(&mut out,&mut seen,json!(data.iter().rev().take(6).collect::<Vec<_>>()));}},
   Some("record")=>{
    let fields=shape["fields"].as_object().ok_or("E_TYPE: original record projection")?;let mut values=BTreeMap::new();let mut base=serde_json::Map::new();
-   for (name,shape)in fields{let v=samples(shape,memory,depth+1,c)?;let first=v.first().ok_or("E_TYPE: empty original record field domain")?;base.insert(name.clone(),first.clone());values.insert(name.clone(),v);}
+   for (name,shape)in fields{let v=samples(shape,literals,memory,depth+1,c)?;let first=v.first().ok_or("E_TYPE: empty original record field domain")?;base.insert(name.clone(),first.clone());values.insert(name.clone(),v);}
    distinct(&mut out,&mut seen,Value::Object(base.clone()));
    // Vary every field boundary independently, then cover each pair of
    // fields at every generated value combination, not a single toy input.
@@ -41,10 +41,34 @@ fn samples(shape:&Value,memory:u64,depth:usize,c:&AtomicBool)->Result<Vec<Value>
    }}
   },
   _=>return Err("E_UNSUPPORTED: original source does not establish a finite typed probe domain".into())
- }check_mem(&json!(out),memory)?;Ok(out)
+ }
+ // Add exact scalar thresholds and branch labels observed in the original
+ // linked program, alongside the generic boundaries. Type-check every
+ // prospective value against its original input shape before execution.
+ // Preserve finite boolean and record/array sampling; the recursion above
+ // already propagates these source values to typed child fields.
+ if matches!(shape["kind"].as_str(),Some("integer"|"unsignedInteger"|"number"|"string"|"any")){
+  seen.extend(out.iter().map(Value::to_string));
+  for original in literals{
+   let mut candidates=vec![original.clone()];
+   if let Some(value)=original.as_i64(){if let Some(n)=value.checked_sub(1){candidates.push(json!(n));}if let Some(n)=value.checked_add(1){candidates.push(json!(n));}}
+   else if let Some(value)=original.as_u64(){if let Some(n)=value.checked_sub(1){candidates.push(json!(n));}if let Some(n)=value.checked_add(1){candidates.push(json!(n));}}
+   else if let Some(value)=original.as_str(){if !value.is_empty(){candidates.push(json!(format!("{value}_")));}}
+   for value in candidates{if super::source_projection::matches_value_shape(shape,&value)?{distinct(&mut out,&mut seen,value);}}
+  }
+ }
+ check_mem(&json!(out),memory)?;Ok(out)
 }
-fn probes(shape:&Value,identity:&Value,memory:u64,c:&AtomicBool)->Result<Vec<Value>,String>{
- let raw=samples(shape,memory,0,c)?;let mut rows=vec![];
+fn original_literals(program:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{
+ let (nodes,_)=analysis::inspect_nodes(program,None)?;let mut values=vec![];let mut seen=BTreeSet::new();
+ for node in nodes{if c.load(Ordering::Acquire){return Err("E_CANCELLED: original source literal discovery".into());}
+  if node.operation=="const"{let v=&program.pointer(&node.path).ok_or("E_INVARIANT: original source literal")?["value"];
+   if v.is_boolean()||v.is_string()||v.is_number()||v.is_null(){distinct(&mut values,&mut seen,v.clone());}
+  }
+ }Ok(values)
+}
+fn probes(shape:&Value,identity:&Value,literals:&[Value],memory:u64,c:&AtomicBool)->Result<Vec<Value>,String>{
+ let raw=samples(shape,literals,memory,0,c)?;let mut rows=vec![];
  for input in raw{let id=digest("control.repository.probe.original-input",&json!({"identity":identity,"input":input}))?;rows.push((id,input));}
  rows.sort_by(|a,b|a.0.cmp(&b.0));let n=rows.len();let result=rows.into_iter().enumerate().map(|(i,(id,input))|{
   let part=if n<4{"finite-domain-probe"}else{match i%4{0|1=>"fit",2=>"candidate-selection",_=>"final-evaluation"}};
@@ -59,7 +83,7 @@ fn finish_entry(state:&mut Value,status:&str)->Result<(),String>{
   for row in current["results"].as_array().into_iter().flatten(){for eval in row["objectiveAssessment"].as_array().into_iter().flatten(){if eval["contractId"]==*id{covered+=1;if eval["matched"]==false{violations+=1;}}}}
   assessments.push(json!({"contract":contract,"coveredCases":covered,"observedContradictions":violations,"allCoveredCasesMatched":covered>0&&violations==0,"fullIntendedCorrectnessEstablished":false}));
  }}
- let report=json!({"objectiveAssessments":assessments,"entry":current["identity"]["entry"],"identity":current["identity"],"inputProjection":current["projection"],"status":status,"cases":current["results"],"probeFailure":current["probeFailure"],"caseOrigin":"typed original input domain probes executed against exact source, not expected original requirements","independentlyAuthored":false});
+ let report=json!({"objectiveAssessments":assessments,"entry":current["identity"]["entry"],"identity":current["identity"],"inputProjection":current["projection"],"status":status,"cases":current["results"],"probeFailure":current["probeFailure"],"sourceScalarLiterals":current["sourceScalarLiterals"],"caseOrigin":"typed original input domain and linked source scalar boundary probes executed against exact source, not expected original requirements","independentlyAuthored":false});
  state["reports"].as_array_mut().ok_or("E_CHECKPOINT: source probe reports")?.push(report);
  let index=state["index"].as_u64().unwrap_or(0);state["index"]=json!(index+1);state["at"]=json!(0);state["phase"]=json!("link");Ok(())
 }
@@ -112,9 +136,10 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let projection=&projection;
   if projection["schema"]!="asterion.control.source-input-projection/1"{state["current"]=json!({"identity":source_identity(&linked,entry),"projection":projection,"results":[]});finish_entry(&mut state,"original-typed-projection-unavailable")?;return suspended(&state,Value::Null);}
   let ident=source_identity(&linked,entry);
-  let rows=match probes(&projection["shape"],&ident,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{state["current"]=json!({"identity":ident,"projection":projection,"results":[],"probeFailure":error});finish_entry(&mut state,"typed-probe-domain-unavailable")?;return suspended(&state,Value::Null);}};
+  let literals=original_literals(&linked["program"],c)?;
+  let rows=match probes(&projection["shape"],&ident,&literals,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{state["current"]=json!({"identity":ident,"projection":projection,"results":[],"probeFailure":error});finish_entry(&mut state,"typed-probe-domain-unavailable")?;return suspended(&state,Value::Null);}};
   let contracts=super::repository_probe_objective::derive(q["probeObjective"].as_str().unwrap_or(""),entry,projection)?;
-  state["current"]=json!({"identity":ident,"projection":projection,"program":linked["program"],"probes":rows,"objectiveContracts":contracts,"results":[],"vm":null});state["phase"]=json!("execute");return suspended(&state,Value::Null);
+  state["current"]=json!({"identity":ident,"projection":projection,"program":linked["program"],"probes":rows,"objectiveContracts":contracts,"sourceScalarLiterals":literals,"returnProjection":linked["originalEntryBinding"]["returnProjection"],"results":[],"vm":null});state["phase"]=json!("execute");return suspended(&state,Value::Null);
  }
  // Process multiple original cases per native grant, retaining exactly
  // one cursor per interrupted or exhausted quantum instead of rewriting
@@ -140,8 +165,9 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   if result["state"]=="suspended"{state["current"]["vm"]=result["checkpoint"].clone();let mut blocker=result["blocker"].clone();super::include_parent_memory(&mut blocker,held);
    if blocker["kind"]=="renewable-step-grant"&&left==0{return suspended(&state,Value::Null);}
    return suspended(&state,blocker);}
-  let mut row=probe;row["state"]=json!(if result["state"]=="completed"{"observed-completion"}else{"observed-noncompletion"});
-  row["output"]=result["result"].clone();row["blocker"]=result["blocker"].clone();
+  let mut row=probe;let scalar_compatible=state["current"]["returnProjection"]!="boolean"||result["result"].is_boolean();
+  row["state"]=json!(if result["state"]=="completed"&&scalar_compatible{"observed-completion"}else{"observed-noncompletion"});
+  row["output"]=result["result"].clone();row["blocker"]=if !scalar_compatible&&result["state"]=="completed"{json!({"kind":"original-return-projection","detail":"native result differs from original Rust boolean return declaration"})}else{result["blocker"].clone()};
   row["nativeExecutionReceipt"]=json!({"sourceProgramDigest":result["receipt"]["sourceProgramDigest"],"inputDigest":result["receipt"]["inputDigest"],"totalSteps":result["receipt"]["totalSteps"],"totalNativeWork":result["receipt"]["totalNativeWork"],"wp09Revision":result["receipt"]["wp09Revision"]});
   let assessment=super::repository_probe_objective::assess(state["current"]["objectiveContracts"].as_array().map(Vec::as_slice).unwrap_or(&[]),&row);
   if !assessment.is_empty(){row["objectiveAssessment"]=json!(assessment);}

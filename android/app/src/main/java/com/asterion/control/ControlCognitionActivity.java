@@ -2151,8 +2151,11 @@ public final class ControlCognitionActivity extends Activity {
     private void repositoryProbeTask(String indexId,JSONObject index){
         LinearLayout form=form();form.addView(text("Control derives typed boundary and paired-input cases, then observes the original pure source. This does not establish intended correctness. No original files are changed.",14,DesignSystem.MUTED,false));
         EditText objective=editor("Focus objective (optional)",true);form.addView(objective);
-        new AlertDialog.Builder(this).setTitle("Explore original source behavior").setView(form).setNegativeButton("Cancel",null).setPositiveButton("Explore",(d,w)->{
+        new AlertDialog.Builder(this).setTitle("Explore original source behavior").setView(form).setNegativeButton("Cancel",null).setNeutralButton("Explore",(d,w)->{
             perform(()->new JSONObject().put("id",runtime.submitRepositoryProbe(indexId,index.getString("snapshotDigest"),objective.getText().toString().strip())),r->{select("Work");toast("Original source exploration queued");refresh();});
+        }).setPositiveButton("Prepare correction",(d,w)->{
+            String goal=objective.getText().toString().strip();if(goal.isEmpty()){showNotice("Describe the expected behavior to construct a source correction.");return;}
+            perform(()->new JSONObject().put("id",runtime.submitRepositoryObjectiveRepair(indexId,index.getString("snapshotDigest"),goal)),r->{select("Work");toast("Objective-derived isolated correction queued");refresh();});
         }).show();
     }
     private void repositoryMaintenanceTask(String indexId,JSONObject index){
@@ -2823,7 +2826,7 @@ public final class ControlCognitionActivity extends Activity {
             addAction(row,"Export generated project ZIP",()->exportGeneratedSystem(generated,sheet));
         }
         if(sheet!=null&&value instanceof JSONObject result&&sourceDraftChanges(result)!=null){
-            addAction(row,"Index isolated draft",()->indexAssessedDraft(result,sheet));
+            if("asterion.control.repository-assembly/1".equals(result.opt("schema")))addAction(row,"Index isolated draft",()->indexAssessedDraft(result,sheet));
             addAction(row,"Export source file",()->chooseDraftSource(result,sheet));
         }
         actions.addView(row);content.addView(actions);
@@ -2893,6 +2896,16 @@ public final class ControlCognitionActivity extends Activity {
         }catch(Exception unavailable){pendingExport=null;showNotice("The exact generated project or export destination is no longer available.");}
     }
     private static JSONArray sourceDraftChanges(JSONObject result){
+        if("asterion.control.objective-source-repair/1".equals(result.opt("schema"))&&
+            ("objective-derived-isolated-repair-proposed".equals(result.opt("state"))||"objective-derived-isolated-repair-needs-evidence".equals(result.opt("state")))&&
+            Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("originalSnapshotModified"))){
+            JSONObject proposal=result.optJSONObject("candidate");
+            if(proposal!=null&&proposal.optString("afterSha256","").matches("[a-f0-9]{64}")&&proposal.opt("replacementSource") instanceof String&&proposal.opt("sourcePath") instanceof String){
+                try{return new JSONArray().put(new JSONObject().put("path",proposal.getString("sourcePath")).put("replacementSource",proposal.getString("replacementSource")).put("afterSha256",proposal.getString("afterSha256")));}
+                catch(Exception invalid){return null;}
+            }
+        }
+
         if(!"asterion.control.repository-assembly/1".equals(result.opt("schema"))||
             !"draft-contracts-assessed".equals(result.opt("state"))||!Boolean.TRUE.equals(result.opt("compatibilityChecksPassed"))||
             !Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!Boolean.FALSE.equals(result.opt("originalSnapshotModified")))return null;

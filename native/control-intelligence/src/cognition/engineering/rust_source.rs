@@ -89,7 +89,7 @@ pub(super) fn rewrite_json_macro(mac:&mut syn::Macro,visitor:&mut impl syn::visi
 }
 struct Compiler<'a>{
     imports:BTreeMap<String,BTreeSet<String>>,functions:BTreeMap<String,&'a ItemFn>,pending:BTreeSet<String>,ambiguous:BTreeSet<String>,
-    json_local_shadowed:bool,value_local_shadowed:bool,serial:u64,cancel:&'a AtomicBool,
+    json_local_shadowed:bool,value_local_shadowed:bool,boolean_local_shadowed:bool,serial:u64,cancel:&'a AtomicBool,
 }
 impl<'a> Compiler<'a>{
     fn check(&self)->Result<(),String>{if self.cancel.load(Ordering::Acquire){Err("E_CANCELLED: native Rust source semantics".into())}else{Ok(())}}
@@ -100,12 +100,21 @@ impl<'a> Compiler<'a>{
         Type::Path(p)=>p.qself.is_none()&&p.path.segments.iter().all(|s|s.arguments.is_empty())&&(self.value_type(&p.path)||["str","String","std::string::String","bool","i64","u64","i32","u32","usize"].contains(&path(&p.path).as_str())),
         _=>false,
     }}
+    fn return_projection(&self,f:&ItemFn)->Result<&'static str,String>{
+        let ReturnType::Type(_,ty)=&f.sig.output else{return Err("E_UNSUPPORTED: original Rust function must return an admitted owned value".into());};
+        let Type::Path(p)=ty.as_ref() else{return Err("E_UNSUPPORTED: original Rust return projection".into());};
+        if p.qself.is_some()||p.path.segments.iter().any(|s|!s.arguments.is_empty()){return Err("E_UNSUPPORTED: original Rust generic return projection".into());}
+        if self.value_type(&p.path){return Ok("json");}
+        let name=path(&p.path);
+        if matches!(name.as_str(),"core::primitive::bool"|"std::primitive::bool")||name=="bool"&&!self.boolean_local_shadowed&&!self.imports.contains_key("bool"){return Ok("boolean");}
+        Err("E_UNSUPPORTED: original Rust return requires another exact typed value projection".into())
+    }
     fn signature(&self,f:&ItemFn)->Result<Vec<String>,String>{
         if f.sig.asyncness.is_some()||f.sig.unsafety.is_some()||f.sig.abi.is_some()||!f.sig.generics.params.is_empty()||f.sig.generics.where_clause.is_some()||f.sig.variadic.is_some()||
             f.attrs.iter().any(|a|!["doc","inline","allow","warn","deny","forbid","deprecated","must_use"].contains(&path(a.path()).as_str())){
             return Err("E_UNSUPPORTED: Rust function requires language/compiler authority beyond the pure source projection".into());
         }
-        if !matches!(&f.sig.output,ReturnType::Type(_,ty) if matches!(ty.as_ref(),Type::Path(p) if self.value_type(&p.path))){return Err("E_UNSUPPORTED: admitted Rust constructor must return serde_json::Value".into());}
+        self.return_projection(f)?;
         let mut names=Vec::new();for arg in &f.sig.inputs{
             let FnArg::Typed(arg)=arg else{return Err("E_UNSUPPORTED: Rust receiver binding".into());};
             let Pat::Ident(name)=arg.pat.as_ref()else{return Err("E_UNSUPPORTED: destructured Rust parameters".into());};
@@ -193,20 +202,21 @@ pub(crate) fn import(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let source=required(q,"source")?.as_str().ok_or("E_TYPE: exact original Rust source")?;let entry=nonempty(q,"entry")?;
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let admitted=crate::reasoning::source::admit_rust_source(source,memory,cancel)?;
     let file=syn::parse_file(source).map_err(|e|format!("E_SOURCE: native Rust syntax: {e}"))?;
-    let mut imports=BTreeMap::new();let mut functions=BTreeMap::new();let mut ambiguous=BTreeSet::new();let mut json_local_shadowed=false;let mut value_local_shadowed=false;
+    let mut imports=BTreeMap::new();let mut functions=BTreeMap::new();let mut ambiguous=BTreeSet::new();let mut json_local_shadowed=false;let mut value_local_shadowed=false;let mut boolean_local_shadowed=false;
     for item in &file.items{match item{
         Item::Use(u)=>uses(&u.tree,"",&mut imports),
         Item::Fn(f)=>{if functions.insert(f.sig.ident.to_string(),f).is_some(){ambiguous.insert(f.sig.ident.to_string());}},
         Item::Macro(m) if m.ident.as_ref().is_some_and(|id|id=="json")=>json_local_shadowed=true,
         Item::Type(t) if t.ident=="Value"=>value_local_shadowed=true,Item::Struct(t) if t.ident=="Value"=>value_local_shadowed=true,Item::Enum(t) if t.ident=="Value"=>value_local_shadowed=true,
+        Item::Type(t) if t.ident=="bool"=>boolean_local_shadowed=true,Item::Struct(t) if t.ident=="bool"=>boolean_local_shadowed=true,Item::Enum(t) if t.ident=="bool"=>boolean_local_shadowed=true,
         Item::Mod(m) if m.ident=="serde_json"=>return Err("E_SCOPE: local module shadows Rust JSON source ownership".into()),
         _=>{}
     }}
     if imports.contains_key("serde_json")&&!exact_import(&imports,"serde_json","serde_json"){return Err("E_SCOPE: aliased serde_json module requires independent source linkage".into());}
-    let mut compiler=Compiler{imports,functions,pending:BTreeSet::new(),ambiguous,json_local_shadowed,value_local_shadowed,serial:0,cancel};
+    let mut compiler=Compiler{imports,functions,pending:BTreeSet::new(),ambiguous,json_local_shadowed,value_local_shadowed,boolean_local_shadowed,serial:0,cancel};
     if compiler.ambiguous.contains(&entry){return Err("E_SCOPE: ambiguous Rust entry declaration or cfg definitions".into());}
     let root=*compiler.functions.get(&entry).ok_or("E_SOURCE: original named Rust function absent")?;
-    let parameters=compiler.signature(root)?;let env=parameters.iter().map(|n|(n.clone(),input(n))).collect::<BTreeMap<_,_>>();
+    let parameters=compiler.signature(root)?;let return_projection=compiler.return_projection(root)?;let env=parameters.iter().map(|n|(n.clone(),input(n))).collect::<BTreeMap<_,_>>();
     let body=compiler.block(&root.block,&env,0)?;let mut functions=BTreeMap::new();
     while let Some(name)=compiler.pending.pop_first(){compiler.check()?;if functions.contains_key(&name){continue;}
         let f=*compiler.functions.get(&name).ok_or("E_DEPENDENCY: owned Rust function missing")?;
@@ -226,9 +236,9 @@ pub(crate) fn import(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let compiled=program(body,&functions);if admitted.saturating_add(super::resident_bytes(&compiled)?.saturating_mul(4)).saturating_add(super::resident_bytes(&json!(symbols))?.saturating_mul(2))>memory{return Err("E_RESOURCE: native Rust semantic projection memory admission".into());}analysis::pure_closed(&compiled)?;
     let span=root.block.span().byte_range();let original_body=source.get(span.clone()).ok_or("E_SOURCE: Rust original body outside exact source bytes")?;
     Ok(json!({"state":"imported","schema":"asterion.control.rust-source-semantics/1","program":compiled,"resolvedSymbols":symbols,"binding":{
-        "schema":"asterion.control.rust-source-binding/1","sourcePath":q["sourcePath"],"sourceSha256":sha,"entry":entry,"parameters":parameters,
+        "schema":"asterion.control.rust-source-binding/1","sourcePath":q["sourcePath"],"sourceSha256":sha,"entry":entry,"parameters":parameters,"returnProjection":return_projection,
         "bodyStartByte":span.start,"bodyEndByte":span.end,"originalBody":original_body,"programDigest":digest("control.engineering.source",&compiled)?,
-        "profile":"pure Rust JSON value constructor functions with owned calls, immutable bindings, value conditionals and exact JSON macro composition"},
+        "profile":"pure Rust boolean and JSON value functions with owned calls, immutable bindings, value conditionals and exact JSON macro composition"},
         "semantics":analysis::analyze_program(&compiled,None)?,"parserAuthority":"native syn syntax from exact source bytes; Rust compiler/type-checker not invoked",
         "ambientModuleCodeExecuted":false,"generalRustEngineeringQualified":false,"publicationAuthorized":false}))
 }
@@ -382,7 +392,7 @@ pub(crate) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         }
         functions.insert(name,signature);
     }}
-    let emitter=Emitter{parameters,functions,call_names:BTreeMap::new(),lexical:BTreeMap::new(),next_local:0};let expression=emitter.value(&native["body"],0).map_err(candidate_projection_error)?;
+    let emitter=Emitter{parameters,functions,call_names:BTreeMap::new(),lexical:BTreeMap::new(),next_local:0};let expression=if original["binding"]["returnProjection"]=="boolean"{emitter.boolean(&native["body"],0)}else{emitter.value(&native["body"],0)}.map_err(candidate_projection_error)?;
     let binding=&original["binding"];let start=binding["bodyStartByte"].as_u64().ok_or("E_SOURCE: Rust body start")? as usize;let end=binding["bodyEndByte"].as_u64().ok_or("E_SOURCE: Rust body end")? as usize;
     let old=source.get(start..end).ok_or("E_SOURCE: Rust original body outside exact source")?;
     if binding["originalBody"]!=old{return Err("E_REVISION: Rust original body changed".into());}
@@ -485,7 +495,7 @@ pub(super) fn linked_patch(snapshot:&Value,original:&Value,candidate:&Value,canc
         let types=original_signature(unit,&nonempty(symbol,"symbol")?)?.into_iter().map(|(_,ty)|ty).collect::<Vec<_>>();
         functions.insert(id.clone(),types);call_names.insert(id,name);
     }
-    let emitter=Emitter{parameters,functions,call_names,lexical:BTreeMap::new(),next_local:0};let expression=emitter.value(&native["body"],0).map_err(candidate_projection_error)?;
+    let emitter=Emitter{parameters,functions,call_names,lexical:BTreeMap::new(),next_local:0};let expression=if binding["returnProjection"]=="boolean"{emitter.boolean(&native["body"],0)}else{emitter.value(&native["body"],0)}.map_err(candidate_projection_error)?;
     let start=binding["bodyStartByte"].as_u64().ok_or("E_SOURCE: original linked Rust body start")? as usize;let end=binding["bodyEndByte"].as_u64().ok_or("E_SOURCE: original linked Rust body end")? as usize;
     let old=source.get(start..end).ok_or("E_SOURCE: original linked Rust body span")?;if binding["originalBody"]!=old{return Err("E_REVISION: original linked Rust body changed".into());}
     let replacement=format!("{{\n    {expression}\n}}");let revised=format!("{}{replacement}{}",&source[..start],&source[end..]);

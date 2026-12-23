@@ -1,0 +1,644 @@
+{
+  "actualInterfaces": {
+    "objective-repair-probe-chat-regression-jni": {
+      "actualNativeKernel": true,
+      "androidDeviceExecuted": false,
+      "exitCode": 0,
+      "nativeLibrarySha256": "310e250d959be0202fd27e600e686e5e2e6455dcfb784ec2f5dc09f38c58a926",
+      "sourcesUnchangedDuringExecution": true,
+      "stdout": "{\"androidDeviceExecuted\":false,\"checks\":4,\"scope\":\"original source-derived behavior observations without tests through retained Work\",\"actualNativeKernel\":true,\"ok\":true}\n"
+    },
+    "objective-repair-work-jni": {
+      "actualNativeKernel": true,
+      "androidDeviceExecuted": false,
+      "exitCode": 0,
+      "nativeLibrarySha256": "310e250d959be0202fd27e600e686e5e2e6455dcfb784ec2f5dc09f38c58a926",
+      "sourcesUnchangedDuringExecution": true,
+      "stdout": "{\"androidDeviceExecuted\":false,\"checks\":6,\"scope\":\"objective-derived isolated source correction and actual re-linked dependent behavior\",\"actualNativeKernel\":true,\"ok\":true}\n"
+    },
+    "own-source-work-jni": {
+      "actualNativeKernel": true,
+      "androidDeviceExecuted": false,
+      "exitCode": 0,
+      "nativeLibrarySha256": "310e250d959be0202fd27e600e686e5e2e6455dcfb784ec2f5dc09f38c58a926",
+      "sourcesUnchangedDuringExecution": true,
+      "stdout": "{\"androidDeviceExecuted\":false,\"checks\":230,\"scope\":\"retained original Control Rust source and actual native asymmetric compatibility behavior\",\"actualNativeKernel\":true,\"ok\":true}\n"
+    }
+  },
+  "actualOwnSourceExploration": {
+    "entries": [
+      {
+        "cases": 225,
+        "entry": {
+          "language": "rust",
+          "path": "native/control-intelligence/src/cognition/engineering/analysis.rs",
+          "symbol": "compatible"
+        },
+        "identity": {
+          "closureDigest": "801e0174c5db08bec94fbf43c5e094b058a90396b0cb858e45491b34a46ada8f",
+          "entry": {
+            "language": "rust",
+            "path": "native/control-intelligence/src/cognition/engineering/analysis.rs",
+            "symbol": "compatible"
+          },
+          "programDigest": "04c97162ecd7cd30894e4a4a7b7ce91958333a7c3827593f937b4ec0e555cc5b",
+          "snapshotDigest": "49be8c4aaf142732128fcdc669808dfce8ba639d3bb0679fbde7d009712974d0",
+          "sourceClosure": [
+            {
+              "language": "rust",
+              "path": "native/control-intelligence/src/cognition/engineering/analysis.rs",
+              "sourceSha256": "ca0ddb8ab938a3743957642b653719064950180c11a2dc46837ba8cfa094250e"
+            }
+          ]
+        },
+        "sourceScalarLiterals": [
+          "any",
+          "number",
+          "integer"
+        ],
+        "status": "observed"
+      },
+      {
+        "cases": 0,
+        "entry": {
+          "language": "rust",
+          "path": "native/control-intelligence/src/cognition/engineering/analysis.rs",
+          "symbol": "walk"
+        },
+        "identity": {
+          "entry": {
+            "language": "rust",
+            "path": "native/control-intelligence/src/cognition/engineering/analysis.rs",
+            "symbol": "walk"
+          },
+          "linkageFailure": "E_UNSUPPORTED: original Rust generic return projection"
+        },
+        "sourceScalarLiterals": null,
+        "status": "original-linkage-unavailable"
+      },
+      {
+        "cases": 0,
+        "entry": {
+          "language": "rust",
+          "path": "native/control-intelligence/src/cognition/engineering/analysis.rs",
+          "symbol": "inspect_nodes"
+        },
+        "identity": {
+          "entry": {
+            "language": "rust",
+            "path": "native/control-intelligence/src/cognition/engineering/analysis.rs",
+            "symbol": "inspect_nodes"
+          },
+          "linkageFailure": "E_UNSUPPORTED: original Rust generic return projection"
+        },
+        "sourceScalarLiterals": null,
+        "status": "original-linkage-unavailable"
+      },
+      {
+        "cases": 0,
+        "entry": {
+          "language": "rust",
+          "path": "native/control-intelligence/src/cognition/engineering/analysis.rs",
+          "symbol": "pure_closed"
+        },
+        "identity": {
+          "entry": {
+            "language": "rust",
+            "path": "native/control-intelligence/src/cognition/engineering/analysis.rs",
+            "symbol": "pure_closed"
+          },
+          "linkageFailure": "E_UNSUPPORTED: original Rust generic return projection"
+        },
+        "sourceScalarLiterals": null,
+        "status": "original-linkage-unavailable"
+      },
+      {
+        "cases": 0,
+        "entry": {
+          "language": "rust",
+          "path": "native/control-intelligence/src/cognition/engineering/analysis.rs",
+          "symbol": "inferred_type"
+        },
+        "identity": {
+          "entry": {
+            "language": "rust",
+            "path": "native/control-intelligence/src/cognition/engineering/analysis.rs",
+            "symbol": "inferred_type"
+          },
+          "linkageFailure": "E_UNSUPPORTED: original Rust return requires another exact typed value projection"
+        },
+        "sourceScalarLiterals": null,
+        "status": "original-linkage-unavailable"
+      },
+      {
+        "cases": 0,
+        "entry": {
+          "language": "rust",
+          "path": "native/control-intelligence/src/cognition/engineering/analysis.rs",
+          "symbol": "walk_container"
+        },
+        "identity": {
+          "entry": {
+            "language": "rust",
+            "path": "native/control-intelligence/src/cognition/engineering/analysis.rs",
+            "symbol": "walk_container"
+          },
+          "linkageFailure": "E_UNSUPPORTED: original Rust generic return projection"
+        },
+        "sourceScalarLiterals": null,
+        "status": "original-linkage-unavailable"
+      },
+      {
+        "cases": 0,
+        "entry": {
+          "language": "rust",
+          "path": "native/control-intelligence/src/cognition/engineering/analysis.rs",
+          "symbol": "analyze_program"
+        },
+        "identity": {
+          "entry": {
+            "language": "rust",
+            "path": "native/control-intelligence/src/cognition/engineering/analysis.rs",
+            "symbol": "analyze_program"
+          },
+          "linkageFailure": "E_UNSUPPORTED: original Rust generic return projection"
+        },
+        "sourceScalarLiterals": null,
+        "status": "original-linkage-unavailable"
+      }
+    ],
+    "fullOwnSourceComprehensionEstablished": false,
+    "observations": 225
+  },
+  "androidDeviceExecuted": false,
+  "androidSourceCompiledClasses": 931,
+  "generalEngineeringQualified": false,
+  "generalSelfDevelopmentQualified": false,
+  "isolatedProspectiveRepair": {
+    "assessment": {
+      "assessmentOrigin": "distinct input partitions generated from the same original objective and exact original source, not independent source tests",
+      "candidateFrozenBeforeFinalReplay": true,
+      "explicitOrPreservationFailures": 0,
+      "originalContradictedEntries": [
+        0,
+        1
+      ],
+      "originalSourceNotPublished": true,
+      "prospectiveCases": [
+        {
+          "entry": {
+            "language": "kotlin",
+            "parameterTypes": [
+              "Account",
+              "Boolean"
+            ],
+            "path": "src/main/kotlin/app/Reserve.kt",
+            "symbol": "canReserve"
+          },
+          "expected": false,
+          "explicitObjectiveExpectation": true,
+          "inputPartition": "fit",
+          "matched": true,
+          "observed": false,
+          "originalProbeId": "08bc71c012b4af609173fc42819e8e6bb6785a60c1819f788eacde1a8a6fb235",
+          "phase": "fit",
+          "required": true,
+          "sourceProgramDigest": "d44a72c3bb23d094b9b75cd4992badf4f64641ce52c50e0ac344c10e2cb4acaa"
+        },
+        {
+          "entry": {
+            "language": "kotlin",
+            "parameterTypes": [
+              "Account",
+              "Boolean"
+            ],
+            "path": "src/main/kotlin/app/Reserve.kt",
+            "symbol": "canReserve"
+          },
+          "expected": true,
+          "explicitObjectiveExpectation": true,
+          "inputPartition": "fit",
+          "matched": true,
+          "observed": true,
+          "originalProbeId": "324c5c7fe3ba5583d238e364d95e6325af288b91524dcb0169ecc171bdc38740",
+          "phase": "fit",
+          "required": true,
+          "sourceProgramDigest": "d44a72c3bb23d094b9b75cd4992badf4f64641ce52c50e0ac344c10e2cb4acaa"
+        },
+        {
+          "entry": {
+            "language": "kotlin",
+            "parameterTypes": [
+              "Account",
+              "Boolean"
+            ],
+            "path": "src/main/kotlin/app/Reserve.kt",
+            "symbol": "canReserve"
+          },
+          "expected": false,
+          "explicitObjectiveExpectation": true,
+          "inputPartition": "fit",
+          "matched": true,
+          "observed": false,
+          "originalProbeId": "8984107ed0c3aaf33a69e03fb857066cc29d1029b4dd2194043d0a72ca161bb1",
+          "phase": "fit",
+          "required": true,
+          "sourceProgramDigest": "d44a72c3bb23d094b9b75cd4992badf4f64641ce52c50e0ac344c10e2cb4acaa"
+        },
+        {
+          "entry": {
+            "language": "kotlin",
+            "parameterTypes": [
+              "Account",
+              "Boolean"
+            ],
+            "path": "src/main/kotlin/app/Reserve.kt",
+            "symbol": "canReserve"
+          },
+          "expected": false,
+          "explicitObjectiveExpectation": true,
+          "inputPartition": "fit",
+          "matched": true,
+          "observed": false,
+          "originalProbeId": "96c0c544b99dbb5d9f67cec08321d896047e83a4c8281bbaaf1e3c09f2883a48",
+          "phase": "fit",
+          "required": true,
+          "sourceProgramDigest": "d44a72c3bb23d094b9b75cd4992badf4f64641ce52c50e0ac344c10e2cb4acaa"
+        },
+        {
+          "entry": {
+            "language": "kotlin",
+            "parameterTypes": [
+              "Account",
+              "Boolean"
+            ],
+            "path": "src/main/kotlin/app/Reserve.kt",
+            "symbol": "canReserve"
+          },
+          "expected": false,
+          "explicitObjectiveExpectation": true,
+          "inputPartition": "candidate-selection",
+          "matched": true,
+          "observed": false,
+          "originalProbeId": "6f2602f586c82b0425c013b5b8354e76db30eacfd9e865d2e0838ad0703da94d",
+          "phase": "selection",
+          "required": true,
+          "sourceProgramDigest": "d44a72c3bb23d094b9b75cd4992badf4f64641ce52c50e0ac344c10e2cb4acaa"
+        },
+        {
+          "entry": {
+            "language": "kotlin",
+            "parameterTypes": [
+              "Account",
+              "Boolean"
+            ],
+            "path": "src/main/kotlin/app/Reserve.kt",
+            "symbol": "canReserve"
+          },
+          "expected": true,
+          "explicitObjectiveExpectation": true,
+          "inputPartition": "candidate-selection",
+          "matched": true,
+          "observed": true,
+          "originalProbeId": "a0f7aac920fc12c025cfb33da83b5475e3e469f75b23f5f3dace3a0cc2346163",
+          "phase": "selection",
+          "required": true,
+          "sourceProgramDigest": "d44a72c3bb23d094b9b75cd4992badf4f64641ce52c50e0ac344c10e2cb4acaa"
+        },
+        {
+          "entry": {
+            "language": "kotlin",
+            "parameterTypes": [
+              "Account",
+              "Boolean"
+            ],
+            "path": "src/main/kotlin/app/Reserve.kt",
+            "symbol": "canReserve"
+          },
+          "expected": false,
+          "explicitObjectiveExpectation": true,
+          "inputPartition": "final-evaluation",
+          "matched": true,
+          "observed": false,
+          "originalProbeId": "7dd76716369d61760e8be5cc528ea95401611242979b4cfc706749eb87898c81",
+          "phase": "final",
+          "required": true,
+          "sourceProgramDigest": "d44a72c3bb23d094b9b75cd4992badf4f64641ce52c50e0ac344c10e2cb4acaa"
+        },
+        {
+          "entry": {
+            "language": "kotlin",
+            "parameterTypes": [
+              "Account",
+              "Boolean"
+            ],
+            "path": "src/main/kotlin/app/Reserve.kt",
+            "symbol": "canReserve"
+          },
+          "expected": false,
+          "explicitObjectiveExpectation": true,
+          "inputPartition": "final-evaluation",
+          "matched": true,
+          "observed": false,
+          "originalProbeId": "fbb21698b75c9d9fd2a41d0a1a65e4f5a0b8167e6ad5d464c3f20031d8baeb1d",
+          "phase": "final",
+          "required": true,
+          "sourceProgramDigest": "d44a72c3bb23d094b9b75cd4992badf4f64641ce52c50e0ac344c10e2cb4acaa"
+        },
+        {
+          "entry": {
+            "language": "kotlin",
+            "parameterTypes": [
+              "Account",
+              "Boolean"
+            ],
+            "path": "src/main/kotlin/app/Reserve.kt",
+            "symbol": "respond"
+          },
+          "expected": "denied",
+          "explicitObjectiveExpectation": true,
+          "inputPartition": "fit",
+          "matched": true,
+          "observed": "denied",
+          "originalProbeId": "010d20b6b8f03e2b065249e13e8f4ef12d5f7221c5cb24291b3ac7f38ef84797",
+          "phase": "final",
+          "required": true,
+          "sourceProgramDigest": "9910c0a2bbc0ba0e0fd5c9ed04b15ce9a0eba50721f48e4a503c89f8dcf40137"
+        },
+        {
+          "entry": {
+            "language": "kotlin",
+            "parameterTypes": [
+              "Account",
+              "Boolean"
+            ],
+            "path": "src/main/kotlin/app/Reserve.kt",
+            "symbol": "respond"
+          },
+          "expected": "denied",
+          "explicitObjectiveExpectation": true,
+          "inputPartition": "fit",
+          "matched": true,
+          "observed": "denied",
+          "originalProbeId": "5f2cec3cace3809a1489205d28a24f57239b8af69e7d4a8f4a71a16a8b400669",
+          "phase": "final",
+          "required": true,
+          "sourceProgramDigest": "9910c0a2bbc0ba0e0fd5c9ed04b15ce9a0eba50721f48e4a503c89f8dcf40137"
+        },
+        {
+          "entry": {
+            "language": "kotlin",
+            "parameterTypes": [
+              "Account",
+              "Boolean"
+            ],
+            "path": "src/main/kotlin/app/Reserve.kt",
+            "symbol": "respond"
+          },
+          "expected": "denied",
+          "explicitObjectiveExpectation": true,
+          "inputPartition": "candidate-selection",
+          "matched": true,
+          "observed": "denied",
+          "originalProbeId": "7c18c47fa49597f51503fae3a08b23b6124be281c59461250430ca3feeb0b3e8",
+          "phase": "final",
+          "required": true,
+          "sourceProgramDigest": "9910c0a2bbc0ba0e0fd5c9ed04b15ce9a0eba50721f48e4a503c89f8dcf40137"
+        },
+        {
+          "entry": {
+            "language": "kotlin",
+            "parameterTypes": [
+              "Account",
+              "Boolean"
+            ],
+            "path": "src/main/kotlin/app/Reserve.kt",
+            "symbol": "respond"
+          },
+          "expected": "denied",
+          "explicitObjectiveExpectation": true,
+          "inputPartition": "final-evaluation",
+          "matched": true,
+          "observed": "denied",
+          "originalProbeId": "85c6f785674301fbf3947c1ad0f6217256d1dd7e72b23a473d1396cfd6591d4a",
+          "phase": "final",
+          "required": true,
+          "sourceProgramDigest": "9910c0a2bbc0ba0e0fd5c9ed04b15ce9a0eba50721f48e4a503c89f8dcf40137"
+        },
+        {
+          "entry": {
+            "language": "kotlin",
+            "parameterTypes": [
+              "Account",
+              "Boolean"
+            ],
+            "path": "src/main/kotlin/app/Reserve.kt",
+            "symbol": "respond"
+          },
+          "expected": "denied",
+          "explicitObjectiveExpectation": true,
+          "inputPartition": "fit",
+          "matched": true,
+          "observed": "denied",
+          "originalProbeId": "87c144f56f5d30c6d8bb272f14185c6f509fba03868d90813c2aa442b0a3aac5",
+          "phase": "final",
+          "required": true,
+          "sourceProgramDigest": "9910c0a2bbc0ba0e0fd5c9ed04b15ce9a0eba50721f48e4a503c89f8dcf40137"
+        },
+        {
+          "entry": {
+            "language": "kotlin",
+            "parameterTypes": [
+              "Account",
+              "Boolean"
+            ],
+            "path": "src/main/kotlin/app/Reserve.kt",
+            "symbol": "respond"
+          },
+          "expected": "allowed",
+          "explicitObjectiveExpectation": true,
+          "inputPartition": "fit",
+          "matched": true,
+          "observed": "allowed",
+          "originalProbeId": "93073e117258c88b058c2630bd3d583dcde8538910313935eda9731851a577ff",
+          "phase": "final",
+          "required": true,
+          "sourceProgramDigest": "9910c0a2bbc0ba0e0fd5c9ed04b15ce9a0eba50721f48e4a503c89f8dcf40137"
+        },
+        {
+          "entry": {
+            "language": "kotlin",
+            "parameterTypes": [
+              "Account",
+              "Boolean"
+            ],
+            "path": "src/main/kotlin/app/Reserve.kt",
+            "symbol": "respond"
+          },
+          "expected": "denied",
+          "explicitObjectiveExpectation": true,
+          "inputPartition": "candidate-selection",
+          "matched": true,
+          "observed": "denied",
+          "originalProbeId": "a5c3527738668b8f087d6a2e4d3e20c5327a0d512c8a3ba033a3df092b0d6210",
+          "phase": "final",
+          "required": true,
+          "sourceProgramDigest": "9910c0a2bbc0ba0e0fd5c9ed04b15ce9a0eba50721f48e4a503c89f8dcf40137"
+        },
+        {
+          "entry": {
+            "language": "kotlin",
+            "parameterTypes": [
+              "Account",
+              "Boolean"
+            ],
+            "path": "src/main/kotlin/app/Reserve.kt",
+            "symbol": "respond"
+          },
+          "expected": "allowed",
+          "explicitObjectiveExpectation": true,
+          "inputPartition": "final-evaluation",
+          "matched": true,
+          "observed": "allowed",
+          "originalProbeId": "deecea185e03c500ac08ab04c88dae15a73b38dfd29d6d992064209ccb2fb3c7",
+          "phase": "final",
+          "required": true,
+          "sourceProgramDigest": "9910c0a2bbc0ba0e0fd5c9ed04b15ce9a0eba50721f48e4a503c89f8dcf40137"
+        }
+      ],
+      "targetRankingHypotheses": [
+        {
+          "entryIndex": 0,
+          "reachedOwnedSymbols": 1,
+          "rootCauseEstablished": false,
+          "sourceClosureDigest": "21fbafdff9c6e5d350ae2843ee8fa3000869050c08a4d94e989fda551cbb21b7"
+        },
+        {
+          "entryIndex": 1,
+          "reachedOwnedSymbols": 2,
+          "rootCauseEstablished": false,
+          "sourceClosureDigest": "19520e15e55f601388f5f9aa2f762afa825b200c06cb7fb9d5d166a52b8c11d9"
+        }
+      ],
+      "unexploredOriginalEntries": 0,
+      "unresolvedDownstreamBehaviorChanges": 0
+    },
+    "independentSourceEvaluationEstablished": false,
+    "originalContradictions": 8,
+    "proposal": {
+      "afterSha256": "acab9839d2e78cd53a0a16eb2b9c0ddc34ede1a5536f0ae3e41f62722f0bd948",
+      "beforeSha256": "9d9c60744b9e2781fc760f36f9221165a5b80d3d160bfe17f507983d74e0a26f",
+      "entry": "canReserve",
+      "generalKotlinEngineeringQualified": false,
+      "helperInsertion": null,
+      "importsAdded": false,
+      "language": "kotlin",
+      "nativeAuthoredSource": true,
+      "patch": {
+        "after": "= (if ((account).active) approved else false)",
+        "before": "= account.active || approved",
+        "endByte": 122,
+        "startByte": 94
+      },
+      "programDigest": "9084b270d00f2be9d739e6a39c83810e0ee5b532ac838ab35f70e7e6188d22da",
+      "publicationAuthorized": false,
+      "replacementSource": "package app\nimport model.Account\nfun canReserve(account: Account, approved: Boolean): Boolean = (if ((account).active) approved else false)\nfun respond(account: Account, approved: Boolean): String = if (canReserve(account, approved)) \"allowed\" else \"denied\"\n",
+      "retainedSignature": {
+        "language": "kotlin",
+        "parameterTypes": [
+          "Account",
+          "Boolean"
+        ],
+        "path": "src/main/kotlin/app/Reserve.kt",
+        "symbol": "canReserve"
+      },
+      "sourcePath": "src/main/kotlin/app/Reserve.kt",
+      "state": "source-proposed",
+      "verificationRequired": [
+        "relink exact revised Kotlin source and original owned call routes",
+        "independent behavioral replay",
+        "original downstream source retention"
+      ],
+      "written": false
+    },
+    "selectedEdit": {
+      "after": {
+        "condition": {
+          "bindings": [
+            {
+              "name": "kotlin-local:1",
+              "value": {
+                "name": "account",
+                "op": "var"
+              }
+            }
+          ],
+          "body": {
+            "op": "get",
+            "path": "/active",
+            "value": {
+              "name": "kotlin-local:1",
+              "op": "var"
+            }
+          },
+          "op": "let"
+        },
+        "else": {
+          "op": "const",
+          "value": false
+        },
+        "op": "if",
+        "then": {
+          "name": "approved",
+          "op": "var"
+        }
+      },
+      "before": {
+        "condition": {
+          "bindings": [
+            {
+              "name": "kotlin-local:1",
+              "value": {
+                "name": "account",
+                "op": "var"
+              }
+            }
+          ],
+          "body": {
+            "op": "get",
+            "path": "/active",
+            "value": {
+              "name": "kotlin-local:1",
+              "op": "var"
+            }
+          },
+          "op": "let"
+        },
+        "else": {
+          "name": "approved",
+          "op": "var"
+        },
+        "op": "if",
+        "then": {
+          "op": "const",
+          "value": true
+        }
+      },
+      "field": "$expression",
+      "path": "/functions/kotlin:src~1main~1kotlin~1app~1Reserve.kt:37:canReserve/body",
+      "resultType": "any",
+      "sourceNodeOperation": "if"
+    },
+    "state": "objective-derived-isolated-repair-proposed"
+  },
+  "kotlinNestedLexicalBlocksReconstructedAndRelinked": true,
+  "nativeSuite": {
+    "failed": 0,
+    "ignored": 4,
+    "passed": 187
+  },
+  "publicationAuthorized": false,
+  "schema": "asterion.control.objective-repair-and-own-source-exploration-assessment/1",
+  "sourceRevision": "a61747f9839bc7fd6f76a1873b4cfe9755f5f718",
+  "sourceTree": "a1fe95c0fbc8e3552a0151e7d878e9991dc0a457"
+}
