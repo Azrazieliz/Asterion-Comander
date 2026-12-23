@@ -1017,3 +1017,30 @@ fn kotlin_assembly_combines_actual_disjoint_source_repairs_and_relinks_both_call
     assert_eq!(draft["originalSnapshotModified"],false);
     for change in draft["draft"]["changes"].as_array().unwrap(){assert!(!change["replacementSource"].as_str().unwrap().contains("broken"));}
 }
+
+#[test]
+fn kotlin_original_nullable_contracts_elvis_safe_calls_and_immutable_smart_casts(){
+    let snapshot=json!({"repositoryId":"owner/kotlin-nullable-values","revision":"exact","files":[
+        {"path":"src/main/kotlin/core/Policy.kt","source":"package core\nfun title(value: String?): String = value ?: \"Untitled\"\nfun empty(value: String?): Boolean = value?.isEmpty() ?: true\nfun prompt(value: String?): String = if (value == null) \"Missing\" else value + \"!\"\nfun present(value: String?): Boolean = value != null && !value.isEmpty()\nfun show(flag: Boolean, value: String?): String? = if (flag) value else null\n"},
+        {"path":"src/main/kotlin/app/Caller.kt","source":"package app\nimport core.title as shown\nfun card(value: String?): String = shown(value)\n"},
+        {"path":"src/test/kotlin/core/PolicyTest.kt","source":"package core\nimport kotlin.test.Test\nimport kotlin.test.assertEquals\nclass PolicyTest { @Test fun exact() { assertEquals(\"Untitled\", title(null)); assertEquals(\"Nexus\", title(\"Nexus\")) } }\n"}
+    ]});
+    let entry=|path:&str,symbol:&str,types:Value|json!({"language":"kotlin","path":path,"symbol":symbol,"parameterTypes":types});
+    let core=|symbol:&str|entry("src/main/kotlin/core/Policy.kt",symbol,json!(["String?"]));
+    let caller=entry("src/main/kotlin/app/Caller.kt","card",json!(["String?"]));
+    let execute=|entry:Value,input:Value|{let mut q=json!({"operation":"cognition.engineering.repository.execute_workflow","snapshot":snapshot,"entry":entry,"input":input,"grant":{"steps":128,"memoryBytes":256<<20}});for _ in 0..100{let result=execute_cancelable(&q,&stop()).unwrap();if result["complete"]==true{return result;}q["checkpoint"]=result["checkpoint"].clone();}panic!("Nullable Kotlin did not settle")};
+    for (entry,input,want) in [
+        (caller.clone(),json!({"value":null}),json!("Untitled")),(caller,json!({"value":"Nexus"}),json!("Nexus")),
+        (core("empty"),json!({"value":null}),json!(true)),(core("empty"),json!({"value":"x"}),json!(false)),
+        (core("prompt"),json!({"value":null}),json!("Missing")),(core("prompt"),json!({"value":"Nexus"}),json!("Nexus!")),
+        (core("present"),json!({"value":null}),json!(false)),(core("present"),json!({"value":"Nexus"}),json!(true)),
+        (entry("src/main/kotlin/core/Policy.kt","show",json!(["Boolean","String?"])),json!({"flag":false,"value":"Nexus"}),Value::Null)
+    ]{let r=execute(entry,input);assert_eq!(r["state"],"repository-computed","{r}");assert_eq!(r["result"],want);}
+    let invalid=execute(core("title"),json!({"value":12}));assert_eq!(invalid["sourceExecutionObserved"],false);
+    let mut scan=json!({"operation":"cognition.engineering.repository.contracts","snapshot":snapshot,"entry":core("title"),"grant":{"memoryBytes":256<<20}});
+    let contracts=loop{let r=execute_cancelable(&scan,&stop()).unwrap();if r["complete"]==true{break r;}scan["checkpoint"]=r["checkpoint"].clone();};
+    assert_eq!(contracts["contracts"].as_array().unwrap().len(),2,"{contracts}");
+    let linked=execute_cancelable(&json!({"operation":"cognition.engineering.repository.import","snapshot":snapshot,"entry":core("title")}),&stop()).unwrap();
+    let proposal=crate::reasoning::source::kotlin::emit(&linked["originalEntryBinding"],snapshot["files"][0]["source"].as_str().unwrap(),&linked["program"],&linked,&core("title")).unwrap();
+    assert!(proposal["replacementSource"].as_str().unwrap().contains("?:"));
+}

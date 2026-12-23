@@ -1922,14 +1922,18 @@ public final class ControlCognitionActivity extends Activity {
         String[] names=entries.stream().map(RepositoryEntry::label).toArray(String[]::new);
         LinearLayout form=form();form.addView(text("Run a source-linked pure function on the phone. Original files, Windows and repository publication are unaffected. Unsupported source behavior remains unqualified.",14,DesignSystem.MUTED,false));
         final int[] selected={0};TextView label=text(names[0],14,DesignSystem.TEXT,true);form.addView(label);
-        LinearLayout arguments=DesignSystem.vertical(this);ArrayList<android.view.View> controls=new ArrayList<>();final JSONArray[] parameters={null};
-        Runnable bind=()->{arguments.removeAllViews();controls.clear();parameters[0]=null;
+        LinearLayout arguments=DesignSystem.vertical(this);ArrayList<android.view.View> controls=new ArrayList<>();ArrayList<android.widget.CheckBox> absent=new ArrayList<>();final JSONArray[] parameters={null};
+        Runnable bind=()->{arguments.removeAllViews();controls.clear();absent.clear();parameters[0]=null;
             try{parameters[0]=ControlRepositoryAcquisition.typedEntryParameters(index,entries.get(selected[0]).entry());}catch(Exception invalid){showNotice("Original function arguments could not be verified.");}
             if(parameters[0]==null){EditText input=editor("JSON input, including named arguments",true);input.setText("{}");arguments.addView(input);controls.add(input);return;}
             for(int i=0;i<parameters[0].length();i++)try{JSONObject parameter=parameters[0].getJSONObject(i);String name=parameter.getString("name"),kind=parameter.getString("type");
-                if("Boolean".equals(kind)||"boolean".equals(kind)){android.widget.CheckBox value=new android.widget.CheckBox(this);value.setText(name);value.setTextColor(DesignSystem.TEXT);arguments.addView(value);controls.add(value);}
-                else{arguments.addView(text(name+" · "+kind,13,DesignSystem.MUTED,false));EditText field=editor(name,false);if("Int".equals(kind))field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);arguments.addView(field);controls.add(field);}
-            }catch(Exception invalid){arguments.removeAllViews();controls.clear();break;}
+                boolean nullable=kind.endsWith("?");String base=nullable?kind.substring(0,kind.length()-1):kind;
+                android.view.View field;
+                if("Boolean".equals(base)||"boolean".equals(base)){android.widget.CheckBox value=new android.widget.CheckBox(this);value.setText(name);value.setTextColor(DesignSystem.TEXT);field=value;}
+                else{arguments.addView(text(name+" · "+kind,13,DesignSystem.MUTED,false));EditText value=editor(name,false);if("Int".equals(base))value.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);field=value;}
+                android.widget.CheckBox none=null;if(nullable){none=new android.widget.CheckBox(this);none.setText("No value ("+name+")");none.setTextColor(DesignSystem.TEXT);none.setOnCheckedChangeListener((button,checked)->field.setEnabled(!checked));arguments.addView(none);}
+                arguments.addView(field);controls.add(field);absent.add(none);
+            }catch(Exception invalid){arguments.removeAllViews();controls.clear();absent.clear();break;}
         };
         form.addView(button("Choose function",()->new AlertDialog.Builder(this).setTitle("Original function").setSingleChoiceItems(names,selected[0],(d,i)->{selected[0]=i;label.setText(names[i]);bind.run();d.dismiss();}).setNegativeButton("Cancel",null).show()));
         form.addView(arguments);bind.run();
@@ -1939,7 +1943,9 @@ public final class ControlCognitionActivity extends Activity {
                 if(parameters[0]==null){org.json.JSONTokener tokener=new org.json.JSONTokener(((EditText)controls.get(0)).getText().toString());value=tokener.nextValue();if(tokener.nextClean()!=0){showNotice("Enter one complete JSON input value.");return;}}
                 else{JSONObject typed=new JSONObject();if(controls.size()!=parameters[0].length())throw new IllegalStateException("source parameter form unavailable");
                     for(int i=0;i<controls.size();i++){JSONObject parameter=parameters[0].getJSONObject(i);String name=parameter.getString("name"),kind=parameter.getString("type");android.view.View control=controls.get(i);
-                        if(control instanceof android.widget.CheckBox flag)typed.put(name,flag.isChecked());else{String entered=((EditText)control).getText().toString();if("Int".equals(kind))typed.put(name,Integer.parseInt(entered.strip()));else typed.put(name,entered);}}
+                        android.widget.CheckBox none=absent.get(i);if(none!=null&&none.isChecked()){typed.put(name,JSONObject.NULL);continue;}
+                        String base=kind.endsWith("?")?kind.substring(0,kind.length()-1):kind;
+                        if(control instanceof android.widget.CheckBox flag)typed.put(name,flag.isChecked());else{String entered=((EditText)control).getText().toString();if("Int".equals(base))typed.put(name,Integer.parseInt(entered.strip()));else typed.put(name,entered);}}
                     value=typed;}
                 JSONObject entry=entries.get(selected[0]).entry();String digest=index.getString("snapshotDigest");
                 dialog.dismiss();perform(()->new JSONObject().put("id",runtime.submitRepositoryExecution(indexTaskId,digest,entry,value)),r->{select("Work");toast("Native source computation queued");refresh();});

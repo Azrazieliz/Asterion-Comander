@@ -13,7 +13,7 @@ fn imported(ns:&Namespace,surface:&str,known:&[&str])->bool{
     }candidates.len()==1&&candidates.first().is_some_and(|s|known.contains(&s.as_str()))
 }
 fn literal(t:&[Token],source:&str,at:&mut usize,end:usize)->Option<(Value,Ty)>{
-    if *at>=end{return None;}if word(t,*at)=="true"||word(t,*at)=="false"{let v=word(t,*at)=="true";*at+=1;return Some((json!(v),Ty::Boolean));}
+    if *at>=end{return None;}if word(t,*at)=="null"{*at+=1;return Some((Value::Null,Ty::Null));}if word(t,*at)=="true"||word(t,*at)=="false"{let v=word(t,*at)=="true";*at+=1;return Some((json!(v),Ty::Boolean));}
     if word(t,*at)=="<literal>"{let token=t.get(*at)?;*at+=1;let raw=source.get(token.byte..token.end)?;
         let triple=raw.starts_with("\"\"\"");if !raw.starts_with('"')||!raw.ends_with('"'){return None;}let width=if triple{3}else{1};let body=raw.get(width..raw.len().checked_sub(width)?)?;let mut output=String::new();let mut chars=body.chars();
         while let Some(c)=chars.next(){if !triple&&c=='\\'{output.push(match chars.next()?{'n'=>'\n','r'=>'\r','t'=>'\t','b'=>'\x08','"'=>'"','\''=>'\'','\\'=>'\\','$'=>'$',_=>return None});}
@@ -30,7 +30,7 @@ fn test_annotation(t:&[Token],d:&Decl,ns:&Namespace)->bool{
 fn bind_args(args:&[(Option<String>,Value,Ty)],row:&Value)->Option<Value>{
     let params=row["parameters"].as_array()?;if args.len()!=params.len(){return None;}let mut bound=serde_json::Map::new();let mut positional=0;let mut named=false;
     for (name,value,ty) in args{let parameter=if let Some(name)=name{named=true;params.iter().find(|p|p["name"]==*name)?}else{if named{return None;}let p=params.get(positional)?;positional+=1;p};
-        if parameter["type"]!=ty.name()||bound.insert(parameter["name"].as_str()?.to_owned(),value.clone()).is_some(){return None;}}
+        if !parameter["type"].as_str().and_then(Ty::parse).is_some_and(|parameter|parameter.accepts(*ty))||bound.insert(parameter["name"].as_str()?.to_owned(),value.clone()).is_some(){return None;}}
     Some(Value::Object(bound))
 }
 fn bind_call(ns:&Namespace,test_path:&str,target:&str,args:&[(Option<String>,Value,Ty)],catalog:&[Value])->Option<(Value,Value)> {
@@ -66,7 +66,7 @@ pub(crate) fn scan(source:&str,source_path:&str,entry:&Value,binding:&Value,cata
             if word(&t,at)==";"{at+=1;}else if at<end&&t[at].line==t[at-1].line{supported=false;break;}
             let Some((selected,input))=bind_call(&ns,source_path,&target,&args,rows)else{supported=false;break;};
             if selected["path"]!=entry["path"]||selected["symbol"]!=entry["symbol"]||selected["parameterTypes"]!=entry["parameterTypes"]{continue;}
-            if selected["sourceSha256"]!=binding["sourceSha256"]||binding["returnType"]!=expected_ty.name(){supported=false;break;}
+            if selected["sourceSha256"]!=binding["sourceSha256"]||!binding["returnType"].as_str().and_then(Ty::parse).is_some_and(|ty|ty.accepts(expected_ty)){supported=false;break;}
             let begin=t[start].byte;let original=source.get(begin..stop).ok_or("E_SOURCE: Kotlin assertion outside exact original bytes")?;
             let id=digest("control.engineering.original-assertion",&json!({"path":source_path,"sourceSha256":sha,"startByte":begin,"endByte":stop,"entry":entry,"input":input,"output":expected}))?;
             staged.push(json!({"id":id,"sourceRoot":format!("sha256:{sha}"),"sourcePath":source_path,"sourceSha256":sha,"assertionSha256":asterion_store::persistence::hash(original.as_bytes()),"startByte":begin,"endByte":stop,"sourceFunction":d.name,"entry":entry,"input":input,"output":expected,"authority":"exact original Kotlin direct assertEquals expected-value syntax and source-owned call binding; no test execution","runtimeBindingEstablished":false,"observedPass":false,"publicationAuthorized":false}));
