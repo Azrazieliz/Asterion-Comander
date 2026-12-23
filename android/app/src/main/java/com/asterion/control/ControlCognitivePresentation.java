@@ -745,7 +745,7 @@ public final class ControlCognitivePresentation {
         }
         return inertAnswer(text.toString());
     }
-    private record InterpretedQuestion(String text,java.util.LinkedHashMap<String,Integer> values){}
+    private record InterpretedQuestion(String text,java.util.LinkedHashMap<String,Integer> values,java.util.Set<String> excluded){}
     private static JSONArray queryArguments(JSONObject atom){
         JSONArray args=atom.optJSONArray("arguments");
         return args==null?atom.optJSONArray("args"):args;
@@ -860,7 +860,19 @@ public final class ControlCognitivePresentation {
             if(parties.length()>0)text.append(" for ").append(parties);
             text.append('.');
         }
-        return new InterpretedQuestion(text.toString(),values);
+        java.util.LinkedHashSet<String> excluded=new java.util.LinkedHashSet<>();
+        if(meaning.has("excludedBinding")){
+            Object raw=meaning.opt("excludedBinding");
+            if(raw instanceof String name&&!name.isBlank())excluded.add(name);
+            else if(raw instanceof JSONArray terms&&terms.length()>0){
+                for(int i=0;i<terms.length();i++)if(!(terms.opt(i) instanceof String name)||name.isBlank()||!excluded.add(name))return null;
+            }else return null;
+            if(values.size()!=1||atoms.length()!=1)return null;
+            java.util.StringJoiner omitted=new java.util.StringJoiner(", ");
+            for(String value:excluded)omitted.add("“"+term(value)+"”");
+            text.append("\nExcluding ").append(omitted).append('.');
+        }
+        return new InterpretedQuestion(text.toString(),values,java.util.Set.copyOf(excluded));
     }
     // A native candidate can only show a conditional result for the same
     // directed conditions and shared values the reader sees above.
@@ -1451,7 +1463,7 @@ public final class ControlCognitivePresentation {
             if(!conditional||used.isEmpty())return null;
             java.util.StringJoiner values=new java.util.StringJoiner(" · ");
             for(var slot:question.values().entrySet()){
-                Object value=bindings.opt(slot.getKey());if(!queryLiteral(value))return null;
+                Object value=bindings.opt(slot.getKey());if(!queryLiteral(value)||value instanceof String v&&question.excluded().contains(v))return null;
                 values.add((bindings.length()==1?"":valueLabel(slot.getValue())+": ")+typedValue(value));
             }
             String finding=bindings.length()==0?"The requested condition is supported by source claims":values.toString();
@@ -1502,6 +1514,12 @@ public final class ControlCognitivePresentation {
                 ||answers==null||!Boolean.TRUE.equals(answers.opt("closureComplete")))return null;
         JSONObject meaning=result.optJSONObject("meaning");
         if(meaning==null||!"query".equals(meaning.opt("act")))return null;
+        java.util.Set<String> exclusions=java.util.Set.of();
+        if(meaning.has("excludedBinding")){
+            InterpretedQuestion constrained=reading==null?interpretedQuestion(meaning):reading;
+            if(constrained==null)return null;
+            exclusions=constrained.excluded();
+        }
         JSONArray conjuncts=answers.optJSONArray("conjuncts"),solutions=answers.optJSONArray("solutions"),
             conflicts=answers.optJSONArray("conflicts");
         if(conjuncts==null||conjuncts.length()==0||solutions==null||conflicts==null||conflicts.length()!=0)return null;
@@ -1539,7 +1557,7 @@ public final class ControlCognitivePresentation {
                 java.util.StringJoiner row=new java.util.StringJoiner(" · ");
                 for(var slot:reading.values().entrySet()){
                     Object value=bindings.opt(slot.getKey());
-                    if(!queryLiteral(value))return null;
+                    if(!queryLiteral(value)||value instanceof String v&&reading.excluded().contains(v))return null;
                     row.add((bindings.length()==1?"":valueLabel(slot.getValue())+": ")+typedValue(value));
                 }
                 rows.add("• "+row);
@@ -1548,7 +1566,7 @@ public final class ControlCognitivePresentation {
             java.util.TreeMap<String,String> ordered=new java.util.TreeMap<>();
             for(java.util.Iterator<String> keys=bindings.keys();keys.hasNext();){
                 String key=keys.next();Object value=bindings.opt(key);
-                if(!queryLiteral(value))return null;
+                if(!queryLiteral(value)||value instanceof String excluded&&exclusions.contains(excluded))return null;
                 ordered.put(key,typedValue(value));
             }
             java.util.StringJoiner row=new java.util.StringJoiner(" · ");

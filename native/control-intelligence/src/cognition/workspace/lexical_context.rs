@@ -194,6 +194,23 @@ fn partial_source_aliases(s:&Interaction,index:Option<&semantic::BaseFactIndex>,
         }
     }Ok(bindings)
 }
+/// Reconstruct the original complete structurally admitted question, not
+/// just its atom array. A modifier (exclusion, explanation, or newly
+/// acquired semantic field) is part of the reading, not parser decoration.
+fn bound_read_only_query(template:&Template,bindings:&Bindings)->Result<Option<Value>,String>{
+    let Some(meaning)=&template.query_meaning else{return Ok(None);};
+    let mut candidate=semantic::substitute(meaning,bindings)?;
+    if candidate["act"]!="query"{return Ok(None);}
+    let Ok(rows)=atoms(&candidate)else{return Ok(None);};
+    if query::validate_exclusion(&rows,candidate.get("excludedBinding")).is_err()||
+        candidate.get("explain").is_some_and(|value|!value.is_boolean()){return Ok(None);}
+    if let Some(body)=candidate.as_object_mut(){
+        // This interaction supplies new authority and source pins only;
+        // every original semantic constraint survives the reconstruction.
+        for key in ["composition","operandSources","utteranceSource","clarifiedBy"]{body.remove(key);}
+    }
+    Ok(Some(candidate))
+}
 /// Resolve an already established contextual binding independently of the
 /// answer. An owner-confirmed term does not become unintelligible just
 /// because the new question has no supporting fact.
@@ -234,11 +251,11 @@ fn established_query(s:&Interaction,index:Option<&semantic::BaseFactIndex>,templ
         references.push(json!({"surface":surface,"category":original["category"],"semanticRole":role,
             "hypothesis":original["hypothesis"],"candidateMeaning":target,"actualMeaningKnown":false}));
     }
-    let query=template.patterns.iter().map(|atom|semantic::substitute(atom,&bindings)).collect::<Result<Vec<_>,_>>()?;
-    if roots.is_empty()||atoms(&json!({"atoms":query})).is_err(){return Ok(None);}
+    let Some(query)=bound_read_only_query(template,&bindings)?else{return Ok(None);};
+    if roots.is_empty(){return Ok(None);}
     Ok(Some((json!({"referenceCandidates":references,"sourceRoots":roots,"matchedFacts":ids,
         "conditionalContext":false,"conflictingContext":false,"structuralCompatibilityOnly":true,"actualMeaningKnown":false,
-        "exactReferenceQuery":query,"referenceAuthority":if owner_alias{"owner-confirmed-contextual-alias"}else if source_alias{"explicit-source-alias"}else{"exact-written-identifier"},
+        "exactReferenceQuery":query["atoms"],"exactReferenceMeaning":query,"referenceAuthority":if owner_alias{"owner-confirmed-contextual-alias"}else if source_alias{"explicit-source-alias"}else{"exact-written-identifier"},
         "referenceBindingWithoutAnswerEvidence":true}),bindings)))
 }
 impl Search{
@@ -342,13 +359,12 @@ impl Search{
                     if template.read_only&&!conditional&&!conflicting&&references.len()==template.references.len(){
                         // This remains a candidate only until the owner
                         // explicitly chooses its whole reference binding.
-                        if let Some(meaning)=&template.query_meaning{
+                        if template.query_meaning.is_some(){
                             let mut confirmed=Bindings::new();
                             for name in template.references.keys(){
                                 confirmed.insert(name.clone(),semantic::substitute(&json!({"var":name}),&frame.bindings)?);
                             }
-                            let candidate=semantic::substitute(meaning,&confirmed)?;
-                            if candidate["act"]=="query"&&atoms(&candidate).is_ok(){
+                            if let Some(candidate)=bound_read_only_query(template,&confirmed)?{
                                 output["confirmableReadOnlyQuery"]=candidate;
                             }
                         }
@@ -374,9 +390,9 @@ impl Search{
                             }
                             exact.insert(name.clone(),candidate);
                         }
-                        if resolved{
-                            let query=template.patterns.iter().map(|atom|semantic::substitute(atom,&exact)).collect::<Result<Vec<_>,_>>()?;
-                            output["exactReferenceQuery"]=json!(query);
+                        if let Some(query)=if resolved{bound_read_only_query(template,&exact)?}else{None}{
+                            output["exactReferenceQuery"]=query["atoms"].clone();
+                            output["exactReferenceMeaning"]=query;
                             output["referenceAuthority"]=json!(if owner_alias{"owner-confirmed-contextual-alias"}else if alias_roots.is_empty(){"exact-written-identifier"}else{"explicit-source-alias"});
                             if !alias_roots.is_empty(){
                                 let mut all=sources.clone();all.extend(alias_roots);
@@ -469,6 +485,7 @@ pub(super) fn interpret_pending(s:&mut Interaction,grant:&Value)->Result<bool,St
     if goal{
         if meaning["act"]!="goal"||atoms(&meaning)?.iter().any(|atom|atom.validate(true).is_err()){return Err("E_EVIDENCE: contextual goal is not fully grounded".into());}
     }else if meaning["act"]!="query"||atoms(&meaning)?.is_empty(){return Err("E_EVIDENCE: contextual reference is not a read-only query".into());}
+    else{query::validate_exclusion(&atoms(&meaning)?,meaning.get("excludedBinding"))?;}
     let original=body["originalSource"].as_str().unwrap().to_owned();roots.insert(original.clone());roots.insert(s.source.clone());
     meaning["composition"]=json!(if goal{"owner-selected-contextual-goal/1"}else{SOURCE_REFERENCE});meaning["operandSources"]=json!(roots);
     if goal{meaning["utteranceSource"]=json!(s.source);}
@@ -610,7 +627,17 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         let mut exact=BTreeMap::<String,(Value,BTreeSet<String>,BTreeSet<String>)>::new();
         for candidate in &state.candidates{
             if let Some(query)=candidate.get("exactReferenceQuery"){
-                let entry=exact.entry(digest("control.interaction.exact-reference-query",query)?).or_insert((query.clone(),BTreeSet::new(),BTreeSet::new()));
+                let meaning=if let Some(value)=candidate.get("exactReferenceMeaning"){value.clone()}
+                    else if let Some(value)=candidate.get("confirmableReadOnlyQuery").filter(|v|v["atoms"]==*query){value.clone()}
+                    else{
+                        // Older sealed cursors carried only the atom array
+                        // for automatic bindings. Never resume one by silently
+                        // throwing away a known query modifier.
+                        if state.templates.iter().any(|t|t.query_meaning.as_ref().is_some_and(|v|v.get("excludedBinding").is_some()||v.get("explain").is_some())){continue;}
+                        json!({"act":"query","atoms":query})
+                    };
+                if meaning["act"]!="query"||meaning["atoms"]!=*query||query::validate_exclusion(&atoms(&meaning)?,meaning.get("excludedBinding")).is_err(){continue;}
+                let entry=exact.entry(digest("control.interaction.exact-reference-query",&meaning)?).or_insert((meaning,BTreeSet::new(),BTreeSet::new()));
                 entry.1.extend(candidate["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
                 if let Some(authority)=candidate["referenceAuthority"].as_str(){entry.2.insert(authority.to_owned());}
             }
@@ -618,7 +645,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         if exact.len()==1{
             let (_, (query,roots,authorities))=exact.into_iter().next().unwrap();
             if !roots.is_empty(){
-                s.meaning=json!({"act":"query","atoms":query,"composition":SOURCE_REFERENCE,"operandSources":roots});
+                s.meaning=query;s.meaning["composition"]=json!(SOURCE_REFERENCE);s.meaning["operandSources"]=json!(roots);
                 s.capability_plans["contextualExactReferenceInterpretation"]=json!({"state":"conditional-read-only","sourceRoots":roots,"lexicalMeaningAcquired":false,"actualMeaningKnown":false,"referenceAuthorities":authorities});
                 s.phase="reason".into();s.blocker=Value::Null;return Ok(());
             }

@@ -1485,7 +1485,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                 }else if s.meaning["composition"]==SOURCE_REFERENCE{
                     // The query was independently verified under a written
                     // source-reference interpretation, not a learned meaning.
-                    s.phase="done".into();s.blocker=Value::Null;
+                    s.phase=if s.meaning["explain"]==true{"formulate"}else{"done"}.into();s.blocker=Value::Null;
                 }else{s.phase="formulate".into();s.blocker=Value::Null;}
             }else{s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();}
         },

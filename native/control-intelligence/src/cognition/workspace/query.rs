@@ -285,8 +285,7 @@ impl State{
         Ok(answer)
     }
 }
-pub(in crate::cognition) fn execute(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,checkpoint:Option<&Value>,grant:&Value,
-                      projection:Projection,excluded:Option<&Value>,cancel:&AtomicBool)->Result<Value,String>{
+pub(in crate::cognition) fn validate_exclusion(queries:&[Atom],excluded:Option<&Value>)->Result<(),String>{
     if let Some(terms)=excluded{
         let valid=terms.as_str().is_some_and(|v|!v.is_empty())||
             terms.as_array().is_some_and(|set|!set.is_empty()&&set.iter().all(|v|v.as_str().is_some_and(|name|!name.is_empty()))
@@ -295,6 +294,11 @@ pub(in crate::cognition) fn execute(knowledge:&ReasonState,queries:&[Atom],time:
             return Err("E_TYPE: excluded query bindings require one open role and exact named values".into());
         }
     }
+    Ok(())
+}
+pub(in crate::cognition) fn execute(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,checkpoint:Option<&Value>,grant:&Value,
+                      projection:Projection,excluded:Option<&Value>,cancel:&AtomicBool)->Result<Value,String>{
+    validate_exclusion(queries,excluded)?;
     if projection==Projection::GroundedAlternatives&&(queries.len()<2||queries.iter().any(|query|query.validate(true).is_err())){
         return Err("E_TYPE: separate grounded alternatives required".into());
     }

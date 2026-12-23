@@ -54,8 +54,29 @@ public final class ControlConversationPresentationTest {
         ungrounded.getJSONObject("answers").getJSONArray("solutions").getJSONObject(0).getJSONObject("bindings").put("paths",new JSONArray().put(new JSONObject().put("var","hidden")));
         check(!ControlCognitivePresentation.interaction(ungrounded).text().contains("hidden"),"Unresolved nested value was presented as a verified result");
     }
+    private static void constrainedProof()throws Exception{
+        JSONObject pattern=new JSONObject().put("predicate","read").put("arguments",new JSONArray().put("actual").put(new JSONObject().put("var","object"))).put("negative",false);
+        JSONObject atom=new JSONObject().put("predicate","read").put("arguments",new JSONArray().put("actual").put("memory")).put("negative",false);
+        JSONObject witness=new JSONObject().put("atom",atom).put("epistemic","observed").put("supportsRequestedPolarity",true).put("sources",new JSONArray().put("actual-source"));
+        JSONObject query=result("unresolved","supported",false)
+            .put("meaning",new JSONObject().put("act","query").put("composition","exact-source-reference/1").put("atoms",new JSONArray().put(pattern)).put("excludedBinding","source"))
+            .put("grounding",new JSONObject().put("utteranceSource","actual-question").put("worldEffectsExecuted",false))
+            .put("contextInterpretation",new JSONObject().put("schema","asterion.control.context-interpretation/1").put("state","inferred-read-only")
+                .put("utteranceSource","actual-question").put("basis","owner-confirmed-contextual-alias").put("symbolicallyVerified",true));
+        query.getJSONObject("answers").put("conjuncts",new JSONArray().put(new JSONObject().put("query",pattern).put("status","supported")))
+            .put("conflicts",new JSONArray()).put("solutions",new JSONArray().put(new JSONObject().put("bindings",new JSONObject().put("object","memory"))
+                .put("evidence",new JSONArray().put(witness))));
+        String visible=ControlCognitivePresentation.interaction(query).text();
+        check(visible.contains("Excluding")&&visible.contains("memory")&&visible.contains("matches are supported"),"The original acquired exclusion was not shown with the verified answer");
+        JSONObject broadened=new JSONObject(query.toString()),solution=broadened.getJSONObject("answers").getJSONArray("solutions").getJSONObject(0);
+        solution.getJSONObject("bindings").put("object","source");
+        solution.getJSONArray("evidence").getJSONObject(0).getJSONObject("atom").getJSONArray("arguments").put(1,"source");
+        check(!ControlCognitivePresentation.interaction(broadened).text().contains("matches are supported"),
+            "A source-backed value excluded by the original native query was presented as a verified answer");
+    }
     public static void main(String[] args)throws Exception{
         structuredProof();
+        constrainedProof();
         JSONObject partial=result("suspended","supported",false).put("blockKind","resource-admission");
         String waiting=incomplete(partial);
         check("suspended".equals(ControlCognitiveResult.reply("cognition.converse",partial).state()),"Lost suspended task state");

@@ -1320,6 +1320,37 @@ fn reviewed_snapshot_comparison_keeps_both_source_roots_and_exact_selected_exten
 }
 
 #[test]
+fn acquired_query_constraints_survive_automatic_source_alias_grounding(){
+    let row=|id:&str,verb:&str,entity:&str,part:&str|{
+        let text=format!("{verb} {entity}.");let v=verb.len();let end=text.len();let value=entity.to_lowercase();
+        let features=json!({"language":"en","number":"singular"});
+        json!({"id":id,"sourceWork":format!("source:{id}"),"sourceRoots":[format!("source:{id}")],"partition":part,"language":"en","text":text,"events":[],
+            "tree":{"root":"question","nodes":[
+                {"id":"subject","category":"entity","features":features,"children":[],"lexeme":format!("query-fixture:{value}"),
+                    "lemma":entity,"language":"en","lexicalFeatures":features,"lexicalSpan":[v+1,end-1],"spans":[[v+1,end-1]],"meaning":value,"lexicalMeaning":value},
+                {"id":"question","category":"utterance","features":features,"children":[{"role":"subject","id":"subject"}],
+                    "lexeme":format!("query-fixture:{}",verb.to_lowercase()),"lemma":verb.to_lowercase(),"language":"en","lexicalFeatures":features,
+                    "lexicalSpan":[0,v],"spans":[[0,end]],"meaning":{"act":"query","atoms":[{"predicate":"read","arguments":[value,{"var":"object"}],"negative":false}],"excludedBinding":"source"},
+                    "lexicalMeaning":"read","semanticAlignment":{"/atoms/0/predicate":"$lexical","/atoms/0/arguments/0":"subject"}}
+            ]}})
+    };
+    let acquired=dispatch(json!({"operation":"cognition.language.acquire","observations":[row("fit-inspect","Inspect","Alpha","fit"),row("fit-check","Check","Beta","fit"),row("held-query","Inspect","Beta","selection")],
+        "policy":{"maximumObservations":20,"minimumFitWorks":2,"minimumSelectionWorks":1,"maximumRules":100,"maximumLexemes":100,
+            "costScale":1000,"minimumSelectionExactFraction":1.0,"grammarLimits":{"maximumNodes":512,"maximumStatesPerNode":1000,"maximumCombinations":1000000,"maximumSegments":8,"maximumTextBytes":65536}}})).unwrap();
+    assert_eq!(acquired["state"],"fitted","{acquired}");
+    let mut q=request("Inspect Nova.","owner/acquired-constraint-question");q["model"]=acquired["model"].clone();
+    q["facts"]=json!([fact("alias","alias_of",json!(["Nova","actual"]),false,"project/alias"),
+        fact("excluded","read",json!(["actual","source"]),false,"project/excluded"),fact("included","read",json!(["actual","memory"]),false,"project/included")]);
+    let result=finish(q,20000);
+    assert_eq!(result["meaning"]["composition"],"exact-source-reference/1","{}",brief(&result));
+    assert_eq!(result["meaning"]["excludedBinding"],"source");
+    assert_eq!(result["answers"]["status"],"supported","{}",brief(&result));
+    let solutions=result["answers"]["solutions"].as_array().unwrap();assert_eq!(solutions.len(),1);
+    assert!(solutions[0]["evidence"].as_array().unwrap().iter().any(|row|row["atom"]["arguments"]==json!(["actual","memory"])));
+    assert_eq!(result["objectiveComplete"],false);assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
+}
+
+#[test]
 fn an_explicitly_identified_source_constrains_unknown_relation_choices_and_their_provenance(){
     let mut q=request("Quels objets observe Candidate ?","context/partial-source-alias");q["language"]=json!("fr");
     q["facts"]=json!([fact("candidate-alias","alias_of",json!(["candidate","repository-snapshot:isolated"]),false,"project/exact-candidate-label"),
