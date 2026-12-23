@@ -935,6 +935,35 @@ public final class ControlRepositoryAcquisitionJniTest {
         check("observed-selected-goal".equals(multiFinal.getJSONObject("answers").opt("status"))&&multiFinal.getBoolean("objectiveComplete")&&
             multiFinal.getJSONObject("answers").getJSONArray("observations").length()==2&&ControlCognitivePresentation.nativeLocalWorkGoal(multiFinal)==null,
             "The original multi-source goal was not closed only after both current exact Work results");
+        // The delivered history boundary is an explicit host double here;
+        // the reviewed outcome, native source backing, affect record and
+        // revocation are the real production cognitive store.
+        JSONObject secondPin=new JSONObject().put("taskId",secondMultiId).put("resultDigest",ControlCognitiveTasks.requestSha256(secondMultiResult))
+            .put("project","Repository integration").put("conversation","reviewed-native-repo-chat").put("sourceRoot",secondMultiOutcome.evidence().getString("sourceRoot"));
+        JSONArray multiPins=new JSONArray(secondPins.toString()).put(secondPin),repoPins=new JSONArray();
+        for(var selectedRepository:java.util.List.of(admittedA,admittedB)){
+            JSONArray roots=new JSONArray();for(int i=0;i<selectedRepository.evidence().length();i++)roots.put(selectedRepository.evidence().getJSONObject(i).getString("sourceRoot"));
+            repoPins.put(new JSONObject().put("project","Repository integration").put("taskId",selectedRepository.lease().taskId()).put("snapshotDigest",selectedRepository.lease().digest()).put("sourceRoots",roots));
+        }
+        java.util.TreeSet<String> multiBacking=new java.util.TreeSet<>();
+        for(var receipt:java.util.List.of(workflowAdmission,firstMultiOutcome,secondMultiOutcome))multiBacking.addAll(ControlWorkEvidence.dependencyIdentities(receipt.lease()));
+        JSONObject appraisalPins=new JSONObject().put("project",new JSONArray()).put("work",multiPins).put("repositories",repoPins).put("backing",new JSONArray(multiBacking));
+        String deliveredReply="fixture-reviewed-multi-delivered";
+        JSONObject delivered=ControlReviewedContinuation.create("Repository integration","reviewed-native-repo-chat",deliveredReply,multiFinal.getJSONObject("context"),appraisalPins);
+        check(delivered!=null,"The actual complete multi-goal could not retain its exact source-backed delivered context");
+        check(runtime.recordReviewedSelectedGoalExperience("Repository integration","reviewed-native-repo-chat",deliveredReply,multiFinal,delivered,0).isEmpty(),
+            "A reviewed result not durably delivered was allowed to influence Elysium experience");
+        ControlAssistantMemory.fixtureReviewedContinuation("Repository integration","reviewed-native-repo-chat",deliveredReply,delivered.getString("digest"));
+        String actualGoalExperience=runtime.recordReviewedSelectedGoalExperience("Repository integration","reviewed-native-repo-chat",deliveredReply,multiFinal,delivered,0);
+        check(!actualGoalExperience.isEmpty(),"The exact delivered native goal outcome did not reach the shared actual experience store");
+        JSONObject recorded=runtime.snapshot().getJSONObject("records").getJSONObject(actualGoalExperience);
+        check("conversation.goal".equals(recorded.opt("topic"))&&recorded.getJSONObject("appraisal").getJSONObject("dimensions").getInt("reviewed_selected_goal_observed")==1&&
+            Boolean.FALSE.equals(recorded.opt("overall_project_completion_established")),
+            "Elysium appraisal confused an actual typed goal observation with overall project completion");
+        int beforeRepeat=runtime.snapshot().getJSONObject("records").length();
+        check(actualGoalExperience.equals(runtime.recordReviewedSelectedGoalExperience("Repository integration","reviewed-native-repo-chat",deliveredReply,multiFinal,delivered,0))&&
+            beforeRepeat==runtime.snapshot().getJSONObject("records").length(),"Repeated display of the same selected goal created a fabricated new experience");
+
 
 
 
@@ -1152,6 +1181,10 @@ public final class ControlRepositoryAcquisitionJniTest {
         check(!workflowAdmission.lease().current(),"Withdrawing original Work source preserved the learned engineering transition lease");
         check(!novelOutcome.lease().current(),"Withdrawing an original learned-work witness left the dependent reviewed plan's outcome available");
         check(!firstMultiOutcome.lease().current()&&!secondMultiOutcome.lease().current(),"Withdrawing original learned workflow evidence left a dependent multi-stage result available");
+        JSONObject revokedGoalExperience=runtime.snapshot().getJSONObject("records").optJSONObject(actualGoalExperience);
+        check(revokedGoalExperience==null||!revokedGoalExperience.optBoolean("active",true),
+            "Withdrawal of original learned Work source left the dependent reviewed Chat accomplishment in Elysium affect");
+
 
         removed=false;try{work.task(rustRepair);}catch(IllegalArgumentException expected){removed=true;}check(removed,"Revoked mixed snapshot unit left Rust repair accessible");
         check(!suggestion.current(runtime.snapshot()),"Withdrawn source left an exact Elysium suggestion current");

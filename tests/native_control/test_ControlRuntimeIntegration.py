@@ -93,6 +93,9 @@ private static final java.util.Map<String,String> fixtureSources=new java.util.H
 private static final java.util.Set<String> fixtureKnown=new java.util.HashSet<>();
 static synchronized void fixtureSource(String project,String id,String digest){String key=project+"\n"+id;fixtureKnown.add(key);fixtureSources.put(key,digest);}
 static synchronized void fixtureWithdraw(String project,String id){fixtureSources.remove(project+"\n"+id);}
+private static final java.util.Map<String,String> fixtureReviewedHistory=new java.util.HashMap<>();
+static synchronized void fixtureReviewedContinuation(String project,String conversation,String reply,String digest){fixtureReviewedHistory.put(project+"\n"+conversation+"\n"+reply,digest);}
+static synchronized boolean reviewedContinuationCurrent(Context c,String project,String conversation,String reply,String digest){return digest.equals(fixtureReviewedHistory.get(project+"\n"+conversation+"\n"+reply));}
 static synchronized boolean projectSourceRevisionCurrent(Context c,String project,String id,String sha){String key=project+"\n"+id;
 if(!fixtureKnown.contains(key))throw new AssertionError("Actual Android project source required");
 return sha.equals(fixtureSources.get(key));}}''',

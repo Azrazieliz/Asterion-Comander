@@ -424,6 +424,7 @@ final class AssistantSession {
                         .put("text",admittedPrompt.strip()).put("objectiveId",invocation)
                         .put("language",responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0])
                         .put("project",project).put("conversation_id",target.id).put("requestId",invocation);
+                    long reviewedBegan=android.os.SystemClock.elapsedRealtime();
                     JSONObject result;
                     try{result=runtime.converseReviewedEvidence(computation,priorCurrent?admittedPrior:previousContext,
                         evidence.sources(),evidence::current,retain,request::isCancelled,evidence.model());}
@@ -456,6 +457,8 @@ final class AssistantSession {
                         catch(Exception invalid){retainedCandidate=null;}
                     }
                     final JSONObject savedCandidate=retainedCandidate;
+                    final JSONObject exactObservedResult=ControlCognitivePresentation.verifiedObservedSelectedGoal(result)?result:null;
+                    final long reviewedElapsed=android.os.SystemClock.elapsedRealtime()-reviewedBegan;
                     main.post(()->{
                         if(activeRequest!=request)return;activeRequest=null;activeNativeInvocation="";
                         if(conversation!=target||!project.equals(target.project))return;
@@ -490,6 +493,14 @@ final class AssistantSession {
                         }
                         status=stopped?"Stopped":imageOnly&&"completed".equals(measurementState)?"Image measured locally":"completed".equals(shown.state())?"Reviewed sources reasoned jointly":"Reviewed evidence · objective incomplete";
                         save(app);changed();
+                        if(delivered&&!stopped&&retain&&savedCandidate!=null&&exactObservedResult!=null&&persistenceIssue.isEmpty()&&
+                            ControlAssistantPreferences.saveHistory(app)&&"completed".equals(deliveryState)){
+                            try{work.execute(()->{
+                                if(!ControlAssistantPreferences.saveHistory(app))return;
+                                try{runtime.recordReviewedSelectedGoalExperience(project,target.id,response.id,exactObservedResult,savedCandidate,reviewedElapsed);}
+                                catch(Exception unavailable){/* No appraisal is fabricated when original evidence is withdrawn. */}
+                            });}catch(java.util.concurrent.RejectedExecutionException unavailable){/* The history result remains intact. */}
+                        }
                     });
                     return;
                 }

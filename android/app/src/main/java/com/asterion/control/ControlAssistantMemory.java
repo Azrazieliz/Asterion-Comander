@@ -528,6 +528,16 @@ final class ControlAssistantMemory {
             finally{java.util.Arrays.fill(plain,(byte)0);}
         }
     }
+    static boolean reviewedContinuationCurrent(Context context,String project,String conversation,String reply,String digest)throws Exception{
+        synchronized(LOCK){Database helper=new Database(context.getApplicationContext());
+            try{
+                if(!ControlAssistantPreferences.saveHistory(context))return false;
+                SQLiteDatabase db=helper.getReadableDatabase();
+                JSONObject actual=readReviewedContinuation(db,conversation);
+                return actual!=null&&digest.equals(actual.opt("digest"))&&ControlReviewedContinuation.validate(actual,project,conversation,reply)!=null;
+            }finally{helper.close();}
+        }
+    }
     private static void revokeReviewedContinuations(SQLiteDatabase db,java.util.Collection<String> identities)throws Exception{
         for(String identity:identities){
             if(identity==null||identity.isBlank())continue;

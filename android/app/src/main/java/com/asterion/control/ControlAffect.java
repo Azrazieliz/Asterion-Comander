@@ -39,6 +39,10 @@ public final class ControlAffect {
         boolean nativeGoal=Boolean.TRUE.equals(result.opt("independentReplayVerified"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||
             nativeValue&&Boolean.TRUE.equals(answers.opt("independentReplayVerified"));
         boolean nativeQuery=answers!=null&&Boolean.TRUE.equals(answers.opt("closureComplete"))&&("supported".equals(status)||"refuted".equals(status))&&objective;
+        boolean selectedGoalObserved=objective&&answers!=null&&Boolean.TRUE.equals(result.opt("reviewedGoalObservationVerified"))&&
+            "observed-selected-goal".equals(status)&&Boolean.TRUE.equals(answers.opt("selectedGoalOnly"))&&
+            Boolean.FALSE.equals(answers.opt("overallProjectCompletionEstablished"))&&Boolean.FALSE.equals(answers.opt("newWorkAuthorized"))&&
+            Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"));
         boolean proposed=plan!=null&&"plan_found".equals(plan.opt("state"))&&Boolean.FALSE.equals(plan.opt("hostAuthorityGranted"))&&
             plan.optJSONObject("verification")!=null&&Boolean.TRUE.equals(plan.getJSONObject("verification").opt("verified"))&&Boolean.FALSE.equals(plan.getJSONObject("verification").opt("executionObserved"));
         boolean assessed="repository-revision-assessed".equals(state)&&detail!=null&&Boolean.TRUE.equals(detail.opt("declaredCasesPassed"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"));
@@ -50,7 +54,7 @@ public final class ControlAffect {
         boolean refuted="repository-revision-rejected".equals(state)||"hypothesis-refuted".equals(state);
         double progress=!completed?-.5:objective?1:reviewedSolved?.8:reviewedUnresolved?(result.optInt("acquiredConcepts")>0?.25:.12):
             assessed?.7:candidate?.6:proposed?.45:inquiry?.2:partialMeaning?.15:refuted?-.25:0;
-        double uncertainty=!completed?1:nativeGoal?.12:reviewedSolved?.2:reviewedUnresolved?.85:conditional?.72:proposed?.55:
+        double uncertainty=!completed?1:nativeGoal?.12:selectedGoalObserved?.18:reviewedSolved?.2:reviewedUnresolved?.85:conditional?.72:proposed?.55:
             assessed||candidate?.45:nativeValue||nativeQuery||explicitProof?.22:inquiry||partialMeaning?.9:1;
         if(!cognitive&&objective&&explicitProof)uncertainty=.05;
         JSONObject nativeProgress=result.optJSONObject("progress");long work=nativeProgress==null?0:Math.max(nativeProgress.optLong("workTotal",0),nativeProgress.optLong("nativeStepsTotal",0));
@@ -60,7 +64,8 @@ public final class ControlAffect {
         // Independent failure after a fit is new contradictory evidence, not
         // a negative interaction with the owner. Never manufacture feedback.
         double surprise=refuted?.65:0;
-        JSONObject extra=new JSONObject().put("verified_computation",nativeGoal||nativeValue||nativeQuery||explicitProof||reviewedSolved?1:0)
+        JSONObject extra=new JSONObject().put("verified_computation",nativeGoal||nativeValue||nativeQuery||explicitProof||reviewedSolved||selectedGoalObserved?1:0)
+            .put("reviewed_selected_goal_observed",selectedGoalObserved?1:0)
             .put("conditional_plan",conditional?1:0).put("evidence_gap",inquiry?1:0).put("unresolved_objective",objective?0:1)
             .put("reviewed_goal_candidate_established",completed&&reviewedSolved?1:0)
             .put("reviewed_goal_replayed_unestablished",completed&&reviewedUnresolved?1:0);

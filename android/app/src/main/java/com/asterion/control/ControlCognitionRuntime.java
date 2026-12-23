@@ -2087,6 +2087,62 @@ public final class ControlCognitionRuntime {
         return checks!=null&&Boolean.TRUE.equals(checks.opt("exactProgramEquivalence"))
             &&Boolean.TRUE.equals(checks.opt("safeIntermediateDomain"))&&checks.optLong("retainedAndBoundaryCases",0)>0?revision:"";
     }
+    /** A history-enabled delivered selected goal is an actual new shared
+     * experience only when its original local Work result witnesses remain
+     * current. Repeated display of the same observations does not reinforce
+     * affect, and no prompt/document body is duplicated. */
+    synchronized String recordReviewedSelectedGoalExperience(String project,String conversation,String reply,JSONObject result,JSONObject history,long elapsed)throws Exception{
+        if(!ControlCognitivePresentation.verifiedObservedSelectedGoal(result)||history==null)return "";
+        String receiptDigest=history.getString("digest");
+        JSONObject retained=ControlReviewedContinuation.validate(history,project,conversation,reply);
+        if(retained==null||!ControlAssistantMemory.reviewedContinuationCurrent(app,project,conversation,reply,receiptDigest))return "";
+        JSONObject actualContext=new JSONObject(result.getJSONObject("context").toString());actualContext.remove("model");
+        if(!ControlCognitiveTasks.requestSha256(actualContext).equals(ControlCognitiveTasks.requestSha256(retained.getJSONObject("context"))))
+            throw new SecurityException("reviewed_goal_experience_context_changed");
+        JSONArray pins=retained.getJSONObject("pins").getJSONArray("work"),observations=result.getJSONObject("answers").getJSONArray("observations");
+        java.util.HashMap<String,JSONObject> byRoot=new java.util.HashMap<>();
+        for(int i=0;i<pins.length();i++){
+            JSONObject pin=pins.getJSONObject(i);String root=verifiedGoalWorkRoot(pin,project,conversation);
+            if(byRoot.put(root,pin)!=null)throw new SecurityException("duplicate_reviewed_goal_experience_witness");
+        }
+        java.util.TreeSet<String> exactRoots=new java.util.TreeSet<>();JSONArray originalPins=new JSONArray();
+        java.util.HashSet<String> admittedRoots=new java.util.HashSet<>();
+        for(int i=0;i<observations.length();i++){
+            JSONObject observed=observations.getJSONObject(i),atom=observed.getJSONObject("atom");
+            // This appraisal lane concerns actual local Work outcomes.
+            // Other modalities retain their own specialist observation proof.
+            if(!"local_work_reported_state".equals(atom.opt("predicate"))||!Boolean.FALSE.equals(atom.opt("negative")))return "";
+            JSONArray roots=observed.getJSONArray("sourceRoots");
+            for(int j=0;j<roots.length();j++){
+                String root=roots.getString(j);JSONObject pin=byRoot.get(root);if(pin==null)return "";
+                var witness=reviewedWork(project,conversation,pin.getString("taskId"),pin.getString("resultDigest"));
+                if(!"reviewed-local-work-result".equals(witness.evidence().opt("kind"))||!witness.lease().current())return "";
+                boolean exact=false;JSONArray facts=witness.evidence().getJSONArray("facts");
+                for(int k=0;k<facts.length();k++){
+                    JSONObject fact=facts.getJSONObject(k);
+                    if("observed".equals(fact.opt("epistemic"))&&ControlCognitiveTasks.requestSha256(atom).equals(ControlCognitiveTasks.requestSha256(fact.getJSONObject("atom"))))exact=true;
+                }
+                if(!exact)return "";
+                exactRoots.add(root);if(admittedRoots.add(root))originalPins.put(pin);
+            }
+        }
+        if(exactRoots.isEmpty())return "";
+        JSONObject backing=reviewedGoalWorkBacking(project,conversation,originalPins);
+        JSONArray sourceIds=backing.getJSONArray("source_ids"),recordIds=backing.getJSONArray("record_ids");
+        if(sourceIds.length()==0&&recordIds.length()==0)return "";
+        if(!ControlAssistantMemory.reviewedContinuationCurrent(app,project,conversation,reply,receiptDigest))return "";
+        String event="reviewed-goal-experience:"+sha256(conversation+"\n"+ControlCognitiveTasks.requestSha256(new JSONObject()
+            .put("goal",result.getJSONObject("meaning").getJSONArray("atoms")).put("workRoots",new JSONArray(exactRoots))));
+        JSONObject records=cognition.evidenceMetadata().getJSONObject("records");
+        if(records.has(event))return event;
+        JSONObject verified=new JSONObject(result.toString()).put("reviewedGoalObservationVerified",true);
+        ControlAffect.EventAppraisal appraisal=ControlAffect.appraise(ControlNativeCognition.OPERATION,verified,records,elapsed,true);
+        cognition.apply("experience",new JSONObject().put("id",event).put("project",project).put("subject","Control")
+            .put("predicate","selected_goal_observed").put("value","reviewed-local-work-outcome").put("source_ids",sourceIds).put("record_ids",recordIds)
+            .put("epistemic","observation").put("elapsed_ms",elapsed).put("completion_observed",true).put("objective_completion_observed",true)
+            .put("overall_project_completion_established",false).put("topic",appraisal.topic()).put("appraisal",appraisal.dimensions()),"conversation:"+conversation);
+        changed();return event;
+    }
     private void recordExperience(String operation,JSONObject result,JSONObject request,long elapsed,boolean completed){
         try{String project=request.optString("project","General"),conversation=request.optString("conversation_id",request.optString("conversationId",""));
             String digest=sha256(result.toString()),id="task-result:"+sha256(project)+":"+operation+":"+digest+(conversation.isEmpty()?"":":"+conversation),event="experience:"+sha256(id);

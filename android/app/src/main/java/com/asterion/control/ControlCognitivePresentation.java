@@ -869,6 +869,13 @@ public final class ControlCognitivePresentation {
         if(!seen.equals(roots))return null;
         return inertAnswer(text.append("\nNo new Work was queued, no source publication was authorized, and overall project completion remains unestablished.").toString());
     }
+    static boolean verifiedObservedSelectedGoal(JSONObject result){
+        if(result==null||!INTERACTION.equals(result.opt("schema"))||!"answered".equals(result.opt("state"))||
+            !Boolean.TRUE.equals(result.opt("objectiveComplete")))return false;
+        JSONObject grounding=result.optJSONObject("grounding"),answers=result.optJSONObject("answers");
+        return grounding!=null&&Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))&&answers!=null&&
+            "observed-selected-goal".equals(answers.opt("status"))&&observedSelectedGoal(result,answers)!=null;
+    }
     private static String observedSelectedGoal(JSONObject result,JSONObject answers){
         JSONObject meaning=result.optJSONObject("meaning"),context=result.optJSONObject("context");
         if(meaning==null||context==null||!"goal".equals(meaning.opt("act"))||meaning.optJSONObject("selectionReceipt")==null||
