@@ -316,11 +316,14 @@ final class ControlAssistantMemory {
         return projectPassageCurrent(c,expected.project(),expected.id(),expected.digest(),expected.ordinal(),expected.start(),expected.end(),expected.passageDigest());
     }
     static boolean projectPassageCurrent(Context c,String project,String id,String digest,int ordinal,int start,int end,String passageDigest)throws Exception{
+        return readPinnedProjectPassage(c,project,id,digest,ordinal,start,end,passageDigest)!=null;
+    }
+    static ProjectPassage readPinnedProjectPassage(Context c,String project,String id,String digest,int ordinal,int start,int end,String passageDigest)throws Exception{
         synchronized(LOCK){
             Database helper=new Database(c.getApplicationContext());SecretKey secret=key();
             try(SQLiteDatabase db=helper.getReadableDatabase()){
                 ProjectPassage current=openProjectPassage(db,secret,project,id,ordinal).reviewable();
-                return current!=null&&digest.equals(current.digest())&&start==current.start()&&end==current.end()&&passageDigest.equals(current.passageDigest());
+                return current!=null&&digest.equals(current.digest())&&start==current.start()&&end==current.end()&&passageDigest.equals(current.passageDigest())?current:null;
             }finally{helper.close();}
         }
     }

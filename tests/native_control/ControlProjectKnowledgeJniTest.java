@@ -101,6 +101,25 @@ public final class ControlProjectKnowledgeJniTest{
         check(claims(passageResult,passageRoot)>0&&"conditional".equals(passageResult.getJSONObject("answers").opt("status"))&&
             !passageResult.getBoolean("externalEffectsAuthorized")&&!passageResult.getBoolean("objectiveComplete"),
             "The exact retrieved original passage did not remain conditional in the native ordinary question");
+        JSONObject passageContext=passageResult.getJSONObject("context");
+        check(passageContext.getJSONObject("discourse").getJSONObject("lastConditionalQuery").getJSONArray("sourceRoots").toString().contains(passageRoot),
+            "Conditional answer did not retain a separate exact source-bound explanation focus");
+        JSONObject whyRequest=new JSONObject(passageRequest.toString()).put("objectiveId","passage-explain").put("requestId","passage-explain")
+            .put("text","How do you know that?");
+        JSONObject why=runtime.converseReviewedEvidence(whyRequest,passageContext,new JSONArray().put(passageSource),()->true,true,()->false);
+        String whyText=ControlCognitivePresentation.interaction(why).text();
+        check("conditional".equals(why.getJSONObject("answers").opt("status"))&&why.optJSONArray("explanationSteps")!=null&&
+            why.getJSONArray("explanationSteps").length()>0&&!why.getBoolean("objectiveComplete")&&
+            whyText.contains("How the source claims support this answer")&&whyText.contains("Conditional premise")&&
+            whyText.contains("not independently verified"),"A source-grounded follow-up did not reconstruct its exact conditional proof: "+whyText);
+        JSONObject alteredProof=new JSONObject(why.toString());
+        alteredProof.getJSONArray("explanationSteps").getJSONObject(0).put("belief","unrelated");
+        check(!ControlCognitivePresentation.interaction(alteredProof).text().contains("How the source claims support this answer"),
+            "A tampered explanation witness was accepted");
+        JSONObject without=runtime.converseReviewedEvidence(new JSONObject(whyRequest.toString()).put("objectiveId","passage-explain-without-source")
+            .put("requestId","passage-explain-without-source"),passageContext,new JSONArray(),()->true,true,()->false);
+        check(!ControlCognitivePresentation.interaction(without).text().contains("How the source claims support this answer")&&
+            !without.getBoolean("objectiveComplete"),"A missing original source was silently substituted by another remembered focus");
         JSONObject passagePin=new JSONObject().put("project",passageProject).put("id",passageId).put("sha256",originalDigest)
             .put("sourceRoot",passageRoot).put("ordinal",1).put("start",start).put("end",end).put("passageDigest",excerptDigest).put("originalRoot",originalRoot);
         JSONObject passagePins=new JSONObject().put("project",new JSONArray().put(passagePin)).put("work",new JSONArray())

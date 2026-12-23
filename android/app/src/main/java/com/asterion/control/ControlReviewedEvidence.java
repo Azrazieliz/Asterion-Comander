@@ -183,7 +183,8 @@ final class ControlReviewedEvidence {
         if(!roots.add(root))return;
         int captureBoundary="browser-capture".equals(kind)?BrowserResearchText.validateCapture(original):0;
         String body=original.substring(captureBoundary);
-        pins.add(new Pin(project,id,digest));
+        Pin pin=new Pin(project,id,digest);
+        if(!pins.contains(pin))pins.add(pin);
         JSONObject evidence=new JSONObject().put("sourceRoot",root).put("sourceRevision",digest)
             .put("sourceSha256",sha(body)).put("kind",kind).put("text",body);
         if(captureBoundary>0)evidence.put("browserHeader",original.substring(0,captureBoundary));
@@ -210,6 +211,30 @@ final class ControlReviewedEvidence {
             sources.put(new JSONObject().put("sourceRoot",pin.root()).put("sourceRevision",part.digest())
                 .put("sourceSha256",pin.passageDigest()).put("kind","document").put("text",part.text())
                 .put("label",part.name()+" | source UTF-16 ["+part.start()+","+part.end()+")"));
+        }
+    }
+    /** Reopen the exact document witnesses of the last conditional answer,
+     * not every document ever discussed. Other specialist roots are still
+     * owned and revalidated by their original native/Work providers. */
+    void reopenConditionalWitnesses(JSONObject prior,BooleanSupplier cancelled)throws Exception{
+        JSONObject discourse=prior==null?null:prior.optJSONObject("discourse"),
+            query=discourse==null?null:discourse.optJSONObject("lastConditionalQuery");
+        JSONArray requested=query==null?null:query.optJSONArray("sourceRoots");
+        if(requested==null)return;
+        HashSet<String> needed=new HashSet<>();
+        for(int i=0;i<requested.length();i++)needed.add(requested.getString(i));
+        for(Pin pin:java.util.List.copyOf(pins)){
+            if(!needed.contains(pin.root())||roots.contains(pin.root()))continue;
+            if(cancelled.getAsBoolean())throw new InterruptedException("reviewed_source_cancelled");
+            if(pin.automatic()){
+                if(!ControlAssistantPreferences.reuseHistory(app))throw new SecurityException("automatic_project_retrieval_disabled");
+                ControlAssistantMemory.ProjectPassage part=ControlAssistantMemory.readPinnedProjectPassage(app,pin.project(),pin.id(),
+                    pin.sha256(),pin.ordinal(),pin.start(),pin.end(),pin.passageDigest());
+                if(part==null)throw new SecurityException("reviewed_project_passage_changed");
+                projectPassages(pin.project(),new ControlAssistantMemory.ProjectSearch("","exact prior witness",java.util.List.of(part)),cancelled);
+            }else{
+                addProject(pin.project(),pin.id(),pin.sha256(),BrowserResearchText.PROJECT.equals(pin.project())?"browser-capture":"document","","");
+            }
         }
     }
     void document(String project,String id,String name)throws Exception{

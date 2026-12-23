@@ -1509,7 +1509,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                     // The newly selected source contributes independently
                     // checked conditional witnesses. Neither the reading nor
                     // the source claim upgrades to a verified world fact.
-                    if s.answers["status"]=="conditional"{s.phase="done".into();s.blocker=Value::Null;}
+                    if s.answers["status"]=="conditional"{s.phase=if s.meaning["explain"]==true{"explain"}else{"done"}.into();s.blocker=Value::Null;}
                     else{finish_unanswered_context(s)?;}
                 }else{s.phase="formulate".into();s.blocker=Value::Null;}
             }else{s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();}
@@ -1517,7 +1517,8 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
         "explain"=>dialogue::explain(s,grant,cancel)?,
         "formulate"=>{
             if s.meaning["explain"]==true&&s.answers["closureComplete"]==true&&
-                matches!(s.answers["status"].as_str(),Some("supported"|"refuted")){
+                (matches!(s.answers["status"].as_str(),Some("supported"|"refuted"))||
+                 s.answers["status"]=="conditional"&&s.answers["reviewedSourceQuery"].is_object()){
                 s.phase="explain".into();return Ok(());
             }
             if s.meaning["act"]=="rule"{s.answers=json!({"status":"attributed-rule-retained","source":s.source});s.phase="done".into();return Ok(());}
@@ -1841,6 +1842,24 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if focus_query["act"]=="count-query"{focus_query["act"]=json!("query");}
         json!({"source":s.source,"meaning":focus_query,"focus":focus,"labels":dialogue::labels(&s)})
     }else{s.discourse.clone()};
+    // Keep an independent focus for a conditional answer. It is not a
+    // factual assertion or a context-learning example. Follow-up explanation
+    // must reopen the exact source witnesses, not silently use older facts.
+    if s.phase=="done"&&s.answers["status"]=="conditional"&&s.answers["reviewedSourceQuery"].is_object(){
+        let current=s.evidence.roots().collect::<BTreeSet<_>>();
+        let witnesses=s.answers["conditionalSolutions"].as_array().into_iter().flatten().flat_map(|row|
+            row["evidence"].as_array().into_iter().flatten()).chain(
+            s.answers["conditionalRefutations"].as_array().into_iter().flatten().map(|row|&row["evidence"]));
+        let roots=witnesses.flat_map(|w|w["sources"].as_array().into_iter().flatten()).filter_map(Value::as_str)
+            .filter(|root|current.contains(root)).collect::<BTreeSet<_>>();
+        if !roots.is_empty(){
+            let mut focus=json!({"schema":"asterion.control.conditional-query-focus/1","atoms":s.meaning["atoms"],"sourceRoots":roots});
+            if let Some(excluded)=s.meaning.get("excludedBinding"){focus["excludedBinding"]=excluded.clone();}
+            discourse["lastConditionalQuery"]=focus;
+        }
+    }else if matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"){
+        if let Some(body)=discourse.as_object_mut(){body.remove("lastConditionalQuery");}
+    }
     if matches!(s.discourse["lastGoalTemplate"]["schema"].as_str(),Some("asterion.control.grounded-goal-template/1"|"asterion.control.grounded-goal-template/2"))&&discourse.is_object()&&discourse.get("lastGoalTemplate").is_none(){
         discourse["lastGoalTemplate"]=s.discourse["lastGoalTemplate"].clone();
         if let Some(earlier)=s.discourse.get("earlierGoalTemplates"){discourse["earlierGoalTemplates"]=earlier.clone();}
@@ -1905,7 +1924,8 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "objectiveComplete":completed,"blocked":matches!(s.phase.as_str(),"blocked"|"awaiting-action")||zero_progress,
         "blockKind":if zero_progress{"resource-admission"}else if s.phase=="awaiting-action"{"external-observation"}else{"competence-or-evidence"},
         "checkpoint":seal(&s)?,"answer":if answer.is_empty(){Value::Null}else{json!(answer)},"meaning":s.meaning,
-        "interpretations":s.interpretations,"answers":s.answers,"plan":s.plan,"capabilityPlans":s.capability_plans,"blocker":s.blocker,"revisionReceipt":s.revision_receipt,
+        "interpretations":s.interpretations,"answers":s.answers,
+        "explanationSteps":if s.phase=="done"&&s.meaning["explain"]==true&&s.responses.iter().all(|step|step["belief"].is_string()){json!(s.responses)}else{Value::Null},"plan":s.plan,"capabilityPlans":s.capability_plans,"blocker":s.blocker,"revisionReceipt":s.revision_receipt,
         "reviewedEvidence":if s.evidence.is_empty(){Value::Null}else{s.evidence.progress()},
         "adaptation":s.learning.receipt,"contextLearning":s.context_learning_receipt,"contextTeachingOffer":teaching_offer,
         "contextCorrectionOffer":correction_offer,

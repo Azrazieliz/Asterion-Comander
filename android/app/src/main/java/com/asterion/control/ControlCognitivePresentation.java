@@ -1491,9 +1491,82 @@ public final class ControlCognitivePresentation {
             findings.add("• Source claims dispute "+detail+" (reviewed source "+used+")");
             opposed|=rows.length()>0;
         }
+        String explanation="";
+        if(Boolean.TRUE.equals(meaning.opt("explain"))){
+            String proof=conditionalExplanation(result,rows,refutations,roots);
+            explanation=proof==null?"\n\nI couldn’t reconstruct a complete explanation from the current source witnesses.":"\n\nHow the source claims support this answer:\n"+proof;
+        }
         return inertAnswer("The reviewed sources suggest:\n"+String.join("\n",findings)+
             (opposed?"\nContrary evidence also exists; I can’t resolve the disagreement.":"")+
-            "\nThese claims are not independently verified.");
+            "\nThese claims are not independently verified."+explanation);
+    }
+    private static boolean sameProofValue(Object a,Object b)throws Exception{
+        return ControlCognitiveTasks.requestSha256(new JSONObject().put("v",a==null?JSONObject.NULL:a)).equals(
+            ControlCognitiveTasks.requestSha256(new JSONObject().put("v",b==null?JSONObject.NULL:b)));
+    }
+    /** Render the actual source proof, never the received prose or unrelated
+     * historical beliefs. Verify every step against the kernel's exact
+     * current belief graph and every root against the already checked query. */
+    private static String conditionalExplanation(JSONObject result,JSONArray rows,JSONArray refutations,java.util.Map<String,Integer> roots){
+        try{
+            JSONArray steps=result.optJSONArray("explanationSteps");
+            JSONObject context=result.optJSONObject("context"),knowledge=context==null?null:context.optJSONObject("knowledge");
+            JSONArray beliefs=knowledge==null?null:knowledge.optJSONArray("beliefs");
+            if(steps==null||steps.length()==0||beliefs==null||!"done".equals(result.opt("phase")))return null;
+            java.util.HashMap<String,Integer> indices=new java.util.HashMap<>(),stepNumber=new java.util.HashMap<>();
+            for(int i=0;i<beliefs.length();i++){
+                JSONObject belief=beliefs.optJSONObject(i);if(belief==null)continue;
+                String id=belief.getString("id");if(indices.put(id,i)!=null)return null;
+            }
+            java.util.ArrayList<JSONObject> witnesses=new java.util.ArrayList<>();
+            for(int i=0;i<rows.length();i++){
+                JSONArray ws=rows.getJSONObject(i).getJSONArray("evidence");
+                for(int j=0;j<ws.length();j++)witnesses.add(ws.getJSONObject(j));
+            }
+            for(int i=0;refutations!=null&&i<refutations.length();i++)witnesses.add(refutations.getJSONObject(i).getJSONObject("evidence"));
+            java.util.HashSet<String> required=new java.util.HashSet<>();
+            for(JSONObject witness:witnesses){
+                String id=witness.getString("belief");Integer index=indices.get(id);if(index==null)return null;
+                JSONObject belief=beliefs.getJSONObject(index);
+                for(String field:new String[]{"atom","epistemic","sources"})if(!sameProofValue(witness.opt(field),belief.opt(field)))return null;
+                required.add(id);
+            }
+            if(required.isEmpty())return null;
+            java.util.ArrayList<String> display=new java.util.ArrayList<>();
+            for(int i=0;i<steps.length();i++){
+                JSONObject step=steps.getJSONObject(i),meaning=step.getJSONObject("meaning");
+                String id=step.getString("belief");Integer index=indices.get(id);
+                if(index==null||stepNumber.put(id,i+1)!=null||!"assert".equals(meaning.opt("act")))return null;
+                JSONObject belief=beliefs.getJSONObject(index),atom=belief.getJSONObject("atom");
+                JSONArray atoms=meaning.getJSONArray("atoms"),parents=step.getJSONArray("parents"),originalParents=belief.getJSONArray("parents"),sources=belief.getJSONArray("sources");
+                if(atoms.length()!=1||!sameProofValue(atoms.get(0),atom)||parents.length()!=originalParents.length()||!groundedAtom(atom))return null;
+                for(String field:new String[]{"epistemic","rule","sources"})if(!sameProofValue(step.opt(field),belief.opt(field)))return null;
+                java.util.StringJoiner references=new java.util.StringJoiner(", "),args=new java.util.StringJoiner(", ");
+                for(int j=0;j<parents.length();j++){
+                    int number=parents.getInt(j),parentIndex=originalParents.getInt(j);
+                    if(number<1||number>i||parentIndex<0||parentIndex>=index||
+                        !beliefs.getJSONObject(parentIndex).getString("id").equals(steps.getJSONObject(number-1).getString("belief")))return null;
+                    references.add(Integer.toString(number));
+                }
+                JSONArray values=queryArguments(atom);for(int j=0;j<values.length();j++)args.add(typedValue(values.get(j)));
+                java.util.TreeSet<Integer> from=new java.util.TreeSet<>();for(int j=0;j<sources.length();j++){
+                    Integer n=roots.get(sources.getString(j));if(n!=null)from.add(n);
+                }
+                String label=parents.length()>0?"From "+references:
+                    "hypothesis".equals(belief.opt("epistemic"))?"Conditional premise":"Recorded premise";
+                if(!from.isEmpty())label+=" · reviewed source "+from;
+                String condition=(atom.optBoolean("negative")?"not ":"")+quoted(atom.getString("predicate"))+"("+args+")";
+                display.add((i+1)+". "+label+" — "+condition);
+            }
+            if(!stepNumber.keySet().containsAll(required))return null;
+            java.util.BitSet used=new java.util.BitSet(steps.length());
+            for(String id:required)used.set(stepNumber.get(id)-1);
+            for(int i=steps.length()-1;i>=0;i--)if(used.get(i)){
+                JSONArray parents=steps.getJSONObject(i).getJSONArray("parents");for(int j=0;j<parents.length();j++)used.set(parents.getInt(j)-1);
+            }
+            if(used.cardinality()!=steps.length())return null;
+            return String.join("\n",display);
+        }catch(Exception invalid){return null;}
     }
     private static boolean needsJoinedRows(JSONObject answers){
         if(answers==null||!"supported".equals(answers.opt("status")))return false;

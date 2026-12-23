@@ -530,6 +530,23 @@ fn compose(s:&Interaction,source:&str,alternative:usize)->Result<Value,Value>{
     }
     if matches!(words,["why"]|["why","is","that"]|["how","do","you","know"]|
         ["how","do","you","know","that"]|["explain","that"]|["explain","your","answer"]){
+        if let Some(prior)=s.discourse["lastConditionalQuery"].as_object(){
+            // The previous source answer was conditional, not a new factual
+            // discourse focus. Re-query exactly that meaning only while its
+            // original reviewed source roots are actually re-admitted.
+            let roots=s.evidence.roots().collect::<BTreeSet<_>>();
+            let valid=prior.get("sourceRoots").and_then(Value::as_array).is_some_and(|ids|!ids.is_empty()&&
+                ids.iter().all(|id|id.as_str().is_some_and(|root|roots.contains(root))));
+            let Some(atoms)=prior.get("atoms").and_then(Value::as_array).filter(|a|!a.is_empty())else{
+                return Err(json!({"kind":"reference-resolution"}));
+            };
+            if !valid||prior.get("schema").and_then(Value::as_str)!=Some("asterion.control.conditional-query-focus/1"){
+                return Err(json!({"kind":"reference-resolution"}));
+            }
+            let mut query=json!({"act":"query","atoms":atoms,"explain":true,"composition":"relational-discourse/1"});
+            if let Some(excluded)=prior.get("excludedBinding"){query["excludedBinding"]=excluded.clone();}
+            return Ok(query);
+        }
         let Some(focus)=s.discourse["focus"].as_array().filter(|v|!v.is_empty())else{
             return Err(json!({"kind":"reference-resolution"}));
         };
@@ -929,14 +946,19 @@ fn start_proof(s:&Interaction)->Result<ProofCursor,String>{
     let roots=if s.answers["status"]=="supported"{
         s.answers["solutions"].as_array().into_iter().flatten().flat_map(|v|
             v["evidence"].as_array().into_iter().flatten()).collect::<Vec<_>>()
+    }else if s.answers["status"]=="conditional"&&s.answers["reviewedSourceQuery"].is_object(){
+        s.answers["conditionalSolutions"].as_array().into_iter().flatten().flat_map(|v|
+            v["evidence"].as_array().into_iter().flatten()).chain(
+            s.answers["conditionalRefutations"].as_array().into_iter().flatten().map(|row|&row["evidence"])).collect::<Vec<_>>()
     }else{
         s.answers["conjuncts"].as_array().into_iter().flatten().filter(|v|v["status"]=="refuted")
             .flat_map(|v|v["negative"].as_array().into_iter().flatten()).collect::<Vec<_>>()
     };
-    let mut ids=BTreeSet::new();
     let mut witnesses=BTreeSet::new();
     for root in roots{
-        if ids.insert(root["atom"].to_string()){witnesses.insert(root["belief"].as_str().ok_or("E_PROOF: witness identity")?.to_owned());}
+        // Distinct exact belief witnesses can support the same atom using
+        // different source or rule provenance. Keep every selected witness.
+        witnesses.insert(root["belief"].as_str().ok_or("E_PROOF: witness identity")?.to_owned());
     }
     if witnesses.is_empty(){return Err("E_PROOF: no witnesses".into());}
     Ok(ProofCursor{witnesses,pending:BTreeSet::new(),position:s.knowledge.beliefs.len(),
@@ -964,17 +986,25 @@ pub(super) fn explain(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         };
         used+=1;
         let b=s.knowledge.beliefs.get(index).and_then(Option::as_ref).ok_or("E_PROOF: missing support")?;
-        let sentence=sentence(s,&json!(b.atom)).ok_or("E_REALIZATION: unsupported premise")?;
+        let conditional=s.answers["status"]=="conditional"&&s.answers["reviewedSourceQuery"].is_object();
+        let sentence=if let Some(text)=sentence(s,&json!(b.atom)){text}else if conditional{
+            // The proof is structured. Unacquired realization must not erase
+            // exact source evidence or suggest natural-language fluency.
+            format!("{}{}({})",if b.atom.negative{"not "}else{""},b.atom.predicate,
+                b.atom.arguments.iter().map(Value::to_string).collect::<Vec<_>>().join(", "))
+        }else{return Err("E_REALIZATION: unsupported premise".into());};
         let n=state.steps.len()+1;
         let parents=b.parents.iter().map(|p|state.numbered.get(&p.to_string()).copied().ok_or("E_PROOF: missing parent")).collect::<Result<Vec<usize>,_>>()?;
         let origin=if b.rule.is_some(){
             let refs=parents.iter().map(usize::to_string).collect::<Vec<_>>().join(" and ");
-            format!("By the rule applied to {refs}")
+            format!("{}rule applied to {refs}",if conditional&&b.epistemic.conditional(){"Conditional "}else{"By the "})
+        }else if conditional&&b.epistemic.conditional(){
+            "Source-attributed conditional premise".into()
         }else if b.sources.iter().all(|id|id.starts_with("utterance:")||id.starts_with("transient:")){
             "Your earlier statement".into()
         }else{"Recorded premise".into()};
         state.steps.push(json!({"text":format!("{n}. {origin} — {sentence}"),"belief":b.id,
-            "parents":parents,"rule":b.rule,"sources":b.sources,"meaning":{"act":"assert","atoms":[b.atom]}}));
+            "parents":parents,"rule":b.rule,"sources":b.sources,"epistemic":b.epistemic,"meaning":{"act":"assert","atoms":[b.atom]}}));
         state.numbered.insert(index.to_string(),n);
     }
     s.pending=Some(encode(&state)?);

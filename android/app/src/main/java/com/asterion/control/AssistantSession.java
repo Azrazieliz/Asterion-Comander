@@ -494,6 +494,7 @@ final class AssistantSession {
                     }
                     evidence.documents(project,target.id,reviewedSources,request::isCancelled);
                     if(hasAutomaticSources)evidence.projectPassages(project,automaticSources,request::isCancelled);
+                    if(reviewedFollowup&&priorCurrent)evidence.reopenConditionalWitnesses(admittedPrior,request::isCancelled);
                     ControlImageMeasurements.Result measurement=null;
                     if(image!=null){
                         ControlCameraCaptureProvider.freezeIfCaptured(app,image,request::isCancelled);
