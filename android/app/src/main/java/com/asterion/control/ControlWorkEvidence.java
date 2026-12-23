@@ -188,6 +188,11 @@ final class ControlWorkEvidence {
         observed(facts,root,"work_operation",request.getString("operation"));
         observed(facts,root,"work_objective",task.optString("objective","Native work"));
         observed(facts,root,"work_reported_state",result.optString("state","settled"));
+        if("typed-observation".equals(checked.kind())){
+            observedArguments(facts,root,"alias_of",new JSONArray().put("work-"+root.substring("reviewed-work:".length(),"reviewed-work:".length()+12)).put(root));
+            String objective=task.optString("objective","");
+            if(!objective.isBlank())observedArguments(facts,root,"alias_of",new JSONArray().put("work "+objective).put(root));
+        }
         if(result.opt("objectiveComplete") instanceof Boolean value)observed(facts,root,"work_reported_objective_complete",value);
         if("repository-computed".equals(result.opt("state"))&&Boolean.TRUE.equals(result.opt("sourceExecutionObserved"))&&
             Boolean.FALSE.equals(result.opt("ambientCodeExecuted"))&&result.has("result")){

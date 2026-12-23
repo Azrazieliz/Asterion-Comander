@@ -405,15 +405,16 @@ public final class ControlCognitionRuntime {
     }
     record AutomaticWorkSource(String name,ControlWorkEvidence.Admission admission){}
     record AutomaticWorkRecall(java.util.List<AutomaticWorkSource> sources,boolean partial){}
-    /** The actual acquired query interpretation gates automatic Work
-     * recall. The resulting receipt is current scoped reference evidence,
-     * never authority to continue, execute or learn a new transition. */
+    /** Acquired meaning refines relevance and excludes known non-query
+     * speech acts. Unfamiliar wording may still locate inert references
+     * by lexical evidence for the native contextual reasoner to examine.
+     * This never authorizes continuation, execution or new learning. */
     AutomaticWorkRecall automaticWorkRecall(String project,String conversation,String original,String language,
                                            java.util.function.BooleanSupplier cancelled)throws Exception{
         if(!tasks.hasAutomaticWork(project,conversation,cancelled))return new AutomaticWorkRecall(java.util.List.of(),false);
-        String query=projectRetrievalQuery(project,conversation,original,language,cancelled);
-        if(query.isBlank())return new AutomaticWorkRecall(java.util.List.of(),false);
-        JSONArray choices=tasks.automaticWorkChoices(project,conversation,original+" "+query,cancelled);
+        RetrievalInterpretation interpretation=projectRetrievalInterpretation(project,conversation,original,language,cancelled);
+        if(interpretation.nonQuery())return new AutomaticWorkRecall(java.util.List.of(),false);
+        JSONArray choices=tasks.automaticWorkChoices(project,conversation,original+" "+interpretation.hint(),cancelled);
         java.util.ArrayList<AutomaticWorkSource> selected=new java.util.ArrayList<>();boolean partial=false;
         for(int i=0;i<choices.length();i++){
             if(cancelled.getAsBoolean())throw new InterruptedException("work_retrieval_cancelled");
@@ -1365,23 +1366,31 @@ public final class ControlCognitionRuntime {
      * not usable as a semantic search hint. */
     String projectRetrievalQuery(String project,String conversation,String text,String language,
                                  java.util.function.BooleanSupplier cancelled)throws Exception{
+        return projectRetrievalInterpretation(project,conversation,text,language,cancelled).hint();
+    }
+    private record RetrievalInterpretation(String hint,boolean nonQuery){}
+    private RetrievalInterpretation projectRetrievalInterpretation(String project,String conversation,String text,String language,
+                                                                   java.util.function.BooleanSupplier cancelled)throws Exception{
         if(cancelled.getAsBoolean())throw new InterruptedException("project_retrieval_cancelled");
         JSONObject context=nativeCognition.reviewedContext(project,conversation);
         conversationalCancellation.set(cancelled);
         try{
             JSONObject model=context==null?null:context.optJSONObject("model");
             if(model==null)model=cognitiveQuantum(new JSONObject().put("operation","cognition.language.bootstrap")).getJSONObject("model");
-            if(context!=null&&!model.getString("revision").equals(context.opt("modelRevision")))return "";
+            if(context!=null&&!model.getString("revision").equals(context.opt("modelRevision")))return new RetrievalInterpretation("",false);
             JSONObject request=new JSONObject().put("operation","cognition.language.parse").put("model",model)
                 .put("text",text).put("requestId","project-retrieval:"+UUID.randomUUID());
             if(!"auto".equals(language)&&!language.isBlank())request.put("language",language);
             if("en".equals(language)||"auto".equals(language)||language.isBlank())request.put("editorialReplay",true);
-            long reservation=resourceReservation(request);if(reservation<=0)return "";
+            long reservation=resourceReservation(request);if(reservation<=0)return new RetrievalInterpretation("",false);
             request.put("memory_bytes",reservation).put("grant",new JSONObject().put("work",20000).put("memoryBytes",reservation/4));
             JSONObject parsed=cognitiveQuantum(request);
             if(cancelled.getAsBoolean())throw new InterruptedException("project_retrieval_cancelled");
             nativeCognition.validateReviewedContextPin(context,project,conversation);
-            return ControlCognitivePresentation.semanticRetrievalQuery(parsed,model.getString("revision"));
+            JSONObject meaning=ControlCognitivePresentation.verifiedRetrievalMeaning(parsed,model.getString("revision"));
+            boolean knownNonQuery=meaning!=null&&!java.util.Set.of("query","count-query","alternative-query",
+                "counterfactual-query","causal-query").contains(meaning.optString("act"));
+            return new RetrievalInterpretation(ControlCognitivePresentation.semanticRetrievalQuery(parsed,model.getString("revision")),knownNonQuery);
         }finally{conversationalCancellation.remove();}
     }
     JSONObject converseTransient(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled)throws Exception{

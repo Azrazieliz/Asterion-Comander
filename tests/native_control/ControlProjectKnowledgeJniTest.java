@@ -79,6 +79,34 @@ public final class ControlProjectKnowledgeJniTest{
         check(runtime.automaticWorkRecall(workProject,workChat,"Use Knowledge.","en",()->false).sources().isEmpty()&&
             runtime.automaticWorkRecall("Foreign Work project",workChat,"What does Control use?","en",()->false).sources().isEmpty(),
             "A goal or other project crossed the automatic read-only Work retrieval boundary");
+        String unfamiliarWork="Can you report what the control use Work returned?";
+        check(runtime.projectRetrievalQuery(workProject,workChat,unfamiliarWork,"en",()->false).isBlank()&&
+            runtime.automaticWorkRecall(workProject,workChat,unfamiliarWork,"en",()->false).sources().stream().anyMatch(row->executionId.equals(row.admission().lease().id())),
+            "Unfamiliar wording failed to retrieve inert exact Work reference evidence");
+        String workRoot=workAdmission.evidence().getString("sourceRoot"),workAlias="work-"+workRoot.substring("reviewed-work:".length(),"reviewed-work:".length()+12);
+        JSONObject workQuestion=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",workProject)
+            .put("conversation_id",workChat).put("objectiveId","work-reference-query").put("requestId","work-reference-query")
+            .put("language","fr").put("text","Quels objets observe "+workAlias+" ?");
+        JSONObject proposedWork=runtime.converseReviewedEvidence(workQuestion,null,new JSONArray().put(workAdmission.evidence()),workAdmission.lease()::current,false,()->false);
+        JSONArray workOptions=proposedWork.getJSONObject("capabilityPlans").getJSONArray("pendingReferenceChoices");
+        int selectedWork=0;
+        for(int i=0;i<workOptions.length();i++){
+            JSONObject option=workOptions.getJSONObject(i);JSONArray refs=option.getJSONArray("references");boolean relation=false,entity=false;
+            for(int j=0;j<refs.length();j++){
+                JSONObject ref=refs.getJSONObject(j);
+                relation|="predicate".equals(ref.opt("semanticRole"))&&"work_native_computed_value".equals(ref.opt("candidateMeaning"));
+                entity|="reference".equals(ref.opt("semanticRole"))&&workRoot.equals(ref.opt("candidateMeaning"));
+            }
+            if(relation&&entity){selectedWork=option.getInt("option");break;}
+        }
+        check(selectedWork>0&&ControlCognitivePresentation.interaction(proposedWork).text().contains("Run original control"),
+            "Exact settled Work reference was unavailable as a readable native contextual query choice");
+        JSONObject workAnswer=runtime.converseReviewedEvidence(new JSONObject(workQuestion.toString()).put("objectiveId","work-reference-selected")
+            .put("requestId","work-reference-selected").put("language","auto").put("text","Option "+selectedWork),
+            proposedWork.getJSONObject("context"),new JSONArray().put(workAdmission.evidence()),workAdmission.lease()::current,false,()->false);
+        check("supported".equals(workAnswer.getJSONObject("answers").opt("status"))&&
+            ControlCognitivePresentation.interaction(workAnswer).text().contains("memory")&&!workAnswer.getBoolean("externalEffectsAuthorized"),
+            "The actual Work result could not be queried through its source-bound native meaning without effect authority");
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",workSourceId));
         boolean workRevoked=false;try{runtime.reviewedAutomaticWork(workProject,workChat,executionId,workAdmission.lease().digest());}
         catch(SecurityException|IllegalArgumentException expected){workRevoked=true;}

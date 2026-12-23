@@ -543,7 +543,8 @@ public final class ControlCognitivePresentation {
                 for(int j=0;refs!=null&&j<refs.length();j++){
                     JSONObject ref=refs.optJSONObject(j);relation|=ref!=null&&"predicate".equals(ref.opt("semanticRole"));
                     if(ref==null)continue;String value=ref.optString("candidateMeaning"),surface=ref.optString("surface");
-                    String path=reviewedFilePath(result,value);mapped|=path!=null;
+                    String path=reviewedFilePath(result,value);if(path==null)path=reviewedWorkLabel(result,value);
+                    mapped|=path!=null;
                     readable.add(surface+": "+(path==null?value:path));
                 }
                 if(mapped)label=readable.toString();
@@ -759,15 +760,18 @@ public final class ControlCognitivePresentation {
     /** Use only an independently replayed complete native interpretation
      * as a search hint. Query variables are not literals; source retrieval
      * does not authorize an action or establish an answer. */
-    static String semanticRetrievalQuery(JSONObject parsed,String modelRevision){
+    static JSONObject verifiedRetrievalMeaning(JSONObject parsed,String modelRevision){
         if(parsed==null||modelRevision==null||modelRevision.isBlank()||!modelRevision.equals(parsed.opt("modelRevision"))||
             !"understood".equals(parsed.opt("state"))||!Boolean.TRUE.equals(parsed.opt("completeSearch"))||
-            !Boolean.FALSE.equals(parsed.opt("worldFactsAsserted")))return "";
+            !Boolean.FALSE.equals(parsed.opt("worldFactsAsserted")))return null;
         JSONArray readings=parsed.optJSONArray("interpretations");
-        if(readings==null||readings.length()!=1)return "";
+        if(readings==null||readings.length()!=1)return null;
         JSONObject reading=readings.optJSONObject(0),meaning=reading==null?null:reading.optJSONObject("meaning");
-        if(reading==null||!Boolean.TRUE.equals(reading.opt("surfaceReplayed"))||meaning==null||
-            !"query".equals(meaning.opt("act"))||interpretedQuestion(meaning)==null)return "";
+        return reading!=null&&Boolean.TRUE.equals(reading.opt("surfaceReplayed"))&&meaning!=null&&!meaning.optString("act").isBlank()?meaning:null;
+    }
+    static String semanticRetrievalQuery(JSONObject parsed,String modelRevision){
+        JSONObject meaning=verifiedRetrievalMeaning(parsed,modelRevision);
+        if(meaning==null||!"query".equals(meaning.opt("act"))||interpretedQuestion(meaning)==null)return "";
         JSONArray atoms=meaning.optJSONArray("atoms");
         java.util.LinkedHashSet<String> terms=new java.util.LinkedHashSet<>();
         for(int i=0;atoms!=null&&i<atoms.length();i++){
@@ -1476,8 +1480,32 @@ public final class ControlCognitivePresentation {
         }
         return path==null?null:path+" (file-"+root.substring("reviewed-repository:".length(),"reviewed-repository:".length()+12)+")";
     }
+    private static String reviewedWorkLabel(JSONObject result,String root){
+        if(root==null||!root.startsWith("reviewed-work:")||root.length()!="reviewed-work:".length()+64)return null;
+        JSONObject evidence=result.optJSONObject("reviewedEvidence"),context=result.optJSONObject("context"),
+            knowledge=context==null?null:context.optJSONObject("knowledge");
+        JSONArray receipts=evidence==null?null:evidence.optJSONArray("sourceReceipts"),bases=knowledge==null?null:knowledge.optJSONArray("bases");
+        boolean current=false;for(int i=0;receipts!=null&&i<receipts.length();i++){
+            JSONObject receipt=receipts.optJSONObject(i);if(receipt!=null&&root.equals(receipt.opt("sourceRoot")))current=true;
+        }
+        if(!current)return null;
+        String objective=null;
+        for(int i=0;bases!=null&&i<bases.length();i++){
+            JSONObject fact=bases.optJSONObject(i),atom=fact==null?null:fact.optJSONObject("atom");
+            JSONArray sources=fact==null?null:fact.optJSONArray("sources"),args=atom==null?null:queryArguments(atom);
+            if(atom==null||!"work_objective".equals(atom.opt("predicate"))||atom.optBoolean("negative")||!"observed".equals(fact.opt("epistemic"))||
+                sources==null||sources.length()!=1||!root.equals(sources.optString(0))||args==null||args.length()!=2||!root.equals(args.optString(0)))continue;
+            String candidate=args.optString(1);if(candidate.isBlank()||objective!=null&&!objective.equals(candidate))return null;
+            objective=candidate;
+        }
+        if(objective==null)return null;
+        objective=objective.replaceAll("\\R"," ");
+        if(objective.codePointCount(0,objective.length())>160)objective=objective.substring(0,objective.offsetByCodePoints(0,160))+"…";
+        return objective+" (work-"+root.substring("reviewed-work:".length(),"reviewed-work:".length()+12)+")";
+    }
     private static String reviewedValue(JSONObject result,Object value){
         String path=value instanceof String root?reviewedFilePath(result,root):null;
+        if(path==null&&value instanceof String root)path=reviewedWorkLabel(result,root);
         return path==null?typedValue(value):quoted(path);
     }
     private static String reviewedConditionalQuery(JSONObject envelope,JSONObject result,JSONObject answers){

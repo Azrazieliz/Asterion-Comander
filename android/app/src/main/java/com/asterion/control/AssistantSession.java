@@ -594,7 +594,9 @@ final class AssistantSession {
                                 for(ControlCognitionRuntime.AutomaticWorkSource workSource:automaticWork.sources()){
                                     String label=workSource.name().replaceAll("\\R"," ").replace("```","\\u0060\\u0060\\u0060");
                                     if(label.codePointCount(0,label.length())>160)label=label.substring(0,label.offsetByCodePoints(0,160))+"…";
-                                    answer+="\n• "+label;
+                                    String root=workSource.admission().evidence().optString("sourceRoot");
+                                    String alias=root.matches("reviewed-work:[0-9a-f]{64}")?" (work-"+root.substring("reviewed-work:".length(),"reviewed-work:".length()+12)+")":"";
+                                    answer+="\n• "+label+alias;
                                 }
                             }
                             if(incompleteWorkRecall)answer+="\n\nWork recall was incomplete this turn.";
