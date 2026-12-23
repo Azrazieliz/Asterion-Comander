@@ -4,6 +4,7 @@ use super::{array, cancelled, text};
 mod java;
 mod rust;
 pub(crate) mod java_values;
+pub(crate) mod kotlin;
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -50,7 +51,7 @@ fn tokens(source: &str, language: &str, cancel: &AtomicBool) -> Result<Vec<Token
                 if c[i].1 == '\n' {
                     line += 1
                 }
-                if c[i].1 == '/' && c.get(i + 1).is_some_and(|x| x.1 == '*') && language == "rust" {
+                if c[i].1 == '/' && c.get(i + 1).is_some_and(|x| x.1 == '*') && matches!(language,"rust"|"kotlin") {
                     depth += 1;
                     i += 2
                 } else if c[i].1 == '*' && c.get(i + 1).is_some_and(|x| x.1 == '/') {
@@ -125,7 +126,7 @@ fn tokens(source: &str, language: &str, cancel: &AtomicBool) -> Result<Vec<Token
                 if c[i].1 == '\n' {
                     line += 1
                 }
-                if c[i].1 == '\\' {
+                if c[i].1 == '\\' && !(language=="kotlin"&&triple) {
                     i += 2;
                     continue;
                 }
@@ -255,6 +256,7 @@ fn symbols(
         if language=="java"&&i>0&&t[i].word=="class"&&t[i-1].word=="."{continue;} // class literal, not a declaration
         let kind = match t[i].word.as_str() {
             "fn" | "def" => "function",
+            "fun" if language=="kotlin"=>"function",
             "class" => "class",
             "interface" => "interface",
             "struct" => "struct",
@@ -714,6 +716,11 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
                 "parser":"native syn Rust syntax","lexicalOnly":false,"semanticQualification":false,
                 "syntaxScope":"declarations, owned function call syntax, use trees and opaque macros; no compiler or build effects"}));
             continue;
+        }
+        if language=="kotlin"{
+            let memory=request["memory_bytes"].as_u64().unwrap_or(64<<20);
+            let (unit,mut observed_calls,mut observed_imports)=kotlin::analyze(source,path,file.get("revision"),memory,cancel)?;
+            file_results.push(unit);calls.append(&mut observed_calls);dependencies.append(&mut observed_imports);continue;
         }
         let ts = tokens(source, &language, cancel)?;
         let starts = std::iter::once(0)

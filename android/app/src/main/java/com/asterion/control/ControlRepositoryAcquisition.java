@@ -164,21 +164,35 @@ final class ControlRepositoryAcquisition {
     static JSONArray mappedEntriesForUnit(JSONObject unit,boolean includeJava)throws Exception{
         JSONArray entries=new JSONArray();Set<String> seen=new HashSet<>();
         if(unit==null||!"indexed".equals(unit.opt("status")))return entries;
-        boolean rust="rust".equals(unit.opt("language")),python="python".equals(unit.opt("language")),javaValue=includeJava&&"java".equals(unit.opt("language"));
-        if(!rust&&!python&&!javaValue)return entries;
+        boolean rust="rust".equals(unit.opt("language")),python="python".equals(unit.opt("language")),javaValue=includeJava&&"java".equals(unit.opt("language")),kotlinValue=includeJava&&"kotlin".equals(unit.opt("language"));
+        if(!rust&&!python&&!javaValue&&!kotlinValue)return entries;
         String module=unit.optString("module",""),path=unit.optString("path","");
         if(python&&module.isBlank())return entries;
         JSONObject file=unit.optJSONObject("file");JSONArray symbols=file==null?null:file.optJSONArray("symbols");
         for(int j=0;symbols!=null&&j<symbols.length();j++){
             JSONObject symbol=symbols.getJSONObject(j);
             if(!"function".equals(symbol.opt("kind"))||symbol.optString("name","").isBlank()||!javaValue&&!symbol.isNull("parent"))continue;
-            if((rust||javaValue)&&!Boolean.TRUE.equals(symbol.opt("has_body")))continue;
+            if((rust||javaValue||kotlinValue)&&!Boolean.TRUE.equals(symbol.opt("has_body")))continue;
             JSONObject entry=new JSONObject().put("symbol",symbol.getString("name"));
             if(javaValue){JSONObject sig=symbol.optJSONObject("javaValueSignature");if(sig==null)continue;entry.put("language","java").put("path",path).put("type",sig.getString("owner")).put("parameterTypes",new JSONArray(sig.getJSONArray("parameterTypes").toString()));}
+            else if(kotlinValue){JSONObject sig=symbol.optJSONObject("kotlinValueSignature");if(sig==null||!Boolean.TRUE.equals(sig.opt("topLevel")))continue;entry.put("language","kotlin").put("path",path).put("parameterTypes",new JSONArray(sig.getJSONArray("parameterTypes").toString()));}
             else if(rust)entry.put("language","rust").put("path",path);else entry.put("module",module);
             if(seen.add(ControlCognitiveTasks.requestSha256(entry)))entries.put(entry);
         }
         return entries;
+    }
+    static JSONArray typedEntryParameters(JSONObject index,JSONObject entry)throws Exception{
+        String language=entry.optString("language");if(!java.util.Set.of("java","kotlin").contains(language))return null;
+        JSONArray units=index.getJSONArray("units");JSONArray found=null;
+        for(int i=0;i<units.length();i++){
+            JSONObject unit=units.getJSONObject(i);if(!language.equals(unit.opt("language"))||!"indexed".equals(unit.opt("status"))||!entry.getString("path").equals(unit.opt("path")))continue;
+            JSONArray symbols=unit.getJSONObject("file").optJSONArray("symbols");for(int j=0;symbols!=null&&j<symbols.length();j++){
+                JSONObject symbol=symbols.getJSONObject(j),sig=symbol.optJSONObject(language+"ValueSignature");
+                if(sig==null||!entry.getString("symbol").equals(symbol.opt("name"))||!entry.getJSONArray("parameterTypes").toString().equals(sig.getJSONArray("parameterTypes").toString())||
+                    "java".equals(language)&&!entry.getString("type").equals(sig.opt("owner")))continue;
+                if(found!=null)throw new SecurityException("typed_entry_parameters_ambiguous");found=new JSONArray(sig.getJSONArray("parameters").toString());
+            }
+        }return found;
     }
     private static JSONObject maintenanceRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,boolean includeJava)throws Exception{
         JSONObject parent=requireIndex(tasks,store,indexId,digest),prior=parent.getJSONObject("request"),index=parent.getJSONObject("result");
@@ -641,6 +655,15 @@ final class ControlRepositoryAcquisition {
         JSONArray out=new JSONArray();for(Reference candidate:candidates)out.put(candidate.entry());return out;
     }
     private static void validateIndexedEntry(JSONObject entry,JSONObject index,Set<String> modules,Set<String> rustPaths)throws Exception{
+        if("kotlin".equals(entry.opt("language"))){
+            if(entry.length()!=4||!canonicalPath(entry.getString("path"))||!entry.getString("path").endsWith(".kt")||!moduleName(entry.getString("symbol"))||entry.getString("symbol").contains("."))throw new IllegalArgumentException("Choose an exact original Kotlin value function");
+            String key=ControlCognitiveTasks.requestSha256(entry);int matches=0;JSONArray units=index.getJSONArray("units");
+            for(int i=0;i<units.length();i++){
+                JSONObject unit=units.getJSONObject(i);if(!"kotlin".equals(unit.opt("language"))||!entry.getString("path").equals(unit.opt("path")))continue;
+                JSONArray mapped=mappedEntriesForUnit(unit,true);for(int j=0;j<mapped.length();j++)if(key.equals(ControlCognitiveTasks.requestSha256(mapped.getJSONObject(j))))matches++;
+            }
+            if(matches!=1)throw new IllegalArgumentException("Exact Kotlin function signature no longer uniquely mapped");return;
+        }
         if(!"java".equals(entry.opt("language"))){validateEntry(entry,modules,rustPaths);return;}
             // Java execution selects the exact retained source-owned signature,
             // not a string guessed from a file path or a runtime method handle.

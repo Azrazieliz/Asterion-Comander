@@ -207,6 +207,7 @@ fn suspended(state:&Value,blocker:Value)->Result<Value,String>{
         "progress":{"sourceUnitsProcessed":state["index"],"stage":state["phase"]},"externalEffectsAuthorized":false}))
 }
 pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    if q["entry"]["language"]=="kotlin"{return Err("E_UNSUPPORTED: original Kotlin test contracts require native Kotlin assertion binding".into());}
     let pin=digest("control.engineering.repository-contract-input",&json!({"snapshot":required(q,"snapshot")?,"entry":required(q,"entry")?,"contractPaths":q["contractPaths"]}))?;
     let mut state=if let Some(cursor)=q.get("checkpoint"){
         let state=required(cursor,"state")?;if cursor["digest"]!=digest("control.engineering.repository-contract-cursor",state)?||state["binding"]!=pin||

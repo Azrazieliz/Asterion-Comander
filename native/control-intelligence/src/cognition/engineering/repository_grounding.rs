@@ -78,6 +78,10 @@ pub(crate) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             let projection=super::source_projection::java(&linked["originalEntryBinding"])?;
             for row in fit.iter().chain(&evaluation){if !super::source_projection::matches(&projection,&row.input)?{return Err("E_SCOPE: original Java grounding evidence is outside source input projection".into());}}
             state["candidate"]["inputProjection"]=projection.clone();state["sourceIdentity"]["inputProjection"]=projection;
+        }else if q["entry"]["language"]=="kotlin"{
+            let projection=linked["originalEntryBinding"]["inputProjection"].clone();
+            for row in fit.iter().chain(&evaluation){if !super::source_projection::matches(&projection,&row.input)?{return Err("E_SCOPE: original Kotlin grounding evidence is outside source input projection".into());}}
+            state["candidate"]["inputProjection"]=projection.clone();state["sourceIdentity"]["inputProjection"]=projection;
         }else if let Some(projection)=rust_projection{state["candidate"]["inputProjection"]=projection.clone();state["sourceIdentity"]["inputProjection"]=projection;}
         state["phase"]=json!("ground");
         return suspended(&state,Value::Null);

@@ -382,11 +382,41 @@ public final class ControlRepositoryAcquisitionJniTest {
         check("grounded-concept-computed".equals(answers.opt("status"))&&"ready".equals(answers.opt("result"))&&answers.optBoolean("independentReplayVerified"),"Actual Chat did not replay the original goal on the newly supplied input: "+answers.opt("status")+" / "+answers.opt("result"));
         check(answers.getJSONArray("sourceEvidence").toString().contains(ownerRoot)&&!resumed.getBoolean("externalEffectsAuthorized")&&!resumed.getJSONObject("context").getJSONObject("discourse").has("pendingGroundedGoalInput"),"Completed owner input did not retain original provenance or exceeded native authority");
     }
+    private static void retainedKotlinSource(ControlCognitionRuntime runtime)throws Exception{
+        var core=source(runtime,"src/main/kotlin/core/Policy.kt","","package app.core\nfun step(count: Int): Int = count + 1\n");
+        var state=source(runtime,"src/main/kotlin/ui/State.kt","","package app.ui\nimport app.core.step as advance\nfun next(count: Int): Int = advance(count)\nfun tag(ready: Boolean, name: String): String {\n val prefix = if (ready) \"Ready: \" else \"Wait: \"\n return \"$prefix$name\"\n}\n");
+        ControlCognitiveTasks work=tasks(runtime);String index=runtime.submitRetainedRepository("Repository integration","owner/kotlin-app","original-kotlin",List.of(core,state));
+        JSONObject indexed=await(work,index).getJSONObject("result");String digest=indexed.getString("snapshotDigest");
+        JSONObject entry=new JSONObject().put("language","kotlin").put("path",state.path()).put("symbol","next").put("parameterTypes",new JSONArray().put("Int"));
+        JSONArray parameters=ControlRepositoryAcquisition.typedEntryParameters(indexed,entry);
+        check(parameters!=null&&"count".equals(parameters.getJSONObject(0).opt("name")),"Kotlin original source did not expose actual typed function input");
+        String run=runtime.submitRepositoryExecution(index,digest,entry,new JSONObject().put("count",Integer.MAX_VALUE));JSONObject computed=await(work,run).getJSONObject("result");
+        check("repository-computed".equals(computed.opt("state"))&&computed.getInt("result")==Integer.MIN_VALUE&&!computed.getBoolean("ambientCodeExecuted"),"Actual JNI Kotlin source execution did not preserve original Int wrapping and cross-file semantics: "+computed.opt("blocker"));
+        var reviewed=runtime.reviewedWork("Repository integration","kotlin-chat",run,ControlCognitiveTasks.requestSha256(computed));
+        check(reviewed.evidence().toString().contains("native_linked_symbol")&&reviewed.evidence().toString().contains("step"),"Actual Kotlin source linkage missing from shared Chat Work evidence");
+        JSONObject tag=new JSONObject().put("language","kotlin").put("path",state.path()).put("symbol","tag").put("parameterTypes",new JSONArray().put("Boolean").put("String"));
+        String labelRun=runtime.submitRepositoryExecution(index,digest,tag,new JSONObject().put("ready",true).put("name","Nexus"));JSONObject label=await(work,labelRun).getJSONObject("result");
+        check("repository-computed".equals(label.opt("state"))&&"Ready: Nexus".equals(label.opt("result")),"Actual Kotlin source local values, conditional selection and string template were not computed");
+        JSONArray independent=new JSONArray().put(new JSONObject().put("id","held-kotlin-tag").put("sourceRoot","independent:kotlin-tag").put("partition","evaluation").put("input",new JSONObject().put("ready",false).put("name","Files")).put("output","Wait: Files"));
+        String grounded=runtime.submitRepositoryGrounding(labelRun,ControlCognitiveTasks.requestSha256(label),"KotlinTag","en",independent);
+        JSONObject task=await(work,grounded),result=task.getJSONObject("result");check("grounded-within-observations".equals(result.opt("state"))&&!result.getBoolean("activationAuthorized"),"Actual Kotlin source mechanism did not acquire its independently observed behavior");
+        var model=runtime.reviewedNativeModel("Repository integration","kotlin-chat",grounded,ControlCognitiveTasks.requestSha256(result),result.getJSONObject("model").getString("revision"));
+        var source=runtime.reviewedRepository("Repository integration",index,digest);
+        JSONObject chat=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project","Repository integration").put("conversation_id","kotlin-chat").put("objectiveId","kotlin-pure-chat").put("requestId","kotlin-pure-chat").put("language","en")
+            .put("text","apply concept KotlinTag with "+new JSONObject().put("ready",false).put("name","NoWorld"));
+        JSONObject answer=runtime.converseReviewedEvidence(chat,null,source.evidence(),()->source.lease().current()&&model.current(),false,()->false,model);
+        check("Wait: NoWorld".equals(answer.getJSONObject("answers").opt("result"))&&!answer.getBoolean("externalEffectsAuthorized"),"Native acquired Kotlin source competency was not accessible from ordinary Chat");
+        runtime.execute(new JSONObject().put("operation","source.delete").put("id",core.sourceId()));
+        check(!reviewed.lease().current()&&!source.lease().current(),"Revoked original Kotlin source retained executable evidence");
+    }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual Rust JNI library is unavailable");
         Security.addProvider(new ControlRuntimeNativeJniTest.TestProvider());
         Context context=new Context(Files.createTempDirectory("native-repository-index-").toFile());
-        ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();retainedJavaNamespace(runtime);
+        ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
+        retainedKotlinSource(runtime);
+        if("1".equals(System.getenv("CONTROL_JNI_KOTLIN_REPOSITORY_ONLY"))){System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("scope","retained Kotlin original source execution and acquisition").put("androidDeviceExecuted",false).put("generalRepositoryQualified",false));return;}
+        retainedJavaNamespace(runtime);
         if("1".equals(System.getenv("CONTROL_JNI_JAVA_REPOSITORY_ONLY"))){
             System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true)
                 .put("scope","retained Java repository and original-contract maintenance").put("androidDeviceExecuted",false).put("generalRepositoryQualified",false));

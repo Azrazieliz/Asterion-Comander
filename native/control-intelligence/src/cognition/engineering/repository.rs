@@ -806,6 +806,7 @@ fn shift_lines(node: &mut Value, lines: u64) {
 pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     if request["entry"]["language"]=="rust"{return super::rust_repository::import(request,cancel);}
     if request["entry"]["language"]=="java"{return crate::reasoning::source::java_values::import(request,cancel);}
+    if request["entry"]["language"]=="kotlin"{return crate::reasoning::source::kotlin::import(request,cancel);}
     let snapshot = required(request, "snapshot")?;
     let repository = nonempty(snapshot, "repositoryId")?;
     let revision = nonempty(snapshot, "revision")?;

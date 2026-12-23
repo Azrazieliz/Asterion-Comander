@@ -278,7 +278,8 @@ final class ControlWorkEvidence {
             JSONObject row=resolvedSymbols.getJSONObject(i);String path=row.getString("path"),symbol=row.getString("symbol");LinkedFile ref=repository.paths().get(path);
             if(!nativeFiles.containsKey(path)||ref==null||!ref.sha().equals(row.opt("sourceSha256")))throw new SecurityException("linked_symbol_source_changed");
             JSONObject bound=new JSONObject().put("symbol",symbol);
-            if(row.has("parameterTypes"))bound.put("language","java").put("path",path).put("type",row.getString("type")).put("parameterTypes",row.getJSONArray("parameterTypes"));
+            if(path.endsWith(".kt"))bound.put("language","kotlin").put("path",path).put("parameterTypes",row.getJSONArray("parameterTypes"));
+            else if(row.has("parameterTypes"))bound.put("language","java").put("path",path).put("type",row.getString("type")).put("parameterTypes",row.getJSONArray("parameterTypes"));
             else if(path.endsWith(".rs"))bound.put("language","rust").put("path",path);
             else bound.put("module",row.getString("module"));
             // Include the actual scoped qualified source symbol as well as

@@ -56,6 +56,14 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 Err(error)=>return Ok(json!({"schema":"asterion.control.repository-source-execution/1","state":"repository-computation-unresolved","complete":true,"objectiveComplete":false,"blocked":true,"blocker":{"kind":"original-input-projection","detail":error},"sourceExecutionObserved":false,"ambientCodeExecuted":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"generalEngineeringQualified":false})),
             }
         }
+        if q["entry"]["language"]=="kotlin"{
+            let projection=linked["originalEntryBinding"]["inputProjection"].clone();
+            if !super::source_projection::matches(&projection,required(q,"input")?)?{
+                return Ok(json!({"schema":"asterion.control.repository-source-execution/1","state":"repository-computation-unresolved","complete":true,"objectiveComplete":false,"blocked":true,
+                    "blocker":{"kind":"original-input-projection","detail":"input falls outside exact Kotlin source value parameter types"},"sourceExecutionObserved":false,"ambientCodeExecuted":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"generalEngineeringQualified":false}));
+            }
+            state["kotlinInputProjection"]=projection;
+        }
         analysis::pure_closed(&linked["program"])?;
         state["identity"]=json!({"snapshotDigest":linked["snapshotDigest"],"closureDigest":linked["closureDigest"],"programDigest":linked["programDigest"],
             "entry":q["entry"],"sourceClosure":linked["sourceClosure"],"resolvedSymbols":linked["resolvedSymbols"]});
@@ -75,7 +83,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let complete=result["state"]=="completed";
     Ok(json!({"schema":"asterion.control.repository-source-execution/1","state":if complete{"repository-computed"}else{"repository-computation-unresolved"},
         "complete":true,"objectiveComplete":complete,"blocked":!complete,"identity":state["identity"],
-        "result":result["result"],"receipt":result["receipt"],"blocker":result["blocker"],"sourceExecutionObserved":complete,"rustInputProjection":state["rustInputProjection"],"javaInputProjection":state["javaInputProjection"],
+        "result":result["result"],"receipt":result["receipt"],"blocker":result["blocker"],"sourceExecutionObserved":complete,"rustInputProjection":state["rustInputProjection"],"javaInputProjection":state["javaInputProjection"],"kotlinInputProjection":state["kotlinInputProjection"],
         "scope":"original source-linked pure native program; no host-language runtime equivalence or publication",
         "ambientCodeExecuted":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"generalEngineeringQualified":false,
         "progress":{"stage":"complete","nativeStepsTotal":state["nativeSteps"]}}))

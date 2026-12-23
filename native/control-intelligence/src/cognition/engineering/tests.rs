@@ -843,3 +843,22 @@ fn exact_structural_fit_constraints_prune_partial_terms_without_eliminating_nove
         "id":"independent-new-record","sourceRoot":"independent:new-structural-record","partition":"evaluation","input":{"name":"unfamiliar"},"output":{"kind":"record","item":"unfamiliar"}}],"grant":{"executionSteps":4096}}),&stop()).unwrap();
     assert_eq!(evaluation["passed"],true);assert_eq!(evaluation["activationAuthorized"],false);
 }
+
+#[test]
+fn kotlin_original_value_semantics_link_across_packages_and_execute_exact_int_overflow(){
+    let snapshot=json!({"repositoryId":"owner/kotlin-app","revision":"original","files":[
+        {"path":"src/main/kotlin/core/Policy.kt","source":"package app.core\nfun step(count: Int): Int = count + 1\n"},
+        {"path":"src/main/kotlin/ui/State.kt","source":"package app.ui\nimport app.core.step as advance\nfun next(count: Int): Int = advance(count)\nfun tag(ready: Boolean, name: String): String {\n val prefix = if (ready) \"Ready: \" else \"Wait: \"\n return \"$prefix$name\"\n}\n"}
+    ]});
+    let entry=json!({"language":"kotlin","path":"src/main/kotlin/ui/State.kt","symbol":"next","parameterTypes":["Int"]});
+    let linked=execute_cancelable(&json!({"operation":"cognition.engineering.repository.import","snapshot":snapshot,"entry":entry}),&stop()).unwrap();
+    assert_eq!(linked["state"],"linked");assert_eq!(linked["sourceClosure"].as_array().unwrap().len(),2);
+    assert!(linked["resolvedSymbols"].as_array().unwrap().iter().any(|row|row["symbol"]=="step"&&row["path"]=="src/main/kotlin/core/Policy.kt"));
+    let execute=|entry:Value,input:Value|{let mut q=json!({"operation":"cognition.engineering.repository.execute_workflow","snapshot":snapshot,"entry":entry,"input":input,"grant":{"steps":128,"memoryBytes":256<<20}});for _ in 0..100{let result=execute_cancelable(&q,&stop()).unwrap();if result["complete"]==true{return result;}q["checkpoint"]=result["checkpoint"].clone();}panic!("Kotlin execution fixture did not settle")};
+    let computed=execute(entry.clone(),json!({"count":i32::MAX}));assert_eq!(computed["state"],"repository-computed","{computed}");assert_eq!(computed["result"],json!(i32::MIN));assert_eq!(computed["ambientCodeExecuted"],false);
+    let invalid=execute(entry.clone(),json!({"count":"wrong"}));assert_eq!(invalid["state"],"repository-computation-unresolved");assert_eq!(invalid["sourceExecutionObserved"],false);
+    let tag=json!({"language":"kotlin","path":"src/main/kotlin/ui/State.kt","symbol":"tag","parameterTypes":["Boolean","String"]});
+    let value=execute(tag,json!({"ready":true,"name":"Nexus"}));assert_eq!(value["state"],"repository-computed","{value}");assert_eq!(value["result"],"Ready: Nexus");
+    let mut ambiguous=snapshot.clone();ambiguous["files"].as_array_mut().unwrap().push(json!({"path":"src/main/kotlin/core/Duplicate.kt","source":"package app.core\nfun step(count: Int): Int = count\n"}));
+    assert!(execute_cancelable(&json!({"operation":"cognition.engineering.repository.import","snapshot":ambiguous,"entry":entry}),&stop()).is_err());
+}
