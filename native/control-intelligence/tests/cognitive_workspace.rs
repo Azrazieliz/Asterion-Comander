@@ -1211,6 +1211,18 @@ fn written_unfamiliar_identifier_can_support_read_only_source_reference_reasonin
 }
 
 #[test]
+fn exact_source_alias_remains_understood_without_an_answer_fact(){
+    let mut q=request("Quels objets lit Nova ?","context/known-alias-unknown-answer");q["language"]=json!("fr");
+    q["facts"]=json!([fact("alias","alias_of",json!(["Nova","Other"]),false,"project/alias")]);
+    let result=finish(q,20000);
+    assert_eq!(result["contextInterpretation"]["basis"],"explicit-source-alias","{}",brief(&result));
+    assert_eq!(result["answers"]["status"],"unknown");
+    assert_eq!(result["contextInterpretation"]["symbolicallyVerified"],false);
+    assert_eq!(result["blocker"]["kind"],"contextual-query-no-provable-answer");
+    assert_eq!(result["objectiveComplete"],false);
+    assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
+}
+#[test]
 fn explicit_owner_reference_choice_rechecks_original_query_without_learning_its_unknown_word(){
     let mut q=request("Quels objets lit Nova ?","context/owner-reference-original");q["language"]=json!("fr");
     q["facts"]=json!([fact("other-read","read",json!(["Other","source"]),false,"project/other-reference"),
@@ -1254,7 +1266,8 @@ fn unknown_relation_is_clarified_from_observed_source_relations_and_reused_for_a
     let mut q=request("Quels objets observe Control ?","context/unknown-relation-question");q["language"]=json!("fr");
     q["facts"]=json!([fact("control-preserve","preserve",json!(["control","source"]),false,"project/observed-preserve"),
         fact("control-store","store",json!(["control","memory"]),false,"project/observed-store"),
-        fact("nexus-preserve","preserve",json!(["nexus","knowledge"]),false,"project/observed-nexus")]);
+        fact("nexus-preserve","preserve",json!(["nexus","knowledge"]),false,"project/observed-nexus"),
+        fact("nexus-identity","available",json!(["nexus"]),false,"project/observed-nexus-identity")]);
     let first=finish(q,20000);
     assert_eq!(first["state"],"unresolved","{}",brief(&first));
     let choices=first["capabilityPlans"]["pendingReferenceChoices"].as_array().expect("actual source relation alternatives");
@@ -1274,8 +1287,15 @@ fn unknown_relation_is_clarified_from_observed_source_relations_and_reused_for_a
     assert_eq!(reused["answers"]["status"],"supported");
     assert!(reused["answers"]["solutions"][0]["evidence"].as_array().unwrap().iter().any(|row|row["atom"]["arguments"]==json!(["nexus","knowledge"])));
     assert_eq!(reused["context"]["modelRevision"],first["context"]["modelRevision"]);
-    assert_eq!(reused["context"]["knowledge"]["bases"].as_array().unwrap().len(),3);
+    assert_eq!(reused["context"]["knowledge"]["bases"].as_array().unwrap().len(),4);
     assert_eq!(reused["grounding"]["worldEffectsExecuted"],false);
+    let mut no_answer=next.clone();no_answer["removeSources"]=json!(["project/observed-nexus"]);
+    let unanswered=finish(no_answer,20000);
+    assert_eq!(unanswered["contextInterpretation"]["basis"],"owner-confirmed-contextual-alias","{}",brief(&unanswered));
+    assert_eq!(unanswered["answers"]["status"],"unknown","{}",brief(&unanswered));
+    assert_eq!(unanswered["contextInterpretation"]["symbolicallyVerified"],false);
+    assert_eq!(unanswered["blocker"]["kind"],"contextual-query-no-provable-answer");
+    assert_eq!(unanswered["grounding"]["worldEffectsExecuted"],false);
     next["removeSources"]=json!(["project/observed-preserve"]);
     let revoked=finish(next,20000);
     assert_ne!(revoked["contextInterpretation"]["basis"],"owner-confirmed-contextual-alias");

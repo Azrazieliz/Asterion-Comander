@@ -90,6 +90,25 @@ fn current_reference_roots(s:&Interaction,choice:&Value,time:Option<i64>)->Resul
     let expected:BTreeSet<String>=decode(&choice["sourceRoots"],"contextual reference roots")?;
     Ok((!roots.is_empty()&&roots==expected).then_some(roots))
 }
+/// Deleting a source must remove all dependent reference meanings, but
+/// unrelated source withdrawal must not erase a separately validated owner
+/// choice. Return only the exact independently surviving bindings, never
+/// other prior dialogue text, pending choices, or cached answers.
+pub(super) fn retained_confirmed_after_retraction(s:&Interaction,removed:&BTreeSet<String>)->Result<Value,String>{
+    let mut retained=Vec::new();
+    for record in s.discourse[CONFIRMED].as_array().into_iter().flatten(){
+        let body=&record["body"];
+        if body["schema"]!=CONFIRMED_SCHEMA||body["modelRevision"]!=s.model["revision"]||
+            record["digest"]!=digest("control.owner-context-reference",body)?{continue;}
+        let roots:BTreeSet<String>=decode(&body["referenceSources"],"owner contextual reference roots")?;
+        if !roots.is_disjoint(removed){continue;}
+        let Some(actual)=current_reference_roots(s,&body["evidence"],s.time)?else{continue;};
+        if !actual.is_subset(&roots)||!roots.contains(body["ownerSelectionSource"].as_str().unwrap_or(""))||
+            !roots.contains(body["originalSource"].as_str().unwrap_or("")){continue;}
+        retained.push(record.clone());
+    }
+    Ok(if retained.is_empty(){Value::Null}else{json!({CONFIRMED:retained})})
+}
 fn remember_owner_references(s:&mut Interaction,choice:&Value,reference_sources:&BTreeSet<String>,original:&str)->Result<(),String>{
     let mut prior=s.discourse[CONFIRMED].as_array().cloned().unwrap_or_default();
     for reference in choice["references"].as_array().into_iter().flatten(){
@@ -141,6 +160,65 @@ fn has_explicit_alias(s:&Interaction,index:Option<&semantic::BaseFactIndex>,surf
         }
     }Ok(false)
 }
+/// Resolve an already established contextual binding independently of the
+/// answer. An owner-confirmed term does not become unintelligible just
+/// because the new question has no supporting fact.
+fn established_query(s:&Interaction,index:Option<&semantic::BaseFactIndex>,template:&Template)->Result<Option<(Value,Bindings)>,String>{
+    if !template.read_only{return Ok(None);}
+    let mut bindings=Bindings::new();let mut roots=BTreeSet::new();let mut ids=BTreeSet::new();let mut references=vec![];let mut owner_alias=false;let mut source_alias=false;
+    for (name,original) in &template.references{
+        let Some(surface)=original["surface"].as_str()else{return Ok(None);};
+        let role=if template.patterns.iter().any(|p|p["predicate"]==json!({"var":name})){"predicate"}else{"reference"};
+        let explicit=role=="reference"&&has_explicit_alias(s,index,surface)?;
+        let mut established=None;
+        if explicit{
+            let pattern=json!({"predicate":"alias_of","arguments":[surface,{"var":"_alias_target"}],"negative":false});
+            let mut at=0;let mut targets=BTreeSet::new();
+            while let Some(i)=next_base(s,index,&pattern,&Bindings::new(),at)?{
+                at=i+1;let fact=&s.knowledge.bases[i];
+                if fact.atom.predicate=="alias_of"&&!fact.atom.negative&&fact.atom.arguments.len()==2&&fact.atom.arguments[0]==surface&&
+                    !fact.epistemic.conditional()&&fact.valid.contains(s.time){
+                    if let Some(target)=fact.atom.arguments[1].as_str(){targets.insert(target.to_owned());}
+                }
+            }
+            if targets.len()==1{
+                let target=json!(targets.into_iter().next().unwrap());
+                if let Some((evidence,proof))=alias_support(s,index,surface,&target)?{established=Some((target,evidence,proof));source_alias=true;}
+            }
+        }else{
+            for record in s.discourse[CONFIRMED].as_array().into_iter().flatten(){
+                let body=&record["body"];
+                if body["surface"]==surface&&body["category"]==original["category"]&&body["semanticRole"].as_str().unwrap_or("reference")==role{
+                    let target=body["candidateMeaning"].clone();
+                    if let Some((evidence,proof))=owner_context_alias(s,surface,&original["category"],role,&target)?{
+                        established=Some((target,evidence,proof));owner_alias=true;
+                    }
+                    break;
+                }
+            }
+        }
+        // An independent exact written entity mention can establish the
+        // identity even if the new query relation has no matching fact.
+        // Never use a similarly spelled item, a hypothesized source, or
+        // a predicate name as an entity or a semantic definition.
+        if established.is_none()&&!explicit&&role=="reference"&&original["category"]=="entity"{
+            if let Some(witness)=s.knowledge.bases.iter().find(|fact|!fact.epistemic.conditional()&&!fact.atom.negative&&
+                fact.valid.contains(s.time)&&fact.atom.arguments.iter().any(|arg|arg.as_str()==Some(surface))){
+                established=Some((json!(surface),witness.sources.iter().cloned().collect(),vec![witness.id.clone()]));
+            }
+        }
+        let Some((target,evidence,proof))=established else{return Ok(None);};
+        roots.extend(evidence);ids.extend(proof);bindings.insert(name.clone(),target.clone());
+        references.push(json!({"surface":surface,"category":original["category"],"semanticRole":role,
+            "hypothesis":original["hypothesis"],"candidateMeaning":target,"actualMeaningKnown":false}));
+    }
+    let query=template.patterns.iter().map(|atom|semantic::substitute(atom,&bindings)).collect::<Result<Vec<_>,_>>()?;
+    if roots.is_empty()||atoms(&json!({"atoms":query})).is_err(){return Ok(None);}
+    Ok(Some((json!({"referenceCandidates":references,"sourceRoots":roots,"matchedFacts":ids,
+        "conditionalContext":false,"conflictingContext":false,"structuralCompatibilityOnly":true,"actualMeaningKnown":false,
+        "exactReferenceQuery":query,"referenceAuthority":if owner_alias{"owner-confirmed-contextual-alias"}else if source_alias{"explicit-source-alias"}else{"exact-written-identifier"},
+        "referenceBindingWithoutAnswerEvidence":true}),bindings)))
+}
 impl Search{
     fn seal(&mut self)->Result<(),String>{self.digest.clear();self.digest=digest("control.interaction.lexical-context",&serde_json::to_value(&*self).map_err(|e|e.to_string())?)?;Ok(())}
     fn start(s:&Interaction,hypotheses:&Value)->Result<Self,String>{
@@ -184,7 +262,15 @@ impl Search{
     fn step(&mut self,s:&Interaction,index:Option<&semantic::BaseFactIndex>)->Result<bool,String>{
         if self.stack.is_empty(){
             if self.current>=self.templates.len(){return Ok(false);}
-            self.current+=1;self.stack.push(Frame{pattern:0,next_fact:0,bindings:Bindings::new(),supports:vec![]});
+            self.current+=1;
+            let bindings=if let Some((candidate,bindings))=established_query(s,index,&self.templates[self.current-1])?{
+                if self.seen.insert(digest("control.interaction.lexical-context-candidate",&candidate)?){self.candidates.push(candidate);}
+                // Keep the normal fact join and its actual evidence roots,
+                // now constrained by the admitted reference. No matching
+                // answer is needed to preserve the established reading.
+                bindings
+            }else{Bindings::new()};
+            self.stack.push(Frame{pattern:0,next_fact:0,bindings,supports:vec![]});
         }else{
             let template=&self.templates[self.current-1];let mut frame=self.stack.pop().unwrap();
             if frame.pattern==template.patterns.len(){

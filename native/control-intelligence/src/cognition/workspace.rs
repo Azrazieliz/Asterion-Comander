@@ -172,7 +172,8 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     // Every pending computation or cached response can contain copied deleted
     // values. Retain only independently surviving source-backed knowledge.
     s.pending=None;s.interpretations=Value::Null;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.experiences.clear();
-    s.discourse=Value::Null;s.learning=adaptation::Learning::default();s.context_learning_receipt=Value::Null;
+    s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;
+    s.learning=adaptation::Learning::default();s.context_learning_receipt=Value::Null;
     s.context_feedback_parent=None;
     // A computed source may contain a substituted operand copied from a
     // revoked turn. Reparse only the original text, never the expanded form.

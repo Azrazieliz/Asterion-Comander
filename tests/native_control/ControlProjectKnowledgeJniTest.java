@@ -180,6 +180,16 @@ public final class ControlProjectKnowledgeJniTest{
             "supported".equals(relationReused.getJSONObject("answers").opt("status"))&&!relationReused.getBoolean("externalEffectsAuthorized")&&
             relationReused.getJSONObject("context").optString("modelRevision").equals(relationQuestion.getJSONObject("context").optString("modelRevision")),
             "The confirmed relationship was not used with a different actual source entity without mutating the model");
+        JSONObject unavailableAnswer=runtime.converseReviewedEvidence(new JSONObject(referenceRequest.toString()).put("objectiveId","contextual-relation-unknown-answer")
+            .put("requestId","contextual-relation-unknown-answer").put("language","fr").put("text","Quels objets observe Knowledge ?"),
+            relationReused.getJSONObject("context"),new JSONArray(),()->true,false,()->false);
+        check("owner-confirmed-contextual-alias".equals(unavailableAnswer.getJSONObject("contextInterpretation").opt("basis"))&&
+            "unknown".equals(unavailableAnswer.getJSONObject("answers").opt("status"))&&
+            !unavailableAnswer.getJSONObject("contextInterpretation").getBoolean("symbolicallyVerified")&&!unavailableAnswer.getBoolean("objectiveComplete"),
+            "The authentic established relationship was incorrectly forgotten merely because a different entity had no answer evidence");
+        String unavailableText=ControlCognitivePresentation.interaction(unavailableAnswer).text();
+        check(unavailableText.contains("reused the reference")&&unavailableText.contains("don’t have a verified answer"),
+            "Chat did not distinguish an established reading from unknown answer evidence");
         // A selected image is translated by its real measurement code into
         // typed observations in exactly the same native workspace as other sources.
         byte[] sample={0,0,0,-1,-1,-1,0,0,0,-1,-1,-1};
