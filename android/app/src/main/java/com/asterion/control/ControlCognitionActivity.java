@@ -2056,15 +2056,17 @@ public final class ControlCognitionActivity extends Activity {
         }catch(Exception invalid){showNotice("The original reviewed goal result is no longer available.");}
     }
     private void repositoryMaintenanceTask(String indexId,JSONObject index){
+        LinearLayout form=form();form.addView(text("Describe what needs fixing, or leave this blank to assess every mapped source function. Control will follow candidate source callers and recover original contracts. The original repository stays unchanged.",14,DesignSystem.MUTED,false));
+        EditText objective=editor("What should be investigated?",true);form.addView(objective);
         java.util.function.Consumer<Boolean> start=prepareCandidate->{
-            try{String digest=index.getString("snapshotDigest");perform(()->new JSONObject().put("id",runtime.submitRepositoryMaintenance(indexId,digest,prepareCandidate)),
-                r->{select("Work");toast(prepareCandidate?"Assessment and isolated candidate objective queued":"Native repository maintenance objective queued");refresh();});}
+            try{String digest=index.getString("snapshotDigest"),goal=objective.getText().toString().strip();
+                perform(()->new JSONObject().put("id",goal.isEmpty()?runtime.submitRepositoryMaintenance(indexId,digest,prepareCandidate):runtime.submitRepositoryFocusedMaintenance(indexId,digest,goal,prepareCandidate)),
+                    r->{select("Work");toast(prepareCandidate?"Isolated candidate objective queued":"Repository investigation queued");refresh();});}
             catch(Exception invalid){showNotice("The original repository index is no longer available.");}
         };
-        new AlertDialog.Builder(this).setTitle("Maintain the indexed repository")
-            .setMessage("Assess original contracts, reserve separate held sources and search for supported repairs. Choose Prepare candidate to also assemble compatible assessed changes and index the isolated revision automatically. The original and remote repository remain unchanged; nothing is published.")
+        new AlertDialog.Builder(this).setTitle("Investigate and improve source").setView(form)
             .setNegativeButton("Cancel",null).setNeutralButton("Assess only",(d,w)->start.accept(false))
-            .setPositiveButton("Prepare candidate",(d,w)->start.accept(true)).show();
+            .setPositiveButton("Prepare draft",(d,w)->start.accept(true)).show();
     }
     private void learnAcrossWork(JSONObject anchor){
         try{

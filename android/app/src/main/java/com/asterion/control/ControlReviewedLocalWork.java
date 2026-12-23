@@ -13,7 +13,8 @@ final class ControlReviewedLocalWork {
         boolean accepts(JSONObject values){
             if(values==null||values.length()!=fields.length)return false;
             for(String field:fields)if(!values.has(field))return false;
-            return !values.has("entry")||values.optJSONObject("entry")!=null;
+            if(values.has("entry")&&values.optJSONObject("entry")==null)return false;
+            return !values.has("objective")||values.opt("objective") instanceof String text&&!text.isBlank();
         }
         JSONObject descriptor()throws Exception{
             return new JSONObject().put("id",id).put("title",title).put("description",description)
@@ -25,6 +26,8 @@ final class ControlReviewedLocalWork {
     private static final java.util.List<Capability> CAPABILITIES=java.util.List.of(
         new Capability("repository.maintain",ControlRepositoryAcquisition.MAINTENANCE_OPERATION,"Assess and repair original contracts","Assess mapped source entries against original tests and construct conditional repair proposals.",new String[]{}),
         new Capability("repository.prepare_draft",ControlRepositoryAcquisition.MAINTENANCE_OPERATION,"Prepare an isolated repository correction","Assess original contracts, construct source repairs, automatically assemble and independently assess a compatible isolated draft, and index its candidate source. No publication or installation.",new String[]{}),
+        new Capability("repository.investigate",ControlRepositoryAcquisition.MAINTENANCE_OPERATION,"Investigate an original repository objective","Find source declarations relevant to the objective and candidate callers, then assess original contracts and supported isolated repairs.",new String[]{"objective"}),
+        new Capability("repository.prepare_focused_draft",ControlRepositoryAcquisition.MAINTENANCE_OPERATION,"Prepare a focused isolated correction","Find original source declarations and affected caller candidates for this objective, assess original contracts, construct repairs, assemble a compatible isolated draft and index the candidate without publication.",new String[]{"objective"}),
         new Capability("repository.maintain_entry",ControlRepositoryAcquisition.MAINTENANCE_OPERATION,"Assess and repair a selected source entry","Assess one exact mapped function against its original source-authored contracts, using the whole reviewed repository reference context; construct only evidence-supported isolated repair candidates.",new String[]{"entry"}),
         new Capability("repository.contracts",ControlRepositoryAcquisition.CONTRACT_OPERATION,"Recover original test contracts","Recover exact source-authored contracts for the selected entry.",new String[]{"entry"}),
         new Capability("repository.compute",ControlRepositoryAcquisition.EXECUTE_OPERATION,"Compute from original source","Purely evaluate a selected source entry with supplied typed input; no ambient code.",new String[]{"entry","input"}));
@@ -43,6 +46,8 @@ final class ControlReviewedLocalWork {
         return switch(capability.id()){
             case "repository.maintain"->ControlRepositoryAcquisition.maintenanceRequest(tasks,store,index,digest);
             case "repository.prepare_draft"->ControlRepositoryAcquisition.maintenanceRequest(tasks,store,index,digest).put("reviewedDraftContinuationAuthorized",true);
+            case "repository.investigate"->ControlRepositoryAcquisition.maintenanceFocusRequest(tasks,store,index,digest,inputs.getString("objective"));
+            case "repository.prepare_focused_draft"->ControlRepositoryAcquisition.maintenanceFocusRequest(tasks,store,index,digest,inputs.getString("objective")).put("reviewedDraftContinuationAuthorized",true);
             case "repository.maintain_entry"->ControlRepositoryAcquisition.maintenanceEntryRequest(tasks,store,index,digest,inputs.getJSONObject("entry"));
             case "repository.contracts"->ControlRepositoryAcquisition.contractsRequest(tasks,store,index,digest,inputs.getJSONObject("entry"));
             case "repository.compute"->ControlRepositoryAcquisition.executionRequest(tasks,store,index,digest,inputs.getJSONObject("entry"),inputs.get("input"));

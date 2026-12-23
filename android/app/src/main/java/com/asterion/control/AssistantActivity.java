@@ -2385,6 +2385,7 @@ public final class AssistantActivity extends Activity {
                     JSONObject row=observed.optJSONObject(i);if(row==null)continue;if(details.length()>0)details.append("\n\n");
                     details.append(row.optString("name")).append(": ").append(row.optString("status").replace('_',' '));
                     if(row.optBoolean("reviewable")){ready++;details.append(" · ").append(row.optString("reportedState"));}
+                    JSONObject focus=row.optJSONObject("objectiveFocus");if(focus!=null)details.append(" · ").append(focus.optInt("directEntryCount")).append(" source matches / ").append(focus.optInt("affectedEntryCount")).append(" affected entries");
                     if(row.optJSONObject("workflowLearning")!=null)learning=row.optJSONObject("workflowLearning");
                     JSONObject draft=row.optJSONObject("isolatedDraft");
                     if(draft!=null){

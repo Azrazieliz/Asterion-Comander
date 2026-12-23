@@ -953,6 +953,11 @@ public final class ControlCognitionRuntime {
         if(prior!=null){ControlReviewedWorkflowLearning.validateCurrent(tasks,cognition,prior.getJSONObject("request"));return id;}
         return submit(new JSONObject().put("id",id).put("objective","Acquire reusable engineering transition from actual source-disjoint Work receipts").put("request",request),false,false,true);
     }
+    String submitRepositoryFocusedMaintenance(String indexId,String digest,String objective,boolean prepareCandidate)throws Exception{
+        JSONObject request=ControlRepositoryAcquisition.maintenanceFocusRequest(tasks,cognition,indexId,digest,objective);
+        if(prepareCandidate)request.put("reviewedDraftContinuationAuthorized",true);
+        return submit(new JSONObject().put("objective",objective).put("request",request),false,true);
+    }
     String submitRepositoryMaintenance(String indexId,String digest)throws Exception{return submitRepositoryMaintenance(indexId,digest,false);}
     String submitRepositoryMaintenance(String indexId,String digest,boolean prepareCandidate)throws Exception{
         JSONObject request=ControlRepositoryAcquisition.maintenanceRequest(tasks,cognition,indexId,digest);

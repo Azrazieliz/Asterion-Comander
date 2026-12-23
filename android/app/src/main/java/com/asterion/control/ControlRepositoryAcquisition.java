@@ -143,6 +143,15 @@ final class ControlRepositoryAcquisition {
             .put("entry",new JSONObject(entry.toString())).put("input",input==null?JSONObject.NULL:input);
     }
     static JSONObject maintenanceRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest)throws Exception{return maintenanceRequest(tasks,store,indexId,digest,true);}
+    static JSONObject maintenanceFocusRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,String objective)throws Exception{
+        JSONObject parent=requireIndex(tasks,store,indexId,digest);JSONObject index=parent.getJSONObject("result");
+        ControlRepositoryFocus.Result focus=ControlRepositoryFocus.select(index,objective);
+        JSONObject request=maintenanceRequest(tasks,store,indexId,digest);
+        Set<String> admitted=new HashSet<>();JSONArray original=request.getJSONArray("entries");for(int i=0;i<original.length();i++)admitted.add(ControlCognitiveTasks.requestSha256(original.getJSONObject(i)));
+        JSONArray selected=focus.entries();for(int i=0;i<selected.length();i++)if(!admitted.contains(ControlCognitiveTasks.requestSha256(selected.getJSONObject(i))))throw new SecurityException("focused_entry_not_in_exact_repository");
+        return request.put("entries",new JSONArray(selected.toString())).put("repositoryObjectiveFocus",focus.report())
+            .put("repositoryFocusDigest",ControlCognitiveTasks.requestSha256(focus.report()));
+    }
     /** Assess/repair one exact mapped entry using original source-authored
      * contracts while retaining the entire selected repository's reference
      * context. This is the same maintenance engine, not a second repair path. */
@@ -692,6 +701,16 @@ final class ControlRepositoryAcquisition {
     static void validateCurrent(ControlCognitiveStore store,JSONObject request)throws Exception{
         if(!retained(request)||!Boolean.TRUE.equals(request.opt("ownerRepositoryPermission")))
             throw new SecurityException("Owner-admitted repository source selection required");
+        if(request.has("repositoryObjectiveFocus")||request.has("repositoryFocusDigest")){
+            JSONObject focus=request.getJSONObject("repositoryObjectiveFocus");
+            if(!"asterion.control.repository-objective-focus/1".equals(focus.opt("schema"))||!request.getString("retainedIndexDigest").equals(focus.opt("snapshotDigest"))||
+                !Boolean.FALSE.equals(focus.opt("publicationAuthorized"))||!ControlCognitiveTasks.requestSha256(focus).equals(request.opt("repositoryFocusDigest")))
+                throw new SecurityException("focused_repository_objective_changed");
+            JSONArray selected=request.getJSONArray("entries"),witnesses=focus.getJSONArray("witnesses");
+            if(selected.length()!=witnesses.length()||selected.length()!=focus.getInt("affectedEntryCount"))throw new SecurityException("focused_repository_entries_changed");
+            for(int i=0;i<selected.length();i++)if(!ControlCognitiveTasks.requestSha256(selected.getJSONObject(i)).equals(ControlCognitiveTasks.requestSha256(witnesses.getJSONObject(i).getJSONObject("entry"))))
+                throw new SecurityException("focused_repository_entry_identity_changed");
+        }
         JSONArray refs=request.getJSONArray("repositoryReferences");
         java.util.ArrayList<String> requested=new java.util.ArrayList<>();for(int i=0;i<refs.length();i++)requested.add(refs.getJSONObject(i).getString("sourceId"));
         JSONObject metadata=store.sourceMetadataFor(requested);

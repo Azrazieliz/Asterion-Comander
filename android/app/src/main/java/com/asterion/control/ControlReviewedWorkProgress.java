@@ -79,6 +79,10 @@ final class ControlReviewedWorkProgress {
             String id=row.getString("id"),label=request.optString("repositoryId","Reviewed repository")+" @ "+request.optString("repositoryRevision");
             JSONObject summary=new JSONObject().put("taskId",id).put("name",label).put("capability",capability.id())
                 .put("status",row.optString("status")).put("snapshotDigest",request.optString("retainedIndexDigest")).put("reviewable",false);
+            JSONObject focus=request.optJSONObject("repositoryObjectiveFocus");
+            if(focus!=null&&ControlCognitiveTasks.requestSha256(focus).equals(request.opt("repositoryFocusDigest"))){
+                summary.put("objectiveFocus",new JSONObject().put("objective",focus.getString("objective")).put("directEntryCount",focus.getInt("directEntryCount")).put("affectedEntryCount",focus.getInt("affectedEntryCount")));
+            }
             if(goal.has("snapshotDigest")){
                 JSONArray selected=new JSONArray(),pins=request.optJSONArray("reviewedPlannedRepositoryPins");
                 for(int j=0;pins!=null&&j<pins.length();j++){

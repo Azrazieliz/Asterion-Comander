@@ -478,7 +478,14 @@ public final class ControlRepositoryAcquisitionJniTest {
         JSONObject draftRequest=ControlReviewedLocalWork.request(draftPlan,lease.tasks(),lease.store(),lease.taskId(),lease.digest());
         JSONObject assessmentRequest=ControlReviewedLocalWork.request(assessPlan,lease.tasks(),lease.store(),lease.taskId(),lease.digest());
         check(draftRequest.getBoolean("reviewedDraftContinuationAuthorized")&&!assessmentRequest.has("reviewedDraftContinuationAuthorized")&&ControlRepositoryEvidence.capabilityObservation(admission,draftPlan,"{}")!=null,"Explicit isolated correction capability was not admitted or ordinary assessment acquired extra authority");
-        String workId=runtime.submitRepositoryMaintenance(index,digest,true);JSONObject result=await(work,workId).getJSONObject("result");
+        JSONObject focusedPlan=new JSONObject().put("kind","local-work").put("capability","repository.prepare_focused_draft").put("inputs",new JSONObject().put("objective","badge correction"));
+        JSONObject focused=ControlReviewedLocalWork.request(focusedPlan,lease.tasks(),lease.store(),lease.taskId(),lease.digest());
+        JSONArray selected=focused.getJSONArray("entries");boolean selectedBadge=false,selectedCaller=false,unrelated=false;
+        for(int i=0;i<selected.length();i++){String chosen=selected.getJSONObject(i).getString("symbol");selectedBadge|="badge".equals(chosen);selectedCaller|="wrapper".equals(chosen);unrelated|="reference".equals(chosen);}
+        check(selectedBadge&&selectedCaller&&!unrelated&&focused.getBoolean("reviewedDraftContinuationAuthorized")&&focused.getJSONObject("repositoryObjectiveFocus").getInt("directEntryCount")==1,
+            "Objective did not recover the actual source and transitive caller, or silently included unrelated reference work: "+selected);
+        check(ControlRepositoryEvidence.capabilityObservation(admission,focusedPlan,focusedPlan.getJSONObject("inputs").toString())!=null,"Actual reviewed source did not admit its focused isolated correction capability");
+        String workId=runtime.submitRepositoryFocusedMaintenance(index,digest,"badge correction",true);JSONObject result=await(work,workId).getJSONObject("result");
         check("maintenance-assessment-completed".equals(result.opt("state"))&&!result.getBoolean("publicationAuthorized"),"Actual Kotlin maintenance did not settle without publication");
         JSONObject target=null;JSONArray rows=result.getJSONArray("entries");for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);if("badge".equals(row.getJSONObject("entry").opt("symbol")))target=row;}
         check(target!=null&&"revision-proposed-and-assessed".equals(target.opt("state")),"Actual Kotlin source repair did not construct and assess revised original bytes: "+target);
