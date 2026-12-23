@@ -191,7 +191,7 @@ fn has_explicit_alias(s:&Interaction,index:Option<&semantic::BaseFactIndex>,surf
 /// Unique actual alias, with its original attributed witness. It can bind
 /// one entity even when another lexical role (such as a relation) is still
 /// unknown. Do not search unrelated entities and pretend the alias is absent.
-fn unique_source_alias(s:&Interaction,index:Option<&semantic::BaseFactIndex>,surface:&str)->Result<Option<(Value,BTreeSet<String>,Vec<String>)>,String>{
+pub(super) fn unique_source_alias(s:&Interaction,index:Option<&semantic::BaseFactIndex>,surface:&str)->Result<Option<(Value,BTreeSet<String>,Vec<String>)>,String>{
     let mut targets=BTreeSet::new();
     for i in alias_rows(s,index,surface)?{
         let fact=&s.knowledge.bases[i];

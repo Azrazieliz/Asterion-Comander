@@ -5,7 +5,8 @@ use super::*;
 #[derive(Clone)]struct Rendered{ty:Ty,text:String}
 impl Rendered{fn expect(self,ty:Ty)->Result<String,String>{if ty.accepts(&self.ty){Ok(self.text)}else{Err("E_TYPE: Kotlin reconstruction value type mismatch".into())}}}
 fn kotlin_string(value:&str)->Result<String,String>{let mut out=String::from("\"");for c in value.chars(){match c{'"'=>out.push_str("\\\""),'\\'=>out.push_str("\\\\"),'$'=>out.push_str("\\$"),'\n'=>out.push_str("\\n"),'\r'=>out.push_str("\\r"),'\t'=>out.push_str("\\t"),'\x08'=>out.push_str("\\b"),c if c.is_control()=>return Err(UNSUPPORTED.into()),_=>out.push(c)}}out.push('"');Ok(out)}
-struct Emitter<'a>{program:&'a Value,original:&'a Value,entry:&'a Value,params:BTreeMap<String,Ty>,stack:BTreeSet<String>,prefix:String,serial:u64}
+struct NewRoute{qualified:String,types:Vec<Ty>,result:Ty,function:Value}
+struct Emitter<'a>{program:&'a Value,original:&'a Value,entry:&'a Value,new_routes:Option<&'a BTreeMap<String,NewRoute>>,new_records:&'a [Ty],params:BTreeMap<String,Ty>,stack:BTreeSet<String>,prefix:String,serial:u64}
 fn wrapped(node:&Value)->Option<&Value>{
     if node["op"]!="let"{return None;}let bindings=node["bindings"].as_array()?;if bindings.len()!=1{return None;}
     let id=bindings[0]["name"].as_str()?;let value=&bindings[0]["value"];
@@ -23,6 +24,13 @@ impl Emitter<'_>{
     fn input(&self,node:&Value)->Result<Rendered,String>{let path=nonempty(node,"path")?;let name=path.strip_prefix('/').filter(|v|!v.contains('/')).ok_or(UNSUPPORTED)?;
         let ty=self.params.get(name).cloned().ok_or("E_SCOPE: Kotlin original parameter binding changed")?;Ok(Rendered{ty,text:name.into()})}
     fn source_helper(&self,name:&str,args:&[Rendered])->Result<Option<Rendered>,String>{
+        if let Some(route)=self.new_routes.and_then(|routes|routes.get(name)){
+            if self.program["functions"].get(name)!=Some(&route.function)||route.types.len()!=args.len()||
+                !route.types.iter().zip(args).all(|(expected,provided)|expected.accepts(&provided.ty)){
+                return Err("E_SCOPE: new Kotlin source dependency does not match the independently linked function".into());
+            }
+            return Ok(Some(Rendered{ty:route.result.clone(),text:format!("{}({})",route.qualified,args.iter().map(|value|value.text.as_str()).collect::<Vec<_>>().join(", "))}));
+        }
         if self.original["program"]["functions"].get(name)!=self.program["functions"].get(name){return Ok(None);}
         let Some(symbol)=self.original["resolvedSymbols"].as_array().into_iter().flatten().find(|row|row["qualifiedSymbol"]==name)else{return Ok(None);};
         if symbol["path"]==self.entry["path"]&&symbol["symbol"]==self.entry["symbol"]&&symbol["parameterTypes"]==self.entry["parameterTypes"]{return Ok(None);}
@@ -87,8 +95,9 @@ impl Emitter<'_>{
                 let fields=node["fields"].as_object().ok_or(UNSUPPORTED)?;
                 let mut values=BTreeMap::new();for(name,child)in fields{values.insert(name.clone(),self.expr(child,env,depth+1)?);}
                 let mut candidates=vec![];
-                for row in self.original["recordDeclarations"].as_array().into_iter().flatten(){
-                    let ty:Ty=serde_json::from_value(row["type"].clone()).map_err(|_|UNSUPPORTED)?;
+                let mut records=self.original["recordDeclarations"].as_array().into_iter().flatten().map(|row|serde_json::from_value::<Ty>(row["type"].clone()).map_err(|_|UNSUPPORTED)).collect::<Result<Vec<_>,_>>()?;
+                for ty in self.new_records{if !records.contains(ty){records.push(ty.clone());}}
+                for ty in records{
                     let Ty::Record{qualified,fields}=&ty else{continue;};
                     if fields.len()!=values.len()||fields.iter().any(|(name,ty)|!values.get(name).is_some_and(|v|ty.accepts(&v.ty))){continue;}
                     // Only already-bound values can be reordered without changing eager evaluation.
@@ -130,7 +139,7 @@ pub(crate) fn emit(binding:&Value,source:&str,program_value:&Value,original:&Val
     let before=source.get(start..end).ok_or("E_SOURCE: Kotlin exact original body span")?;if before!=binding["originalBody"].as_str().unwrap_or(""){return Err("E_REVISION: original Kotlin body changed".into());}
     let params=binding["parameters"].as_array().ok_or(UNSUPPORTED)?.iter().map(|p|Ok((nonempty(p,"name")?,binding["resolvedValueTypes"]["parameters"].get(nonempty(p,"name")?).cloned().and_then(|ty|serde_json::from_value(ty).ok()).or_else(||p["type"].as_str().and_then(Ty::parse)).ok_or(UNSUPPORTED)?))).collect::<Result<BTreeMap<_,_>,String>>()?;
     let result=binding["resolvedValueTypes"].get("return").cloned().and_then(|ty|serde_json::from_value(ty).ok()).or_else(||binding["returnType"].as_str().and_then(Ty::parse)).ok_or(UNSUPPORTED)?;let mut prefix="__asterion_kotlin_value_".to_owned();while source.contains(&prefix){prefix.push('_');}
-    let mut emitter=Emitter{program:program_value,original,entry,params,stack:BTreeSet::new(),prefix,serial:0};let mut root=&program_value["body"];let mut root_env=BTreeMap::new();
+    let mut emitter=Emitter{program:program_value,original,entry,new_routes:None,new_records:&[],params,stack:BTreeSet::new(),prefix,serial:0};let mut root=&program_value["body"];let mut root_env=BTreeMap::new();
     // A linked original entry is represented by an owned function wrapper.
     // Reconstruct its exact body under the original named input bindings
     // rather than treating statement-valued source as an arbitrary inline call.
@@ -156,4 +165,132 @@ pub(crate) fn emit(binding:&Value,source:&str,program_value:&Value,original:&Val
     };if !result.accepts(&ty){return Err("E_TYPE: Kotlin reconstructed return type differs from original".into());}
     let replacement=format!("{}{}{}",&source[..start],body,&source[end..]);
     Ok(json!({"state":"source-proposed","language":"kotlin","sourcePath":binding["sourcePath"],"entry":binding["entry"],"beforeSha256":sha,"afterSha256":asterion_store::persistence::hash(replacement.as_bytes()),"replacementSource":replacement,"patch":{"startByte":start,"endByte":end,"before":before,"after":body},"nativeAuthoredSource":true,"helperInsertion":null,"programDigest":digest("control.engineering.source",program_value)?,"retainedSignature":binding["signature"],"importsAdded":false,"written":false,"publicationAuthorized":false,"verificationRequired":["relink exact revised Kotlin source and original owned call routes","independent behavioral replay","original downstream source retention"],"generalKotlinEngineeringQualified":false}))
+}
+
+fn identifier(value:&str)->bool{
+    !value.is_empty()&&value.chars().enumerate().all(|(i,c)|if i==0{c.is_alphabetic()||c=='_'}else{c.is_alphanumeric()||c=='_'})&&
+        !matches!(value,"as"|"break"|"class"|"continue"|"do"|"else"|"false"|"for"|"fun"|"if"|"in"|"interface"|"is"|"null"|"object"|"package"|"return"|"super"|"this"|"throw"|"true"|"try"|"typealias"|"typeof"|"val"|"var"|"when"|"while")
+}
+fn qualified(value:&str)->bool{!value.is_empty()&&value.split('.').all(identifier)}
+fn title(name:&str)->String{let mut chars=name.chars();chars.next().map(|first|first.to_uppercase().collect::<String>()+chars.as_str()).unwrap_or_default()}
+fn infer_ty(values:&[&Value],package:&str,name:&str,records:&mut BTreeMap<String,Ty>)->Result<Ty,String>{
+    if values.is_empty(){return Err("E_EVIDENCE: additional original behavior examples needed to infer an empty value domain".into());}
+    let present=values.iter().copied().filter(|v|!v.is_null()).collect::<Vec<_>>();
+    if present.is_empty(){return Ok(Ty::Null);}
+    if present.len()!=values.len(){return Ok(infer_ty(&present,package,name,records)?.nullable());}
+    if present.iter().all(|v|v.is_boolean()){return Ok(Ty::Boolean);}
+    if present.iter().all(|v|v.is_string()){return Ok(Ty::String);}
+    if present.iter().all(|v|v.as_i64().is_some_and(|n|i32::try_from(n).is_ok())){return Ok(Ty::Int);}
+    if present.iter().all(|v|v.is_array()){
+        let items=present.iter().flat_map(|v|v.as_array().unwrap().iter()).collect::<Vec<_>>();
+        return Ok(Ty::List(Box::new(infer_ty(&items,package,&format!("{name}Item"),records)?)));
+    }
+    if present.iter().all(|v|v.is_object()){
+        let first=present[0].as_object().unwrap();let keys=first.keys().collect::<BTreeSet<_>>();
+        if present.iter().any(|v|v.as_object().unwrap().keys().collect::<BTreeSet<_>>()!=keys){
+            return Err("E_EVIDENCE: differing original record fields require an explicit product data contract".into());
+        }
+        let mut fields=vec![];for key in first.keys(){if !identifier(key){return Err("E_EVIDENCE: original record field requires an explicit Kotlin name mapping".into());}
+            let values=present.iter().map(|v|&v[key]).collect::<Vec<_>>();
+            fields.push((key.clone(),infer_ty(&values,package,&format!("{name}{}",title(key)),records)?));
+        }
+        let qualified=if package.is_empty(){name.into()}else{format!("{package}.{name}")};
+        let ty=Ty::Record{qualified:qualified.clone(),fields};
+        if let Some(old)=records.insert(qualified,ty.clone()){if old!=ty{return Err("E_EVIDENCE: conflicting inferred new data contract".into());}}
+        return Ok(ty);
+    }
+    Err("E_EVIDENCE: original examples disagree on native Kotlin value type".into())
+}
+/// Induce a new pure Kotlin interface and nominal data record architecture
+/// from the original owner-approved FIT behavior examples. Independent
+/// evaluation inputs and outputs must not enter this inference.
+pub(crate) fn infer_new_declaration(path:&str,package:&str,function:&str,fit:&[Value])->Result<Value,String>{
+    if !canonical(path)||!path.ends_with(".kt")||(!package.is_empty()&&!qualified(package))||!identifier(function)||fit.is_empty(){return Err("E_SOURCE: new Kotlin product component identity".into());}
+    if fit.iter().any(|row|row["partition"]!="fit"||!row["input"].is_object()||row.get("output").is_none()){return Err("E_SCOPE: original fit behavior interfaces only".into());}
+    let first=fit[0]["input"].as_object().unwrap();let keys=first.keys().collect::<BTreeSet<_>>();
+    if fit.iter().any(|row|row["input"].as_object().unwrap().keys().collect::<BTreeSet<_>>()!=keys){return Err("E_EVIDENCE: new component input fields differ across original observations".into());}
+    let mut records=BTreeMap::new();let mut parameters=vec![];let prefix=title(function);
+    for key in first.keys(){if !identifier(key){return Err("E_SOURCE: new Kotlin input field requires an explicit identifier".into());}
+        let values=fit.iter().map(|row|&row["input"][key]).collect::<Vec<_>>();
+        let ty=infer_ty(&values,package,&format!("{prefix}{}",title(key)),&mut records)?;
+        parameters.push(json!({"name":key,"type":ty.name()}));
+    }
+    let output=fit.iter().map(|row|&row["output"]).collect::<Vec<_>>();
+    let result=infer_ty(&output,package,&format!("{prefix}Result"),&mut records)?;
+    Ok(json!({"schema":"asterion.control.kotlin-new-value-declaration/1","path":path,"package":package,"name":function,
+        "parameters":parameters,"returnType":result.name(),"dataClasses":records.into_values().map(|ty|json!({"type":ty})).collect::<Vec<_>>(),
+        "contractBasis":"original fitting value shapes only","independentEvaluationUsedForInference":false,"publicationAuthorized":false}))
+}
+fn new_type(name:&str,records:&BTreeMap<String,Ty>,namespace:&str)->Result<Ty,String>{
+    fn resolve(ty:Ty,records:&BTreeMap<String,Ty>,namespace:&str)->Result<Ty,String>{
+        Ok(match ty{Ty::Nullable(inner)=>resolve(*inner,records,namespace)?.nullable(),Ty::List(inner)=>Ty::List(Box::new(resolve(*inner,records,namespace)?)),
+            Ty::Named(name)=>{if let Some(value)=records.get(&name){value.clone()}else{let qualified=if namespace.is_empty(){name}else{format!("{namespace}.{name}")};records.get(&qualified).cloned().ok_or("E_SOURCE: new Kotlin named value contract not declared or imported")?}},other=>other})
+    }
+    resolve(Ty::parse_declared(name).ok_or("E_TYPE: new Kotlin value type")?,records,namespace)
+}
+/// Emit a genuinely NEW Kotlin declaration from a native constructed typed
+/// program, not a fictional old source patch. The same source compiler
+/// renders expressions and lexical bindings. Owned dependencies are actual
+/// previously linked original or newly verified source declarations.
+pub(crate) fn emit_new(declaration:&Value,program_value:&Value,linked_dependencies:&[Value])->Result<Value,String>{
+    if declaration["schema"]!="asterion.control.kotlin-new-value-declaration/1"{return Err("E_SOURCE: new Kotlin declaration schema".into());}
+    let path=nonempty(declaration,"path")?;let package=declaration["package"].as_str().ok_or("E_SOURCE: new Kotlin package")?;
+    let function=nonempty(declaration,"name")?;
+    if !canonical(&path)||!path.ends_with(".kt")||(!package.is_empty()&&!qualified(package))||!identifier(&function){return Err("E_SOURCE: canonical new Kotlin source identity".into());}
+    let mut records=BTreeMap::<String,Ty>::new();let mut new_records=vec![];
+    for row in declaration["dataClasses"].as_array().into_iter().flatten(){
+        let ty:Ty=serde_json::from_value(row["type"].clone()).map_err(|e|e.to_string())?;
+        let Ty::Record{qualified:record,fields}=&ty else{return Err("E_TYPE: new Kotlin data-class contract".into());};
+        let local=record.rsplit('.').next().unwrap_or("");let expected=if package.is_empty(){local.to_owned()}else{format!("{package}.{local}")};
+        if *record!=expected||!identifier(local)||fields.is_empty()||fields.iter().any(|(name,ty)|!identifier(name)||ty.unresolved_named())||
+            records.insert(record.clone(),ty.clone()).is_some(){return Err("E_SOURCE: invalid new Kotlin data-class identity".into());}
+        new_records.push(ty);
+    }
+    for dependency in linked_dependencies{for row in dependency["recordDeclarations"].as_array().into_iter().flatten(){
+        let ty:Ty=serde_json::from_value(row["type"].clone()).map_err(|e|e.to_string())?;let Ty::Record{qualified,..}=&ty else{continue;};
+        if let Some(old)=records.get(qualified){if old!=&ty{return Err("E_SOURCE: distinct owned Kotlin record identities conflict".into());}}
+        else{records.insert(qualified.clone(),ty);}
+    }}
+    let compiler_records=records.values().cloned().collect::<Vec<_>>();
+    let parameters=declaration["parameters"].as_array().ok_or("E_SOURCE: declared new Kotlin parameters")?;
+    let mut params=BTreeMap::new();let mut written=vec![];
+    for parameter in parameters{let name=nonempty(parameter,"name")?;let ty=new_type(parameter["type"].as_str().ok_or("E_TYPE: new declaration parameter type")?,&records,package)?;
+        if !identifier(&name)||params.insert(name.clone(),ty.clone()).is_some(){return Err("E_SOURCE: duplicate or invalid new Kotlin parameter".into());}
+        written.push(format!("{name}: {}",ty.name()));
+    }
+    let expected=new_type(declaration["returnType"].as_str().ok_or("E_TYPE: new declaration return type")?,&records,package)?;
+    let mut routes=BTreeMap::new();
+    for dependency in linked_dependencies{
+        if dependency["state"]!="linked"||dependency["entry"]["language"]!="kotlin"||dependency["programDigest"]!=digest("control.engineering.source",&dependency["program"])?||
+            dependency["ambientModuleCodeExecuted"]!=false{return Err("E_EVIDENCE: exact linked Kotlin dependency required for new source".into());}
+        for symbol in dependency["resolvedSymbols"].as_array().into_iter().flatten(){
+            let name=nonempty(symbol,"qualifiedSymbol")?;
+            let Some(body)=dependency["program"]["functions"].get(&name)else{continue;};
+            if program_value["functions"].get(&name)!=Some(body){continue;}
+            let package=symbol["package"].as_str().ok_or("E_SOURCE: linked Kotlin package")?;
+            let symbol_name=nonempty(symbol,"symbol")?;
+            let route=if package.is_empty(){symbol_name}else{format!("{package}.{symbol_name}")};
+            if !qualified(&route){return Err("E_SOURCE: linked Kotlin route identity".into());}
+            let types=symbol["resolvedValueTypes"]["parameters"].as_array().ok_or("E_TYPE: owned dependency parameter types")?
+                .iter().map(|v|serde_json::from_value::<Ty>(v.clone()).map_err(|e|e.to_string())).collect::<Result<Vec<_>,_>>()?;
+            let result:Ty=serde_json::from_value(symbol["resolvedValueTypes"]["return"].clone()).map_err(|e|e.to_string())?;
+            if let Some(previous)=routes.get(&name){let previous:&NewRoute=previous;if previous.function!=*body||previous.qualified!=route{return Err("E_SOURCE: ambiguous new Kotlin dependency identity".into());}}
+            else{routes.insert(name,NewRoute{qualified:route,types,result,function:body.clone()});}
+        }
+    }
+    let original=Value::Null;let entry=json!({"language":"kotlin","path":path,"symbol":function,"parameterTypes":parameters.iter().map(|p|p["type"].clone()).collect::<Vec<_>>()});
+    let prefix="__asterion_new_value_".to_owned();if params.keys().any(|name|name.starts_with(&prefix)){return Err("E_SOURCE: new Kotlin generated name collision".into());}
+    let mut emitter=Emitter{program:program_value,original:&original,entry:&entry,new_routes:Some(&routes),new_records:&compiler_records,params,stack:BTreeSet::new(),prefix,serial:0};
+    let mut body=String::from("{ ");let actual=emitter.sequence(&program_value["body"],BTreeMap::new(),&mut body,true,0)?;body.push_str(" }");
+    if !expected.accepts(&actual){return Err("E_TYPE: native constructed program differs from reviewed new Kotlin return type".into());}
+    let mut source=String::new();if !package.is_empty(){source.push_str(&format!("package {package}\n\n"));}
+    for ty in &new_records{let Ty::Record{qualified,fields}=ty else{continue;};let name=qualified.rsplit('.').next().unwrap_or("");
+        source.push_str(&format!("data class {name}({})\n\n",fields.iter().map(|(field,ty)|format!("val {field}: {}",ty.name())).collect::<Vec<_>>().join(", ")));
+    }
+    source.push_str(&format!("fun {function}({}): {} {body}\n",written.join(", "),expected.name()));
+    Ok(json!({"schema":"asterion.control.new-source-candidate/1","state":"new-source-proposed","language":"kotlin","path":path,
+        "package":package,"entry":entry,"source":source,"sha256":asterion_store::persistence::hash(source.as_bytes()),
+        "nativeAuthoredSource":true,"originalSourceModified":false,"programDigest":digest("control.engineering.source",program_value)?,
+        "linkedDependencyRoutes":routes.iter().map(|(name,route)|json!({"nativeSymbol":name,"qualifiedKotlinRoute":route.qualified})).collect::<Vec<_>>(),
+        "publicationAuthorized":false,"verified":false}))
 }

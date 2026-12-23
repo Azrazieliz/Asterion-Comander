@@ -1,0 +1,210 @@
+//! Source-grounded construction of NEW multi-file Kotlin components.
+//! Product requirements, reviewed architecture, fit examples, candidate
+//! selection, and independently held final behavior are distinct. Reuse
+//! the existing native acquisition/search/compiler/linker/evaluator, rather
+//! than writing a second engineering engine or fake original source.
+use super::{digest,nonempty,required,repository,grammar,search,evaluation,observations,resident_bytes,include_parent_memory};
+use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
+const SCHEMA:&str="asterion.control.new-product-construction-cursor/1";
+fn arr<'a>(v:&'a Value,k:&str)->Result<&'a Vec<Value>,String>{v[k].as_array().ok_or_else(||format!("E_PRODUCT: {k} array"))}
+fn path_ok(path:&str)->bool{!path.is_empty()&&!path.starts_with('/')&&!path.contains('\\')&&path.ends_with(".kt")&&!path.chars().any(char::is_control)&&path.split('/').all(|p|!p.is_empty()&&p!="."&&p!="..")}
+fn raw(text:&str)->String{asterion_store::persistence::hash(text.as_bytes())}
+fn validate_snapshot(snapshot:&Value)->Result<(),String>{
+    nonempty(snapshot,"repositoryId")?;nonempty(snapshot,"revision")?;let mut paths=BTreeSet::new();
+    for file in arr(snapshot,"files")?{let path=nonempty(file,"path")?;if path.starts_with('/')||path.contains('\\')||path.split('/').any(|p|p.is_empty()||p=="."||p=="..")||!paths.insert(path){return Err("E_PRODUCT: distinct canonical original source paths".into());}
+        let source=file["source"].as_str().ok_or("E_PRODUCT: original source text")?;if file.get("sha256").is_some_and(|pin|pin!=&json!(raw(source))){return Err("E_REVISION: original product source bytes changed".into());}
+    }Ok(())
+}
+/// Architecture proposal: infer actual value interfaces and nominal record
+/// types from fit examples, retain requirement wording and explicit source
+/// dependency graph. This is not a claim that the original ideas are
+/// already fully understood or that any files have been created.
+pub(super) fn design(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let original=nonempty(q,"originalObjective")?;let base=required(q,"snapshot")?;validate_snapshot(base)?;
+    if let Some(reference)=q.get("referenceSnapshot"){validate_snapshot(reference)?;}
+    let mut requirements=BTreeMap::<String,Value>::new();let mut constraints=BTreeSet::new();
+    for row in arr(q,"requirements")?{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: product requirements".into());}
+        let id=nonempty(row,"id")?;let source=nonempty(row,"sourceRoot")?;let text=nonempty(row,"text")?;
+        let span=row["sourceSpan"].as_array().filter(|v|v.len()==2).ok_or("E_PRODUCT: exact original requirement span")?;
+        let a=span[0].as_u64().and_then(|v|usize::try_from(v).ok()).ok_or("E_PRODUCT: source start")?;
+        let b=span[1].as_u64().and_then(|v|usize::try_from(v).ok()).ok_or("E_PRODUCT: source end")?;
+        if original.get(a..b)!=Some(text.as_str())||requirements.contains_key(&id){return Err("E_PRODUCT: original requirement changed or repeated".into());}
+        if row["kind"]=="constraint"{constraints.insert(id.clone());}else if row["kind"]!="responsibility"{return Err("E_PRODUCT: responsibility or constraint required".into());}
+        requirements.insert(id,json!({"id":row["id"],"sourceRoot":source,"sourceSpan":[a,b],"text":text,"kind":row["kind"]}));
+    }
+    if requirements.is_empty(){return Err("E_PRODUCT: original requirement evidence".into());}
+    let mut paths=base["files"].as_array().unwrap().iter().filter_map(|row|row["path"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+    let mut prior=BTreeMap::<String,String>::new();let mut coverage=constraints.clone();let mut graph=vec![];let mut declarations=vec![];
+    let(mut fitted,mut selected,mut evaluated)=(BTreeSet::new(),BTreeSet::new(),BTreeSet::new());
+    for component in arr(q,"components")?{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: product component design".into());}
+        let id=nonempty(component,"id")?;let path=nonempty(component,"path")?;let name=nonempty(component,"name")?;let package=component["package"].as_str().ok_or("E_PRODUCT: approved package")?;
+        if !path_ok(&path)||paths.contains(&path)||prior.contains_key(&id){return Err("E_PRODUCT: new component must use a distinct original-absent Kotlin file".into());}
+        let mapped=arr(component,"requirementIds")?.iter().map(|row|row.as_str().filter(|id|requirements.contains_key(*id)).map(str::to_owned).ok_or("E_PRODUCT: component lacks original requirement identity")).collect::<Result<BTreeSet<_>,_>>()?;
+        if mapped.is_empty(){return Err("E_PRODUCT: component without original responsibility".into());}coverage.extend(mapped.iter().cloned());
+        let fit=arr(component,"fit")?;let selection=arr(component,"selection")?;let final_cases=arr(component,"evaluation")?;
+        if fit.is_empty()||selection.is_empty()||final_cases.is_empty(){return Err("E_EVIDENCE: original fit, separate candidate selection, separate final component assessment required".into());}
+        for row in observations(&json!(fit),true)?{fitted.insert(row.source_root);}
+        for row in observations(&json!(selection),false)?{if row.partition=="fit"{return Err("E_SCOPE: product selection cannot contain fitting cases".into());}selected.insert(row.source_root);}
+        for row in observations(&json!(final_cases),false)?{if row.partition=="fit"{return Err("E_SCOPE: final product assessment cannot contain fitting cases".into());}evaluated.insert(row.source_root);}
+        let declaration=if let Some(value)=component.get("declaration"){if value["path"]!=path||value["name"]!=name||value["package"]!=package{return Err("E_PRODUCT: explicit reviewed declaration identity changed".into());}value.clone()}
+            else{crate::reasoning::source::kotlin::infer_new_declaration(&path,package,&name,fit)?};
+        let refs=arr(component,"references")?;if refs.is_empty(){return Err("E_PRODUCT: original reusable source mechanisms for construction required".into());}
+        for reference in refs{let scope=nonempty(reference,"scope")?;let entry=required(reference,"entry")?;let ref_path=nonempty(entry,"path")?;
+            if !matches!(scope.as_str(),"base"|"reference"|"draft")||scope=="reference"&&q.get("referenceSnapshot").is_none(){return Err("E_SCOPE: product reference source ownership".into());}
+            if scope=="draft"{
+                let Some(dep)=prior.iter().find(|(_,p)|**p==ref_path).map(|(id,_)|id.clone())else{return Err("E_PRODUCT: new component dependency must already precede its consumer".into());};
+                graph.push(json!({"from":id,"dependsOn":dep,"sourcePath":ref_path,"dependencyKind":"new-component"}));
+            }else{graph.push(json!({"from":id,"sourcePath":ref_path,"dependencyKind":"original-source-mechanism","scope":scope}));}
+        }
+        paths.insert(path.clone());prior.insert(id.clone(),path);
+        declarations.push(json!({"component":id,"requirementIds":mapped,"declaration":declaration,"fitSourceCount":fit.len(),"selectionSourceCount":selection.len(),"finalSourceCount":final_cases.len(),"originalReferences":refs}));
+    }
+    if declarations.is_empty()||coverage.len()!=requirements.len(){return Err("E_PRODUCT: uncovered original product responsibilities".into());}
+    if !fitted.is_disjoint(&selected)||!fitted.is_disjoint(&evaluated)||!selected.is_disjoint(&evaluated){return Err("E_SCOPE: product fit, candidate selection and final evaluation source identities must be disjoint".into());}
+    let body=json!({"schema":"asterion.control.product-architecture-proposal/1","originalObjective":original,"requirements":requirements,"globalConstraints":constraints,
+        "baseSnapshotDigest":digest("control.product.original-snapshot",base)?,"referenceSnapshotDigest":q.get("referenceSnapshot").map(|v|digest("control.product.reference-snapshot",v)).transpose()?,
+        "components":declarations,"dependencyGraph":graph,"behaviorEvidenceDigest":digest("control.product.component-behaviors",&q["components"])?,
+        "ownerReviewRequired":true,"originalSourceModified":false,"publicationAuthorized":false,"generalArchitectureQualified":false});
+    Ok(json!({"design":body,"designDigest":digest("control.product.architecture",&body)?,"state":"architecture-proposed","canonicalWrite":false,"externalEffectsAuthorized":false}))
+}
+fn binding(q:&Value)->Result<String,String>{let mut original=q.clone();let obj=original.as_object_mut().ok_or("E_PRODUCT: construction request")?;obj.remove("grant");obj.remove("checkpoint");digest("control.product.construction-input",&original)}
+fn suspended(state:&Value,blocker:Value)->Result<Value,String>{Ok(json!({"state":"suspended","schema":"asterion.control.new-product-construction/1",
+    "checkpoint":{"state":state,"digest":digest("control.product.construction-cursor",state)?},"blocker":blocker,
+    "progress":{"component":state["index"],"stage":state["phase"],"completedComponents":state["generated"].as_array().map_or(0,Vec::len)},"objectiveComplete":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
+fn draft(q:&Value,s:&Value,extra:Option<&Value>)->Result<Value,String>{
+    let mut base=q["snapshot"].clone();let rows=base["files"].as_array_mut().ok_or("E_PRODUCT: original source snapshot")?;
+    let mut paths=rows.iter().filter_map(|row|row["path"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+    for file in s["generated"].as_array().ok_or("E_PRODUCT: generated source units")?.iter().map(|row|&row["source"]).chain(extra.into_iter()){
+        let path=nonempty(file,"path")?;let source=nonempty(file,"source")?;if !paths.insert(path.clone())||file["sha256"]!=raw(&source){return Err("E_REVISION: constructed source identity changed".into());}
+        rows.push(json!({"path":path,"source":source,"sha256":file["sha256"]}));
+    }
+    base["revision"]=json!(format!("constructed:{}",digest("control.product.isolated-source",&base["files"])?));Ok(base)
+}
+fn result(q:&Value,s:&Value,status:&str)->Result<Value,String>{Ok(json!({"schema":"asterion.control.new-product-construction/1","state":status,
+    "design":s["design"],"completedComponents":s["generated"],"finalAssessments":s["finalResults"],"isolatedSnapshot":draft(q,s,None)?,
+    "originalSnapshotModified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"generalEngineeringQualified":false,
+    "objectiveComplete":false,"complete":true}))}
+fn child_blocker(result:&Value,reserved:u64)->Value{let mut b=result.get("blocker").or_else(||result.get("reason")).cloned().unwrap_or(Value::Null);include_parent_memory(&mut b,reserved);b}
+fn phase(s:&mut Value,value:&str){s["phase"]=json!(value);if let Some(o)=s.as_object_mut(){o.remove("inner");}}
+fn cases<'a>(component:&'a Value,key:&str)->Result<&'a Value,String>{required(component,key)}
+fn reference_snapshot<'a>(q:&'a Value,scope:&str,current:&'a Value)->Result<&'a Value,String>{match scope{"base"=>required(q,"snapshot"),"reference"=>required(q,"referenceSnapshot"),"draft"=>Ok(current),_=>Err("E_SCOPE: product source reference".into())}}
+/// One renewable stage per invocation. Fit frontier, generated exact source,
+/// independent interpreter and final multi-component checks survive release.
+pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let pin=binding(q)?;
+    let mut state=if let Some(cursor)=q.get("checkpoint"){
+        let s=&cursor["state"];if cursor["digest"]!=digest("control.product.construction-cursor",s)?||s["binding"]!=pin||s["schema"]!=SCHEMA{return Err("E_REVISION: original product design or cursor changed".into());}s.clone()
+    }else{
+        let design=design(q,cancel)?;
+        if q["ownerApprovedDesign"]!=true||q["designDigest"]!=design["designDigest"]{return Err("E_SCOPE: exact reviewed product architecture required before construction".into());}
+        json!({"schema":SCHEMA,"binding":pin,"design":design["design"],"index":0,"phase":"references","referenceIndex":0,"corpus":[],"linkedDependencies":[],"generated":[],"finalResults":[],"rejections":[]})
+    };
+    if cancel.load(Ordering::Acquire){return suspended(&state,json!({"kind":"interrupted"}));}
+    let reserve=resident_bytes(q)?.saturating_mul(2).saturating_add(resident_bytes(&state)?.saturating_mul(2));
+    let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);let Some(available)=memory.checked_sub(reserve).filter(|v|*v>0)else{return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":reserve.saturating_add(1)}));};
+    let mut grant=q.get("grant").cloned().unwrap_or_else(||json!({}));grant["memoryBytes"]=json!(available);
+    let components=arr(q,"components")?;let index=state["index"].as_u64().ok_or("E_PRODUCT: component cursor")?as usize;
+    let stage=state["phase"].as_str().ok_or("E_PRODUCT: phase")?.to_owned();
+    if index>=components.len()&&!matches!(stage.as_str(),"final"|"final-candidate"){return Err("E_PRODUCT: component cursor outside approved architecture".into());}
+    let component=components.get(index);
+    let current=draft(q,&state,None)?;
+    let protected=components.iter().flat_map(|row|["selection","evaluation"].into_iter().flat_map(|key|row[key].as_array().into_iter().flatten())).filter_map(|row|row["sourceRoot"].as_str()).collect::<BTreeSet<_>>();
+    match stage.as_str(){
+        "references"=>{
+            let component=component.unwrap();let refs=arr(component,"references")?;let at=state["referenceIndex"].as_u64().ok_or("E_PRODUCT: reference cursor")?as usize;
+            if at>=refs.len(){phase(&mut state,"acquire");return suspended(&state,Value::Null);}
+            let reference=&refs[at];let scope=nonempty(reference,"scope")?;
+            let source=reference_snapshot(q,&scope,&current)?;
+            let linked=repository::import(&json!({"snapshot":source,"entry":reference["entry"],"grant":grant}),cancel)?;
+            let root=format!("repository-closure:{}",nonempty(&linked,"closureDigest")?);
+            let lineage=linked["sourceClosure"].as_array().into_iter().flatten().filter_map(|row|row["sourceSha256"].as_str()).map(|sha|format!("sha256:{sha}")).collect::<Vec<_>>();
+            if protected.contains(root.as_str())||lineage.iter().any(|source|protected.contains(source.as_str())){return Err("E_SCOPE: independently protected product assessment enters source acquisition".into());}
+            state["corpus"].as_array_mut().unwrap().push(json!({"sourceRoot":root,"sourceDigest":linked["programDigest"],"sourceLineage":lineage,"program":linked["program"]}));
+            // Only already present original or previously constructed source
+            // units can be emitted as source-owned calls in the new module.
+            if scope!="reference"{state["linkedDependencies"].as_array_mut().unwrap().push(linked);}
+            state["referenceIndex"]=json!(at+1);
+        },
+        "acquire"=>{
+            let request=if let Some(cp)=state.get("inner"){json!({"checkpoint":cp,"grant":grant})}else{json!({"corpus":state["corpus"],"start":"any","grant":grant})};
+            let r=grammar::acquire_grammar(&request,cancel)?;
+            if r["state"]!="acquired"{state["inner"]=r["checkpoint"].clone();return suspended(&state,child_blocker(&r,reserve));}
+            state["grammar"]=r["grammar"].clone();state["corpus"]=json!([]);phase(&mut state,"construct");
+        },
+        "construct"=>{
+            let component=component.unwrap();
+            let cursor=if let Some(c)=state.get("inner"){c.clone()}else{search::start_search(&json!({"operation":"cognition.engineering.construct","grammar":state["grammar"],"observations":component["fit"],"grant":grant}),false)?};
+            let r=search::resume_search(&cursor,&grant,cancel)?;
+            match r["state"].as_str(){
+                Some("candidate")=>{state["candidate"]=r["candidate"].clone();state["searchCursor"]=r["checkpoint"].clone();phase(&mut state,"emit");},
+                Some("suspended")=>{state["inner"]=r["checkpoint"].clone();return suspended(&state,child_blocker(&r,reserve));},
+                _=>{state["constructionFailure"]=r["reason"].clone();return result(q,&state,"construction-unresolved");}
+            }
+        },
+        "emit"=>{
+            let declaration=&state["design"]["components"][index]["declaration"];let candidate=state["candidate"].clone();
+            super::analysis::pure_closed(&candidate["program"])?;
+            match crate::reasoning::source::kotlin::emit_new(declaration,&candidate["program"],state["linkedDependencies"].as_array().unwrap()){
+                Ok(source)=>{state["proposed"]=source;phase(&mut state,"link");},
+                Err(error) if error.starts_with("E_UNSUPPORTED")||error.starts_with("E_TYPE")||error.starts_with("E_SCOPE")=>{
+                    state["rejections"].as_array_mut().unwrap().push(json!({"component":index,"programDigest":candidate["programDigest"],"reason":error}));
+                    phase(&mut state,"construct");let cursor=state["searchCursor"].take();state["inner"]=cursor;
+                },
+                Err(error)=>return Err(error),
+            }
+        },
+        "link"=>{
+            let proposed=state["proposed"].clone();let candidate_snapshot=draft(q,&state,Some(&proposed))?;
+            match repository::import(&json!({"snapshot":candidate_snapshot,"entry":proposed["entry"],"grant":grant}),cancel){
+                Ok(linked)=>{state["linked"]=linked;phase(&mut state,"select");},
+                Err(error) if error.starts_with("E_UNSUPPORTED")||error.starts_with("E_TYPE")||error.starts_with("E_SCOPE")||error.starts_with("E_SOURCE")=>{
+                    let program_digest=state["candidate"]["programDigest"].clone();state["rejections"].as_array_mut().unwrap().push(json!({"component":index,"programDigest":program_digest,"reason":error}));
+                    phase(&mut state,"construct");let cursor=state["searchCursor"].take();state["inner"]=cursor;
+                },
+                Err(error)=>return Err(error),
+            }
+        },
+        "select"=>{
+            let component=component.unwrap();let roots=state["candidate"]["trainingRoots"].clone();
+            let cursor=if let Some(c)=state.get("inner"){c.clone()}else{evaluation::start_evaluation(&json!({"program":state["linked"]["program"],"cases":cases(component,"selection")?,"trainingRoots":roots}))?};
+            let r=evaluation::resume_evaluation(&cursor,&grant,cancel)?;
+            if r["state"]=="suspended"{state["inner"]=r["checkpoint"].clone();return suspended(&state,child_blocker(&r,reserve));}
+            if r["state"]!="evaluated"||r["passed"]!=true{
+                let program_digest=state["candidate"]["programDigest"].clone();state["rejections"].as_array_mut().unwrap().push(json!({"component":index,"programDigest":program_digest,"reason":"candidate source did not pass separate selection"}));
+                phase(&mut state,"construct");let cursor=state["searchCursor"].take();state["inner"]=cursor;return suspended(&state,Value::Null);
+            }
+            let generated=json!({"component":component["id"],"source":state["proposed"],"candidateProgram":state["candidate"]["program"],"trainingRoots":roots,
+                "linkedProgramDigest":state["linked"]["programDigest"],"selectionReceipt":r,"independentFinalEvaluationPending":true});
+            state["generated"].as_array_mut().unwrap().push(generated);
+            let next=index+1;state["index"]=json!(next);state["referenceIndex"]=json!(0);state["corpus"]=json!([]);state["linkedDependencies"]=json!([]);
+            for key in ["candidate","proposed","linked","grammar","searchCursor"]{state.as_object_mut().unwrap().remove(key);}
+            if next>=components.len(){state["index"]=json!(0);phase(&mut state,"final-candidate");}else{phase(&mut state,"references");}
+        },
+        "final-candidate"=>{
+            if index>=components.len(){return result(q,&state,"new-components-independently-assessed");}
+            let component=component.unwrap();let generated=state["generated"][index].clone();
+            let cursor=if let Some(c)=state.get("inner"){c.clone()}else{evaluation::start_evaluation(&json!({"program":generated["candidateProgram"],"cases":cases(component,"evaluation")?,"trainingRoots":generated["trainingRoots"]}))?};
+            let r=evaluation::resume_evaluation(&cursor,&grant,cancel)?;
+            if r["state"]=="suspended"{state["inner"]=r["checkpoint"].clone();return suspended(&state,child_blocker(&r,reserve));}
+            state["finalCandidateReceipt"]=r.clone();
+            if r["state"]!="evaluated"||r["passed"]!=true{state["finalResults"].as_array_mut().unwrap().push(json!({"component":component["id"],"candidateReceipt":r}));return result(q,&state,"final-independent-component-assessment-failed");}
+            phase(&mut state,"final");
+        },
+        "final"=>{
+            if index>=components.len(){return result(q,&state,"new-components-independently-assessed");}
+            let component=component.unwrap();let generated=state["generated"][index].clone();let entry=&generated["source"]["entry"];
+            let cursor=if let Some(c)=state.get("inner"){c.clone()}else{
+                let linked=repository::import(&json!({"snapshot":current,"entry":entry,"grant":grant}),cancel)?;
+                state["finalLinkedDigest"]=linked["programDigest"].clone();
+                evaluation::start_evaluation(&json!({"program":linked["program"],"cases":cases(component,"evaluation")?,"trainingRoots":generated["trainingRoots"]}))?
+            };
+            let r=evaluation::resume_evaluation(&cursor,&grant,cancel)?;
+            if r["state"]=="suspended"{state["inner"]=r["checkpoint"].clone();return suspended(&state,child_blocker(&r,reserve));}
+            let final_record=json!({"component":component["id"],"linkedProgramDigest":state["finalLinkedDigest"],"candidateReceipt":state["finalCandidateReceipt"],"relinkedSourceReceipt":r});state["finalResults"].as_array_mut().unwrap().push(final_record);
+            if r["state"]!="evaluated"||r["passed"]!=true{return result(q,&state,"final-independent-component-assessment-failed");}
+            state["index"]=json!(index+1);phase(&mut state,"final-candidate");
+        },
+        _=>return Err("E_PRODUCT: unknown renewable product construction stage".into()),
+    }
+    suspended(&state,Value::Null)
+}

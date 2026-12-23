@@ -9,7 +9,7 @@ mod type_graph;
 mod records;
 pub(crate) use index::Index as KotlinSourceIndex;
 pub(crate) use contracts::scan as contract_cases;
-pub(crate) use emit::emit;
+pub(crate) use emit::{emit,emit_new,infer_new_declaration};
 use crate::cognition::engineering::{digest,program,analyze_program,nonempty,required,resident_bytes};
 use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};

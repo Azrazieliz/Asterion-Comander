@@ -618,11 +618,40 @@ public final class ControlRepositoryAcquisitionJniTest {
             !retained.getBoolean("canonicalModelActivationAuthorized")&&!retained.getString("originalSource").equals(retained.getString("confirmationSource")),
             "Retained semantic evidence lost original/confirmation provenance or claimed independent language qualification");
     }
+    /** Actual persistent ordinary Chat supervision, disjoint source
+     * confirmations and held passive construction. No supplied native JSON
+     * meaning, candidate frame or trusted correct answer enters the runtime. */
+    private static void sourceSemanticTransfer(ControlCognitionRuntime runtime)throws Exception{
+        String project="Native source transfer",chat="ordinary-source-transfer-chat";
+        JSONObject request=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project).put("conversation_id",chat).put("language","en");
+        String[][] cases={{"Control stores memory.","What is stored by Control?","store","control","memory"},{"Nexus preserves source.","What is preserved by Nexus?","preserve","nexus","source"},{"Astra reads Knowledge.","What is read by Astra?","read","astra","knowledge"}};
+        JSONObject latest=null;
+        for(int i=0;i<cases.length;i++){String[] row=cases[i];String key="source-transfer-"+i;
+            JSONObject statement=runtime.converse(new JSONObject(request.toString()).put("objectiveId",key+"-statement").put("requestId",key+"-statement").put("text",row[0]),()->false);
+            check("answered".equals(statement.opt("state"))&&Boolean.FALSE.equals(statement.getJSONObject("grounding").opt("worldEffectsExecuted")),"Original source statement not retained: "+statement.opt("blocker"));
+            JSONObject question=runtime.converse(new JSONObject(request.toString()).put("objectiveId",key+"-question").put("requestId",key+"-question").put("text",row[1]),()->false);
+            check("source-semantic-hypothesis".equals(question.getJSONObject("answers").opt("status")),"Previously ambiguous passive question did not produce source semantic candidates: "+question.opt("answers")+" / "+question.opt("blocker"));
+            JSONArray candidates=question.getJSONObject("context").getJSONObject("discourse").getJSONObject("pendingSourceSemanticHypothesis").getJSONObject("body").getJSONArray("choices");
+            int selected=0;for(int j=0;j<candidates.length();j++){JSONObject meaning=candidates.getJSONObject(j).getJSONObject("hypothesis").getJSONObject("meaningHypothesis");JSONArray atoms=meaning.getJSONArray("atoms");
+                JSONObject atom=atoms.getJSONObject(0);JSONArray args=atom.getJSONArray("arguments");if(row[2].equals(atom.opt("predicate"))&&row[3].equals(args.opt(0))&&args.optJSONObject(1)!=null&&"object".equals(args.getJSONObject(1).opt("var")))selected=j+1;}
+            check(selected>0,"Original-source candidate omitted intended role graph");
+            latest=runtime.converse(new JSONObject(request.toString()).put("objectiveId",key+"-confirmation").put("requestId",key+"-confirmation").put("text","option "+selected),()->false);
+            check("answered".equals(latest.opt("state"))&&row[4].equals(latest.getJSONObject("answers").getJSONArray("solutions").getJSONObject(0).getJSONObject("bindings").opt("object"))&&
+                Boolean.FALSE.equals(latest.getJSONObject("grounding").opt("worldEffectsExecuted")),"Confirmed passive question did not retrieve actual remembered owner statement: "+latest.opt("answers"));
+        }
+        JSONObject feedback=latest.getJSONObject("context").getJSONObject("nativeLearning").getJSONObject("sourceSemantic");
+        JSONObject assessment=feedback.getJSONObject("assessment"),candidate=feedback.getJSONObject("candidate");
+        check(feedback.getJSONObject("observations").length()==3&&assessment.getInt("fitConfirmedCount")==2&&!assessment.getBoolean("baselineExact")&&assessment.getBoolean("candidateExact")&&
+            assessment.getBoolean("independentTransferPassed")&&!assessment.getBoolean("candidateHeldParametersUpdated")&&!assessment.getBoolean("independentOriginalSurfaceReplay"),"Actual source learning did not independently improve its held passive semantic construction: "+assessment);
+        check(candidate.getJSONObject("independentSelection").getBoolean("independentTransferPassed")&&candidate.getString("revision").matches("[a-f0-9]{64}")&&
+            !assessment.getBoolean("canonicalWrite"),"Local independently assessed candidate was not retained without canonical replacement");
+    }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual Rust JNI library is unavailable");
         Security.addProvider(new ControlRuntimeNativeJniTest.TestProvider());
         Context context=new Context(Files.createTempDirectory("native-repository-index-").toFile());
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
+        if("1".equals(System.getenv("CONTROL_JNI_SOURCE_TRANSFER_ONLY"))){sourceSemanticTransfer(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","three source-confirmed questions, independent held semantic frame acquisition, and original remembered answers"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_JOINT_MEANING_ONLY"))){sourceSemanticQuestion(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","ordinary previously unparsed question to source-grounded meaning clarification and remembered evidence"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_GENERAL_OBJECTIVE_ONLY"))){retainedKotlinRepair(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","source-trained native structural-semantic objective to reviewed repository maintenance and isolated correction"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_PARAPHRASE_WORK_ONLY"))){retainedTypedGoalContinuation(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","owner confirmed ordinary wording pairs through retained native Work candidate qualification and reviewed Chat"));return;}

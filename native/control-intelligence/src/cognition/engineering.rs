@@ -22,6 +22,8 @@ mod repository_execution;
 mod repository_contracts;
 mod repository_maintenance;
 mod repository_assembly;
+mod repository_components;
+mod product_outline;
 pub(crate) mod repository_learning;
 pub(crate) mod repository_grounding;
 mod python_backend;
@@ -177,6 +179,9 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.repository.contracts" => repository_contracts::run(request,cancel),
         "cognition.engineering.repository.maintain" => repository_maintenance::run(request,cancel),
         "cognition.engineering.repository.assemble" => repository_assembly::run(request,cancel),
+        "cognition.engineering.product.outline" => product_outline::outline(request,cancel),
+        "cognition.engineering.product.design" => repository_components::design(request,cancel),
+        "cognition.engineering.product.construct" => repository_components::run(request,cancel),
         "cognition.engineering.python.emit" => python_source::emit(request),
         "cognition.engineering.python.scan" => python_scan::scan(request,cancel),
         "cognition.engineering.hygienize" => hygiene::propose(request),

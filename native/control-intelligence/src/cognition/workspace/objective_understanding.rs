@@ -43,7 +43,7 @@ pub(super) fn begin(s:&mut Interaction,reviewed_first:bool)->bool{
 pub(super) fn begin_reconsideration(s:&mut Interaction)->bool{
     if !s.objective_analysis_authorized||!s.objective_analysis.is_null()||!root_source(&s.source)||
         s.phase!="blocked"||s.blocker["kind"]!="expressive-knowledge"||s.answers["status"]!="unknown"||
-        s.meaning["act"]!="query"||s.meaning["composition"]!="relational-discourse/1"||
+        s.meaning["act"]!="query"||
         s.interpretations.as_array().is_some_and(|rows|rows.iter().any(|row|row["surfaceReplayed"]==true)){return false;}
     let prior=json!({"meaning":s.meaning,"interpretations":s.interpretations,"answers":s.answers,"blocker":s.blocker,"responses":s.responses,
         "responseMeanings":s.response_meanings,"responseIndex":s.response_index});
@@ -94,6 +94,38 @@ fn ready(analysis:&Value,catalog:&Value,text:&str)->Vec<Value>{
     }
     options
 }
+/// Prefer a source-backed read-only interpretation over a speculative
+/// repository operation when the owner's original is a direct question.
+fn likely_read_only_question(result:&Value)->bool{
+    result["structure"]["questionPunctuation"]==true&&
+        !result["structure"]["frames"].as_array().into_iter().flatten().any(|frame|frame["parent"]==0&&frame["directiveMorphology"]==true)
+}
+fn try_source_meaning(s:&mut Interaction,model:&control_language_structure::StructureModel,result:&Value,analyzer_memory:u64,reconsideration:Option<&Value>,cancel:&AtomicBool)->Result<bool,String>{
+    if matches!(s.language.as_str(),"en"|"auto")&&result["structure"]["sentenceRoots"].as_array().is_none_or(|rows|rows.len()==1) {
+        let required=model.semantic.as_ref().map_or(0,control_language_structure::morphology::required_bytes);
+        if required>analyzer_memory{return Err(format!("E_RESOURCE: native source morphology requires {required} bytes"));}
+        let bank=joint_meaning::bank(s,model)?;
+        let aliases=joint_meaning::source_aliases(s,&result["structure"],analyzer_memory,cancel)?;let admitted=s.learning.source_semantic.admitted();
+        match control_language_structure::meaning::interpret_graph_admitted(model,bank,&s.model,&s.text,&result["structure"],&result["semanticGraph"],&aliases,&admitted,analyzer_memory,cancel){
+            Ok(mut readings)=>{
+                if let Some(prior)=reconsideration{if let Some(rows)=readings["jointHypotheses"].as_array_mut(){
+                    // A plain missing-fact answer does not justify replacing
+                    // a reading that the new joint graph also ranks first.
+                    // Reconsider a different top source-supported reading,
+                    // or a literal question-role mistake, only with owner review.
+                    let best=rows.iter().filter(|row|row["ownerReviewablePartial"]==true||row["ownerConfirmable"]==true).filter_map(|row|row["jointScore"].as_i64()).max();
+                    let same=|row:&Value|row["meaningHypothesis"]["act"]==prior["meaning"]["act"]&&row["meaningHypothesis"]["atoms"]==prior["meaning"]["atoms"];
+                    if !has_question_role_confusion(prior,result)&&rows.iter().any(|row|row["jointScore"].as_i64()==best&&same(row)){rows.clear();}
+                    else{rows.retain(|row|!same(row));}
+                }}
+                s.objective_analysis["sourceSemanticHypotheses"]=readings.clone();if joint_meaning::offer(s,&readings)?{return Ok(true);}
+            },
+            Err(error) if error.starts_with("E_RESOURCE")=>{s.objective_analysis["sourceSemanticAdmission"]=json!({"state":"deferred","reason":"physical-memory-grant","detail":error});},
+            Err(error)=>return Err(error),
+        }
+    }
+    Ok(false)
+}
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
     let required=memory(s)?;let available=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
     if required>available{s.blocker=json!({"kind":"memory","minimumMemoryBytes":required,"requestBasis":"measured resident native structure component and original objective workspace"});return Ok(());}
@@ -109,6 +141,15 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     let old=s.objective_analysis.clone();
     if old["acquiredCompoundReceipt"].is_object(){result["priorAcquiredCompoundEvidence"]=old["acquiredCompoundReceipt"].clone();}
     s.objective_analysis=result.clone();experience(s,"language.general-objective-analysis",1,None,Value::Null);
+    let early_question=catalog.is_some()&&likely_read_only_question(&result);
+    if early_question{
+        match try_source_meaning(s,model,&result,analyzer_memory,reconsideration.as_ref(),cancel){
+            Ok(true)=>return Ok(()),Ok(false)=>{},Err(error) if error.starts_with("E_RESOURCE")=>{
+                let required=model.semantic.as_ref().map_or(0,control_language_structure::morphology::required_bytes);
+                if required>analyzer_memory{s.objective_analysis=old.clone();s.blocker=json!({"kind":"memory","minimumMemoryBytes":available.saturating_add(required-analyzer_memory).saturating_add(1<<20)});return Ok(());}
+            },Err(error)=>return Err(error),
+        }
+    }
     if let Some(catalog)=catalog{
         let options=ready(&result,&catalog,&s.text);
         if !options.is_empty(){
@@ -125,16 +166,13 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
             reject(s,"native-objective-confirmation",json!({"originalObjectivePreserved":true,"structureRevision":model.revision}));return Ok(());
         }
     }
-    // A broad structural graph can be wrong even when original lexical
-    // meanings remain available. Joint source-role inference proposes a
-    // read-only semantic reading from acquired original annotations, not
-    // a fabricated parse of the owner's new utterance.
-    if matches!(s.language.as_str(),"en"|"auto")&&result["structure"]["sentenceRoots"].as_array().is_none_or(|rows|rows.len()==1)&&reconsideration.as_ref().is_none_or(|prior|has_question_role_confusion(prior,&result)) {
-        let bank=control_language_structure::embedded_meaning::bank(model)?;
-        match control_language_structure::meaning::interpret_graph(model,bank,&s.model,&s.text,&result["structure"],&result["semanticGraph"],analyzer_memory,cancel){
-            Ok(mut readings)=>{if let Some(prior)=&reconsideration{if let Some(rows)=readings["jointHypotheses"].as_array_mut(){rows.retain(|row|row["meaningHypothesis"]["act"]!=prior["meaning"]["act"]||row["meaningHypothesis"]["atoms"]!=prior["meaning"]["atoms"]);}}s.objective_analysis["sourceSemanticHypotheses"]=readings.clone();if joint_meaning::offer(s,&readings)?{return Ok(());}},
-            Err(error) if error.starts_with("E_RESOURCE")=>{s.objective_analysis["sourceSemanticAdmission"]=json!({"state":"deferred","reason":"physical-memory-grant","detail":error});},
-            Err(error)=>return Err(error),
+    if !early_question{
+        match try_source_meaning(s,model,&result,analyzer_memory,reconsideration.as_ref(),cancel){
+            Ok(true)=>return Ok(()),Ok(false)=>{},Err(error) if error.starts_with("E_RESOURCE")=>{
+                let required=model.semantic.as_ref().map_or(0,control_language_structure::morphology::required_bytes);
+                if required>analyzer_memory{s.objective_analysis=old.clone();s.blocker=json!({"kind":"memory","minimumMemoryBytes":available.saturating_add(required-analyzer_memory).saturating_add(1<<20)});return Ok(());}
+                s.objective_analysis["sourceSemanticAdmission"]=json!({"state":"deferred","reason":"physical-memory-grant","detail":error});
+            },Err(error)=>return Err(error),
         }
     }
     if let Some(prior)=reconsideration{restore_reconsideration(s,&prior)?;return Ok(());}

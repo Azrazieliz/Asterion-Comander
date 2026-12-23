@@ -10,9 +10,30 @@ const SCHEMA:&str="asterion.control.source-semantic-clarification/1";
 /// context model can fit transferable patterns from eligible rows.
 #[derive(Clone,Debug,Default,Serialize,Deserialize)]
 #[serde(rename_all="camelCase")]
-pub(super) struct Feedback{observations:BTreeMap<String,Value>}
+pub(super) struct Feedback{
+    observations:BTreeMap<String,Value>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] order:Vec<String>,
+    #[serde(default,skip_serializing_if="Option::is_none")] candidate:Option<control_language_structure::meaning::Bank>,
+    #[serde(default,skip_serializing_if="String::is_empty")] candidate_model_revision:String,
+    #[serde(default,skip_serializing_if="Value::is_null")] assessment:Value,
+    #[serde(default)] assessed_distinct:usize,
+    #[serde(default)] pending_source_fit:bool,
+}
 impl Feedback{
     pub(super) fn is_empty(&self)->bool{self.observations.is_empty()}
+    pub(super) fn admitted(&self)->BTreeSet<String>{self.sources().collect()}
+    fn active_bank(&self,revision:&Value)->Option<&control_language_structure::meaning::Bank>{
+        self.candidate.as_ref().filter(|bank|revision.as_str()==Some(self.candidate_model_revision.as_str())&&bank.independent_selection["independentTransferPassed"]==true)
+    }
+    fn eligible(&self,revision:&Value)->Vec<Value>{
+        let mut seen=BTreeSet::new();let mut authored=BTreeSet::new();
+        self.order.iter().filter_map(|id|self.observations.get(id)).filter(|row|{
+            if row["languageModelRevision"]!=*revision{return false;}
+            let(Some(original),Some(source),Some(confirmation))=(row["originalSha256"].as_str(),row["originalSource"].as_str(),row["confirmationSource"].as_str())else{return false;};
+            if source==confirmation||seen.contains(original)||authored.contains(source)||authored.contains(confirmation){return false;}
+            seen.insert(original.to_owned());authored.insert(source.to_owned());authored.insert(confirmation.to_owned());true
+        }).cloned().collect()
+    }
     pub(super) fn sources(&self)->impl Iterator<Item=String>+'_{
         self.observations.values().flat_map(|row|[&row["originalSource"],&row["confirmationSource"],&row["context"]["source"]])
         .filter_map(Value::as_str).filter(|id|registered_utterance(id)).map(str::to_owned)
@@ -23,27 +44,72 @@ pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
     s.discourse[FIELD]["body"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str)
 }
 fn admissible(row:&Value)->bool{
-    row["ownerConfirmable"]==true&&row["allRolesBound"]==true&&row["allLexicalValuesSourceGrounded"]==true&&
+    (row["ownerConfirmable"]==true||row["ownerReviewablePartial"]==true)&&row["allRolesBound"]==true&&
         row["independentOriginalSurfaceReplay"]==false&&row["semanticMeaningEstablished"]==false&&row["externalEffectsAuthorized"]==false&&
-        row["unrepresentedConstraints"].as_array().is_some_and(Vec::is_empty)&&semantic_choice::admissible(&row["meaningHypothesis"])
+        row["unrepresentedConstraints"].is_array()&&semantic_choice::admissible(&row["meaningHypothesis"])
 }
 fn evidence_valid(s:&Interaction,reading:&Value)->bool{
-    let known=s.model["evidence"].as_array().into_iter().flatten().chain(s.model["sourceWorks"].as_array().into_iter().flatten()).filter_map(Value::as_str).collect::<BTreeSet<_>>();
+    let mut known=s.model["evidence"].as_array().into_iter().flatten().chain(s.model["sourceWorks"].as_array().into_iter().flatten()).filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();known.extend(s.learning.source_semantic.admitted());
     ["sourceRoots","sourceWorks"].iter().all(|key|reading[*key].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|root|root.as_str().is_some_and(|root|known.contains(root)))))&&
-        reading["resolvedRoles"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|row|matches!(row["basis"].as_str(),Some("original-acquired-form"|"original-acquired-lemma"))&&
-            row["lexicalEvidence"].as_array().is_some_and(|roots|!roots.is_empty()&&roots.iter().all(|root|root.as_str().is_some_and(|root|known.contains(root)))) ))
+        reading["resolvedRoles"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|row|{
+            match row["basis"].as_str(){
+                Some("original-acquired-form"|"original-acquired-lemma"|"learned-lemma-hypothesis"|"learned-morphology-hypothesis")=>row["lexicalEvidence"].as_array().is_some_and(|roots|!roots.is_empty()&&roots.iter().all(|root|root.as_str().is_some_and(|root|known.contains(root)))),
+                Some("reviewed-source-alias")=>{
+                    let Some(surface)=row["originalSurface"].as_str()else{return false;};
+                    let Ok(Some((target,roots,ids)))=lexical_context::unique_source_alias(s,None,surface)else{return false;};
+                    target==row["value"]&&json!(roots)==row["lexicalEvidence"]&&ids.iter().map(String::as_str).collect::<BTreeSet<_>>()==row["aliasFactIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>()
+                },_=>false,
+            }
+        }))
+}
+/// Source aliases are admitted only through the existing lexical-context
+/// authority. Search original token-bounded mentions, preserve exact fact
+/// roots, and do not invent a lexical form for a similarly spelled entity.
+pub(super) fn source_aliases(s:&Interaction,graph:&Value,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+    let Some(nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};
+    let labels=s.knowledge.bases.iter().filter(|fact|fact.atom.predicate=="alias_of"&&!fact.atom.negative&&!fact.epistemic.conditional()&&fact.valid.contains(s.time))
+        .filter_map(|fact|fact.atom.arguments.first().and_then(Value::as_str)).map(str::to_lowercase).collect::<BTreeSet<_>>();
+    if labels.is_empty(){return Ok(vec![]);}
+    let max=labels.iter().map(|label|label.len()).max().unwrap_or(0);
+    let index=semantic::BaseFactIndex::build(&s.knowledge.bases,memory/4,cancel)?;
+    let mut aliases=vec![];
+    for (i,node)in nodes.iter().enumerate(){if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: current source aliases".into());}
+        let Some(a)=node["byteSpan"][0].as_u64().map(|n|n as usize)else{continue;};
+        for (j,end)in nodes[i..].iter().enumerate(){let Some(b)=end["byteSpan"][1].as_u64().map(|n|n as usize)else{continue;};
+            if b.saturating_sub(a)>max.saturating_mul(4){break;}let Some(surface)=s.text.get(a..b)else{continue;};
+            if !labels.contains(&surface.to_lowercase()){continue;}
+            if let Some((meaning,roots,ids))=lexical_context::unique_source_alias(s,index.as_ref(),surface)?{
+                aliases.push(json!({"surface":surface,"sourceSpan":[a,b],"sourceTokens":nodes[i..=i+j].iter().map(|row|row["id"].clone()).collect::<Vec<_>>(),
+                    "meaning":meaning,"sourceRoots":roots,"factIds":ids,"lexicalMeaningAcquired":false,"externalEffectsAuthorized":false}));
+            }
+        }
+    }Ok(aliases)
+}
+pub(super) fn bank<'a>(s:&'a Interaction,structure:&control_language_structure::StructureModel)->Result<&'a control_language_structure::meaning::Bank,String>{
+    if let Some(bank)=s.learning.source_semantic.active_bank(&s.model["revision"]){control_language_structure::meaning::validate_bank(structure,bank)?;Ok(bank)}
+    else{control_language_structure::embedded_meaning::bank(structure)}
+}
+fn valid_frame_revision(s:&Interaction,value:&Value)->bool{
+    value==control_language_structure::embedded_meaning::FRAME_REVISION||s.learning.source_semantic.active_bank(&s.model["revision"]).is_some_and(|bank|value==bank.revision.as_str())
 }
 pub(super) fn offer(s:&mut Interaction,hypotheses:&Value)->Result<bool,String>{
-    if hypotheses["schema"]!="asterion.control.dependency-semantic-hypotheses/1"||hypotheses["frameRevision"]!=control_language_structure::embedded_meaning::FRAME_REVISION||
+    if hypotheses["schema"]!="asterion.control.dependency-semantic-hypotheses/1"||!valid_frame_revision(s,&hypotheses["frameRevision"])||
         hypotheses["originalSha256"]!=asterion_store::persistence::hash(s.text.as_bytes())||hypotheses["meaningEstablished"]!=false{return Ok(false);}
     let Some(readings)=hypotheses["jointHypotheses"].as_array()else{return Ok(false);};
     let mut meanings=BTreeSet::new();let mut choices=vec![];let mut sources=BTreeSet::from([s.source.clone()]);
-    for reading in readings.iter().filter(|row|admissible(row)&&evidence_valid(s,row)){
+    let complete=readings.iter().any(|row|row["ownerConfirmable"]==true&&admissible(row)&&evidence_valid(s,row));
+    let best_partial=readings.iter().filter(|row|admissible(row)&&evidence_valid(s,row)).filter_map(|row|row["jointScore"].as_i64()).max();
+    for reading in readings.iter().filter(|row|admissible(row)&&evidence_valid(s,row)&&(if complete{row["ownerConfirmable"]==true}else{row["jointScore"].as_i64()==best_partial})){
         let meaning=&reading["meaningHypothesis"];let pin=digest("control.source-semantic-choice-meaning",meaning)?;
         if !meanings.insert(pin.clone()){continue;}
         sources.extend(reading["sourceRoots"].as_array().into_iter().flatten().chain(reading["sourceWorks"].as_array().into_iter().flatten()).filter_map(Value::as_str).map(str::to_owned));
         for role in reading["resolvedRoles"].as_array().into_iter().flatten(){sources.extend(role["lexicalEvidence"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}
-        choices.push(json!({"label":semantic_choice::label(meaning)?,"meaningDigest":pin,"hypothesis":reading}));
+        let mut label=semantic_choice::label(meaning)?;
+        if reading["ownerConfirmable"]!=true{
+            let original_words=reading["unrepresentedConstraints"].as_array().into_iter().flatten().filter_map(|row|row["surface"].as_str()).collect::<Vec<_>>();
+            if !original_words.is_empty(){label.push_str(&format!(" (not fully understood: {})",original_words.join(" ")));}else{label.push_str(" (unconfirmed lexical form)");}
+        }
+        choices.push(json!({"label":label,"meaningDigest":pin,"hypothesis":reading}));
     }
     if choices.is_empty(){return Ok(false);}
     let mut label_counts=BTreeMap::<String,usize>::new();for row in &choices{*label_counts.entry(nonempty(row,"label")?).or_default()+=1;}
@@ -71,7 +137,7 @@ pub(super) fn choose(s:&mut Interaction,grant:&Value)->Result<bool,String>{
     let labels=choices.iter().map(|row|row["label"].clone()).collect::<Vec<_>>();
     let yes=choices.len()==1&&matches!(s.text.trim().trim_end_matches(['.','!']).to_ascii_lowercase().as_str(),"yes"|"confirm meaning");
     let Some(index)=(if yes{Some(0)}else{dialogue::select_option(&s.text,&labels)})else{clear(s);return Ok(false);};
-    if body["modelRevision"]!=s.model["revision"]||body["structureRevision"]!=control_language_structure::embedded::MODEL_REVISION||body["frameRevision"]!=control_language_structure::embedded_meaning::FRAME_REVISION{
+    if body["modelRevision"]!=s.model["revision"]||body["structureRevision"]!=control_language_structure::embedded::MODEL_REVISION||!valid_frame_revision(s,&body["frameRevision"]){
         clear(s);reject(s,"source-semantic-revoked",json!({"needsNewRequest":true}));return Ok(true);
     }
     let choice=&choices[index];let proof=&choice["hypothesis"];let meaning=&proof["meaningHypothesis"];
@@ -107,10 +173,12 @@ fn remember_feedback(s:&mut Interaction,body:&Value,choice:&Value,proof:&Value,m
         "independentOriginalSurfaceReplay":false,"canonicalModelActivationAuthorized":false});
     let feedback=&mut s.learning.source_semantic;
     if feedback.observations.contains_key(original_source){return Ok(());}
-    feedback.observations.insert(original_source.to_owned(),observation);
+    feedback.observations.insert(original_source.to_owned(),observation);feedback.order.push(original_source.to_owned());
+    let distinct=feedback.eligible(&s.model["revision"]).len();if distinct>=3&&distinct>feedback.assessed_distinct{feedback.pending_source_fit=true;}
     let context=&body["context"];
     if context["evidenceSource"]!=original_source||context["source"].as_str().is_none_or(|id|!registered_utterance(id)){
-        feedback_receipt(s,json!({"state":"retained-source-evidence","evidenceAccepted":true,"contextModelFitted":false,"activeRevision":Value::Null}));return Ok(());
+        feedback_receipt(s,json!({"state":"retained-source-evidence","evidenceAccepted":true,"contextModelFitted":false,"activeRevision":Value::Null}));
+        if s.learning.source_semantic.pending_source_fit{s.phase="joint-source-adapt".into();}return Ok(());
     }
     // Owner's answer to an explicit meaning proposal is a supervised
     // label, not a prediction's self-confirmation. The existing learner
@@ -119,12 +187,46 @@ fn remember_feedback(s:&mut Interaction,body:&Value,choice:&Value,proof:&Value,m
     match s.learning.contextual.learn(original,context,meaning,&s.source){
         Ok(mut receipt)=>{receipt["sourceSemanticEvidenceRetained"]=json!(true);if receipt["state"]=="training"{s.phase="joint-context-adapt".into();}feedback_receipt(s,receipt);}
         Err(error)=>feedback_receipt(s,json!({"state":"retained-source-evidence","sourceSemanticEvidenceRetained":true,"contextModelFitted":false,"reason":error})),
-    }Ok(())
+    }
+    if s.phase=="interpret"&&s.learning.source_semantic.pending_source_fit{s.phase="joint-source-adapt".into();}Ok(())
 }
 pub(super) fn advance_learning(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
     let receipt=s.learning.contextual.advance(grant["work"].as_u64().unwrap_or(10000),cancel)?;
     let used=receipt["workThisGrant"].as_u64().unwrap_or(0);s.total_work=s.total_work.saturating_add(used);
     if receipt["state"]=="training"{s.blocker=if receipt["interrupted"]==true{json!({"kind":"interrupted"})}else{Value::Null};}
-    else{s.phase="interpret".into();s.blocker=Value::Null;}
+    else{s.phase=if s.learning.source_semantic.pending_source_fit{"joint-source-adapt".into()}else{"interpret".into()};s.blocker=Value::Null;}
     feedback_receipt(s,receipt);Ok(())
+}
+
+/// Assess owner-confirmed original readings on separate authored source
+/// groups. If physical admission is insufficient, keep the evidence and
+/// the earlier candidate; the ordinary question remains answerable.
+pub(super) fn advance_source_learning(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
+    let rows=s.learning.source_semantic.eligible(&s.model["revision"]);
+    if rows.len()<3||!s.learning.source_semantic.pending_source_fit{s.phase="interpret".into();s.blocker=Value::Null;return Ok(());}
+    let reserve=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);
+    let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let available=memory.saturating_sub(reserve);
+    if available<control_language_structure::embedded::required_memory(){s.blocker=json!({"kind":"memory","minimumMemoryBytes":reserve.saturating_add(control_language_structure::embedded::required_memory())});return Ok(());}
+    let structure=control_language_structure::embedded::model(available)?;
+    let base=control_language_structure::embedded_meaning::bank(structure)?;
+    match control_language_structure::meaning::fit_confirmed(structure,base,&s.model,&rows,available,cancel){
+        Ok(receipt)=>{
+            let feedback=&mut s.learning.source_semantic;feedback.assessed_distinct=rows.len();feedback.pending_source_fit=false;
+            feedback.assessment=receipt["assessment"].clone();
+            if receipt["state"]=="local-candidate-assessed"&&receipt["assessment"]["independentTransferPassed"]==true{
+                let bank:control_language_structure::meaning::Bank=decode(&receipt["candidate"],"independent local original semantic frames")?;
+                control_language_structure::meaning::validate_bank(structure,&bank)?;
+                feedback.candidate=Some(bank);feedback.candidate_model_revision=s.model["revision"].as_str().unwrap_or("").into();
+            }
+            if !s.context_learning_receipt.is_object(){s.context_learning_receipt=json!({});}
+            s.context_learning_receipt["sourceSemanticFrameAssessment"]=receipt["assessment"].clone();
+            s.total_work=s.total_work.saturating_add(rows.len()as u64);
+        },
+        Err(error) if error.starts_with("E_CANCELLED")=>{s.blocker=json!({"kind":"interrupted"});return Ok(());},
+        Err(error)=>{
+            s.learning.source_semantic.assessment=json!({"state":"retained-original-evidence","diagnostic":error,"candidateActivated":false});
+            if !error.starts_with("E_RESOURCE"){s.learning.source_semantic.pending_source_fit=false;s.learning.source_semantic.assessed_distinct=rows.len();}
+        }
+    }
+    s.phase="interpret".into();s.blocker=Value::Null;Ok(())
 }
