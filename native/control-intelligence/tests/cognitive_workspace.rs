@@ -2050,3 +2050,50 @@ fn typed_acquired_source_argument_domains_drive_resumable_unfamiliar_goal_search
     assert_eq!(reused["state"],"goal-achieved","{}",reused);assert_eq!(reused["result"],json!(["eastwind","windeast","east"]));assert_eq!(reused["reusedTemplate"],true);
     assert_eq!(reused["replayEvidence"]["allOutputsIndependentlyVerified"],true);assert_eq!(reused["originEvidenceIsNewProof"],false);
 }
+
+#[test]
+fn candidate_dependency_reachability_resumes_exact_conditional_proof_without_cross_source_truth(){
+    use control_intelligence::voice::scorer::sha256;
+    let snapshot="repository-snapshot:".to_owned()+&"a".repeat(64);
+    let roots=["reviewed-repository:origin","reviewed-repository:middle","reviewed-repository:destination","reviewed-repository:downstream"];
+    let mut sources=vec![];
+    for (i,root) in roots.iter().enumerate(){
+        let text=format!("Exact owner-reviewed dependency index fixture {i}");
+        let mut rows=vec![
+            fact(&format!("{root}:descriptor"),"repository_source",json!([root,"Example","original",format!("pkg/{i}.py")]),false,root),
+            fact(&format!("{root}:member"),"snapshot_file",json!([snapshot,root]),false,root),
+            fact(&format!("{root}:path"),"file_path",json!([root,format!("pkg/{i}.py")]),false,root),
+            fact(&format!("{root}:hash"),"has_digest",json!([root,"b".repeat(64)]),false,root)];
+        if i==0{
+            rows.push(fact("graph-alias","alias_of",json!(["file-origin",root]),false,root));
+            rows.push(fact("graph-count","snapshot_file_count",json!([snapshot,4]),false,root));
+            rows.push(fact("graph-digest","snapshot_digest",json!([snapshot,"a".repeat(64)]),false,root));
+        }
+        if i<3{
+            let mut edge=fact(&format!("graph-edge-{i}"),"candidate_import_source",json!([root,format!("pkg.{i}"),roots[i+1]]),false,root);
+            edge["epistemic"]=json!("hypothesis");rows.push(edge);
+        }
+        sources.push(json!({"sourceRoot":root,"sourceRevision":"original","sourceSha256":sha256(text.as_bytes()),"kind":"typed-observation","text":text,"facts":rows}));
+    }
+    let mut original=request("Quels objets observe file-origin ?","owner/possible-repository-path");original["language"]=json!("fr");
+    original["reviewedSources"]=json!(sources);
+    let proposed=finish(original,20000);
+    let choices=proposed["capabilityPlans"]["pendingReferenceChoices"].as_array().expect("conditional contextual choices");
+    let option=choices.iter().find(|row|row["conditionalReadOnly"]==true&&row["references"].as_array().is_some_and(|refs|
+        refs.iter().any(|r|r["semanticRole"]=="predicate"&&r["candidateMeaning"]=="candidate_dependency_path"))).expect("path interpretation")["option"].as_u64().unwrap();
+    let mut selected=request(&format!("Option {option}"),"owner/possible-repository-path-selected");
+    selected["knowledge"]=proposed["context"]["knowledge"].clone();selected["discourse"]=proposed["context"]["discourse"].clone();
+    selected["reviewedSources"]=json!(sources);
+    let whole=finish(selected.clone(),20000);let resumed=finish(selected,2);
+    assert_eq!(resumed["context"]["knowledge"]["revision"],whole["context"]["knowledge"]["revision"]);
+    assert_eq!(resumed["progress"]["workTotal"],whole["progress"]["workTotal"]);
+    assert_eq!(resumed["answers"]["status"],"conditional","{}",brief(&resumed));
+    assert_eq!(resumed["objectiveComplete"],false);
+    assert!(resumed["answers"]["conditionalSolutions"].as_array().unwrap().iter().any(|row|
+        row["evidence"].as_array().is_some_and(|items|items.iter().any(|w|w["atom"]["arguments"]==json!([roots[0],roots[3]])&&
+            w["epistemic"]=="hypothesis"&&w["sources"].as_array().is_some_and(|ids|roots.iter().all(|root|ids.contains(&json!(root))))))));
+    assert_eq!(resumed["reviewedEvidence"]["reviewedRepositoryDependencyPaths"]["runtimeBindingEstablished"],false);
+    let mut withdrawn=request("Control uses Knowledge.","owner/path-target-withdrawn");withdrawn["knowledge"]=resumed["context"]["knowledge"].clone();withdrawn["removeSources"]=json!([roots[2]]);
+    let after=finish(withdrawn,20000);
+    assert!(!after["context"]["knowledge"]["beliefs"].as_array().unwrap().iter().any(|b|b["atom"]["predicate"]=="candidate_dependency_path"&&(b["atom"]["arguments"]==json!([roots[0],roots[2]])||b["atom"]["arguments"]==json!([roots[0],roots[3]]))));
+}

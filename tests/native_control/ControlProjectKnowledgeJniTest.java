@@ -55,7 +55,8 @@ public final class ControlProjectKnowledgeJniTest{
         java.util.ArrayList<ControlRepositoryAcquisition.Selection> dependencyFiles=new java.util.ArrayList<>();
         for(String[] fixture:new String[][]{
             {"pkg/app.py","pkg.app","from .service import compute\ndef compose(name):\n    return compute(name)\n"},
-            {"pkg/service.py","pkg.service","def compute(name):\n    return name\n"}}){
+            {"pkg/service.py","pkg.service","from .core import normalize\ndef compute(name):\n    return normalize(name)\n"},
+            {"pkg/core.py","pkg.core","def normalize(name):\n    return name\n"}}){
             JSONObject acquiredSource=runtime.execute(new JSONObject().put("operation","source.acquire").put("project",dependencyProject)
                 .put("content",fixture[2]).put("title",fixture[0]).put("uri","fixture:"+fixture[0]).put("retention","project"));
             String sourceId=acquiredSource.getString("source_id");
@@ -101,6 +102,37 @@ public final class ControlProjectKnowledgeJniTest{
         check("conditional".equals(dependencyAnswer.getJSONObject("answers").opt("status"))&&!dependencyAnswer.getBoolean("objectiveComplete")&&
             !dependencyAnswer.getBoolean("externalEffectsAuthorized")&&dependencyText.contains("pkg/service.py")&&dependencyText.contains("not independently verified"),
             "A practical ordinary source question did not produce the correctly attributed candidate dependency: "+dependencyText);
+        JSONObject pathQuestion=new JSONObject(dependencyQuestion.toString()).put("objectiveId","dependency-path-question")
+            .put("requestId","dependency-path-question");
+        JSONObject proposedPath=runtime.converseReviewedEvidence(pathQuestion,dependencyAnswer.getJSONObject("context"),
+            dependencyAdmission.evidence(),dependencyAdmission.lease()::current,false,()->false);
+        JSONArray pathOptions=proposedPath.getJSONObject("capabilityPlans").getJSONArray("pendingReferenceChoices");
+        int selectedPath=0;
+        for(int i=0;i<pathOptions.length();i++){
+            JSONObject option=pathOptions.getJSONObject(i);JSONArray refs=option.getJSONArray("references");boolean relation=false,entity=false;
+            for(int j=0;j<refs.length();j++){
+                JSONObject ref=refs.getJSONObject(j);
+                relation|="predicate".equals(ref.opt("semanticRole"))&&"candidate_dependency_path".equals(ref.opt("candidateMeaning"));
+                entity|="reference".equals(ref.opt("semanticRole"))&&caller.equals(ref.opt("candidateMeaning"));
+            }
+            if(relation&&entity&&option.optBoolean("conditionalReadOnly")){selectedPath=option.getInt("option");break;}
+        }
+        check(selectedPath>0,"A possible dependency path was not available as a separately reviewed read-only meaning");
+        JSONObject pathAnswer=runtime.converseReviewedEvidence(new JSONObject(pathQuestion.toString()).put("objectiveId","dependency-path-choice")
+            .put("requestId","dependency-path-choice").put("language","auto").put("text","Option "+selectedPath),
+            proposedPath.getJSONObject("context"),dependencyAdmission.evidence(),dependencyAdmission.lease()::current,false,()->false);
+        String pathText=ControlCognitivePresentation.interaction(pathAnswer).text();
+        check("conditional".equals(pathAnswer.getJSONObject("answers").opt("status"))&&!pathAnswer.getBoolean("objectiveComplete")&&
+            pathText.contains("pkg/service.py")&&pathText.contains("pkg/core.py")&&
+            pathAnswer.getJSONObject("reviewedEvidence").getJSONObject("reviewedRepositoryDependencyPaths").getInt("conditionalPathRules")>0,
+            "The genuine two-edge candidate path failed to reach the original downstream source: "+pathText);
+        JSONObject pathWhy=runtime.converseReviewedEvidence(new JSONObject(pathQuestion.toString()).put("objectiveId","dependency-path-why")
+            .put("requestId","dependency-path-why").put("language","en").put("text","How do you know that?"),
+            pathAnswer.getJSONObject("context"),dependencyAdmission.evidence(),dependencyAdmission.lease()::current,false,()->false);
+        String pathWhyText=ControlCognitivePresentation.interaction(pathWhy).text();
+        check(pathWhyText.contains("How the source claims support this answer")&&pathWhyText.contains("From ")&&
+            pathWhyText.contains("pkg/core.py")&&!pathWhy.getBoolean("objectiveComplete"),
+            "The existing native proof engine could not reconstruct the actual multistep source dependency witness: "+pathWhyText);
         JSONArray confirmed=dependencyAnswer.getJSONObject("context").getJSONObject("discourse").optJSONArray("confirmedContextualReferences");
         check(confirmed==null||confirmed.length()==0,"Conditional reading created persistent confirmed lexical meanings");
         JSONObject withdrawnDependency=runtime.converseReviewedEvidence(new JSONObject(selectedQuestion.toString()).put("objectiveId","dependency-source-withdrawn").put("requestId","dependency-source-withdrawn"),

@@ -1253,6 +1253,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             }
         },
         "reason"=>{
+            if !evidence::prepare_dependency_paths(s,grant,cancel)?{return Ok(());}
             let result=semantic::execute_cancelable(&json!({"operation":"cognition.semantic.reason","checkpoint":s.knowledge,
                 "workGrant":grant["work"].as_u64().unwrap_or(10000),"memoryBytes":grant["memoryBytes"].as_u64().unwrap_or(64<<20)}),cancel)?;
             s.knowledge=decode(&result["checkpoint"],"semantic result")?;

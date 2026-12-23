@@ -16,17 +16,30 @@ struct Snapshot {
 struct Pair {left:usize,right:usize,id:String,orientation:String,shared:Vec<String>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Dependency {snapshot:usize,from:String,to:String,import:Option<String>,call:Option<String>}
+#[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq,PartialOrd,Ord)]
+struct PathJob {origin:String,target:Option<String>,reverse:bool}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+struct ReachCursor {
+    query:String,jobs:Vec<PathJob>,job:usize,
+    outgoing:BTreeMap<String,Vec<String>>,incoming:BTreeMap<String,Vec<String>>,
+    queue:std::collections::VecDeque<String>,parents:BTreeMap<String,Option<String>>,neighbor:usize,
+    rules:u64,
+}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 pub(super) struct Cursor {
     snapshots:Vec<Snapshot>,pairs:Vec<Pair>,pair:usize,step:usize,
     #[serde(default)] dependencies:Vec<Dependency>,
     #[serde(default)] dependency:usize,
+    #[serde(default,skip_serializing_if="Option::is_none")] paths:Option<ReachCursor>,
 }
 impl Cursor{
     pub(super) fn completed(&self)->usize{self.pair}
     pub(super) fn total(&self)->usize{self.pairs.len()}
     pub(super) fn dependencies_completed(&self)->usize{self.dependency}
     pub(super) fn dependencies_total(&self)->usize{self.dependencies.len()}
+    pub(super) fn path_progress(&self)->Option<Value>{self.paths.as_ref().map(|cursor|json!({
+        "completedSearches":cursor.job,"totalSearches":cursor.jobs.len(),"conditionalPathRules":cursor.rules,
+        "runtimeBindingEstablished":false,"wholeRepositoryQualification":false}))}
     pub(super) fn valid(&self)->bool{
         let mut member=BTreeMap::new();
         for (index,snapshot) in self.snapshots.iter().enumerate(){for file in snapshot.files.values(){
@@ -50,7 +63,7 @@ impl Cursor{
                 edge.from!=edge.to&&member.get(edge.from.as_str())==Some(&edge.snapshot)&&
                     member.get(edge.to.as_str())==Some(&edge.snapshot)&&
                     (edge.import.as_ref().is_some_and(|id|!id.is_empty())||edge.call.as_ref().is_some_and(|id|!id.is_empty()))
-            })
+            })&&self.paths.as_ref().is_none_or(|paths|paths.valid(self))
     }
 }
 fn pin(value:&str)->bool{value.len()==64&&value.bytes().all(|b|b.is_ascii_hexdigit())}
@@ -153,7 +166,7 @@ fn make_plan(s:&Interaction,cancel:&AtomicBool)->Result<Cursor,String>{
         pairs.push(Pair{left,right,id,orientation:orientation.into(),shared});
     }}
     let dependencies=selected_dependencies(s,&snapshots,cancel)?;
-    Ok(Cursor{snapshots,pairs,pair:0,step:0,dependencies,dependency:0})
+    Ok(Cursor{snapshots,pairs,pair:0,step:0,dependencies,dependency:0,paths:None})
 }
 fn fact(predicate:&str,arguments:Vec<Value>,roots:BTreeSet<String>)->Result<Fact,String>{
     let atom=Atom{predicate:predicate.into(),arguments,negative:false};atom.validate(true)?;
@@ -210,6 +223,9 @@ fn dependency_facts(s:&Interaction,plan:&Cursor,index:usize)->Result<Vec<Fact>,S
     }
     if predicates.is_empty(){return Err(invalid());}
     predicates.push("candidate_depends_on");
+    // A one-edge witness is also a possible dependency path. The exact
+    // typed path relation can request longer paths from the native graph.
+    predicates.push("candidate_dependency_path");
     let sources=BTreeSet::from([edge.from.clone(),edge.to.clone()]).into_iter().collect::<Vec<_>>();
     predicates.into_iter().map(|predicate|{
         let atom=Atom{predicate:predicate.into(),arguments:vec![json!(edge.from),json!(edge.to)],negative:false};atom.validate(true)?;
@@ -276,4 +292,144 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     let plan=s.evidence.comparison.as_mut().unwrap();plan.pair=pair;plan.step=step;
     s.total_work=s.total_work.saturating_add(used);s.blocker=Value::Null;
     Ok(pair==plan.pairs.len())
+}
+
+impl ReachCursor{
+    fn neighbors(&self,job:&PathJob,node:&str)->&[String]{
+        let map=if job.reverse{&self.incoming}else{&self.outgoing};
+        map.get(node).map(Vec::as_slice).unwrap_or(&[])
+    }
+    fn valid(&self,plan:&Cursor)->bool{
+        if !pin(&self.query)||self.job>self.jobs.len()||self.jobs.windows(2).any(|p|p[0]>=p[1]){return false;}
+        if self.job==self.jobs.len(){return self.queue.is_empty()&&self.parents.is_empty()&&self.neighbor==0;}
+        let job=&self.jobs[self.job];
+        if self.parents.is_empty(){return self.queue.is_empty()&&self.neighbor==0;}
+        if self.parents.get(&job.origin)!=Some(&None)||self.queue.iter().any(|node|!self.parents.contains_key(node)){return false;}
+        if self.queue.front().map_or(self.neighbor!=0,|node|self.neighbor>self.neighbors(job,node).len()){return false;}
+        let roots=plan.snapshots.iter().flat_map(|snapshot|snapshot.files.values().map(|file|file.root.as_str())).collect::<BTreeSet<_>>();
+        self.parents.iter().all(|(node,parent)|roots.contains(node.as_str())&&parent.as_ref().is_none_or(|p|self.parents.contains_key(p)))
+    }
+    fn start(plan:&Cursor,query:&str,patterns:&[Atom],cancel:&AtomicBool)->Result<Self,String>{
+        let members=plan.snapshots.iter().enumerate().flat_map(|(i,s)|s.files.values().map(move |f|(f.root.as_str(),i))).collect::<BTreeMap<_,_>>();
+        let mut outgoing=BTreeMap::<String,Vec<String>>::new();let mut incoming=BTreeMap::<String,Vec<String>>::new();
+        for edge in &plan.dependencies{
+            if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: reviewed repository reachability".into());}
+            outgoing.entry(edge.from.clone()).or_default().push(edge.to.clone());
+            incoming.entry(edge.to.clone()).or_default().push(edge.from.clone());
+        }
+        let mut jobs=BTreeSet::new();
+        let variable=|value:&Value|value.as_object().is_some_and(|object|object.len()==1&&object.get("var").and_then(Value::as_str).is_some());
+        for atom in patterns{
+            if atom.predicate!="candidate_dependency_path"||atom.arguments.len()!=2{continue;}
+            let [from,to]=atom.arguments.as_slice()else{continue;};
+            match (from.as_str(),to.as_str()){
+                (Some(a),Some(b)) if a!=b&&members.contains_key(a)&&members.get(a)==members.get(b)=>{
+                    jobs.insert(PathJob{origin:a.into(),target:Some(b.into()),reverse:false});
+                },
+                (Some(a),None) if members.contains_key(a)&&variable(to)=>{
+                    jobs.insert(PathJob{origin:a.into(),target:None,reverse:false});
+                },
+                (None,Some(b)) if members.contains_key(b)&&variable(from)=>{
+                    jobs.insert(PathJob{origin:b.into(),target:None,reverse:true});
+                },
+                (None,None) if variable(from)&&variable(to)=>{
+                    jobs.extend(outgoing.keys().map(|root|PathJob{origin:root.clone(),target:None,reverse:false}));
+                },_=>{},
+            }
+        }
+        Ok(Self{query:query.into(),jobs:jobs.into_iter().collect(),job:0,outgoing,incoming,
+            queue:std::collections::VecDeque::new(),parents:BTreeMap::new(),neighbor:0,rules:0})
+    }
+    fn finish_job(&mut self){self.job+=1;self.queue.clear();self.parents.clear();self.neighbor=0;}
+    fn path(&self,job:&PathJob,node:&str,current:&str)->Result<Vec<String>,String>{
+        let mut path=vec![node.to_owned(),current.to_owned()];let mut here=current;
+        let mut seen=BTreeSet::from([node,current]);
+        while let Some(Some(parent))=self.parents.get(here){
+            if !seen.insert(parent.as_str()){return Err("E_CHECKPOINT: cyclic reachability witness parent".into());}
+            path.push(parent.clone());here=parent;
+        }
+        if here!=job.origin{return Err("E_CHECKPOINT: disconnected reachability witness".into());}
+        if !job.reverse{path.reverse();}Ok(path)
+    }
+}
+fn path_rule(plan:&Cursor,path:&[String])->Result<Option<Rule>,String>{
+    if path.len()<3{return Ok(None);}
+    let mut premises=Vec::new();let mut snapshot=None;
+    for pair in path.windows(2){
+        let index=plan.dependencies.binary_search_by(|edge|(&edge.from,&edge.to).cmp(&(&pair[0],&pair[1])))
+            .map_err(|_|"E_EVIDENCE: reachability witness not in exact selected dependency graph")?;
+        let edge=&plan.dependencies[index];
+        if snapshot.is_some_and(|id|id!=edge.snapshot){return Err("E_EVIDENCE: cross-snapshot dependency path".into());}
+        snapshot=Some(edge.snapshot);
+        premises.push(Atom{predicate:"candidate_depends_on".into(),arguments:vec![json!(pair[0]),json!(pair[1])],negative:false});
+    }
+    let snapshot=&plan.snapshots[snapshot.ok_or("E_EVIDENCE: empty path witness")?];
+    let conclusion=Atom{predicate:"candidate_dependency_path".into(),arguments:vec![json!(path[0]),json!(path.last().unwrap())],negative:false};
+    let sources=vec![snapshot.header.clone().ok_or("E_EVIDENCE: exact snapshot scope required")?];
+    let id=digest("control.repository.candidate-path-rule",&json!({"premises":premises,"conclusion":conclusion,"sources":sources}))?;
+    // The existing semantic engine verifies each actual edge premise and
+    // supplies the full dual-root proof. No reachability result is observed
+    // runtime dispatch, and a revoked premise cannot prove the path.
+    Ok(Some(Rule{id,premises,conclusion,sources,epistemic:Epistemic::Hypothesis}))
+}
+pub(super) fn prepare_paths(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+    if s.meaning["act"]!="query"{return Ok(true);}
+    let patterns=atoms(&s.meaning)?;
+    if !patterns.iter().any(|atom|atom.predicate=="candidate_dependency_path"){return Ok(true);}
+    let Some(plan)=s.evidence.comparison.as_ref()else{return Ok(true);};
+    if plan.dependencies.is_empty(){return Ok(true);}
+    let query=digest("control.repository.dependency-path-query",&json!({"meaning":s.meaning,"dependencies":plan.dependencies}))?;
+    let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+    let resident=serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64*8;
+    if plan.paths.is_none(){
+        let cursor=ReachCursor::start(plan,&query,&patterns,cancel)?;
+        let required=resident.saturating_add(crate::cognition::engineering::resident_bytes(&encode(&cursor)?)?.saturating_mul(8));
+        if required>memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":required});return Ok(false);}
+        s.evidence.comparison.as_mut().unwrap().paths=Some(cursor);s.total_work=s.total_work.saturating_add(1);s.blocker=Value::Null;
+        // The outer interaction must recompute the remaining shared grant
+        // before semantic closure, even when no path searches are needed.
+        return Ok(false);
+    }
+    let prior=plan.paths.as_ref().unwrap();
+    if prior.query!=query||!prior.valid(plan){return Err("E_CHECKPOINT: exact repository reachability cursor".into());}
+    if prior.job==prior.jobs.len(){return Ok(true);}
+    let mut cursor=s.evidence.comparison.as_mut().unwrap().paths.take().unwrap();
+    let plan=s.evidence.comparison.as_ref().unwrap();
+    let budget=grant["work"].as_u64().unwrap_or(10000);
+    let mut used=0;let mut extent=0u64;let mut rules=Vec::<Rule>::new();let mut seen=BTreeSet::<String>::new();let mut blocker=Value::Null;
+    while cursor.job<cursor.jobs.len()&&used<budget{
+        if cancel.load(Ordering::Acquire){blocker=json!({"kind":"interrupted"});break;}
+        let job=cursor.jobs[cursor.job].clone();
+        if cursor.parents.is_empty(){
+            cursor.parents.insert(job.origin.clone(),None);cursor.queue.push_back(job.origin.clone());used+=1;continue;
+        }
+        let Some(current)=cursor.queue.front().cloned()else{cursor.finish_job();used+=1;continue;};
+        let neighbors=cursor.neighbors(&job,&current);
+        let Some(node)=neighbors.get(cursor.neighbor).cloned()else{
+            cursor.queue.pop_front();cursor.neighbor=0;used+=1;continue;
+        };
+        if cursor.parents.contains_key(&node){cursor.neighbor+=1;used+=1;continue;}
+        let wanted=job.target.as_ref().is_none_or(|target|target==&node);
+        let rule=if wanted{path_rule(plan,&cursor.path(&job,&node,&current)?)?}else{None};
+        let rule_bytes=if let Some(rule)=&rule{crate::cognition::engineering::resident_bytes(&encode(rule)?)?.saturating_mul(8)}else{0};
+        let node_bytes=(node.len()as u64).saturating_add(current.len()as u64).saturating_add(128).saturating_mul(8);
+        let required=resident.saturating_add(extent).saturating_add(rule_bytes).saturating_add(node_bytes);
+        if required>memory{blocker=json!({"kind":"memory","minimumMemoryBytes":required});break;}
+        extent=extent.saturating_add(rule_bytes).saturating_add(node_bytes);
+        cursor.parents.insert(node.clone(),Some(current));cursor.queue.push_back(node.clone());cursor.neighbor+=1;used+=1;
+        if let Some(rule)=rule{if seen.insert(rule.id.clone()){rules.push(rule);}}
+        if job.target.as_ref()==Some(&node){cursor.finish_job();}
+    }
+    let done=cursor.job==cursor.jobs.len();
+    // Keep discovery order, not map-key order within a quantum, so the
+    // retained native input revision is identical across grant partitions.
+    rules.retain(|rule|!s.knowledge.rules.iter().any(|old|old.id==rule.id));
+    let admitted=rules.len()as u64;
+    if !rules.is_empty(){integrate(s,vec![],rules)?;}
+    cursor.rules=cursor.rules.saturating_add(admitted);
+    s.evidence.comparison.as_mut().unwrap().paths=Some(cursor);
+    s.total_work=s.total_work.saturating_add(used);s.blocker=if done{Value::Null}else{blocker};
+    // Even the last graph quantum consumed real work. The next call
+    // receives the remaining grant before running semantic closure.
+    Ok(false)
 }

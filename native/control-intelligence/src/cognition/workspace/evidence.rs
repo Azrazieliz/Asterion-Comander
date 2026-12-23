@@ -183,7 +183,8 @@ impl Evidence{
                 match witness["epistemic"].as_str(){
                     Some("hypothesis")=>{
                         if !witness["sources"].as_array().is_some_and(|sources|sources.iter().any(|root|
-                            root.as_str().is_some_and(|root|roots.contains(root)))){return false;}
+                            root.as_str().is_some_and(|root|roots.contains(root)))&&sources.iter().all(|root|
+                            root.as_str().is_some_and(|root|!root.starts_with("reviewed-repository:")||roots.contains(root)))){return false;}
                         reviewed=true;
                     },
                     Some("observed"|"trusted"|"acquired"|"inferred")=>{},
@@ -205,7 +206,8 @@ impl Evidence{
             for witness in summary["conditional"].as_array().into_iter().flatten(){
                 if witness["atom"]==opposite&&witness["epistemic"]=="hypothesis"&&witness["supportsRequestedPolarity"]==false&&
                     witness["sources"].as_array().is_some_and(|sources|sources.iter().any(|source|
-                        source.as_str().is_some_and(|root|roots.contains(root)))){
+                        source.as_str().is_some_and(|root|roots.contains(root)))&&sources.iter().all(|source|
+                        source.as_str().is_some_and(|root|!root.starts_with("reviewed-repository:")||roots.contains(root)))){
                     result.push(json!({"queryIndex":index,"evidence":witness,"sourceTruthIndependentlyEstablished":false}));
                 }
             }
@@ -222,6 +224,7 @@ impl Evidence{
             if comparison.total()>0{report["reviewedSnapshotComparisons"]=json!({"completed":comparison.completed(),"total":comparison.total(),"wholeRepositoryQualification":false});}
             if comparison.dependencies_total()>0{report["reviewedRepositoryDependencyCandidates"]=json!({"completed":comparison.dependencies_completed(),
                 "total":comparison.dependencies_total(),"runtimeBindingEstablished":false,"wholeRepositoryQualification":false});}
+            if let Some(paths)=comparison.path_progress(){report["reviewedRepositoryDependencyPaths"]=paths;}
         }
         report
     }
@@ -308,6 +311,9 @@ fn link_reviewed_code(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     if required>memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":required});return Ok(false);}
     integrate(s,facts,vec![])?;s.evidence.link_cursor+=1;s.evidence.cross_candidates=s.evidence.cross_candidates.saturating_add(count as u64);
     s.total_work=s.total_work.saturating_add(1);s.blocker=Value::Null;Ok(false)
+}
+pub(super) fn prepare_dependency_paths(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+    repository_compare::prepare_paths(s,grant,cancel)
 }
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
     if s.evidence.cursor>=s.evidence.sources.len(){
