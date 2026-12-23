@@ -15,6 +15,23 @@ fn validate_snapshot(snapshot:&Value)->Result<(),String>{
         let source=file["source"].as_str().ok_or("E_PRODUCT: original source text")?;if file.get("sha256").is_some_and(|pin|pin!=&json!(raw(source))){return Err("E_REVISION: original product source bytes changed".into());}
     }Ok(())
 }
+fn reference_tier(reference:&Value)->Result<u64,String>{
+    match reference.get("tier"){None=>Ok(0),Some(value)=>value.as_u64().ok_or("E_PRODUCT: exact reference admission tier".into())}
+}
+/// Expand the source vocabulary without resetting previously explored
+/// fitting programs. The native search's append-only refinement preserves
+/// rejected terms, original fit results and the unresolved frontier.
+fn widen(state:&mut Value,component:&Value,search_result:&Value)->Result<bool,String>{
+    let refs=arr(component,"references")?;let at=state["referenceIndex"].as_u64().ok_or("E_PRODUCT: reference cursor")?as usize;
+    let Some(next)=refs.get(at)else{return Ok(false);};
+    let next_tier=reference_tier(next)?;
+    if next_tier<=state["activeReferenceTier"].as_u64().unwrap_or(0){return Err("E_PRODUCT: reference admission did not advance".into());}
+    state["widenSearch"]=search_result["checkpoint"].clone();state["tierStartExpanded"]=search_result["receipt"]["expandedTotal"].clone();
+    state["activeReferenceTier"]=json!(next_tier);state["tierSchedulingWork"]=json!(0);
+    state["widenings"]=json!(state["widenings"].as_u64().unwrap_or(0).saturating_add(1));
+    state["corpus"]=json!([]);for key in ["candidate","proposed","linked","searchCursor"]{state.as_object_mut().unwrap().remove(key);}
+    phase(state,"references");Ok(true)
+}
 /// Architecture proposal: infer actual value interfaces and nominal record
 /// types from fit examples, retain requirement wording and explicit source
 /// dependency graph. This is not a claim that the original ideas are
@@ -49,12 +66,20 @@ pub(super) fn design(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         let declaration=if let Some(value)=component.get("declaration"){if value["path"]!=path||value["name"]!=name||value["package"]!=package{return Err("E_PRODUCT: explicit reviewed declaration identity changed".into());}value.clone()}
             else{crate::reasoning::source::kotlin::infer_new_declaration(&path,package,&name,fit)?};
         let refs=arr(component,"references")?;if refs.is_empty(){return Err("E_PRODUCT: original reusable source mechanisms for construction required".into());}
-        for reference in refs{let scope=nonempty(reference,"scope")?;let entry=required(reference,"entry")?;let ref_path=nonempty(entry,"path")?;
+        let mut previous_tier=0u64;let mut source_entries=BTreeSet::new();
+        for (reference_index,reference) in refs.iter().enumerate(){let tier=reference_tier(reference)?;
+            if reference_index==0&&tier!=0||tier<previous_tier{return Err("E_PRODUCT: source admission tiers must start at zero and be ordered".into());}
+            previous_tier=tier;
+            let source_identity=digest("control.product.reference-identity",&json!({"scope":reference["scope"],"entry":reference["entry"]}))?;
+            if !source_entries.insert(source_identity){return Err("E_PRODUCT: duplicate original reference identity".into());}
+            let scope=nonempty(reference,"scope")?;let entry=required(reference,"entry")?;let ref_path=nonempty(entry,"path")?;
             if !matches!(scope.as_str(),"base"|"reference"|"draft")||scope=="reference"&&q.get("referenceSnapshot").is_none(){return Err("E_SCOPE: product reference source ownership".into());}
             if scope=="draft"{
                 let Some(dep)=prior.iter().find(|(_,p)|**p==ref_path).map(|(id,_)|id.clone())else{return Err("E_PRODUCT: new component dependency must already precede its consumer".into());};
-                graph.push(json!({"from":id,"dependsOn":dep,"sourcePath":ref_path,"dependencyKind":"new-component"}));
-            }else{graph.push(json!({"from":id,"sourcePath":ref_path,"dependencyKind":"original-source-mechanism","scope":scope}));}
+                let mut edge=json!({"from":id,"dependsOn":dep,"sourcePath":ref_path,"dependencyKind":"new-component"});
+                if reference.get("tier").is_some(){edge["admissionTier"]=json!(tier);}graph.push(edge);
+            }else{let mut edge=json!({"from":id,"sourcePath":ref_path,"dependencyKind":"original-source-mechanism","scope":scope});
+                if reference.get("tier").is_some(){edge["admissionTier"]=json!(tier);}graph.push(edge);}
         }
         paths.insert(path.clone());prior.insert(id.clone(),path);
         declarations.push(json!({"component":id,"requirementIds":mapped,"declaration":declaration,"fitSourceCount":fit.len(),"selectionSourceCount":selection.len(),"finalSourceCount":final_cases.len(),"originalReferences":refs}));
@@ -79,7 +104,7 @@ fn binding(q:&Value)->Result<String,String>{
 }
 fn suspended(state:&Value,blocker:Value)->Result<Value,String>{Ok(json!({"state":"suspended","schema":"asterion.control.new-product-construction/1",
     "checkpoint":{"state":state,"digest":digest("control.product.construction-cursor",state)?},"blocker":blocker,
-    "progress":{"component":state["index"],"stage":state["phase"],"completedComponents":state["generated"].as_array().map_or(0,Vec::len)},"objectiveComplete":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
+    "progress":{"component":state["index"],"stage":state["phase"],"completedComponents":state["generated"].as_array().map_or(0,Vec::len),"referenceTier":state["activeReferenceTier"],"referenceIndex":state["referenceIndex"],"sourceWidenings":state["widenings"]},"objectiveComplete":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
 fn draft(q:&Value,s:&Value,extra:Option<&Value>)->Result<Value,String>{
     let mut base=q["snapshot"].clone();let rows=base["files"].as_array_mut().ok_or("E_PRODUCT: original source snapshot")?;
     let mut paths=rows.iter().filter_map(|row|row["path"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
@@ -115,7 +140,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }else{
         let design=design(q,cancel)?;
         if q["ownerApprovedDesign"]!=true||q["designDigest"]!=design["designDigest"]{return Err("E_SCOPE: exact reviewed product architecture required before construction".into());}
-        json!({"schema":SCHEMA,"binding":pin,"design":design["design"],"index":0,"phase":"references","referenceIndex":0,"corpus":[],"linkedDependencies":[],"generated":[],"finalResults":[],"rejections":[]})
+        json!({"schema":SCHEMA,"binding":pin,"design":design["design"],"index":0,"phase":"references","referenceIndex":0,"activeReferenceTier":0,"tierStartExpanded":0,"tierSchedulingWork":0,"widenings":0,"corpus":[],"linkedDependencies":[],"generated":[],"finalResults":[],"rejections":[]})
     };
     if cancel.load(Ordering::Acquire){return suspended(&state,json!({"kind":"interrupted"}));}
     let reserve=resident_bytes(q)?.saturating_mul(2).saturating_add(resident_bytes(&state)?.saturating_mul(2));
@@ -130,7 +155,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     match stage.as_str(){
         "references"=>{
             let component=component.unwrap();let refs=arr(component,"references")?;let at=state["referenceIndex"].as_u64().ok_or("E_PRODUCT: reference cursor")?as usize;
-            if at>=refs.len(){phase(&mut state,"acquire");return suspended(&state,Value::Null);}
+            if at>=refs.len()||reference_tier(&refs[at])?>state["activeReferenceTier"].as_u64().unwrap_or(0){phase(&mut state,"acquire");return suspended(&state,Value::Null);}
             let reference=&refs[at];let scope=nonempty(reference,"scope")?;
             let source=reference_snapshot(q,&scope,&current)?;
             let linked=repository::import(&json!({"snapshot":source,"entry":reference["entry"],"grant":grant}),cancel)?;
@@ -144,18 +169,43 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             state["referenceIndex"]=json!(at+1);
         },
         "acquire"=>{
-            let request=if let Some(cp)=state.get("inner"){json!({"checkpoint":cp,"grant":grant})}else{json!({"corpus":state["corpus"],"start":"any","grant":grant})};
+            let request=if let Some(cp)=state.get("inner"){json!({"checkpoint":cp,"grant":grant})}else{let mut request=json!({"corpus":state["corpus"],"start":"any","grant":grant});
+                if state["widenSearch"].is_object(){request["prior"]=state["grammar"].clone();}request};
             let r=grammar::acquire_grammar(&request,cancel)?;
             if r["state"]!="acquired"{state["inner"]=r["checkpoint"].clone();return suspended(&state,child_blocker(&r,reserve));}
             state["grammar"]=r["grammar"].clone();state["corpus"]=json!([]);phase(&mut state,"construct");
+            if state["widenSearch"].is_object(){
+                let old=state["widenSearch"].take();
+                let refined=search::refine(&json!({"checkpoint":old,"grammar":state["grammar"]}))?;
+                state["inner"]=refined["checkpoint"].clone();
+                state["lastSourceRefinement"]=json!({"sourceExtended":refined["sourceExtended"],"previousRejectedTrialsRevisited":refined["previousRejectedTrialsRevisited"],"previousFitObservationsReplayed":refined["previousFitObservationsReplayed"]});
+            }
         },
         "construct"=>{
             let component=component.unwrap();
             let cursor=if let Some(c)=state.get("inner"){c.clone()}else{search::start_search(&json!({"operation":"cognition.engineering.construct","grammar":state["grammar"],"observations":component["fit"],"grant":grant}),false)?};
-            let r=search::resume_search(&cursor,&grant,cancel)?;
+            let mut search_grant=grant.clone();
+            let pending_sources=state["referenceIndex"].as_u64().unwrap_or(0)<component["references"].as_array().map_or(0,Vec::len)as u64;
+            let quota=(state["grammar"]["productions"].as_array().map_or(1,Vec::len).max(1)as u64*4).max(32);
+            // Give the first source tier a bounded scheduling slice, using
+            // the host's lower allowance when necessary. This does not prune
+            // the search; the next tier extends its existing sealed frontier.
+            if pending_sources{search_grant["steps"]=json!(grant["steps"].as_u64().unwrap_or(4096).min(quota));}
+            let r=search::resume_search(&cursor,&search_grant,cancel)?;
+            state["tierSchedulingWork"]=json!(state["tierSchedulingWork"].as_u64().unwrap_or(0).saturating_add(r["receipt"]["schedulingStepsThisGrant"].as_u64().unwrap_or(0)));
             match r["state"].as_str(){
                 Some("candidate")=>{state["candidate"]=r["candidate"].clone();state["searchCursor"]=r["checkpoint"].clone();phase(&mut state,"emit");},
-                Some("suspended")=>{state["inner"]=r["checkpoint"].clone();return suspended(&state,child_blocker(&r,reserve));},
+                Some("suspended")=>{
+                    // An expanding source vocabulary is a scheduling choice,
+                    // not a ceiling on search. Widen only at a work boundary
+                    // after the initial grammar has received proportionate
+                    // exploration; do not throw away previous search trials.
+                    let explored=r["receipt"]["expandedTotal"].as_u64().unwrap_or(0).saturating_sub(state["tierStartExpanded"].as_u64().unwrap_or(0));
+                    let threshold=state["grammar"]["productions"].as_array().map_or(1,Vec::len).max(1)as u64*4;
+                    if r["reason"]["kind"]=="work-grant"&&(explored>=threshold||state["tierSchedulingWork"].as_u64().unwrap_or(0)>=quota)&&widen(&mut state,component,&r)?{return suspended(&state,Value::Null);}
+                    state["inner"]=r["checkpoint"].clone();return suspended(&state,child_blocker(&r,reserve));
+                },
+                Some("grammar-exhausted"|"blocked") if widen(&mut state,component,&r)?=>{return suspended(&state,Value::Null);},
                 _=>{state["constructionFailure"]=r["reason"].clone();return result(q,&state,"construction-unresolved");}
             }
         },
@@ -192,10 +242,11 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 phase(&mut state,"construct");let cursor=state["searchCursor"].take();state["inner"]=cursor;return suspended(&state,Value::Null);
             }
             let generated=json!({"component":component["id"],"source":state["proposed"],"candidateProgram":state["candidate"]["program"],"trainingRoots":roots,
-                "linkedProgramDigest":state["linked"]["programDigest"],"selectionReceipt":r,"independentFinalEvaluationPending":true});
+                "linkedProgramDigest":state["linked"]["programDigest"],"selectionReceipt":r,"independentFinalEvaluationPending":true,
+                "referenceAdmission":{"admitted":state["referenceIndex"],"reviewedTotal":component["references"].as_array().map_or(0,Vec::len),"tier":state["activeReferenceTier"],"widenings":state["widenings"],"lastSourceRefinement":state["lastSourceRefinement"]}});
             state["generated"].as_array_mut().unwrap().push(generated);
-            let next=index+1;state["index"]=json!(next);state["referenceIndex"]=json!(0);state["corpus"]=json!([]);state["linkedDependencies"]=json!([]);
-            for key in ["candidate","proposed","linked","grammar","searchCursor"]{state.as_object_mut().unwrap().remove(key);}
+            let next=index+1;state["index"]=json!(next);state["referenceIndex"]=json!(0);state["activeReferenceTier"]=json!(0);state["tierStartExpanded"]=json!(0);state["tierSchedulingWork"]=json!(0);state["widenings"]=json!(0);state["corpus"]=json!([]);state["linkedDependencies"]=json!([]);
+            for key in ["candidate","proposed","linked","grammar","searchCursor","widenSearch","lastSourceRefinement"]{state.as_object_mut().unwrap().remove(key);}
             if next>=components.len(){state["index"]=json!(0);phase(&mut state,"final-candidate");}else{phase(&mut state,"references");}
         },
         "final-candidate"=>{

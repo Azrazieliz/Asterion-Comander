@@ -595,7 +595,12 @@ final class AssistantSession {
                             catch(InterruptedException stopped){throw stopped;}
                             catch(OutOfMemoryError unavailable){icons=null;}
                             catch(Exception unavailable){icons=null;}
-                            evidence.image(frame,measurement,recognition,icons);
+                            ControlVisualLayoutModel.Result layout=null;
+                            try{layout=ControlVisualLayoutAsset.inspect(app,frame.width,frame.height,frame.rgb,measurement,recognition,request::isCancelled);}
+                            catch(InterruptedException stopped){throw stopped;}
+                            catch(OutOfMemoryError unavailable){layout=null;}
+                            catch(Exception unavailable){layout=null;}
+                            evidence.image(frame,measurement,recognition,icons,layout);
                         }
                     }
                     evidence.requireCurrent();

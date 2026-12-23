@@ -1356,3 +1356,67 @@ fn product_workshop_recovers_original_contracts_without_owner_value_examples(){
     assert_eq!(provenance["behaviorTransferEstablished"],false);
     assert!(provenance["originalAssertions"].as_array().unwrap().iter().all(|row|row.get("input").is_none()&&row.get("output").is_none()));
 }
+
+#[test]
+fn product_constructor_widens_original_mechanisms_without_replaying_fit_search(){
+    let original="Construct greeting.";
+    let snapshot=json!({"repositoryId":"owner/adaptive-product","revision":"exact","files":[
+        {"path":"core/Flag.kt","source":"package app.core\nfun flag(): Boolean = false"},
+        {"path":"core/Greeting.kt","source":"package app.core\nfun greeting(name: String): String = \"Hello \" + name"}
+    ]});
+    let observation=|id:&str,part:&str,name:&str|json!({"id":id,"sourceRoot":id,"partition":part,"input":{"name":name},"output":format!("Hello {name}")});
+    let component=json!({"id":"1","path":"new/Product.kt","package":"app.product","name":"createGreeting","requirementIds":["greet"],
+        "fit":[observation("original-fit-a","fit","Ada"),observation("original-fit-b","fit","Ben")],
+        "selection":[observation("original-selection","evaluation","Kai")],"evaluation":[observation("original-final","evaluation","Rin")],
+        "references":[{"scope":"base","tier":0,"entry":{"language":"kotlin","path":"core/Flag.kt","symbol":"flag","parameterTypes":[]}},
+            {"scope":"base","tier":1,"entry":{"language":"kotlin","path":"core/Greeting.kt","symbol":"greeting","parameterTypes":["String"]}}]});
+    let mut q=json!({"operation":"cognition.engineering.product.design","originalObjective":original,"snapshot":snapshot,
+        "requirements":[{"id":"greet","sourceRoot":"original-fixture","sourceSpan":[0,19],"text":original,"kind":"responsibility"}],"components":[component],
+        "grant":{"steps":256,"work":1000,"memoryBytes":256<<20}});
+    let design=execute_cancelable(&q,&stop()).unwrap();
+    q["operation"]=json!("cognition.engineering.product.construct");q["ownerApprovedDesign"]=json!(true);q["designDigest"]=design["designDigest"].clone();
+    for _ in 0..250{
+        let r=execute_cancelable(&q,&stop()).unwrap();
+        if r["complete"]==true{
+            assert_eq!(r["state"],"new-components-independently-assessed","{r}");
+            let admission=&r["completedComponents"][0]["referenceAdmission"];
+            assert_eq!(admission["widenings"],1);assert_eq!(admission["admitted"],2);
+            assert_eq!(admission["lastSourceRefinement"]["sourceExtended"],true);
+            assert_eq!(admission["lastSourceRefinement"]["previousRejectedTrialsRevisited"],false);
+            assert_eq!(admission["lastSourceRefinement"]["previousFitObservationsReplayed"],0);
+            return;
+        }
+        q["checkpoint"]=r["checkpoint"].clone();
+    }
+    panic!("product adaptive original mechanism search did not settle");
+}
+
+#[test]
+fn product_constructor_widens_before_recursive_partial_grammar_grows_unbounded(){
+    let original="Present greeting.";
+    let snapshot=json!({"repositoryId":"owner/adaptive-product-string","revision":"exact","files":[
+        {"path":"core/Greeting.kt","source":"package app.core\nfun greeting(name: String): String = \"Hello \" + name"},
+        {"path":"core/Punctuation.kt","source":"package app.core\nfun exclaim(value: String): String = value + \"!\""}
+    ]});
+    let observation=|id:&str,part:&str,name:&str|json!({"id":id,"sourceRoot":id,"partition":part,"input":{"name":name},"output":format!("Hello {name}!")});
+    let component=json!({"id":"1","path":"new/Product.kt","package":"app.product","name":"presentGreeting","requirementIds":["greet"],
+        "fit":[observation("original-fit-a","fit","Alice"),observation("original-fit-b","fit","Ben")],
+        "selection":[observation("original-selection","evaluation","Mara")],"evaluation":[observation("original-final","evaluation","Ren")],
+        "references":[{"scope":"base","tier":0,"entry":{"language":"kotlin","path":"core/Greeting.kt","symbol":"greeting","parameterTypes":["String"]}},
+            {"scope":"base","tier":1,"entry":{"language":"kotlin","path":"core/Punctuation.kt","symbol":"exclaim","parameterTypes":["String"]}}]});
+    let mut q=json!({"operation":"cognition.engineering.product.design","originalObjective":original,"snapshot":snapshot,
+        "requirements":[{"id":"greet","sourceRoot":"original-fixture","sourceSpan":[0,17],"text":original,"kind":"responsibility"}],"components":[component],
+        "grant":{"steps":4096,"work":1000,"memoryBytes":256<<20}});
+    let design=execute_cancelable(&q,&stop()).unwrap();
+    q["operation"]=json!("cognition.engineering.product.construct");q["ownerApprovedDesign"]=json!(true);q["designDigest"]=design["designDigest"].clone();
+    for _ in 0..250{
+        let r=execute_cancelable(&q,&stop()).unwrap();
+        if r["complete"]==true{
+            assert_eq!(r["state"],"new-components-independently-assessed","{r}");
+            assert_eq!(r["completedComponents"][0]["referenceAdmission"]["widenings"],1);
+            return;
+        }
+        q["checkpoint"]=r["checkpoint"].clone();
+    }
+    panic!("recursive partial product grammar did not settle");
+}

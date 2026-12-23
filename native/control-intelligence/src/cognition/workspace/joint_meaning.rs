@@ -114,6 +114,27 @@ pub(super) fn offer(s:&mut Interaction,hypotheses:&Value)->Result<bool,String>{
     if choices.is_empty(){return Ok(false);}
     let mut label_counts=BTreeMap::<String,usize>::new();for row in &choices{*label_counts.entry(nonempty(row,"label")?).or_default()+=1;}
     if label_counts.values().any(|&count|count!=1){return Ok(false);}
+    if choices.len()==1{
+        let proof=&choices[0]["hypothesis"];let meaning=&proof["meaningHypothesis"];
+        let independently_learned=s.learning.source_semantic.active_bank(&s.model["revision"]).is_some_and(|bank|{
+            let admitted=s.learning.source_semantic.admitted();
+            bank.frames.iter().any(|frame|proof["frame"]==frame.id&&frame.source_roots.iter().any(|root|admitted.contains(root)))
+        });
+        let exact_construction=proof["resolvedRoles"].as_array().is_some_and(|roles|!roles.is_empty()&&roles.iter().all(|role|role["expectedDependencyPath"]==role["observedDependencyPath"]));
+        // A previously learned, independently assessed construction can be
+        // used for a new read-only question without another owner teaching
+        // turn. It remains an inferred reading: only independently verified
+        // knowledge answers may be presented, never a new asserted meaning,
+        // external operation, or self-confirmed training observation.
+        if independently_learned&&exact_construction&&proof["ownerConfirmable"]==true&&meaning["act"]=="query"{
+            s.meaning=meaning.clone();s.meaning["composition"]=json!("independently-learned-semantic-frame/1");
+            s.interpretations=json!([{"meaning":s.meaning,"surfaceReplayed":false,"independentlyAssessedFrame":true,"sourceSemanticHypothesis":proof,"independentCompetenceEstablished":false}]);
+            semantic_choice::clear(s);lexical_context::clear_pending(s);goal_input::clear(s);clear(s);
+            s.pending=None;s.answers=Value::Null;s.blocker=Value::Null;s.phase="interpret".into();s.language="en".into();
+            experience(s,"language.independently-learned-source-query",1,None,Value::Null);
+            return Ok(true);
+        }
+    }
     let teaching_context=context_features(s).map(|mut context|{context["evidenceSource"]=json!(s.source);context}).unwrap_or_default();
     let body=json!({"schema":SCHEMA,"originalSource":s.source,"modelRevision":s.model["revision"],"structureRevision":control_language_structure::embedded::MODEL_REVISION,
         "frameRevision":hypotheses["frameRevision"],"language":"en","time":s.time,"originalUtteranceSha256":hypotheses["originalSha256"],"originalText":s.text,"context":teaching_context,"choices":choices,"sourceDependencies":sources});

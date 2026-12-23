@@ -85,6 +85,25 @@ public final class ControlProjectKnowledgeJniTest{
         check(ownership.size()>=2&&new java.util.HashSet<>(ownership.values()).size()==2,"Actual independently recognized lines lost original raster panel grounding");
         boolean validSequence=true;for(String order:samePanelOrder){String[] ids=order.split("\\|");if(!java.util.Objects.equals(ownership.get(ids[0]),ownership.get(ids[1])))validSequence=false;}
         check(validSequence,"Reading order crossed an original raster panel boundary");
+        var scene=javax.imageio.ImageIO.read(java.nio.file.Path.of("tests/native_control/fixtures/control-layout-composite.png").toFile());
+        int sw=scene.getWidth(),sh=scene.getHeight();byte[] pixels=new byte[sw*sh*3];
+        for(int y=0;y<sh;y++)for(int x=0;x<sw;x++){int value=scene.getRGB(x,y),at=(y*sw+x)*3;pixels[at]=(byte)(value>>>16);pixels[at+1]=(byte)(value>>>8);pixels[at+2]=(byte)value;}
+        var layoutModel=ControlVisualLayoutModel.load(java.nio.file.Files.newInputStream(java.nio.file.Path.of("android/app/src/main/assets/models/control-layout-model.json.gz")),128L<<20,()->false);
+        var complexMeasured=ControlImageMeasurements.inspect("Analyze this visual layout",sw,sh,sw,sh,pixels,()->false);
+        var complex=layoutModel.inspect(sw,sh,pixels,complexMeasured,null,()->false);
+        check(complex.candidates().size()==4&&"observed-raster-panel-partition".equals(complex.proposalProfile())&&complex.inspected()==4,"Actual complex scene partition or original-trained detection failed: "+complex);
+        String[] classes={"table","line_chart","flow_diagram","form"};for(int i=0;i<classes.length;i++){String expected=classes[i];var box=new ControlVisualLayoutModel.Box(i%2*240,i/2*160,i%2*240+240,i/2*160+160);
+            check(complex.candidates().stream().anyMatch(c->c.label().equals(expected)&&c.bounds().intersection(box)*2>=box.area()),"Independent rendered scene omitted or mislocalized "+expected);}
+        String complexPin=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(pixels));
+        JSONObject complexImage=ControlImageEvidence.source(complexPin,sw,sh,sw,sh,complexMeasured,null,null,complex);
+        JSONObject complexRequest=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project).put("language","en").put("objectiveId","reviewed-complex-layout").put("requestId","reviewed-complex-layout").put("conversation_id","reviewed-complex-layout").put("text","What types of visual content are in this image?");
+        JSONObject result=runtime.converseReviewedEvidence(complexRequest,null,new JSONArray().put(complexImage),()->true,false,()->false);
+        JSONArray resultFacts=result.getJSONObject("context").getJSONObject("knowledge").getJSONArray("bases");java.util.Set<String> categories=new java.util.HashSet<>();
+        for(int i=0;i<resultFacts.length();i++){JSONObject f=resultFacts.getJSONObject(i),atom=f.getJSONObject("atom");if("image_layout_category_hypothesis".equals(atom.opt("predicate"))){
+            check("hypothesis".equals(f.opt("epistemic"))&&f.getJSONArray("sources").getString(0).equals(complexImage.getString("sourceRoot")),"Inferred layout class escaped its source and uncertainty");
+            categories.add(atom.getJSONArray("arguments").getString(1));
+        }}
+        check(categories.equals(java.util.Set.of(classes))&&!result.getBoolean("externalEffectsAuthorized"),"Complex visual candidate meaning did not enter the actual native reasoning context");
 
     }
     public static void main(String[] args)throws Exception{

@@ -30,7 +30,7 @@ mod objective_understanding;
 const SCHEMA:&str="asterion.control.interaction/1";
 const LEARNED_CONTEXT:&str="native-context-model/1";
 const SOURCE_REFERENCE:&str="exact-source-reference/1";
-fn read_only_context(meaning:&Value)->bool{matches!(meaning["composition"].as_str(),Some(LEARNED_CONTEXT|SOURCE_REFERENCE|"assessed-paraphrase-candidate/1"|"acquired-compound-goal/1"|"owner-selected-acquired-meaning/1"))}
+fn read_only_context(meaning:&Value)->bool{matches!(meaning["composition"].as_str(),Some(LEARNED_CONTEXT|SOURCE_REFERENCE|"assessed-paraphrase-candidate/1"|"independently-learned-semantic-frame/1"|"acquired-compound-goal/1"|"owner-selected-acquired-meaning/1"))}
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]
 struct CapabilityExperience{invocations:u64,work:u64,resolved:u64,unresolved:u64,last_gap:Value,#[serde(default)] dependencies:BTreeSet<String>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -1887,7 +1887,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             "Reviewed source claims (not independently established; contrary evidence also exists):"
         }else{"Reviewed source claims (not independently established):"});
     }
-    let completed=s.phase=="done"&&s.meaning["composition"]!=SOURCE_REFERENCE&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"|"linear-solved"|"learning-updated"|"translated"|"grounded-concept-computed"|"observed-selected-goal"|"catalog"))||s.phase=="done"&&s.answers["status"]=="compound-answered"&&s.answers["allAnswered"]==true;
+    let completed=s.phase=="done"&&s.meaning["composition"]!=SOURCE_REFERENCE&&s.meaning["composition"]!="independently-learned-semantic-frame/1"&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"|"linear-solved"|"learning-updated"|"translated"|"grounded-concept-computed"|"observed-selected-goal"|"catalog"))||s.phase=="done"&&s.answers["status"]=="compound-answered"&&s.answers["allAnswered"]==true;
     let status=match s.phase.as_str(){"done"=>"answered","blocked"=>"unresolved","awaiting-action"=>"awaiting-action","deleted"=>"deleted",_=>"suspended"};
     paraphrase_feedback::observe(&mut s);
     let sources=dependencies(&s);
@@ -2032,7 +2032,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                     }else if s.capability_plans["contextualExactReferenceInterpretation"]["referenceAuthorities"].as_array().is_some_and(|rows|rows.iter().any(|r|r=="explicit-source-alias")){
                         "explicit-source-alias"
                     }else{"exact-source-reference"}
-                }else if s.meaning["composition"]=="assessed-paraphrase-candidate/1"{"assessed-local-paraphrase"}else{"native-context-model"},
+                }else if s.meaning["composition"]=="assessed-paraphrase-candidate/1"{"assessed-local-paraphrase"}else if s.meaning["composition"]=="independently-learned-semantic-frame/1"{"independently-learned-source-frame"}else{"native-context-model"},
                 "joinedAtoms":s.meaning["contextModel"]["joinedAtoms"],
                 "coordinatedNegation":s.meaning["contextModel"]["coordinatedNegation"]==true,
                 "twoAnswerRoles":s.meaning["contextModel"]["twoAnswerRoles"]==true,

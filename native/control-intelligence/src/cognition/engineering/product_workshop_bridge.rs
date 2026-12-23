@@ -231,7 +231,22 @@ pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             let id=digest("control.product.reference-candidate",&proposal["entry"])?;
             selected_refs.entry(id).or_insert_with(||json!({"scope":"base","entry":proposal["entry"]}));
         }
-        let refs=selected_refs.into_values().collect::<Vec<_>>();
+        let mut refs=selected_refs.into_values().collect::<Vec<_>>();
+        let mut source_terms=name_terms(scope["candidateName"].as_str().unwrap_or(""));
+        if let Some(text)=scope["originalRequirementText"].as_str(){source_terms.extend(name_terms(text));}
+        // A lexical match orders source admission, not source exclusion.
+        // Every approved reference remains eligible. The exact native search
+        // frontier widens append-only if these original mechanisms are
+        // insufficient; protected final evidence never selects the order.
+        for reference in &mut refs{
+            let symbol=reference["entry"]["symbol"].as_str().unwrap_or("");
+            let contract_owner=declaration["sharedValueContracts"].as_array().into_iter().flatten().any(|row|row["producerEntry"]==reference["entry"]);
+            let original_behavior=source_proposal.as_ref().is_some_and(|row|row["entry"]==reference["entry"]);
+            let original_overlap=!source_terms.is_disjoint(&name_terms(symbol));
+            reference["tier"]=json!(if contract_owner||original_behavior||original_overlap{0}else{1});
+        }
+        if refs.iter().all(|row|row["tier"]==1){for row in &mut refs{row["tier"]=json!(0);}}
+        refs.sort_by_key(|row|row["tier"].as_u64().unwrap_or(0));
         if refs.is_empty(){return Ok(json!({"state":"source-mechanisms-unresolved","component":key,"availableTypes":available,"originalRequirementsRetained":true,"complete":true,"objectiveComplete":false,"externalEffectsAuthorized":false}));}
         let signature=declaration.clone();
         let param_types=inputs(&declaration).ok_or("E_PRODUCT: component types")?;

@@ -820,7 +820,8 @@ public final class ControlCognitivePresentation {
             "I matched the unfamiliar written reference to actual source evidence, but the interpretation is still conditional.":
             "explicit-source-alias".equals(marker.opt("basis"))?
             "I matched the reference using an explicitly attested source alias, but the interpretation is still conditional.":
-            "assessed-local-paraphrase".equals(marker.opt("basis"))?"I found a possible reading using the independently assessed wording candidate. It is not a confirmed interpretation.":"I’m not certain I understood the question.");
+            "assessed-local-paraphrase".equals(marker.opt("basis"))?"I found a possible reading using the independently assessed wording candidate. It is not a confirmed interpretation.":
+            "independently-learned-source-frame".equals(marker.opt("basis"))?"I recognized this using a previously learned and independently checked language construction. The reading is still an inference.":"I’m not certain I understood the question.");
         InterpretedQuestion interpreted=interpretedQuestion(meaning);
         if(interpreted!=null)text.append("\n").append(interpreted.text());
         String outcome=interpreted!=null&&Boolean.TRUE.equals(marker.opt("symbolicallyVerified"))?

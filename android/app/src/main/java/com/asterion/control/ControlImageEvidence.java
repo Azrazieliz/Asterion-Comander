@@ -110,8 +110,37 @@ final class ControlImageEvidence {
             hypothesis.put("epistemic","hypothesis");facts.put(hypothesis);
         }
     }
+    static String layoutSummary(ControlVisualLayoutModel.Result layout){
+        if(layout==null)return "";
+        StringBuilder text=new StringBuilder("Local visual layout hypotheses (not established scene truth):");
+        for(var c:layout.candidates())text.append("\n• ").append(c.label().replace('_',' ')).append(" · sample bounds (").append(c.bounds().left()).append(',').append(c.bounds().top()).append(")–(").append(c.bounds().right()).append(',').append(c.bounds().bottom()).append(')');
+        return text.toString();
+    }
+    private static boolean contains(ControlVisualLayoutModel.Box b,int l,int t,int r,int bottom){return l>=b.left()&&t>=b.top()&&r<=b.right()&&bottom<=b.bottom();}
+    private static void layoutEvidence(JSONArray facts,String root,int width,int height,ControlVisualLayoutModel.Result layout,ControlVisualTextLines.Result recognition,ControlVisualIconRecognition.Result icons)throws Exception{
+        if(layout==null)return;
+        if(!layout.revision().matches("[a-f0-9]{64}"))throw new IllegalArgumentException("invalid_visual_layout_revision");
+        relation(facts,root,"image_layout_model_revision",root,layout.revision());
+        relation(facts,root,"image_layout_proposal_profile",root,layout.proposalProfile());
+        relation(facts,root,"image_layout_original_synthetic_evaluation",root,layout.fit(),layout.calibration(),layout.held(),layout.heldAdmitted(),layout.heldCorrect(),layout.heldWrong());
+        int ordinal=0;for(var candidate:layout.candidates()){
+            var b=candidate.bounds();if(b.left()<0||b.top()<0||b.right()>width||b.bottom()>height||b.left()>=b.right()||b.top()>=b.bottom())throw new IllegalArgumentException("invalid_visual_layout_candidate_bounds");
+            String entity=root+":visual-layout:"+(++ordinal);
+            relation(facts,root,"image_layout_candidate",root,entity);
+            relation(facts,root,"image_layout_candidate_bounds",entity,b.left(),b.top(),b.right(),b.bottom());
+            relation(facts,root,"image_layout_candidate_network_score",entity,candidate.confidence(),candidate.margin());
+            JSONObject hypothesis=observed(root,"layout-category-hypothesis:"+ordinal,"image_layout_category_hypothesis",new JSONArray().put(entity).put(candidate.label()));
+            hypothesis.put("epistemic","hypothesis");facts.put(hypothesis);
+            if(recognition!=null){int i=0;for(var text:recognition.lines()){i++;if(contains(b,text.left(),text.top(),text.right(),text.bottom()))relation(facts,root,"image_layout_contains_candidate_bounds",entity,root+":ocr-line:"+i);}}
+            if(icons!=null){int i=0;for(var symbol:icons.icons()){i++;if(contains(b,symbol.left(),symbol.top(),symbol.right(),symbol.bottom()))relation(facts,root,"image_layout_contains_candidate_bounds",entity,root+":visual-symbol:"+i);}}
+        }
+    }
     static JSONObject source(String pin,int originalWidth,int originalHeight,int width,int height,
                              ControlImageMeasurements.Result measured,ControlVisualTextLines.Result recognition,ControlVisualIconRecognition.Result icons)throws Exception{
+        return source(pin,originalWidth,originalHeight,width,height,measured,recognition,icons,null);
+    }
+    static JSONObject source(String pin,int originalWidth,int originalHeight,int width,int height,
+                             ControlImageMeasurements.Result measured,ControlVisualTextLines.Result recognition,ControlVisualIconRecognition.Result icons,ControlVisualLayoutModel.Result layout)throws Exception{
         if(measured==null||width<1||height<1||width>originalWidth||height>originalHeight)throw new IllegalArgumentException("invalid_measured_frame");
         String root="reviewed-image:"+pin,body=ControlImageMeasurements.bindFrameEvidence(measured.evidence(),pin)+"\n"+measured.answer();
         JSONArray facts=new JSONArray().put(observed(root,"width","width",new JSONArray().put(root).put(originalWidth)))
@@ -229,6 +258,7 @@ final class ControlImageEvidence {
             }
         }
         visualLayout(facts,root,width,height,recognition,icons);
+        if(layout!=null){body+="\n"+layoutSummary(layout);layoutEvidence(facts,root,width,height,layout,recognition,icons);}
         return new JSONObject().put("sourceRoot",root).put("sourceRevision",pin)
             .put("sourceSha256",sha(body)).put("kind","local-image-measurement").put("text",body).put("facts",facts);
     }

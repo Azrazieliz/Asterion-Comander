@@ -645,6 +645,12 @@ public final class ControlRepositoryAcquisitionJniTest {
             assessment.getBoolean("independentTransferPassed")&&!assessment.getBoolean("candidateHeldParametersUpdated")&&!assessment.getBoolean("independentOriginalSurfaceReplay"),"Actual source learning did not independently improve its held passive semantic construction: "+assessment);
         check(candidate.getJSONObject("independentSelection").getBoolean("independentTransferPassed")&&candidate.getString("revision").matches("[a-f0-9]{64}")&&
             !assessment.getBoolean("canonicalWrite"),"Local independently assessed candidate was not retained without canonical replacement");
+        JSONObject stored=runtime.converse(new JSONObject(request.toString()).put("objectiveId","independent-new-transfer-statement").put("requestId","independent-new-transfer-statement").put("text","Control reads Knowledge."),()->false);
+        check(stored.getBoolean("objectiveComplete"),"Novel independently authored evidence did not settle");
+        JSONObject novel=runtime.converse(new JSONObject(request.toString()).put("objectiveId","independent-new-transfer-question").put("requestId","independent-new-transfer-question").put("text","What is read by Control?"),()->false);
+        JSONObject inferred=novel.optJSONObject("contextInterpretation");
+        check(inferred!=null&&"independently-learned-source-frame".equals(inferred.opt("basis"))&&inferred.getBoolean("symbolicallyVerified")&&!novel.getBoolean("objectiveComplete")&&"knowledge".equals(novel.getJSONObject("answers").getJSONArray("solutions").getJSONObject(0).getJSONObject("bindings").opt("object")),"A new question with the independently learned construction did not retrieve actual evidence without another teaching turn: "+novel.opt("answers")+" / "+novel.opt("blocker"));
+        check(novel.getJSONObject("context").getJSONObject("nativeLearning").getJSONObject("sourceSemantic").getJSONObject("observations").length()==3,"Automatic read-only interpretation was incorrectly used as owner-confirmed training data");
     }
     private static void productDefinitionDialogue(ControlCognitionRuntime runtime)throws Exception{
         JSONObject request=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project","Product workshop").put("conversation_id","ordinary-new-product-chat").put("language","en");

@@ -1,0 +1,121 @@
+{
+  "schema": "asterion.control.original-layout-network/1",
+  "labels": [
+    "bar_chart",
+    "line_chart",
+    "pie_chart",
+    "table",
+    "flow_diagram",
+    "form",
+    "list",
+    "tab_strip",
+    "modal_dialog",
+    "code_panel",
+    "image_gallery",
+    "other"
+  ],
+  "thresholds": [
+    0.5,
+    0.9700000000000004,
+    0.5,
+    0.9550000000000004,
+    0.7400000000000002,
+    0.9500000000000004,
+    0.9100000000000004,
+    0.555,
+    0.5,
+    1.1,
+    0.5,
+    1.1
+  ],
+  "fitFamilies": [
+    0,
+    1,
+    2
+  ],
+  "calibrationFamilies": [
+    3
+  ],
+  "heldFamilies": [
+    4,
+    5
+  ],
+  "counts": {
+    "fit": 5400,
+    "calibration": 1200,
+    "held": 2400,
+    "admitted": 1626,
+    "correct": 1558,
+    "wrong": 68,
+    "top1Correct": 2072,
+    "perClass": {
+      "bar_chart": {
+        "admitted": 204,
+        "correct": 198
+      },
+      "line_chart": {
+        "admitted": 124,
+        "correct": 116
+      },
+      "pie_chart": {
+        "admitted": 199,
+        "correct": 199
+      },
+      "table": {
+        "admitted": 115,
+        "correct": 105
+      },
+      "flow_diagram": {
+        "admitted": 175,
+        "correct": 166
+      },
+      "form": {
+        "admitted": 114,
+        "correct": 108
+      },
+      "list": {
+        "admitted": 99,
+        "correct": 91
+      },
+      "tab_strip": {
+        "admitted": 196,
+        "correct": 183
+      },
+      "modal_dialog": {
+        "admitted": 201,
+        "correct": 193
+      },
+      "code_panel": {
+        "admitted": 0,
+        "correct": 0
+      },
+      "image_gallery": {
+        "admitted": 199,
+        "correct": 199
+      },
+      "other": {
+        "admitted": 0,
+        "correct": 0
+      }
+    }
+  },
+  "trainedFromScratch": true,
+  "externalModelWeights": false,
+  "generalVisualQualified": false,
+  "assetSha256": "9da54391c162de32fb913025a77718f77a1c5bef6da5c3643989f6d407699856",
+  "uncompressedModelSha256": "3b2c3334251494d5d40fb431b7b85374722cdd96bfd7cc0f89331865b96dda57",
+  "generatorSha256": "45ac18891d9c2f901e4319524271d6e9dcd54294392add064aa12394e125a429",
+  "sourceFonts": {
+    "DejaVuSans.ttf": "57f73e11f51999432bf7ab22ce55b6f945d5eca1bf824404cfa9ec2e3718c84e",
+    "DejaVuSerif.ttf": "8cb29f7db250ebb2551a6ce2c1e0bfd5a0eb520e9e233370db0493e82e1f36f7",
+    "DejaVuSansMono.ttf": "54bf827eb99404e8f430c330ad30f063334f637eba0109b6a18d4f566a8e9dd8"
+  },
+  "numpy": "2.3.5",
+  "sklearn": "1.8.0",
+  "pillow": "13.0.0",
+  "originalSyntheticCorpus": true,
+  "independentCompositeFixtureSha256": "75b66b48f9c61971386115fef13bf30665ecefbbf63320f61ef594c9ce44b365",
+  "independentCompositeStyle": 6,
+  "independentCompositeSeed": 901234,
+  "scope": "authored interface and document layout panels; not independently qualified for photos, full applications, or world semantics"
+}
