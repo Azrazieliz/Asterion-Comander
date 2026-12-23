@@ -1,0 +1,489 @@
+{
+  "actualWorkJni": {
+    "actualNativeKernel": true,
+    "androidDeviceExecuted": false,
+    "exitCode": 0,
+    "nativeLibrarySha256": "bd55d1c9b9fb7116e2946c345f20a1d59d8b18ab5c97d7c9953f5f48832ca2bf",
+    "sourcesUnchangedDuringExecution": true,
+    "stdout": "{\"androidDeviceExecuted\":false,\"checks\":41,\"scope\":\"natural objective to original non-framework native programs and cross-language source Work\",\"actualNativeKernel\":true,\"ok\":true}\n"
+  },
+  "androidDeviceExecuted": false,
+  "androidSourceCompiledClasses": 931,
+  "generalEngineeringQualified": false,
+  "generalSelfDevelopmentQualified": false,
+  "hostAssessment": {
+    "androidDeviceExecuted": false,
+    "developerAuthoredHeldSha256": "aa20b00e236124c51514e8a33866490e1ef80e0e62d2efd082709fdf51ea4fbe",
+    "generalEngineeringQualified": false,
+    "hostExecutionObserved": true,
+    "independentApplicationQualityEstablished": false,
+    "results": [
+      {
+        "autoCases": 8,
+        "checks": [
+          {
+            "id": "2afdcf04f6f7e03887469f7772be68d75d4c3a1b68d740d48a4eb0718d046aae",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "24cc839bc443961e09aa3c06430a65f0954d5bc492644001aa4fa10730ba5207",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "bde01c121c428c4b97d260c6421d5464bd76861c77d9d5b0515e8b97db911532",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "c756862d2e74312c10af104c4b35e5779ad60d7a8a89874e6ab2ffc58ae459b0",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "2edd82673d49cd703038154769dbafed68a9d1a3816491df7d72004f0ba2fc62",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "319453e0bf8ff59495442df9393c16ee869f17c2d29b54dbf624bb75e6cc90e1",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "5ddee5f807f0447dcf5d97646ca3614ba14ef2ed75fd977eaa5754b0ac7ff069",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "77b3ef03015cab85384fa297dc498291cfb4dc536a0177fc541f9b075b1d3a0e",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "deployment-realistic-shared-prerequisites",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "deployment-three-node-cycle",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "deployment-numeric-order-beyond-single-digit",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "deployment-invalid-reference",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "deployment-repeated-identity",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          }
+        ],
+        "domainMode": "positional",
+        "independentCases": 5,
+        "javaCompiled": true,
+        "mechanismDigest": "b09fdeb41c760647024e9a253ea0738604ef84e7fa0cfde948374c430d6c80cc",
+        "originalObjective": "Arrange all deployment steps so each prerequisite appears before its dependent. Return a valid order or report that none exists.",
+        "pythonCompiled": true,
+        "sourcePins": {
+          "Mechanismb09fdeb41c76.java": "1ccfa8907f856c630ca4309aa873dca3d3aabd84c9802e66decbb95cf42426a1",
+          "mechanism.py": "8d9e159b11160c6c27d2d4a6c6dc87e3bc55f618cfa62e04e7892047b99b11a5"
+        }
+      },
+      {
+        "autoCases": 8,
+        "checks": [
+          {
+            "id": "e7799052f6e649c9538ca03456f406e205a3d6bebe4d13c82f31ef0de952a746",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "bd2b5fcf0d10de0eb9a912f63cd918e516199f2b15915535fc35f9fd36750a26",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "1a4dc8acc4735526dc51699e9e5e2e68fbe3e6a933a23be1961b97397214d5d8",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "294eed4dc278a0cf0798a0f5bbe5fd23ddfa0a4b4913b0e392dab513d117a695",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "7ac956184ad54e865c04077c9e654043128801d3cc7cad20f74a53445c6d4083",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "082803efa8d3a0538bbcace8ebce8fd6e9f5cd55c83c2f59b9838b9963b3ad83",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "066f53b25865462a53ec321f656cf4fb718faa3a9e8bce179f0d01b0a6fa7105",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "52b0dcaa4a10cd0987233b9b37b8730884554b5a7d90710b9dc69c96a0b5a305",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "color-odd-cycle-two-colors",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "color-odd-cycle-three-colors",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "color-conflicting-preassigned-neighbors",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "color-disconnected-restricted-regions",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "color-invalid-reference",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          }
+        ],
+        "domainMode": "explicit-domains",
+        "independentCases": 5,
+        "javaCompiled": true,
+        "mechanismDigest": "49f194d0e7a5410fdd3314336071e7b92b2df8af3a833bfd0fc4cdc480bacc03",
+        "originalObjective": "Assign every region an allowed color. Adjacent regions must have different colors. Return a valid assignment or report that none exists.",
+        "pythonCompiled": true,
+        "sourcePins": {
+          "Mechanism49f194d0e7a5.java": "17e8396637a6614bb16cf7979896982fc17f04076d1e0090434b36bfeff3a0b7",
+          "mechanism.py": "277f1731cc6424d20787e7e2ee5a154b6e293eaeceda81be458fd4d4b65ae663"
+        }
+      }
+    ],
+    "schema": "asterion.control.cross-language-mechanism-host-assessment/1",
+    "sourceWorkSha256": "61a3edb68fa1556f2347626026f107569ce5b9f5f6c1be7e2c4ab910e23bc1c2"
+  },
+  "independentAssessment": [
+    "10 developer-authored black-box cases not provided to construction passed actual native and both compiled source languages",
+    "independent user-facing application quality and Android device execution not established"
+  ],
+  "limits": [
+    "finite relational constructive profile, not arbitrary mechanism invention",
+    "general search/propagation strategy infrastructure manually introduced",
+    "new asynchronous, remote and application-specific architecture/UI mechanisms are not yet established"
+  ],
+  "manualInfrastructure": [
+    "generic finite-domain constructive search and relation-specific domain propagation compiler",
+    "generic Java emitter and runtime primitives",
+    "generic Python map/filter/numeric-sort source lowering",
+    "developer-authored independent black-box cases"
+  ],
+  "mechanismReceipts": [
+    {
+      "contract": {
+        "algorithmProvidedByOriginalSource": false,
+        "assumptions": [
+          {
+            "originalRequirement": false,
+            "proposal": "one distinct position per original member; finite positions are derived from actual membership extent",
+            "sourceRequirement": "2bb0d84e9cbe66e46786f02e169ca462f27299d0c20f966bea7c5b8eb270cde5"
+          }
+        ],
+        "complete": true,
+        "domainMode": "positional",
+        "fullOriginalObjectiveInterpreted": false,
+        "mapping": {
+          "relationRows": {
+            "left": "variable id",
+            "right": "variable id"
+          },
+          "variables": "items"
+        },
+        "originalDomainLabel": "deployment steps",
+        "predicates": [
+          {
+            "engineeringAssumption": true,
+            "quantifier": "all-pairwise-distinct",
+            "sourceRequirement": "2bb0d84e9cbe66e46786f02e169ca462f27299d0c20f966bea7c5b8eb270cde5"
+          },
+          {
+            "left": "left",
+            "operator": "lt",
+            "quantifier": "all-input-relation-rows",
+            "relationField": "before",
+            "right": "right",
+            "sourceRequirement": "2bb0d84e9cbe66e46786f02e169ca462f27299d0c20f966bea7c5b8eb270cde5"
+          }
+        ],
+        "schema": "asterion.control.constructive-relational-contract/1",
+        "scope": "finite relational constructive mechanism; not a complete application",
+        "sourceClauses": [
+          {
+            "id": "2bb0d84e9cbe66e46786f02e169ca462f27299d0c20f966bea7c5b8eb270cde5",
+            "source": {
+              "sourceRoot": "owner-original-objective:c372a018f88dcd65cb9dd220915dc97c860d20e66785981cf4272e09456eefd6",
+              "span": [
+                0,
+                78
+              ],
+              "text": "Arrange all deployment steps so each prerequisite appears before its dependent"
+            }
+          },
+          {
+            "id": "c4f0148bd4ba42b2ac22b75255a6002cacac6a023fb08358bb6717e57633a392",
+            "source": {
+              "sourceRoot": "owner-original-objective:c372a018f88dcd65cb9dd220915dc97c860d20e66785981cf4272e09456eefd6",
+              "span": [
+                79,
+                127
+              ],
+              "text": " Return a valid order or report that none exists"
+            }
+          }
+        ],
+        "unresolved": []
+      },
+      "mechanismDigest": "b09fdeb41c760647024e9a253ea0738604ef84e7fa0cfde948374c430d6c80cc",
+      "originalObjective": "Arrange all deployment steps so each prerequisite appears before its dependent. Return a valid order or report that none exists.",
+      "programFunctions": [
+        "partial_valid",
+        "lookup",
+        "search",
+        "input_valid",
+        "nonempty_domains",
+        "propagate_once",
+        "supported_value",
+        "distinct",
+        "propagate",
+        "predicate_1",
+        "lookup_domain"
+      ],
+      "provenance": {
+        "algorithmProvidedByOwner": false,
+        "androidDeviceExecuted": false,
+        "automaticCasesIndependentlyAuthored": false,
+        "domainSpecificImplementationTemplateCopied": false,
+        "generatedMechanism": "native derivation of relational contract, named owned functions, relation-specific monotonic domain propagation, recursive construction control/data flow and complete Python/Java source for this objective",
+        "hostExecutionObserved": false,
+        "predefinedApplicationFrameworkUsed": false,
+        "reusedInfrastructure": "manually implemented finite-domain search compiler, primitive WP09 interpreter and generic source backends"
+      },
+      "sourcePins": {
+        "Mechanismb09fdeb41c76.java": "1ccfa8907f856c630ca4309aa873dca3d3aabd84c9802e66decbb95cf42426a1",
+        "mechanism.py": "8d9e159b11160c6c27d2d4a6c6dc87e3bc55f618cfa62e04e7892047b99b11a5"
+      }
+    },
+    {
+      "contract": {
+        "algorithmProvidedByOriginalSource": false,
+        "assumptions": [
+          {
+            "originalRequirement": false,
+            "proposal": "each variable supplies its own finite allowed values",
+            "sourceRequirement": "740961b6250284c7d30b3b26f725e28647aecefa4eb4a1f97e5babb99ff30832"
+          }
+        ],
+        "complete": true,
+        "domainMode": "explicit-domains",
+        "fullOriginalObjectiveInterpreted": false,
+        "mapping": {
+          "relationRows": {
+            "left": "variable id",
+            "right": "variable id"
+          },
+          "variables": "variables"
+        },
+        "originalDomainLabel": "region",
+        "predicates": [
+          {
+            "left": "left",
+            "operator": "ne",
+            "quantifier": "all-input-relation-rows",
+            "relationField": "different",
+            "right": "right",
+            "sourceRequirement": "c707937b7be308ff722749d7c8e25f9331ba8d0fffbb4817d42231a7afd181b5"
+          }
+        ],
+        "schema": "asterion.control.constructive-relational-contract/1",
+        "scope": "finite relational constructive mechanism; not a complete application",
+        "sourceClauses": [
+          {
+            "id": "740961b6250284c7d30b3b26f725e28647aecefa4eb4a1f97e5babb99ff30832",
+            "source": {
+              "sourceRoot": "owner-original-objective:b10c181a22675f4ab77e32e0e3cefa288e19549053c896b04fd5921e9cab8800",
+              "span": [
+                0,
+                36
+              ],
+              "text": "Assign every region an allowed color"
+            }
+          },
+          {
+            "id": "c707937b7be308ff722749d7c8e25f9331ba8d0fffbb4817d42231a7afd181b5",
+            "source": {
+              "sourceRoot": "owner-original-objective:b10c181a22675f4ab77e32e0e3cefa288e19549053c896b04fd5921e9cab8800",
+              "span": [
+                37,
+                81
+              ],
+              "text": " Adjacent regions must have different colors"
+            }
+          },
+          {
+            "id": "9b445dc4cc31c140dd4711eb7bdf6f80efefb997f5eb5a3a0b8df2862d60a2af",
+            "source": {
+              "sourceRoot": "owner-original-objective:b10c181a22675f4ab77e32e0e3cefa288e19549053c896b04fd5921e9cab8800",
+              "span": [
+                82,
+                135
+              ],
+              "text": " Return a valid assignment or report that none exists"
+            }
+          }
+        ],
+        "unresolved": []
+      },
+      "mechanismDigest": "49f194d0e7a5410fdd3314336071e7b92b2df8af3a833bfd0fc4cdc480bacc03",
+      "originalObjective": "Assign every region an allowed color. Adjacent regions must have different colors. Return a valid assignment or report that none exists.",
+      "programFunctions": [
+        "partial_valid",
+        "lookup",
+        "search",
+        "input_valid",
+        "nonempty_domains",
+        "propagate_once",
+        "supported_value",
+        "distinct",
+        "propagate",
+        "predicate_0",
+        "lookup_domain"
+      ],
+      "provenance": {
+        "algorithmProvidedByOwner": false,
+        "androidDeviceExecuted": false,
+        "automaticCasesIndependentlyAuthored": false,
+        "domainSpecificImplementationTemplateCopied": false,
+        "generatedMechanism": "native derivation of relational contract, named owned functions, relation-specific monotonic domain propagation, recursive construction control/data flow and complete Python/Java source for this objective",
+        "hostExecutionObserved": false,
+        "predefinedApplicationFrameworkUsed": false,
+        "reusedInfrastructure": "manually implemented finite-domain search compiler, primitive WP09 interpreter and generic source backends"
+      },
+      "sourcePins": {
+        "Mechanism49f194d0e7a5.java": "17e8396637a6614bb16cf7979896982fc17f04076d1e0090434b36bfeff3a0b7",
+        "mechanism.py": "277f1731cc6424d20787e7e2ee5a154b6e293eaeceda81be458fd4d4b65ae663"
+      }
+    }
+  ],
+  "nativeGenerated": [
+    "source-derived concrete domain mapping and relation constraints",
+    "new owned recursive program functions and specific relation predicate/control-flow compositions",
+    "complete Python and Java mechanism source",
+    "16 prospective scenarios from original contracts"
+  ],
+  "nativeSuite": {
+    "failed": 0,
+    "ignored": 4,
+    "passed": 188
+  },
+  "publicationAuthorized": false,
+  "schema": "asterion.control.nonframework-mechanism-construction-assessment/1",
+  "sourceRevision": "3945b487f4fd2126beed1cc1ef99a3e3fc765659",
+  "sourceTree": "3ea8a37e1561893be3a49a9b34a8f03a8eaea1ef"
+}

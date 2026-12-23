@@ -10,6 +10,30 @@ pub(super) const RUNTIME: &str = r#"def @P@fold(values, initial, step):
         initial = step(element, ordinal, initial)
     return initial
 
+def @P@map(values, step):
+    if type(values) is not list:
+        raise TypeError("native collection")
+    return [step(element, ordinal) for ordinal, element in enumerate(values)]
+
+def @P@truth(value):
+    if type(value) is not bool:
+        raise TypeError("native boolean")
+    return value
+
+def @P@filter(values, predicate):
+    if type(values) is not list:
+        raise TypeError("native collection")
+    return [element for ordinal, element in enumerate(values) if @P@truth(predicate(element, ordinal))]
+
+def @P@numeric_sort(values, key, unique):
+    if type(values) is not list:
+        raise TypeError("native sorting collection")
+    rows = [(key(value), ordinal, value) for ordinal, value in enumerate(values)]
+    if not all(type(k) is int for k, _, _ in rows):
+        raise TypeError("native exact signed integer sort key")
+    rows.sort(key=lambda r: (r[0], r[1]))
+    return [row[2] for i, row in enumerate(rows) if not unique or i == 0 or row[0] != rows[i-1][0]]
+
 def @P@kind(value, kind):
     return (kind == "any" or (kind == "null" and value is None) or
             (kind == "object" and type(value) is dict) or
@@ -285,6 +309,20 @@ impl Backend {
                     "{}fold({value}, {initial}, lambda {item}, {index}, {acc}: {body})",
                     self.prefix
                 )
+            }
+            "map" | "filter" => {
+                let value=self.expr(&node["value"],scope,depth+1)?;
+                let item=self.fresh();let index=self.fresh();let mut local=scope.clone();
+                local.insert(node["itemName"].as_str().unwrap_or("item").into(),item.clone());
+                local.insert(node["indexName"].as_str().unwrap_or("index").into(),index.clone());
+                let body=self.expr(&node["body"],&local,depth+1)?;
+                format!("{}{op}({value}, lambda {item}, {index}: {body})",self.prefix)
+            }
+            "sort" | "unique" if node["order"]=="numeric" => {
+                let value=self.expr(&node["value"],scope,depth+1)?;
+                let item=self.fresh();let mut local=scope.clone();local.insert("item".into(),item.clone());
+                let key=if let Some(key)=node.get("key"){self.expr(key,&local,depth+1)?}else{item.clone()};
+                format!("{}numeric_sort({value}, lambda {item}: {key}, {})",self.prefix,if op=="unique"{"True"}else{"False"})
             }
             "get" => {
                 let value = self.expr(&node["value"], scope, depth + 1)?;

@@ -533,6 +533,39 @@ public final class ControlRepositoryAcquisitionJniTest {
         check(!report.getBoolean("observedOutputsEstablishIntendedCorrectness"),"Own-source observations were incorrectly promoted to general self-development competence");
         String out=System.getenv("CONTROL_JNI_OWN_SOURCE_OUTPUT");if(out!=null)Files.writeString(java.nio.file.Path.of(out),report.toString());
     }
+    private static void retainedInventedMechanisms(ControlCognitionRuntime runtime)throws Exception{
+        String[] objectives={"Arrange all deployment steps so each prerequisite appears before its dependent. Return a valid order or report that none exists.","Assign every region an allowed color. Adjacent regions must have different colors. Return a valid assignment or report that none exists."};
+        JSONArray outputs=new JSONArray();java.util.Set<String> digests=new java.util.HashSet<>();
+        for(String objective:objectives){JSONObject task=await(tasks(runtime),runtime.submitInventedMechanism(objective));JSONObject result=task.getJSONObject("result");
+            check("constraint-derived-mechanism-source-proposed".equals(result.opt("state")),"Actual natural objective did not reach independent-of-framework mechanism construction: "+result.opt("contract"));
+            JSONObject provenance=result.getJSONObject("provenance");check(objective.equals(result.opt("originalObjective"))&&!provenance.getBoolean("predefinedApplicationFrameworkUsed")&&!provenance.getBoolean("domainSpecificImplementationTemplateCopied")&&!provenance.getBoolean("hostExecutionObserved"),"Generated mechanism lost original objective or confused reuse with host execution");
+            check(digests.add(result.getString("mechanismDigest"))&&result.getJSONArray("generatedFiles").length()==2&&result.getJSONObject("program").getJSONObject("functions").has("search"),"Native source did not contain newly generated recursive mechanism functions and distinct source outputs");
+            JSONObject visible=new JSONObject().put("tasks",new JSONArray().put(task));ElysiumInitiative.Proposal initiative=ElysiumInitiative.select(visible,null,false);
+            check(initiative!=null&&initiative.current(visible)&&initiative.title().contains("new computational mechanism"),"Elysium did not surface actual native mechanism generation");
+            outputs.put(result);
+        }
+        // Open independent author-provided black-box cases only after the
+        // original mechanisms and both sources have been constructed.
+        JSONObject held=new JSONObject(Files.readString(java.nio.file.Path.of("tests/native_control/fixtures/control-invented-independent-cases.json")));
+        JSONObject nativeHeld=new JSONObject();JSONArray groups=held.getJSONArray("groups");
+        JSONObject grant=new JSONObject().put("steps",65536).put("memoryBytes",128L<<20).put("primitiveWork",5000000);
+        for(int i=0;i<outputs.length();i++){JSONObject invented=outputs.getJSONObject(i),contract=invented.getJSONObject("contract"),nativeResults=new JSONObject();JSONArray cases=null;
+            for(int j=0;j<groups.length();j++)if(contract.getString("domainMode").equals(groups.getJSONObject(j).opt("domainMode")))cases=groups.getJSONObject(j).getJSONArray("cases");
+            check(cases!=null,"Independent objective data absent");
+            for(int j=0;j<cases.length();j++){JSONObject test=cases.getJSONObject(j);
+                JSONObject result=NativeControlKernel.call(new JSONObject().put("operation","cognition.program.run").put("requestId","invented-native-"+i+"-"+j).put("program",invented.getJSONObject("program")).put("input",new JSONObject().put("problem",test.getJSONObject("problem"))).put("grant",grant));
+                while("suspended".equals(result.opt("state"))){
+                    JSONObject cursor=result.getJSONObject("checkpoint");check(cursor!=null,"Lost native mechanism execution cursor");
+                    result=NativeControlKernel.callAuthenticatedContinuation(new JSONObject().put("operation","cognition.program.resume").put("requestId","invented-native-"+i+"-"+j).put("checkpoint",cursor).put("grant",grant));
+                }
+                check("completed".equals(result.opt("state")),"Actual generated native mechanism did not execute on independently authored case "+test.opt("id")+" : "+result.opt("blocker"));
+                nativeResults.put(test.getString("id"),result.get("result"));
+            }
+            nativeHeld.put(invented.getString("mechanismDigest"),nativeResults);
+        }
+        String out=System.getenv("CONTROL_JNI_INVENTED_MECHANISMS_OUTPUT");if(out==null||out.isBlank())throw new IllegalArgumentException("mechanism source output required");
+        Files.writeString(java.nio.file.Path.of(out),new JSONObject().put("mechanisms",outputs).put("nativeHeld",nativeHeld).toString());
+    }
     private static void retainedObjectiveSourceRepair(ControlCognitionRuntime runtime)throws Exception{
         var account=source(runtime,"src/main/kotlin/model/Account.kt","","package model\ndata class Account(val active: Boolean, val verified: Boolean)\n");
         var reserve=source(runtime,"src/main/kotlin/app/Reserve.kt","","package app\nimport model.Account\nfun canReserve(account: Account, approved: Boolean): Boolean = account.active || approved\nfun respond(account: Account, approved: Boolean): String = if (canReserve(account, approved)) \"allowed\" else \"denied\"\n");
@@ -1272,6 +1305,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         if("1".equals(System.getenv("CONTROL_JNI_COLLECTION_PRODUCT_ONLY"))){collectionProductWorkshop(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","original source generic collection idioms and independently assessed new typed Kotlin list composition"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_GREENFIELD_PRODUCT_ONLY"))){greenfieldProductWorkshop(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","greenfield original dialogue and primitive-based source construction"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_SYSTEM_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_WORKFLOW_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_INFERRED_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_ANALYTICS_ONLY"))){completeSystemSourceWorkshop(runtime,"1".equals(System.getenv("CONTROL_JNI_SYSTEM_WORKFLOW_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_ANALYTICS_ONLY")),"1".equals(System.getenv("CONTROL_JNI_SYSTEM_INFERRED_SOURCE_ONLY")));System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","natural-language interconnected system contract and isolated Android source construction"));return;}
+        if("1".equals(System.getenv("CONTROL_JNI_INVENTED_MECHANISMS_ONLY"))){retainedInventedMechanisms(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","natural objective to original non-framework native programs and cross-language source Work"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_OWN_SOURCE_ONLY"))){retainedOwnControlSourceAudit(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original Control Rust source and actual native asymmetric compatibility behavior"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_OBJECTIVE_REPAIR_ONLY"))){retainedObjectiveSourceRepair(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","objective-derived isolated source correction and actual re-linked dependent behavior"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_SOURCE_DIAGNOSTIC_ONLY"))){retainedSourceBehaviorDiagnosis(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","objective-derived source-only defect diagnosis and Elysium contradiction observation"));return;}

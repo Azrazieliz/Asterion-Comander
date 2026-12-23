@@ -1846,8 +1846,8 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void newWork(){
         if(runtime==null){showNotice("The cognitive runtime is unavailable.");return;}
-        String[] choices={"Import and index repository folder","Index retained repository sources","Understand source structure","Reason from facts and rules","Construct a reusable mechanism","Import a text source","Inspect Control's implementation","Solve a system of equations","Learn from annotated language corpora","Acquire Japanese lexeme readings","Advanced typed task"};
-        new AlertDialog.Builder(this).setTitle("Create native work").setItems(choices,(d,item)->{switch(item){case 0:pickRepositoryFolder();break;case 1:repositoryTask();break;case 2:sourceTask();break;case 3:deductionTask();break;case 4:constructMechanism();break;case 5:importSource();break;case 6:inspectImplementation(0);break;case 7:linearTask();break;case 8:corpusTask(false);break;case 9:corpusTask(true);break;default:advancedTask();}}).setNegativeButton("Cancel",null).show();
+        String[] choices={"Import and index repository folder","Index retained repository sources","Understand source structure","Reason from facts and rules","Construct a reusable mechanism","Import a text source","Inspect Control's implementation","Solve a system of equations","Learn from annotated language corpora","Acquire Japanese lexeme readings","Invent a mechanism from an objective","Advanced typed task"};
+        new AlertDialog.Builder(this).setTitle("Create native work").setItems(choices,(d,item)->{switch(item){case 0:pickRepositoryFolder();break;case 1:repositoryTask();break;case 2:sourceTask();break;case 3:deductionTask();break;case 4:constructMechanism();break;case 5:importSource();break;case 6:inspectImplementation(0);break;case 7:linearTask();break;case 8:corpusTask(false);break;case 9:corpusTask(true);break;case 10:inventMechanismTask();break;default:advancedTask();}}).setNegativeButton("Cancel",null).show();
     }
     private record RepositoryChoice(String id,String project,String name,String sha,String revision){}
     private void trialLanguageModel(String taskId,String revision){
@@ -2536,6 +2536,14 @@ public final class ControlCognitionActivity extends Activity {
             for(int i=0;i<values.length;i++){long number=safeInteger(values[i]);JSONArray interval=bounds.getJSONArray(names.get(i));if(number<interval.getLong(0)||number>interval.getLong(1))throw new IllegalArgumentException("Every case must lie within the declared input ranges.");inputs.put(names.get(i),number);}cases.put(new JSONObject().put("inputs",inputs).put("output",safeInteger(halves[1].trim())));
         }return cases;
     }
+    private void inventMechanismTask(){
+        LinearLayout content=form();content.addView(text("Describe a constructive computational objective and its behavior, rather than choosing an existing application operation. Control proposes a relational contract, generates an owned native program and source files, and derives prospective cases. Host and independent validation are still required.",14,DesignSystem.MUTED,false));gap(content,12);
+        EditText objective=editor("Describe the intended behavior and constraints",true);content.addView(objective);
+        taskDialog("Invent a mechanism",content,"Derive and construct",()->{
+            String goal=objective.getText().toString().strip();if(goal.isEmpty())throw new IllegalArgumentException("Describe the intended behavior.");
+            perform(()->new JSONObject().put("id",runtime.submitInventedMechanism(goal)),result->{select("Work");toast("Objective-derived mechanism construction queued");refresh();});
+        });
+    }
     private void advancedTask(){
         LinearLayout content=form();content.addView(text("For development and reproducible experiments, submit an exact typed native request. No shell command or external intelligence is invoked.",14,DesignSystem.MUTED,false));gap(content,12);EditText objective=editor("Objective",false),payload=editor("Typed request JSON",true);content.addView(objective);gap(content,12);content.addView(payload);
         taskDialog("Typed native task",content,"Submit",()->{
@@ -2823,7 +2831,7 @@ public final class ControlCognitionActivity extends Activity {
         });
         addAction(row,"Export result (JSON)",()->export(title,value,sheet));
         if(sheet!=null&&value instanceof JSONObject generated&&generatedSystemFiles(generated)!=null){
-            addAction(row,"Export generated project ZIP",()->exportGeneratedSystem(generated,sheet));
+            addAction(row,"asterion.control.mechanism-invention/1".equals(generated.opt("schema"))?"Export invented mechanism source ZIP":"Export generated project ZIP",()->exportGeneratedSystem(generated,sheet));
         }
         if(sheet!=null&&value instanceof JSONObject result&&sourceDraftChanges(result)!=null){
             if("asterion.control.repository-assembly/1".equals(result.opt("schema")))addAction(row,"Index isolated draft",()->indexAssessedDraft(result,sheet));
@@ -2865,6 +2873,11 @@ public final class ControlCognitionActivity extends Activity {
         dialog.show();
     }
     private static JSONArray generatedSystemFiles(JSONObject result){
+        if("asterion.control.mechanism-invention/1".equals(result.opt("schema"))&&"constraint-derived-mechanism-source-proposed".equals(result.opt("state"))&&
+            Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("originalSnapshotModified"))){
+            JSONArray files=result.optJSONArray("generatedFiles");return files==null||files.length()==0?null:files;
+        }
+
         if(!"asterion.control.complete-system-source-draft/1".equals(result.opt("schema"))||
             !"isolated-interconnected-system-source-constructed".equals(result.opt("state"))||
             !Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!Boolean.FALSE.equals(result.opt("originalSnapshotModified")))return null;

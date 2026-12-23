@@ -1,0 +1,67 @@
+{
+  "schema": "asterion.control.independently-authored-mechanism-assessment/1",
+  "origin": "Developer-authored black-box behavioral cases; separate from native objective compiler and automatically generated prospective scenarios. Not provided to mechanism construction.",
+  "groups": [
+    {
+      "domainMode": "positional",
+      "cases": [
+        {
+          "id": "deployment-realistic-shared-prerequisites",
+          "problem": {"items": ["publish", "unpack", "fetch-manifest", "verify-hash", "index", "cache"],
+            "before": [{"left":"fetch-manifest","right":"verify-hash"},{"left":"verify-hash","right":"unpack"},{"left":"unpack","right":"index"},{"left":"index","right":"publish"},{"left":"cache","right":"publish"}]},
+          "expectedSatisfiable": true
+        },
+        {
+          "id": "deployment-three-node-cycle",
+          "problem": {"items": ["prepare", "activate", "validate"],"before":[{"left":"prepare","right":"activate"},{"left":"activate","right":"validate"},{"left":"validate","right":"prepare"}]},
+          "expectedSatisfiable": false
+        },
+        {
+          "id": "deployment-numeric-order-beyond-single-digit",
+          "problem": {"items":["release","artifact","verify","manifest","stage","test","compile","source","prepare","inspect","sign","index"],"before":[{"left":"prepare","right":"source"},{"left":"source","right":"compile"},{"left":"compile","right":"test"},{"left":"test","right":"artifact"},{"left":"artifact","right":"inspect"},{"left":"inspect","right":"verify"},{"left":"verify","right":"sign"},{"left":"sign","right":"stage"},{"left":"stage","right":"index"},{"left":"index","right":"manifest"},{"left":"manifest","right":"release"}]},
+          "expectedSatisfiable": true
+        },
+        {
+          "id":"deployment-invalid-reference",
+          "problem":{"items":["transfer","check"],"before":[{"left":"unknown","right":"check"}]},
+          "expectedSatisfiable":null
+        },
+        {
+          "id":"deployment-repeated-identity",
+          "problem":{"items":["same","same"],"before":[]},
+          "expectedSatisfiable":null
+        }
+      ]
+    },
+    {
+      "domainMode":"explicit-domains",
+      "cases":[
+        {
+          "id":"color-odd-cycle-two-colors",
+          "problem":{"variables":[{"id":"north","domain":["red","blue"]},{"id":"east","domain":["red","blue"]},{"id":"south","domain":["red","blue"]},{"id":"west","domain":["red","blue"]},{"id":"central","domain":["red","blue"]}],"different":[{"left":"north","right":"east"},{"left":"east","right":"south"},{"left":"south","right":"west"},{"left":"west","right":"central"},{"left":"central","right":"north"}]},
+          "expectedSatisfiable":false
+        },
+        {
+          "id":"color-odd-cycle-three-colors",
+          "problem":{"variables":[{"id":"north","domain":["red","blue","青"]},{"id":"east","domain":["red","blue","青"]},{"id":"south","domain":["red","blue","青"]},{"id":"west","domain":["red","blue","青"]},{"id":"central","domain":["red","blue","青"]}],"different":[{"left":"north","right":"east"},{"left":"east","right":"south"},{"left":"south","right":"west"},{"left":"west","right":"central"},{"left":"central","right":"north"}]},
+          "expectedSatisfiable":true
+        },
+        {
+          "id":"color-conflicting-preassigned-neighbors",
+          "problem":{"variables":[{"id":"locked-a","domain":["red"]},{"id":"locked-b","domain":["red"]},{"id":"free","domain":["red","blue"]}],"different":[{"left":"locked-a","right":"locked-b"}]},
+          "expectedSatisfiable":false
+        },
+        {
+          "id":"color-disconnected-restricted-regions",
+          "problem":{"variables":[{"id":"one","domain":["青"]},{"id":"two","domain":["青","green"]},{"id":"three","domain":["red"]},{"id":"four","domain":["red","green"]}],"different":[{"left":"one","right":"two"},{"left":"three","right":"four"}]},
+          "expectedSatisfiable":true
+        },
+        {
+          "id":"color-invalid-reference",
+          "problem":{"variables":[{"id":"valid","domain":["red"]}],"different":[{"left":"valid","right":"unknown"}]},
+          "expectedSatisfiable":null
+        }
+      ]
+    }
+  ]
+}

@@ -1883,3 +1883,30 @@ fn own_control_source_comprehension_probes_actual_compatibility_branches_from_or
     assert!(number_integer&&integer_number&&any,"Original typed source literals did not exercise actual asymmetric compatibility branches");
     assert_eq!(r["observedOutputsEstablishIntendedCorrectness"],false);
 }
+#[test]
+fn original_constructive_objective_compiles_new_relational_search_mechanisms_without_application_runtime(){
+    let objectives=[
+        "Arrange all deployment steps so each prerequisite appears before its dependent. Return a valid order or report that none exists.",
+        "Assign every region an allowed color. Adjacent regions must have different colors. Return a valid assignment or report that none exists."
+    ];
+    let mut digests=std::collections::BTreeSet::new();
+    for objective in objectives{
+        let r=execute_cancelable(&json!({"operation":"cognition.engineering.mechanism.invent","objective":objective,"sourceRoot":"independent-constructive-objective","grant":{"memoryBytes":128<<20}}),&stop()).unwrap();
+        assert_eq!(r["state"],"constraint-derived-mechanism-source-proposed","{r}");
+        assert_eq!(r["provenance"]["predefinedApplicationFrameworkUsed"],false);
+        assert!(digests.insert(r["mechanismDigest"].as_str().unwrap().to_owned()));
+        let files=r["generatedFiles"].as_array().unwrap();assert_eq!(files.len(),2);
+        assert!(files.iter().any(|f|f["language"]=="java"&&f["source"].as_str().unwrap().contains("static Object mechanism")));
+        assert!(files.iter().any(|f|f["language"]=="python"&&f["source"].as_str().unwrap().contains("def solve(problem)")));
+        assert!(r["program"]["functions"]["search"]["body"].to_string().contains("\"name\":\"search\""));
+        let mut satisfiable=0;let mut unsatisfiable=0;let mut invalid=0;
+        for case in r["prospectiveEvaluation"].as_array().unwrap(){
+            let mut cursor=crate::cognition::continuation::start(&r["program"],&json!({"problem":case["input"]})).unwrap();
+            let output=loop{let result=crate::cognition::continuation::resume(&cursor,&json!({"steps":1024,"memoryBytes":64<<20}),&stop()).unwrap();
+                if result["state"]=="completed"{break result["result"].clone();}assert_eq!(result["state"],"suspended","{result}");cursor=result["checkpoint"].clone();};
+            assert!(super::mechanism_invention::validates(&r["contract"],&case["input"],&output,&stop()).unwrap(),"case {case} native {output}");
+            match case["expectedSatisfiable"].as_bool(){Some(true)=>satisfiable+=1,Some(false)=>unsatisfiable+=1,None=>invalid+=1}
+        }
+        assert!(satisfiable>0&&unsatisfiable>0&&invalid>0);
+    }
+}

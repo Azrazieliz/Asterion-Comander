@@ -23,6 +23,8 @@ mod repository_contracts;
 mod repository_probes;
 mod repository_probe_objective;
 mod repository_objective_repair;
+mod mechanism_invention;
+mod mechanism_java;
 mod repository_maintenance;
 mod repository_assembly;
 mod repository_components;
@@ -189,6 +191,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.repository.contracts" => repository_contracts::run(request,cancel),
         "cognition.engineering.repository.probe_behavior" => repository_probes::run(request,cancel),
         "cognition.engineering.repository.objective_repair" => repository_objective_repair::run(request,cancel),
+        "cognition.engineering.mechanism.invent" => mechanism_invention::invent(request,cancel),
         "cognition.engineering.repository.maintain" => repository_maintenance::run(request,cancel),
         "cognition.engineering.repository.assemble" => repository_assembly::run(request,cancel),
         "cognition.engineering.product.outline" => product_outline::outline(request,cancel),

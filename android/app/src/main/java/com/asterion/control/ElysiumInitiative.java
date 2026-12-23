@@ -65,6 +65,11 @@ final class ElysiumInitiative {
         }else if("cognition.engineering.repository.repair_workflow".equals(operation)&&"repository-revision-assessed".equals(state)&&
             assessment!=null&&Boolean.TRUE.equals(assessment.opt("declaredCasesPassed"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))){
             title="A source repair is ready to review";detail="The retained candidate passed its supplied native checks. It has not been published or fully qualified.";
+        }else if("cognition.engineering.mechanism.invent".equals(operation)&&"constraint-derived-mechanism-source-proposed".equals(state)&&
+            "asterion.control.mechanism-invention/1".equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("complete"))&&
+            Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&result.optJSONArray("generatedFiles")!=null){
+            title="I constructed a new computational mechanism";
+            detail="The native contract, recursive program and cross-language source are ready to inspect. Independent host and application-quality assessment remain outstanding.";
         }else if(ControlRepositoryAcquisition.OBJECTIVE_REPAIR_OPERATION.equals(operation)&&"objective-derived-isolated-repair-proposed".equals(state)&&
             "asterion.control.objective-source-repair/1".equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("complete"))&&
             Boolean.FALSE.equals(result.opt("independentSourceEvaluationEstablished"))&&Boolean.FALSE.equals(result.opt("originalSnapshotModified"))&&
