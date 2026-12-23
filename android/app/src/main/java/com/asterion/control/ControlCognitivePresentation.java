@@ -790,6 +790,21 @@ public final class ControlCognitivePresentation {
     }
     /** A typed native evidence-gap receipt, never a marker parsed from document or image text. */
     static String nativeResearchQuery(JSONObject result){return result==null?null:verifiedResearchGap(result,result.optJSONObject("answers"));}
+    static boolean nativeMechanismAcquisitionNeeded(JSONObject result){
+        if(result==null||!INTERACTION.equals(result.opt("schema"))||!"unresolved".equals(result.opt("state"))||
+            !"blocked".equals(result.opt("phase"))||!Boolean.FALSE.equals(result.opt("objectiveComplete")))return false;
+        JSONObject answers=result.optJSONObject("answers"),blocker=result.optJSONObject("blocker"),grounding=result.optJSONObject("grounding");
+        JSONObject need=answers==null?null:answers.optJSONObject("acquisitionObjective");
+        JSONArray typed=need==null?null:need.optJSONArray("typedArgumentNeeds");
+        return answers!=null&&blocker!=null&&grounding!=null&&need!=null&&typed!=null&&typed.length()==0&&
+            "operational-goal-evidence".equals(blocker.opt("kind"))&&"operational-goal-evidence-required".equals(answers.opt("status"))&&
+            "asterion.control.grounded-goal-acquisition/1".equals(need.opt("schema"))&&
+            "more-mechanisms-or-evidence-required".equals(need.opt("state"))&&Boolean.TRUE.equals(need.opt("exhaustedCurrentAcquiredMechanisms"))&&
+            Boolean.FALSE.equals(need.opt("unrestrictedImpossibilityEstablished"))&&Boolean.FALSE.equals(need.opt("observationEstablished"))&&
+            Boolean.FALSE.equals(need.opt("externalEffectsAuthorized"))&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))&&
+            Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))&&need.opt("sourceRoot") instanceof String source&&!source.isBlank()&&
+            source.equals(grounding.opt("utteranceSource"));
+    }
     private static String verifiedResearchGap(JSONObject result,JSONObject answers){
         if(answers==null||!"unknown".equals(answers.opt("status"))||!Boolean.FALSE.equals(answers.opt("hypothesesAreFacts"))||
             !INTERACTION.equals(result.opt("schema"))||!Boolean.FALSE.equals(result.opt("objectiveComplete")))return null;

@@ -40,6 +40,30 @@ final class AssistantSession {
     private ControlReviewedEvidence.Validation reviewedValidation;
     private String reviewedScope="";
     private String reviewedResearchMessageId="";
+    private ReviewedAcquisitionLease reviewedAcquisition;
+    record ReviewedAcquisitionLease(String project,String conversation,String messageId,
+                                    java.util.List<AssistantProjectSelection.RepositoryRef> repositories,
+                                    ControlReviewedEvidence.Validation validation,JSONObject nativeContext){
+        boolean current(Context app){
+            try{return validation.current()&&ControlCognitionRuntime.get(app).reviewedResearchContextCurrent(project,conversation,nativeContext);}
+            catch(Exception unavailable){return false;}
+        }
+    }
+    ReviewedAcquisitionLease reviewedAcquisitionLease(AssistantConversation owner,AssistantConversation.Message message){
+        ReviewedAcquisitionLease offer=reviewedAcquisition;
+        if(conversation!=owner||offer==null||!owner.messages.contains(message)||!"unresolved".equals(message.state)||
+            !offer.messageId().equals(message.id)||!offer.conversation().equals(owner.id)||!offer.project().equals(owner.project)||
+            !reviewedScope.equals(owner.id+"/"+owner.project))return null;
+        return offer;
+    }
+    boolean beginReviewedAcquisition(AssistantConversation owner,AssistantConversation.Message reply,ReviewedAcquisitionLease lease){
+        if(busy()||lease==null||lease!=reviewedAcquisitionLease(owner,reply))return false;
+        actionBusy=true;status="Preparing local source acquisition";changed();return true;
+    }
+    void finishReviewedAcquisition(ReviewedAcquisitionLease lease,boolean queued){
+        if(queued&&reviewedAcquisition==lease)reviewedAcquisition=null;
+        actionBusy=false;status=queued?"Source acquisition queued":"Source acquisition not started";changed();
+    }
     record ReviewedResearchLease(String project,String conversation,String messageId,String query,
                                   ControlReviewedEvidence.Validation validation,JSONObject nativeContext){
         boolean current(Context app){
@@ -53,7 +77,7 @@ final class AssistantSession {
         return new ReviewedResearchLease(owner.project,owner.id,message.id,message.reviewedResearchQuery,reviewedValidation,reviewedCognition);
     }
     void clearReviewedContext(AssistantConversation owner){
-        if(reviewedScope.startsWith(owner.id+"/")){reviewedCognition=null;reviewedValidation=null;reviewedScope="";reviewedResearchMessageId="";}
+        if(reviewedScope.startsWith(owner.id+"/")){reviewedCognition=null;reviewedValidation=null;reviewedScope="";reviewedResearchMessageId="";reviewedAcquisition=null;}
     }
 
     private InferenceGate.Request modelImportRequest;
@@ -187,7 +211,7 @@ final class AssistantSession {
         final AssistantResearchSelection captures=target.researchSelection;
         if(captures!=null&&!BrowserResearchText.PROJECT.equals(target.project))return false;
         String reviewedTurnScope=target.id+"/"+target.project;
-        if(!reviewedTurnScope.equals(reviewedScope)){reviewedCognition=null;reviewedValidation=null;reviewedScope="";reviewedResearchMessageId="";}
+        if(!reviewedTurnScope.equals(reviewedScope)){reviewedCognition=null;reviewedValidation=null;reviewedScope="";reviewedResearchMessageId="";reviewedAcquisition=null;}
         final JSONObject priorReviewed=reviewedCognition;
         final ControlReviewedEvidence.Validation priorValidation=reviewedValidation;
         PendingSourceEvidence waiting=pendingSourceEvidence;
@@ -199,7 +223,7 @@ final class AssistantSession {
         try{generation=consumeDraft?target.beginDraft(prompt):target.begin(prompt);}
         catch(SecurityException conflict){status="A pinned source revision conflicts with this selection. Detach or review the pinned sources before sending.";changed();return false;}
         if(generation<0)return false;
-        pendingSourceEvidence=null;
+        pendingSourceEvidence=null;reviewedAcquisition=null;
         String admittedPrompt=consumeDraft?prompt.trim():prompt;
         AssistantConversation.Message response=target.messages.get(target.messages.size()-1);
         response.visual=image!=null;
@@ -275,6 +299,9 @@ final class AssistantSession {
                     if(result==null)result=new JSONObject();
                     ControlCognitivePresentation.Reply reply=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,result);
                     final String nativeSearch=ControlCognitivePresentation.nativeResearchQuery(result);
+                    final boolean needsAcquisition=ControlCognitivePresentation.nativeMechanismAcquisitionNeeded(result);
+                    final java.util.List<AssistantProjectSelection.RepositoryRef> acquisitionRepositories=
+                        reviewedSources==null?java.util.List.of():java.util.List.copyOf(reviewedSources.repositories);
                     String summary=ControlReviewedEvidence.summary(result,2000);
                     String measured=evidence.imageSummary(),frameEvidence=evidence.imageEvidence();
                     JSONObject nextContext=result.optJSONObject("context");
@@ -303,6 +330,8 @@ final class AssistantSession {
                                 reviewedCognition=nextContext;reviewedValidation=validation;reviewedScope=scope;
                                 response.reviewedResearchQuery=nativeSearch==null?"":nativeSearch;
                                 reviewedResearchMessageId=response.reviewedResearchQuery.isEmpty()?"":response.id;
+                                if(needsAcquisition&&!acquisitionRepositories.isEmpty()&&"unresolved".equals(deliveryState))
+                                    reviewedAcquisition=new ReviewedAcquisitionLease(project,target.id,response.id,acquisitionRepositories,validation,nextContext);
                             }else reviewedResearchMessageId="";
                         }
                         status=stopped?"Stopped":imageOnly&&"completed".equals(measurementState)?"Image measured locally":"completed".equals(shown.state())?"Reviewed sources reasoned jointly":"Reviewed evidence · objective incomplete";

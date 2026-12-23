@@ -602,6 +602,8 @@ public final class AssistantActivity extends Activity {
                             // Source and image prose never gains authority by
                             // containing a fence. A sourced turn may nevertheless
                             // present an actual native, live evidence-gap receipt.
+                            if(session.reviewedAcquisitionLease(c,m)!=null)
+                                secondary.add(new TurnAction("Acquire source mechanisms",()->reviewMechanismAcquisition(c,m)));
                             if(session.reviewedResearchLease(c,m)!=null){
                                 String query=m.reviewedResearchQuery;secondary.add(new TurnAction("Review search",()->reviewResearch(c,m,query)));
                             }else if(!m.visual&&!sourced){
@@ -2222,6 +2224,40 @@ public final class AssistantActivity extends Activity {
             catch(RuntimeException invalid){stopDictation();notice("Android returned invalid speech data. Draft unchanged.");}
         }
 
+    }
+    private void reviewMechanismAcquisition(AssistantConversation owner,AssistantConversation.Message message){
+        if(!idle())return;
+        AssistantSession.ReviewedAcquisitionLease lease=session.reviewedAcquisitionLease(owner,message);
+        if(lease==null||lease.repositories().isEmpty())return;
+        String[] names=new String[lease.repositories().size()];
+        for(int i=0;i<names.length;i++)names[i]=lease.repositories().get(i).name();
+        int[] selected={0};
+        new AlertDialog.Builder(this).setTitle("Acquire additional native mechanisms")
+            .setSingleChoiceItems(names,0,(d,i)->selected[0]=i)
+            .setNegativeButton("Cancel",null).setPositiveButton("Review acquisition",(d,w)->{
+                if(!idle()||lease!=session.reviewedAcquisitionLease(owner,message))return;
+                AssistantProjectSelection.RepositoryRef repository=lease.repositories().get(selected[0]);
+                new AlertDialog.Builder(this).setTitle("Start local acquisition?")
+                    .setMessage(repository.name()+"\n\nSearch original source contracts in this exact snapshot and extend the reviewed model candidate. The original task remains incomplete until independently checked. No files are modified, no external service is contacted, and no model is automatically activated.")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Start acquisition",(confirm,which)->{
+                        if(!idle()||!session.beginReviewedAcquisition(owner,message,lease))return;
+                        session.work.execute(()->{
+                            String id="";
+                            try{
+                                if(lease.current(getApplicationContext()))id=ControlCognitionRuntime.get(this).submitReviewedMechanismAcquisition(
+                                    lease.project(),lease.conversation(),repository.taskId(),repository.snapshotDigest(),lease.nativeContext());
+                            }catch(Exception unavailable){/* No stale candidate or source is substituted. */}
+                            String task=id;
+                            runOnUiThread(()->{
+                                session.finishReviewedAcquisition(lease,!task.isEmpty());
+                                if(!alive||session.conversation!=owner)return;
+                                if(task.isEmpty()){notice("Source acquisition was not started. Review the current repository and model again.");return;}
+                                notice("Source acquisition queued in Native work. Review the resulting candidate before use.");
+                                startActivity(new Intent(this,ControlCognitionActivity.class));
+                            });
+                        });
+                    }).show();
+            }).show();
     }
     private void reviewResearch(AssistantConversation owner,AssistantConversation.Message message,String query){
         if(!idle()||session.conversation!=owner||!owner.messages.contains(message))return;

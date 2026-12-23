@@ -60,6 +60,16 @@ public final class ControlRepositoryAcquisitionJniTest {
             .put("partition",partition).put("language","en").put("text",literal).put("events",new JSONArray())
             .put("tree",new JSONObject().put("root","objective").put("nodes",new JSONArray().put(entity).put(root)));
     }
+    private static JSONObject alignedGoal(String id,String item,String partition,JSONObject concept)throws Exception{
+        JSONObject row=alignedOperation(id,"Achieve",item,"integration-goal:achieve",concept,partition);
+        String value=item.toLowerCase(java.util.Locale.ROOT);
+        JSONObject root=row.getJSONObject("tree").getJSONArray("nodes").getJSONObject(1);
+        root.put("lexicalMeaning","achieve").put("meaning",new JSONObject().put("act","discover-composition")
+            .put("objectiveKind","achieve").put("inputs",new JSONArray().put(value))
+            .put("target",new JSONObject().put("name",value).put("ready","unavailable")));
+        root.put("semanticAlignment",new JSONObject().put("/objectiveKind","$lexical").put("/inputs/0","object").put("/target/name","object"));
+        return row;
+    }
     private static JSONObject finishNativeGoal(JSONObject request)throws Exception{
         JSONObject q=new JSONObject(request.toString());for(int i=0;i<2000;i++){
             JSONObject result=q.has("checkpoint")?NativeControlKernel.callAuthenticatedContinuation(q):NativeControlKernel.call(q);
@@ -487,7 +497,10 @@ public final class ControlRepositoryAcquisitionJniTest {
             composeConcept=newMeanings.getJSONArray(composeLexeme).getJSONObject(0).getJSONObject("value");
         JSONArray aligned=new JSONArray().put(alignedOperation("fit-a","BuildRecord","Alpha",buildLexeme,buildConcept,"fit"))
             .put(alignedOperation("fit-b","ComposeRecord","Beta",composeLexeme,composeConcept,"fit"))
-            .put(alignedOperation("held","BuildRecord","Beta",buildLexeme,buildConcept,"selection"));
+            .put(alignedOperation("held","BuildRecord","Beta",buildLexeme,buildConcept,"selection"))
+            .put(alignedGoal("goal-fit-a","Alpha","fit",buildConcept))
+            .put(alignedGoal("goal-fit-b","Gamma","fit",buildConcept))
+            .put(alignedGoal("goal-held","Beta","selection",buildConcept));
         JSONArray retention=new JSONArray().put(new JSONObject().put("id","baseline-retained").put("sourceRoot","independent:retention-language")
             .put("text","Control uses Knowledge.").put("language","en").put("meaning",new JSONObject().put("act","assert")
                 .put("atoms",new JSONArray().put(new JSONObject().put("predicate","use").put("arguments",new JSONArray().put("control").put("knowledge")).put("negative",false)))));
@@ -512,6 +525,34 @@ public final class ControlRepositoryAcquisitionJniTest {
             "beta".equals(ordinaryMechanism.getJSONObject("answers").getJSONObject("result").opt("name"))&&
             !ordinaryMechanism.getJSONObject("answers").getJSONObject("result").getBoolean("ready")&&!ordinaryMechanism.getBoolean("externalEffectsAuthorized"),
             "Ordinary natural instruction did not invoke the actually acquired repository mechanism");
+        boolean absentOffer=false;
+        try{runtime.submitReviewedMechanismAcquisition("Repository integration","reviewed-native-repo-chat",rustIndex,
+            rustIndexResult.getString("snapshotDigest"),ordinaryMechanism.getJSONObject("context"));}
+        catch(SecurityException expected){absentOffer=true;}
+        check(absentOffer,"A normal completed source reply could launch native acquisition without a live goal receipt");
+        JSONObject unmet=runtime.converseReviewedEvidence(new JSONObject(reviewedRequest.toString()).put("text","Achieve Beta.")
+            .put("objectiveId","reviewed-unmet-goal").put("requestId","reviewed-unmet-goal"),ordinaryMechanism.getJSONObject("context"),
+            admitted.evidence(),()->admitted.lease().current()&&integratedModel.current(),false,()->false,integratedModel);
+        check(ControlCognitivePresentation.nativeMechanismAcquisitionNeeded(unmet)&&!unmet.getBoolean("objectiveComplete"),
+            "Native learned goal did not yield an actual finite source acquisition need: "+unmet.opt("answers")+" / "+unmet.opt("blocker"));
+        String acquisitionId=runtime.submitReviewedMechanismAcquisition("Repository integration","reviewed-native-repo-chat",rustIndex,
+            rustIndexResult.getString("snapshotDigest"),unmet.getJSONObject("context"));
+        JSONObject acquiredTask=await(work,acquisitionId);
+        JSONObject acquisitionResult=acquiredTask.optJSONObject("result");
+        check(ControlRepositoryAcquisition.BULK_GROUND_OPERATION.equals(acquiredTask.opt("operation"))&&acquisitionResult!=null&&
+            "asterion.control.repository-concept-acquisition/1".equals(acquisitionResult.opt("schema"))&&
+            acquisitionResult.optBoolean("complete")&&!acquisitionResult.optBoolean("objectiveComplete")&&
+            Boolean.FALSE.equals(acquisitionResult.opt("externalEffectsAuthorized"))&&Boolean.FALSE.equals(acquisitionResult.opt("activationAuthorized"))&&
+            integratedModel.revision().equals(acquisitionResult.opt("predecessorRevision")),
+            "An actual source acquisition run did not preserve the reviewed predecessor and publication boundary: "+acquiredTask.opt("status")+" / "+acquiredTask.opt("error"));
+        check("reviewed-native-repo-chat".equals(acquiredTask.getJSONObject("request").opt("conversation_id"))&&
+            ControlRepositoryAcquisition.BULK_GROUND_OPERATION.equals(acquiredTask.getJSONObject("request").opt("operation")),
+            "Acquisition Work lost the original conversation and specialist ownership");
+        boolean repeatedOffer=false;
+        try{runtime.submitReviewedMechanismAcquisition("Repository integration","reviewed-native-repo-chat",rustIndex,
+            rustIndexResult.getString("snapshotDigest"),unmet.getJSONObject("context"));}
+        catch(SecurityException expected){repeatedOffer=true;}
+        check(repeatedOffer,"Consumed native acquisition offer could launch duplicate work");
         boolean unchangedRejected=false;
         try{runtime.submitRepositoryCorrection(sourceRun,sourceRunDigest,sourceRunResult.get("result"),rustCases);}
         catch(IllegalArgumentException expected){unchangedRejected=true;}
