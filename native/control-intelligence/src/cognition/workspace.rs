@@ -1892,7 +1892,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             "Reviewed source claims (not independently established; contrary evidence also exists):"
         }else{"Reviewed source claims (not independently established):"});
     }
-    let completed=s.phase=="done"&&s.meaning["composition"]!=SOURCE_REFERENCE&&s.meaning["composition"]!="independently-learned-semantic-frame/1"&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"|"linear-solved"|"learning-updated"|"translated"|"grounded-concept-computed"|"observed-selected-goal"|"catalog"))||s.phase=="done"&&s.answers["status"]=="compound-answered"&&s.answers["allAnswered"]==true;
+    let completed=s.phase=="done"&&s.meaning["composition"]!=SOURCE_REFERENCE&&s.meaning["composition"]!="independently-learned-semantic-frame/1"&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"|"linear-solved"|"learning-updated"|"translated"|"grounded-concept-computed"|"observed-selected-goal"|"catalog"))||s.phase=="done"&&s.answers["status"]=="compound-answered"&&s.answers["allAnswered"]==true&&s.answers["containsSourceInferredReadings"]!=true;
     let status=match s.phase.as_str(){"done"=>"answered","blocked"=>"unresolved","awaiting-action"=>"awaiting-action","deleted"=>"deleted",_=>"suspended"};
     paraphrase_feedback::observe(&mut s);
     let sources=dependencies(&s);

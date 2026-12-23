@@ -7,8 +7,20 @@ fn is_read_only(meaning:&Value)->bool{
     matches!(meaning["act"].as_str(),Some("query"|"count-query"|"alternative-query"))&&meaning["atoms"].as_array().is_some_and(|atoms|!atoms.is_empty())
 }
 fn clause_meaning(row:&Value)->Option<&Value>{
-    if row["verifiedSingleMeaning"]!=true||row["state"]!="understood"||row["interpretations"].as_array()?.len()!=1{return None;}
-    row["interpretations"][0].get("meaning")
+    if row["interpretations"].as_array()?.len()!=1{return None;}
+    let interpretation=&row["interpretations"][0];let meaning=interpretation.get("meaning")?;
+    if row["verifiedSingleMeaning"]==true&&row["state"]=="understood"{return Some(meaning);}
+    if row["state"]=="source-inferred-query"&&row["sourceInferredSingleMeaning"]==true&&row["verifiedSingleMeaning"]==false&&interpretation["independentlyAssessedFrame"]==true&&meaning["composition"]=="independently-learned-semantic-frame/1"&&is_read_only(meaning){return Some(meaning);}None
+}
+pub(super) fn eligible_read_only_recovery(s:&Interaction,receipt:&Value)->bool{
+    if receipt["complete"]!=true||receipt["originalSurfacePreserved"]!=true||receipt["schema"]!="asterion.control.compound-language/1"{return false;}
+    let Some(rows)=receipt["clauses"].as_array().filter(|rows|rows.len()>1)else{return false;};
+    if !receipt["boundaries"].as_array().is_some_and(|rows|rows.iter().all(|row|row["text"].as_str().is_some_and(|text|text.trim().is_empty()))){return false;}
+    rows.iter().all(|row|{
+        let start=row["startByte"].as_u64().and_then(|n|usize::try_from(n).ok());let end=row["endByte"].as_u64().and_then(|n|usize::try_from(n).ok());
+        start.zip(end).and_then(|(a,b)|s.text.get(a..b)).is_some_and(|text|text.trim_end().ends_with('?')&&Some(text)==row["text"].as_str())&&
+            clause_meaning(row).is_none_or(is_read_only)
+    })
 }
 pub(super) fn valid(s:&Interaction)->bool{
     if s.compound.is_null(){return true;}
@@ -19,7 +31,8 @@ pub(super) fn valid(s:&Interaction)->bool{
     rows.iter().all(|row|{
         let start=row["startByte"].as_u64().and_then(|n|usize::try_from(n).ok());
         let end=row["endByte"].as_u64().and_then(|n|usize::try_from(n).ok());
-        start.zip(end).and_then(|(a,b)|s.text.get(a..b)).is_some_and(|text|Some(text)==row["text"].as_str())&&clause_meaning(row).is_some_and(is_read_only)
+        start.zip(end).and_then(|(a,b)|s.text.get(a..b)).is_some_and(|text|Some(text)==row["text"].as_str()&&
+            (row["sourceInferredSingleMeaning"]!=true||row["interpretations"][0]["originalClauseSha256"]==asterion_store::persistence::hash(text.as_bytes())))&&clause_meaning(row).is_some_and(is_read_only)
     })&&clause_meaning(&rows[cursor])==Some(&s.meaning)
 }
 fn load(s:&mut Interaction,index:usize)->Result<(),String>{
@@ -60,7 +73,7 @@ pub(super) fn retain_partial(s:&mut Interaction,receipt:Value)->Result<(),String
 fn begin_mode(s:&mut Interaction,receipt:Value,allow_general_objective:bool)->Result<(),String>{
     let rows=receipt["clauses"].as_array().ok_or("E_LANGUAGE_INVARIANT: compound comprehension receipt")?;
     let verified=rows.iter().filter(|row|clause_meaning(row).is_some()).count();
-    let all_query=receipt["fullyUnderstood"]==true&&rows.iter().all(|row|clause_meaning(row).is_some_and(is_read_only));
+    let all_query=(receipt["fullyUnderstood"]==true||receipt["allReadOnlyClausesInterpretable"]==true)&&rows.iter().all(|row|clause_meaning(row).is_some_and(is_read_only));
     s.pending=None;goal_input::clear(s);lexical_context::clear_pending(s);
     if let Some(goals)=ground_goal_set(&receipt)?{
         s.meaning=json!({"act":"goal","atoms":goals,"composition":"acquired-compound-goal/1","compoundInterpretation":receipt,
@@ -76,7 +89,8 @@ fn begin_mode(s:&mut Interaction,receipt:Value,allow_general_objective:bool)->Re
         // objective. When the exact reviewed capability catalog is
         // present, let the learned discourse path formulate a candidate
         // over the entire original text and retain this earlier receipt.
-        if allow_general_objective&&objective_understanding::begin(s,true){
+        let learned_read_only=eligible_read_only_recovery(s,&receipt)&&s.learning.source_semantic.active_independent_bank(&s.model["revision"]);
+        if allow_general_objective&&((learned_read_only&&objective_understanding::begin(s,false))||objective_understanding::begin(s,true)){
             s.objective_analysis["acquiredCompoundReceipt"]=receipt;return Ok(());
         }
         let unknown=rows.iter().filter(|row|clause_meaning(row).is_none()).filter_map(|row|row["text"].as_str()).collect::<Vec<_>>();
@@ -106,9 +120,9 @@ pub(super) fn advance(s:&mut Interaction)->Result<(),String>{
     let count=s.compound["receipt"]["clauses"].as_array().ok_or("E_LANGUAGE_INVARIANT: compound clauses")?.len();
     if cursor+1<count{return load(s,cursor+1);}
     let mut compound=std::mem::take(&mut s.compound);let receipt=std::mem::take(&mut compound["receipt"]);let rows=std::mem::take(&mut compound["results"]);
-    let mut all=true;
+    let mut all=true;let mut inferred=false;
     for row in rows.as_array().ok_or("E_LANGUAGE_INVARIANT: compound result rows")?{
-        all&=row["answered"]==true;
+        all&=row["answered"]==true;inferred|=row["clause"]["sourceInferredSingleMeaning"]==true;
         let question=row["clause"]["text"].as_str().unwrap_or("");
         s.responses.push(json!({"text":question}));
         let mut any=false;
@@ -117,6 +131,6 @@ pub(super) fn advance(s:&mut Interaction)->Result<(),String>{
     }
     s.meaning=json!({"act":"compound-comprehension","receipt":receipt});
     s.interpretations=Value::Array(receipt["clauses"].as_array().into_iter().flatten().flat_map(|row|row["interpretations"].as_array().into_iter().flatten().cloned()).collect());
-    s.answers=json!({"status":"compound-answered","clauses":rows,"allAnswered":all,"clauseCount":count,"crossClauseVariableBindingAssumed":false,"externalEffectsAuthorized":false});s.response_meanings.clear();s.response_index=0;
+    s.answers=json!({"status":"compound-answered","clauses":rows,"allAnswered":all,"containsSourceInferredReadings":inferred,"clauseCount":count,"crossClauseVariableBindingAssumed":false,"externalEffectsAuthorized":false});s.response_meanings.clear();s.response_index=0;
     s.pending=None;s.blocker=Value::Null;s.plan=Value::Null;s.capability_plans=Value::Null;s.phase="done".into();Ok(())
 }

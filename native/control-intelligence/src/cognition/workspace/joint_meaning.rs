@@ -22,6 +22,7 @@ pub(super) struct Feedback{
 impl Feedback{
     pub(super) fn is_empty(&self)->bool{self.observations.is_empty()}
     pub(super) fn admitted(&self)->BTreeSet<String>{self.sources().collect()}
+    pub(super) fn active_independent_bank(&self,revision:&Value)->bool{self.active_bank(revision).is_some()}
     fn active_bank(&self,revision:&Value)->Option<&control_language_structure::meaning::Bank>{
         self.candidate.as_ref().filter(|bank|revision.as_str()==Some(self.candidate_model_revision.as_str())&&bank.independent_selection["independentTransferPassed"]==true)
     }
@@ -79,7 +80,7 @@ fn evidence_valid(s:&Interaction,reading:&Value)->bool{
 /// Source aliases are admitted only through the existing lexical-context
 /// authority. Search original token-bounded mentions, preserve exact fact
 /// roots, and do not invent a lexical form for a similarly spelled entity.
-pub(super) fn source_aliases(s:&Interaction,graph:&Value,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+pub(super) fn source_aliases(s:&Interaction,text:&str,graph:&Value,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
     let Some(nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};
     let labels=s.knowledge.bases.iter().filter(|fact|fact.atom.predicate=="alias_of"&&!fact.atom.negative&&!fact.epistemic.conditional()&&fact.valid.contains(s.time))
         .filter_map(|fact|fact.atom.arguments.first().and_then(Value::as_str)).map(str::to_lowercase).collect::<BTreeSet<_>>();
@@ -90,7 +91,7 @@ pub(super) fn source_aliases(s:&Interaction,graph:&Value,memory:u64,cancel:&Atom
     for (i,node)in nodes.iter().enumerate(){if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: current source aliases".into());}
         let Some(a)=node["byteSpan"][0].as_u64().map(|n|n as usize)else{continue;};
         for (j,end)in nodes[i..].iter().enumerate(){let Some(b)=end["byteSpan"][1].as_u64().map(|n|n as usize)else{continue;};
-            if b.saturating_sub(a)>max.saturating_mul(4){break;}let Some(surface)=s.text.get(a..b)else{continue;};
+            if b.saturating_sub(a)>max.saturating_mul(4){break;}let Some(surface)=text.get(a..b)else{continue;};
             if !labels.contains(&surface.to_lowercase()){continue;}
             if let Some((meaning,roots,ids))=lexical_context::unique_source_alias(s,index.as_ref(),surface)?{
                 aliases.push(json!({"surface":surface,"sourceSpan":[a,b],"sourceTokens":nodes[i..=i+j].iter().map(|row|row["id"].clone()).collect::<Vec<_>>(),
@@ -105,6 +106,60 @@ pub(super) fn bank<'a>(s:&'a Interaction,structure:&control_language_structure::
 }
 fn valid_frame_revision(s:&Interaction,value:&Value)->bool{
     value==control_language_structure::embedded_meaning::FRAME_REVISION||s.learning.source_semantic.active_bank(&s.model["revision"]).is_some_and(|bank|value==bank.revision.as_str())
+}
+/// A previously owner-confirmed lexical role can ground the same original
+/// word-form in a new structural context. This is not exact utterance replay:
+/// the current independent frame must bind every role and every constraint,
+/// and a conflicting prior confirmation leaves the new form unresolved.
+fn confirmed_lexical_roles(s:&Interaction,proof:&Value)->Option<Vec<Value>>{
+    if proof["ownerConfirmable"]==true{return Some(vec![]);}
+    if proof["ownerReviewablePartial"]!=true||!proof["unrepresentedConstraints"].as_array().is_some_and(Vec::is_empty){return None;}
+    let mut evidence=vec![];
+    for role in proof["resolvedRoles"].as_array()?{
+        match role["basis"].as_str(){
+            Some("original-acquired-form"|"original-acquired-lemma"|"reviewed-source-alias")=>continue,
+            Some("learned-lemma-hypothesis"|"learned-morphology-hypothesis")=>{},_=>return None,
+        }
+        let mut found=vec![];
+        for row in s.learning.source_semantic.observations.values(){
+            if row["ownerMeaningConfirmed"]!=true||row["languageModelRevision"]!=s.model["revision"]||row["meaning"]["act"]!="query"{continue;}
+            let original=row["originalText"].as_str()?;let source=row["originalSource"].as_str()?;let confirmation=row["confirmationSource"].as_str()?;
+            if source==confirmation||!registered_utterance(source)||!registered_utterance(confirmation)||row["originalSha256"]!=asterion_store::persistence::hash(original.as_bytes()){continue;}
+            for previous in row["hypothesis"]["resolvedRoles"].as_array().into_iter().flatten(){
+                if previous["originalSurface"]!=role["originalSurface"]||previous["pointer"]!=role["pointer"]||previous["observedDependencyPath"]!=role["observedDependencyPath"]{continue;}
+                if previous["value"]!=role["value"]{return None;}
+                found.push(json!({"originalSource":source,"confirmationSource":confirmation,"originalSurface":role["originalSurface"],"semanticRole":role["pointer"],"lexicalValue":role["value"],"originalRoleConfirmed":true,"morphologyGeneralizationEstablished":false}));
+            }
+        }
+        if found.is_empty(){return None;}evidence.extend(found);
+    }
+    (!evidence.is_empty()).then_some(evidence)
+}
+fn independently_assessed_query(s:&Interaction,proof:&Value)->Option<Vec<Value>>{
+    let meaning=&proof["meaningHypothesis"];
+    let learned=s.learning.source_semantic.active_bank(&s.model["revision"]).is_some_and(|bank|{
+        let admitted=s.learning.source_semantic.admitted();
+        bank.frames.iter().any(|frame|proof["frame"]==frame.id&&frame.source_roots.iter().any(|root|admitted.contains(root)))
+    });
+    let exact=proof["resolvedRoles"].as_array().is_some_and(|roles|!roles.is_empty()&&roles.iter().all(|role|role["expectedDependencyPath"]==role["observedDependencyPath"]));
+    if !learned||!exact||meaning["act"]!="query"||!admissible(proof)||!evidence_valid(s,proof){return None;}
+    confirmed_lexical_roles(s,proof)
+}
+/// A learned construction can be reused for a separate, exact original
+/// question. Distinct supported possible meanings must not be collapsed.
+/// No new owner utterance or training observation is manufactured here.
+pub(super) fn independent_read_only_clause(s:&Interaction,original:&str,hypotheses:&Value)->Result<Option<Value>,String>{
+    if hypotheses["schema"]!="asterion.control.dependency-semantic-hypotheses/1"||!valid_frame_revision(s,&hypotheses["frameRevision"])||
+        hypotheses["originalSha256"]!=asterion_store::persistence::hash(original.as_bytes())||hypotheses["meaningEstablished"]!=false{return Ok(None);}
+    let Some(rows)=hypotheses["jointHypotheses"].as_array()else{return Ok(None);};let mut meanings=BTreeSet::new();let mut qualified=None;
+    for reading in rows.iter().filter(|row|admissible(row)&&evidence_valid(s,row)){
+        let evidence=independently_assessed_query(s,reading);
+        if evidence.is_some()||reading["ownerConfirmable"]==true{meanings.insert(digest("control.source-semantic-choice-meaning",&reading["meaningHypothesis"])?);}
+        if let Some(evidence)=evidence{qualified=Some((reading,evidence));}
+    }
+    if meanings.len()!=1{return Ok(None);}let Some((proof,lexical_evidence))=qualified else{return Ok(None);};
+    let mut meaning=proof["meaningHypothesis"].clone();meaning["composition"]=json!("independently-learned-semantic-frame/1");
+    Ok(Some(json!({"meaning":meaning,"surfaceReplayed":false,"independentlyAssessedFrame":true,"sourceSemanticHypothesis":proof,"ownerConfirmedLexicalRoleEvidence":lexical_evidence,"originalClauseSha256":hypotheses["originalSha256"],"independentCompetenceEstablished":false})))
 }
 pub(super) fn offer(s:&mut Interaction,hypotheses:&Value)->Result<bool,String>{
     if hypotheses["schema"]!="asterion.control.dependency-semantic-hypotheses/1"||!valid_frame_revision(s,&hypotheses["frameRevision"])||
@@ -130,19 +185,11 @@ pub(super) fn offer(s:&mut Interaction,hypotheses:&Value)->Result<bool,String>{
     if label_counts.values().any(|&count|count!=1){return Ok(false);}
     if choices.len()==1{
         let proof=&choices[0]["hypothesis"];let meaning=&proof["meaningHypothesis"];
-        let independently_learned=s.learning.source_semantic.active_bank(&s.model["revision"]).is_some_and(|bank|{
-            let admitted=s.learning.source_semantic.admitted();
-            bank.frames.iter().any(|frame|proof["frame"]==frame.id&&frame.source_roots.iter().any(|root|admitted.contains(root)))
-        });
-        let exact_construction=proof["resolvedRoles"].as_array().is_some_and(|roles|!roles.is_empty()&&roles.iter().all(|role|role["expectedDependencyPath"]==role["observedDependencyPath"]));
         // A previously learned, independently assessed construction can be
-        // used for a new read-only question without another owner teaching
-        // turn. It remains an inferred reading: only independently verified
-        // knowledge answers may be presented, never a new asserted meaning,
-        // external operation, or self-confirmed training observation.
-        if independently_learned&&exact_construction&&proof["ownerConfirmable"]==true&&meaning["act"]=="query"{
+        // used for a new read-only question without another teaching turn.
+        if let Some(lexical_evidence)=independently_assessed_query(s,proof){
             s.meaning=meaning.clone();s.meaning["composition"]=json!("independently-learned-semantic-frame/1");
-            s.interpretations=json!([{"meaning":s.meaning,"surfaceReplayed":false,"independentlyAssessedFrame":true,"sourceSemanticHypothesis":proof,"independentCompetenceEstablished":false}]);
+            s.interpretations=json!([{"meaning":s.meaning,"surfaceReplayed":false,"independentlyAssessedFrame":true,"sourceSemanticHypothesis":proof,"ownerConfirmedLexicalRoleEvidence":lexical_evidence,"independentCompetenceEstablished":false}]);
             semantic_choice::clear(s);lexical_context::clear_pending(s);goal_input::clear(s);clear(s);
             s.pending=None;s.answers=Value::Null;s.blocker=Value::Null;s.phase="interpret".into();s.language="en".into();
             experience(s,"language.independently-learned-source-query",1,None,Value::Null);

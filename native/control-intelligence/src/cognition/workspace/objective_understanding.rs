@@ -105,7 +105,7 @@ fn try_source_meaning(s:&mut Interaction,model:&control_language_structure::Stru
         let required=model.semantic.as_ref().map_or(0,control_language_structure::morphology::required_bytes);
         if required>analyzer_memory{return Err(format!("E_RESOURCE: native source morphology requires {required} bytes"));}
         let bank=joint_meaning::bank(s,model)?;
-        let aliases=joint_meaning::source_aliases(s,&result["structure"],analyzer_memory,cancel)?;let admitted=s.learning.source_semantic.admitted();
+        let aliases=joint_meaning::source_aliases(s,&s.text,&result["structure"],analyzer_memory,cancel)?;let admitted=s.learning.source_semantic.admitted();
         match control_language_structure::meaning::interpret_graph_admitted(model,bank,&s.model,&s.text,&result["structure"],&result["semanticGraph"],&aliases,&admitted,analyzer_memory,cancel){
             Ok(mut readings)=>{
                 if let Some(prior)=reconsideration{if let Some(rows)=readings["jointHypotheses"].as_array_mut(){
@@ -134,6 +134,41 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     let reconsideration=s.objective_analysis.get("reconsideration").cloned();let catalog=if reconsideration.is_some(){None}else{catalog(s)?.cloned()};let analyzer_memory=available.saturating_sub(crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2));
     let model=embedded::model(analyzer_memory)?;
     let semantic=embedded_semantic::model(model,analyzer_memory.saturating_sub(model_resident))?;let boundary=embedded_boundary::model(analyzer_memory.saturating_sub(model_resident))?;
+    if reconsideration.is_none()&&matches!(s.language.as_str(),"auto"|"en")&&s.learning.source_semantic.active_independent_bank(&s.model["revision"]){
+        let receipt=s.objective_analysis.get("compoundReadOnlyRecovery").cloned().or_else(||s.objective_analysis.get("acquiredCompoundReceipt").cloned());
+        if let Some(mut receipt)=receipt.filter(|row|compound::eligible_read_only_recovery(s,row)){
+            let required=model.semantic.as_ref().map_or(0,control_language_structure::morphology::required_bytes);
+            if required>analyzer_memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":available.saturating_add(required-analyzer_memory).saturating_add(1<<20)});return Ok(());}
+            let next=receipt["clauses"].as_array().unwrap().iter().position(|row|row["verifiedSingleMeaning"]!=true&&row["sourceInferredSingleMeaning"]!=true);
+            if let Some(index)=next{
+                let original=receipt["clauses"][index]["text"].as_str().ok_or("E_LANGUAGE_INVARIANT: original read-only clause")?.to_owned();
+                let graph=discourse::analyze_document(model,boundary,&original,analyzer_memory,cancel)?;
+                let annotation=discourse::annotate_document(semantic,model,&original,&graph,analyzer_memory,cancel)?;
+                let aliases=joint_meaning::source_aliases(s,&original,&graph,analyzer_memory,cancel)?;
+                let bank=joint_meaning::bank(s,model)?;let admitted=s.learning.source_semantic.admitted();
+                let readings=control_language_structure::meaning::interpret_graph_admitted(model,bank,&s.model,&original,&graph,&annotation,&aliases,&admitted,analyzer_memory,cancel)?;
+                if let Some(interpretation)=joint_meaning::independent_read_only_clause(s,&original,&readings)?{
+                    let row=&mut receipt["clauses"][index];row["state"]=json!("source-inferred-query");row["sourceInferredSingleMeaning"]=json!(true);row["verifiedSingleMeaning"]=json!(false);row["interpretations"]=json!([interpretation]);
+                    // The native transition remains in objective-understand
+                    // while the next exact clause is pending. Account for the
+                    // actual completed token analysis so the durable driver
+                    // sees forward work rather than a zero-progress stall.
+                    let analyzed=graph["tokens"].as_array().map_or(1,|rows|rows.len().max(1))as u64;
+                    s.total_work=s.total_work.checked_add(analyzed).ok_or("E_RESOURCE: compound source analysis work counter")?;
+                    s.objective_analysis["acquiredCompoundReceipt"]=receipt;
+                    if let Some(state)=s.objective_analysis.as_object_mut(){state.remove("compoundReadOnlyRecovery");}
+                    s.blocker=Value::Null;return Ok(());
+                }
+                // No all-clause interpretation is claimed. Preserve both
+                // independently acquired and independently inferred clause
+                // evidence rather than reinterpreting explicit questions as work.
+                compound::retain_partial(s,receipt)?;return Ok(());
+            }else{
+                receipt["allReadOnlyClausesInterpretable"]=json!(true);receipt["containsSourceInferredReadings"]=json!(true);
+                compound::retain_partial(s,receipt)?;return Ok(());
+            }
+        }
+    }
     let mut result=if let Some(catalog)=&catalog{control_language_structure::objective::formulate_document(model,Some(semantic),Some(boundary),&s.text,catalog["descriptors"].as_array().unwrap(),analyzer_memory,cancel)?}
         else{let graph=discourse::analyze_document(model,boundary,&s.text,analyzer_memory,cancel)?;
             let annotation=discourse::annotate_document(semantic,model,&s.text,&graph,analyzer_memory,cancel)?;
