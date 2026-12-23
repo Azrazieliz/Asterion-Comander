@@ -231,6 +231,7 @@ pub(super) fn interpret_acquired(s:&mut Interaction){
             input["inputs"].as_object().is_some_and(|v|v.keys().all(|key|identifier(key)))&&input["positional"].is_array()=>
             Some(json!({"kind":"retained-skill","skill_id":input["skill_id"],"inputs":input["inputs"],"positional":input["positional"],
                 "previousInputs":{},"repeatInvocation":false,"expectedRevision":null})),
+        Some("local-work") if exact(&["kind","capability","inputs"])&&name("capability").is_some()&&input["inputs"].is_object()=>Some(input.clone()),
         Some("signed-action") if exact(&["kind","partner","action","payload"])&&name("partner").is_some()&&
             name("action").is_some_and(|action|!action.contains(' '))&&input["payload"].is_object()=>Some(input.clone()),
         Some("partner-observation") if (exact(&["kind","refresh"])||exact(&["kind","refresh","request_id"]))&&input["refresh"].is_boolean()&&

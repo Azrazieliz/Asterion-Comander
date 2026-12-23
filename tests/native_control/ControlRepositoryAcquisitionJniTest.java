@@ -75,6 +75,16 @@ public final class ControlRepositoryAcquisitionJniTest {
         root.put("semanticAlignment",new JSONObject().put("/arguments/kind","$lexical").put("/arguments/resource","object"));
         return row;
     }
+    private static JSONObject alignedLocalWork(String id,String verb,String item,String capability,String partition,JSONObject concept)throws Exception{
+        JSONObject row=alignedOperation(id,verb,item,"local-work:"+verb.toLowerCase(java.util.Locale.ROOT),concept,partition);
+        JSONArray nodes=row.getJSONObject("tree").getJSONArray("nodes");
+        JSONObject entity=nodes.getJSONObject(0),root=nodes.getJSONObject(1);
+        entity.put("meaning",capability).put("lexicalMeaning",capability);
+        root.put("lexicalMeaning","local-work").put("meaning",new JSONObject().put("act","invoke")
+            .put("arguments",new JSONObject().put("kind","local-work").put("capability",capability).put("inputs",new JSONObject())));
+        root.put("semanticAlignment",new JSONObject().put("/arguments/kind","$lexical").put("/arguments/capability","object"));
+        return row;
+    }
     private static JSONObject alignedGoal(String id,String item,String partition,JSONObject concept)throws Exception{
         return alignedGoal(id,"Achieve",item,"ready","unavailable",partition,concept);
     }
@@ -579,7 +589,10 @@ public final class ControlRepositoryAcquisitionJniTest {
             .put(alignedGoal("positive-goal-held","PrepareGoal","Beta","valid",false,"selection",buildConcept))
             .put(alignedCatalog("catalog-fit-a","InventoryView","AvailableAbilities","capabilities","fit",buildConcept))
             .put(alignedCatalog("catalog-fit-b","SurveyView","QualifiedSkills","skills","fit",buildConcept))
-            .put(alignedCatalog("catalog-held","InventoryView","QualifiedSkills","skills","selection",buildConcept));
+            .put(alignedCatalog("catalog-held","InventoryView","QualifiedSkills","skills","selection",buildConcept))
+            .put(alignedLocalWork("work-fit-a","ScheduleWork","Maintenance","repository.maintain","fit",buildConcept))
+            .put(alignedLocalWork("work-fit-b","StartWork","RepairAssessment","repository.maintain","fit",buildConcept))
+            .put(alignedLocalWork("work-held","ScheduleWork","RepairAssessment","repository.maintain","selection",buildConcept));
         JSONArray retention=new JSONArray().put(new JSONObject().put("id","baseline-retained").put("sourceRoot","independent:retention-language")
             .put("text","Control uses Knowledge.").put("language","en").put("meaning",new JSONObject().put("act","assert")
                 .put("atoms",new JSONArray().put(new JSONObject().put("predicate","use").put("arguments",new JSONArray().put("control").put("knowledge")).put("negative",false)))));
@@ -608,8 +621,45 @@ public final class ControlRepositoryAcquisitionJniTest {
             .put("objectiveId","reviewed-learned-catalog").put("requestId","reviewed-learned-catalog"),ordinaryMechanism.getJSONObject("context"),
             admitted.evidence(),()->admitted.lease().current()&&integratedModel.current(),false,()->false,integratedModel);
         check(actualCatalog.getJSONObject("meaning").optBoolean("acquiredInvocation")&&"capabilities".equals(actualCatalog.getJSONObject("plan").opt("resource"))&&
-            "capability-inventory".equals(actualCatalog.getJSONObject("answers").opt("status"))&&actualCatalog.getBoolean("objectiveComplete")&&!actualCatalog.getBoolean("externalEffectsAuthorized"),
+            "capability-inventory".equals(actualCatalog.getJSONObject("answers").opt("status"))&&actualCatalog.getBoolean("objectiveComplete")&&!actualCatalog.getBoolean("externalEffectsAuthorized")&&
+            actualCatalog.getJSONObject("answers").getJSONArray("localWorkCapabilities").length()>=3,
             "Acquired unfamiliar language did not reach actual live capability inventory through the reviewed Chat owner boundary: "+actualCatalog.opt("answers")+" / "+actualCatalog.opt("blocker"));
+        // Earlier original-contract fixtures were intentionally revoked.
+        // Retain a different actual owned defective repository for this
+        // new authorized workflow, rather than resurrecting deleted evidence.
+        var localPolicy=source(runtime,"localwork/policy.py","localwork.policy","def prepare(name):\n    return {\"name\": name, \"ready\": False}\n");
+        var localReference=source(runtime,"localwork/reference.py","localwork.reference","# Independent original work reference\ndef available():\n    return True\n");
+        var localCaller=source(runtime,"localwork/caller.py","localwork.caller","from .policy import prepare\ndef assemble(name):\n    return {\"task\": prepare(name)}\n");
+        var localFit=source(runtime,"localwork/test_fit.py","localwork.test_fit","from localwork.policy import prepare as make\ndef test_fit():\n    assert make('west') == {'name':'west','ready':True}\n");
+        var localHeld=source(runtime,"localwork/test_held.py","localwork.test_held","from localwork.policy import prepare\ndef test_held():\n    assert prepare('east') == {'name':'east','ready':True}\n");
+        var localConsumer=source(runtime,"localwork/test_consumer.py","localwork.test_consumer","from localwork.caller import assemble\ndef test_consumer():\n    assert assemble('north') == {'task':{'name':'north','ready':True}}\n");
+        String chatContractIndex=runtime.submitRetainedRepository("Repository integration","owner/chat-maintenance","chat-maintenance-original",List.of(localPolicy,localReference,localCaller,localFit,localHeld,localConsumer));
+        JSONObject chatContractIndexed=await(work,chatContractIndex).getJSONObject("result");
+        var contractForWork=runtime.reviewedRepository("Repository integration",chatContractIndex,chatContractIndexed.getString("snapshotDigest"));
+        JSONObject localProposal=runtime.converseReviewedEvidence(new JSONObject(reviewedRequest.toString()).put("text","StartWork Maintenance.")
+            .put("objectiveId","reviewed-local-engineering").put("requestId","reviewed-local-engineering"),actualCatalog.getJSONObject("context"),
+            contractForWork.evidence(),()->contractForWork.lease().current()&&admitted.lease().current()&&integratedModel.current(),false,()->false,integratedModel);
+        check(localProposal.optBoolean("reviewedOwnerWorkProposal")&&ControlCognitivePresentation.nativeLocalWorkGoal(localProposal)!=null&&
+            !localProposal.getBoolean("objectiveComplete")&&!localProposal.getBoolean("externalEffectsAuthorized"),"Acquired local engineering objective was not exposed as an exact reviewed Work proposal");
+        JSONArray approvedMaintenance=new JSONArray().put(new JSONObject().put("taskId",chatContractIndex).put("snapshotDigest",chatContractIndexed.getString("snapshotDigest")))
+            .put(new JSONObject().put("taskId",rustIndex).put("snapshotDigest",rustIndexResult.getString("snapshotDigest")));
+        JSONObject alteredWork=new JSONObject(localProposal.getJSONObject("plan").toString()).put("capability","repository.compute");
+        boolean alteredRefused=false;try{runtime.submitReviewedLocalWork("Repository integration","reviewed-native-repo-chat",approvedMaintenance,
+            localProposal.getJSONObject("context"),new JSONArray(),new JSONArray(),alteredWork);}catch(SecurityException expected){alteredRefused=true;}
+        check(alteredRefused,"The displayed local Work approval could be replaced by a different operation");
+        JSONObject workReceipt=runtime.submitReviewedLocalWork("Repository integration","reviewed-native-repo-chat",approvedMaintenance,
+            localProposal.getJSONObject("context"),new JSONArray(),new JSONArray(),localProposal.getJSONObject("plan"));
+        check(workReceipt.getJSONArray("queued").length()==2&&workReceipt.getJSONArray("blocked").length()==0&&!workReceipt.getBoolean("objectiveComplete"),"Reviewed Chat did not queue both explicitly approved exact local engineering snapshots: "+workReceipt);
+        boolean actualRepair=false;
+        for(int i=0;i<workReceipt.getJSONArray("queued").length();i++){
+            JSONObject row=workReceipt.getJSONArray("queued").getJSONObject(i),settled=await(work,row.getString("taskId")).getJSONObject("result");
+            check("maintenance-assessment-completed".equals(settled.opt("state"))&&!settled.getBoolean("publicationAuthorized")&&!settled.getBoolean("externalEffectsAuthorized"),"Actual queued engineering Work did not assess the exact snapshot: "+settled.opt("state")+" / "+settled.opt("blocker"));
+            actualRepair|=settled.optInt("assessedRevisionProposals",0)>0;
+        }
+        check(actualRepair,"Native learned Chat engineering Work did not reach a real original-contract repair assessment");
+        boolean workReplayed=false;try{runtime.submitReviewedLocalWork("Repository integration","reviewed-native-repo-chat",approvedMaintenance,
+            localProposal.getJSONObject("context"),new JSONArray(),new JSONArray(),localProposal.getJSONObject("plan"));}catch(SecurityException expected){workReplayed=true;}
+        check(workReplayed,"The exact owner-approved local Work offer could be replayed");
         boolean absentOffer=false;
         try{runtime.submitReviewedMechanismAcquisition("Repository integration","reviewed-native-repo-chat",rustIndex,
             rustIndexResult.getString("snapshotDigest"),ordinaryMechanism.getJSONObject("context"));}

@@ -350,6 +350,9 @@ public final class ControlCognitivePresentation {
             String proposal=reviewableProposal(result,answers);
             if(proposal!=null)return new Reply(proposal,"completed");
             message="I couldn’t match the proposed details to the signed action. Nothing was submitted. Ask for the action again.";
+        }else if(taskState(result,"awaiting-action")&&"reviewable-local-work".equals(status)&&nativeLocalWorkGoal(result)!=null){
+            ControlReviewedLocalWork.Capability capability=ControlReviewedLocalWork.capability(result.optJSONObject("plan"));
+            message=capability.title()+". Select the exact reviewed repository work to start. No source has been modified or published.";
         }else if(taskState(result,"awaiting-action")){
             String draft=verifiedPlanProposal(result,answers);
             message=draft==null?"A plan is ready. It still needs authorized execution and an observed outcome.":draft;
@@ -817,6 +820,21 @@ public final class ControlCognitivePresentation {
         JSONArray roots=receipt.optJSONArray("sourceDependencies");boolean earlier=false,latest=false;
         for(int i=0;roots!=null&&i<roots.length();i++){earlier|=original.equals(roots.opt(i));latest|=java.util.Objects.equals(current,roots.opt(i));}
         return earlier&&latest;
+    }
+    static JSONObject nativeLocalWorkGoal(JSONObject result){
+        if(result==null||!INTERACTION.equals(result.opt("schema"))||!"awaiting-action".equals(result.opt("state"))||
+            !Boolean.FALSE.equals(result.opt("objectiveComplete"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||
+            !Boolean.TRUE.equals(result.opt("reviewedOwnerWorkProposal")))return null;
+        JSONObject plan=result.optJSONObject("plan"),meaning=result.optJSONObject("meaning"),grounding=result.optJSONObject("grounding"),context=result.optJSONObject("context"),answers=result.optJSONObject("answers");
+        if(ControlReviewedLocalWork.capability(plan)==null||meaning==null||grounding==null||context==null||answers==null||
+            !"reviewable-local-work".equals(answers.opt("status"))||!"invoke".equals(meaning.opt("act"))||
+            !Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))||!(meaning.opt("utteranceSource") instanceof String source)||
+            !source.equals(grounding.opt("utteranceSource"))||!(context.opt("modelRevision") instanceof String revision)||revision.isBlank())return null;
+        try{
+            if(!ControlCognitiveTasks.requestSha256(plan).equals(ControlCognitiveTasks.requestSha256(meaning.getJSONObject("arguments"))))return null;
+            return new JSONObject().put("schema","asterion.control.reviewed-local-work/1").put("plan",new JSONObject(plan.toString()))
+                .put("sourceRoot",source).put("modelRevision",revision).put("externalEffectsAuthorized",false);
+        }catch(Exception invalid){return null;}
     }
     static JSONObject nativeMechanismAcquisitionGoal(JSONObject result){
         if(!nativeMechanismAcquisitionNeeded(result))return null;

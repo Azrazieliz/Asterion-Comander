@@ -40,6 +40,14 @@ final class ControlReviewedEvidence {
             }
             return out;
         }
+        java.util.List<AssistantProjectSelection.RepositoryRef> repositoryChoices(){
+            ArrayList<AssistantProjectSelection.RepositoryRef> out=new ArrayList<>();
+            for(ControlRepositoryEvidence.Lease lease:repositories){
+                JSONObject request=lease.request();
+                out.add(new AssistantProjectSelection.RepositoryRef(lease.taskId(),request.optString("repositoryId","Reviewed repository")+" @ "+request.optString("repositoryRevision"),lease.digest()));
+            }
+            return java.util.List.copyOf(out);
+        }
         JSONObject durableContinuationPins()throws Exception{
             JSONArray repo=new JSONArray();java.util.TreeSet<String> backing=new java.util.TreeSet<>();
             for(ControlRepositoryEvidence.Lease lease:repositories){

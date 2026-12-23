@@ -1,0 +1,47 @@
+package com.asterion.control;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Stable host argument contracts for local repository engineering. Learned
+ * language can select any registered capability, but not create authority,
+ * supply source bytes, bypass the exact reviewed snapshot or publish code.
+ * The existing specialist repository engine owns all actual work. */
+final class ControlReviewedLocalWork {
+    private ControlReviewedLocalWork(){}
+    record Capability(String id,String title,String description,String[] fields){
+        boolean accepts(JSONObject values){
+            if(values==null||values.length()!=fields.length)return false;
+            for(String field:fields)if(!values.has(field))return false;
+            return !values.has("entry")||values.optJSONObject("entry")!=null;
+        }
+        JSONObject descriptor()throws Exception{
+            return new JSONObject().put("id",id).put("title",title).put("description",description)
+                .put("inputFields",new JSONArray(java.util.Arrays.asList(fields))).put("sourceKind","exact-reviewed-repository")
+                .put("pure",true).put("publicationAuthorized",false);
+        }
+    }
+    private static final java.util.List<Capability> CAPABILITIES=java.util.List.of(
+        new Capability("repository.maintain","Assess and repair original contracts","Assess mapped source entries against original tests and construct conditional repair proposals.",new String[]{}),
+        new Capability("repository.contracts","Recover original test contracts","Recover exact source-authored contracts for the selected entry.",new String[]{"entry"}),
+        new Capability("repository.compute","Compute from original source","Purely evaluate a selected source entry with supplied typed input; no ambient code.",new String[]{"entry","input"}));
+    static Capability capability(JSONObject plan){
+        if(plan==null||plan.length()!=3||!"local-work".equals(plan.opt("kind"))||!(plan.opt("capability") instanceof String id))return null;
+        for(Capability capability:CAPABILITIES)if(capability.id().equals(id)&&capability.accepts(plan.optJSONObject("inputs")))return capability;
+        return null;
+    }
+    static JSONArray descriptors()throws Exception{
+        JSONArray rows=new JSONArray();for(Capability capability:CAPABILITIES)rows.put(capability.descriptor());return rows;
+    }
+    static JSONObject request(JSONObject plan,ControlCognitiveTasks tasks,ControlCognitiveStore store,String index,String digest)throws Exception{
+        Capability capability=capability(plan);
+        if(capability==null)throw new SecurityException("unregistered_reviewed_local_work");
+        JSONObject inputs=plan.getJSONObject("inputs");
+        return switch(capability.id()){
+            case "repository.maintain"->ControlRepositoryAcquisition.maintenanceRequest(tasks,store,index,digest);
+            case "repository.contracts"->ControlRepositoryAcquisition.contractsRequest(tasks,store,index,digest,inputs.getJSONObject("entry"));
+            case "repository.compute"->ControlRepositoryAcquisition.executionRequest(tasks,store,index,digest,inputs.getJSONObject("entry"),inputs.get("input"));
+            default->throw new SecurityException("unregistered_reviewed_local_work");
+        };
+    }
+}

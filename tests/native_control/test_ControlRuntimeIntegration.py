@@ -76,6 +76,8 @@ final class ControlNativeActions{
         if(!ControlCognitivePresentation.directReviewedInvocation(owner,result))return result;
         JSONObject plan=result.optJSONObject("plan");
         if("catalog".equals(plan.opt("kind"))&&"capabilities".equals(plan.opt("resource")))return ControlCapabilityReadout.resolve(owner,result,kernel);
+        ControlReviewedLocalWork.Capability local=ControlReviewedLocalWork.capability(plan);
+        if(local!=null)return result.put("reviewedOwnerWorkProposal",true).put("answers",new JSONObject().put("status","reviewable-local-work").put("capability",local.descriptor()).put("externalEffectsAuthorized",false));
         return result; // No signed partner or action dispatch is simulated here.
     }
     static JSONObject editSelectedSource(ControlCognitiveStore store,JSONObject owner,ControlNativeCognition.Kernel kernel){
@@ -115,7 +117,8 @@ def test_real_runtime_task_memory_and_cancellation_orchestration(tmp_path):
     base = ROOT / "android/app/src/main/java/com/asterion/control"
     sources += [str(base / (name + ".java")) for name in (
         "ControlCognitionRuntime", "ControlNativeCognition", "AssistantActionRecord", "ControlCognitiveStore", "ControlAffect", "ControlCognitiveTasks", "ControlAttentionPolicy", "ControlCapabilityReadout", "ControlDocumentAcquisition", "ControlCorpusAcquisition","ControlRepositoryAcquisition","ControlRepositoryEvidence","ControlWorkEvidence","ControlLanguageTrial","ControlProjectKnowledge", "SourceStructureLookup", "DocumentLookup", "DocumentEvidence",
-        "AssistantPartnerEvidence", "PartnerDispatchPolicy",
+        "AssistantPartnerEvidence", "PartnerDispatchPolicy", "ControlReviewedLocalWork", "ControlReviewedContinuation",
+        "ControlCognitivePresentation", "ControlCognitiveResult", "AssistantStructured", "AssistantResearchPlan", "ControlImageMeasurements", "ControlImageEvidence", "ElysiumInitiative",
     )]
     sources.append(str(Path(__file__).with_name("ControlRuntimeIntegrationTest.java")))
     sources.append(str(Path(__file__).with_name("ControlRuntimePersistenceTest.java")))

@@ -603,8 +603,9 @@ public final class AssistantActivity extends Activity {
                             // Source and image prose never gains authority by
                             // containing a fence. A sourced turn may nevertheless
                             // present an actual native, live evidence-gap receipt.
-                            if(session.reviewedAcquisitionLease(c,m)!=null)
-                                secondary.add(new TurnAction("Acquire source mechanisms",()->reviewMechanismAcquisition(c,m)));
+                            var workOffer=session.reviewedAcquisitionLease(c,m);
+                            if(workOffer!=null)
+                                secondary.add(new TurnAction(workOffer.localWork()?"Queue local engineering Work":"Acquire source mechanisms",()->reviewMechanismAcquisition(c,m)));
                             if(session.reviewedResearchLease(c,m)!=null){
                                 String query=m.reviewedResearchQuery;secondary.add(new TurnAction("Review search",()->reviewResearch(c,m,query)));
                             }else if(!m.visual&&!sourced){
@@ -2236,39 +2237,54 @@ public final class AssistantActivity extends Activity {
         if(!idle())return;
         AssistantSession.ReviewedAcquisitionLease lease=session.reviewedAcquisitionLease(owner,message);
         if(lease==null||lease.repositories().isEmpty())return;
+        ControlReviewedLocalWork.Capability local=lease.localWork()?ControlReviewedLocalWork.capability(lease.localWorkPlan()):null;
+        if(lease.localWork()&&local==null)return;
         boolean multiple=lease.repositories().size()>1;
         String[] names=new String[lease.repositories().size()+(multiple?1:0)];
-        if(multiple)names[0]="All reviewed repositories, as needed";
+        if(multiple)names[0]=lease.localWork()?"All reviewed repositories":"All reviewed repositories, as needed";
         for(int i=0;i<lease.repositories().size();i++)names[i+(multiple?1:0)]=lease.repositories().get(i).name();
         int[] selected={0};
-        new AlertDialog.Builder(this).setTitle("Acquire additional native mechanisms")
+        new AlertDialog.Builder(this).setTitle(lease.localWork()?local.title():"Acquire additional native mechanisms")
             .setSingleChoiceItems(names,0,(d,i)->selected[0]=i)
-            .setNegativeButton("Cancel",null).setPositiveButton("Review acquisition",(d,w)->{
+            .setNegativeButton("Cancel",null).setPositiveButton(lease.localWork()?"Review local Work":"Review acquisition",(d,w)->{
                 if(!idle()||lease!=session.reviewedAcquisitionLease(owner,message))return;
                 java.util.List<AssistantProjectSelection.RepositoryRef> chosen=multiple&&selected[0]==0?lease.repositories():
                     java.util.List.of(lease.repositories().get(selected[0]-(multiple?1:0)));
                 String label=chosen.size()==1?chosen.get(0).name():chosen.size()+" exact reviewed repository snapshots";
-                new AlertDialog.Builder(this).setTitle("Start local acquisition?")
-                    .setMessage(label+"\n\nSearch original source contracts, extend the reviewed model candidate, and retry the original typed objective locally. "+
-                        (chosen.size()>1?"If the goal remains unresolved, continue automatically through the remaining approved snapshots. ":"")+
-                        "Its typed inputs and criteria are retained in encrypted Native work. No files are modified, no external service is contacted, and no model is automatically activated.")
-                    .setNegativeButton("Cancel",null).setPositiveButton("Start acquisition",(confirm,which)->{
+                String details=lease.localWork()?local.description()+"\n\nTyped arguments: "+lease.localWorkPlan().optJSONObject("inputs")+"\n\nOnly the chosen exact snapshots are used. No files are modified or published.":
+                    "Search original source contracts, extend the reviewed model candidate, and retry the original typed objective locally. "+
+                    (chosen.size()>1?"If the goal remains unresolved, continue automatically through the remaining approved snapshots. ":"")+
+                    "Its typed inputs and criteria are retained in encrypted Native work. No files are modified, no external service is contacted, and no model is automatically activated.";
+                new AlertDialog.Builder(this).setTitle(lease.localWork()?"Start local engineering Work?":"Start local acquisition?")
+                    .setMessage(label+"\n\n"+details)
+                    .setNegativeButton("Cancel",null).setPositiveButton(lease.localWork()?"Queue Work":"Start acquisition",(confirm,which)->{
                         if(!idle()||!session.beginReviewedAcquisition(owner,message,lease))return;
                         session.work.execute(()->{
-                            String id="";
+                            int queued=0,blocked=0;
                             try{
                                 JSONArray approved=new JSONArray();
                                 for(AssistantProjectSelection.RepositoryRef repository:chosen)
                                     approved.put(new JSONObject().put("taskId",repository.taskId()).put("snapshotDigest",repository.snapshotDigest()));
-                                if(lease.current(getApplicationContext()))id=ControlCognitionRuntime.get(this).submitReviewedMechanismAcquisitionSequence(
-                                    lease.project(),lease.conversation(),approved,lease.nativeContext(),lease.validation().durableProjectPins(),lease.validation().durableWorkPins());
+                                if(lease.current(getApplicationContext())){
+                                    ControlCognitionRuntime runtime=ControlCognitionRuntime.get(this);
+                                    if(lease.localWork()){
+                                        JSONObject receipt=runtime.submitReviewedLocalWork(lease.project(),lease.conversation(),approved,lease.nativeContext(),
+                                            lease.validation().durableProjectPins(),lease.validation().durableWorkPins(),lease.localWorkPlan());
+                                        queued=receipt.getJSONArray("queued").length();blocked=receipt.getJSONArray("blocked").length();
+                                    }else{
+                                        String id=runtime.submitReviewedMechanismAcquisitionSequence(lease.project(),lease.conversation(),approved,lease.nativeContext(),
+                                            lease.validation().durableProjectPins(),lease.validation().durableWorkPins());
+                                        queued=id.isEmpty()?0:1;
+                                    }
+                                }
                             }catch(Exception unavailable){/* No stale candidate or source is substituted. */}
-                            String task=id;
+                            int completedQueue=queued,notQueued=blocked;
                             runOnUiThread(()->{
-                                session.finishReviewedAcquisition(lease,!task.isEmpty());
+                                session.finishReviewedAcquisition(lease,completedQueue>0);
                                 if(!alive||session.conversation!=owner)return;
-                                if(task.isEmpty()){notice("Source acquisition was not started. Review the current repository and model again.");return;}
-                                notice("Source acquisition queued in Native work. Review the resulting candidate before use.");
+                                if(completedQueue==0){notice(lease.localWork()?"No local Work was queued. Review the capability and exact snapshots again.":"Source acquisition was not started. Review the current repository and model again.");return;}
+                                notice(lease.localWork()?completedQueue+" local Work objective(s) queued"+(notQueued>0?"; "+notQueued+" could not be queued.":"."):
+                                    "Source acquisition queued in Native work. Review the resulting candidate before use.");
                                 startActivity(new Intent(this,ControlCognitionActivity.class));
                             });
                         });

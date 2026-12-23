@@ -20,7 +20,8 @@ final class ControlCapabilityReadout {
             .put("blocker",new JSONObject().put("kind","invocation").put("detail","Live capability inventory unavailable"));
         return result.put("state","answered").put("phase","done").put("blocked",false)
             .put("blockKind",JSONObject.NULL).put("objectiveComplete",true)
-            .put("answers",new JSONObject().put("status","capability-inventory").put("observedAtMs",inventory.getLong("observedAtMs"))
+             .put("answers",new JSONObject().put("status","capability-inventory").put("observedAtMs",inventory.getLong("observedAtMs"))
+                .put("localWorkCapabilities",inventory.optJSONArray("localWorkCapabilities")==null?new JSONArray():inventory.getJSONArray("localWorkCapabilities"))
                 .put("independentlyQualified",false).put("externalEffectsAuthorized",false)).put("answer",answer);
     }
     static String render(JSONObject inventory){
@@ -50,6 +51,12 @@ final class ControlCapabilityReadout {
         StringBuilder text=new StringBuilder(loaded?"The phone-native runtime is loaded.":"The phone-native runtime is not loaded.");
         if(available.length()>0)text.append("\n\nAvailable mechanisms (not general qualification):").append(available);
         if(unavailable.length()>0)text.append("\n\nUnavailable or incomplete:").append(unavailable);
+        JSONArray local=inventory.optJSONArray("localWorkCapabilities");
+        if(local!=null&&local.length()>0){
+            text.append("\n\nReviewed local engineering Work (exact repository snapshot required):");
+            for(int i=0;i<local.length();i++){JSONObject capability=local.optJSONObject(i);if(capability==null||!Boolean.FALSE.equals(capability.opt("publicationAuthorized")))return null;
+                text.append("\n• ").append(capability.optString("title")).append(" · ").append(capability.optString("id"));}
+        }
         return text.append("\n\nAsterion's broad reasoning, language and voice competence must be established by independent evaluation. This inventory does not authorize actions.").toString();
     }
 }

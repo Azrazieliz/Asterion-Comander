@@ -499,12 +499,14 @@ public final class ControlCognitionRuntime {
     String submitReviewedMechanismAcquisitionSequence(String project,String conversation,JSONArray choices,JSONObject context,JSONArray projectPins)throws Exception{
         return submitReviewedMechanismAcquisitionSequence(project,conversation,choices,context,projectPins,new JSONArray());
     }
-    String submitReviewedMechanismAcquisitionSequence(String project,String conversation,JSONArray choices,JSONObject context,JSONArray projectPins,JSONArray workPins)throws Exception{
-        if(!reviewedResearchContextCurrent(project,conversation,context))throw new SecurityException("reviewed_goal_context_revoked");
-        ReviewedGoalScope scope=new ReviewedGoalScope(project,conversation);
-        ReviewedGoalOffer offer=reviewedGoalOffers.get(scope);
-        if(offer==null||offer.objective()==null||offer.contextDigest().isEmpty()||!offer.contextDigest().equals(ControlCognitiveTasks.requestSha256(context)))
-            throw new SecurityException("reviewed_goal_acquisition_receipt_required");
+    /** The same exact source admission is used for model mechanism
+     * acquisition and local engineering objectives. */
+    private record ReviewedRepositoryScope(JSONArray approved,java.util.List<ControlRepositoryEvidence.Lease> leases,JSONArray projectPins,JSONArray workPins,JSONObject workBacking){
+        boolean current(){for(ControlRepositoryEvidence.Lease lease:leases)if(!lease.current())return false;return true;}
+    }
+    private ReviewedRepositoryScope reviewedRepositoryScope(String project,String conversation,JSONArray choices,JSONObject context,JSONArray projectPins,JSONArray workPins)throws Exception{
+        projectPins=projectPins==null?new JSONArray():new JSONArray(projectPins.toString());
+        workPins=workPins==null?new JSONArray():new JSONArray(workPins.toString());
         if(choices==null||choices.length()==0)throw new IllegalArgumentException("reviewed_repositories_required");
         java.util.HashSet<String> roots=new java.util.HashSet<>(),digests=new java.util.HashSet<>();
         JSONArray dependencies=context.getJSONArray("sourceDependencies"),approved=new JSONArray();
@@ -536,33 +538,108 @@ public final class ControlCognitionRuntime {
                 throw new SecurityException("repository_not_reviewed_for_this_goal");
             leases.add(repository.lease());approved.put(new JSONObject().put("taskId",index).put("snapshotDigest",digest));
         }
+        return new ReviewedRepositoryScope(approved,java.util.List.copyOf(leases),projectPins,workPins,workBacking);
+    }
+    private void bindReviewedRepositoryScope(JSONObject request,ReviewedRepositoryScope admission)throws Exception{
+        if(admission.projectPins().length()>0){
+            java.util.LinkedHashSet<String> ids=new java.util.LinkedHashSet<>();
+            JSONArray existing=request.getJSONArray("sourceDependencies");for(int i=0;i<existing.length();i++)ids.add(existing.getString(i));
+            for(int i=0;i<admission.projectPins().length();i++){JSONObject pin=admission.projectPins().getJSONObject(i);ids.add(retainProjectLease(pin));}
+            request.put("reviewedGoalProjectPins",new JSONArray(admission.projectPins().toString())).put("sourceDependencies",new JSONArray(ids));
+            validateReviewedGoalProjectPins(request);
+        }
+        if(admission.workPins().length()>0){
+            java.util.LinkedHashSet<String> ids=new java.util.LinkedHashSet<>();
+            JSONArray existing=request.getJSONArray("sourceDependencies"),backing=admission.workBacking().getJSONArray("source_ids");
+            for(int i=0;i<existing.length();i++)ids.add(existing.getString(i));
+            for(int i=0;i<backing.length();i++)ids.add(backing.getString(i));
+            request.put("reviewedGoalWorkPins",new JSONArray(admission.workPins().toString())).put("reviewedGoalWorkBacking",admission.workBacking())
+                .put("sourceDependencies",new JSONArray(ids));
+            validateReviewedGoalWorkPins(request);
+        }
+    }
+    String submitReviewedMechanismAcquisitionSequence(String project,String conversation,JSONArray choices,JSONObject context,JSONArray projectPins,JSONArray workPins)throws Exception{
+        if(!reviewedResearchContextCurrent(project,conversation,context))throw new SecurityException("reviewed_goal_context_revoked");
+        ReviewedGoalScope scope=new ReviewedGoalScope(project,conversation);
+        ReviewedGoalOffer offer=reviewedGoalOffers.get(scope);
+        if(offer==null||offer.objective()==null||!"asterion.control.reviewed-goal-replay-request/1".equals(offer.objective().opt("schema"))||
+            offer.contextDigest().isEmpty()||!offer.contextDigest().equals(ControlCognitiveTasks.requestSha256(context)))
+            throw new SecurityException("reviewed_goal_acquisition_receipt_required");
+        ReviewedRepositoryScope admission=reviewedRepositoryScope(project,conversation,choices,context,projectPins,workPins);
+        JSONArray approved=admission.approved();
         String base=context.optString("reviewedNativeModelTaskId","");
         String revision=base.isEmpty()?"":context.getString("modelRevision");
         JSONObject first=approved.getJSONObject(0);
         JSONObject request=ControlRepositoryAcquisition.bulkGroundingRequest(tasks,cognition,first.getString("taskId"),first.getString("snapshotDigest"),"und",base,revision)
             .put("conversation_id",conversation).put("reviewedGoal",offer.objective());
         if(approved.length()>1)request.put("reviewedGoalApprovedRepositories",approved);
-        for(ControlRepositoryEvidence.Lease lease:leases)if(!lease.current())throw new SecurityException("reviewed_repository_revoked");
+        if(!admission.current())throw new SecurityException("reviewed_repository_revoked");
         if(!project.equals(request.optString("project"))||!reviewedResearchContextCurrent(project,conversation,context)||
             !reviewedGoalOffers.remove(scope,offer))throw new SecurityException("reviewed_goal_scope_changed");
-        if(!pinnedRoots.isEmpty()){
-            java.util.LinkedHashSet<String> ids=new java.util.LinkedHashSet<>();
-            JSONArray existing=request.getJSONArray("sourceDependencies");for(int i=0;i<existing.length();i++)ids.add(existing.getString(i));
-            for(int i=0;i<projectPins.length();i++){JSONObject pin=projectPins.getJSONObject(i);ids.add(retainProjectLease(pin));}
-            request.put("reviewedGoalProjectPins",new JSONArray(projectPins.toString())).put("sourceDependencies",new JSONArray(ids));
-            validateReviewedGoalProjectPins(request);
-        }
-        if(!pinnedWorkRoots.isEmpty()){
-            java.util.LinkedHashSet<String> ids=new java.util.LinkedHashSet<>();
-            JSONArray existing=request.getJSONArray("sourceDependencies"),backing=workBacking.getJSONArray("source_ids");
-            for(int i=0;i<existing.length();i++)ids.add(existing.getString(i));
-            for(int i=0;i<backing.length();i++)ids.add(backing.getString(i));
-            request.put("reviewedGoalWorkPins",new JSONArray(workPins.toString())).put("reviewedGoalWorkBacking",workBacking)
-                .put("sourceDependencies",new JSONArray(ids));
-            validateReviewedGoalWorkPins(request);
-        }
+        bindReviewedRepositoryScope(request,admission);
         return submit(new JSONObject().put("objective","Acquire additional native mechanisms from reviewed repository contracts")
             .put("request",request),false,true);
+    }
+    /** A local-work offer is a one-use, direct-owner semantic receipt, not
+     * arbitrary operation JSON from a document. Each approved snapshot is
+     * prepared by its owning pure repository engine. No publication occurs. */
+    JSONObject submitReviewedLocalWork(String project,String conversation,JSONArray choices,JSONObject context,JSONArray projectPins,JSONArray workPins,JSONObject reviewedPlan)throws Exception{
+        if(!reviewedResearchContextCurrent(project,conversation,context))throw new SecurityException("reviewed_work_context_revoked");
+        ReviewedGoalScope scope=new ReviewedGoalScope(project,conversation);
+        ReviewedGoalOffer offer=reviewedGoalOffers.get(scope);
+        if(offer==null||offer.objective()==null||!"asterion.control.reviewed-local-work/1".equals(offer.objective().opt("schema"))||
+            !offer.contextDigest().equals(ControlCognitiveTasks.requestSha256(context)))throw new SecurityException("reviewed_local_work_receipt_required");
+        JSONArray originalDependencies=context.getJSONArray("sourceDependencies");
+        for(int i=0;i<originalDependencies.length();i++)if(originalDependencies.getString(i).startsWith("reviewed-image:"))
+            throw new SecurityException("durable_work_requires_retained_original_evidence");
+        JSONObject plan=offer.objective().getJSONObject("plan");
+        if(reviewedPlan==null||!ControlCognitiveTasks.requestSha256(plan).equals(ControlCognitiveTasks.requestSha256(reviewedPlan)))
+            throw new SecurityException("reviewed_local_work_arguments_changed");
+        ControlReviewedLocalWork.Capability capability=ControlReviewedLocalWork.capability(plan);
+        if(capability==null)throw new SecurityException("unregistered_reviewed_local_work");
+        ReviewedRepositoryScope admission=reviewedRepositoryScope(project,conversation,choices,context,projectPins,workPins);
+        java.util.ArrayList<JSONObject> prepared=new java.util.ArrayList<>();
+        JSONArray failures=new JSONArray(),queued=new JSONArray(),approved=admission.approved();
+        for(int i=0;i<approved.length();i++){
+            JSONObject row=approved.getJSONObject(i);
+            try{
+                JSONObject request=ControlReviewedLocalWork.request(plan,tasks,cognition,row.getString("taskId"),row.getString("snapshotDigest"))
+                    .put("conversation_id",conversation).put("reviewedLocalWorkObjective",offer.objective());
+                if(!project.equals(request.optString("project")))throw new SecurityException("reviewed_work_scope_changed");
+                bindReviewedRepositoryScope(request,admission);
+                prepared.add(request);
+            }catch(IllegalArgumentException|org.json.JSONException unavailable){
+                // An inapplicable entry on one exact repository does not
+                // suppress independently applicable approved work.
+                failures.put(new JSONObject().put("taskId",row.getString("taskId")).put("snapshotDigest",row.getString("snapshotDigest")).put("reason","selected capability is not applicable to this exact snapshot"));
+            }
+        }
+        if(!admission.current()||!reviewedResearchContextCurrent(project,conversation,context)||!reviewedGoalOffers.remove(scope,offer))
+            throw new SecurityException("reviewed_work_scope_changed");
+        for(JSONObject request:prepared){
+            String digest=request.getString("retainedIndexDigest");boolean current;
+            try{current=admission.current()&&reviewedResearchContextCurrent(project,conversation,context);}catch(Exception revoked){current=false;}
+            if(!current){failures.put(new JSONObject().put("snapshotDigest",digest).put("reason","reviewed source changed before queueing"));continue;}
+            String id="reviewed-work:"+sha256(offer.invocation()+"\n"+capability.id()+"\n"+digest);
+            try{
+                submit(new JSONObject().put("id",id).put("objective",capability.title()).put("request",request),false,true);
+                queued.put(new JSONObject().put("taskId",id).put("snapshotDigest",digest));
+            }catch(Exception unavailable){
+                // If notification failed after the encrypted task was saved,
+                // read the exact receipt instead of duplicating or claiming
+                // failure for an existing objective.
+                boolean retained=false;
+                try{
+                    JSONObject saved=tasks.task(id).getJSONObject("request");
+                    retained=digest.equals(saved.opt("retainedIndexDigest"))&&project.equals(saved.opt("project"))&&conversation.equals(saved.opt("conversation_id"))&&
+                        ControlCognitiveTasks.requestSha256(offer.objective()).equals(ControlCognitiveTasks.requestSha256(saved.getJSONObject("reviewedLocalWorkObjective")));
+                }catch(Exception missing){}
+                if(retained)queued.put(new JSONObject().put("taskId",id).put("snapshotDigest",digest));
+                else failures.put(new JSONObject().put("snapshotDigest",digest).put("reason","local Work queue receipt could not be confirmed"));
+            }
+        }
+        return new JSONObject().put("schema","asterion.control.reviewed-local-work-queue/1").put("capability",capability.id())
+            .put("queued",queued).put("blocked",failures).put("objectiveComplete",false).put("externalEffectsAuthorized",false);
     }
     private final ThreadLocal<Set<String>> validatingGoalWork=new ThreadLocal<>();
     private static String verifiedGoalWorkRoot(JSONObject pin,String project,String conversation)throws Exception{
@@ -1313,6 +1390,7 @@ public final class ControlCognitionRuntime {
         }
         answer.put("retention","reviewed-evidence-turn-scoped").put("externalEffectsAuthorized",false);
         JSONObject goal=ControlCognitivePresentation.nativeMechanismAcquisitionGoal(answer);
+        if(goal==null)goal=ControlCognitivePresentation.nativeLocalWorkGoal(answer);
         if(answer.optJSONObject("context")!=null&&goal!=null)
             reviewedGoalOffers.replace(goalScope,pendingGoal,new ReviewedGoalOffer(pendingGoal.invocation(),
                 ControlCognitiveTasks.requestSha256(answer.getJSONObject("context")),goal));
@@ -2006,6 +2084,7 @@ public final class ControlCognitionRuntime {
             .put("runtimeLoaded",NativeControlKernel.available())
             .put("observedAtMs",System.currentTimeMillis())
             .put("capabilities",capabilities(new JSONObject(),new JSONObject().put("tasks",scoped)))
+            .put("localWorkCapabilities",ControlReviewedLocalWork.descriptors())
             .put("independentlyQualified",false).put("externalEffectsAuthorized",false);
     }
     private JSONArray capabilities(JSONObject state,JSONObject work)throws Exception{

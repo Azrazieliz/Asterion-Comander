@@ -40,6 +40,12 @@ final class ControlNativeActions {
                 proposed.put("reviewedOwnerActionProposal",true);
             return proposed;
         }
+        if("local-work".equals(plan.opt("kind"))){
+            ControlReviewedLocalWork.Capability capability=ControlReviewedLocalWork.capability(plan);
+            if(capability==null)return unresolved(result,"No registered local Work capability matches the requested typed arguments.");
+            return result.put("reviewedOwnerWorkProposal",true).put("answers",new JSONObject().put("status","reviewable-local-work")
+                .put("capability",capability.descriptor()).put("externalEffectsAuthorized",false));
+        }
         // Retained computations have their own scoped result provenance.
         // Do not widen the reviewed route to arbitrary capability dispatch.
         return result;
