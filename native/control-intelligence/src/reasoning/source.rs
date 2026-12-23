@@ -110,6 +110,14 @@ fn tokens(source: &str, language: &str, cancel: &AtomicBool) -> Result<Vec<Token
                 continue;
             }
         }
+        // A Groovy regex/slashy value following the match operator is
+        // opaque static source; brackets inside it are not code scopes.
+        if language=="groovy"&&ch=='/'&&out.last().is_some_and(|token:&Token|token.word=="~"){
+            let start_line=line;i+=1;let mut closed=false;
+            while i<c.len(){if c[i].1=='\n'{line+=1;}if c[i].1=='\\'{i+=2;continue;}if c[i].1=='/'{i+=1;closed=true;break;}i+=1;}
+            if !closed{return Err(format!("E_SOURCE: unterminated Groovy regex at line {start_line}"));}
+            out.push(Token{word:"<literal>".into(),line:start_line,byte,end:c.get(i).map_or(source.len(),|x|x.0),identifier:false});continue;
+        }
         // A Rust lifetime must not be interpreted as a character literal.
         let lifetime = language == "rust"
             && ch == '\''
@@ -119,7 +127,7 @@ fn tokens(source: &str, language: &str, cancel: &AtomicBool) -> Result<Vec<Token
         if (ch == '\'' || ch == '"' || ch == '`') && !lifetime {
             let start_line = line;
             let quote = ch;
-            let triple = matches!(language, "python" | "java" | "kotlin")
+            let triple = matches!(language, "python" | "java" | "kotlin" | "groovy")
                 && c.get(i + 1).is_some_and(|x| x.1 == quote)
                 && c.get(i + 2).is_some_and(|x| x.1 == quote);
             i += if triple { 3 } else { 1 };
@@ -688,6 +696,7 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
                 | "javascript"
                 | "typescript"
                 | "xml"
+                | "groovy"
         ) {
             return Err(format!(
                 "E_LANGUAGE: unsupported structural lexer {language}"
@@ -727,6 +736,12 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
             let (mut unit,mut observed_calls,mut observed_imports)=kotlin::analyze(source,path,file.get("revision"),memory,cancel)?;
             if path.ends_with(".gradle.kts"){unit["gradleStructure"]=gradle_kotlin::analyze(source,path,memory,cancel)?;}
             file_results.push(unit);calls.append(&mut observed_calls);dependencies.append(&mut observed_imports);continue;
+        }
+        if language=="groovy"{
+            if !path.ends_with(".gradle"){return Err("E_LANGUAGE: only original Groovy Gradle declaration syntax is admitted".into());}
+            let memory=request["memory_bytes"].as_u64().unwrap_or(64<<20);
+            let structure=gradle_kotlin::analyze(source,path,memory,cancel)?;
+            file_results.push(json!({"path":path,"language":"groovy","source_sha256":asterion_store::persistence::hash(source.as_bytes()),"revision_claim":file.get("revision"),"lines":source.lines().count(),"symbols":[],"gradleStructure":structure,"parser":"native static Groovy Gradle declarations","lexicalOnly":false,"semanticQualification":false}));continue;
         }
         if language=="xml"{
             let memory=request["memory_bytes"].as_u64().unwrap_or(64<<20);

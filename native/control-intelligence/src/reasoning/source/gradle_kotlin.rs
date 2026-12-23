@@ -15,6 +15,11 @@ impl Parser<'_>{
         if end!=start+1{return None;}
         if self.t.get(start)?.identifier{return self.bindings.get(word(&self.t,start)).cloned();}
         if word(&self.t,start)!="<literal>"{return None;}let raw=self.text(start,end)?;
+        if self.path.ends_with(".gradle")&&raw.starts_with('\'')&&raw.ends_with('\''){
+            let width=if raw.starts_with("'''"){3}else{1};let body=raw.get(width..raw.len().checked_sub(width)?)?;
+            let mut out=String::new();let mut chars=body.chars();
+            while let Some(c)=chars.next(){if c=='\\'{out.push(match chars.next()?{'n'=>'\n','r'=>'\r','t'=>'\t','b'=>'\x08','\''=>'\'','\\'=>'\\',_=>return None});}else{out.push(c);}}return Some(out);
+        }
         let triple=raw.starts_with("\"\"\"");if !raw.starts_with('"')||!raw.ends_with('"'){return None;}let width=if triple{3}else{1};
         let body=raw.get(width..raw.len().checked_sub(width)?)?;let mut result=String::new();let mut chars=body.chars().peekable();
         while let Some(c)=chars.next(){
@@ -79,6 +84,30 @@ impl Parser<'_>{
             if word(&self.t,at)=="="&&word(&self.t,at+1)!="="{let stop=self.boundary(at+1,end);if stop>at+1{
                 let kind=if scope.first().is_some_and(|s|s=="android"){Some("android-setting")}else if scope.is_empty()&&name=="rootProject.name"{Some("root-project-name")}else{None};
                 if let Some(kind)=kind{let value=self.static_value(at+1,stop);self.record(scope,kind,i,stop,json!({"name":name,"value":value}));}i=stop;continue;}}
+            // Groovy Gradle command syntax is a static declaration form, not
+            // an invitation to evaluate Groovy scripts. Only source literals
+            // and existing admitted project/dependency expressions enter it.
+            if self.path.ends_with(".gradle")&&at<end&&!matches!(word(&self.t,at),"("|"{"|"}"|";"){
+                let stop=self.boundary(at,end);
+                if stop>at{
+                    let mut handled=false;
+                    if scope.first().is_some_and(|s|s=="android")&&self.literal(at,stop).is_some(){
+                        self.record(scope,"android-setting",i,stop,json!({"name":name,"value":self.static_value(at,stop)}));handled=true;
+                    }else if scope.is_empty()&&matches!(name.as_str(),"include"|"includeBuild"){
+                        let mut cursor=at;let mut parts=vec![];let mut valid=true;
+                        while cursor<stop{if let Some(value)=self.string(cursor,cursor+1){parts.push(value);}else{valid=false;break;}cursor+=1;if cursor<stop{if word(&self.t,cursor)!=","{valid=false;break;}cursor+=1;}}
+                        if valid{for value in parts{if name=="include"&&value.starts_with(':'){self.record(scope,"included-project",i,stop,json!({"module":value}));}else if name=="includeBuild"{self.record(scope,"included-build",i,stop,json!({"path":value}));}}handled=true;}
+                    }else if scope.last().is_some_and(|s|s=="dependencies"){
+                        if let Some(dependency)=self.dependency(at,stop){self.record(scope,"dependency",i,stop,json!({"configuration":name,"dependency":dependency}));handled=true;}
+                    }else if scope.last().is_some_and(|s|s=="plugins")&&name=="id"{
+                        if let Some(id)=self.string(at,at+1){let mut pos=at+1;let mut version=Value::Null;let mut apply=Value::Null;let mut valid=true;
+                            while pos<stop{let key=word(&self.t,pos);if pos+1>=stop||!matches!(key,"version"|"apply"){valid=false;break;}let value=self.static_value(pos+1,pos+2);if key=="version"{version=value;}else{apply=value;}pos+=2;}
+                            if valid{self.record(scope,"plugin",i,stop,json!({"plugin":{"kind":"plugin-id","id":id},"version":version,"apply":apply}));handled=true;}
+                        }
+                    }
+                    if handled{i=stop;continue;}
+                }
+            }
             if word(&self.t,at)=="("{let Some(close)=self.pairs.get(&at).copied()else{break;};let args=self.args(at,close).unwrap_or_default();let mut stop=close+1;
                 if scope.last().is_some_and(|s|s=="plugins")&&args.len()==1&&matches!(name.as_str(),"id"|"kotlin"|"alias"){
                     let plugin=if name=="alias"{self.static_value(args[0].0,args[0].1)}else if let Some(id)=self.string(args[0].0,args[0].1){json!({"kind":"plugin-id","id":if name=="kotlin"{format!("org.jetbrains.kotlin.{id}")}else{id}})}else{self.static_value(args[0].0,args[0].1)};
@@ -101,8 +130,9 @@ impl Parser<'_>{
     }
 }
 pub(super) fn analyze(source:&str,path:&str,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
-    let t=tokens(source,"kotlin",cancel)?;let p=pairs(&t)?;let mut parser=Parser{source,path,t,pairs:p,rows:vec![],bindings:BTreeMap::new(),memory,cancel};let end=parser.t.len();parser.scan(0,end,&[],0)?;
-    Ok(json!({"schema":"asterion.control.gradle-kotlin-declarations/2","kind":if path.rsplit('/').next()==Some("settings.gradle.kts"){"settings"}else{"build"},"declarations":parser.rows,"buildExecutionObserved":false,"dependencyResolutionObserved":false,"dynamicDeclarationsEvaluated":false}))
+    if (source.len()as u64).saturating_mul(64)>memory{return Err("E_RESOURCE: static Gradle declaration source memory".into());}
+    let groovy=path.ends_with(".gradle");let t=tokens(source,if groovy{"groovy"}else{"kotlin"},cancel)?;let p=pairs(&t)?;let mut parser=Parser{source,path,t,pairs:p,rows:vec![],bindings:BTreeMap::new(),memory,cancel};let end=parser.t.len();parser.scan(0,end,&[],0)?;
+    Ok(json!({"schema":"asterion.control.gradle-kotlin-declarations/2","dialect":if groovy{"groovy"}else{"kotlin"},"kind":if matches!(path.rsplit('/').next(),Some("settings.gradle.kts"|"settings.gradle")){"settings"}else{"build"},"declarations":parser.rows,"buildExecutionObserved":false,"dependencyResolutionObserved":false,"dynamicDeclarationsEvaluated":false}))
 }
 
 
@@ -138,7 +168,7 @@ impl ProjectIndex{
         let units=units.collect::<Vec<_>>();let mut result=Self::default();
         for unit in &units{let path=unit["path"].as_str().unwrap_or("");let name=path.rsplit('/').next().unwrap_or("");
             if matches!(name,"build.gradle.kts"|"build.gradle"){result.build_paths.insert(path.into());}
-            if name!="settings.gradle.kts"{continue;}
+            if !matches!(name,"settings.gradle.kts"|"settings.gradle"){continue;}
             let mut root=RootProject{settings_path:path.into(),..RootProject::default()};
             root.modules.insert(":".into(),Some(String::new()));
             for declaration in unit["file"]["gradleStructure"]["declarations"].as_array().into_iter().flatten(){

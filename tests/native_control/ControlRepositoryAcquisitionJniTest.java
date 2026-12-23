@@ -460,7 +460,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         var styles=source(runtime,"app/src/main/res/values/styles.xml","","<resources><style name=\"AppTheme\"/></resources>");
         var work=tasks(runtime);String index=runtime.submitRetainedRepository("Repository integration","owner/android-kotlin-app","declared-original",List.of(settings,build,main,core,coreBuild,model,bundle,manifest,styles));
         JSONObject indexed=await(work,index).getJSONObject("result");
-        check(indexed.getBoolean("complete")&&indexed.getJSONObject("progress").getInt("structuralProfile")==11,"Native Android structure did not finish exact source indexing");
+        check(indexed.getBoolean("complete")&&indexed.getJSONObject("progress").getInt("structuralProfile")==12,"Native Android structure did not finish exact source indexing");
         var reviewed=runtime.reviewedRepository("Repository integration",index,indexed.getString("snapshotDigest"));
         String evidence=reviewed.evidence().toString();
         check(evidence.contains("android_source_declaration")&&evidence.contains("candidate_android_source_reference"),"Original XML manifest/resources and source class evidence did not reach reviewed Work");

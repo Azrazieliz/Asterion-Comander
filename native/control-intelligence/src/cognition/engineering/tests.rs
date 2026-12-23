@@ -1209,3 +1209,32 @@ fn android_manifest_and_xml_resource_links_use_original_namespaces_and_source_pi
     let bad=crate::reasoning::execute_cancelable(&json!({"operation":"reasoning.analyze_source","files":[{"path":"AndroidManifest.xml","source":"<!DOCTYPE manifest SYSTEM \"https://example.invalid/external\"><manifest/>","language":"xml"}]}),&stop());
     assert!(bad.is_err());
 }
+
+#[test]
+fn original_groovy_gradle_configuration_binds_android_manifest_source_without_build_execution(){
+    let snapshot=json!({"repositoryId":"owner/groovy-android","revision":"exact","files":[
+        {"path":"settings.gradle","source":"rootProject.name = 'App'\ninclude ':app', ':core'\n"},
+        {"path":"app/build.gradle","source":"plugins { id 'com.android.application' }\nif ('fixture' ==~ /[a-z]{1,9}/) { println('not executed') }\nandroid {\n namespace 'app.ui'\n defaultConfig { minSdk 29; targetSdk 35 }\n}\ndependencies { implementation project(':core') }\n"},
+        {"path":"core/build.gradle.kts","source":"plugins { id(\"org.jetbrains.kotlin.jvm\") }\n"},
+        {"path":"app/src/main/AndroidManifest.xml","source":r#"<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application><activity android:name=".MainActivity"/></application></manifest>"#},
+        {"path":"app/src/main/java/MainActivity.kt","source":"package app.ui\nclass MainActivity\n"}
+    ]});
+    let mut q=json!({"operation":"cognition.engineering.repository.index","snapshot":snapshot,"grant":{"work":2,"memoryBytes":256<<20}});
+    let mut indexed=Value::Null;for _ in 0..100{let r=execute_cancelable(&q,&stop()).unwrap();if r["complete"]==true{indexed=r;break;}q["checkpoint"]=r["checkpoint"].clone();}
+    assert_eq!(indexed["state"],"indexed","{indexed}");
+    let unit=indexed["units"].as_array().unwrap().iter().find(|r|r["path"]=="app/build.gradle").unwrap();
+    let structure=&unit["file"]["gradleStructure"];assert_eq!(structure["dialect"],"groovy");
+    assert_eq!(structure["buildExecutionObserved"],false);
+    assert!(structure["declarations"].as_array().unwrap().iter().any(|r|r["kind"]=="android-setting"&&r["name"]=="namespace"&&r["value"]["value"]=="app.ui"));
+    let links=indexed["links"].as_array().unwrap();
+    assert!(links.iter().any(|r|r["kind"]=="gradle-project-link"&&r["target"]==":core"&&r["path"]=="app/build.gradle"&&r["candidateSourcePaths"]==json!(["core/build.gradle.kts"])));
+    assert!(links.iter().any(|r|r["kind"]=="android-component-class"&&r["target"]==".MainActivity"&&r["candidateSymbols"].as_array().is_some_and(|rows|rows.iter().any(|row|row["path"]=="app/src/main/java/MainActivity.kt"))&&r["runtimeBindingEstablished"]==false));
+    let mut legacy=json!({"operation":"cognition.engineering.repository.index","snapshot":snapshot,"grant":{"work":1,"memoryBytes":256<<20}});
+    let first=execute_cancelable(&legacy,&stop()).unwrap();let mut prior=first["checkpoint"]["state"].clone();prior["structuralProfile"]=json!(11);
+    for row in prior["manifest"].as_array_mut().unwrap(){if row["language"]=="groovy"{row["language"]=json!("unresolved");}}
+    for row in prior["units"].as_array_mut().unwrap(){if row["language"]=="groovy"{row["language"]=json!("unresolved");row["status"]=json!("unresolved");row.as_object_mut().unwrap().remove("file");}}
+    prior["snapshotDigest"]=json!(asterion_store::operative::digest("control.engineering.repository-index",&json!({"repositoryId":prior["repositoryId"],"revision":prior["revision"],"files":prior["manifest"]})).unwrap());
+    legacy["checkpoint"]=json!({"digest":asterion_store::operative::digest("control.engineering.repository-index-checkpoint",&prior).unwrap(),"state":prior});
+    let mut migrated=Value::Null;for _ in 0..100{let r=execute_cancelable(&legacy,&stop()).unwrap();if r["complete"]==true{migrated=r;break;}legacy["checkpoint"]=r["checkpoint"].clone();}
+    assert_eq!(migrated["snapshotDigest"],indexed["snapshotDigest"]);assert!(migrated["progress"]["gradleUnitsReindexed"].as_u64().unwrap()>0);assert_eq!(migrated["links"],indexed["links"]);
+}
