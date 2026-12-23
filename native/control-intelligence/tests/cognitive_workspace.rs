@@ -1611,8 +1611,23 @@ fn missing_typed_goal_value_continues_exact_original_owner_objective(){
                 "lexicalSpan":[0,ve],"spans":[[0,end]],"meaning":{"act":"discover-composition","inputs":[entity],"target":"ready"},
                 "lexicalMeaning":"ready","semanticAlignment":{"/inputs/0":"object","/target":"$lexical"}}]}})
     };
+    // The value-providing intent and Boolean lexical meanings are learned
+    // from independent source combinations, not special reply strings.
+    let value_annotation=|id:&str,verb:&str,item:&str,flag:bool,partition:&str|{
+        let mut row=annotated(id,verb,item,partition);
+        let nodes=row["tree"]["nodes"].as_array_mut().unwrap();
+        nodes[0]["lexeme"]=json!(format!("input-boolean:{item}"));
+        nodes[0]["meaning"]=json!(flag);nodes[0]["lexicalMeaning"]=json!(flag);
+        nodes[1]["lexicalMeaning"]=json!("provide-goal-input");
+        nodes[1]["meaning"]=json!({"act":"provide-goal-input","values":[flag]});
+        nodes[1]["semanticAlignment"]=json!({"/act":"$lexical","/values/0":"object"});
+        row
+    };
     let acquired=dispatch(json!({"operation":"cognition.language.acquire","observations":[annotated("a","FinishGoal","Alpha","fit"),
-        annotated("b","PrepareGoal","Beta","fit"),annotated("held","FinishGoal","Beta","selection")],
+        annotated("b","PrepareGoal","Beta","fit"),annotated("held","FinishGoal","Beta","selection"),
+        value_annotation("provide-a","ProvideSignal","Affirmative",true,"fit"),
+        value_annotation("provide-b","SupplySignal","Negative",false,"fit"),
+        value_annotation("provide-held","ProvideSignal","Negative",false,"selection")],
         "policy":{"maximumObservations":20,"minimumFitWorks":2,"minimumSelectionWorks":1,"maximumRules":100,"maximumLexemes":100,
             "costScale":1000,"minimumSelectionExactFraction":1.0,"grammarLimits":{"maximumNodes":512,"maximumStatesPerNode":1000,
             "maximumCombinations":1000000,"maximumSegments":8,"maximumTextBytes":65536}}})).unwrap();
@@ -1648,6 +1663,12 @@ fn missing_typed_goal_value_continues_exact_original_owner_objective(){
     assert!(!roots.contains(&json!("owner/wrong-input")));
     assert_eq!(answer["grounding"]["worldEffectsExecuted"],false);
     assert!(answer["context"]["discourse"].get("pendingGroundedGoalInput").is_none());
+    let learned_value=follow("SupplySignal Affirmative.","owner/acquired-flag",&first);
+    assert_eq!(learned_value["answers"]["status"],"grounded-concept-computed","{}",brief(&learned_value));
+    assert_eq!(learned_value["answers"]["result"],"ready");assert_eq!(learned_value["answers"]["independentReplayVerified"],true);
+    assert_eq!(learned_value["meaning"]["goalInputContinuation"]["valueAuthority"],"owner-acquired-language-value");
+    assert_eq!(learned_value["meaning"]["goalInputContinuation"]["acquiredValueMeaning"],json!({"act":"provide-goal-input","values":[true]}));
+    assert!(learned_value["answers"]["sourceEvidence"].as_array().unwrap().contains(&json!("owner/acquired-flag")));
     let replacement=follow("What does Nexus read?","owner/new-request",&first);
     assert!(replacement["context"]["discourse"].get("pendingGroundedGoalInput").is_none());
     let revoked=dispatch(json!({"operation":"cognition.interact","checkpoint":first["checkpoint"],"removeSources":["owner/original-typed-goal"]})).unwrap();

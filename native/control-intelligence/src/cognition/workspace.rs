@@ -783,7 +783,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             contextual_receipt(s,receipt);
         },
         "parse-native"|"parse"=>{
-            if s.pending.is_none()&&contextual_instruction(s)?{return Ok(());}
+            if s.pending.is_none()&&contextual_instruction(s)?{goal_input::clear(s);return Ok(());}
             if s.pending.is_none()&&goal_input::interpret(s,grant)?{return Ok(());}
             if s.pending.is_none(){
                 if let Some((source,french,explicit))=equations::surface(&s.text,&s.language){
@@ -791,6 +791,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     // Bare expressions must first parse completely; prose
                     // containing a digit and '=' cannot preempt acquired meaning.
                     if explicit||equations::parse(&source,cancel,grant["memoryBytes"].as_u64().unwrap_or(64<<20)).is_ok(){
+                        goal_input::clear(s);
                         if french{s.language="fr".into();}else if s.language=="auto"{s.language="en".into();}
                         s.meaning=json!({"act":"formal-computation","composition":"linear-equations","source":source});
                         s.phase="formal".into();s.blocker=Value::Null;return Ok(());
@@ -835,7 +836,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 s.meaning=interpretation["meaning"].clone();s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;
             }
             else if result["state"]=="unresolved"{
-                s.pending=None;
+                goal_input::clear(s);s.pending=None;
                 if let Some(calculation::Calculation{source,inputs,french,percent,quantity})=calculation::source(s,cancel){
                     if french{s.language="fr".into();}
                     s.meaning=json!({"act":"formal-computation","source":source,"composition":"numerical-expression","operandSources":inputs,"percent":percent,"quantity":quantity});
@@ -1208,6 +1209,8 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         },
         "interpret"=>{
             experience(s,"semantic.interpret",1,None,Value::Null);
+            if s.meaning["act"]=="provide-goal-input"{goal_input::interpret_meaning(s,grant)?;return Ok(());}
+            goal_input::clear(s);
             let act=s.meaning["act"].as_str().unwrap_or("");
             match act{
                 "assert"=>{
