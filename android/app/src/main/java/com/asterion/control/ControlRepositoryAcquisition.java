@@ -22,9 +22,10 @@ final class ControlRepositoryAcquisition {
     static final String MAINTENANCE_OPERATION="cognition.engineering.repository.maintain";
     static final String ASSEMBLY_OPERATION="cognition.engineering.repository.assemble";
     static final String PRODUCT_DESIGN_OPERATION="cognition.engineering.product.workshop_design";
+    static final String PRODUCT_CONSTRUCTION_OPERATION="cognition.engineering.product.construct";
     record Selection(String sourceId,String sourceRevision,String sourceSha256,String path,String module){}
     private ControlRepositoryAcquisition(){}
-    static boolean retained(JSONObject request){return (OPERATION.equals(request.opt("operation"))||REPAIR_OPERATION.equals(request.opt("operation"))||EXECUTE_OPERATION.equals(request.opt("operation"))||groundingOperation(request)||CONTRACT_OPERATION.equals(request.opt("operation"))||MAINTENANCE_OPERATION.equals(request.opt("operation"))||ASSEMBLY_OPERATION.equals(request.opt("operation"))||PRODUCT_DESIGN_OPERATION.equals(request.opt("operation")))&&Boolean.TRUE.equals(request.opt("retainedRepository"));}
+    static boolean retained(JSONObject request){return (OPERATION.equals(request.opt("operation"))||REPAIR_OPERATION.equals(request.opt("operation"))||EXECUTE_OPERATION.equals(request.opt("operation"))||groundingOperation(request)||CONTRACT_OPERATION.equals(request.opt("operation"))||MAINTENANCE_OPERATION.equals(request.opt("operation"))||ASSEMBLY_OPERATION.equals(request.opt("operation"))||PRODUCT_DESIGN_OPERATION.equals(request.opt("operation"))||PRODUCT_CONSTRUCTION_OPERATION.equals(request.opt("operation")))&&Boolean.TRUE.equals(request.opt("retainedRepository"));}
     private static String hash(String content)throws Exception{
         StringBuilder out=new StringBuilder(64);
         for(byte b:MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8)))
@@ -135,6 +136,37 @@ final class ControlRepositoryAcquisition {
         copyDraftPins(prior,request);
         return request.put("operation",PRODUCT_DESIGN_OPERATION).put("indexedFromTaskId",indexId).put("retainedIndexDigest",digest)
             .put("workshopDigest",workshopDigest).put("originalWorkshopObjective",objective);
+    }
+    private static JSONObject checkedProductDesign(ControlCognitiveTasks tasks,ControlCognitiveStore store,String designId,String digest)throws Exception{
+        JSONObject task=tasks.task(designId),request=task.optJSONObject("request"),result=task.optJSONObject("result");
+        if(request==null||result==null||!PRODUCT_DESIGN_OPERATION.equals(request.opt("operation"))||!retained(request)||
+            !("completed".equals(task.opt("status"))||"blocked".equals(task.opt("status")))||task.optBoolean("workerActive",false)||
+            task.optBoolean("deletionPending",false)||!task.optString("requestedControl","").isEmpty()||
+            !"workshop-design-proposed".equals(result.opt("state"))||!Boolean.TRUE.equals(result.opt("complete"))||
+            !Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||
+            !request.getString("retainedIndexDigest").equals(result.opt("sourceIndexDigest"))||
+            !request.getString("workshopDigest").equals(result.opt("originalWorkshopDigest"))||
+            !digest.equals(ControlCognitiveTasks.requestSha256(result)))throw new SecurityException("The selected product architecture changed or is no longer available");
+        requireIndex(tasks,store,request.getString("indexedFromTaskId"),request.getString("retainedIndexDigest"));
+        validateCurrent(store,request);return task;
+    }
+    static JSONObject productConstructionRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String designId,String resultDigest)throws Exception{
+        JSONObject parent=checkedProductDesign(tasks,store,designId,resultDigest),prior=parent.getJSONObject("request"),result=parent.getJSONObject("result");
+        JSONObject request=new JSONObject(prior.toString()),design=result.getJSONObject("designRequest"),architecture=result.getJSONObject("architecture");
+        if(!"architecture-proposed".equals(architecture.opt("state"))||!Boolean.FALSE.equals(architecture.opt("externalEffectsAuthorized"))||
+            !architecture.getString("designDigest").matches("[0-9a-f]{64}")||design.has("snapshot")||
+            !prior.getString("originalWorkshopObjective").equals(design.opt("originalObjective")))throw new SecurityException("reviewed_product_architecture_invalid");
+        for(String field:new String[]{"originalObjective","requirements","components"})request.put(field,design.get(field));
+        return request.put("operation",PRODUCT_CONSTRUCTION_OPERATION).put("productDesignTaskId",designId).put("productDesignResultDigest",resultDigest)
+            .put("designDigest",architecture.getString("designDigest")).put("ownerApprovedDesign",true);
+    }
+    static void validateProductConstructionCurrent(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
+        if(!PRODUCT_CONSTRUCTION_OPERATION.equals(request.opt("operation")))return;
+        if(!Boolean.TRUE.equals(request.opt("ownerApprovedDesign"))||!request.has("productDesignTaskId"))throw new SecurityException("reviewed_product_architecture_approval_required");
+        JSONObject original=productConstructionRequest(tasks,store,request.getString("productDesignTaskId"),request.getString("productDesignResultDigest"));
+        for(String field:new String[]{"project","repositoryId","repositoryRevision","repositoryReferences","retainedIndexDigest","workshopDigest","workshop","originalObjective","requirements","components","designDigest","ownerApprovedDesign"})
+            if(!ControlCognitiveTasks.requestSha256(new JSONObject().put("value",original.get(field))).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("value",request.get(field)))))
+                throw new SecurityException("reviewed_product_construction_scope_changed");
     }
     static JSONObject executionRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexTaskId,String indexDigest,JSONObject entry,Object input)throws Exception{
         JSONObject parent=requireIndex(tasks,store,indexTaskId,indexDigest),request=parent.getJSONObject("request");
@@ -412,6 +444,7 @@ final class ControlRepositoryAcquisition {
             .put("contractTaskId",contractId).put("contractResultDigest",digest).put("contractFitSourceRoot",fitRoot);
     }
     static void validateContractCurrent(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
+        validateProductConstructionCurrent(tasks,store,request);
         if(ASSEMBLY_OPERATION.equals(request.opt("operation"))){hydrateAssembly(tasks,store,request);return;}
         if(!request.has("contractTaskId"))return;
         if(!REPAIR_OPERATION.equals(request.opt("operation")))throw new SecurityException("Invalid contract-derived objective");

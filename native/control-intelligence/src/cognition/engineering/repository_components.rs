@@ -67,7 +67,16 @@ pub(super) fn design(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "ownerReviewRequired":true,"originalSourceModified":false,"publicationAuthorized":false,"generalArchitectureQualified":false});
     Ok(json!({"design":body,"designDigest":digest("control.product.architecture",&body)?,"state":"architecture-proposed","canonicalWrite":false,"externalEffectsAuthorized":false}))
 }
-fn binding(q:&Value)->Result<String,String>{let mut original=q.clone();let obj=original.as_object_mut().ok_or("E_PRODUCT: construction request")?;obj.remove("grant");obj.remove("checkpoint");digest("control.product.construction-input",&original)}
+fn binding(q:&Value)->Result<String,String>{
+    // Bind the actual protected product definition and source identity, not
+    // mutable host transport envelopes, request IDs, or new physical grants.
+    // The owning host independently revalidates the reviewed source lease.
+    let mut scoped=serde_json::Map::new();
+    for field in ["originalObjective","snapshot","referenceSnapshot","requirements","components","designDigest","ownerApprovedDesign"]{
+        if let Some(value)=q.get(field){scoped.insert(field.into(),value.clone());}
+    }
+    digest("control.product.construction-input",&Value::Object(scoped))
+}
 fn suspended(state:&Value,blocker:Value)->Result<Value,String>{Ok(json!({"state":"suspended","schema":"asterion.control.new-product-construction/1",
     "checkpoint":{"state":state,"digest":digest("control.product.construction-cursor",state)?},"blocker":blocker,
     "progress":{"component":state["index"],"stage":state["phase"],"completedComponents":state["generated"].as_array().map_or(0,Vec::len)},"objectiveComplete":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
@@ -80,10 +89,19 @@ fn draft(q:&Value,s:&Value,extra:Option<&Value>)->Result<Value,String>{
     }
     base["revision"]=json!(format!("constructed:{}",digest("control.product.isolated-source",&base["files"])?));Ok(base)
 }
-fn result(q:&Value,s:&Value,status:&str)->Result<Value,String>{Ok(json!({"schema":"asterion.control.new-product-construction/1","state":status,
-    "design":s["design"],"completedComponents":s["generated"],"finalAssessments":s["finalResults"],"isolatedSnapshot":draft(q,s,None)?,
-    "originalSnapshotModified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"generalEngineeringQualified":false,
-    "objectiveComplete":false,"complete":true}))}
+fn result(q:&Value,s:&Value,status:&str)->Result<Value,String>{
+    let isolated=draft(q,s,None)?;
+    let isolated_digest=digest("control.product.isolated-source-manifest",&isolated["files"])?;
+    let mut report=json!({"schema":"asterion.control.new-product-construction/1","state":status,
+        "design":s["design"],"completedComponents":s["generated"],"finalAssessments":s["finalResults"],"isolatedSnapshotDigest":isolated_digest,
+        "isolatedRevision":isolated["revision"],"originalSnapshotModified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"generalEngineeringQualified":false,
+        "objectiveComplete":false,"complete":true});
+    // A retained repository Work task already owns immutable source
+    // references. Persist only the genuinely new source files and assessment
+    // instead of duplicating every decrypted original source file.
+    if q["retainedRepository"]!=true{report["isolatedSnapshot"]=isolated;}
+    Ok(report)
+}
 fn child_blocker(result:&Value,reserved:u64)->Value{let mut b=result.get("blocker").or_else(||result.get("reason")).cloned().unwrap_or(Value::Null);include_parent_memory(&mut b,reserved);b}
 fn phase(s:&mut Value,value:&str){s["phase"]=json!(value);if let Some(o)=s.as_object_mut(){o.remove("inner");}}
 fn cases<'a>(component:&'a Value,key:&str)->Result<&'a Value,String>{required(component,key)}

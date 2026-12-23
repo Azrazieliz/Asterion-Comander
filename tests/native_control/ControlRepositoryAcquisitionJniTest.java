@@ -688,6 +688,18 @@ public final class ControlRepositoryAcquisitionJniTest {
         check("workshop-design-proposed".equals(result.opt("state"))&&!result.getBoolean("publicationAuthorized")&&digest.equals(result.opt("sourceIndexDigest")),"Actual workshop to original reviewed source construction design unresolved: "+result.opt("blocker")+" / "+result.opt("state"));
         JSONObject design=result.getJSONObject("designRequest"),comp=design.getJSONArray("components").getJSONObject(0);
         check(comp.getJSONArray("references").length()==2&&comp.getJSONArray("fit").length()==2&&comp.getJSONArray("selection").length()==1&&comp.getJSONArray("evaluation").length()==1&&!design.has("snapshot"),"Source-discovered design did not retain actual source mechanisms and isolated evaluation partitions");
+        String designDigest=ControlCognitiveTasks.requestSha256(result);
+        String construction=runtime.submitProductConstruction(taskId,designDigest);
+        JSONObject constructedTask=await(work,construction);
+        check(constructedTask.has("result"),"Actual product construction task failed: "+constructedTask);
+        JSONObject constructed=constructedTask.getJSONObject("result");
+        check("new-components-independently-assessed".equals(constructed.opt("state"))&&!constructed.getBoolean("publicationAuthorized")&&!constructed.getBoolean("originalSnapshotModified"),"Reviewed product design did not produce actual isolated new source: "+constructed.opt("state")+" / "+constructed.opt("blocker"));
+        JSONArray components=constructed.getJSONArray("completedComponents"),finals=constructed.getJSONArray("finalAssessments");
+        check(components.length()==1&&finals.length()==1&&components.getJSONObject(0).getJSONObject("source").getString("source").contains("fun productBehavior"),"Actual new source implementation or independent assessment missing");
+        check(construction.equals(runtime.submitProductConstruction(taskId,designDigest)),"Exact product design approval queued duplicate construction");
+        check(!constructed.has("isolatedSnapshot")&&constructed.optString("isolatedSnapshotDigest").matches("[a-f0-9]{64}"),"Retained Work duplicated decrypted original source or lost candidate identity");
+        String output=System.getenv("CONTROL_JNI_PRODUCT_OUTPUT");if(output!=null&&!output.isBlank())Files.writeString(java.nio.file.Path.of(output),constructed.toString());
+
     }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual Rust JNI library is unavailable");

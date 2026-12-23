@@ -794,6 +794,11 @@ public final class ControlCognitionActivity extends Activity {
             addAction(actions,"Maintain selected entry",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryMaintenanceEntryTask(id,report);});
             if(!repositoryEntries(report,true).isEmpty())addAction(actions,"Learn repository mechanisms",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryConceptTask(id,task,report);});
         }
+        if(ControlRepositoryAcquisition.PRODUCT_DESIGN_OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject product&&
+            "workshop-design-proposed".equals(product.opt("state"))&&Boolean.TRUE.equals(product.opt("complete"))&&
+            Boolean.FALSE.equals(product.opt("publicationAuthorized"))){
+            addAction(actions,"Build isolated product",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)productConstructionTask(id,product);});
+        }
         if(ControlRepositoryAcquisition.MAINTENANCE_OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject maintenance&&
             "maintenance-assessment-completed".equals(maintenance.opt("state"))&&Boolean.TRUE.equals(maintenance.opt("complete"))&&maintenance.optInt("assessedRevisionProposals")>0&&
             !task.has("reviewedDraftContinuationChild")&&!task.has("reviewedDraftContinuationStopped")){
@@ -2085,6 +2090,27 @@ public final class ControlCognitionActivity extends Activity {
             }catch(Exception invalid){showNotice("The original repository index is no longer available.");}
         }));dialog.show();
     }
+    private static String productDesignPreview(JSONObject result){
+        JSONObject architecture=result.optJSONObject("architecture"),design=architecture==null?null:architecture.optJSONObject("design");
+        if(design==null)return "Product architecture not yet established.";
+        StringBuilder text=new StringBuilder("Proposed product architecture\n");
+        JSONArray components=design.optJSONArray("components");
+        if(components!=null)for(int i=0;i<components.length();i++){
+            JSONObject row=components.optJSONObject(i),declaration=row==null?null:row.optJSONObject("declaration");if(declaration==null)continue;
+            text.append("\n• ").append(declaration.optString("name")).append(" — ").append(declaration.optString("returnType"))
+                .append("\n  ").append(declaration.optString("path")).append("\n  Original mechanisms: ").append(row.optJSONArray("originalReferences")==null?0:row.optJSONArray("originalReferences").length())
+                .append("; independent verification cases: ").append(row.optInt("finalSourceCount"));
+        }
+        return text.append("\n\nOriginal files will remain unchanged. Review this design before building its isolated source.").toString();
+    }
+    private void productConstructionTask(String taskId,JSONObject product){
+        new AlertDialog.Builder(this).setTitle("Review the proposed product architecture")
+            .setMessage(productDesignPreview(product)).setNegativeButton("Cancel",null).setPositiveButton("Build isolated source",(d,w)->{
+                try{String digest=ControlCognitiveTasks.requestSha256(product);perform(()->new JSONObject().put("id",runtime.submitProductConstruction(taskId,digest)),
+                    r->{select("Work");toast("Product construction queued");refresh();});}
+                catch(Exception invalid){showNotice("The original product architecture is no longer available.");}
+            }).show();
+    }
     private void repositoryAssemblyTask(String taskId,JSONObject maintenance){
         new AlertDialog.Builder(this).setTitle("Assemble assessed source changes")
             .setMessage("Combine nonoverlapping repairs into an isolated source draft and re-execute the original available contracts against its actual combined source. Original files and the remote repository remain unchanged.")
@@ -2937,6 +2963,15 @@ public final class ControlCognitionActivity extends Activity {
         }
         // A reviewed effect may be complete while its objective remains
         // blocked. The generic renderer otherwise labels it "Completed: Yes".
+        if(ControlRepositoryAcquisition.PRODUCT_DESIGN_OPERATION.equals(operation)&&result!=null&&"workshop-design-proposed".equals(result.opt("state"))){
+            String preview=productDesignPreview(result);return limit<=0?"":preview.length()<=limit?preview:preview.substring(0,Math.max(0,limit-1))+"…";
+        }
+        if(ControlRepositoryAcquisition.PRODUCT_CONSTRUCTION_OPERATION.equals(operation)&&result!=null&&"new-components-independently-assessed".equals(result.opt("state"))){
+            JSONArray components=result.optJSONArray("completedComponents");StringBuilder preview=new StringBuilder("New isolated source components passed independent native assessment.");
+            if(components!=null)for(int i=0;i<components.length();i++){JSONObject row=components.optJSONObject(i),source=row==null?null:row.optJSONObject("source");if(source!=null)preview.append("\n• ").append(source.optString("path"));}
+            preview.append("\nNo original files modified or published. Runtime application qualification is still required.");
+            String text=preview.toString();return limit<=0?"":text.length()<=limit?text:text.substring(0,Math.max(0,limit-1))+"…";
+        }
         if(ControlRepositoryAcquisition.EXECUTE_OPERATION.equals(operation)){
             String computed=ControlCognitivePresentation.repositoryExecutionPreview(result,limit);
             if(computed!=null)return computed;

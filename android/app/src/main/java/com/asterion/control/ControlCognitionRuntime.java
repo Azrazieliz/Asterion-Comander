@@ -548,6 +548,16 @@ public final class ControlCognitionRuntime {
         }
         return submit(spec,false,true);
     }
+    synchronized String submitProductConstruction(String designId,String digest)throws Exception{
+        JSONObject request=ControlRepositoryAcquisition.productConstructionRequest(tasks,cognition,designId,digest);
+        String id="product-construction:"+sha256(designId+"\n"+digest);
+        try{
+            JSONObject existing=tasks.task(id).getJSONObject("request");
+            ControlRepositoryAcquisition.validateProductConstructionCurrent(tasks,cognition,existing);
+            return id;
+        }catch(IllegalArgumentException absent){/* Explicit owner review may initiate this exact design. */}
+        return submit(new JSONObject().put("id",id).put("objective","Construct and independently assess the reviewed product architecture").put("request",request),false,true);
+    }
     String submitDocumentModelAcquisition(String sourceId,String modelTaskId,String revision)throws Exception{
         JSONObject request=ControlDocumentAcquisition.modelRequest(tasks,cognition,sourceId,modelTaskId,revision);
         return submit(new JSONObject().put("objective","Reacquire retained document Knowledge with reviewed source model").put("request",request),false,false,true);
