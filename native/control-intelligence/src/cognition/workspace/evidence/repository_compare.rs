@@ -15,10 +15,18 @@ struct Snapshot {
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Pair {left:usize,right:usize,id:String,orientation:String,shared:Vec<String>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
-pub(super) struct Cursor {snapshots:Vec<Snapshot>,pairs:Vec<Pair>,pair:usize,step:usize}
+struct Dependency {snapshot:usize,from:String,to:String,import:Option<String>,call:Option<String>}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+pub(super) struct Cursor {
+    snapshots:Vec<Snapshot>,pairs:Vec<Pair>,pair:usize,step:usize,
+    #[serde(default)] dependencies:Vec<Dependency>,
+    #[serde(default)] dependency:usize,
+}
 impl Cursor{
     pub(super) fn completed(&self)->usize{self.pair}
     pub(super) fn total(&self)->usize{self.pairs.len()}
+    pub(super) fn dependencies_completed(&self)->usize{self.dependency}
+    pub(super) fn dependencies_total(&self)->usize{self.dependencies.len()}
     pub(super) fn valid(&self)->bool{
         self.pair<=self.pairs.len()&&self.snapshots.iter().all(|snapshot|
             snapshot.id.strip_prefix("repository-snapshot:").is_some_and(pin)&&snapshot.count==Some(snapshot.files.len())&&
@@ -32,7 +40,13 @@ impl Cursor{
                 a.repository==b.repository&&p.orientation==orientation&&p.shared.iter().eq(a.files.keys().filter(|path|b.files.contains_key(*path)))&&
                     digest("control.repository.selected-comparison",&json!({"repository":a.repository,"left":a.id,"right":b.id,"orientation":orientation}))
                         .is_ok_and(|hash|p.id==format!("repository-comparison:{hash}"))
-            })&&self.pairs.get(self.pair).map_or(self.step==0,|p|self.step<=p.shared.len()+1)
+            })&&self.pairs.get(self.pair).map_or(self.step==0,|p|self.step<=p.shared.len()+1)&&
+            self.dependency<=self.dependencies.len()&&self.dependencies.windows(2).all(|pair|
+                (&pair[0].from,&pair[0].to)<(&pair[1].from,&pair[1].to))&&self.dependencies.iter().all(|edge|{
+                self.snapshots.get(edge.snapshot).is_some_and(|snapshot|edge.from!=edge.to&&
+                    snapshot.files.values().any(|file|file.root==edge.from)&&snapshot.files.values().any(|file|file.root==edge.to))&&
+                    (edge.import.as_ref().is_some_and(|id|!id.is_empty())||edge.call.as_ref().is_some_and(|id|!id.is_empty()))
+            })
     }
 }
 fn pin(value:&str)->bool{value.len()==64&&value.bytes().all(|b|b.is_ascii_hexdigit())}
@@ -89,6 +103,35 @@ fn selected_snapshots(s:&Interaction,cancel:&AtomicBool)->Result<Vec<Snapshot>,S
     // reasoned about, but never claim absence in a complete selected extent.
     Ok(snapshots.into_values().filter(|snapshot|snapshot.header.is_some()&&snapshot.count==Some(snapshot.files.len())).collect())
 }
+fn dependency_target<'a>(source:&Source,fact:&'a Fact)->Option<(&'static str,&'a str)>{
+    if fact.epistemic!=Epistemic::Hypothesis||fact.atom.negative||fact.sources!=vec![source.source_root.clone()]||
+        fact.atom.arguments.first().and_then(Value::as_str)!=Some(source.source_root.as_str()){return None;}
+    let (kind,index)=match (fact.atom.predicate.as_str(),fact.atom.arguments.len()){
+        ("candidate_import_source",3)=>("import",2),
+        ("candidate_source_reference",4)=>("call",2),
+        ("lexical_source_candidate",5)=>("call",3),
+        _=>return None,
+    };
+    fact.atom.arguments[index].as_str().map(|target|(kind,target))
+}
+fn selected_dependencies(s:&Interaction,snapshots:&[Snapshot],cancel:&AtomicBool)->Result<Vec<Dependency>,String>{
+    let roots=snapshots.iter().enumerate().flat_map(|(i,snapshot)|snapshot.files.values().map(move |file|(file.root.as_str(),i))).collect::<BTreeMap<_,_>>();
+    let mut edges=BTreeMap::<(String,String),Dependency>::new();
+    for source in &s.evidence.sources{
+        if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: reviewed repository candidate dependencies".into());}
+        let Some(snapshot)=roots.get(source.source_root.as_str()).copied()else{continue;};
+        for fact in &source.facts{
+            if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: reviewed repository candidate dependencies".into());}
+            let Some((kind,target))=dependency_target(source,fact)else{continue;};
+            if target==source.source_root||roots.get(target)!=Some(&snapshot){continue;}
+            let edge=edges.entry((source.source_root.clone(),target.into())).or_insert_with(||Dependency{
+                snapshot,from:source.source_root.clone(),to:target.into(),import:None,call:None});
+            let witness=if kind=="import"{&mut edge.import}else{&mut edge.call};
+            if witness.as_ref().is_none_or(|id|fact.id<*id){*witness=Some(fact.id.clone());}
+        }
+    }
+    Ok(edges.into_values().collect())
+}
 fn make_plan(s:&Interaction,cancel:&AtomicBool)->Result<Cursor,String>{
     let snapshots=selected_snapshots(s,cancel)?;let mut pairs=Vec::new();
     for i in 0..snapshots.len(){for j in i+1..snapshots.len(){
@@ -105,7 +148,8 @@ fn make_plan(s:&Interaction,cancel:&AtomicBool)->Result<Cursor,String>{
         let shared=a.files.keys().filter(|path|b.files.contains_key(*path)).cloned().collect();
         pairs.push(Pair{left,right,id,orientation:orientation.into(),shared});
     }}
-    Ok(Cursor{snapshots,pairs,pair:0,step:0})
+    let dependencies=selected_dependencies(s,&snapshots,cancel)?;
+    Ok(Cursor{snapshots,pairs,pair:0,step:0,dependencies,dependency:0})
 }
 fn fact(predicate:&str,arguments:Vec<Value>,roots:BTreeSet<String>)->Result<Fact,String>{
     let atom=Atom{predicate:predicate.into(),arguments,negative:false};atom.validate(true)?;
@@ -143,19 +187,68 @@ fn facts_at(cursor:&Cursor,pair_index:usize,step:usize)->Result<Vec<Fact>,String
         out.push(fact("comparison_right_only_paths",vec![json!(pair.id),json!(right_only)],roots)?);
     }Ok(out)
 }
+fn dependency_facts(s:&Interaction,plan:&Cursor,index:usize)->Result<Vec<Fact>,String>{
+    let edge=&plan.dependencies[index];let snapshot=&plan.snapshots[edge.snapshot];
+    let invalid=||"E_EVIDENCE: reviewed dependency candidate changed its exact snapshot or original index witness".to_owned();
+    let source=s.evidence.sources.iter().find(|source|source.source_root==edge.from).ok_or_else(invalid)?;
+    let target=s.evidence.sources.iter().find(|source|source.source_root==edge.to).ok_or_else(invalid)?;
+    for item in [source,target]{
+        if item.kind!="typed-observation"||!item.source_root.starts_with("reviewed-repository:"){return Err(invalid());}
+        let Some((id,file))=binary(item,"snapshot_file")?else{return Err(invalid());};
+        if id!=snapshot.id||file.as_str()!=Some(item.source_root.as_str()){return Err(invalid());}
+    }
+    let mut predicates=Vec::new();
+    for (kind,witness) in [("import",&edge.import),("call",&edge.call)]{
+        let Some(id)=witness else{continue;};
+        let verified=source.facts.iter().any(|fact|fact.id==*id&&dependency_target(source,fact)==Some((kind,edge.to.as_str())));
+        if !verified{return Err(invalid());}
+        predicates.push(if kind=="import"{"candidate_imports_file"}else{"candidate_calls_file"});
+    }
+    if predicates.is_empty(){return Err(invalid());}
+    predicates.push("candidate_depends_on");
+    let sources=BTreeSet::from([edge.from.clone(),edge.to.clone()]).into_iter().collect::<Vec<_>>();
+    predicates.into_iter().map(|predicate|{
+        let atom=Atom{predicate:predicate.into(),arguments:vec![json!(edge.from),json!(edge.to)],negative:false};atom.validate(true)?;
+        let id=digest("control.repository.candidate-dependency",&json!({"atom":atom,"sources":sources}))?;
+        Ok(Fact{id,atom,epistemic:Epistemic::Hypothesis,sources:sources.clone(),valid:Interval::default()})
+    }).collect()
+}
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
     if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: repository snapshot comparison".into());}
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
     let resident=serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64*8;
     if s.evidence.comparison.is_none(){
         let plan=make_plan(s,cancel)?;
-        if plan.pairs.is_empty(){return Ok(true);}
+        if plan.pairs.is_empty()&&plan.dependencies.is_empty(){return Ok(true);}
         let required=resident.saturating_add(crate::cognition::engineering::resident_bytes(&encode(&plan)?)?.saturating_mul(8));
         if required>memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":required});return Ok(false);}
         s.evidence.comparison=Some(plan);s.total_work=s.total_work.saturating_add(1);s.blocker=Value::Null;return Ok(false);
     }
     let plan=s.evidence.comparison.as_ref().unwrap();
     if !plan.valid(){return Err("E_CHECKPOINT: reviewed snapshot comparison cursor".into());}
+    // Emit only binary conditional edges derived from actual specialist
+    // link receipts within the same complete selected snapshot. Both source
+    // roots witness every edge; current target withdrawal invalidates it.
+    if plan.dependency<plan.dependencies.len(){
+        let budget=grant["work"].as_u64().unwrap_or(10000);let mut cursor=plan.dependency;
+        let mut used=0;let mut extent=0u64;let mut batch=Vec::new();
+        while cursor<plan.dependencies.len()&&used<budget{
+            if cancel.load(Ordering::Acquire){if used==0{return Err("E_CANCELLED: reviewed repository candidate dependencies".into());}break;}
+            let next=dependency_facts(s,plan,cursor)?;
+            let bytes=crate::cognition::engineering::resident_bytes(&encode(&next)?)?.saturating_mul(8);
+            let required=resident.saturating_add(extent).saturating_add(bytes);
+            if required>memory{
+                if used==0{s.blocker=json!({"kind":"memory","minimumMemoryBytes":required});return Ok(false);}
+                break;
+            }
+            extent=extent.saturating_add(bytes);batch.extend(next);cursor+=1;used+=1;
+        }
+        if used==0{return Ok(false);}
+        integrate(s,batch,vec![])?;
+        let plan=s.evidence.comparison.as_mut().unwrap();plan.dependency=cursor;
+        s.total_work=s.total_work.saturating_add(used);s.blocker=Value::Null;
+        return Ok(cursor==plan.dependencies.len()&&plan.pair==plan.pairs.len());
+    }
     if plan.pair==plan.pairs.len(){return Ok(true);}
     // Batch the actual admitted work rather than revising the entire
     // truth-maintenance graph separately for every compared source path.

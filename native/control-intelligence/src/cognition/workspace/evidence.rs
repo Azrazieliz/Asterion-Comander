@@ -218,7 +218,11 @@ impl Evidence{
             "sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false,
             "crossSourceCallSitesProcessed":self.link_cursor,"crossSourceCandidates":self.cross_candidates});
         if !self.supplemental.is_empty(){report["supplementalObservations"]=json!(self.supplemental);}
-        if let Some(comparison)=&self.comparison{report["reviewedSnapshotComparisons"]=json!({"completed":comparison.completed(),"total":comparison.total(),"wholeRepositoryQualification":false});}
+        if let Some(comparison)=&self.comparison{
+            if comparison.total()>0{report["reviewedSnapshotComparisons"]=json!({"completed":comparison.completed(),"total":comparison.total(),"wholeRepositoryQualification":false});}
+            if comparison.dependencies_total()>0{report["reviewedRepositoryDependencyCandidates"]=json!({"completed":comparison.dependencies_completed(),
+                "total":comparison.dependencies_total(),"runtimeBindingEstablished":false,"wholeRepositoryQualification":false});}
+        }
         report
     }
     pub(super) fn reset(&mut self){self.cursor=0;self.pending=None;self.receipts.clear();self.link_cursor=0;self.cross_candidates=0;self.comparison=None;}

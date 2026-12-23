@@ -148,6 +148,38 @@ public final class ControlRepositoryAcquisitionJniTest {
         ControlRepositoryEvidence.Admission admission=runtime.reviewedRepository("Repository integration",id,result.getString("snapshotDigest"));
         String observations=admission.evidence().toString();
         check(observations.contains("declares_qualified_type")&&observations.contains("candidate_import_source")&&observations.contains("lexical_source_candidate"),"Reviewed project Knowledge omitted actual Java namespace evidence");
+        String callerRoot="",dependencyRoot="";
+        for(int i=0;i<admission.evidence().length();i++){
+            JSONObject source=admission.evidence().getJSONObject(i);JSONArray facts=source.getJSONArray("facts");
+            for(int j=0;j<facts.length();j++){
+                JSONObject atom=facts.getJSONObject(j).getJSONObject("atom");if(!"file_path".equals(atom.opt("predicate")))continue;
+                String path=atom.getJSONArray("arguments").getString(1);
+                if(path.equals(main.path()))callerRoot=source.getString("sourceRoot");
+                if(path.equals(service.path()))dependencyRoot=source.getString("sourceRoot");
+            }
+        }
+        check(!callerRoot.isBlank()&&!dependencyRoot.isBlank(),"Exact analyzed repository file identities missing");
+        String graphId="java-reviewed-dependency-graph";
+        JSONObject graph=runtime.converseReviewedEvidence(new JSONObject().put("operation",ControlNativeCognition.OPERATION)
+            .put("project","Repository integration").put("conversation_id",graphId).put("objectiveId",graphId)
+            .put("requestId",graphId).put("language","en").put("text","What does Nexus read?"),
+            null,admission.evidence(),admission.lease()::current,false,()->false);
+        boolean exactEdge=false;JSONArray graphFacts=graph.getJSONObject("context").getJSONObject("knowledge").getJSONArray("bases");
+        for(int i=0;i<graphFacts.length();i++){
+            JSONObject row=graphFacts.getJSONObject(i),atom=row.getJSONObject("atom");JSONArray ar=atom.getJSONArray("arguments");
+            if("candidate_depends_on".equals(atom.opt("predicate"))&&callerRoot.equals(ar.optString(0))&&dependencyRoot.equals(ar.optString(1))){
+                JSONArray roots=row.getJSONArray("sources");
+                exactEdge="hypothesis".equals(row.opt("epistemic"))&&roots.length()==2&&roots.toString().contains(callerRoot)&&roots.toString().contains(dependencyRoot);
+            }
+        }
+        check(exactEdge&&!graph.getJSONObject("reviewedEvidence").getJSONObject("reviewedRepositoryDependencyCandidates").getBoolean("runtimeBindingEstablished"),
+            "The actual native source index candidate did not enter the ordinary shared source workspace as a dual-source conditional edge");
+        check(admission.lease().current(),"Original repository lease changed before checking its freshly produced proof");
+        JSONObject dependencyQuery=NativeControlKernel.callAuthenticatedContinuation(new JSONObject().put("operation","cognition.semantic.query")
+            .put("checkpoint",graph.getJSONObject("context").getJSONObject("knowledge"))
+            .put("query",new JSONObject().put("predicate","candidate_depends_on").put("arguments",new JSONArray().put(callerRoot).put(dependencyRoot)).put("negative",false)));
+        check("conditional".equals(dependencyQuery.getJSONObject("query").opt("status")),"Candidate dependencies were incorrectly promoted to proven binding");
+
         JSONObject entry=new JSONObject().put("language","java").put("path",main.path()).put("type","app.Main").put("symbol","tag").put("parameterTypes",new JSONArray().put("boolean").put("String"));
         String execution=runtime.submitRepositoryExecution(id,result.getString("snapshotDigest"),entry,new JSONObject().put("ready",true).put("name","Nexus"));
         JSONObject computed=await(tasks(runtime),execution).getJSONObject("result");

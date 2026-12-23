@@ -1284,8 +1284,32 @@ fn reviewed_snapshot_comparison_keeps_both_source_roots_and_exact_selected_exten
         source(roots[1],&left,"left","src/old.py",&"d".repeat(64),false),
         source(roots[2],&right,"right","src/app.py",&"e".repeat(64),true),
         source(roots[3],&right,"right","src/new.py",&"f".repeat(64),false)]);
+    // The source-owner index supplied actual lexical import/call candidates;
+    // a same-name link across different selected snapshots is not a valid edge.
+    for (id,predicate,args) in [
+        ("import","candidate_import_source",json!([roots[0],"pkg.old",roots[1]])),
+        ("call","lexical_source_candidate",json!([roots[0],"run","pkg.Old",roots[1],"run"])),
+        ("cross","candidate_import_source",json!([roots[0],"pkg.new",roots[3]]))]{
+        let mut candidate=fact(id,predicate,args,false,roots[0]);candidate["epistemic"]=json!("hypothesis");
+        q["reviewedSources"][0]["facts"].as_array_mut().unwrap().push(candidate);
+    }
     let single=finish(q.clone(),20000);let result=finish(q,2);
     assert_eq!(result["context"]["knowledge"]["revision"],single["context"]["knowledge"]["revision"]);
+    let graph=result["context"]["knowledge"]["bases"].as_array().unwrap().iter().filter(|row|
+        matches!(row["atom"]["predicate"].as_str(),Some("candidate_depends_on"|"candidate_imports_file"|"candidate_calls_file"))).collect::<Vec<_>>();
+    assert_eq!(graph.len(),3,"{}",&result["reviewedEvidence"]);
+    assert!(graph.iter().all(|row|row["epistemic"]=="hypothesis"&&row["atom"]["arguments"]==json!([roots[0],roots[1]])&&row["sources"]==json!([roots[0],roots[1]])));
+    assert_eq!(result["reviewedEvidence"]["reviewedRepositoryDependencyCandidates"]["completed"],1);
+    assert_eq!(result["reviewedEvidence"]["reviewedRepositoryDependencyCandidates"]["runtimeBindingEstablished"],false);
+    let proof=dispatch(json!({"operation":"cognition.semantic.query","checkpoint":result["context"]["knowledge"],
+        "query":{"predicate":"candidate_depends_on","arguments":[roots[0],roots[1]],"negative":false}})).unwrap();
+    assert_eq!(proof["query"]["status"],"conditional","{proof}");
+    let mut removed=request("Control uses Knowledge.","owner/withdraw-dependency-target");
+    removed["knowledge"]=result["context"]["knowledge"].clone();removed["removeSources"]=json!([roots[1]]);
+    let after=finish(removed,20000);
+    assert!(!after["context"]["knowledge"]["bases"].as_array().unwrap().iter().any(|row|
+        matches!(row["atom"]["predicate"].as_str(),Some("candidate_depends_on"|"candidate_imports_file"|"candidate_calls_file"))));
+
     assert_eq!(result["context"]["knowledge"]["bases"],single["context"]["knowledge"]["bases"]);
     assert_eq!(result["progress"]["workTotal"],single["progress"]["workTotal"]);
     assert_eq!(result["reviewedEvidence"]["reviewedSnapshotComparisons"]["completed"],1,"{}",brief(&result));
