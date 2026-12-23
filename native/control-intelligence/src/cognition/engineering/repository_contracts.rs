@@ -207,7 +207,6 @@ fn suspended(state:&Value,blocker:Value)->Result<Value,String>{
         "progress":{"sourceUnitsProcessed":state["index"],"stage":state["phase"]},"externalEffectsAuthorized":false}))
 }
 pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
-    if q["entry"]["language"]=="kotlin"{return Err("E_UNSUPPORTED: original Kotlin test contracts require native Kotlin assertion binding".into());}
     let pin=digest("control.engineering.repository-contract-input",&json!({"snapshot":required(q,"snapshot")?,"entry":required(q,"entry")?,"contractPaths":q["contractPaths"]}))?;
     let mut state=if let Some(cursor)=q.get("checkpoint"){
         let state=required(cursor,"state")?;if cursor["digest"]!=digest("control.engineering.repository-contract-cursor",state)?||state["binding"]!=pin||
@@ -229,7 +228,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             Err(error)=>return Err(error),
         };
         state["targetBinding"]=linked["originalEntryBinding"].clone();state["snapshotDigest"]=linked["snapshotDigest"].clone();state["programDigest"]=linked["programDigest"].clone();
-        state["resolvedSymbols"]=linked["resolvedSymbols"].clone();state["closureDigest"]=linked["closureDigest"].clone();state["sourceClosure"]=linked["sourceClosure"].clone();
+        state["resolvedSymbols"]=linked["resolvedSymbols"].clone();state["closureDigest"]=linked["closureDigest"].clone();state["sourceClosure"]=linked["sourceClosure"].clone();if q["entry"]["language"]=="kotlin"{state["kotlinDeclarations"]=linked["declarationBindings"].clone();}
         state["phase"]=json!("scan");return suspended(&state,Value::Null);
     }
     if state["phase"]!="scan"{return Err("E_CHECKPOINT: original contract stage".into());}
@@ -246,14 +245,14 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     // deliberately not guessed). Batch inexpensive exclusions under a
     // renewable scan grant instead of rehydrating the snapshot per file.
     let symbol=nonempty(&q["entry"],"symbol")?;
-    let rust=q["entry"]["language"]=="rust";let java=q["entry"]["language"]=="java";
+    let rust=q["entry"]["language"]=="rust";let java=q["entry"]["language"]=="java";let kotlin=q["entry"]["language"]=="kotlin";
     let scan_grant=q["grant"]["steps"].as_u64().unwrap_or(4096);
     let mut skipped=0u64;let mut staged=0u64;
     while index<source_units.len()&&skipped<scan_grant{
         if cancel.load(Ordering::Acquire){return suspended(&state,json!({"kind":"interrupted"}));}
         let row=source_units[index];let path=nonempty(row,"path")?;
         let source=row["source"].as_str().ok_or("E_SOURCE: original contract source bytes")?;
-        let matching_language=if rust{path.ends_with(".rs")}else if java{path.ends_with(".java")}else{path.ends_with(".py")&&row["module"].is_string()};
+        let matching_language=if rust{path.ends_with(".rs")}else if java{path.ends_with(".java")}else if kotlin{path.ends_with(".kt")}else{path.ends_with(".py")&&row["module"].is_string()};
         let status=if !matching_language||state["targetBinding"]["sourcePath"]==path{"outside-admitted-static-contract-profile"}
             else if symbol.is_ascii()&&source.is_ascii()&&!source.contains(&symbol){"original-ascii-symbol-absent"}
             else{break;};
@@ -274,7 +273,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let available=available.saturating_sub(staged);
     let row=source_units[index];let path=nonempty(row,"path")?;
     let mut found=vec![];let mut status="outside-admitted-static-contract-profile".to_string();
-    if !rust&&!java&&path.ends_with(".py")&&state["targetBinding"]["sourcePath"]!=path{
+    if !rust&&!java&&!kotlin&&path.ends_with(".py")&&state["targetBinding"]["sourcePath"]!=path{
         if let Some(module)=row["module"].as_str(){
             match python_contracts(row["source"].as_str().ok_or("E_SOURCE: original contract bytes")?,&path,module,&q["entry"],&state["targetBinding"],available,cancel){
                 Ok(cases)=>{found=cases;status="scanned-static-assertions".into();},
@@ -283,6 +282,15 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 Err(error) if error.starts_with("E_SYNTAX:")=>{status="source-syntax-unresolved".into();},
                 Err(error)=>return Err(error),
             }
+        }
+    }
+    if kotlin&&path.ends_with(".kt")&&state["targetBinding"]["sourcePath"]!=path{
+        match crate::reasoning::source::kotlin::contract_cases(row["source"].as_str().ok_or("E_SOURCE: original Kotlin contract bytes")?,&path,&q["entry"],&state["targetBinding"],&state["kotlinDeclarations"],available,cancel){
+            Ok(cases)=>{found=cases;status="scanned-static-kotlin-assertions".into();},
+            Err(error) if error.starts_with("E_CANCELLED:")=>return suspended(&state,json!({"kind":"interrupted"})),
+            Err(error) if error.starts_with("E_RESOURCE:")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":reserve.saturating_add(available.saturating_mul(2)),"detail":error})),
+            Err(error) if error.starts_with("E_SOURCE:")||error.starts_with("E_UNSUPPORTED:")=>{status="source-syntax-unresolved".into();},
+            Err(error)=>return Err(error),
         }
     }
     if q["entry"]["language"]=="rust"&&path.ends_with(".rs")&&state["targetBinding"]["sourcePath"]!=path{

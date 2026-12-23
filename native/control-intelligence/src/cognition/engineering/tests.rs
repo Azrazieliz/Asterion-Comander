@@ -862,3 +862,30 @@ fn kotlin_original_value_semantics_link_across_packages_and_execute_exact_int_ov
     let mut ambiguous=snapshot.clone();ambiguous["files"].as_array_mut().unwrap().push(json!({"path":"src/main/kotlin/core/Duplicate.kt","source":"package app.core\nfun step(count: Int): Int = count\n"}));
     assert!(execute_cancelable(&json!({"operation":"cognition.engineering.repository.import","snapshot":ambiguous,"entry":entry}),&stop()).is_err());
 }
+
+#[test]
+fn kotlin_original_test_contracts_drive_native_repair_and_downstream_replay(){
+    let snapshot=json!({"repositoryId":"owner/kotlin-repair","revision":"original","files":[
+        {"path":"src/main/kotlin/app/Badge.kt","source":"package app\nfun badge(ready: Boolean): String = \"wrong\"\n"},
+        {"path":"src/main/kotlin/app/Reference.kt","source":"package app\nfun reference(ready: Boolean): String = if (ready) \"ready\" else \"idle\"\n"},
+        {"path":"src/main/kotlin/app/Caller.kt","source":"package app\nfun wrapper(ready: Boolean): String = badge(ready)\n"},
+        {"path":"src/test/kotlin/app/BadgeFit.kt","source":"package app\nimport kotlin.test.Test\nimport kotlin.test.assertEquals\nclass BadgeFit { @Test fun fit() { assertEquals(\"ready\", badge(true)); assertEquals(\"idle\", badge(false)) } }\n"},
+        {"path":"src/test/kotlin/app/BadgeHeld.kt","source":"package app\nimport kotlin.test.Test\nimport kotlin.test.assertEquals\nclass BadgeHeld { @Test fun held() { assertEquals(\"idle\", badge(false)) } }\n"},
+        {"path":"src/test/kotlin/app/CallerHeld.kt","source":"package app\nimport kotlin.test.Test\nimport kotlin.test.assertEquals\nclass CallerHeld { @Test fun held() { assertEquals(\"idle\", wrapper(false)) } }\n"}
+    ]});
+    let entry=json!({"language":"kotlin","path":"src/main/kotlin/app/Badge.kt","symbol":"badge","parameterTypes":["Boolean"]});
+    let reference=json!({"language":"kotlin","path":"src/main/kotlin/app/Reference.kt","symbol":"reference","parameterTypes":["Boolean"]});
+    let caller=json!({"language":"kotlin","path":"src/main/kotlin/app/Caller.kt","symbol":"wrapper","parameterTypes":["Boolean"]});
+    let mut scan=json!({"operation":"cognition.engineering.repository.contracts","snapshot":snapshot,"entry":entry,"grant":{"memoryBytes":256<<20}});
+    let contracts=loop{let r=execute_cancelable(&scan,&stop()).unwrap();if r["complete"]==true{break r;}scan["checkpoint"]=r["checkpoint"].clone();};
+    assert_eq!(contracts["contracts"].as_array().unwrap().len(),3,"{contracts}");
+    assert!(contracts["contracts"].as_array().unwrap().iter().all(|row|row["observedPass"]==false));
+    let mut q=json!({"operation":"cognition.engineering.repository.maintain","snapshot":snapshot,"entries":[entry,reference,caller],"grant":{"steps":128,"executionSteps":128,"memoryBytes":256<<20}});
+    let mut result=Value::Null;for _ in 0..2500{let r=execute_cancelable(&q,&stop()).unwrap();if r["complete"]==true{result=r;break;}q["checkpoint"]=r["checkpoint"].clone();}
+    assert_eq!(result["state"],"maintenance-assessment-completed","{result}");
+    let rows=result["entries"].as_array().unwrap();let target=rows.iter().find(|row|row["entry"]==entry).unwrap();
+    assert_eq!(target["state"],"revision-proposed-and-assessed","{target}");
+    let proposal=&target["detail"]["proposal"];assert_eq!(proposal["originalSnapshotModified"],false);assert_eq!(proposal["publicationAuthorized"],false);
+    let source=proposal["patch"]["replacementSource"].as_str().unwrap();assert!(source.contains("fun badge(ready: Boolean): String")&&!source.contains("wrong"));
+    assert!(target["detail"]["assessment"].as_array().unwrap().iter().any(|row|row["entry"]==caller&&row["role"]=="relinkedBehavior"&&row["passed"]==true));
+}

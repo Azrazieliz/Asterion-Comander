@@ -16,7 +16,8 @@ fn symbols(link:&Value)->BTreeSet<String>{
     link["resolvedSymbols"].as_array().into_iter().flatten().filter_map(|row|{
         if link["entry"]["language"]=="java"{
             Some(json!([row["path"],row["type"],row["symbol"],row["parameterTypes"]]).to_string())
-        }else{Some(json!([row["module"].as_str()?,row["symbol"].as_str()?]).to_string())}
+        }else if link["entry"]["language"]=="kotlin"{Some(json!([row["path"],row["package"],row["symbol"],row["parameterTypes"]]).to_string())}
+        else{Some(json!([row["module"].as_str()?,row["symbol"].as_str()?]).to_string())}
     }).collect()
 }
 
@@ -51,13 +52,13 @@ pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }
     let binding=&before["originalEntryBinding"];
     let path=nonempty(binding,"sourcePath")?;
-    let java=entry["language"]=="java";
-    let module=if java{None}else{Some(nonempty(binding,"module")?)};
+    let java=entry["language"]=="java";let kotlin=entry["language"]=="kotlin";
+    let module=if java||kotlin{None}else{Some(nonempty(binding,"module")?)};
     let mut revised=original.clone();
     let files=revised["files"].as_array_mut().ok_or("E_SOURCE: revision source units")?;
     let file=files.iter_mut().find(|row|row["path"]==path&&module.as_ref().is_none_or(|module|row["module"]==*module)).ok_or("E_INVARIANT: original entry module missing")?;
     let source=nonempty(file,"source")?;
-    let emitted=if java{crate::reasoning::source::java_values::emit(binding,&source,program,&before,entry)}else{python_source::emit(&json!({"binding":binding,"source":source,"program":program}))}.map_err(candidate_error)?;
+    let emitted=if java{crate::reasoning::source::java_values::emit(binding,&source,program,&before,entry)}else if kotlin{crate::reasoning::source::kotlin::emit(binding,&source,program,&before,entry)}else{python_source::emit(&json!({"binding":binding,"source":source,"program":program}))}.map_err(candidate_error)?;
     // The expression backend may inline selected dependencies. Do not silently
     // flatten a cross-file architecture: preserve reached source symbols and
     // modules below, or refuse to make this revision candidate.
@@ -67,8 +68,8 @@ pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     file["source"]=json!(replacement);file["sha256"]=emitted["afterSha256"].clone();
     let proposed_revision=digest("control.engineering.repository-proposed-revision",&json!({"base":before["snapshotDigest"],"path":path,"after":emitted["afterSha256"]}))?;
     revised["revision"]=json!(format!("proposed:{proposed_revision}"));
-    let after=link(&revised,entry,remaining,cancel)?;
-    if binding["signature"]!=after["originalEntryBinding"]["signature"]||
+    let after=link(&revised,entry,remaining,cancel).map_err(candidate_error)?;
+    if binding["signature"]!=after["originalEntryBinding"]["signature"]||kotlin&&binding["returnType"]!=after["originalEntryBinding"]["returnType"]||
         !symbols(&before).is_subset(&symbols(&after)){
         return Err(candidate_error("E_SCOPE: native emission changed an original signature or removed a reached owned dependency".into()));
     }
@@ -85,6 +86,7 @@ pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             return Err("E_SCOPE: downstream entry signature or reached source symbol changed unexpectedly".into());
         }
         if observed_entry["language"]=="java"{for case in super::observations(cases,false)?{crate::reasoning::source::java_values::validate_input(&old["originalEntryBinding"],&case.input)?;crate::reasoning::source::java_values::validate_input(&new["originalEntryBinding"],&case.input)?;}}
+        if observed_entry["language"]=="kotlin"{for case in super::observations(cases,false)?{if !super::source_projection::matches(&old["originalEntryBinding"]["inputProjection"],&case.input)?||!super::source_projection::matches(&new["originalEntryBinding"]["inputProjection"],&case.input)?{return Err("E_SCOPE: Kotlin independent assessment input differs from original signature".into());}}}
         if target{target_evaluated=true;}
         let result=json!({"entry":observed_entry,"originalProgramDigest":old["programDigest"],"revisedProgramDigest":new["programDigest"],
             "originalClosureDigest":old["closureDigest"],"revisedClosureDigest":new["closureDigest"],

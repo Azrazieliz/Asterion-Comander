@@ -680,9 +680,27 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             return decision.put("state","waiting-telemetry").put("reason","fresh-device-resource-observation-required");
         JSONObject proposedTask=new JSONObject().put("memoryBytes",proposed);
         for(String field:new String[]{"effort","difficulty","uncertainty","consequence","foreground"})if(task.has(field))proposedTask.put(field,task.get(field));
-        ControlAttentionPolicy.Decision admission=ControlAttentionPolicy.assess(health,proposedTask,0,0,workerLimit,now);
+        long otherReservations=0;String taskId=task.optString("id","");
+        for(String running:active.keySet())if(!running.equals(taskId))otherReservations=reserve(otherReservations,requireTask(running));
+        ControlAttentionPolicy.Decision admission=ControlAttentionPolicy.assess(health,proposedTask,otherReservations,0,workerLimit,now);
         decision.put("availableMemoryBytes",admission.availableBytes).put("availableMemoryObservedAt",observed);
         if(!admission.admitted)return decision.put("state","waiting-physical").put("reason",admission.reason);
+        // A growing search frontier can request a few more bytes at every
+        // insertion. Replaying a minimum-sized physical renewal hundreds of
+        // times is not recovery. Reserve adaptive headroom only after a real
+        // native memory diagnosis and fresh telemetry, respecting other
+        // admitted workers and retaining the exact original cursor.
+        if(grant.has("memoryBytes")){
+            long physicalNative=Math.max(0,admission.availableBytes-Math.min(admission.availableBytes,otherReservations))/4;
+            long growth=oldMemory>Long.MAX_VALUE/2?Long.MAX_VALUE:oldMemory*2;
+            long headroom=Math.min(physicalNative,Math.max(wantedMemory,growth));
+            if(headroom>wantedMemory&&headroom<=Long.MAX_VALUE/4){
+                long largerReservation=Math.max(reservation,headroom*4);proposedTask.put("memoryBytes",largerReservation);
+                ControlAttentionPolicy.Decision larger=ControlAttentionPolicy.assess(health,proposedTask,otherReservations,0,workerLimit,now);
+                if(larger.admitted){grant.put("memoryBytes",headroom);renewal.put("memoryBytes",largerReservation);
+                    decision.put("nativeMinimumMemoryBytes",wantedMemory).put("memoryHeadroomBytes",headroom-wantedMemory);}
+            }
+        }
         return decision.put("state","renew").put("reason","larger-native-grant-physically-admissible");
     }
     // A volatile turn shares the same resource diagnosis, but never enters

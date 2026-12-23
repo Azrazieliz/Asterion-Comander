@@ -633,8 +633,8 @@ final class ControlRepositoryAcquisition {
         String targetPath=target.optString("path"),targetModule=target.optString("module");
         for(int i=0;units!=null&&i<units.length();i++){
             JSONObject unit=units.optJSONObject(i);if(unit==null||!"indexed".equals(unit.opt("status")))continue;
-            String path=unit.optString("path"),module=unit.optString("module");boolean rust="rust".equals(unit.opt("language")),javaValue="java".equals(unit.opt("language"))&&"java".equals(target.opt("language"));
-            if(!javaValue&&(rust?!rustPaths.contains(path):!modules.contains(module)))continue;
+            String path=unit.optString("path"),module=unit.optString("module");boolean rust="rust".equals(unit.opt("language")),javaValue="java".equals(unit.opt("language"))&&"java".equals(target.opt("language")),kotlinValue="kotlin".equals(unit.opt("language"))&&"kotlin".equals(target.opt("language"));
+            if(!javaValue&&!kotlinValue&&(rust?!rustPaths.contains(path):!modules.contains(module)))continue;
             JSONObject file=unit.optJSONObject("file");JSONArray symbols=file==null?null:file.optJSONArray("symbols");
             for(int j=0;symbols!=null&&j<symbols.length();j++){
                 JSONObject symbol=symbols.optJSONObject(j);if(symbol==null||!"function".equals(symbol.opt("kind")))continue;
@@ -642,7 +642,8 @@ final class ControlRepositoryAcquisition {
                 JSONObject entry=new JSONObject().put("symbol",symbol.optString("name"));
                 if(javaValue){JSONObject signature=symbol.optJSONObject("javaValueSignature");if(signature==null||!Boolean.TRUE.equals(symbol.opt("has_body")))continue;
                     entry.put("language","java").put("path",path).put("type",signature.getString("owner")).put("parameterTypes",new JSONArray(signature.getJSONArray("parameterTypes").toString()));
-                }else if(rust)entry.put("language","rust").put("path",path);else entry.put("module",module);
+                }else if(kotlinValue){JSONObject signature=symbol.optJSONObject("kotlinValueSignature");if(signature==null||!Boolean.TRUE.equals(signature.opt("topLevel")))continue;entry.put("language","kotlin").put("path",path).put("parameterTypes",new JSONArray(signature.getJSONArray("parameterTypes").toString()));}
+                else if(rust)entry.put("language","rust").put("path",path);else entry.put("module",module);
                 try{validateIndexedEntry(entry,index,modules,rustPaths);}catch(IllegalArgumentException invalid){continue;}
                 String key=ControlCognitiveTasks.requestSha256(entry);
                 if(!seen.add(key))continue;

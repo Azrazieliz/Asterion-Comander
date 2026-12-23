@@ -122,10 +122,20 @@ public final class ControlCognitiveAdaptiveResourcesTest {
         ControlNativeCognition.normalizeTypedResourceStop(operation,fixed,2000000,50000000);
         check(!fixed.has("blocker"),"Fixed native boundary became a renewable grant");
     }
+    private static void growingSearchResourceHeadroom(File directory)throws Exception{
+        try(ControlCognitiveTasks work=new ControlCognitiveTasks(directory,(request,execution)->new JSONObject(),codec())){
+            long old=16L<<20,minimum=old+4096;JSONObject grant=new JSONObject().put("memoryBytes",old),blocker=new JSONObject().put("kind","memory").put("minimumMemoryBytes",minimum);
+            work.updateHealth(health(1L<<30));JSONObject decision=work.transientRenewal(grant,old*4,blocker);
+            check("renew".equals(decision.opt("state"))&&decision.getJSONObject("renewal").getJSONObject("grant").getLong("memoryBytes")>=old*2&&decision.getLong("nativeMinimumMemoryBytes")==minimum,"Tiny native frontier growth repeatedly received only its minimum memory");
+            work.updateHealth(health(80L<<20));JSONObject bounded=work.transientRenewal(grant,old*4,blocker);
+            check("renew".equals(bounded.opt("state"))&&bounded.getJSONObject("renewal").getLong("memoryBytes")<= (80L<<20)&&bounded.getJSONObject("renewal").getJSONObject("grant").getLong("memoryBytes")>=minimum,"Renewal headroom overrode physical memory admission");
+            work.updateHealth(health(60L<<20));check("waiting-physical".equals(work.transientRenewal(grant,old*4,blocker).opt("state")),"Renewal attempted a physically impossible memory grant");
+        }
+    }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual native shared library required");
         File directory=Files.createTempDirectory("control-adaptive-resources-").toFile();
-        corpusResourceStops();memoryRecovery(new File(directory,"memory"));primitiveEvidenceAndDeletion(new File(directory,"other"));
+        corpusResourceStops();growingSearchResourceHeadroom(new File(directory,"headroom"));memoryRecovery(new File(directory,"memory"));primitiveEvidenceAndDeletion(new File(directory,"other"));
         System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true)
             .put("automaticResourceRenewal",true).put("encryptedTaskReconstruction",true).put("androidDeviceExecuted",false));
     }

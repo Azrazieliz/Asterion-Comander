@@ -409,12 +409,33 @@ public final class ControlRepositoryAcquisitionJniTest {
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",core.sourceId()));
         check(!reviewed.lease().current()&&!source.lease().current(),"Revoked original Kotlin source retained executable evidence");
     }
+    private static void retainedKotlinRepair(ControlCognitionRuntime runtime)throws Exception{
+        var badge=source(runtime,"src/main/kotlin/app/Badge.kt","","package app\nfun badge(ready: Boolean): String = \"wrong\"\n");
+        var reference=source(runtime,"src/main/kotlin/app/Reference.kt","","package app\nfun reference(ready: Boolean): String = if (ready) \"ready\" else \"idle\"\n");
+        var caller=source(runtime,"src/main/kotlin/app/Caller.kt","","package app\nfun wrapper(ready: Boolean): String = badge(ready)\n");
+        String imports="package app\nimport kotlin.test.Test\nimport kotlin.test.assertEquals\n";
+        var fit=source(runtime,"src/test/kotlin/app/BadgeFit.kt","",imports+"class BadgeFit { @Test fun fit() { assertEquals(\"ready\", badge(true)); assertEquals(\"idle\", badge(false)) } }\n");
+        var held=source(runtime,"src/test/kotlin/app/BadgeHeld.kt","",imports+"class BadgeHeld { @Test fun held() { assertEquals(\"idle\", badge(false)) } }\n");
+        var downstream=source(runtime,"src/test/kotlin/app/CallerHeld.kt","",imports+"class CallerHeld { @Test fun held() { assertEquals(\"idle\", wrapper(false)) } }\n");
+        ControlCognitiveTasks work=tasks(runtime);String index=runtime.submitRetainedRepository("Repository integration","owner/kotlin-repair","original-kotlin-repair",List.of(badge,reference,caller,fit,held,downstream));
+        JSONObject indexed=await(work,index).getJSONObject("result");String digest=indexed.getString("snapshotDigest");
+        JSONObject entry=new JSONObject().put("language","kotlin").put("path",badge.path()).put("symbol","badge").put("parameterTypes",new JSONArray().put("Boolean"));
+        String contracts=runtime.submitRepositoryContracts(index,digest,entry);JSONObject contractResult=await(work,contracts).getJSONObject("result");
+        check("contracts-discovered".equals(contractResult.opt("state"))&&contractResult.getJSONArray("contracts").length()==3,"Actual Kotlin original source assertions did not enter the contract engine: "+contractResult.opt("state"));
+        String workId=runtime.submitRepositoryMaintenance(index,digest);JSONObject result=await(work,workId).getJSONObject("result");
+        check("maintenance-assessment-completed".equals(result.opt("state"))&&!result.getBoolean("publicationAuthorized"),"Actual Kotlin maintenance did not settle without publication");
+        JSONObject target=null;JSONArray rows=result.getJSONArray("entries");for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);if("badge".equals(row.getJSONObject("entry").opt("symbol")))target=row;}
+        check(target!=null&&"revision-proposed-and-assessed".equals(target.opt("state")),"Actual Kotlin source repair did not construct and assess revised original bytes: "+target);
+        JSONObject proposal=target.getJSONObject("detail").getJSONObject("proposal");check(!proposal.getBoolean("originalSnapshotModified")&&!proposal.getBoolean("publicationAuthorized")&&!proposal.getJSONObject("patch").getString("replacementSource").contains("wrong"),"Kotlin source repair exceeded original owner scope or failed to revise the defect");
+        boolean downstreamPassed=false;JSONArray assessment=target.getJSONObject("detail").getJSONArray("assessment");for(int i=0;i<assessment.length();i++){JSONObject row=assessment.getJSONObject(i);downstreamPassed|="wrapper".equals(row.getJSONObject("entry").opt("symbol"))&&"relinkedBehavior".equals(row.opt("role"))&&row.optBoolean("passed");}
+        check(downstreamPassed,"Actual Kotlin caller was not independently replayed after source repair");
+    }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual Rust JNI library is unavailable");
         Security.addProvider(new ControlRuntimeNativeJniTest.TestProvider());
         Context context=new Context(Files.createTempDirectory("native-repository-index-").toFile());
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
-        retainedKotlinSource(runtime);
+        retainedKotlinSource(runtime);retainedKotlinRepair(runtime);
         if("1".equals(System.getenv("CONTROL_JNI_KOTLIN_REPOSITORY_ONLY"))){System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("scope","retained Kotlin original source execution and acquisition").put("androidDeviceExecuted",false).put("generalRepositoryQualified",false));return;}
         retainedJavaNamespace(runtime);
         if("1".equals(System.getenv("CONTROL_JNI_JAVA_REPOSITORY_ONLY"))){
