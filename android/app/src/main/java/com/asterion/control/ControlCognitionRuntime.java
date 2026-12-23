@@ -587,6 +587,9 @@ public final class ControlCognitionRuntime {
      * arbitrary operation JSON from a document. Each approved snapshot is
      * prepared by its owning pure repository engine. No publication occurs. */
     JSONObject submitReviewedLocalWork(String project,String conversation,JSONArray choices,JSONObject context,JSONArray projectPins,JSONArray workPins,JSONObject reviewedPlan)throws Exception{
+        return submitReviewedLocalWork(project,conversation,choices,context,projectPins,workPins,reviewedPlan,false);
+    }
+    JSONObject submitReviewedLocalWork(String project,String conversation,JSONArray choices,JSONObject context,JSONArray projectPins,JSONArray workPins,JSONObject reviewedPlan,boolean learnWhenReady)throws Exception{
         if(!reviewedResearchContextCurrent(project,conversation,context))throw new SecurityException("reviewed_work_context_revoked");
         ReviewedGoalScope scope=new ReviewedGoalScope(project,conversation);
         ReviewedGoalOffer offer=reviewedGoalOffers.get(scope);
@@ -619,6 +622,17 @@ public final class ControlCognitionRuntime {
         }
         if(!admission.current()||!reviewedResearchContextCurrent(project,conversation,context)||!reviewedGoalOffers.remove(scope,offer))
             throw new SecurityException("reviewed_work_scope_changed");
+        boolean learningAuthorized=learnWhenReady&&prepared.size()>=3;
+        if(learningAuthorized){
+            JSONArray learningScope=new JSONArray();
+            for(JSONObject request:prepared){
+                String digest=request.getString("retainedIndexDigest");
+                String id="reviewed-work:"+sha256(offer.invocation()+"\n"+capability.id()+"\n"+digest);
+                learningScope.put(new JSONObject().put("taskId",id).put("snapshotDigest",digest));
+            }
+            for(JSONObject request:prepared)request.put("reviewedWorkflowLearningAuthorized",true)
+                .put("reviewedWorkflowLearningScope",new JSONArray(learningScope.toString()));
+        }
         for(JSONObject request:prepared){
             String digest=request.getString("retainedIndexDigest");boolean current;
             try{current=admission.current()&&reviewedResearchContextCurrent(project,conversation,context);}catch(Exception revoked){current=false;}
@@ -642,7 +656,8 @@ public final class ControlCognitionRuntime {
             }
         }
         return new JSONObject().put("schema","asterion.control.reviewed-local-work-queue/1").put("capability",capability.id())
-            .put("queued",queued).put("blocked",failures).put("objectiveComplete",false).put("externalEffectsAuthorized",false);
+            .put("queued",queued).put("blocked",failures).put("workflowLearningRequested",learnWhenReady)
+            .put("workflowLearningAuthorized",learningAuthorized).put("objectiveComplete",false).put("externalEffectsAuthorized",false);
     }
     private final ThreadLocal<Set<String>> validatingGoalWork=new ThreadLocal<>();
     private static String verifiedGoalWorkRoot(JSONObject pin,String project,String conversation)throws Exception{
@@ -879,9 +894,11 @@ public final class ControlCognitionRuntime {
             spec.put("memoryBytes",reservation);
             request.put("memory_bytes",memoryLimit);
         }else spec.remove("memoryBytes");
-        JSONObject task=request.has("reviewedGoalContinuationTaskId")&&repositoryAuthority?
-            tasks.submitReviewedGoalContinuation(spec,request.getString("reviewedGoalContinuationTaskId"),request.getString("reviewedGoalContinuationResultDigest")):
-            tasks.submit(spec);
+        JSONObject task=request.has("reviewedWorkflowAnchorTaskId")&&trialAuthority&&ControlReviewedWorkflowLearning.retained(request)?
+            tasks.submitReviewedWorkflowCandidate(spec,request.getString("reviewedWorkflowAnchorTaskId"),request.getString("reviewedWorkflowAnchorResultDigest")):
+            request.has("reviewedGoalContinuationTaskId")&&repositoryAuthority?
+                tasks.submitReviewedGoalContinuation(spec,request.getString("reviewedGoalContinuationTaskId"),request.getString("reviewedGoalContinuationResultDigest")):
+                tasks.submit(spec);
         changed();return task.getString("id");
     }
     /** Owner-created schedules use the same persistent native computation
@@ -2053,7 +2070,10 @@ public final class ControlCognitionRuntime {
         if(!goalScanRunning.compareAndSet(false,true))return;
         try{maintenance.execute(()->{
             try{
-                while(goalScanPending.getAndSet(false)&&hostActive.get()&&!tasks.storageBlocked())recoverReviewedGoalContinuations();
+                while(goalScanPending.getAndSet(false)&&hostActive.get()&&!tasks.storageBlocked()){
+                    try{recoverReviewedGoalContinuations();}catch(Exception unavailable){/* independent workflow learning may still proceed */}
+                    recoverApprovedWorkflowLearning();
+                }
             }catch(Exception unavailable){/* Durable queues remain in Work for the next recovery. */}
             finally{
                 goalScanRunning.set(false);
@@ -2097,6 +2117,59 @@ public final class ControlCognitionRuntime {
     /** The conversational capability inventory reports only operation
      * metadata and receipts from the requesting conversation's exact scope.
      * It never returns other task text, results, skill records or sources. */
+    /** Work learning is a consequence of the owner's exact selected Work
+     * batch, not a calendar trigger. Reopen all current source receipts,
+     * retain an independent held result, and atomically claim one candidate. */
+    private synchronized void recoverApprovedWorkflowLearning()throws Exception{
+        JSONArray rows=tasks.snapshot().optJSONArray("tasks");
+        for(int i=0;rows!=null&&i<rows.length()&&hostActive.get();i++){
+            JSONObject anchor=rows.optJSONObject(i),request=anchor==null?null:anchor.optJSONObject("request");
+            JSONArray scope=request==null?null:request.optJSONArray("reviewedWorkflowLearningScope");
+            JSONObject goal=request==null?null:request.optJSONObject("reviewedLocalWorkObjective");
+            if(scope==null||scope.length()<3||goal==null||!Boolean.TRUE.equals(request.opt("reviewedWorkflowLearningAuthorized"))||
+                anchor.has("reviewedWorkflowLearningChild")||anchor.has("reviewedWorkflowLearningBlocked")||anchor.optBoolean("workerActive",false)||
+                !anchor.getString("id").equals(scope.getJSONObject(0).getString("taskId")))continue;
+            String project=request.getString("project"),conversation=request.getString("conversation_id"),root=goal.getString("sourceRoot");
+            JSONArray choices=new JSONArray();String anchorDigest="";boolean ready=true;
+            for(int j=0;j<scope.length();j++){
+                JSONObject expected=scope.getJSONObject(j),task;
+                try{task=tasks.task(expected.getString("taskId"));}catch(IllegalArgumentException absent){ready=false;break;}
+                JSONObject original=task.getJSONObject("request");
+                JSONArray same=original.optJSONArray("reviewedWorkflowLearningScope");
+                JSONObject originalGoal=original.optJSONObject("reviewedLocalWorkObjective");
+                if(same==null||originalGoal==null||!Boolean.TRUE.equals(original.opt("reviewedWorkflowLearningAuthorized"))||
+                    !expected.getString("snapshotDigest").equals(original.opt("retainedIndexDigest"))||
+                    !root.equals(originalGoal.opt("sourceRoot"))||
+                    !ControlCognitiveTasks.requestSha256(new JSONObject().put("scope",scope)).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("scope",same)))){
+                    ready=false;break;
+                }
+                JSONObject selected=ControlWorkEvidence.selection(task,project,conversation);
+                if(selected==null||!tasks.reviewedResultCurrent(task.getString("id"),selected.getString("resultDigest"),project,conversation)){ready=false;break;}
+                String digest=selected.getString("resultDigest");
+                if(j==0)anchorDigest=digest;
+                choices.put(new JSONObject().put("taskId",task.getString("id")).put("resultDigest",digest));
+            }
+            if(!ready||choices.length()!=scope.length())continue;
+            JSONObject learning;
+            try{learning=ControlReviewedWorkflowLearning.request(tasks,cognition,project,conversation,root,choices);}
+            catch(SecurityException unavailable){
+                if("reviewed_workflow_original_sources_not_disjoint".equals(unavailable.getMessage()))
+                    tasks.markReviewedWorkflowNotApplicable(anchor.getString("id"),anchorDigest);
+                continue;
+            }catch(IllegalArgumentException unavailable){continue;}
+            String id="reviewed-workflow:"+ControlCognitiveTasks.requestSha256(learning);
+            JSONObject existing=null;try{existing=tasks.task(id);}catch(IllegalArgumentException absent){}
+            if(existing!=null){
+                try{ControlReviewedWorkflowLearning.validateCurrent(tasks,cognition,existing.getJSONObject("request"));
+                    tasks.claimExistingReviewedWorkflowCandidate(anchor.getString("id"),anchorDigest,id);}
+                catch(SecurityException|IllegalArgumentException unavailable){/* original receipt changed */}
+                continue;
+            }
+            learning.put("reviewedWorkflowAnchorTaskId",anchor.getString("id")).put("reviewedWorkflowAnchorResultDigest",anchorDigest);
+            try{submit(new JSONObject().put("id",id).put("objective","Acquire reusable engineering transition from approved independent Work receipts").put("request",learning),false,false,true);}
+            catch(SecurityException|IllegalArgumentException unavailable){/* exact parent/receipt claim changed; never substitute */}
+        }
+    }
     private JSONObject readCapabilities(JSONObject request)throws Exception{
         String conversation=request.optString("conversation_id",""),project=request.optString("project","General");
         if(conversation.isBlank())throw new SecurityException("capability_conversation_scope_required");

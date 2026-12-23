@@ -2292,12 +2292,10 @@ public final class AssistantActivity extends Activity {
                     "Search original source contracts, extend the reviewed model candidate, and retry the original typed objective locally. "+
                     (chosen.size()>1?"If the goal remains unresolved, continue automatically through the remaining approved snapshots. ":"")+
                     "Its typed inputs and criteria are retained in encrypted Native work. No files are modified, no external service is contacted, and no model is automatically activated.";
-                new AlertDialog.Builder(this).setTitle(lease.localWork()?"Start local engineering Work?":"Start local acquisition?")
-                    .setMessage(label+"\n\n"+details)
-                    .setNegativeButton("Cancel",null).setPositiveButton(lease.localWork()?"Queue Work":"Start acquisition",(confirm,which)->{
+                java.util.function.Consumer<Boolean> enqueue=learnWhenReady->{
                         if(!idle()||!session.beginReviewedAcquisition(owner,message,lease))return;
                         session.work.execute(()->{
-                            int queued=0,blocked=0;
+                            int queued=0,blocked=0;boolean learningAuthorized=false;
                             try{
                                 JSONArray approved=new JSONArray();
                                 for(AssistantProjectSelection.RepositoryRef repository:chosen)
@@ -2306,8 +2304,8 @@ public final class AssistantActivity extends Activity {
                                     ControlCognitionRuntime runtime=ControlCognitionRuntime.get(this);
                                     if(lease.localWork()){
                                         JSONObject receipt=runtime.submitReviewedLocalWork(lease.project(),lease.conversation(),approved,lease.nativeContext(),
-                                            lease.validation().durableProjectPins(),lease.validation().durableWorkPins(),lease.localWorkPlan());
-                                        queued=receipt.getJSONArray("queued").length();blocked=receipt.getJSONArray("blocked").length();
+                                            lease.validation().durableProjectPins(),lease.validation().durableWorkPins(),lease.localWorkPlan(),Boolean.TRUE.equals(learnWhenReady));
+                                        queued=receipt.getJSONArray("queued").length();blocked=receipt.getJSONArray("blocked").length();learningAuthorized=receipt.optBoolean("workflowLearningAuthorized");
                                     }else{
                                         String id=runtime.submitReviewedMechanismAcquisitionSequence(lease.project(),lease.conversation(),approved,lease.nativeContext(),
                                             lease.validation().durableProjectPins(),lease.validation().durableWorkPins());
@@ -2315,17 +2313,24 @@ public final class AssistantActivity extends Activity {
                                     }
                                 }
                             }catch(Exception unavailable){/* No stale candidate or source is substituted. */}
-                            int completedQueue=queued,notQueued=blocked;
+                            int completedQueue=queued,notQueued=blocked;boolean learning=learningAuthorized;
                             runOnUiThread(()->{
                                 session.finishReviewedAcquisition(lease,completedQueue>0);
                                 if(!alive||session.conversation!=owner)return;
                                 if(completedQueue==0){notice(lease.localWork()?"No local Work was queued. Review the capability and exact snapshots again.":"Source acquisition was not started. Review the current repository and model again.");return;}
-                                notice(lease.localWork()?completedQueue+" local Work objective(s) queued"+(notQueued>0?"; "+notQueued+" could not be queued.":"."):
+                                notice(lease.localWork()?completedQueue+" local Work objective(s) queued"+(notQueued>0?"; "+notQueued+" could not be queued.":".")+
+                                    (learning&&notQueued==0?" Independent workflow learning will begin when the exact Work set settles.":""):
                                     "Source acquisition queued in Native work. Review the resulting candidate before use.");
                                 startActivity(new Intent(this,ControlCognitionActivity.class));
                             });
                         });
-                    }).show();
+                };
+                boolean canLearn=lease.localWork()&&chosen.size()>=3;
+                AlertDialog.Builder confirmation=new AlertDialog.Builder(this).setTitle(lease.localWork()?"Start local engineering Work?":"Start local acquisition?")
+                    .setMessage(label+"\n\n"+details+(canLearn?"\n\nYou can also authorize one local workflow learning candidate after the approved source-disjoint results settle. One original result is held out; no model is activated.":""))
+                    .setNegativeButton("Cancel",null).setPositiveButton(lease.localWork()?"Queue Work":"Start acquisition",(confirm,which)->enqueue.accept(false));
+                if(canLearn)confirmation.setNeutralButton("Queue & learn",(confirm,which)->enqueue.accept(true));
+                confirmation.show();
             }).show();
     }
     private void reviewResearch(AssistantConversation owner,AssistantConversation.Message message,String query){

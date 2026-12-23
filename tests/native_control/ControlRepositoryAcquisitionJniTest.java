@@ -659,8 +659,8 @@ public final class ControlRepositoryAcquisitionJniTest {
             localProposal.getJSONObject("context"),new JSONArray(),new JSONArray(),alteredWork);}catch(SecurityException expected){alteredRefused=true;}
         check(alteredRefused,"The displayed local Work approval could be replaced by a different operation");
         JSONObject workReceipt=runtime.submitReviewedLocalWork("Repository integration","reviewed-native-repo-chat",approvedMaintenance,
-            localProposal.getJSONObject("context"),new JSONArray(),new JSONArray(),localProposal.getJSONObject("plan"));
-        check(workReceipt.getJSONArray("queued").length()==3&&workReceipt.getJSONArray("blocked").length()==0&&!workReceipt.getBoolean("objectiveComplete"),"Reviewed Chat did not queue all explicitly approved exact local engineering snapshots: "+workReceipt);
+            localProposal.getJSONObject("context"),new JSONArray(),new JSONArray(),localProposal.getJSONObject("plan"),true);
+        check(workReceipt.getJSONArray("queued").length()==3&&workReceipt.getJSONArray("blocked").length()==0&&workReceipt.getBoolean("workflowLearningAuthorized")&&!workReceipt.getBoolean("objectiveComplete"),"Reviewed Chat did not queue all explicitly approved exact local engineering snapshots: "+workReceipt);
         boolean actualRepair=false;
         for(int i=0;i<workReceipt.getJSONArray("queued").length();i++){
             JSONObject row=workReceipt.getJSONArray("queued").getJSONObject(i),settled=await(work,row.getString("taskId")).getJSONObject("result");
@@ -689,14 +689,25 @@ public final class ControlRepositoryAcquisitionJniTest {
             "The original learned objective queued itself again or failed to reason over the actual distinct engineering Work receipts: "+completedLocal.opt("answers")+" / "+completedLocal.opt("blocker"));
         ControlCognitivePresentation.Reply localReply=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,completedLocal);
         check(localReply.text().contains("assessed repair proposals")&&localReply.text().contains("No new Work was queued"),"The owner-facing Chat did not describe the actual grounded engineering result honestly");
-        String workflowLearning=runtime.submitReviewedWorkflowLearning("Repository integration","reviewed-native-repo-chat",originalLocalRoot,progress);
+        // The approved fixed batch itself authorizes exactly one local
+        // learning candidate. The existing active Work observer must claim
+        // it; no explicit second submit is issued to create the candidate.
+        String anchorId=workReceipt.getJSONArray("queued").getJSONObject(0).getString("taskId"),workflowLearning="";
+        long learningDeadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(60);
+        while(System.nanoTime()<learningDeadline){
+            workflowLearning=work.task(anchorId).optString("reviewedWorkflowLearningChild","");
+            if(!workflowLearning.isEmpty())break;
+            Thread.sleep(25);
+        }
+        check(!workflowLearning.isEmpty(),"The exact owner-approved independent Work set did not automatically claim its learning candidate");
         JSONObject workflowTask=await(work,workflowLearning),workflow=workflowTask.getJSONObject("result");
         JSONObject workflowRequest=workflowTask.getJSONObject("request");
         check(workflowRequest.getJSONArray("observations").length()==2&&workflowRequest.getJSONArray("validation").length()==1&&
             "generalized-and-validated-on-supplied-evidence".equals(workflow.opt("state"))&&workflow.getBoolean("allMatchingBindingsChecked")&&
             !workflow.getBoolean("hostAuthorityGranted")&&!workflow.getJSONObject("operator").getBoolean("independently_qualified"),
             "Actual distinct engineering Work did not acquire and independently assess a reusable native transition: "+workflow.opt("state")+" / "+workflow.opt("blocker"));
-        check(workflowLearning.equals(runtime.submitReviewedWorkflowLearning("Repository integration","reviewed-native-repo-chat",originalLocalRoot,progress)),"Identical actual Work receipts queued duplicate learning");
+        check(workflowLearning.equals(runtime.submitReviewedWorkflowLearning("Repository integration","reviewed-native-repo-chat",originalLocalRoot,progress))&&
+            workflowLearning.equals(work.task(anchorId).optString("reviewedWorkflowLearningChild")),"Identical actual Work receipts queued duplicate learning or lost the atomic claim");
         boolean learningForgery=false;try{runtime.submit(new JSONObject().put("objective","Spoof original Work learning").put("request",workflowRequest));}catch(SecurityException expected){learningForgery=true;}
         check(learningForgery,"Generic Work submission bypassed the reviewed operational learning gate");
         var workflowAdmission=runtime.reviewedWork("Repository integration","reviewed-native-repo-chat",workflowLearning,ControlCognitiveTasks.requestSha256(workflow));

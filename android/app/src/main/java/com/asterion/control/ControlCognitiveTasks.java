@@ -138,11 +138,14 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             scheduleLocked();
         }changed();
     }
-    public JSONObject submit(JSONObject specification)throws Exception{return submit(specification,null,null);}
+    public JSONObject submit(JSONObject specification)throws Exception{return submit(specification,null,null,false);}
     JSONObject submitReviewedGoalContinuation(JSONObject specification,String parentId,String parentDigest)throws Exception{
-        return submit(specification,parentId,parentDigest);
+        return submit(specification,parentId,parentDigest,false);
     }
-    private JSONObject submit(JSONObject specification,String continuationParent,String continuationDigest)throws Exception{
+    JSONObject submitReviewedWorkflowCandidate(JSONObject specification,String parentId,String parentDigest)throws Exception{
+        return submit(specification,parentId,parentDigest,true);
+    }
+    private JSONObject submit(JSONObject specification,String continuationParent,String continuationDigest,boolean workflowClaim)throws Exception{
         JSONObject result;
         synchronized(this){
             ensureOpen();if(specification==null)throw new IllegalArgumentException("task_specification_required");
@@ -151,14 +154,18 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             String objective=spec.optString("objective","").trim();JSONObject request=spec.optJSONObject("request");
             if(objective.isEmpty()||request==null)throw new IllegalArgumentException("objective_and_typed_request_required");
             JSONObject continuationTask=continuationParent==null?null:requireTask(continuationParent);
-            if(continuationTask==null&&request.has("reviewedGoalContinuationTaskId"))throw new SecurityException("reviewed_goal_continuation_requires_host_claim");
+            String marker=workflowClaim?"reviewedWorkflowLearningChild":"reviewedGoalContinuationChild";
+            String parentField=workflowClaim?"reviewedWorkflowAnchorTaskId":"reviewedGoalContinuationTaskId",digestField=workflowClaim?"reviewedWorkflowAnchorResultDigest":"reviewedGoalContinuationResultDigest";
+            if(continuationTask==null&&(request.has("reviewedGoalContinuationTaskId")||request.has("reviewedWorkflowAnchorTaskId")))throw new SecurityException("reviewed_continuation_requires_host_claim");
+            if(continuationTask!=null&&(workflowClaim?request.has("reviewedGoalContinuationTaskId"):request.has("reviewedWorkflowAnchorTaskId")))throw new SecurityException("reviewed_continuation_claim_kind_changed");
             if(continuationTask!=null){
                 JSONObject prior=continuationTask.optJSONObject("result");
                 if(prior==null||!java.util.Set.of("completed","blocked").contains(continuationTask.optString("status"))||active.containsKey(continuationParent)||
                     continuationTask.optBoolean("deletionPending",false)||!continuationTask.optString("requestedControl","").isEmpty()||
-                    !continuationParent.equals(request.opt("reviewedGoalContinuationTaskId"))||
-                    !continuationDigest.equals(request.opt("reviewedGoalContinuationResultDigest"))||
-                    !continuationDigest.equals(requestSha256(prior))||continuationTask.has("reviewedGoalContinuationChild"))
+                    !continuationParent.equals(request.opt(parentField))||
+                    !continuationDigest.equals(request.opt(digestField))||
+                    !continuationDigest.equals(requestSha256(prior))||continuationTask.has(marker)||
+                    workflowClaim&&!workflowScopeMatches(continuationTask,request))
                     throw new SecurityException("reviewed_goal_continuation_already_claimed_or_changed");
             }
             String operation=request.optString("operation",request.optString("op","")).trim();
@@ -191,9 +198,35 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             // The parent claim and successor insertion are one durable
             // mutation. Cancellation or deletion of that child cannot cause
             // automatic re-creation on a later service wake.
-            mutateLocked(()->{tasks.put(id,task);if(continuationTask!=null)continuationTask.put("reviewedGoalContinuationChild",id);});
+            mutateLocked(()->{tasks.put(id,task);if(continuationTask!=null)continuationTask.put(marker,id);});
             scheduleLocked();result=publicTask(tasks.get(id));
         }changed();return result;
+    }
+    private static boolean workflowScopeMatches(JSONObject anchor,JSONObject candidate)throws Exception{
+        JSONObject request=anchor.optJSONObject("request"),goal=request==null?null:request.optJSONObject("reviewedLocalWorkObjective");
+        JSONArray approved=request==null?null:request.optJSONArray("reviewedWorkflowLearningScope"),pins=candidate.optJSONArray("reviewedWorkflowWorkPins");
+        if(request==null||goal==null||!Boolean.TRUE.equals(request.opt("reviewedWorkflowLearningAuthorized"))||approved==null||pins==null||
+            approved.length()<3||approved.length()!=pins.length()||!java.util.Objects.equals(goal.opt("sourceRoot"),candidate.opt("originalWorkGoalSource"))||
+            !java.util.Objects.equals(request.opt("project"),candidate.opt("project"))||!java.util.Objects.equals(request.opt("conversation_id"),candidate.opt("conversation_id")))return false;
+        java.util.HashSet<String> selected=new java.util.HashSet<>(),actual=new java.util.HashSet<>();
+        for(int i=0;i<approved.length();i++){JSONObject row=approved.getJSONObject(i);selected.add(row.getString("taskId")+"\n"+row.getString("snapshotDigest"));}
+        for(int i=0;i<pins.length();i++){JSONObject row=pins.getJSONObject(i);actual.add(row.getString("taskId")+"\n"+row.getString("snapshotDigest"));}
+        return selected.size()==approved.length()&&actual.equals(selected)&&anchor.getString("id").equals(approved.getJSONObject(0).getString("taskId"));
+    }
+    synchronized void claimExistingReviewedWorkflowCandidate(String anchorId,String anchorDigest,String candidateId)throws Exception{
+        JSONObject anchor=requireTask(anchorId),candidate=requireTask(candidateId),result=anchor.optJSONObject("result"),request=candidate.getJSONObject("request");
+        if(anchor.has("reviewedWorkflowLearningChild"))return;
+        if(result==null||!anchorDigest.equals(requestSha256(result))||!java.util.Set.of("completed","blocked").contains(anchor.optString("status"))||
+            active.containsKey(anchorId)||anchor.optBoolean("deletionPending",false)||!workflowScopeMatches(anchor,request))throw new SecurityException("reviewed_workflow_claim_changed");
+        mutateLocked(()->anchor.put("reviewedWorkflowLearningChild",candidateId));
+    }
+    synchronized void markReviewedWorkflowNotApplicable(String anchorId,String anchorDigest)throws Exception{
+        JSONObject anchor=requireTask(anchorId),result=anchor.optJSONObject("result"),request=anchor.getJSONObject("request");
+        if(anchor.has("reviewedWorkflowLearningChild")||anchor.has("reviewedWorkflowLearningBlocked"))return;
+        if(!Boolean.TRUE.equals(request.opt("reviewedWorkflowLearningAuthorized"))||result==null||!anchorDigest.equals(requestSha256(result))||
+            !java.util.Set.of("completed","blocked").contains(anchor.optString("status"))||active.containsKey(anchorId)||anchor.optBoolean("deletionPending",false))
+            throw new SecurityException("reviewed_workflow_claim_changed");
+        mutateLocked(()->anchor.put("reviewedWorkflowLearningBlocked","source_disjoint_originals_required"));
     }
     synchronized JSONArray reviewedGoalContinuationCandidates()throws Exception{
         JSONArray rows=new JSONArray();
