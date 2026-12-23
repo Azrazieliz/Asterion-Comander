@@ -623,3 +623,35 @@ fn rust_contracts_resolve_actual_test_only_module_routes_and_keep_protected_sour
     assert!(repaired["referenceDiscovery"].as_array().unwrap().iter().any(|r|r["entry"]["symbol"]=="helper"&&r["state"]=="not-linked"&&r["detail"].as_str().is_some_and(|s|s.contains("protected"))));
     assert_eq!(repaired["publicationAuthorized"],false);
 }
+
+#[test]
+fn repository_maintenance_cooperatively_discovers_assesses_and_repairs_independent_original_entries(){
+    let python=json!({"module":"pkg.policy","symbol":"build"});
+    let rust=json!({"language":"rust","path":"src/policy.rs","symbol":"build"});
+    let no_contract=json!({"module":"pkg.reference","symbol":"sample"});
+    let snapshot=json!({"repositoryId":"owner/maintenance","revision":"exact","files":[
+        {"path":"pkg/policy.py","module":"pkg.policy","source":"def build(name):\n    return {\"name\": name, \"ready\": False}\n"},
+        {"path":"pkg/reference.py","module":"pkg.reference","source":"def sample():\n    return True\n"},
+        {"path":"tests/test_fit.py","module":"tests.test_fit","source":"from pkg.policy import build\ndef test_ready():\n    assert build('alpha') == {'name':'alpha','ready':True}\n"},
+        {"path":"tests/test_held.py","module":"tests.test_held","source":"from pkg.policy import build\ndef test_ready():\n    assert build('beta') == {'name':'beta','ready':True}\n"},
+        {"path":"src/lib.rs","source":"pub mod policy; #[cfg(test)] mod fit_contract; #[cfg(test)] mod held_contract;"},
+        {"path":"src/policy.rs","source":"use serde_json::{json, Value}; pub fn build(name: &str) -> Value { json!({\"name\": name, \"ready\": true}) }"},
+        {"path":"src/fit_contract.rs","source":"use crate::policy::build; use serde_json::json; #[test] fn expected() { assert_eq!(build(\"alpha\"), json!({\"name\": \"alpha\", \"ready\": true})); }"},
+        {"path":"src/held_contract.rs","source":"use super::policy::build; use serde_json::json; #[test] fn expected() { assert_eq!(build(\"beta\"), json!({\"name\": \"beta\", \"ready\": true})); }"}]});
+    let mut request=json!({"operation":"cognition.engineering.repository.maintain","snapshot":snapshot,"entries":[python,rust,no_contract],
+        "grant":{"steps":32,"executionSteps":128,"memoryBytes":256<<20}});
+    let mut quanta=0;let mut independently_progressed=false;
+    let result=loop{let r=execute_cancelable(&request,&stop()).unwrap();
+        if r["complete"]==true{break r;}
+        let jobs=r["checkpoint"]["state"]["jobs"].as_array().unwrap();
+        if jobs[0]["phase"]=="repair"&&jobs[1]["phase"]!="contracts"{independently_progressed=true;}
+        request["checkpoint"]=r["checkpoint"].clone();quanta+=1;assert!(quanta<2000,"{}",r["progress"]);
+    };
+    assert!(independently_progressed);
+    assert_eq!(result["state"],"maintenance-assessment-completed");
+    assert_eq!(result["entriesExamined"],3);assert_eq!(result["entriesAssessed"],2);assert_eq!(result["assessedRevisionProposals"],1);
+    assert_eq!(result["entries"][0]["state"],"revision-proposed-and-assessed","{}",result["entries"][0]["detail"]["detail"]);
+    assert_eq!(result["entries"][1]["state"],"original-contracts-assessed");assert_eq!(result["entries"][1]["detail"]["assessment"]["passed"],true);
+    assert_eq!(result["entries"][2]["state"],"independent-contract-evidence-required");
+    assert_eq!(result["independentEntryProposalsCombined"],false);assert_eq!(result["publicationAuthorized"],false);assert_eq!(result["objectiveComplete"],false);
+}

@@ -157,11 +157,23 @@ public final class ControlRepositoryAcquisitionJniTest {
         JSONObject derivedRequest=work.task(contractRepair).getJSONObject("request");
         boolean forgedContracts=false;try{runtime.submit(new JSONObject().put("objective","Forged contract-derived request").put("request",derivedRequest));}
         catch(SecurityException expected){forgedContracts=true;}check(forgedContracts,"Generic submission admitted a retained original source contract repair");
+        String maintenanceId=runtime.submitRepositoryMaintenance(contractIndex,contractIndexed.getString("snapshotDigest"));
+        JSONObject maintenanceTask=await(work,maintenanceId);
+        if(!maintenanceTask.has("result"))throw new AssertionError("Native maintenance work did not settle: "+maintenanceTask.opt("status")+" / "+maintenanceTask.opt("error"));
+        JSONObject maintenance=maintenanceTask.getJSONObject("result");
+        check("maintenance-assessment-completed".equals(maintenance.opt("state"))&&maintenance.optInt("assessedRevisionProposals",0)>0&&!maintenance.getBoolean("publicationAuthorized"),
+            "Indexed original maintenance did not produce an independently assessed proposal: "+maintenance.opt("state")+" / "+maintenance.opt("entries"));
+        check(maintenance.getJSONArray("entries").length()>1&&!maintenance.getBoolean("generalRepositoryQualification")&&!maintenance.getBoolean("independentEntryProposalsCombined"),
+            "Maintenance exceeded the independent original entry assessment boundary");
+        check(!maintenanceTask.getJSONObject("request").has("snapshot")&&!maintenanceTask.getJSONObject("checkpoint").getJSONObject("nativeComputation").has("snapshot"),
+            "Maintenance persisted duplicate original snapshot bytes");
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",heldTest.sourceId()));
         boolean contractRevoked=false,derivedRevoked=false;
         try{work.task(contractTaskId);}catch(IllegalArgumentException expected){contractRevoked=true;}
         try{work.task(contractRepair);}catch(IllegalArgumentException expected){derivedRevoked=true;}
         check(contractRevoked&&derivedRevoked,"Revoked held original test source left a contract or repair accessible");
+        boolean maintenanceRevoked=false;try{work.task(maintenanceId);}catch(IllegalArgumentException expected){maintenanceRevoked=true;}
+        check(maintenanceRevoked,"Revoked held test source left repository maintenance accessible");
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",reference.sourceId()));
         removed=false;try{work.task(repairId);}catch(IllegalArgumentException expected){removed=true;}
         check(removed,"Revoked reference left dependent repair accessible");

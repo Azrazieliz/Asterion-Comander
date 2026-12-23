@@ -757,6 +757,7 @@ public final class ControlCognitionActivity extends Activity {
             addAction(actions,"Propose repair",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryRepairTask(id,report);});
             addAction(actions,"Run function locally",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryExecutionTask(id,report);});
             addAction(actions,"Recover test contracts",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryContractsTask(id,report);});
+            addAction(actions,"Maintain from original tests",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryMaintenanceTask(id,report);});
         }
         if(ControlRepositoryAcquisition.CONTRACT_OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject contracts&&
             "contracts-discovered".equals(contracts.opt("state"))&&Boolean.TRUE.equals(contracts.opt("complete"))&&contracts.optJSONArray("contracts")!=null&&contracts.optJSONArray("contracts").length()>1){
@@ -1914,6 +1915,15 @@ public final class ControlCognitionActivity extends Activity {
                     result->{select("Work");toast("Native correction objective queued");refresh();});
             }catch(Exception invalid){showNotice("Provide an expected JSON result and independent target/caller checks.");}
         }));dialog.show();
+    }
+    private void repositoryMaintenanceTask(String indexId,JSONObject index){
+        new AlertDialog.Builder(this).setTitle("Maintain the indexed repository")
+            .setMessage("Recover original test expectations for each mapped function, reserve separate held sources, assess original behavior and search for supported repairs. Independent entries continue without waiting for a blocked entry. No repository files are written or published.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Start maintenance",(d,w)->{
+                try{String digest=index.getString("snapshotDigest");perform(()->new JSONObject().put("id",runtime.submitRepositoryMaintenance(indexId,digest)),
+                    r->{select("Work");toast("Native repository maintenance objective queued");refresh();});}
+                catch(Exception invalid){showNotice("The original repository index is no longer available.");}
+            }).show();
     }
     private void repositoryContractsTask(String indexId,JSONObject index){
         java.util.List<RepositoryEntry> entries=repositoryEntries(index);

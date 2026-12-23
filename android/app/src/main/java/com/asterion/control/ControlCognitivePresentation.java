@@ -24,6 +24,12 @@ public final class ControlCognitivePresentation {
         if(detail.length()<=budget)return detail;
         return lead.length()<=budget?lead:budget==0?"":"…";
     }
+    static String repositoryMaintenancePreview(JSONObject result,int budget){
+        if(result==null||!"asterion.control.repository-maintenance/1".equals(result.opt("schema")))return null;
+        String text="Examined "+result.optInt("entriesExamined",0)+" mapped entries. "+result.optInt("entriesAssessed",0)
+            +" passed supplied source-contract checks; "+result.optInt("assessedRevisionProposals",0)+" assessed revision proposals. Other entries retain their evidence gaps or failures. Original files remain unchanged.";
+        return limitText(text,budget);
+    }
     static String repositoryContractPreview(JSONObject result,int budget){
         if(result==null||!"asterion.control.repository-contracts/1".equals(result.opt("schema")))return null;
         JSONArray contracts=result.optJSONArray("contracts");
@@ -95,6 +101,7 @@ public final class ControlCognitivePresentation {
             return hint.length()<=budget?hint:budget==0?"":"…";
         }
         String execution=repositoryExecutionPreview(result,budget);if(execution!=null)return execution;
+        String maintenance=repositoryMaintenancePreview(result,budget);if(maintenance!=null)return maintenance;
         String contracts=repositoryContractPreview(result,budget);if(contracts!=null)return contracts;
         String repair=repositoryRepairPreview(result,budget);
         if(repair==null&&nested!=null)repair=repositoryRepairPreview(nested,budget);

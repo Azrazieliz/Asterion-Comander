@@ -437,6 +437,10 @@ public final class ControlCognitionRuntime {
             request.getJSONObject("entry"),new JSONArray(),fit,checks);
     }
     JSONArray repositoryGroundingBases(String project)throws Exception{return ControlRepositoryAcquisition.groundingBases(tasks,cognition,project);}
+    String submitRepositoryMaintenance(String indexId,String digest)throws Exception{
+        JSONObject request=ControlRepositoryAcquisition.maintenanceRequest(tasks,cognition,indexId,digest);
+        return submit(new JSONObject().put("objective","Maintain indexed original repository from actual test contracts").put("request",request),false,true);
+    }
     String submitRepositoryContracts(String indexId,String digest,JSONObject entry)throws Exception{
         JSONObject request=ControlRepositoryAcquisition.contractsRequest(tasks,cognition,indexId,digest,entry);
         return submit(new JSONObject().put("objective","Recover exact original test contracts: "+entry.getString("symbol")).put("request",request),false,true);

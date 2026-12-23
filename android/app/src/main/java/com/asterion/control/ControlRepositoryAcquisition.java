@@ -18,9 +18,10 @@ final class ControlRepositoryAcquisition {
     static final String EXECUTE_OPERATION="cognition.engineering.repository.execute_workflow";
     static final String GROUND_OPERATION="cognition.language.ground_repository";
     static final String CONTRACT_OPERATION="cognition.engineering.repository.contracts";
+    static final String MAINTENANCE_OPERATION="cognition.engineering.repository.maintain";
     record Selection(String sourceId,String sourceRevision,String sourceSha256,String path,String module){}
     private ControlRepositoryAcquisition(){}
-    static boolean retained(JSONObject request){return (OPERATION.equals(request.opt("operation"))||REPAIR_OPERATION.equals(request.opt("operation"))||EXECUTE_OPERATION.equals(request.opt("operation"))||GROUND_OPERATION.equals(request.opt("operation"))||CONTRACT_OPERATION.equals(request.opt("operation")))&&Boolean.TRUE.equals(request.opt("retainedRepository"));}
+    static boolean retained(JSONObject request){return (OPERATION.equals(request.opt("operation"))||REPAIR_OPERATION.equals(request.opt("operation"))||EXECUTE_OPERATION.equals(request.opt("operation"))||GROUND_OPERATION.equals(request.opt("operation"))||CONTRACT_OPERATION.equals(request.opt("operation"))||MAINTENANCE_OPERATION.equals(request.opt("operation")))&&Boolean.TRUE.equals(request.opt("retainedRepository"));}
     private static String hash(String content)throws Exception{
         StringBuilder out=new StringBuilder(64);
         for(byte b:MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8)))
@@ -136,6 +137,33 @@ final class ControlRepositoryAcquisition {
             execution.put(field,request.get(field));
         return new JSONObject(execution.toString()).put("operation",EXECUTE_OPERATION).put("indexedFromTaskId",indexTaskId).put("retainedIndexDigest",indexDigest)
             .put("entry",new JSONObject(entry.toString())).put("input",input==null?JSONObject.NULL:input);
+    }
+    static JSONObject maintenanceRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest)throws Exception{
+        JSONObject parent=requireIndex(tasks,store,indexId,digest),prior=parent.getJSONObject("request"),index=parent.getJSONObject("result");
+        JSONArray units=index.getJSONArray("units"),entries=new JSONArray();Set<String> seen=new HashSet<>();
+        for(int i=0;i<units.length();i++){
+            JSONObject unit=units.getJSONObject(i);
+            if(!"indexed".equals(unit.opt("status")))continue;
+            boolean rust="rust".equals(unit.opt("language")),python="python".equals(unit.opt("language"));
+            if(!rust&&!python)continue;
+            String module=unit.optString("module",""),path=unit.optString("path","");
+            if(!rust&&module.isBlank())continue;
+            JSONObject file=unit.optJSONObject("file");JSONArray symbols=file==null?null:file.optJSONArray("symbols");
+            for(int j=0;symbols!=null&&j<symbols.length();j++){
+                JSONObject symbol=symbols.getJSONObject(j);
+                if(!"function".equals(symbol.opt("kind"))||symbol.optString("name","").isBlank()||!symbol.isNull("parent"))continue;
+                if(rust&&!Boolean.TRUE.equals(symbol.opt("has_body")))continue;
+                JSONObject entry=new JSONObject().put("symbol",symbol.getString("name"));
+                if(rust)entry.put("language","rust").put("path",path);else entry.put("module",module);
+                if(seen.add(ControlCognitiveTasks.requestSha256(entry)))entries.put(entry);
+            }
+        }
+        if(entries.length()==0)throw new IllegalArgumentException("The exact source index has no mapped owned function entries");
+        JSONObject maintenance=new JSONObject();
+        for(String field:new String[]{"retainedRepository","ownerRepositoryPermission","project","repositoryId","repositoryRevision","repositoryReferences","repositoryBytes","largestRepositorySourceBytes","sourceDependencies"})
+            maintenance.put(field,prior.get(field));
+        return maintenance.put("operation",MAINTENANCE_OPERATION).put("indexedFromTaskId",indexId).put("retainedIndexDigest",digest)
+            .put("entries",entries).put("referenceEntries",new JSONArray(entries.toString()));
     }
     static JSONObject contractsRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,JSONObject entry)throws Exception{
         JSONObject request=executionRequest(tasks,store,indexId,digest,entry,new JSONObject());
