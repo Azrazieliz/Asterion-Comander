@@ -1896,24 +1896,19 @@ public final class ControlCognitionActivity extends Activity {
     private record RepositoryEntry(String label,JSONObject entry){}
     private java.util.List<RepositoryEntry> repositoryEntries(JSONObject index){return repositoryEntries(index,false);}
     private java.util.List<RepositoryEntry> repositoryEntries(JSONObject index,boolean allowJava){
-        ArrayList<RepositoryEntry> entries=new ArrayList<>();java.util.HashSet<String> seen=new java.util.HashSet<>();JSONArray units=index.optJSONArray("units");
+        ArrayList<RepositoryEntry> entries=new ArrayList<>();java.util.HashSet<String> seen=new java.util.HashSet<>();
+        JSONArray units=index.optJSONArray("units");
         if(units!=null)for(int i=0;i<units.length();i++){
-            JSONObject unit=units.optJSONObject(i);if(unit==null||!"indexed".equals(unit.opt("status")))continue;
-            String module=unit.optString("module",""),path=unit.optString("path","");boolean rust="rust".equals(unit.opt("language")),javaValue=allowJava&&"java".equals(unit.opt("language"));
-            JSONObject file=unit.optJSONObject("file");JSONArray symbols=file==null?null:file.optJSONArray("symbols");
-            if((!rust&&!javaValue&&module.isBlank())||symbols==null)continue;
-            for(int j=0;j<symbols.length();j++){JSONObject symbol=symbols.optJSONObject(j);if(symbol==null||!"function".equals(symbol.opt("kind"))||symbol.optString("name","").isBlank())continue;
-                if(rust&&(!symbol.isNull("parent")||!Boolean.TRUE.equals(symbol.opt("has_body"))))continue;
-                String name=symbol.optString("name"),label=(rust?path:module)+" · "+name;
-                try{
-                    JSONObject entry=new JSONObject().put("symbol",name);
-                    if(javaValue){JSONObject signature=symbol.optJSONObject("javaValueSignature");if(signature==null||!Boolean.TRUE.equals(symbol.opt("has_body")))continue;
-                        String owner=signature.getString("owner");JSONArray types=signature.getJSONArray("parameterTypes");label=path+" · "+owner+"."+name+types;
-                        entry.put("language","java").put("path",path).put("type",owner).put("parameterTypes",new JSONArray(types.toString()));
-                    }else if(rust)entry.put("language","rust").put("path",path);else entry.put("module",module);
-                    if(seen.add(label))entries.add(new RepositoryEntry(label,entry));
-                }catch(Exception invalid){/* malformed index row cannot be selected */}
-            }
+            JSONObject unit=units.optJSONObject(i);if(unit==null)continue;
+            try{
+                JSONArray mapped=ControlRepositoryAcquisition.mappedEntriesForUnit(unit,allowJava);
+                for(int j=0;j<mapped.length();j++){
+                    JSONObject entry=mapped.getJSONObject(j);String symbol=entry.getString("symbol");
+                    String label="java".equals(entry.opt("language"))?entry.getString("path")+" · "+entry.getString("type")+"."+symbol+entry.getJSONArray("parameterTypes"):
+                        entry.optString("path",entry.optString("module"))+" · "+symbol;
+                    if(seen.add(ControlCognitiveTasks.requestSha256(entry)))entries.add(new RepositoryEntry(label,entry));
+                }
+            }catch(Exception invalid){/* malformed index row cannot be selected */}
         }
         return java.util.List.copyOf(entries);
     }

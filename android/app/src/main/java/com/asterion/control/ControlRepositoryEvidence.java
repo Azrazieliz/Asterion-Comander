@@ -130,6 +130,23 @@ final class ControlRepositoryEvidence {
                 if(!name.isBlank()&&!kind.isBlank())fact(facts,seen,root,unresolvedJava?"raw_candidate_declaration":"declares",unresolvedJava?"hypothesis":"observed",name,kind);
                 String owner=row.optString("javaOwner");if(!name.isBlank()&&!owner.isBlank())fact(facts,seen,root,"declares_owned_method","observed",owner,name);
             }
+            JSONArray mapped=ControlRepositoryAcquisition.mappedEntriesForUnit(unit,true);
+            for(int j=0;j<mapped.length();j++){
+                JSONObject selector=mapped.getJSONObject(j);
+                String identity=ControlCognitiveTasks.requestSha256(new JSONObject().put("file",root).put("selector",selector));
+                String entry=root+":entry:"+identity;
+                binary(facts,seen,root,"snapshot_entry",snapshot,entry);
+                binary(facts,seen,root,"file_entry",root,entry);
+                binary(facts,seen,root,"entry_symbol",entry,selector.getString("symbol"));
+                binary(facts,seen,root,"entry_language",entry,unit.getString("language"));
+                // Object is exact host-built selector data, not a request,
+                // unification variable, independently qualified executable
+                // or authorization. The specialist revalidates it on use.
+                binary(facts,seen,root,"entry_selector",entry,selector);
+                binary(facts,seen,root,"entry_mapping_status",entry,"mapped-index-entry");
+                binary(facts,seen,root,"alias_of","entry-"+identity.substring(0,12),entry);
+                binary(facts,seen,root,"alias_of","entry "+path+" "+selector.getString("symbol"),entry);
+            }
             for(int j=0;dependencies!=null&&j<dependencies.length();j++){
                 String name=dependencies.getJSONObject(j).optString("target");if(!name.isBlank())fact(facts,seen,root,"imports","observed",name);
             }

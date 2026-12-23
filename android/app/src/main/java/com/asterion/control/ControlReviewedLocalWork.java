@@ -18,6 +18,7 @@ final class ControlReviewedLocalWork {
         JSONObject descriptor()throws Exception{
             return new JSONObject().put("id",id).put("title",title).put("description",description)
                 .put("inputFields",new JSONArray(java.util.Arrays.asList(fields))).put("sourceKind","exact-reviewed-repository")
+                .put("entrySelectorRelation",java.util.Arrays.asList(fields).contains("entry")?"entry_selector":JSONObject.NULL)
                 .put("pure",true).put("publicationAuthorized",false);
         }
     }

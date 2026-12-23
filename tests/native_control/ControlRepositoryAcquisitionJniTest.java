@@ -181,6 +181,43 @@ public final class ControlRepositoryAcquisitionJniTest {
         check("conditional".equals(dependencyQuery.getJSONObject("query").opt("status")),"Candidate dependencies were incorrectly promoted to proven binding");
 
         JSONObject entry=new JSONObject().put("language","java").put("path",main.path()).put("type","app.Main").put("symbol","tag").put("parameterTypes",new JSONArray().put("boolean").put("String"));
+        String mappedEntity="",mappedAlias="";JSONObject nativeSelector=null;
+        for(int i=0;i<graphFacts.length();i++){
+            JSONObject row=graphFacts.getJSONObject(i),atom=row.getJSONObject("atom");JSONArray ar=atom.getJSONArray("arguments");
+            if("entry_selector".equals(atom.opt("predicate"))&&ar.optJSONObject(1)!=null&&
+                ControlCognitiveTasks.requestSha256(entry).equals(ControlCognitiveTasks.requestSha256(ar.getJSONObject(1)))){
+                check("observed".equals(row.opt("epistemic"))&&row.getJSONArray("sources").toString().contains(callerRoot),
+                    "Exact typed engineering selector lost its original file witness");
+                mappedEntity=ar.getString(0);nativeSelector=ar.getJSONObject(1);
+            }
+        }
+        check(nativeSelector!=null&&!mappedEntity.isBlank(),"The actual native source graph did not expose a typed entry selector");
+        for(int i=0;i<graphFacts.length();i++){
+            JSONObject atom=graphFacts.getJSONObject(i).getJSONObject("atom");JSONArray ar=atom.getJSONArray("arguments");
+            if("alias_of".equals(atom.opt("predicate"))&&mappedEntity.equals(ar.optString(1))&&ar.optString(0).startsWith("entry-"))mappedAlias=ar.getString(0);
+        }
+        check(!mappedAlias.isBlank(),"The exact mapped entry lacked a stable source-bound alias");
+        JSONObject entryQuestion=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project","Repository integration")
+            .put("conversation_id","native-entry-selector").put("objectiveId","native-entry-selector").put("requestId","native-entry-selector")
+            .put("language","fr").put("text","Quels objets observe "+mappedAlias+" ?");
+        JSONObject proposedEntry=runtime.converseReviewedEvidence(entryQuestion,null,admission.evidence(),admission.lease()::current,false,()->false);
+        JSONArray entryChoices=proposedEntry.getJSONObject("capabilityPlans").getJSONArray("pendingReferenceChoices");int selectedEntry=0;
+        for(int i=0;i<entryChoices.length();i++){
+            JSONObject option=entryChoices.getJSONObject(i);JSONArray refs=option.getJSONArray("references");boolean relation=false,entity=false;
+            for(int j=0;j<refs.length();j++){
+                JSONObject ref=refs.getJSONObject(j);relation|="predicate".equals(ref.opt("semanticRole"))&&"entry_selector".equals(ref.opt("candidateMeaning"));
+                entity|="reference".equals(ref.opt("semanticRole"))&&mappedEntity.equals(ref.opt("candidateMeaning"));
+            }
+            if(relation&&entity){selectedEntry=option.getInt("option");break;}
+        }
+        check(selectedEntry>0,"Actual native contextual reading could not select the typed source entry");
+        JSONObject entryAnswer=runtime.converseReviewedEvidence(new JSONObject(entryQuestion.toString()).put("objectiveId","native-entry-selected")
+            .put("requestId","native-entry-selected").put("language","auto").put("text","Option "+selectedEntry),
+            proposedEntry.getJSONObject("context"),admission.evidence(),admission.lease()::current,false,()->false);
+        check("supported".equals(entryAnswer.getJSONObject("answers").opt("status"))&&
+            ControlCognitivePresentation.interaction(entryAnswer).text().contains("parameterTypes")&&!entryAnswer.getBoolean("externalEffectsAuthorized"),
+            "Native Chat failed to recover the actual structured selector without granting effects");
+
         String execution=runtime.submitRepositoryExecution(id,result.getString("snapshotDigest"),entry,new JSONObject().put("ready",true).put("name","Nexus"));
         JSONObject computed=await(tasks(runtime),execution).getJSONObject("result");
         check("repository-computed".equals(computed.opt("state"))&&"on:Nexus".equals(computed.opt("result"))&&computed.getJSONObject("javaInputProjection").getBoolean("validated"),"Actual JNI Work Java value source computation did not execute the original owned source: "+computed.optJSONObject("blocker"));
@@ -190,7 +227,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         check(cases.length()==2&&!cases.getJSONObject(0).getBoolean("observedPass")&&!cases.getJSONObject(0).getString("sourceRoot").equals(cases.getJSONObject(1).getString("sourceRoot")),"Actual Java Work contract recovery did not retain separate original source expectations");
         var storeField=ControlCognitionRuntime.class.getDeclaredField("cognition");storeField.setAccessible(true);
         ControlCognitiveStore sourceStore=(ControlCognitiveStore)storeField.get(runtime);
-        JSONObject plan=new JSONObject().put("kind","local-work").put("capability","repository.maintain_entry").put("inputs",new JSONObject().put("entry",entry));
+        JSONObject plan=new JSONObject().put("kind","local-work").put("capability","repository.maintain_entry").put("inputs",new JSONObject().put("entry",nativeSelector));
         JSONObject targeted=ControlReviewedLocalWork.request(plan,tasks(runtime),sourceStore,id,result.getString("snapshotDigest"));
         check(targeted.getJSONArray("entries").length()==1&&targeted.getJSONArray("referenceEntries").length()>1&&
             ControlCognitiveTasks.requestSha256(entry).equals(ControlCognitiveTasks.requestSha256(targeted.getJSONArray("entries").getJSONObject(0))),

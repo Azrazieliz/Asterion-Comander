@@ -158,24 +158,35 @@ final class ControlRepositoryAcquisition {
         }
         throw new IllegalArgumentException("The selected entry is not mapped in this exact current repository");
     }
+    /** The specialist-owned exact entry selector projection is shared by
+     * request preparation and native source evidence. Mapped syntax is not
+     * a successful execution or any permission to change source. */
+    static JSONArray mappedEntriesForUnit(JSONObject unit,boolean includeJava)throws Exception{
+        JSONArray entries=new JSONArray();Set<String> seen=new HashSet<>();
+        if(unit==null||!"indexed".equals(unit.opt("status")))return entries;
+        boolean rust="rust".equals(unit.opt("language")),python="python".equals(unit.opt("language")),javaValue=includeJava&&"java".equals(unit.opt("language"));
+        if(!rust&&!python&&!javaValue)return entries;
+        String module=unit.optString("module",""),path=unit.optString("path","");
+        if(python&&module.isBlank())return entries;
+        JSONObject file=unit.optJSONObject("file");JSONArray symbols=file==null?null:file.optJSONArray("symbols");
+        for(int j=0;symbols!=null&&j<symbols.length();j++){
+            JSONObject symbol=symbols.getJSONObject(j);
+            if(!"function".equals(symbol.opt("kind"))||symbol.optString("name","").isBlank()||!javaValue&&!symbol.isNull("parent"))continue;
+            if((rust||javaValue)&&!Boolean.TRUE.equals(symbol.opt("has_body")))continue;
+            JSONObject entry=new JSONObject().put("symbol",symbol.getString("name"));
+            if(javaValue){JSONObject sig=symbol.optJSONObject("javaValueSignature");if(sig==null)continue;entry.put("language","java").put("path",path).put("type",sig.getString("owner")).put("parameterTypes",new JSONArray(sig.getJSONArray("parameterTypes").toString()));}
+            else if(rust)entry.put("language","rust").put("path",path);else entry.put("module",module);
+            if(seen.add(ControlCognitiveTasks.requestSha256(entry)))entries.put(entry);
+        }
+        return entries;
+    }
     private static JSONObject maintenanceRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,boolean includeJava)throws Exception{
         JSONObject parent=requireIndex(tasks,store,indexId,digest),prior=parent.getJSONObject("request"),index=parent.getJSONObject("result");
         JSONArray units=index.getJSONArray("units"),entries=new JSONArray();Set<String> seen=new HashSet<>();
         for(int i=0;i<units.length();i++){
-            JSONObject unit=units.getJSONObject(i);
-            if(!"indexed".equals(unit.opt("status")))continue;
-            boolean rust="rust".equals(unit.opt("language")),python="python".equals(unit.opt("language")),javaValue=includeJava&&"java".equals(unit.opt("language"));
-            if(!rust&&!python&&!javaValue)continue;
-            String module=unit.optString("module",""),path=unit.optString("path","");
-            if(python&&module.isBlank())continue;
-            JSONObject file=unit.optJSONObject("file");JSONArray symbols=file==null?null:file.optJSONArray("symbols");
-            for(int j=0;symbols!=null&&j<symbols.length();j++){
-                JSONObject symbol=symbols.getJSONObject(j);
-                if(!"function".equals(symbol.opt("kind"))||symbol.optString("name","").isBlank()||!javaValue&&!symbol.isNull("parent"))continue;
-                if((rust||javaValue)&&!Boolean.TRUE.equals(symbol.opt("has_body")))continue;
-                JSONObject entry=new JSONObject().put("symbol",symbol.getString("name"));
-                if(javaValue){JSONObject sig=symbol.optJSONObject("javaValueSignature");if(sig==null)continue;entry.put("language","java").put("path",path).put("type",sig.getString("owner")).put("parameterTypes",new JSONArray(sig.getJSONArray("parameterTypes").toString()));}
-                else if(rust)entry.put("language","rust").put("path",path);else entry.put("module",module);
+            JSONArray mapped=mappedEntriesForUnit(units.getJSONObject(i),includeJava);
+            for(int j=0;j<mapped.length();j++){
+                JSONObject entry=mapped.getJSONObject(j);
                 if(seen.add(ControlCognitiveTasks.requestSha256(entry)))entries.put(entry);
             }
         }
