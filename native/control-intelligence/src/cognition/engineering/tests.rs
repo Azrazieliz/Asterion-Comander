@@ -1580,3 +1580,29 @@ fn product_constructor_composes_original_complex_call_with_new_generic_operator(
         }q["checkpoint"]=r["checkpoint"].clone();
     }panic!("original complex source call and new operator composition did not settle");
 }
+
+#[test]
+fn greenfield_constructor_composes_original_typed_collection_transformations(){
+    let original="Transform qualifying state counts.";
+    let snapshot=json!({"repositoryId":"owner/collection-product","revision":"exact","files":[{"path":"README.md","source":"No reusable implementation."}]});
+    let ob=|id:&str,part:&str,values:Vec<i32>,lower:i32,delta:i32|{let output=values.iter().copied().filter(|v|*v>=lower).map(|v|v+delta).collect::<Vec<_>>();
+        json!({"id":id,"sourceRoot":id,"partition":part,"input":{"values":values,"lower":lower,"delta":delta},"output":output})};
+    let component=json!({"id":"1","path":"src/main/kotlin/Transform.kt","package":"app","name":"transform","requirementIds":["transform"],
+        "fit":[ob("list-fit-one","fit",vec![1,3,7],3,2),ob("list-fit-two","fit",vec![-1,0,4],0,3)],
+        "selection":[ob("list-selection","evaluation",vec![8,2,5],5,-1)],"evaluation":[ob("list-final","evaluation",vec![4,7,-2,7],4,2)],"references":[]});
+    let mut q=json!({"operation":"cognition.engineering.product.design","originalObjective":original,"snapshot":snapshot,
+        "requirements":[{"id":"transform","sourceRoot":"original-idea","sourceSpan":[0,original.len()],"text":original,"kind":"responsibility"}],"components":[component],"grant":{"steps":256,"work":1000,"memoryBytes":256<<20}});
+    let design=execute_cancelable(&q,&stop()).unwrap();
+    q["operation"]=json!("cognition.engineering.product.construct");q["ownerApprovedDesign"]=json!(true);q["designDigest"]=design["designDigest"].clone();
+    for _ in 0..800{
+        let r=execute_cancelable(&q,&stop()).unwrap();
+        if r["complete"]==true{
+            assert_eq!(r["state"],"new-components-independently-assessed","{r}");
+            let component=&r["completedComponents"][0];let source=component["source"]["source"].as_str().unwrap();
+            assert!(source.contains(".filter")&&source.contains(".map")&&source.contains("List<Int>"),"{source}");
+            assert_eq!(component["referenceAdmission"]["originalCollectionVocabulary"]["applicationBehaviorPredefined"],false);
+            assert_eq!(r["finalAssessments"][0]["relinkedSourceReceipt"]["passed"],true);
+            return;
+        }q["checkpoint"]=r["checkpoint"].clone();
+    }panic!("original collection construction did not settle");
+}

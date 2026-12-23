@@ -96,6 +96,8 @@ pub(super) fn resume(grammar_value:&Value,fit_value:&Value,checkpoint:Option<&Va
         let s:Cursor=serde_json::from_value(cp["state"].clone()).map_err(|e|format!("E_CHECKPOINT: primitive fit scheduling: {e}"))?;
         if s.schema!="asterion.control.primitive-fit-schedule/1"||s.grammar_digest!=grammar_digest||s.fit_digest!=fit_digest{return Err("E_REVISION: primitive fit schedule input changed".into());}s
     }else{Cursor{schema:"asterion.control.primitive-fit-schedule/1".into(),grammar_digest,fit_digest,cost:1,production:0,partition:0,positions:vec![],terms:vec![],seen:BTreeSet::new(),attempted:0,record_seeds:BTreeSet::new()}};
+    fn contains_array(v:&Value)->bool{match v{Value::Array(_)=>true,Value::Object(rows)=>rows.values().any(contains_array),_=>false}}
+    let collection_values=fit.iter().any(|r|contains_array(&r.input)||contains_array(&r.output));
     let target=fit.iter().map(|row|row.output.clone()).collect::<Vec<_>>();let work=grant["steps"].as_u64().unwrap_or(4096).min(512);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut used=0u64;
     if let Some(seed)=record_seed(&mut s,&grammar,&target)?{return Ok(seed);}
     // These are only limits on a cheap *priority proposal*, never on the
@@ -105,7 +107,7 @@ pub(super) fn resume(grammar_value:&Value,fit_value:&Value,checkpoint:Option<&Va
         if resident>memory/2{return Ok(json!({"state":"suspended","checkpoint":seal(&s)?,"attempted":s.attempted,"cost":s.cost,"blocker":{"kind":"memory","minimumMemoryBytes":resident.saturating_mul(2).saturating_add(1<<20)}}));}
         if s.production>=grammar.productions.len(){s.cost+=1;s.production=0;s.partition=0;s.positions.clear();continue;}
         let p=&grammar.productions[s.production];let mut hole_types=BTreeMap::new();grammar::holes(&p.template,&mut hole_types)?;
-        if !p.requires.is_empty()||hole_types.len()>4{s.production+=1;s.partition=0;s.positions.clear();continue;}
+        if !p.requires.is_empty()||hole_types.len()>4||(!collection_values&&(p.result_type=="array"||hole_types.values().any(|kind|kind=="array"))){s.production+=1;s.partition=0;s.positions.clear();continue;}
         let splits=partitions(s.cost-1,hole_types.len());if s.partition>=splits.len(){s.production+=1;s.partition=0;s.positions.clear();continue;}
         let choices=hole_types.values().zip(&splits[s.partition]).map(|(kind,cost)|s.terms.iter().enumerate().filter(|(_,term)|term.cost==*cost&&analysis::compatible(kind,&term.kind)).map(|(i,_)|i).collect::<Vec<_>>()).collect::<Vec<_>>();
         if choices.iter().any(Vec::is_empty){s.partition+=1;s.positions.clear();continue;}

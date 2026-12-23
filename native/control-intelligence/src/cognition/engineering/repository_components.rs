@@ -17,6 +17,10 @@ fn validate_snapshot(snapshot:&Value)->Result<(),String>{
 }
 const PRIMITIVE_SOURCE:&str=include_str!("kotlin_value_primitives.kt");
 const PRIMITIVE_PATH:&str="control/language/KotlinValuePrimitives.kt";
+const COLLECTION_SOURCE:&str=include_str!("kotlin_collection_primitives.kt");
+const COLLECTION_PATH:&str="control/language/KotlinCollectionPrimitives.kt";
+const BASE_PRIMITIVES:usize=19;
+fn collection_identity()->Value{json!({"schema":"asterion.control.original-kotlin-collection-vocabulary/1","sourcePath":COLLECTION_PATH,"sourceSha256":raw(COLLECTION_SOURCE),"originalGenericSyntax":true,"applicationBehaviorPredefined":false,"externalModel":false})}
 fn primitive_identity()->Value{json!({"schema":"asterion.control.original-kotlin-value-vocabulary/1","sourcePath":PRIMITIVE_PATH,"sourceSha256":raw(PRIMITIVE_SOURCE),"originalGenericSyntax":true,"applicationBehaviorPredefined":false,"externalModel":false})}
 /// Use the actual Kotlin frontend on the engine's own original language
 /// examples when a greenfield component has no reusable repository code.
@@ -37,7 +41,12 @@ fn project_primitive(v:&Value,parameters:&BTreeMap<String,String>)->Result<Value
                 if !local.insert(name.clone()){return Err("E_SCOPE: primitive local declaration shadowing".into());}bindings.push(json!({"name":name,"value":value}));}
             return Ok(json!({"op":"let","bindings":bindings,"body":walk(&v["body"],parameters,&local,depth+1)?}));
         }
-        if matches!(v["op"].as_str(),Some("map"|"filter"|"iterate"|"match"|"call")){return Err("E_SCOPE: primitive source projection needs exact supported lexical binding".into());}
+        if matches!(v["op"].as_str(),Some("map"|"filter")){
+            let item=nonempty(v,"itemName")?;let mut local=bound.clone();local.insert(item.clone());
+            let mut projected=v.clone();projected["value"]=walk(&v["value"],parameters,bound,depth+1)?;
+            projected["body"]=walk(&v["body"],parameters,&local,depth+1)?;return Ok(projected);
+        }
+        if matches!(v["op"].as_str(),Some("iterate"|"match"|"call")){return Err("E_SCOPE: primitive source projection needs exact supported lexical binding".into());}
         Ok(match v{Value::Array(rows)=>Value::Array(rows.iter().map(|row|walk(row,parameters,bound,depth+1)).collect::<Result<_,_>>()?),
             Value::Object(rows)=>Value::Object(rows.iter().map(|(key,row)|Ok((key.clone(),walk(row,parameters,bound,depth+1)?))).collect::<Result<_,String>>()?),_=>v.clone()})
     }
@@ -147,18 +156,26 @@ fn fit_input_corpus(component:&Value)->Result<Vec<Value>,String>{
     let outputs=fit.iter().map(|row|&row.output).collect::<Vec<_>>();original_output_shapes(&outputs,&roots,&mut corpus,0)?;Ok(corpus)
 }
 fn primitive_row(index:usize,grant:&Value,protected:&BTreeSet<&str>,cancel:&AtomicBool)->Result<Option<Value>,String>{
-    let sha=raw(PRIMITIVE_SOURCE);let root=format!("sha256:{sha}");
-    if protected.contains(root.as_str()){return Err("E_SCOPE: protected evaluation overlaps primitive syntax source".into());}
-    let snapshot=json!({"repositoryId":"asterion/control-original-kotlin-vocabulary","revision":sha,"files":[{"path":PRIMITIVE_PATH,"source":PRIMITIVE_SOURCE,"sha256":sha}]});
     let signatures= [
         ("add",vec!["Int","Int"]),("subtract",vec!["Int","Int"]),("multiply",vec!["Int","Int"]),
         ("quotient",vec!["Int","Int"]),("remainder",vec!["Int","Int"]),("less",vec!["Int","Int"]),("equal",vec!["Int","Int"]),
         ("choose",vec!["Boolean","Int","Int"]),("both",vec!["Boolean","Boolean"]),("either",vec!["Boolean","Boolean"]),("negate",vec!["Boolean"]),
         ("join",vec!["String","String"]),("same",vec!["String","String"]),("select",vec!["Boolean","String","String"]),
         ("zero",vec![]),("one",vec![]),("yes",vec![]),("no",vec![]),("empty",vec![])];
-    let Some((symbol,params))=signatures.get(index)else{return Ok(None);};
+    let collection=[
+        ("count",vec!["List<Int>"]),("at",vec!["List<Int>","Int"]),("contains",vec!["List<Int>","Int"]),
+        ("pair",vec!["Int","Int"]),("shift",vec!["List<Int>","Int"]),("scale",vec!["List<Int>","Int"]),
+        ("below",vec!["List<Int>","Int"]),("atLeast",vec!["List<Int>","Int"]),("appendSuffix",vec!["List<String>","String"]),
+        ("retainDifferent",vec!["List<String>","String"]),("invertEach",vec!["List<Boolean>"])];
+    if signatures.len()!=BASE_PRIMITIVES{return Err("E_INTEGRITY: original base primitive extent changed".into());}
+    let (source,path,repository,signature)=if index<signatures.len(){(PRIMITIVE_SOURCE,PRIMITIVE_PATH,"asterion/control-original-kotlin-vocabulary",signatures.get(index))}
+        else{(COLLECTION_SOURCE,COLLECTION_PATH,"asterion/control-original-kotlin-collections",collection.get(index-signatures.len()))};
+    let Some((symbol,params))=signature else{return Ok(None);};
+    let sha=raw(source);let root=format!("sha256:{sha}");
+    if protected.contains(root.as_str()){return Err("E_SCOPE: protected evaluation overlaps primitive syntax source".into());}
+    let snapshot=json!({"repositoryId":repository,"revision":sha,"files":[{"path":path,"source":source,"sha256":sha}]});
     if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: original Kotlin language vocabulary".into());}
-    let entry=json!({"language":"kotlin","path":PRIMITIVE_PATH,"symbol":symbol,"parameterTypes":params});
+    let entry=json!({"language":"kotlin","path":path,"symbol":symbol,"parameterTypes":params});
     let linked=repository::import(&json!({"snapshot":snapshot,"entry":entry,"grant":grant}),cancel)?;
     let closure=format!("repository-closure:{}",nonempty(&linked,"closureDigest")?);
     if protected.contains(closure.as_str()){return Err("E_SCOPE: protected evaluation overlaps primitive syntax closure".into());}
@@ -491,6 +508,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 "linkedProgramDigest":state["linked"]["programDigest"],"selectionReceipt":r,"independentFinalEvaluationPending":true,
                 "referenceAdmission":{"admitted":state["referenceIndex"],"reviewedTotal":component["references"].as_array().map_or(0,Vec::len),"tier":state["activeReferenceTier"],"widenings":state["widenings"],"lastSourceRefinement":state["lastSourceRefinement"],"primitiveSourcesAdmitted":state["primitiveIndex"].as_u64().unwrap_or(0),"primitiveSeedAttempts":state["primitiveSeedAttempts"].as_u64().unwrap_or(0)}});
             if state["primitiveFallbackAdmitted"]==true{generated["referenceAdmission"]["independentPrimitiveFallback"]=primitive_identity();}
+            if state["primitiveIndex"].as_u64().unwrap_or(0)>BASE_PRIMITIVES as u64{generated["referenceAdmission"]["originalCollectionVocabulary"]=collection_identity();}
             state["generated"].as_array_mut().unwrap().push(generated);
             let next=index+1;state["index"]=json!(next);state["referenceIndex"]=json!(0);state["primitiveIndex"]=json!(0);state["primitiveFallbackAdmitted"]=json!(false);state["targetInputProjectionsAdmitted"]=json!(false);state["primitiveSeedAttempts"]=json!(0);state["activeReferenceTier"]=json!(0);state["tierStartExpanded"]=json!(0);state["tierSchedulingWork"]=json!(0);state["widenings"]=json!(0);state["corpus"]=json!([]);state["linkedDependencies"]=json!([]);
             for key in ["candidate","proposed","linked","grammar","searchCursor","widenSearch","lastSourceRefinement","primitiveSeedCursor","primitiveSearchCursor","primitivePriorityGrammar"]{state.as_object_mut().unwrap().remove(key);}
