@@ -181,6 +181,11 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         Err(error)if error.starts_with("E_RESOURCE")=>result["originalContextualSenseGraph"]=json!({"state":"deferred","reason":"physical-memory-grant","detail":error,"contextualMeaningEstablished":false}),
         Err(error)=>return Err(error),
     }
+    match control_language_structure::phrase_boundary::annotate_graph(&result["structure"],&s.text,analyzer_memory/4,cancel){
+        Ok(graph)=>result["originalPhraseBoundaries"]=graph,
+        Err(error)if error.starts_with("E_RESOURCE")=>result["originalPhraseBoundaries"]=json!({"state":"deferred","reason":"physical-memory-grant","detail":error,"meaningEstablished":false}),
+        Err(error)=>return Err(error),
+    }
     let old=s.objective_analysis.clone();
     if old["acquiredCompoundReceipt"].is_object(){result["priorAcquiredCompoundEvidence"]=old["acquiredCompoundReceipt"].clone();}
     s.objective_analysis=result.clone();experience(s,"language.general-objective-analysis",1,None,Value::Null);

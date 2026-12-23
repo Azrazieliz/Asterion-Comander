@@ -151,6 +151,11 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
                 let mut graph=discourse::analyze_document(model,boundary,original,memory,cancel)?;
                 if let Some(semantic)=semantic{graph["semanticGraph"]=discourse::annotate_document(semantic,model,original,&graph,memory,cancel)?;}
                 else{graph["semanticGraphAdmission"]=json!({"state":"deferred","minimumAdditionalMemoryBytes":embedded_semantic::required_memory(),"reason":"physical-memory-grant"});}
+                match control_language_structure::phrase_boundary::annotate_graph(&graph,original,memory/4,cancel){
+                    Ok(phrases)=>graph["originalPhraseBoundaries"]=phrases,
+                    Err(error)if error.starts_with("E_RESOURCE")=>graph["originalPhraseBoundaries"]=json!({"state":"deferred","reason":"physical-memory-grant","detail":error,"meaningEstablished":false}),
+                    Err(error)=>return Err(error),
+                }
                 Ok(graph)
             }
         },
@@ -167,6 +172,10 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.language.lexical_knowledge" => control_language_structure::lexical_knowledge::lookup(
             text(request,"word")?,request["partOfSpeech"].as_str(),request["context"].as_str().unwrap_or(""),
             request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20),cancel),
+        "cognition.language.phrase_boundaries" => {
+            let tokens=array(request,"contextTokens")?.iter().map(|row|row.as_str().map(str::to_owned).ok_or("E_LEXICAL_INPUT: original phrase token".to_owned())).collect::<Result<Vec<_>,String>>()?;
+            control_language_structure::phrase_boundary::rank(&tokens,request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20),cancel)
+        },
         "cognition.language.contextual_sense" => {
             let words=array(request,"contextTokens")?.iter().map(|row|row.as_str().map(str::to_owned).ok_or("E_LEXICAL_INPUT: original context token".to_owned())).collect::<Result<Vec<_>,String>>()?;
             let target=request["targetIndex"].as_u64().and_then(|n|usize::try_from(n).ok()).ok_or("E_LEXICAL_INPUT: original target index")?;

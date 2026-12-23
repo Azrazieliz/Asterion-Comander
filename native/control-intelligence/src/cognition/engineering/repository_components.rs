@@ -68,9 +68,9 @@ fn insert_qualified(ordered:&mut BTreeMap<String,grammar::Production>,template:V
 /// lowered map. The receiver and named binder are retained verbatim; the
 /// scoped hole's type follows the actual source declaration.
 fn generalize_map(template:&Value,item_kind:&str,body_kind:&str)->Option<(Value,String)>{
-    if template["op"]=="map"{
+    if matches!(template["op"].as_str(),Some("map"|"filter")){
         let binder=template["itemName"].as_str()?.to_owned();
-        let mut result=template.clone();result["body"]=json!({"$hole":"__control_original_map_body","type":body_kind,"bind":BTreeMap::from([(binder.clone(),item_kind.to_owned())])});
+        let mut result=template.clone();let kind=if template["op"]=="filter"{"boolean"}else{body_kind};result["body"]=json!({"$hole":"__control_original_map_body","type":kind,"bind":BTreeMap::from([(binder.clone(),item_kind.to_owned())])});
         return Some((result,binder));
     }
     if template["op"]=="let"{

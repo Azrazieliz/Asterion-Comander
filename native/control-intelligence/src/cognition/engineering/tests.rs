@@ -1632,3 +1632,30 @@ fn original_element_correspondence_constructs_a_new_scoped_lambda_expression(){
         }q["checkpoint"]=r["checkpoint"].clone();
     }panic!("original elementwise scoped synthesis did not settle");
 }
+
+#[test]
+fn original_subsequence_correspondence_constructs_a_new_scoped_filter_expression(){
+    let original="Retain qualifying counts using the original divisibility relationship.";
+    let snapshot=json!({"repositoryId":"owner/filter-product","revision":"exact","files":[{"path":"README.md","source":"No reusable implementation."}]});
+    let ob=|id:&str,part:&str,values:Vec<i32>,divisor:i32|{let output=values.iter().copied().filter(|v|v%divisor==0).collect::<Vec<_>>();
+        json!({"id":id,"sourceRoot":id,"partition":part,"input":{"values":values,"divisor":divisor},"output":output})};
+    let component=json!({"id":"1","path":"src/main/kotlin/Retain.kt","package":"app","name":"retain","requirementIds":["retain"],
+        "fit":[ob("filter-fit-one","fit",vec![-3,0,2,3,4,5],2),ob("filter-fit-two","fit",vec![6,7,9,12],3)],
+        "selection":[ob("filter-selection","evaluation",vec![1,2,4,6],2)],"evaluation":[ob("filter-final","evaluation",vec![5,10,15,-3,20],5)],"references":[]});
+    let mut q=json!({"operation":"cognition.engineering.product.design","originalObjective":original,"snapshot":snapshot,
+        "requirements":[{"id":"retain","sourceRoot":"original-idea","sourceSpan":[0,original.len()],"text":original,"kind":"responsibility"}],"components":[component],"grant":{"steps":256,"work":1000,"memoryBytes":256<<20}});
+    let design=execute_cancelable(&q,&stop()).unwrap();
+    q["operation"]=json!("cognition.engineering.product.construct");q["ownerApprovedDesign"]=json!(true);q["designDigest"]=design["designDigest"].clone();
+    for iteration in 0..800{
+        let r=execute_cancelable(&q,&stop()).unwrap();
+        if iteration%10==0{eprintln!("subsequence trial {iteration}: {} {} {:?}",r["progress"],r["blocker"],r["checkpoint"]["state"]["rejections"].as_array().and_then(|v|v.last()));}
+        if r["complete"]==true{
+            assert_eq!(r["state"],"new-components-independently-assessed","{r}");
+            let component=&r["completedComponents"][0];let source=component["source"]["source"].as_str().unwrap();
+            assert!(source.contains(".filter")&&source.contains('%')&&source.contains("List<Int>"),"{source}");
+            assert_eq!(component["referenceAdmission"]["elementSeedOutcome"],"seed");assert!(component["referenceAdmission"]["elementSeedAttempts"].as_u64().unwrap()>0);
+            assert_eq!(r["finalAssessments"][0]["relinkedSourceReceipt"]["passed"],true);
+            return;
+        }q["checkpoint"]=r["checkpoint"].clone();
+    }panic!("original subsequence scoped synthesis did not settle");
+}

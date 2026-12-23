@@ -1,0 +1,63 @@
+{
+  "externalModel": false,
+  "fitAcquiredPhrases": 12015,
+  "fitOriginalPositiveSpans": 28310,
+  "held": {
+    "admitted": 1213,
+    "alpha": 1.0,
+    "correct": 1072,
+    "f1": 0.5436105476673428,
+    "logitThreshold": 0.4,
+    "minimumFitPositives": 1,
+    "originalPositiveSpans": 2731,
+    "precision": 0.8837592745259687,
+    "recall": 0.3925302087147565
+  },
+  "heldBaseline": {
+    "admitted": 1621,
+    "alpha": 0,
+    "correct": 1139,
+    "f1": 0.5234375,
+    "logitThreshold": 0,
+    "minimumFitPositives": 0,
+    "originalPositiveSpans": 2731,
+    "precision": 0.702652683528686,
+    "recall": 0.4170633467594288
+  },
+  "heldParametersUpdated": false,
+  "lexicalArchiveSha256": "126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+  "modelBytes": 804756,
+  "modelFeatures": 17511,
+  "modelKeyEncoding": "sha256-prefix128-utf8",
+  "modelPacking": "APB1 sorted fixed-width phrase and feature tables",
+  "modelPhrases": 12015,
+  "modelSha256": "92eefeb7fc195d3317790811faa22755941927c7eb1ac3572298e4af2bc18f49",
+  "qualified": true,
+  "rawTextRedistributed": false,
+  "schema": "asterion.control.original-phrase-boundary-assessment/1",
+  "selection": {
+    "admitted": 1151,
+    "alpha": 1.0,
+    "correct": 1011,
+    "f1": 0.5406417112299465,
+    "logitThreshold": 0.4,
+    "minimumFitPositives": 1,
+    "originalPositiveSpans": 2589,
+    "precision": 0.8783666377063423,
+    "recall": 0.3904982618771727
+  },
+  "selectionBaseline": {
+    "admitted": 1563,
+    "alpha": 0,
+    "correct": 1090,
+    "f1": 0.5250481695568401,
+    "logitThreshold": 0,
+    "minimumFitPositives": 0,
+    "originalPositiveSpans": 2589,
+    "precision": 0.6973768394113884,
+    "recall": 0.42101197373503285
+  },
+  "sourceArchiveSha256": "9315f7bbd0515b7e75dc51c915ab05da736346968d4466f9e93bba9f1eaf5cac",
+  "sourceLexicalPhrases": 52878,
+  "sourcePartitionSha256": "786e028e4c36dc477ae045a2c2b7b73021fe75fd6e5f35f7929a715fe8b2c94e"
+}

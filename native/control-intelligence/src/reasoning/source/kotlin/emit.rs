@@ -13,6 +13,17 @@ fn wrapped(node:&Value)->Option<&Value>{
     if value["op"]!="integer"||value["operator"]!="rem"{return None;}let args=value["args"].as_array()?;if args.len()!=2{return None;}
     let inner=&args[0];if wrap_int(inner.clone(),id)!=*node{return None;}Some(inner)
 }
+/// Invert only the exact signed Kotlin remainder lowering. Native rem is
+/// Euclidean and is not generally equivalent to JVM %, so recognize the
+/// two eager bindings and original truncating division structure exactly.
+fn remainder_parts(node:&Value)->Option<(&Value,&Value)>{
+    if node["op"]!="let"{return None;}
+    let bindings=node["bindings"].as_array()?;if bindings.len()!=2{return None;}
+    let a=bindings[0]["name"].as_str()?;let b=bindings[1]["name"].as_str()?;if a==b{return None;}
+    let av=json!({"op":"var","name":a});let bv=json!({"op":"var","name":b});
+    if node["body"]!=int("sub",av.clone(),int("mul",int("div",av,bv.clone()),bv)){return None;}
+    Some((&bindings[0]["value"],&bindings[1]["value"]))
+}
 fn elvis_parts(node:&Value)->Option<(&Value,&Value)>{
     if node["op"]!="let"{return None;}let bindings=node["bindings"].as_array()?;if bindings.len()!=1{return None;}
     let id=bindings[0]["name"].as_str()?;let body=&node["body"];let var=json!({"op":"var","name":id});
@@ -74,6 +85,8 @@ impl Emitter<'_>{
     fn expr(&mut self,node:&Value,env:&BTreeMap<String,Rendered>,depth:usize)->Result<Rendered,String>{
         if depth>=256{return Err("E_RESOURCE: Kotlin source reconstruction stack admission".into());}
         if let Some(inner)=wrapped(node){return self.integer(inner,env,depth+1);}
+        if let Some((a,b))=remainder_parts(node){let left=self.expr(a,env,depth+1)?.expect(Ty::Int)?;let right=self.expr(b,env,depth+1)?.expect(Ty::Int)?;
+            return Ok(Rendered{ty:Ty::Int,text:format!("({left} % {right})")});}
         if let Some((a,b))=elvis_parts(node){let left=self.expr(a,env,depth+1)?;let right=self.expr(b,env,depth+1)?;
             let ty=if left.ty==Ty::Null{right.ty.clone()}else{left.ty.nonnull().ok_or(UNSUPPORTED)?.join(&right.ty).ok_or("E_TYPE: Kotlin reconstructed Elvis operands differ")?};
             return Ok(Rendered{ty,text:format!("({} ?: {})",left.text,right.text)});}
@@ -141,7 +154,7 @@ impl Emitter<'_>{
     }
     fn sequence_value(&mut self,node:&Value,mut env:BTreeMap<String,Rendered>,out:&mut String,depth:usize)->Result<Rendered,String>{
         if depth>=256{return Err("E_RESOURCE: Kotlin reconstruction lexical stack admission".into());}
-        if node["op"]=="let"&&wrapped(node).is_none()&&elvis_parts(node).is_none(){self.bindings(node,&mut env,out,depth)?;return self.sequence_value(&node["body"],env,out,depth+1);}
+        if node["op"]=="let"&&wrapped(node).is_none()&&remainder_parts(node).is_none()&&elvis_parts(node).is_none(){self.bindings(node,&mut env,out,depth)?;return self.sequence_value(&node["body"],env,out,depth+1);}
         self.expr(node,&env,depth+1)
     }
     fn bindings(&mut self,node:&Value,env:&mut BTreeMap<String,Rendered>,out:&mut String,depth:usize)->Result<(),String>{
@@ -150,7 +163,7 @@ impl Emitter<'_>{
     fn sequence(&mut self,node:&Value,env:BTreeMap<String,Rendered>,out:&mut String,return_required:bool,depth:usize)->Result<Ty,String>{
         let v=self.sequence_value(node,env,out,depth+1)?;if return_required{out.push_str("return ");}out.push_str(&v.text);Ok(v.ty)
     }
-    fn branch(&mut self,node:&Value,env:BTreeMap<String,Rendered>,depth:usize)->Result<Rendered,String>{if node["op"]=="let"&&wrapped(node).is_none()&&elvis_parts(node).is_none(){let mut text=String::from("{ ");let ty=self.sequence(node,env,&mut text,false,depth+1)?;text.push_str(" }");Ok(Rendered{ty,text})}else{self.expr(node,&env,depth+1)}}
+    fn branch(&mut self,node:&Value,env:BTreeMap<String,Rendered>,depth:usize)->Result<Rendered,String>{if node["op"]=="let"&&wrapped(node).is_none()&&remainder_parts(node).is_none()&&elvis_parts(node).is_none(){let mut text=String::from("{ ");let ty=self.sequence(node,env,&mut text,false,depth+1)?;text.push_str(" }");Ok(Rendered{ty,text})}else{self.expr(node,&env,depth+1)}}
 }
 pub(crate) fn emit(binding:&Value,source:&str,program_value:&Value,original:&Value,entry:&Value)->Result<Value,String>{
     let sha=asterion_store::persistence::hash(source.as_bytes());if binding["sourceSha256"]!=sha{return Err("E_REVISION: original Kotlin source changed before reconstruction".into());}
@@ -176,7 +189,7 @@ pub(crate) fn emit(binding:&Value,source:&str,program_value:&Value,original:&Val
             root=&function["body"];
         }
     }
-    let mut body=String::new();let ty=if binding["expressionBody"]==true&&!(root["op"]=="let"&&wrapped(root).is_none()&&elvis_parts(root).is_none()){
+    let mut body=String::new();let ty=if binding["expressionBody"]==true&&!(root["op"]=="let"&&wrapped(root).is_none()&&remainder_parts(root).is_none()&&elvis_parts(root).is_none()){
         let value=emitter.expr(root,&root_env,0)?;body.push_str("= ");body.push_str(&value.text);value.ty
     }else{
         if binding["expressionBody"]==true&&binding["explicitReturnType"]==false{body.push_str(": ");body.push_str(&result.name());body.push(' ');}
