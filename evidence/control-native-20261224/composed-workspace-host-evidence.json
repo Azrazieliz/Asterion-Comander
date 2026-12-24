@@ -1,0 +1,72 @@
+{
+  "schema": "asterion.control.composed-workspace-evidence/1",
+  "originalObjective": "Create a dependency graph. Each station has fee and inputs. Derive price as fee plus sum of price over inputs with empty zero. Reject missing references and cyclic dependencies. Recompute affected stations after changes. Retain state across restarts. Then create a dependency graph. Each order has price and inputs. Derive total as price plus maximum of total over inputs with empty zero. Reject missing references and cyclic dependencies. Recompute affected orders after changes. Retain state across restarts. Then create a dependency graph. Each account has total and inputs. Derive balance as total minus sum of balance over inputs with empty zero. Reject missing references and cyclic dependencies. Recompute affected accounts after changes. Retain state across restarts.",
+  "nativeState": "native-composite-mechanism-source-proposed",
+  "inferredStages": 3,
+  "inferredEdges": [
+    {
+      "basis": "exact matching source-observed port name and compatible value shape",
+      "from": "stage1",
+      "inputField": "local",
+      "outputPath": "",
+      "sourceSemanticInputPort": "price",
+      "to": "stage2"
+    },
+    {
+      "basis": "exact matching source-observed port name and compatible value shape",
+      "from": "stage2",
+      "inputField": "local",
+      "outputPath": "",
+      "sourceSemanticInputPort": "total",
+      "to": "stage3"
+    }
+  ],
+  "nativeStageCaseCount": 8,
+  "nativeStageProgramsSourceDerived": true,
+  "manualReusableWorkspaceInfrastructure": true,
+  "nativeGeneratedFiles": {
+    "composition_contract.js": "585aad92d4390ec5b3c50af3dad3040742fa58254d43c4d3a849f16000d3a8cd",
+    "composition_workspace.html": "5a73245753c08e82c6b801951ea8875871fdf7ca8d4f0748261a50ecf428430d",
+    "composition_workspace.css": "5c492584dc67810c67cfee009eaab4d6201314d56521bafa94b1984332874b6e",
+    "composition_workspace.js": "6a5d5fda341920bdcb5f5e55b9a258206d27bcf532e61e337ee6e98c8c393452",
+    "composition_worker.js": "6f11bc23dcabcf37964af0f021b83f116b93c83c43abe3b8552626bddc0d5329"
+  },
+  "nativeAndroidSource": {
+    "AndroidManifest.xml": "829fa51213211a973273e4597c238d525cdbdfb39e2a0476b68011770cde3dbf",
+    "src/com/asterion/generated/composition/c1dde4842a8e7/CompositionActivity.java": "9b2a42b73f70dc732f7f2596acf91c55b3500e5995541ec58f9c284d37a270c4",
+    "assets/composition_contract.js": "585aad92d4390ec5b3c50af3dad3040742fa58254d43c4d3a849f16000d3a8cd",
+    "assets/composition_workspace.html": "5a73245753c08e82c6b801951ea8875871fdf7ca8d4f0748261a50ecf428430d",
+    "assets/composition_workspace.css": "5c492584dc67810c67cfee009eaab4d6201314d56521bafa94b1984332874b6e",
+    "assets/composition_workspace.js": "6a5d5fda341920bdcb5f5e55b9a258206d27bcf532e61e337ee6e98c8c393452",
+    "assets/composition_worker.js": "6f11bc23dcabcf37964af0f021b83f116b93c83c43abe3b8552626bddc0d5329"
+  },
+  "actualIndependentExecution": {
+    "browser": {
+      "actualRendered": true,
+      "exactIndependentStageOutputs": true,
+      "inferredBindingsRendered": 2,
+      "actualIncrementalReuse": 2,
+      "failedRevisionPreservedPriorOutputs": true,
+      "actualRestartRecomputedAndVerified": true,
+      "mobileNoHorizontalOverflow": true,
+      "screenshots": {
+        "desktop": "8b22b3e4ea1c5a8a62c91fd9a56dcd5de063c66e7f9642787aa994c2ccebbc60",
+        "mobile": "7e3ded4aa6f773aca436798d415c73abe66bfda26be42015a581ce7f273fdd22"
+      }
+    },
+    "android": {
+      "actualCompiled": true,
+      "actualAssembled": true,
+      "unsigned": true,
+      "actualOwnerDeviceExecution": false,
+      "permissions": [],
+      "sha256": "c74293488d29c6de4cb810cc958d609584f65e8d86377ebe472ab41c6492eabb",
+      "bytes": 11329
+    }
+  },
+  "sourceScope": "A linked computation workspace, not a fully general application design or complete individual graph management UI.",
+  "independentInterfaceInventionQualified": false,
+  "originalRequirementNotFullyQualified": true,
+  "ownerHandsetQualified": false,
+  "publicationAuthorized": false
+}

@@ -15,6 +15,37 @@ fn ptr(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
 fn rec(fields:BTreeMap<String,Value>)->Value{json!({"op":"record","fields":fields})}
 fn bind(name:&str,value:Value,body:Value)->Value{json!({"op":"let","bindings":[{"name":name,"value":value}],"body":body})}
 fn file(path:String,source:String,lang:&str)->Value{json!({"path":path,"sha256":asterion_store::persistence::hash(source.as_bytes()),"source":source,"language":lang})}
+/// Derive an application-facing topology from inferred source ports, not a
+/// human-supplied screen or a fixed domain/action vocabulary. The generic
+/// workspace substrate executes the exact independently generated programs.
+fn composition_interface(graph:&Value,components:&[Value],fingerprint:&str,original:&str,first_case:&Value)->Result<Value,String>{
+ let mut stages=graph["stages"].as_array().ok_or("E_COMPOSE: interface stages")?.clone();
+ let mut solvers=String::from("const COMPOSITION_SOLVERS = Object.freeze({\n");
+ let mut labels=vec![];let mut initial=BTreeMap::<String,String>::new();
+ for (i,(stage,c)) in stages.iter_mut().zip(components).enumerate(){
+  let id=stage["id"].as_str().ok_or("E_COMPOSE: interface stage id")?.to_owned();
+  let label=c["contract"]["entity"].as_str().map(|name|format!("{} · {}",name,c["contract"]["resultField"].as_str().unwrap_or("output"))).unwrap_or_else(||stage["outputPorts"].as_array().into_iter().flatten().filter_map(|p|p["name"].as_str()).collect::<Vec<_>>().join(" · "));
+  let label=if label.is_empty(){format!("Stage {}",i+1)}else{label};
+  stage["label"]=json!(label);labels.push(label);
+  if let Some(ports)=stage["ports"].as_array_mut(){for port in ports{
+   if port["field"]=="local"&&c["contract"]["localField"].is_string(){port["sourceSemanticInputPort"]=c["contract"]["localField"].clone();}
+   if port["field"]=="dependencyValues"&&c["contract"]["dependencyField"].is_string(){port["sourceSemanticInputPort"]=c["contract"]["dependencyField"].clone();}
+   if let Some(path)=port["externalInput"].as_str(){let sample=first_case.pointer(path).ok_or("E_COMPOSE: observed initial value missing")?;initial.insert(path.into(),sample.to_string());}
+  }}
+  let compiled=super::mechanism_javascript::compile_exact_i64_script(&c["program"])?;
+  solvers.push_str(&format!("{id:?}:(()=>{{{compiled}\nreturn solve;}})(),\n"));
+ }
+ solvers.push_str("});\n");
+ let title=labels.first().zip(labels.last()).map(|(a,b)|format!("{a} → {b}")).unwrap_or_else(||"Connected project".into());
+ let config=json!({"digest":fingerprint,"title":title,"originalObjective":original,"stages":stages,"edges":graph["edges"],"initialInputs":initial});
+ let package=format!("com.asterion.generated.composition.c{}",&fingerprint[..12]);
+ let config_file=file("composition_contract.js".into(),format!("const COMPOSITION = Object.freeze({});\n{}",serde_json::to_string(&config).map_err(|e|e.to_string())?,solvers),"javascript");
+ let assets=vec![config_file,file("composition_workspace.html".into(),include_str!("composition_workspace.html").into(),"html"),file("composition_workspace.css".into(),include_str!("composition_workspace.css").into(),"css"),file("composition_workspace.js".into(),include_str!("composition_workspace.js").into(),"javascript"),file("composition_worker.js".into(),include_str!("composition_worker.js").into(),"javascript")];
+ let wrapper=include_str!("graph_workspace_activity.java").replace("__PACKAGE__",&package).replace("GraphActivity","CompositionActivity").replace("graph.control.invalid","composition.control.invalid").replace("graph_workspace_worker.js","composition_worker.js").replace("graph_workspace","composition_workspace").replace("graph_contract","composition_contract");
+ let mut android=vec![file("AndroidManifest.xml".into(),format!(r#"<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{package}" android:versionCode="1" android:versionName="1.0"><uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/><application android:label="Connected project" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar"><activity android:name=".CompositionActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application></manifest>"#),"xml"),file(format!("src/{}/CompositionActivity.java",package.replace('.',"/")),wrapper,"java")];
+ for asset in &assets{android.push(file(format!("assets/{}",asset["path"].as_str().unwrap()),asset["source"].as_str().unwrap().into(),asset["language"].as_str().unwrap()));}
+ Ok(json!({"schema":"asterion.control.composed-workspace-interface/1","originalMechanismDigest":fingerprint,"config":config,"plan":{"informationStructure":"inferred connected stage topology","inputs":"editable external source ports only","linkedValues":"display inferred connections","outputs":"stage-specific source roles","execution":"exact independently lowered worker programs and incremental semantic input reuse","persistence":"atomic staged local revision; verify computed outputs on reopening","originalUseCaseInferred":true},"generatedFiles":assets,"androidCandidate":{"package":package,"generatedFiles":android,"permissions":[],"apkAssembled":false,"androidDeviceExecuted":false},"provenance":{"originalStageRolesInferred":true,"genericWorkspaceInfrastructureManuallyImplemented":true,"eachStageProgramIndependentlyLowered":true,"independentInterfaceInventionQualified":false,"browserExecutionObserved":false},"publicationAuthorized":false,"objectiveComplete":false}))
+}
 fn tag(v:&Value)->String{match v{
  Value::Null=>"null".into(),Value::Bool(_)=>"boolean".into(),Value::String(_)=>"text".into(),
  Value::Number(n)=>if n.is_i64()||n.is_u64(){"integer".into()}else{"number".into()},
@@ -313,9 +344,10 @@ pub(super) fn construct(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   let mut files=vec![file("composition.py".into(),py,"python"),file(format!("{class}.java"),java,"java")];
   let components=state["components"].as_array().unwrap();let durable=components.iter().any(|c|c["contract"]["durableRequested"]==true||c["contract"]["executionArchitecture"]["persistent"]==true);
   let project=if durable{let (project_files,manifest)=durable_project(&state["graph"],components,&fingerprint)?;files.extend(project_files);manifest}else{Value::Null};
+  let interface_candidate=if let Some(row)=state["receipts"].as_array().and_then(|v|v.first()){match composition_interface(&state["graph"],components,&fingerprint,&original,&json!({"problem":row["input"]})){Ok(v)=>v,Err(e)=>json!({"state":"composition-interface-unresolved","reason":e,"publicationAuthorized":false})}}else{Value::Null};
   Ok(json!({"schema":SCHEMA,"state":"native-composite-mechanism-source-proposed","complete":true,"objectiveComplete":false,"originalObjective":original,"sourceRoot":source,
    "contract":contract,"program":program,"mechanismDigest":fingerprint,"architecture":state["graph"],"prospectiveEvaluation":state["receipts"],
-   "generatedFiles":files,"durableProject":project,
+   "generatedFiles":files,"durableProject":project,"interfaceCandidate":interface_candidate,
    "provenance":{"arbitraryOwnedSourceProgramsLinked":true,"sourceObservedPortsInferred":true,"predefinedApplicationFrameworkUsed":false,
    "independentProductQualificationEstablished":false,"hostExecutionObserved":false,"externalModel":false},"publicationAuthorized":false,"externalEffectsAuthorized":false,"generalEngineeringQualified":false}))
  }
