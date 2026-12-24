@@ -1,0 +1,12 @@
+{
+ "schema":"asterion.control.native-event-proposition-independent-assessment/1",
+ "sourceCommit":"0c793035",
+ "procedure":"freeze native fragment before reading new crowdsourced data, assess all eligible original source rows, preserve unresolved outcomes, report coverage and precision separately",
+ "freshOriginalSource":"https://raw.githubusercontent.com/verypluming/MED/master/MED.tsv",
+ "sourceLicense":"CC BY-SA 4.0; only original crowdsourced subset, no redistribution; Yanaka et al. BlackboxNLP 2019",
+ "freshSourceSelection":"only genre starting crowd, exclude exact premise groups of prior original source fit and held corpora; map explicit entailment versus non-entailment; no threshold tuning",
+ "historicalRegressionSource":"original SICK official held previously assessed for native neural transfer",
+ "independentAuthoredProbeRole":"explicit event projection, participant direction, negation, quantifier and modal scope; unresolved is not a correct classifier decision",
+ "nativeCandidateActivated":false,
+ "externalModel":false
+}

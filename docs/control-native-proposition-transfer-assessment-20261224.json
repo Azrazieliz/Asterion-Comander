@@ -1,0 +1,54 @@
+{
+  "binarySha256": "34b5807d68b18ee48cee2d12a49bf2deb920e13956d3a0fe474d2911e0beadd7",
+  "externalModel": false,
+  "freshCrowdMED": {
+    "actualRowsSha256": "7426320cc89ccfea995279c410913d544e9d9a2ae0eecb82bb092bac97acdf25",
+    "correctResolved": 1,
+    "falseResolved": 0,
+    "resolved": 1,
+    "rows": 4068,
+    "ruleCounts": {
+      "positive-event-locative-constraint-projection": 1
+    },
+    "unresolved": 4067
+  },
+  "freshSource": {
+    "excludedExactPriorPremiseRows": 0,
+    "freshRowsSha256": "793f48d7aa82d65378f30e89ba0d4386e2a83b2c1fa1e9218ce9228a454d10a9",
+    "labels": {
+      "entailment": 2194,
+      "neutral": 1874
+    },
+    "originalSha256": "644d4ffc16fffabb42ab3b7b087074794cefe4c434c7f852b998f209f295d74a",
+    "priorPremiseGroups": 84849,
+    "rows": 4068
+  },
+  "generalLanguageQualified": false,
+  "historicalSICK": {
+    "actualRowsSha256": "945f90fbdbd2df0c028d3234ed80ba75b40bf9ac5c7b7113de2a15946b13316e",
+    "correctResolved": 5,
+    "falseResolved": 0,
+    "resolved": 5,
+    "rows": 4901,
+    "ruleCounts": {
+      "positive-event-locative-constraint-projection": 5
+    },
+    "unresolved": 4896
+  },
+  "independentlyAuthoredRawText": {
+    "actualRowsSha256": "60a6e08e92e508051ecc7e74962c144790cac57cdd8d79c3cff82f69b75a88b2",
+    "correctResolved": 6,
+    "falseResolved": 0,
+    "resolved": 6,
+    "rows": 16,
+    "ruleCounts": {
+      "positive-event-locative-constraint-projection": 2,
+      "same-explicit-named-participant-opposite-event-polarity": 3,
+      "same-projected-event": 1
+    },
+    "unresolved": 10
+  },
+  "nativeCandidateActivated": false,
+  "planSha256": "9ec62878ea2c899dd6fb8aa9181813b0f433b4d90522123dbcdd0baf33631198",
+  "schema": "asterion.control.native-proposition-pair-assessment/1"
+}
