@@ -439,6 +439,21 @@ final class ControlReviewedEvidence {
                         .put(row.getDouble("visualSimilarity")).put(row.opt("objectiveTextSimilarity")).put(analogues.getString("modelSha256"))).put("negative",false))
                 .put("epistemic","hypothesis").put("sources",new JSONArray().put(root)));
         }
+        JSONObject concepts=analogues.optJSONObject("currentImageConceptHypotheses");
+        if(concepts!=null){
+            if(!"asterion.control.owned-current-image-concept-hypotheses/1".equals(concepts.opt("schema"))||
+                !Boolean.FALSE.equals(concepts.opt("verifiedSceneTruthEstablished"))||!Boolean.FALSE.equals(concepts.opt("objectLocalizationEstablished")))
+                throw new SecurityException("visual_concept_epistemic_scope");
+            JSONArray ranked=concepts.getJSONArray("conceptHypotheses");
+            for(int i=0;i<ranked.length();i++){
+                JSONObject row=ranked.getJSONObject(i);
+                facts.put(new JSONObject().put("id",root+":visual-current-concept:"+row.getString("sourceClassId"))
+                    .put("atom",new JSONObject().put("predicate","image_current_concept_hypothesis")
+                        .put("arguments",new JSONArray().put(root).put(row.getString("sourceClassId")).put(row.getString("label"))
+                            .put(row.getDouble("learnedPositiveScore")).put(row.opt("objectiveTextSimilarity")).put(concepts.getString("conceptHeadSha256"))).put("negative",false))
+                    .put("epistemic","hypothesis").put("sources",new JSONArray().put(root)));
+            }
+        }
         imageSummary+="\n\n"+ControlVisualNarrativeEvidence.summary(analogues);
     }
     /** Fork only temporary inert evidence. Failed local expansion leaves

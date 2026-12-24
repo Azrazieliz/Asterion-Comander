@@ -43,7 +43,7 @@ final class ControlVisualNarrativeEvidence {
         try{
             JSONArray pixels=new JSONArray();for(byte b:scaled)pixels.put(b&255);
             JSONObject request=new JSONObject().put("operation","cognition.vision.source_analogues").put("rgb96",pixels)
-                .put("objective",objective==null?"":objective).put("presentationCount",3).put("grant",new JSONObject().put("memoryBytes",64L<<20));
+                .put("objective",objective==null?"":objective).put("presentationCount",3).put("includeCurrentConceptHypotheses",true).put("grant",new JSONObject().put("memoryBytes",64L<<20));
             JSONObject result=NativeControlKernel.call(request);check(cancelled);
             if(!"asterion.control.owned-visual-source-analogues/1".equals(result.opt("schema"))||!"ranked".equals(result.opt("state"))||
                 !Boolean.FALSE.equals(result.opt("externalModel"))||!Boolean.FALSE.equals(result.opt("visualDescriptionVerified"))||
@@ -57,6 +57,15 @@ final class ControlVisualNarrativeEvidence {
             JSONObject row=rows.getJSONObject(i);
             text.append("\n• ").append(row.getString("sourceNarrative")).append(" [source image ").append(row.getString("sourceImageId")).append("]");
         }
-        return text.append("\nSource: Localized Narratives, CC BY 4.0. Similarity indicates a learned comparison, not recognition certainty.").toString();
+        text.append("\nSource: Localized Narratives, CC BY 4.0. Similarity indicates a learned comparison, not recognition certainty.");
+        JSONObject concepts=result.optJSONObject("currentImageConceptHypotheses");
+        if(concepts!=null){
+            if(!"asterion.control.owned-current-image-concept-hypotheses/1".equals(concepts.opt("schema"))||!Boolean.FALSE.equals(concepts.opt("verifiedSceneTruthEstablished")))throw new SecurityException("visual_concept_hypothesis_scope");
+            JSONArray ranked=concepts.getJSONArray("conceptHypotheses");
+            text.append("\n\nPhoto-trained current-image concept hypotheses, not confirmed object identities:");
+            for(int i=0;i<Math.min(5,ranked.length());i++){JSONObject row=ranked.getJSONObject(i);text.append("\n• ").append(row.getString("label")).append(" · image score ").append(String.format(java.util.Locale.ROOT,"%.2f",row.getDouble("learnedPositiveScore")));if(!row.isNull("objectiveTextSimilarity"))text.append(" · objective similarity ").append(String.format(java.util.Locale.ROOT,"%.2f",row.getDouble("objectiveTextSimilarity")));}
+            text.append("\nScores represent distinct learned visual and language evidence, not verified relevance or calibrated probabilities.");
+        }
+        return text.toString();
     }
 }

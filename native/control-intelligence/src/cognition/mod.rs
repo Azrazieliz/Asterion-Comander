@@ -31,6 +31,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op.starts_with("cognition.program."){return continuation::execute_cancelable(request,cancel);}
     if op=="cognition.vision.narrative_rank"{return vision_narrative::execute_cancelable(request,cancel);}
     if op=="cognition.vision.source_analogues"{return vision_narrative::analogue_query(request,cancel);}
+    if op=="cognition.vision.concept_hypotheses"{return vision_narrative::concept_query(request,cancel);}
     if op.starts_with("cognition.vision."){return vision::execute_cancelable(request,cancel);}
     if op=="cognition.language.context_reference"{return context_reference::execute_cancelable(request,cancel);}
     if op=="cognition.language.context_copy_edit"{return context_copy_edit::execute_cancelable(request,cancel);}

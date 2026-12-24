@@ -137,5 +137,74 @@ pub fn analogue_query(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let mut row=bank.rows[i].clone();row["visualSimilarity"]=json!(similarity);row["objectiveTextSimilarity"]=json!(relevance);
   row["currentSceneTruthEstablished"]=json!(false);row
  }).collect::<Vec<_>>();
- Ok(json!({"schema":"asterion.control.owned-visual-source-analogues/1","state":"ranked","rasterSha256":sha(&rgb),"sourceAnalogueCandidates":rows,"allPrototypeCount":scores.len(),"objectiveComparedSeparately":q["objective"].as_str().is_some_and(|s|!s.trim().is_empty()),"modelSha256":m.manifest["packedModelSha256"],"prototypeBankSha256":bank.assessment["packedVectorsSha256"],"prototypeAssessment":bank.assessment["metrics"],"originalSource":bank.assessment["originalNarrativesSource"],"sourceLicense":"CC BY 4.0","sourceNarrativesDescribeDifferentOriginalImages":true,"visualDescriptionVerified":false,"generalVisualQualified":false,"externalModel":false}))
+ let mut result=json!({"schema":"asterion.control.owned-visual-source-analogues/1","state":"ranked","rasterSha256":sha(&rgb),"sourceAnalogueCandidates":rows,"allPrototypeCount":scores.len(),"objectiveComparedSeparately":q["objective"].as_str().is_some_and(|s|!s.trim().is_empty()),"modelSha256":m.manifest["packedModelSha256"],"prototypeBankSha256":bank.assessment["packedVectorsSha256"],"prototypeAssessment":bank.assessment["metrics"],"originalSource":bank.assessment["originalNarrativesSource"],"sourceLicense":"CC BY 4.0","sourceNarrativesDescribeDifferentOriginalImages":true,"visualDescriptionVerified":false,"generalVisualQualified":false,"externalModel":false});
+ if q["includeCurrentConceptHypotheses"]==true{result["currentImageConceptHypotheses"]=concepts_from_embedding(&image,q["objective"].as_str(),memory,c)?;}
+ Ok(result)
+}
+
+// Owned concept head fitted on actual human-verified source labels. This
+// is a different mechanism from analogous photo retrieval: a current-image
+// score, with unknown training labels excluded rather than treated negative.
+const CONCEPT_PACKED:&[u8]=include_bytes!("../../assets/visual/original-visual-concept-head.f32");
+const CONCEPT_ASSESSMENT:&str=include_str!("../../assets/visual/original-visual-concept-head-assessment.json");
+struct Concepts{weights:Vec<f32>,ids:Vec<String>,names:Vec<String>,assessment:Value}
+static CONCEPTS:OnceLock<Result<Concepts,String>>=OnceLock::new();
+fn concept_model(memory:u64,m:&Model)->Result<&'static Concepts,String>{
+ let need=(CONCEPT_PACKED.len()as u64).saturating_mul(2).saturating_add(CONCEPT_ASSESSMENT.len()as u64*5).saturating_add(5<<20);
+ if memory<need{return Err(format!("E_RESOURCE: native original concept head requires {need} bytes"));}
+ CONCEPTS.get_or_init(||{
+  let a:Value=serde_json::from_str(CONCEPT_ASSESSMENT).map_err(|e|e.to_string())?;
+  if a["schema"]!="asterion.control.owned-visual-concept-head/1"||a["weightsSha256"]!=sha(CONCEPT_PACKED)||a["originalFittedEncoderSha256"]!=m.assessment["modelSha256"]||a["originalSourceManifestSha256"]!=m.assessment["sourceManifestSha256"]||a["mode"]!="embedding"||a["featureCount"]!=EMBED||a["unknownLabelIgnored"]!=true||a["externalModel"]!=false||a["heldParametersUpdated"]!=false||a["heldOpenedAfterSelectionFrozen"]!=true||a["qualifiedVisualConceptRanking"]!=true{return Err("E_INTEGRITY: original concept head source and scope".into());}
+  let ids:Vec<String>=serde_json::from_value(a["sourceClassIds"].clone()).map_err(|_|"E_INTEGRITY: original concept class IDs")?;
+  let names:Vec<String>=serde_json::from_value(a["sourceClassNames"].clone()).map_err(|_|"E_INTEGRITY: original concept class names")?;
+  if ids.is_empty()||ids.len()!=names.len()||ids.iter().collect::<std::collections::BTreeSet<_>>().len()!=ids.len()||CONCEPT_PACKED.len()!=(EMBED+1)*ids.len()*4{return Err("E_INTEGRITY: original concept tensor dimensions".into());}
+  let weights=CONCEPT_PACKED.chunks_exact(4).map(|p|f32::from_le_bytes(p.try_into().unwrap())).collect::<Vec<_>>();if weights.iter().any(|v|!v.is_finite()){return Err("E_INTEGRITY: nonfinite concept head weights".into());}
+  Ok(Concepts{weights,ids,names,assessment:a})
+ }).as_ref().map_err(Clone::clone)
+}
+fn logits_from_embedding(image:&[f32],head:&Concepts,c:&AtomicBool)->Result<Vec<f32>,String>{
+ if image.len()!=EMBED||image.iter().any(|v|!v.is_finite()){return Err("E_VISUAL_INPUT: original own visual embedding".into());}
+ check(c)?;let k=head.ids.len();let mut logits=head.weights[EMBED*k..].to_vec();
+ for(i,&v)in image.iter().enumerate(){for(j,score)in logits.iter_mut().enumerate(){*score+=v*head.weights[i*k+j];}}
+ Ok(logits)
+}
+pub fn concept_logits(rgb:&[u8],memory:u64,c:&AtomicBool)->Result<Vec<f32>,String>{
+ let m=model(memory)?;let head=concept_model(memory,m)?;let image=raster_embedding(rgb,m,c)?;logits_from_embedding(&image,head,c)
+}
+fn concepts_from_embedding(image:&[f32],objective:Option<&str>,memory:u64,c:&AtomicBool)->Result<Value,String>{
+ let m=model(memory)?;let head=concept_model(memory,m)?;let logits=logits_from_embedding(image,head,c)?;
+ let objective=objective.filter(|v|!v.trim().is_empty()).map(|v|text_embedding(v,m,c)).transpose()?;
+ let mut relevance=vec![];
+ for name in &head.names{check(c)?;relevance.push(if let Some(query)=&objective{let candidate=text_embedding(name,m,c)?;Some(query.iter().zip(candidate).map(|(&a,b)|a*b).sum::<f32>())}else{None});}
+ // Maintain separate visual and language scores. Pareto layers express a
+ // joint ordering without fabricating a calibrated scalar relevance model.
+ let mut layers=vec![0usize;logits.len()];
+ if objective.is_some(){
+  let mut remaining=(0..logits.len()).collect::<std::collections::BTreeSet<_>>();let mut rank=0;
+  while !remaining.is_empty(){
+   check(c)?;let front=remaining.iter().filter(|&&i|!remaining.iter().any(|&j|j!=i&&logits[j]>=logits[i]&&relevance[j].unwrap()>=relevance[i].unwrap()&&(logits[j]>logits[i]||relevance[j].unwrap()>relevance[i].unwrap()))).copied().collect::<Vec<_>>();
+   if front.is_empty(){return Err("E_INVARIANT: original visual relevance ordering".into());}for i in front{layers[i]=rank;remaining.remove(&i);}rank+=1;
+  }
+ }
+ let mut indices=(0..logits.len()).collect::<Vec<_>>();
+ indices.sort_by(|&a,&b|layers[a].cmp(&layers[b]).then(logits[b].total_cmp(&logits[a])).then(a.cmp(&b)));
+ let rows=indices.into_iter().map(|i|json!({"classIndex":i,"sourceClassId":head.ids[i],"label":head.names[i],"visualLogit":logits[i],"learnedPositiveScore":1./(1.+(-logits[i]).exp()),"objectiveTextSimilarity":relevance[i],"jointParetoLayer":if objective.is_some(){Some(layers[i])}else{None},"currentSceneTruthEstablished":false})).collect::<Vec<_>>();
+ Ok(json!({"schema":"asterion.control.owned-current-image-concept-hypotheses/1","state":"ranked","allSourceConceptCount":head.ids.len(),"conceptHypotheses":rows,"objectiveComparedSeparately":objective.is_some(),"sourceDomain":"original-photo-verified-labels","objectiveOrdering":"nondominated layers; separate learned visual and text similarity scores","originalEncoderSha256":m.manifest["packedModelSha256"],"conceptHeadSha256":head.assessment["weightsSha256"],"heldMetrics":{"knownLabelPairs":head.assessment["held"]["verifiedLabelPairs"],"knownClasses":head.assessment["held"]["verifiedClasses"],"macroAuc":head.assessment["held"]["macroRocAuc"],"macroAveragePrecision":head.assessment["held"]["macroAveragePrecision"]},"unknownLabelsTreatedAsNegative":false,"verifiedSceneTruthEstablished":false,"objectLocalizationEstablished":false,"generalVisualQualified":false,"externalModel":false}))
+}
+pub fn concept_query(q:&Value,c:&AtomicBool)->Result<Value,String>{
+ let rgb:Vec<u8>=serde_json::from_value(q["rgb96"].clone()).map_err(|_|"E_VISUAL_INPUT: source-preprocessed RGB bytes")?;
+ let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let m=model(memory)?;let image=raster_embedding(&rgb,m,c)?;
+ let mut result=concepts_from_embedding(&image,q["objective"].as_str(),memory,c)?;result["rasterSha256"]=json!(sha(&rgb));Ok(result)
+}
+
+#[cfg(test)]
+mod concept_tests{
+ use super::*;
+ #[test]fn visual_concept_hypotheses_keep_objective_and_image_scores_distinct(){
+  let c=AtomicBool::new(false);let q=json!({"rgb96":vec![128u8;SIDE*SIDE*3],"objective":"Describe relevant visual objects","grant":{"memoryBytes":64<<20}});
+  let r=concept_query(&q,&c).unwrap();let rows=r["conceptHypotheses"].as_array().unwrap();assert_eq!(rows.len(),r["allSourceConceptCount"].as_u64().unwrap()as usize);
+  assert_eq!(r["verifiedSceneTruthEstablished"],false);assert_eq!(r["objectLocalizationEstablished"],false);assert_eq!(r["objectiveComparedSeparately"],true);assert!(rows.windows(2).all(|p|p[0]["jointParetoLayer"].as_u64()<=p[1]["jointParetoLayer"].as_u64()));
+  assert!(rows.iter().all(|v|v["objectiveTextSimilarity"].is_number()&&v["visualLogit"].is_number()&&v["currentSceneTruthEstablished"]==false));
+  c.store(true,Ordering::Release);assert!(concept_query(&q,&c).is_err());
+ }
 }

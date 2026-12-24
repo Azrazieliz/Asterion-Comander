@@ -14,6 +14,13 @@ public final class ControlVisualNarrativeJniTest{
    JSONObject analogue=ControlVisualNarrativeEvidence.inspect(96,96,rgb,"Describe the relevant visual relationships and meaning",()->false);
    check(analogue.getInt("allPrototypeCount")==2048&&analogue.getJSONArray("sourceAnalogueCandidates").getJSONObject(0).getString("sourceImageId").equals(c.getString("expectedAnalogueSourceId")),"Actual Java visual path did not retrieve the source analogue");
    check(analogue.getBoolean("objectiveComparedSeparately")&&!analogue.getBoolean("visualDescriptionVerified")&&!analogue.getBoolean("generalVisualQualified"),"Analogue evidence was treated as verified scene truth");
+   JSONObject concepts=analogue.getJSONObject("currentImageConceptHypotheses");JSONArray ranked=concepts.getJSONArray("conceptHypotheses"),expected=c.getJSONArray("expectedConceptLogits");
+   check(concepts.getInt("allSourceConceptCount")==expected.length()&&ranked.length()==expected.length(),"Current-image head concealed original admitted concept candidates");
+   check(concepts.getBoolean("objectiveComparedSeparately")&&!concepts.getBoolean("verifiedSceneTruthEstablished")&&!concepts.getBoolean("objectLocalizationEstablished"),"Concept score was represented as verified scene understanding");
+   int last=-1;java.util.HashSet<Integer> seen=new java.util.HashSet<>();
+   for(int k=0;k<ranked.length();k++){JSONObject row=ranked.getJSONObject(k);int index=row.getInt("classIndex"),layer=row.getInt("jointParetoLayer");check(seen.add(index)&&layer>=last&&Math.abs(row.getDouble("visualLogit")-expected.getDouble(index))<0.003&&row.has("objectiveTextSimilarity")&&!row.getBoolean("currentSceneTruthEstablished"),"Actual JNI concept scores, identity or relevance ordering changed");last=layer;}
+   check(ControlVisualNarrativeEvidence.summary(analogue).contains("not confirmed object identities"),"Visual concept presentation lost qualification");
+
    JSONObject result=NativeControlKernel.call(new JSONObject().put("operation","cognition.vision.narrative_rank").put("rgb96",raw).put("narrativeCandidates",c.getJSONArray("candidates")).put("grant",new JSONObject().put("memoryBytes",64L<<20)));
    check(result.getJSONArray("rankedNarratives").getJSONObject(0).getInt("candidateIndex")==c.getInt("expectedTopNarrativeIndex"),"Actual JNI supplied narrative ranking differs from original source-trained model");
    check(!result.getBoolean("externalModel")&&!result.getBoolean("visualDescriptionVerified"),"Visual qualification scope lost");
