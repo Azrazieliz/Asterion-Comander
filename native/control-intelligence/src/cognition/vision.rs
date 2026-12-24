@@ -75,12 +75,96 @@ pub fn rank(subject:&str,object:&str,box1:[f64;4],box2:[f64;4],memory:u64,cancel
     "geometryContextIndependentlyImproved":true,"conditionalOnObjectCandidatesAndRelationshipExistence":true,"positiveAnnotatedPairsOnly":true,"relationshipExistsEstablished":false,
     "causalMeaningEstablished":false,"observedWorldFactsAsserted":false,"externalModel":false,"generalVisualQualified":false}))
 }
+#[derive(Clone,Serialize)]
+#[serde(rename_all="camelCase")]
+struct JointTriple{
+ subject_source_class:String,subject_label:String,object_source_class:String,object_label:String,
+ relation:String,enrolled_triple_relative_score:f64,relative_log_score:f64,fit_pair_count:u64,
+}
+fn joint_region_relationships(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: joint visual region relationship".into());}
+ let b1:[f64;4]=serde_json::from_value(request["subjectBox"].clone()).map_err(|_|"E_VISUAL_INPUT: subject box")?;
+ let b2:[f64;4]=serde_json::from_value(request["objectBox"].clone()).map_err(|_|"E_VISUAL_INPUT: object box")?;
+ if !valid_box(&b1)||!valid_box(&b2){return Err("E_VISUAL_INPUT: normalized original sample bounding boxes".into());}
+ let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
+ let region_memory=super::vision_narrative::joint_region_memory();
+ let relation_memory=((MODEL.len()+ASSESSMENT.len()+SOURCE.len()+MANIFEST.len())as u64).saturating_mul(8).saturating_add(1<<20);
+ let working_memory=memory.checked_sub(region_memory).and_then(|m|m.checked_sub(relation_memory)).ok_or("E_RESOURCE: joint visual model memory")?;
+ let limit=match request.get("rankLimit"){None=>20,Some(v)=>v.as_u64().and_then(|n|usize::try_from(n).ok()).filter(|&n|n>0).ok_or("E_VISUAL_INPUT: positive rankLimit required")?};
+ let rgb1:Vec<u8>=serde_json::from_value(request["subjectRgb96"].clone()).map_err(|_|"E_VISUAL_INPUT: subject supplied 96x96 RGB")?;
+ let rgb2:Vec<u8>=serde_json::from_value(request["objectRgb96"].clone()).map_err(|_|"E_VISUAL_INPUT: object supplied 96x96 RGB")?;
+ let (subject,evidence1)=super::vision_narrative::region_evidence(&rgb1,region_memory,cancel)?;
+ let (object,evidence2)=super::vision_narrative::region_evidence(&rgb2,region_memory,cancel)?;
+ let bank=embedded(relation_memory)?;
+ let count=subject.len().checked_mul(object.len()).and_then(|n|n.checked_mul(bank.model.global.len())).ok_or("E_RESOURCE: joint visual candidate extent")?;
+ if working_memory<(count as u64).saturating_mul(1024).saturating_add(2<<20){return Err("E_RESOURCE: joint visual hypothesis working memory".into());}
+ let top=|rows:&[(String,String,f64)]|rows.iter().enumerate().max_by(|a,b|a.1.2.total_cmp(&b.1.2).then_with(||b.0.cmp(&a.0))).map(|(i,_)|i).ok_or("E_INTEGRITY: empty region bank");
+ let (best1,best2)=(top(&subject)?,top(&object)?);
+ let mut triples=Vec::with_capacity(count);let mut baseline=None;
+ for (i,(id1,name1,log1)) in subject.iter().enumerate(){for (j,(id2,name2,log2)) in object.iter().enumerate(){
+  if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: joint visual region relationship".into());}
+  // The enrolled object hypotheses must be represented by the relation
+  // source vocabulary. A vocabulary mismatch is a model integration error,
+  // not a reason to silently discard a possible visual interpretation.
+  if label(&bank.source,id1).is_none()||label(&bank.source,id2).is_none(){return Err("E_INTEGRITY: joint visual source class vocabulary".into());}
+  let rows=predict(&bank.model,&Example{label1:id1.clone(),label2:id2.clone(),box1:b1,box2:b2},bank.params);
+  let max=rows.first().and_then(|r|r["score"].as_f64()).ok_or("E_INTEGRITY: empty relation scores")?;
+  let normalizer=rows.iter().map(|r|(r["score"].as_f64().unwrap()-max).exp()).sum::<f64>().ln()+max;
+  for (k,row) in rows.iter().enumerate(){
+   let score=log1+log2+row["score"].as_f64().ok_or("E_INTEGRITY: relation score")?-normalizer;
+   let candidate=JointTriple{subject_source_class:id1.clone(),subject_label:name1.clone(),object_source_class:id2.clone(),object_label:name2.clone(),relation:row["relation"].as_str().ok_or("E_INTEGRITY: relation name")?.into(),enrolled_triple_relative_score:score.exp(),relative_log_score:score,fit_pair_count:row["fitPairCount"].as_u64().unwrap_or(0)};
+   if i==best1&&j==best2&&k==0{baseline=Some(candidate.clone());}
+   triples.push(candidate);
+  }
+ }}
+ triples.sort_by(|a,b|b.relative_log_score.total_cmp(&a.relative_log_score).then_with(||a.subject_source_class.cmp(&b.subject_source_class)).then_with(||a.object_source_class.cmp(&b.object_source_class)).then_with(||a.relation.cmp(&b.relation)));
+ let total_relative_mass=triples.iter().map(|t|t.enrolled_triple_relative_score).sum::<f64>();
+ triples.truncate(limit);
+ Ok(json!({"schema":"asterion.control.owned-joint-region-relationship-hypotheses/1","state":"ranked",
+  "classPairsScored":subject.len()*object.len(),"tripleCandidatesScored":count,"rankedTripleHypotheses":triples,
+  "independentTopClassThenRelationBaseline":baseline,"totalEnrolledRelativeMass":total_relative_mass,
+  "subjectRegionEvidence":evidence1,"objectRegionEvidence":evidence2,"suppliedNormalizedBoxes":[b1,b2],
+  "relationModelSha256":bank.manifest["modelSha256"],"originalSourceRoot":SOURCE_ROOT,
+  "rankingMethod":"log normalized enrolled crop scores plus per-pair normalized relation scores",
+  "relativeScoresAreNotCalibratedSceneProbabilities":true,"conditionalOnSuppliedRegionsAndRelationshipExistence":true,
+  "positiveAnnotatedPairsOnly":true,"regionRasterSuppliedNotDetected":true,"objectDetectionEstablished":false,
+  "relationshipExistsEstablished":false,"verifiedSceneTruthEstablished":false,"causalMeaningEstablished":false,
+  "externalModel":false,"generalVisualQualified":false}))
+}
 pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ if request["operation"]=="cognition.vision.joint_region_relationships"{return joint_region_relationships(request,cancel);}
  if request["operation"]!="cognition.vision.relationships"{return Err("E_UNSUPPORTED: native visual cognition operation".into());}
  let text=|k:&str|request[k].as_str().filter(|s|!s.is_empty()).ok_or_else(||format!("E_VISUAL_INPUT: {k}"));
  let b1:[f64;4]=serde_json::from_value(request["subjectBox"].clone()).map_err(|e|format!("E_VISUAL_INPUT: subject box: {e}"))?;
  let b2:[f64;4]=serde_json::from_value(request["objectBox"].clone()).map_err(|e|format!("E_VISUAL_INPUT: object box: {e}"))?;
  rank(text("subject")?,text("object")?,b1,b2,request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20),cancel)
+}
+#[cfg(test)]
+mod joint_tests{
+ use super::*;
+ #[test]fn joint_ranking_preserves_all_source_class_hypotheses_and_uncertainty(){
+  let c=AtomicBool::new(false);
+  let rgb=vec![127u8;96*96*3];
+  let q=json!({"operation":"cognition.vision.joint_region_relationships",
+   "subjectRgb96":rgb,"objectRgb96":rgb,"subjectBox":[0.05,0.1,0.4,0.8],"objectBox":[0.5,0.2,0.95,0.9],
+   "rankLimit":3,"grant":{"memoryBytes":64<<20}});
+  let r=execute_cancelable(&q,&c).unwrap();
+  assert_eq!(r["state"],"ranked");
+  assert_eq!(r["classPairsScored"],225);
+  assert_eq!(r["tripleCandidatesScored"],225*26);
+  assert_eq!(r["rankedTripleHypotheses"].as_array().unwrap().len(),3);
+  assert_eq!(r["regionRasterSuppliedNotDetected"],true);
+  assert_eq!(r["relationshipExistsEstablished"],false);
+  assert_eq!(r["verifiedSceneTruthEstablished"],false);
+  assert_eq!(r["externalModel"],false);
+  assert!(r["rankedTripleHypotheses"][0]["enrolledTripleRelativeScore"].as_f64().unwrap()>=r["rankedTripleHypotheses"][1]["enrolledTripleRelativeScore"].as_f64().unwrap());
+  let mut invalid=q.clone();invalid["objectBox"]=json!([0.6,0.2,0.3,0.4]);
+  assert!(execute_cancelable(&invalid,&c).is_err());
+  invalid=q.clone();invalid["grant"]["memoryBytes"]=json!(1024);
+  assert!(execute_cancelable(&invalid,&c).unwrap_err().starts_with("E_RESOURCE"));
+  c.store(true,Ordering::Release);
+  assert!(execute_cancelable(&q,&c).unwrap_err().starts_with("E_CANCELLED"));
+ }
 }
 #[cfg(test)]mod tests{
  use super::*;

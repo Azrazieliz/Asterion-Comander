@@ -1,0 +1,121 @@
+{
+  "actualCliAndJniIdentityVerified": true,
+  "actualCompiledSourceIdentityReceiptSha256": "1dbf3be385df976f7afdfb02c6587d4eb96f7e80e337c70ddbbc5534efb6edb2",
+  "actualImages": 226,
+  "actualJni": {
+    "actualNativeJni": true,
+    "androidDeviceExecuted": false,
+    "checks": 135,
+    "hostOnly": true,
+    "ok": true,
+    "originalHeldSourceProbes": 9
+  },
+  "actualNativeFocusedTests": {
+    "failed": 0,
+    "filtered": 210,
+    "passed": 1
+  },
+  "actualRowsSha256": "8772ab8f96b11d31e6f5ba081726a3932dedd0f2c5c517ef48dc4460275da377",
+  "deviceQualified": false,
+  "eligibleImages": 226,
+  "eligibleRows": 672,
+  "externalModel": false,
+  "failedImages": {},
+  "generalVisualQualified": false,
+  "heldParametersUpdated": false,
+  "heldSplit": "original official test; both components fit/selected on original validation only",
+  "interpretation": "Scoped top-1 gain from 79 to 148 correct triples, but absolute top-1 remains 22.02%. Human boxes supplied; no relation existence or general scene interpretation established.",
+  "jointRankingScope": "15 enrolled region classes, 26 conditional relationship outputs; all 5850 triples ranked per supplied region pair, normalized separately from external scene truth.",
+  "manualDevelopment": "generic composition of local owned region logits and conditional relation scores; not new detector or external model.",
+  "metrics": {
+    "independentTopClassThenRelationTop1": 79,
+    "jointTop1": 148,
+    "jointTop10": 394,
+    "jointTop3": 249,
+    "rows": 672
+  },
+  "nativeHostExecutable": true,
+  "noIndependentRegionDetection": true,
+  "originalAnnotationSha256": {
+    "test-annotations-vrd.csv": "418a1e22a6da1fd2fdcffb53cb92fdc796cc41d7ca0c3311cfd298f1639c9ef6",
+    "test-images-with-rotation.csv": "de55c6b8cbda32a79f4a20f28572d54e9c49d527a4006725675764074a51a36d"
+  },
+  "originalImageAttributionSha256": "5d96d51fd0e208ee0d5dabd82dd3a6620bc3c002acb6064a288ed0d302195c94",
+  "originalSourcePhotosNotRedistributed": true,
+  "positiveAnnotatedPairsOnly": true,
+  "regionHeadSha256": "70436bf3b8cae7bf6b4489c30cd94706b80d604f286ed8cd62c95cc5deea7b05",
+  "relationModelSha256": "b37ce4f2869e70c29b58d6227da80d74d74be837566f864352d9edb541c49718",
+  "relationshipExistsEstablished": false,
+  "schema": "asterion.control.original-joint-region-relationship-assessment/1",
+  "separateHeldEvaluation": true,
+  "sourceImbalance": "639 of 672 pairs are chair-at-table; no general relationship recognition claim. Only 4 other top-1 matches in 33 remaining cases.",
+  "sourceManifestSha256": "aa1b21da00b0bdffe074218b97cb043e11706c0e29dbcf230bea3ddb442905fe",
+  "sourceRevision": "b92c80de5b6ed0dfa97c083a7df4613c5ed91a4c",
+  "sourceTree": "c53ec1c1a9a7ae9211c8728099c235d82597ac18",
+  "sourceTripleMetrics": {
+    "/m/01mzpv|/m/04bcr3|at": {
+      "independentTopClassThenRelationTop1": 77,
+      "jointTop1": 144,
+      "jointTop10": 377,
+      "jointTop3": 240,
+      "rows": 639
+    },
+    "/m/01yrx|/m/01mzpv|on": {
+      "independentTopClassThenRelationTop1": 0,
+      "jointTop1": 0,
+      "jointTop10": 1,
+      "jointTop3": 0,
+      "rows": 2
+    },
+    "/m/01yrx|/m/04bcr3|on": {
+      "independentTopClassThenRelationTop1": 0,
+      "jointTop1": 0,
+      "jointTop10": 1,
+      "jointTop3": 0,
+      "rows": 1
+    },
+    "/m/01yrx|/m/0k4j|inside_of": {
+      "independentTopClassThenRelationTop1": 0,
+      "jointTop1": 0,
+      "jointTop10": 0,
+      "jointTop3": 0,
+      "rows": 2
+    },
+    "/m/04dr76w|/m/04bcr3|on": {
+      "independentTopClassThenRelationTop1": 1,
+      "jointTop1": 1,
+      "jointTop10": 7,
+      "jointTop3": 2,
+      "rows": 9
+    },
+    "/m/0bt9lr|/m/01mzpv|on": {
+      "independentTopClassThenRelationTop1": 0,
+      "jointTop1": 0,
+      "jointTop10": 0,
+      "jointTop3": 0,
+      "rows": 3
+    },
+    "/m/0bt9lr|/m/03k3r|on": {
+      "independentTopClassThenRelationTop1": 0,
+      "jointTop1": 0,
+      "jointTop10": 0,
+      "jointTop3": 0,
+      "rows": 1
+    },
+    "/m/0bt9lr|/m/04_sv|on": {
+      "independentTopClassThenRelationTop1": 1,
+      "jointTop1": 2,
+      "jointTop10": 3,
+      "jointTop3": 3,
+      "rows": 4
+    },
+    "/m/0bt9lr|/m/0k4j|inside_of": {
+      "independentTopClassThenRelationTop1": 0,
+      "jointTop1": 1,
+      "jointTop10": 5,
+      "jointTop3": 4,
+      "rows": 11
+    }
+  },
+  "suppliedHumanBoxes": true
+}

@@ -251,6 +251,18 @@ fn region_from_pool(pool:&[f32],head:&RegionHead)->Result<Vec<f32>,String>{
  if pool.len()!=288{return Err("E_VISUAL_INPUT: original region pooled feature size".into());}let k=head.ids.len();let mut scores=head.weights[288*k..].to_vec();for(i,&p)in pool.iter().enumerate(){for(j,v)in scores.iter_mut().enumerate(){*v+=p*head.weights[i*k+j];}}Ok(scores)
 }
 pub fn region_logits(rgb:&[u8],memory:u64,c:&AtomicBool)->Result<Vec<f32>,String>{let m=model(memory)?;let head=region_model(memory,m)?;let pool=raster_pooled(rgb,m,c)?;region_from_pool(&pool,head)}
+pub(crate) fn region_evidence(rgb:&[u8],memory:u64,c:&AtomicBool)->Result<(Vec<(String,String,f64)>,Value),String>{
+ let m=model(memory)?;let head=region_model(memory,m)?;
+ let logits=region_from_pool(&raster_pooled(rgb,m,c)?,head)?;
+ let max=logits.iter().copied().fold(f32::NEG_INFINITY,f32::max)as f64;
+ let log_denom=logits.iter().map(|&v|(v as f64-max).exp()).sum::<f64>().ln()+max;
+ let rows=head.ids.iter().zip(&head.names).zip(logits).map(|((id,name),v)|(id.clone(),name.clone(),v as f64-log_denom)).collect();
+ Ok((rows,json!({"rasterSha256":sha(rgb),"regionHeadSha256":head.assessment["weightsSha256"]})))
+}
+pub(crate) fn joint_region_memory()->u64{
+ (MODEL.len() as u64).saturating_mul(3).saturating_add(5<<20)
+ .saturating_add((REGION_PACKED.len()*2+REGION_ASSESSMENT.len()*5)as u64+(5<<20))
+}
 pub fn region_query(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let rgb:Vec<u8>=serde_json::from_value(q["rgb96"].clone()).map_err(|_|"E_VISUAL_INPUT: original supplied region RGB")?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let m=model(memory)?;let head=region_model(memory,m)?;let logits=region_from_pool(&raster_pooled(&rgb,m,c)?,head)?;
  let mut order=(0..logits.len()).collect::<Vec<_>>();order.sort_by(|&a,&b|logits[b].total_cmp(&logits[a]).then(a.cmp(&b)));
