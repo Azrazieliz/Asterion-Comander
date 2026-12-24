@@ -1,0 +1,43 @@
+{
+  "schema": "asterion.control.actual-account-free-android-route/1",
+  "githubWorkflowRun": 51592511400,
+  "sourceCommit": "0fc708695515365d0ac14c73e489866910217f57",
+  "emulatorApi": 35,
+  "actualEvidence": {
+    "actualDirectTorProjectProof": {
+      "IsTor": false,
+      "IP": "35.174.28.24"
+    },
+    "actualDirectTrace": [
+      "35.174.28.24",
+      "US"
+    ],
+    "actualOrdinaryActivationButtonClicked": true,
+    "actualAndroidSystemPermissionClicked": true,
+    "actualRouteState": "ip_verified",
+    "actualDetail": "Public IP and foreign exit verified; full leakage qualification pending.",
+    "actualTun": true,
+    "actualNativeIpReplaced": true,
+    "actualForeignExit": true,
+    "actualProtectedTrace": [
+      "51.15.116.168",
+      "NL"
+    ],
+    "actualTorProjectProof": {
+      "IsTor": true,
+      "IP": "51.15.116.168"
+    },
+    "actualAndroidTunnelObserved": true,
+    "actualRoutes": "[0.0.0.0/0 -> 0.0.0.0 tun0 mtu 0, ::/0 -> :: tun0 mtu 0, 198.18.0.1/32 -> 0.0.0.0 tun0 mtu 0, fd71:6173:7465:7269::1/128 -> :: tun0 mtu 0]",
+    "actualDnsServers": "[/198.18.0.2]",
+    "actualIpv6PublicExit": "{\"ip\":\"2001:67c:e60:c0c:192:42:116:18\"}",
+    "independentDnsLeakQualification": false,
+    "independentIpv6LeakQualification": false,
+    "ownerHandsetQualified": false,
+    "status": "public_ip_replacement_verified"
+  },
+  "sourceArchitecture": "Owner-signed Tor native relay and packet-forwarding companion; Android authorized system TUN descriptor; no account or manual profile; no fixed country.",
+  "ownerHandsetInstalled": false,
+  "productionReleaseSigned": false,
+  "verificationScope": "Actual isolated emulator; official TorProject and independent Cloudflare public observations."
+}
