@@ -2177,3 +2177,17 @@ fn learns_closed_composite_subplans_from_own_generated_programs_without_domain_t
         std::fs::write(path,serde_json::to_vec(&json!({"originalCorpus":corpus,"baselineGrammar":ordinary["grammar"],"learnedGrammar":learned["grammar"],"learnedReceipt":learned["receipt"],"targetOriginalObjective":target["originalObjective"],"targetSourceRoot":target["sourceRoot"],"targetProspectiveBehavior":target["prospectiveEvaluation"]})).unwrap()).unwrap();
     }
 }
+
+#[test]
+fn acquired_subplan_priority_preserves_original_search_and_replays_its_seed(){
+    let source=program(json!({"op":"integer","operator":"add","args":[{"op":"input","path":"/left"},{"op":"input","path":"/right"}]}),&BTreeMap::new());
+    let acquired=acquire_grammar(&json!({"start":"integer","retainClosedSubplans":true,"corpus":[{"sourceRoot":"original-priority-source","program":source,"inputTypes":{"/left":"integer","/right":"integer"}}],"grant":{"steps":128,"memoryBytes":64<<20}}),&stop()).unwrap();
+    let fit=json!([row("priority-a",json!({"left":2,"right":3}),json!(5)),row("priority-b",json!({"left":-4,"right":1}),json!(-3))]);
+    let cursor=start_search(&json!({"grammar":acquired["grammar"],"observations":fit}),false).unwrap();
+    let mut q=json!({"operation":"cognition.engineering.prioritize_acquired_construction","grammar":acquired["grammar"],"observations":fit,"searchCheckpoint":cursor,"grant":{"steps":512,"executionSteps":4096,"memoryBytes":128<<20}});
+    let seed=loop{let r=execute_cancelable(&q,&stop()).unwrap();assert_eq!(r["completeSearchPreserved"],true);if r["state"]!="suspended"{break r;}q["checkpoint"]=r["checkpoint"].clone();};
+    assert_eq!(seed["state"],"seed");let fit_result=seek(resume_search(&seed["searchCheckpoint"],&json!({"steps":16384,"executionSteps":4096,"memoryBytes":128<<20}),&stop()).unwrap(),10000);
+    assert_eq!(fit_result["state"],"candidate");assert_eq!(fit_result["independentQualification"],false);
+    let mut changed=q.clone();changed["observations"][0]["output"]=json!(99);
+    assert!(execute_cancelable(&changed,&stop()).unwrap_err().starts_with("E_REVISION"));
+}

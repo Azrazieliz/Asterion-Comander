@@ -10,7 +10,7 @@ import argparse,concurrent.futures,hashlib,json,pathlib,subprocess
 def sha(data):return hashlib.sha256(data).hexdigest()
 class Native:
     def __init__(self,path):
-        self.p=subprocess.Popen([str(path)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+        self.p=subprocess.Popen([str(path),"--host-continuation"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
     def call(self,q):
         self.p.stdin.write(json.dumps(q,separators=(",",":"))+"\n");self.p.stdin.flush()
         line=self.p.stdout.readline()

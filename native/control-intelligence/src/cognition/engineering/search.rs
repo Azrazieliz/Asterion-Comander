@@ -380,6 +380,12 @@ pub fn start_search(request:&Value,repair:bool)->Result<Value,String>{
 /// The compact typed fit scheduler supplies an internal priority trial.
 /// Replay its full expression with the existing original fit evaluator;
 /// keep the normal grammar frontier available if the trial fails.
+pub(super) fn verify_original_search_scope(checkpoint:&Value,grammar_value:&Value,fit_value:&Value)->Result<(),String>{
+    let state=open(checkpoint)?;let grammar=Grammar::read(grammar_value)?;let fit=observations(fit_value,true)?;
+    if encode(&state.grammar)?!=encode(&grammar)?||encode(&state.observations)?!=encode(&fit)?{
+        return Err("E_REVISION: acquired subplan priority inputs differ from the original complete search".into());
+    }Ok(())
+}
 pub(super) fn prioritize_primitive_seed(checkpoint:&Value,seed:&Value)->Result<Value,String>{
     let mut state=open(checkpoint)?;if state.source.is_some(){return Err("E_SCOPE: primitive priority trial requires a construction cursor".into());}
     let body=required(seed,"body")?.clone();let derivation:Vec<String>=serde_json::from_value(required(seed,"derivation")?.clone()).map_err(|e|format!("E_TYPE: primitive derivation: {e}"))?;

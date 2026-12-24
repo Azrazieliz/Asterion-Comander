@@ -240,6 +240,28 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
             let state = start_search(request, operation.ends_with("repair"))?;
             resume_search(&state, request.get("grant").unwrap_or(&Value::Null), cancel)
         },
+        "cognition.engineering.prioritize_acquired_construction" => {
+            let grammar=required(request,"grammar")?;let fit=required(request,"observations")?;
+            let original=if let Some(cursor)=request.get("searchCheckpoint"){cursor.clone()}else{
+                start_search(&json!({"grammar":grammar,"observations":fit}),false)?
+            };
+            search::verify_original_search_scope(&original,grammar,fit)?;
+            // Compact fitting vectors are a priority proposal only. The
+            // original complete search and every previous trial remain.
+            let reserved=resident_bytes(&original)?.saturating_mul(2);
+            let mut grant=request.get("grant").cloned().unwrap_or_else(||json!({}));
+            let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+            let Some(available)=memory.checked_sub(reserved).filter(|v|*v>0)else{return Ok(json!({
+                "state":"suspended","searchCheckpoint":original,"checkpoint":request["checkpoint"],
+                "blocker":{"kind":"memory","minimumMemoryBytes":reserved.saturating_add(1)},"completeSearchPreserved":true
+            }));};
+            grant["memoryBytes"]=json!(available);
+            let mut seed=primitive_fit_search::resume(grammar,fit,request.get("checkpoint").filter(|v|v.is_object()),&grant,cancel)?;
+            if seed["state"]=="seed"{let prioritized=search::prioritize_primitive_seed(&original,&seed)?;seed["searchCheckpoint"]=prioritized;}
+            else{seed["searchCheckpoint"]=original;}
+            if let Some(b)=seed.get_mut("blocker"){include_parent_memory(b,reserved);}
+            seed["completeSearchPreserved"]=json!(true);seed["independentQualification"]=json!(false);seed["publicationAuthorized"]=json!(false);Ok(seed)
+        },
         "cognition.engineering.resume" => resume_search(required(request, "checkpoint")?, request.get("grant").unwrap_or(&Value::Null), cancel),
         "cognition.engineering.refine" => search::refine(request),
         "cognition.engineering.evaluate" => {

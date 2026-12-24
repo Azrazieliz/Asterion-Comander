@@ -343,6 +343,17 @@ public final class ControlProjectKnowledgeJniTest{
         check(ControlNativeCognition.OPERATION.equals(task.getJSONObject("request").opt("operation")),"A different special Work mode was substituted for ordinary Chat");
         JSONObject context=result.getJSONObject("context");JSONObject metadata=context.getJSONObject("discourse").getJSONObject("lastOriginalConstruction");
         check(candidate.optString("mechanismDigest").equals(metadata.opt("mechanismDigest"))&&id.equals(metadata.opt("taskId")),"Retained original construction identity missing");
+        if("1".equals(System.getenv("CONTROL_JNI_CHAT_SELF_ACQUIRE"))){
+            JSONObject learning=answers.getJSONObject("selfLearning");
+            check("acquired".equals(learning.opt("state"))&&learning.getInt("closedCompositeSubplansAcquired")>0&&!learning.getBoolean("activationAuthorized"),"Actual Chat did not learn reusable source subplans");
+            int firstCount=learning.getInt("retainedProductionCount");
+            String nextGoal="Create a dependency graph. Each station has fee and inputs. Derive price as fee plus sum of price over inputs minus maximum of price over inputs with empty zero. Reject missing references and cyclic dependencies. Recompute affected stations after changes. Retain state across restarts.";
+            JSONObject next=runtime.converse(new JSONObject(request.toString()).put("objectiveId","second-original-chat-acquisition").put("requestId","second-original-chat-acquisition").put("text",nextGoal),()->false);
+            JSONObject second=next.getJSONObject("answers").getJSONObject("selfLearning");
+            check("acquired".equals(second.opt("state"))&&second.getJSONArray("sourceDependencies").length()==2&&second.getInt("retainedProductionCount")>=firstCount&&!second.getBoolean("activationAuthorized"),"Second exact original construction did not extend retained learning provenance");
+            JSONObject retained=next.getJSONObject("context").getJSONObject("discourse").getJSONObject("originalConstructionAcquisition").getJSONObject("body");
+            check(retained.getJSONArray("sourceDependencies").length()==2&&!retained.getBoolean("independentQualification"),"Learned candidate grammar was not retained or was incorrectly qualified");
+        }
         String invalid="Create a dependency graph. Each route has weight and inputs. Derive score as weight plus maximum of missing over inputs with empty zero. Reject missing references and cyclic dependencies. Recompute affected routes after updates. Retain state across restarts.";
         JSONObject rejected=runtime.converse(new JSONObject(request.toString()).put("objectiveId","direct-original-chat-unresolved").put("requestId","direct-original-chat-unresolved").put("text",invalid),()->false);
         check("original-native-construction-unresolved".equals(rejected.getJSONObject("answers").opt("status"))&&!rejected.getJSONObject("answers").has("candidate"),"Unresolved original requirement generated an unsupported source candidate");
