@@ -391,6 +391,60 @@ pub(super) fn automatic_scene_query(q:&Value,c:&AtomicBool)->Result<Value,String
  automatic_scene_rgb(&ranker,&rgb,number("width")?,number("height")?,q["proposalWeight"].as_f64().ok_or("E_VISUAL_INPUT: original proposal profile")?,number("regionLimit")?,number("classChoices")?,number("edgeLimit")?,available,c)
 }
 
+/// Objective-conditioned attention on a full original photograph. Rather
+/// than forcing object labels into an explanation, compare actual learned
+/// image/text alignment on each region and measure what changes when the
+/// original pixels in that region are replaced by the surrounding mean.
+/// The counterfactual is a sensitivity probe, not causal evidence.
+pub(super) fn objective_relevance(q:&Value,c:&AtomicBool)->Result<Value,String>{
+ let objective=q["objective"].as_str().filter(|v|!v.trim().is_empty()).ok_or("E_VISUAL_INPUT: original visual objective")?;
+ let rgb:Vec<u8>=serde_json::from_value(q["rgb"].clone()).map_err(|_|"E_VISUAL_INPUT: original complete photograph pixels")?;
+ let extent=|key:&str|q[key].as_u64().and_then(|v|usize::try_from(v).ok()).filter(|v|*v>0).ok_or_else(||format!("E_VISUAL_INPUT: {key}"));
+ let width=extent("width")?;let height=extent("height")?;
+ let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
+ let used=super::engineering::resident_bytes(q)?.saturating_mul(2).saturating_add(12<<20);let available=memory.checked_sub(used).ok_or("E_RESOURCE: visual objective workspace")?;
+ let full=resize_scene_region(&rgb,width,height,[0.,0.,1.,1.],c)?;
+ let (image,text)=super::vision_narrative::encode(&full,&[objective.into()],available,c)?;
+ let text=&text[0];let dot=|image:&[f32]|image.iter().zip(text).map(|(&a,&b)|a*b).sum::<f32>();
+ let global=dot(&image);let mut boxes=vec![];
+ let supplied=q["regions"].is_array();
+ if let Some(regions)=q["regions"].as_array(){
+  for row in regions{let b:[f64;4]=serde_json::from_value(row["box"].clone()).map_err(|_|"E_VISUAL_INPUT: supplied relevance region box")?;if !valid_box(&b){return Err("E_VISUAL_INPUT: invalid source region geometry".into());}boxes.push((b,row["id"].clone()));}
+ }else{
+  let limit=extent("regionLimit")?;let weight=q["proposalWeight"].as_f64().unwrap_or(0.5);
+  let p=super::vision_proposals::query(&json!({"rgb96":full,"weights":[weight],"limit":limit,"grant":{"memoryBytes":available}}),c)?;
+  for (i,row) in p["profiles"][0]["regions"].as_array().into_iter().flatten().enumerate(){let b:[f64;4]=serde_json::from_value(row["box"].clone()).map_err(|_|"E_VISUAL_INPUT: automatic relevance region box")?;boxes.push((b,json!(i)));}
+ }
+ let work=q["grant"]["regions"].as_u64().unwrap_or(64) as usize;if boxes.is_empty()||boxes.len()>work{return Err("E_RESOURCE: requested visual regions exceed explicit evaluation grant".into());}
+ let mut rows=vec![];
+ for(b,id) in &boxes{
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: source visual objective relevance".into());}
+  let crop=letterbox_scene_crop(&rgb,width,height,*b,c)?;
+  let (crop_e,_)=super::vision_narrative::encode(&crop,&[],available,c)?;let local=dot(&crop_e);
+  let x0=(b[0]*96.).floor().max(0.)as usize;let y0=(b[1]*96.).floor().max(0.)as usize;let x1=(b[2]*96.).ceil().min(96.)as usize;let y1=(b[3]*96.).ceil().min(96.)as usize;
+  let mut sum=[0u64;3];let mut count=0u64;
+  for y in 0..96{for x in 0..96{if x>=x0&&x<x1&&y>=y0&&y<y1{continue;}let at=(y*96+x)*3;for k in 0..3{sum[k]+=full[at+k]as u64;}count+=1;}}
+  let mut masked=full.clone();if count==0{continue;}
+  for y in y0..y1{for x in x0..x1{let at=(y*96+x)*3;for k in 0..3{masked[at+k]=(sum[k]/count)as u8;}}}
+  let (contrast_e,_)=super::vision_narrative::encode(&masked,&[],available,c)?;let sensitivity=global-dot(&contrast_e);
+  rows.push(json!({"regionId":id,"originalBox":b,"actualCropSha256":hash(&crop),"counterfactualRasterSha256":hash(&masked),"localObjectiveAlignment":local,"wholeSceneAlignmentWithRegionRemoved":global-sensitivity,"wholeSceneAlignmentSensitivity":sensitivity,"combinedUncalibratedRelevance":local+sensitivity}));
+ }
+ rows.sort_by(|a,b|b["combinedUncalibratedRelevance"].as_f64().unwrap_or(f64::NEG_INFINITY).total_cmp(&a["combinedUncalibratedRelevance"].as_f64().unwrap_or(f64::NEG_INFINITY)));
+ let pair_budget=q["grant"]["pairs"].as_u64().unwrap_or(0)as usize;let mut pairs=vec![];
+ // Pair-level union crops allow a relation-oriented question to attend to
+ // two objects and their original intervening context. Pair ordering uses
+ // the already evaluated individual evidence, not a task-specific label.
+ 'outer:for i in 0..rows.len(){for j in i+1..rows.len(){if pairs.len()>=pair_budget{break 'outer;}if c.load(Ordering::Acquire){return Err("E_CANCELLED: visual pair objective relevance".into());}
+  let a:[f64;4]=serde_json::from_value(rows[i]["originalBox"].clone()).unwrap();let b:[f64;4]=serde_json::from_value(rows[j]["originalBox"].clone()).unwrap();if overlap_ratio(a,b)>0.85{continue;}
+  let union=[a[0].min(b[0]),a[1].min(b[1]),a[2].max(b[2]),a[3].max(b[3])];let crop=letterbox_scene_crop(&rgb,width,height,union,c)?;
+  let (v,_)=super::vision_narrative::encode(&crop,&[],available,c)?;let alignment=dot(&v);
+  let individual=rows[i]["localObjectiveAlignment"].as_f64().unwrap().max(rows[j]["localObjectiveAlignment"].as_f64().unwrap());
+  pairs.push(json!({"regionIds":[rows[i]["regionId"],rows[j]["regionId"]],"jointSourceExtent":union,"jointCropSha256":hash(&crop),"jointObjectiveAlignment":alignment,"jointAlignmentAboveBestIndividual":alignment as f64-individual,"relationEstablished":false}));
+ }}
+ pairs.sort_by(|a,b|b["jointObjectiveAlignment"].as_f64().unwrap().total_cmp(&a["jointObjectiveAlignment"].as_f64().unwrap()));
+ Ok(json!({"schema":"asterion.control.native-objective-visual-relevance/1","originalRasterSha256":hash(&rgb),"originalObjective":objective,"wholeSceneAlignment":global,"candidateRegionGeometrySupplied":supplied,"actualRegionsEvaluated":rows.len(),"actualPairsEvaluated":pairs.len(),"rankedRegionEvidence":rows,"rankedPairContextEvidence":pairs,"relevanceMethod":"owned original photo-narrative alignment plus pixel-removal sensitivity; pair union retains original context","relativeScoresCalibrated":false,"currentSceneTruthEstablished":false,"causalMeaningEstablished":false,"generalVisualQualified":false,"candidateActivated":false,"externalModel":false}))
+}
+
 pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
  if request["operation"]=="cognition.vision.joint_region_graph"{return joint_region_graph(request,cancel);}
  if request["operation"]=="cognition.vision.joint_region_relationships"{return joint_region_relationships(request,cancel);}

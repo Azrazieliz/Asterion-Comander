@@ -41,6 +41,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
             "independentRetentionAuthority":"existing host cognition and task stores"}));
     }
     if op.starts_with("cognition.program."){return continuation::execute_cancelable(request,cancel);}
+    if op=="cognition.vision.objective_relevance"{return vision::objective_relevance(request,cancel);}
     if op=="cognition.vision.narrative_rank"{return vision_narrative::execute_cancelable(request,cancel);}
     if op=="cognition.vision.source_analogues"{return vision_narrative::analogue_query(request,cancel);}
     if op=="cognition.vision.concept_hypotheses"{return vision_narrative::concept_query(request,cancel);}

@@ -1,0 +1,262 @@
+{
+  "actualOriginalPhotoCount": 12,
+  "actualObjectiveCases": 24,
+  "combinedCorrect": 13,
+  "localOnlyCorrect": 13,
+  "candidateRegionsAnnotatedButClassLabelsNotSupplied": true,
+  "samePreviouslyAcquiredSourcePhotosUsedForProposalAssessment": true,
+  "noParameterFittingPerformed": true,
+  "generalSceneMeaningQualified": false,
+  "candidateActivated": false,
+  "sourceAssessment": [
+    {
+      "originalPhotoId": "007f824c34f86b26",
+      "originalPhotoSha256": "adca5efadc3fe053d57353e61550151f2666994b8b4c55007efc850e0c945c09",
+      "originalSourceClasses": [
+        "Man",
+        "Cowboy hat"
+      ],
+      "objectiveCases": [
+        {
+          "objective": "A man",
+          "combinedCorrect": false,
+          "localOnlyCorrect": false
+        },
+        {
+          "objective": "A cowboy hat",
+          "combinedCorrect": false,
+          "localOnlyCorrect": true
+        }
+      ]
+    },
+    {
+      "originalPhotoId": "00fc6fca3c76f9a4",
+      "originalPhotoSha256": "78281cfd96b3da7199e405ba126999b2a82cf6f5fb19cabc11449988b0361781",
+      "originalSourceClasses": [
+        "Flowerpot",
+        "Houseplant"
+      ],
+      "objectiveCases": [
+        {
+          "objective": "A flowerpot",
+          "combinedCorrect": true,
+          "localOnlyCorrect": true
+        },
+        {
+          "objective": "A houseplant",
+          "combinedCorrect": true,
+          "localOnlyCorrect": true
+        }
+      ]
+    },
+    {
+      "originalPhotoId": "27e46f5f25ce1d6a",
+      "originalPhotoSha256": "d21b1c3435ad6333b9d3493c07f6134a8b228fa2d8ca330edc80549181aff751",
+      "originalSourceClasses": [
+        "Mug",
+        "Coffee (drink)"
+      ],
+      "objectiveCases": [
+        {
+          "objective": "A mug",
+          "combinedCorrect": true,
+          "localOnlyCorrect": true
+        },
+        {
+          "objective": "A coffee (drink)",
+          "combinedCorrect": false,
+          "localOnlyCorrect": false
+        }
+      ]
+    },
+    {
+      "originalPhotoId": "28bc53610d6988c7",
+      "originalPhotoSha256": "e595524e3a3fce9e6d8ec7fc4c336dc2c6f6e0a9c1924da4bb16a88dbc7197fc",
+      "originalSourceClasses": [
+        "Table",
+        "Coffee table"
+      ],
+      "objectiveCases": [
+        {
+          "objective": "A table",
+          "combinedCorrect": true,
+          "localOnlyCorrect": true
+        },
+        {
+          "objective": "A coffee table",
+          "combinedCorrect": false,
+          "localOnlyCorrect": false
+        }
+      ]
+    },
+    {
+      "originalPhotoId": "3c6b5f9c6fed722d",
+      "originalPhotoSha256": "342b4032d230d242b47404ae5bf0a5c855c6b3c7993d321d2c67a1c531811f7c",
+      "originalSourceClasses": [
+        "Woman",
+        "Girl"
+      ],
+      "objectiveCases": [
+        {
+          "objective": "A woman",
+          "combinedCorrect": true,
+          "localOnlyCorrect": true
+        },
+        {
+          "objective": "A girl",
+          "combinedCorrect": false,
+          "localOnlyCorrect": false
+        }
+      ]
+    },
+    {
+      "originalPhotoId": "4fe7154ed5b339e3",
+      "originalPhotoSha256": "3a2cede99e7cd10f17eedda37dcdadccf61d45f842745c97471be36d7b87b720",
+      "originalSourceClasses": [
+        "Fedora",
+        "Sun hat"
+      ],
+      "objectiveCases": [
+        {
+          "objective": "A fedora",
+          "combinedCorrect": true,
+          "localOnlyCorrect": true
+        },
+        {
+          "objective": "A sun hat",
+          "combinedCorrect": true,
+          "localOnlyCorrect": true
+        }
+      ]
+    },
+    {
+      "originalPhotoId": "524a55a47a5bcb12",
+      "originalPhotoSha256": "34c9f3aa8b3e5c10bc52d3e3162988ccf406ce55d448d8976e1a8fbf5bf50d26",
+      "originalSourceClasses": [
+        "Coffee cup",
+        "Tea"
+      ],
+      "objectiveCases": [
+        {
+          "objective": "A coffee cup",
+          "combinedCorrect": false,
+          "localOnlyCorrect": false
+        },
+        {
+          "objective": "A tea",
+          "combinedCorrect": true,
+          "localOnlyCorrect": false
+        }
+      ]
+    },
+    {
+      "originalPhotoId": "7a89223842410530",
+      "originalPhotoSha256": "b1a05706787c7763eb6279dbfc82d5c4f771fe8149ad13ecf49981f727910ece",
+      "originalSourceClasses": [
+        "Guitar",
+        "Cello"
+      ],
+      "objectiveCases": [
+        {
+          "objective": "A guitar",
+          "combinedCorrect": true,
+          "localOnlyCorrect": true
+        },
+        {
+          "objective": "A cello",
+          "combinedCorrect": false,
+          "localOnlyCorrect": false
+        }
+      ]
+    },
+    {
+      "originalPhotoId": "9e393cd581115ac5",
+      "originalPhotoSha256": "cadeace42071a5c05e9cd704b9e49e2badff4ebff33184b9fa5ab711f75b11ac",
+      "originalSourceClasses": [
+        "Boot",
+        "High heels"
+      ],
+      "objectiveCases": [
+        {
+          "objective": "A boot",
+          "combinedCorrect": false,
+          "localOnlyCorrect": false
+        },
+        {
+          "objective": "A high heels",
+          "combinedCorrect": false,
+          "localOnlyCorrect": false
+        }
+      ]
+    },
+    {
+      "originalPhotoId": "ac8039e4b6e3fdd6",
+      "originalPhotoSha256": "d3689fcb45854a460d35a7e23daf08392edd423be8a634e40216a5671fa0a6d1",
+      "originalSourceClasses": [
+        "Chair",
+        "Desk"
+      ],
+      "objectiveCases": [
+        {
+          "objective": "A chair",
+          "combinedCorrect": false,
+          "localOnlyCorrect": false
+        },
+        {
+          "objective": "A desk",
+          "combinedCorrect": true,
+          "localOnlyCorrect": true
+        }
+      ]
+    },
+    {
+      "originalPhotoId": "c16ccebaa8fb1f2e",
+      "originalPhotoSha256": "3b11b0c7f3a820414b16d7e35a8b7519217402c46801c301f17afc9ebb27ffbb",
+      "originalSourceClasses": [
+        "Sombrero",
+        "Glasses"
+      ],
+      "objectiveCases": [
+        {
+          "objective": "A sombrero",
+          "combinedCorrect": true,
+          "localOnlyCorrect": true
+        },
+        {
+          "objective": "A glasses",
+          "combinedCorrect": true,
+          "localOnlyCorrect": true
+        }
+      ]
+    },
+    {
+      "originalPhotoId": "d2083c6a51da75c4",
+      "originalPhotoSha256": "80a9ba0ac345001539eaac2931b435d9f1501a0e384e9b516817667a45db0434",
+      "originalSourceClasses": [
+        "Boy",
+        "Canoe"
+      ],
+      "objectiveCases": [
+        {
+          "objective": "A boy",
+          "combinedCorrect": true,
+          "localOnlyCorrect": true
+        },
+        {
+          "objective": "A canoe",
+          "combinedCorrect": false,
+          "localOnlyCorrect": false
+        }
+      ]
+    }
+  ],
+  "actualAutomaticRegionAssessment": {
+    "originalPhotoId": "007f824c34f86b26",
+    "actualRegionsEvaluated": 7,
+    "actualPairsEvaluated": 4,
+    "candidateRegionGeometrySupplied": false,
+    "originalRasterSha256": "f39cf4e7967c00051ee1a785d3e3dafea7d8370ea6c9933cb4059fb00cc48d59"
+  },
+  "schema": "asterion.control.visual-objective-relevance-candidate-assessment/1",
+  "conclusion": "Actual native regional and paired-context attention implemented. Pixel-removal sensitivity did not improve local alignment on this source assessment; near chance. No qualification or activation. Do not iterate small thresholds; underlying owned cross-modal representation requires substantive advancement."
+}
