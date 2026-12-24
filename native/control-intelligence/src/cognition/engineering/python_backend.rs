@@ -188,6 +188,12 @@ impl Backend {
             "const" => literal(&node["value"])?,
             "input" => {
                 let path=node["path"].as_str().unwrap_or("");
+                if path.is_empty(){
+                    // A source program may pass its entire explicit input
+                    // record to a newly linked project, not just a single
+                    // field. Reconstruct only admitted Python parameters.
+                    return Ok(format!("{{{}}}",self.inputs.iter().map(|(key,value)|Ok(format!("{}: {}",literal(&json!(key))?,value))).collect::<Result<Vec<_>,String>>()?.join(", ")));
+                }
                 let key = input_key(path)?;
                 let root=self.inputs.get(&key).cloned().ok_or("E_SCOPE: original constructor signature does not provide an input")?;
                 if let Some((_,tail))=path.strip_prefix('/').and_then(|v|v.split_once('/')){
@@ -504,7 +510,12 @@ pub(crate) fn compile(
             .as_array()
             .ok_or("E_INVARIANT: inspected function inputs")?
         {
-            let key = input_key(path.as_str().ok_or("E_TYPE: original input path")?)?;
+            let path=path.as_str().ok_or("E_TYPE: original input path")?;
+            if path.is_empty(){
+                for p in parameters{inputs.insert(p.as_str().ok_or("E_TYPE: original source parameter")?.to_owned());}
+                continue;
+            }
+            let key = input_key(path)?;
             if !parameters.iter().any(|p| p == &key) {
                 return Err(
                     "E_SCOPE: original constructor signature does not provide an input".into(),

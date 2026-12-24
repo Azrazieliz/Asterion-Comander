@@ -39,6 +39,7 @@ struct Acquisition {
     #[serde(default)] retain_whole_programs: bool,
     #[serde(default)] retain_closed_subplans: bool,
     #[serde(default)] acquired_closed_subplans:BTreeSet<String>,
+    #[serde(default,skip_serializing_if="Option::is_none")] versioned_program:Option<Value>,
 }
 
 pub(crate) fn hole(value: &Value) -> Option<(&str, &str)> {
@@ -129,6 +130,26 @@ fn source_roots(row:&Value)->Result<Vec<String>,String>{
     Ok(roots.into_iter().collect())
 }
 
+/// A new source may independently invent the same local callable names as
+/// another source. Preserve the exact original digest, but alpha-rename
+/// that source's conflicting callable namespace before reusable acquisition.
+/// This is source-level symbol binding, not a domain-specific generator.
+fn version_source_functions(original:&Value,root:&str,grammar:&Grammar)->Result<Option<Value>,String>{
+ let Some(functions)=original["functions"].as_object()else{return Ok(None);};
+ if !functions.iter().any(|(id,body)|grammar.functions.get(id).is_some_and(|old|old!=body)){return Ok(None);}
+ let pin=digest("control.engineering.source-function-namespace",&json!({"source":root,"original":original}))?;
+ let mut prefix=format!("acquired_{}",&pin[..14]);while original.to_string().contains(&prefix)||grammar.functions.keys().any(|name|name.starts_with(&prefix)){prefix.push('_');}
+ let names=functions.keys().enumerate().map(|(i,name)|(name.clone(),format!("{prefix}_{i}"))).collect::<BTreeMap<_,_>>();
+ let (nodes,_)=analysis::inspect_nodes(original,None)?;let mut result=original.clone();
+ for n in nodes.into_iter().filter(|n|n.operation=="call"){
+  let node=result.pointer_mut(&n.path).ok_or("E_INVARIANT: original source callable span")?;
+  let name=node["name"].as_str().ok_or("E_SOURCE: original source callable identity")?;
+  node["name"]=json!(names.get(name).ok_or("E_DEPENDENCY: source-only callable cannot be versioned")?);
+ }
+ let renamed=result["functions"].as_object().ok_or("E_SOURCE: original callable declarations")?.iter().map(|(id,body)|(names[id].clone(),body.clone())).collect::<BTreeMap<_,_>>();
+ result["functions"]=json!(renamed);analysis::pure_closed(&result)?;Ok(Some(result))
+}
+
 pub fn acquire_grammar(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     let mut state: Acquisition = if let Some(checkpoint) = request.get("checkpoint") {
         if checkpoint["digest"]!=digest("control.engineering.acquisition-checkpoint",&checkpoint["state"])?{
@@ -145,7 +166,7 @@ pub fn acquire_grammar(request: &Value, cancel: &AtomicBool) -> Result<Value, St
         }).collect::<Result<_, String>>()?;
         Acquisition { schema: "asterion.control.program-acquisition/1".into(), corpus, source_index: 0, node_index: 0, nodes: Vec::new(), grammar, signatures, total_nodes: 0,
             retain_whole_programs:request["retainWholePrograms"]==true,
-            retain_closed_subplans:request["retainClosedSubplans"]==true,acquired_closed_subplans:BTreeSet::new() }
+            retain_closed_subplans:request["retainClosedSubplans"]==true,acquired_closed_subplans:BTreeSet::new(),versioned_program:None }
     };
     if state.schema != "asterion.control.program-acquisition/1" || state.source_index > state.corpus.len() || state.node_index > state.nodes.len() {
         return Err("E_CHECKPOINT: invalid program acquisition cursor".into());
@@ -165,8 +186,8 @@ pub fn acquire_grammar(request: &Value, cancel: &AtomicBool) -> Result<Value, St
         let lineage=source_roots(row)?;
         let original = &row["program"];
         if state.nodes.is_empty() {
-            let (nodes, analysis) = analysis::inspect_nodes(original, row.get("inputTypes"))?;
-            if analysis["pure"] != true { return Err("E_EFFECT: acquisition source contains ambient host operations".into()); }
+            let (_, original_analysis) = analysis::inspect_nodes(original, row.get("inputTypes"))?;
+            if original_analysis["pure"] != true { return Err("E_EFFECT: acquisition source contains ambient host operations".into()); }
             let source_digest = digest("control.engineering.source", original)?;
             if row.get("sourceDigest").is_some_and(|v| v != &json!(source_digest)) {
                 return Err("E_PROVENANCE: supplied original program digest changed".into());
@@ -174,7 +195,10 @@ pub fn acquire_grammar(request: &Value, cancel: &AtomicBool) -> Result<Value, St
             if state.grammar.source_digests.insert(source_root.clone(), source_digest.clone()).is_some_and(|old| old != source_digest) {
                 return Err("E_PROVENANCE: original source root changed its program".into());
             }
-            if let Some(functions) = original["functions"].as_object() {
+            state.versioned_program=version_source_functions(original,&source_root,&state.grammar)?;
+            let admitted=state.versioned_program.as_ref().unwrap_or(original);
+            let (nodes,_)=analysis::inspect_nodes(admitted,row.get("inputTypes"))?;
+            if let Some(functions) = admitted["functions"].as_object() {
                 for (id, body) in functions {
                     if state.grammar.functions.insert(id.clone(), body.clone()).is_some_and(|old| old != *body) {
                         return Err("E_DEPENDENCY: source function identities conflict; version their names explicitly".into());
@@ -186,11 +210,11 @@ pub fn acquire_grammar(request: &Value, cancel: &AtomicBool) -> Result<Value, St
             continue;
         }
         if state.node_index == state.nodes.len() {
-            state.source_index += 1; state.node_index = 0; state.nodes.clear();
+            state.source_index += 1; state.node_index = 0; state.nodes.clear(); state.versioned_program=None;
             continue;
         }
         let node = &state.nodes[state.node_index];
-        let source = original.pointer(&node.path).ok_or("E_CHECKPOINT: exact source subtree missing")?;
+        let source = state.versioned_program.as_ref().unwrap_or(original).pointer(&node.path).ok_or("E_CHECKPOINT: exact source subtree missing")?;
         let nodes: BTreeMap<_, _> = state.nodes.iter().map(|n| (n.path.clone(), n.clone())).collect();
         let template = abstract_children(source, &node.path, node, &nodes, &mut 0, &mut BTreeMap::new())?;
         let fragment = super::program(source.clone(), &state.grammar.functions);

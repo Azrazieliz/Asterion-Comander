@@ -181,3 +181,97 @@ pub(super) fn target_seed(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  for row in &fit{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: original target join replay".into());}let result=crate::cognition::continuation::run(&program,&row.input,&grant,cancel)?;if result["state"]!="completed"||result["result"]!=row.output{return Ok(json!({"state":"target-vector-join-not-verified","candidate":program,"execution":result,"originalSearchPreserved":true,"candidateActivated":false}));}receipts.push(json!({"sourceRow":row.id,"actual":result["result"],"expected":row.output,"matched":true}));}
  Ok(json!({"state":"native-target-joined-fit-candidate","program":program,"sourceRoots":roots,"structuralCost":cost,"rootProductionId":production,"fitObservedTypeRefinements":refined,"actualVectorLookups":joins,"structuralCandidatesMatchedFitVector":proposed_count,"actualFullSourceFitReplay":receipts,"originalSearchPreserved":true,"heldOpened":false,"independentQualification":false,"candidateActivated":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
 }
+
+/// Derive a previously unavailable conditional policy over source-owned
+/// mechanisms by decomposing the original behavioral objective into
+/// disjoint observed state partitions. Reuse typed source programs only
+/// where their actual fit behavior satisfies the corresponding partition;
+/// learned condition vectors select which source implementation applies.
+/// The original agenda is not mutated and no held rows are consulted.
+#[derive(Clone)]
+struct DecisionBody{body:Value,cost:u64,roots:BTreeSet<String>,nodes:u64}
+struct DecisionSearch<'a>{grammar:&'a Grammar,bank:&'a [Value],target:Vec<Value>,memo:BTreeMap<(Vec<usize>,String,u64),Option<DecisionBody>>,work:u64,limit:u64,max_cost:u64,leaf_support:usize,memo_bytes:u64,memo_budget:u64,cancel:&'a AtomicBool}
+impl DecisionSearch<'_>{
+ fn tick(&mut self)->Result<(),String>{if self.cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native source conditional synthesis".into());}if self.work>=self.limit{return Err("E_RESOURCE: native conditional decomposition work grant".into());}self.work+=1;Ok(())}
+ fn admitted_kind(row:&Value,wanted:&str)->bool{
+  let actual=row["type"].as_str().unwrap_or("");
+  compatible(actual,wanted)||actual=="any"&&row["fitVector"].as_array().is_some_and(|v|v.iter().all(|x|match wanted{"integer"=>x.as_i64().is_some(),"boolean"=>x.is_boolean(),"array"=>x.is_array(),"record"|"object"=>x.is_object(),"string"|"text"=>x.is_string(),_=>false}))
+ }
+ fn solve(&mut self,mask:&[usize],wanted:&str,depth:u64)->Result<Option<DecisionBody>,String>{
+  let key=(mask.to_vec(),wanted.to_owned(),depth);if let Some(row)=self.memo.get(&key){return Ok(row.clone());}
+  self.tick()?;
+  let mut best:Option<DecisionBody>=None;
+  // Exact behavior match over this partition can be a whole source program,
+  // not merely a literal or individual arithmetic primitive.
+  for row in self.bank{
+   self.tick()?;
+   if !Self::admitted_kind(row,wanted){continue;}
+   let Some(vector)=row["fitVector"].as_array().filter(|v|v.len()==self.target.len())else{continue;};
+   let cost=row["cost"].as_u64().unwrap_or(u64::MAX);
+   if cost>self.max_cost||best.as_ref().is_some_and(|x|x.cost<=cost)||!mask.iter().all(|&i|vector[i]==self.target[i]){continue;}
+   best=Some(DecisionBody{body:row["body"].clone(),cost,roots:row["roots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect(),nodes:0});
+  }
+  if depth>0&&mask.len()>=2*self.leaf_support{
+   for prod in &self.grammar.productions{
+    if !prod.requires.is_empty()||prod.template["op"]!="if"||!context_free_holes(&prod.template){continue;}
+    let (Some((condition,ct)),Some((yes,yt)),Some((no,nt)))=(grammar::hole(&prod.template["condition"]),grammar::hole(&prod.template["then"]),grammar::hole(&prod.template["else"]))else{continue;};
+    if condition==yes||condition==no||yes==no||!matches!(ct,"boolean"|"any"){continue;}
+    // Deduplicate equivalent partitions. The cheapest actual known
+    // condition retains its original source identity and scope.
+    let mut partitions=BTreeMap::<(Vec<usize>,Vec<usize>),usize>::new();
+    for (i,r) in self.bank.iter().enumerate(){self.tick()?;if !Self::admitted_kind(r,"boolean"){continue;}
+     let Some(vector)=r["fitVector"].as_array().filter(|v|v.len()==self.target.len()&&v.iter().all(Value::is_boolean))else{continue;};
+     let (a,b):(Vec<_>,Vec<_>)=mask.iter().copied().partition(|&j|vector[j]==true);
+     if a.len()<self.leaf_support||b.len()<self.leaf_support{continue;}
+     let slot=partitions.entry((a,b)).or_insert(i);if r["cost"].as_u64()<self.bank[*slot]["cost"].as_u64(){*slot=i;}
+    }
+    for ((a,b),i) in partitions{self.tick()?;
+     let predicate=&self.bank[i];let base=predicate["cost"].as_u64().unwrap_or(u64::MAX).saturating_add(1);
+     if base.saturating_add(2)>self.max_cost||best.as_ref().is_some_and(|x|base.saturating_add(2)>=x.cost){continue;}
+     // Source syntax proves the conditional constructor exists;
+     // its result type is parametric in the selected branch. A new
+     // output shape must still pass complete native source replay.
+     let _prior_branch_types=(yt,nt);
+     let kind_a=wanted;let kind_b=wanted;
+     let Some(left)=self.solve(&a,kind_a,depth-1)?else{continue;};let Some(right)=self.solve(&b,kind_b,depth-1)?else{continue;};
+     let cost=base.saturating_add(left.cost).saturating_add(right.cost);if cost>self.max_cost||best.as_ref().is_some_and(|x|cost>=x.cost){continue;}
+     let body=substitute(&prod.template,&BTreeMap::from([(condition.into(),predicate["body"].clone()),(yes.into(),left.body),(no.into(),right.body)]))?;
+     let mut roots=prod.source_roots.iter().cloned().collect::<BTreeSet<_>>();roots.extend(left.roots);roots.extend(right.roots);roots.extend(predicate["roots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+     best=Some(DecisionBody{body,cost,roots,nodes:1+left.nodes+right.nodes});
+    }
+   }
+  }
+  let retained=best.as_ref().map(|b|resident_bytes(&b.body).unwrap_or(u64::MAX)).unwrap_or(0).saturating_add((mask.len()as u64).saturating_mul(16)).saturating_add(256);self.memo_bytes=self.memo_bytes.saturating_add(retained);if self.memo_bytes>self.memo_budget{return Err("E_RESOURCE: native conditional decomposition memo workspace".into());}
+  self.memo.insert(key,best.clone());Ok(best)
+ }
+}
+pub(super) fn conditional_seed(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ let grammar=Grammar::read(&q["grammar"])?;
+ let observations:Vec<Observation>=serde_json::from_value(q["observations"].clone()).map_err(|e|format!("E_INPUT: conditional original behavior rows {e}"))?;
+ let fit=observations.iter().filter(|r|r.partition=="fit").collect::<Vec<_>>();if fit.len()<4{return Err("E_AGENDA: conditional source behavior requires distinct fit cases".into());}
+ let cp=&q["agendaCheckpoint"];let state=&cp["state"];let pin=digest("control.behavioral-agenda.input",&json!({"grammar":grammar,"fit":fit}))?;
+ if cp["digest"]!=digest("control.behavioral-agenda.cursor",state)?||state["pin"]!=pin{return Err("E_REVISION: original conditional vector bank changed".into());}
+ let bank=state["bank"].as_array().ok_or("E_AGENDA: original conditional semantic vector bank")?;
+ let budget=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);
+ let used=resident_bytes(q)?.saturating_mul(2);let memory=budget.checked_sub(used).filter(|v|*v>0).ok_or("E_RESOURCE: original conditional behavior evidence")?;
+ let depth=q["grant"]["decisionDepth"].as_u64().unwrap_or(2).min(8);let limit=q["grant"]["decisionWork"].as_u64().unwrap_or(100000);
+ let mut search=DecisionSearch{grammar:&grammar,bank,target:fit.iter().map(|r|r.output.clone()).collect(),memo:BTreeMap::new(),work:0,limit,max_cost:q["grant"]["maximumCost"].as_u64().unwrap_or(64),leaf_support:q["grant"]["minimumLeafFit"].as_u64().unwrap_or(2).max(1)as usize,memo_bytes:0,memo_budget:memory/2,cancel};
+ let mask=(0..fit.len()).collect::<Vec<_>>();
+ let candidate=match search.solve(&mask,&grammar.start,depth){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(json!({"state":"conditional-source-work-grant-exhausted","actualDecisionWork":search.work,"originalSearchPreserved":true,"candidateActivated":false})),Err(e)=>return Err(e)};
+ let Some(body)=candidate.filter(|v|v.nodes>0)else{return Ok(json!({"state":"conditional-source-policy-unresolved","actualDecisionWork":search.work,"originalSearchPreserved":true,"candidateActivated":false}));};
+ let p=program(body.body,&grammar.functions);analysis::pure_closed(&p)?;
+ let mut receipts=vec![];let mut grant=q.get("grant").cloned().unwrap_or_else(||json!({}));grant["memoryBytes"]=json!(memory);
+ for row in &fit{let actual=crate::cognition::continuation::run(&p,&row.input,&grant,cancel)?;if actual["state"]!="completed"||actual["result"]!=row.output{return Ok(json!({"state":"conditional-source-full-replay-failed","candidateActivated":false,"actual":actual}));}receipts.push(json!({"sourceRow":row.id,"actual":actual["result"],"expected":row.output,"matched":true}));}
+ // The selected control-flow structure becomes ordinary executable source,
+ // not just an internal semantic vector. All three are compiled from the
+ // same exact generated native program.
+ let pin=digest("control.source-conditional-program",&p)?;
+ let class=format!("SourcePolicy{}",&pin[..12]);
+ let (expression,prelude)=super::python_backend::compile("",&json!({"parameters":["problem"]}),&p)?;
+ let python=format!("{prelude}\ndef solve(problem):\n    return {expression}\n");
+ let java=super::mechanism_java::compile(&p,&class)?;
+ let javascript=super::mechanism_javascript::compile_exact_i64_script(&p)?;
+ let file=|path:String,source:String,language:&str|json!({"path":path,"sha256":asterion_store::persistence::hash(source.as_bytes()),"source":source,"language":language});
+ let files=vec![file("source_policy.py".into(),python,"python"),file(format!("{class}.java"),java,"java"),file("source_policy.js".into(),javascript,"javascript")];
+ Ok(json!({"state":"native-source-conditional-policy-proposed","program":p,"generatedFiles":files,"programDigest":pin,"structuralCost":body.cost,"inferredDecisionNodes":body.nodes,"sourceConditionalBranchTypeLiftedByWholeProgramReplay":true,"sourceRoots":body.roots,"actualDecisionWork":search.work,"actualMemoizedPartitions":search.memo.len(),"actualFullSourceFitReplay":receipts,"originalSearchPreserved":true,"heldOpened":false,"independentQualification":false,"candidateActivated":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
+}

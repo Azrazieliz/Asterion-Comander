@@ -1,0 +1,145 @@
+{
+  "schema": "asterion.control.native-whole-project-conditional-construction-assessment/1",
+  "originalProjectConversations": [
+    {
+      "objective": "Create a dependency graph. Each station has fee and inputs. Derive price as fee plus sum of price over inputs with empty zero. Reject missing references and cyclic dependencies. Recompute affected stations after changes. Retain state across restarts. Then create a dependency graph. Each order has price and inputs. Derive total as price plus maximum of total over inputs with empty zero. Reject missing references and cyclic dependencies. Recompute affected orders after changes. Retain state across restarts. Then create a dependency graph. Each account has total and inputs. Derive balance as total minus sum of balance over inputs with empty zero. Reject missing references and cyclic dependencies. Recompute affected accounts after changes. Retain state across restarts.",
+      "mechanismDigest": "1dde4842a8e71f885b93a51a674447501db07da11bc330f2b4f376adcaf32a05",
+      "nativeState": "native-composite-mechanism-source-proposed",
+      "actualRetainedProjectCatalogCount": 1,
+      "acquiredGrammarProductions": 57
+    },
+    {
+      "objective": "Create a dependency graph. Each station has fee and inputs. Derive price as fee plus maximum of price over inputs with empty zero. Reject missing references and cyclic dependencies. Recompute affected stations after changes. Retain state across restarts. Then create a dependency graph. Each order has price and inputs. Derive total as price plus sum of total over inputs with empty zero. Reject missing references and cyclic dependencies. Recompute affected orders after changes. Retain state across restarts. Then create a dependency graph. Each account has total and inputs. Derive balance as total plus sum of balance over inputs with empty zero. Reject missing references and cyclic dependencies. Recompute affected accounts after changes. Retain state across restarts.",
+      "mechanismDigest": "a3abe50a8e3ce7b5eb58922525dbb395d74a118734ad8114e2805c0e665155b9",
+      "nativeState": "native-composite-mechanism-source-proposed",
+      "actualRetainedProjectCatalogCount": 2,
+      "acquiredGrammarProductions": 86
+    }
+  ],
+  "ordinaryChatConditionalProject": {
+    "originalObjective": "When the station has no inputs, use the first project; otherwise use the second project.",
+    "sourceContract": {
+      "complete": true,
+      "condition": {
+        "kind": "original-observable-collection-emptiness",
+        "sourceEntity": "station",
+        "sourceField": "inputs",
+        "sourceInputPath": "/problem/stage1/dependencyValues",
+        "sourceOperatorEvidence": {
+          "compare": {
+            "productionId": "6f45687b2a308f196b1c211661abb82690afc3a5841b14aca2f0ee3965d2a8ee",
+            "sourceRoots": [
+              "utterance:f34cdb0a23df13d3c52f876454ea57beb86bbda7a2b099a4730490091380b5da"
+            ]
+          },
+          "if": {
+            "productionId": "3e4fa546892b67c5cdaa8d7791b0ee22d38f303802d5245174efd0b366e9af9c",
+            "sourceRoots": [
+              "utterance:f34cdb0a23df13d3c52f876454ea57beb86bbda7a2b099a4730490091380b5da"
+            ]
+          },
+          "length": {
+            "productionId": "798fab9f9344ccad885f899ef5c94015f6476ea52d2bececae7106f2928960d8",
+            "sourceRoots": [
+              "utterance:f34cdb0a23df13d3c52f876454ea57beb86bbda7a2b099a4730490091380b5da"
+            ]
+          }
+        }
+      },
+      "noMechanism": "a3abe50a8e3ce7b5eb58922525dbb395d74a118734ad8114e2805c0e665155b9",
+      "noSource": "utterance:84ce4c83f45d7e0f2394f08982fbc18d8492df41f128a276223997f260e708eb",
+      "originalObjective": "When the station has no inputs, use the first project; otherwise use the second project.",
+      "originalObjectiveAllClausesRetained": true,
+      "publicationAuthorized": false,
+      "schema": "asterion.control.original-conditional-project-contract/1",
+      "sourcePortCompatibility": {
+        "/problem/stage1/dependencyValues": [
+          "array<>",
+          "array<integer>"
+        ],
+        "/problem/stage1/local": [
+          "integer"
+        ],
+        "/problem/stage2/dependencyValues": [
+          "array<>",
+          "array<integer>"
+        ],
+        "/problem/stage3/dependencyValues": [
+          "array<>",
+          "array<integer>"
+        ]
+      },
+      "sourceRoot": "utterance:7c1b5dc4ecb4e34ce7d547274534f1726c1504b02a5498eb7e8f43922c6493c9",
+      "yesMechanism": "1dde4842a8e71f885b93a51a674447501db07da11bc330f2b4f376adcaf32a05",
+      "yesSource": "utterance:f34cdb0a23df13d3c52f876454ea57beb86bbda7a2b099a4730490091380b5da"
+    },
+    "actualNativeState": "native-source-conditional-project-proposed",
+    "actualNativeProspectiveCases": 16,
+    "nativeGeneratedOriginalBehavioralExamples": true,
+    "bothBranchesDistinguished": true,
+    "actualWholeProjectInputSemantics": true,
+    "retainedSourceGrammarProductionsAfterConstruction": 132,
+    "sourceMechanismDigest": "5a346aa5d3881970e94d37e37f0227942e51f3c9a1243098148e0a5322dff5e4",
+    "actualIndependentHost": {
+      "actualGeneratedPythonExecuted": 8,
+      "actualGeneratedJavaCompiled": true,
+      "actualGeneratedJavaExecuted": 8,
+      "independentHostCases": 8,
+      "expectedOutputsNotSuppliedToNative": true,
+      "nativeGeneratedProspectiveCases": 16,
+      "nativeBranchDistinctionVerified": true,
+      "sourcePins": {
+        "conditional_project.py": "d75ca7b542d3113815db65723b79002dbc25b1c129a2a4dcc007d0436f005d85",
+        "SourceProject5a346aa5d388.java": "fe41b576e20369e08490c8e27b7e140979f4227b1206997998b01f5aad80b319",
+        "conditional_project.js": "be72882fe79bfe71baffc8bba9a640d457df7f678e33078ca6b5b49a54a5e016"
+      },
+      "actualIndependentSourceUnmodified": true,
+      "actualAndroidDeviceExecuted": false,
+      "generalEngineeringQualified": false
+    }
+  },
+  "independentBehavioralSynthesis": {
+    "originalTargetProgramSupplied": false,
+    "originalProjectSourceProgramsIndependentlyDerived": true,
+    "actualConditionalNodes": 1,
+    "actualDecisionWork": 149,
+    "actualMemoizedPartitions": 3,
+    "nativeOriginalFitRows": 8,
+    "actualIndependentNativeHeldPassed": 8,
+    "actualIndependentNativeHeldCount": 8,
+    "actualIndependentHost": {
+      "actualGeneratedPythonExecuted": 8,
+      "actualGeneratedJavaCompiled": true,
+      "actualGeneratedJavaExecuted": 8,
+      "independentHostCases": 8,
+      "expectedOutputsNotSuppliedToNative": true,
+      "nativeGeneratedProspectiveCases": 8,
+      "nativeBranchDistinctionVerified": true,
+      "sourcePins": {
+        "source_policy.py": "1eae3a81292273e81f8ca9ffc97d5536e204c50eae104d8f892d844a8b14f275",
+        "SourcePolicye1de678f8f46.java": "26170aa2d9ea95c539e9f5505b9b4f969e3576963556874a8d457e9d86b2eddc",
+        "source_policy.js": "53a1c7e8b781ebe7ff6d0739a6b8d87df99b4141dc10092668a19101f75c9a19"
+      },
+      "actualIndependentSourceUnmodified": true,
+      "actualAndroidDeviceExecuted": false,
+      "generalEngineeringQualified": false
+    },
+    "sourceRoots": [
+      "actual-native-acquired-condition-adapted-to-inferred-external-port",
+      "native-generated-original-package",
+      "native-generated-original-relay",
+      "original-invented-package-for-acquisition",
+      "original-invented-relay-for-acquisition",
+      "original-three-system-recurrence-composition:20261224",
+      "second-original-source-composition-20261224",
+      "source-composed-original-A",
+      "source-composed-original-B"
+    ],
+    "sourceConditionalTypeLifted": true
+  },
+  "manualDevelopmentInfrastructure": "General source program acquisition, typed decision search, namespace versioning, source conditional parser, compiler, prospective input combination and persistent catalog were development-authored; native Control selected prior exact source projects, derived the condition and new source control-flow, generated prospective cases and emitted new Python, Java and JavaScript. Independent host checks did not supply their expected results to Control.",
+  "originalRequirementsPreserved": true,
+  "generalArbitrarySoftwareInventionQualified": false,
+  "ownerHandsetQualified": false,
+  "externalModel": false
+}

@@ -40,6 +40,7 @@ mod resource_pipeline_sources;
 mod mechanism_linker;
 mod mechanism_graph;
 mod behavioral_agenda;
+mod conditional_project;
 mod mechanism_owned_predicate;
 mod mechanism_semantic_expression;
 mod mechanism_java;
@@ -100,6 +101,7 @@ pub(crate) fn program(body: Value, functions: &BTreeMap<String, Value>) -> Value
 /// invention pipeline from ordinary language, without forcing a repository
 /// selection or a special UI mode. A typed source-derived contract is the
 /// admission evidence; no external effects or publication are requested.
+pub(crate) fn probe_conditional_project(original:&str,root:&str,projects:&Value,grammar:&Value)->Result<Option<Value>,String>{conditional_project::probe(original,root,projects,grammar)}
 pub(crate) fn probe_original_construction(original:&str,root:&str)->Result<Option<Value>,String>{
  if let Some(contract)=mechanism_graph::probe(original,root)?{
   return Ok(Some(json!({"operation":"cognition.engineering.mechanism.compose","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));
@@ -249,6 +251,8 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.mechanism.compose" => mechanism_graph::construct(request,cancel),
         "cognition.engineering.behavioral.agenda" => behavioral_agenda::run(request,cancel),
         "cognition.engineering.behavioral.target_seed" => behavioral_agenda::target_seed(request,cancel),
+        "cognition.engineering.behavioral.conditional_seed" => behavioral_agenda::conditional_seed(request,cancel),
+        "cognition.engineering.mechanism.conditional_project" => conditional_project::construct(request,cancel),
         "cognition.engineering.interface.invent" => interface_invention::invent(request,cancel),
         "cognition.engineering.interface.revise" => interface_revision::revise(request,cancel),
         "cognition.engineering.interface.plan" => interface_invention::plan(required(request,"mechanism")?,request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20),cancel),
