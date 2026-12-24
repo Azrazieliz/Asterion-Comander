@@ -28,6 +28,7 @@ pub(super) fn probe(original:&str,root:&str,projects:&Value,grammar:&Value)->Res
  let (Some(otherwise),Some(use_at))=(w.iter().position(|v|v=="otherwise"),w.iter().position(|v|v=="use"))else{return Ok(None);};
  if otherwise<=use_at||w.get(otherwise+1).is_none_or(|v|v!="use"){return Ok(None);}
  let (Some(yes),Some(no))=(select(projects,&w[use_at+1..otherwise]),select(projects,&w[otherwise+2..]))else{return Ok(None);};
+ if [yes,no].iter().any(|v|v["candidate"]["schema"]!="asterion.control.composed-mechanisms/1"){return Ok(None);}
  let a=validated_project(yes)?;let b=validated_project(no)?;
  if a["sourceRoot"]==b["sourceRoot"]||ports(a)?!=ports(b)?{return Ok(None);}
  let condition=&w[1..use_at];

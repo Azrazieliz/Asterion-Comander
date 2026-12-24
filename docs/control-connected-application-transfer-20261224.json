@@ -1,0 +1,189 @@
+{
+  "applicationId": "com.asterion.constructed.pf33df088e1630945",
+  "sourceProgramDigest": "e1864d0da5fad00ef269e2be6597c01ce6c540c328d9df916c2316f2785d8967",
+  "originalProgramSource": "utterance:4b649341ee154dd22d78035d73d94d443d0165e63c024430ed449161d70b7904",
+  "originalApplicationObjective": "Turn the last project into an Android application.",
+  "abstractSourceReadPaths": [
+    "/problem/source/problem/stage1/dependencyValues",
+    "/problem/source/problem/stage1/local",
+    "/problem/source/problem/stage2/dependencyValues",
+    "/problem/source/problem/stage3/dependencyValues",
+    "/problem/target/problem/stage1/dependencyValues",
+    "/problem/target/problem/stage2/dependencyValues",
+    "/problem/target/problem/stage3/dependencyValues"
+  ],
+  "omittedUnusedFields": [
+    "/problem/source/problem/stage2/local",
+    "/problem/source/problem/stage3/local",
+    "/problem/target/problem/stage1/local",
+    "/problem/target/problem/stage2/local",
+    "/problem/target/problem/stage3/local"
+  ],
+  "sections": [
+    {
+      "description": "",
+      "field": "source",
+      "label": "source",
+      "layout": "grouped-fields",
+      "valueShape": {
+        "fields": {
+          "problem": {
+            "fields": {
+              "stage1": {
+                "fields": {
+                  "dependencyValues": {
+                    "item": {
+                      "kind": "integer"
+                    },
+                    "kind": "array",
+                    "optional": false,
+                    "sourceObservedItems": 18
+                  },
+                  "local": {
+                    "kind": "integer",
+                    "optional": false
+                  }
+                },
+                "kind": "record",
+                "optional": false
+              },
+              "stage2": {
+                "fields": {
+                  "dependencyValues": {
+                    "item": {
+                      "kind": "integer"
+                    },
+                    "kind": "array",
+                    "optional": false,
+                    "sourceObservedItems": 18
+                  }
+                },
+                "kind": "record",
+                "optional": false
+              },
+              "stage3": {
+                "fields": {
+                  "dependencyValues": {
+                    "item": {
+                      "kind": "integer"
+                    },
+                    "kind": "array",
+                    "optional": false,
+                    "sourceObservedItems": 18
+                  }
+                },
+                "kind": "record",
+                "optional": false
+              }
+            },
+            "kind": "record",
+            "optional": false
+          }
+        },
+        "kind": "record",
+        "optional": false
+      }
+    },
+    {
+      "description": "",
+      "field": "target",
+      "label": "target",
+      "layout": "grouped-fields",
+      "valueShape": {
+        "fields": {
+          "problem": {
+            "fields": {
+              "stage1": {
+                "fields": {
+                  "dependencyValues": {
+                    "item": {
+                      "kind": "integer"
+                    },
+                    "kind": "array",
+                    "optional": false,
+                    "sourceObservedItems": 18
+                  }
+                },
+                "kind": "record",
+                "optional": false
+              },
+              "stage2": {
+                "fields": {
+                  "dependencyValues": {
+                    "item": {
+                      "kind": "integer"
+                    },
+                    "kind": "array",
+                    "optional": false,
+                    "sourceObservedItems": 18
+                  }
+                },
+                "kind": "record",
+                "optional": false
+              },
+              "stage3": {
+                "fields": {
+                  "dependencyValues": {
+                    "item": {
+                      "kind": "integer"
+                    },
+                    "kind": "array",
+                    "optional": false,
+                    "sourceObservedItems": 18
+                  }
+                },
+                "kind": "record",
+                "optional": false
+              }
+            },
+            "kind": "record",
+            "optional": false
+          }
+        },
+        "kind": "record",
+        "optional": false
+      }
+    }
+  ],
+  "actualHostResult": "six-stage connected application solver ran with only the source-derived visible fields",
+  "apk": {
+    "schema": "asterion.control.generated-system-unsigned-apk-assessment/1",
+    "designDigest": "f33df088e1630945c7f4ad13e1c6ec5cf53be157dffbdfba756d22e601730c05",
+    "sourceDigest": "68409a79881f37db08a36140e2d6d1900b6b5d6ad9f4522d680e4976a246354c",
+    "generatedFiles": 6,
+    "sourcePins": {
+      "app/src/main/java/com/asterion/constructed/pf33df088e1630945/GeneratedProgram.java": "2027c208cc2a6bd4aae330c342ee83c1303df3cf3e40d139a7d20ad7ef352c0f",
+      "app/src/main/java/com/asterion/constructed/pf33df088e1630945/MainActivity.java": "7cacca2ca86ca01d6c3da70ec5b8b285ac8bac85127381e3ec308ba45df1a163",
+      "app/src/main/AndroidManifest.xml": "1cb145a33afa48ec6005a896197630a5a415191fcd333e5ae77995e859b17816",
+      "app/build.gradle": "945be65a05bd618123cc6c97427f4f9193daec4d4af466a061b0d2c1e3d51119",
+      "build.gradle": "8ebf0602839be8fd4c06f07a93e45da6b4a04444fa1b38df8b9def9c1b5c8032",
+      "settings.gradle": "127b0a498247b81f294a32c85b1b3b60f4fa34d432b23d836d0241007843b5b8"
+    },
+    "sourceUnchangedDuringVerification": true,
+    "androidBytecodeCompiled": true,
+    "dexFiles": 1,
+    "androidApkAssembled": true,
+    "unsigned": true,
+    "androidDeviceExecuted": false,
+    "publicationAuthorized": false,
+    "package": "com.asterion.constructed.pf33df088e1630945",
+    "badging": "package: name='com.asterion.constructed.pf33df088e1630945' versionCode='1' versionName='1.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'\nminSdkVersion:'26'\ntargetSdkVersion:'35'\napplication: label='Connect the first project's stage3 output to' icon=''\nlaunchable-activity: name='com.asterion.constructed.pf33df088e1630945.MainActivity'  label='' icon=''\nfeature-group: label=''\n  uses-feature: name='android.hardware.faketouch'\n  uses-implied-feature: name='android.hardware.faketouch' reason='default feature for all apps'\nmain\nsupports-screens: 'small' 'normal' 'large' 'xlarge'\nsupports-any-density: 'true'\nlocales:\ndensities:\n",
+    "permissions": "package: com.asterion.constructed.pf33df088e1630945\n",
+    "apkSha256": "e96ac5cbb18dfa95c0f1db3eb9a19c402e10ec9f3354def18e855d2ba7c9b670",
+    "apkBytes": 20711,
+    "toolSha256": {
+      "android.jar": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+      "aapt2": "7f0587c898f8401986b9c32385fb25d1ecea1e9007907376215f30f99c4894a9",
+      "r8.jar": "8a66c15e50565c853fb5e975aba7e1ed4158ea7cfcdbffb99e7011bf2026c7b8"
+    }
+  },
+  "nativeAndroidDeviceExecuted": false,
+  "publicationAuthorized": false,
+  "manualInfrastructure": "Conservative interprocedural abstract interpretation tracking input paths through native lexical bindings, record selection and linked callable boundaries. Recursive or unsupported regions conservatively consume source origins.",
+  "nativeGenerated": "Exact six-stage source-derived program as independent Android project; seven actual input paths and five proven unused fields omitted; actual Java solver executed with only its derived input fields.",
+  "limits": [
+    "Host execution and real unsigned Android APK assembly, not device execution or visual quality qualification.",
+    "Static source-read analysis is conservative for opaque operators or recursive regions.",
+    "No existing production app changed or installed."
+  ]
+}

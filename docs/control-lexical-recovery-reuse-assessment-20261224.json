@@ -1,0 +1,43 @@
+{
+  "scope": "Measured source acquisition reuse across syntax hypotheses in actual ordinary native dialogue.",
+  "actualCases": [
+    {
+      "text": "Mira delivered a radio to Leon in Paris.",
+      "answer": "Understood. Mira delivered a radio to Leon in Paris.",
+      "state": "answered",
+      "status": "supported",
+      "blocker": null,
+      "wallSeconds": 60.32067697599996,
+      "lexicalWork": [
+        {
+          "boundedMemoEstimatedBytes": 1776,
+          "reusedSearches": 2,
+          "sourceSearches": 1
+        }
+      ]
+    },
+    {
+      "text": "What happened in Paris?",
+      "answer": "You told me: Mira delivered a radio to Leon in Paris.",
+      "state": "answered",
+      "status": "supported",
+      "blocker": null,
+      "wallSeconds": 4.904777572999592,
+      "lexicalWork": [
+        {
+          "boundedMemoEstimatedBytes": 1404,
+          "reusedSearches": 3,
+          "sourceSearches": 1
+        }
+      ]
+    }
+  ],
+  "sourceLexicalSearchesExecuted": 2,
+  "equivalentRepeatedSearchesReused": 5,
+  "originalSourceEvidenceUnchanged": true,
+  "manualInfrastructure": "One bounded lexical shard bank and lexical evidence memo per original interaction, shared across alternative grammatical analyses.",
+  "limits": [
+    "Wall time measured on the host without an identical cold/warm baseline; no comparative latency claim.",
+    "The first turn still initializes the native language assets. Real-time device conversation not qualified."
+  ]
+}

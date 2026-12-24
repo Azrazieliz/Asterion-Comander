@@ -52,6 +52,8 @@ mod mechanism_rust;
 mod source_backends;
 mod mechanism_javascript;
 mod interface_invention;
+mod program_application;
+mod project_dataflow;
 mod interface_revision;
 mod repository_maintenance;
 mod repository_assembly;
@@ -109,6 +111,7 @@ pub(crate) fn program(body: Value, functions: &BTreeMap<String, Value>) -> Value
 /// admission evidence; no external effects or publication are requested.
 pub(crate) fn source_target(language:&str)->Option<&'static str>{source_backends::canonical(language)}
 pub(crate) fn source_targets()->&'static [&'static str]{source_backends::TARGETS}
+pub(crate) fn probe_project_dataflow(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{project_dataflow::probe(original,root,projects)}
 pub(crate) fn probe_conditional_project(original:&str,root:&str,projects:&Value,grammar:&Value)->Result<Option<Value>,String>{conditional_project::probe(original,root,projects,grammar)}
 pub(crate) fn probe_original_construction(original:&str,root:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
  if let Some(contract)=mechanism_graph::probe(original,root)?{
@@ -265,6 +268,8 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.behavioral.target_seed" => behavioral_agenda::target_seed(request,cancel),
         "cognition.engineering.behavioral.conditional_seed" => behavioral_agenda::conditional_seed(request,cancel),
         "cognition.engineering.mechanism.conditional_project" => conditional_project::construct(request,cancel),
+        "cognition.engineering.project.dataflow" => project_dataflow::construct(request,cancel),
+        "cognition.engineering.program.application" => program_application::plan(request,cancel),
         "cognition.engineering.interface.invent" => interface_invention::invent(request,cancel),
         "cognition.engineering.interface.revise" => interface_revision::revise(request,cancel),
         "cognition.engineering.interface.plan" => interface_invention::plan(required(request,"mechanism")?,request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20),cancel),

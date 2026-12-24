@@ -1,0 +1,564 @@
+{
+  "originalObjective": "Connect the first project's stage3 output to the second project's stage1 local input.",
+  "functions": 8,
+  "prospectiveNativeCases": 8,
+  "independentHostCases": 16,
+  "languages": [
+    "python",
+    "java"
+  ],
+  "originalPortPaths": {
+    "complete": true,
+    "fromOutputPath": "/stage3",
+    "fromProgram": "cd498065191cc930b1fc6ebffa7526d6b4cc438c759020b125f694cb878ea8d2",
+    "fromSource": "utterance:f34cdb0a23df13d3c52f876454ea57beb86bbda7a2b099a4730490091380b5da",
+    "observedCompatibleValueShape": "\"integer\"",
+    "originalObjective": "Connect the first project's stage3 output to the second project's stage1 local input.",
+    "originalPortConnectionDerived": true,
+    "publicationAuthorized": false,
+    "schema": "asterion.control.project-dataflow-contract/1",
+    "sourceRoot": "utterance:4b649341ee154dd22d78035d73d94d443d0165e63c024430ed449161d70b7904",
+    "toInputPath": "/problem/stage1/local",
+    "toProgram": "2ba8f6eb7d0ea4face52253f9bc12f44d69ee1050331daa55e6c6969a6deda56",
+    "toSource": "utterance:84ce4c83f45d7e0f2394f08982fbc18d8492df41f128a276223997f260e708eb"
+  },
+  "actualIndependentCases": [
+    {
+      "input": {
+        "source": {
+          "problem": {
+            "stage1": {
+              "local": 7,
+              "dependencyValues": [
+                -2,
+                4
+              ]
+            },
+            "stage2": {
+              "local": 0,
+              "dependencyValues": [
+                6,
+                -1
+              ]
+            },
+            "stage3": {
+              "local": 0,
+              "dependencyValues": [
+                1,
+                -3
+              ]
+            }
+          }
+        },
+        "target": {
+          "problem": {
+            "stage1": {
+              "local": 999,
+              "dependencyValues": [
+                0,
+                0
+              ]
+            },
+            "stage2": {
+              "local": 0,
+              "dependencyValues": [
+                4,
+                -2
+              ]
+            },
+            "stage3": {
+              "local": 0,
+              "dependencyValues": [
+                0,
+                5
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "upstream": {
+          "stage1": 9,
+          "stage2": 15,
+          "stage3": 17
+        },
+        "downstream": {
+          "stage1": 17,
+          "stage2": 19,
+          "stage3": 24
+        }
+      }
+    },
+    {
+      "input": {
+        "source": {
+          "problem": {
+            "stage1": {
+              "local": 8,
+              "dependencyValues": [
+                -1,
+                4
+              ]
+            },
+            "stage2": {
+              "local": 0,
+              "dependencyValues": [
+                7,
+                -1
+              ]
+            },
+            "stage3": {
+              "local": 0,
+              "dependencyValues": [
+                1,
+                -2
+              ]
+            }
+          }
+        },
+        "target": {
+          "problem": {
+            "stage1": {
+              "local": 999,
+              "dependencyValues": [
+                2,
+                -1
+              ]
+            },
+            "stage2": {
+              "local": 0,
+              "dependencyValues": [
+                4,
+                -2
+              ]
+            },
+            "stage3": {
+              "local": 0,
+              "dependencyValues": [
+                1,
+                5
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "upstream": {
+          "stage1": 11,
+          "stage2": 18,
+          "stage3": 19
+        },
+        "downstream": {
+          "stage1": 21,
+          "stage2": 23,
+          "stage3": 29
+        }
+      }
+    },
+    {
+      "input": {
+        "source": {
+          "problem": {
+            "stage1": {
+              "local": 9,
+              "dependencyValues": [
+                0,
+                4
+              ]
+            },
+            "stage2": {
+              "local": 0,
+              "dependencyValues": [
+                8,
+                -1
+              ]
+            },
+            "stage3": {
+              "local": 0,
+              "dependencyValues": [
+                1,
+                -1
+              ]
+            }
+          }
+        },
+        "target": {
+          "problem": {
+            "stage1": {
+              "local": 999,
+              "dependencyValues": [
+                4,
+                -2
+              ]
+            },
+            "stage2": {
+              "local": 0,
+              "dependencyValues": [
+                4,
+                -2
+              ]
+            },
+            "stage3": {
+              "local": 0,
+              "dependencyValues": [
+                2,
+                5
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "upstream": {
+          "stage1": 13,
+          "stage2": 21,
+          "stage3": 21
+        },
+        "downstream": {
+          "stage1": 25,
+          "stage2": 27,
+          "stage3": 34
+        }
+      }
+    },
+    {
+      "input": {
+        "source": {
+          "problem": {
+            "stage1": {
+              "local": 10,
+              "dependencyValues": [
+                1,
+                4
+              ]
+            },
+            "stage2": {
+              "local": 0,
+              "dependencyValues": [
+                9,
+                -1
+              ]
+            },
+            "stage3": {
+              "local": 0,
+              "dependencyValues": [
+                1,
+                0
+              ]
+            }
+          }
+        },
+        "target": {
+          "problem": {
+            "stage1": {
+              "local": 999,
+              "dependencyValues": [
+                6,
+                -3
+              ]
+            },
+            "stage2": {
+              "local": 0,
+              "dependencyValues": [
+                4,
+                -2
+              ]
+            },
+            "stage3": {
+              "local": 0,
+              "dependencyValues": [
+                3,
+                5
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "upstream": {
+          "stage1": 15,
+          "stage2": 24,
+          "stage3": 23
+        },
+        "downstream": {
+          "stage1": 29,
+          "stage2": 31,
+          "stage3": 39
+        }
+      }
+    },
+    {
+      "input": {
+        "source": {
+          "problem": {
+            "stage1": {
+              "local": 11,
+              "dependencyValues": [
+                2,
+                4
+              ]
+            },
+            "stage2": {
+              "local": 0,
+              "dependencyValues": [
+                10,
+                -1
+              ]
+            },
+            "stage3": {
+              "local": 0,
+              "dependencyValues": [
+                1,
+                1
+              ]
+            }
+          }
+        },
+        "target": {
+          "problem": {
+            "stage1": {
+              "local": 999,
+              "dependencyValues": [
+                8,
+                -4
+              ]
+            },
+            "stage2": {
+              "local": 0,
+              "dependencyValues": [
+                4,
+                -2
+              ]
+            },
+            "stage3": {
+              "local": 0,
+              "dependencyValues": [
+                4,
+                5
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "upstream": {
+          "stage1": 17,
+          "stage2": 27,
+          "stage3": 25
+        },
+        "downstream": {
+          "stage1": 33,
+          "stage2": 35,
+          "stage3": 44
+        }
+      }
+    },
+    {
+      "input": {
+        "source": {
+          "problem": {
+            "stage1": {
+              "local": 12,
+              "dependencyValues": [
+                3,
+                4
+              ]
+            },
+            "stage2": {
+              "local": 0,
+              "dependencyValues": [
+                11,
+                -1
+              ]
+            },
+            "stage3": {
+              "local": 0,
+              "dependencyValues": [
+                1,
+                2
+              ]
+            }
+          }
+        },
+        "target": {
+          "problem": {
+            "stage1": {
+              "local": 999,
+              "dependencyValues": [
+                10,
+                -5
+              ]
+            },
+            "stage2": {
+              "local": 0,
+              "dependencyValues": [
+                4,
+                -2
+              ]
+            },
+            "stage3": {
+              "local": 0,
+              "dependencyValues": [
+                5,
+                5
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "upstream": {
+          "stage1": 19,
+          "stage2": 30,
+          "stage3": 27
+        },
+        "downstream": {
+          "stage1": 37,
+          "stage2": 39,
+          "stage3": 49
+        }
+      }
+    },
+    {
+      "input": {
+        "source": {
+          "problem": {
+            "stage1": {
+              "local": 13,
+              "dependencyValues": [
+                4,
+                4
+              ]
+            },
+            "stage2": {
+              "local": 0,
+              "dependencyValues": [
+                12,
+                -1
+              ]
+            },
+            "stage3": {
+              "local": 0,
+              "dependencyValues": [
+                1,
+                3
+              ]
+            }
+          }
+        },
+        "target": {
+          "problem": {
+            "stage1": {
+              "local": 999,
+              "dependencyValues": [
+                12,
+                -6
+              ]
+            },
+            "stage2": {
+              "local": 0,
+              "dependencyValues": [
+                4,
+                -2
+              ]
+            },
+            "stage3": {
+              "local": 0,
+              "dependencyValues": [
+                6,
+                5
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "upstream": {
+          "stage1": 21,
+          "stage2": 33,
+          "stage3": 29
+        },
+        "downstream": {
+          "stage1": 41,
+          "stage2": 43,
+          "stage3": 54
+        }
+      }
+    },
+    {
+      "input": {
+        "source": {
+          "problem": {
+            "stage1": {
+              "local": 14,
+              "dependencyValues": [
+                5,
+                4
+              ]
+            },
+            "stage2": {
+              "local": 0,
+              "dependencyValues": [
+                13,
+                -1
+              ]
+            },
+            "stage3": {
+              "local": 0,
+              "dependencyValues": [
+                1,
+                4
+              ]
+            }
+          }
+        },
+        "target": {
+          "problem": {
+            "stage1": {
+              "local": 999,
+              "dependencyValues": [
+                14,
+                -7
+              ]
+            },
+            "stage2": {
+              "local": 0,
+              "dependencyValues": [
+                4,
+                -2
+              ]
+            },
+            "stage3": {
+              "local": 0,
+              "dependencyValues": [
+                7,
+                5
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "upstream": {
+          "stage1": 23,
+          "stage2": 36,
+          "stage3": 31
+        },
+        "downstream": {
+          "stage1": 45,
+          "stage2": 47,
+          "stage3": 59
+        }
+      }
+    }
+  ],
+  "deviceExecuted": false,
+  "originalProjectProgramsUnmodified": true,
+  "manualInfrastructure": "Generic native source project catalog, observed output and input port resolution, original source type comparison, immutable nested-record adapter construction, exact program linking, native fused versus separately evaluated behavior verification.",
+  "nativeGenerated": "Exact connection between the two retained source programs, linked eight-function mechanism, source-derived record adapter, Java/Python/JavaScript source, eight new paired source cases, acquired source-derived grammar with 191 productions.",
+  "limits": [
+    "Requires retained original programs and observed compatible ports; not an arbitrary unobserved API integration.",
+    "Only statically observed record paths supported; ambiguous or changing destination record shapes are not guessed.",
+    "Native and independent host execution verified; no Android installation or general engineering qualification."
+  ]
+}

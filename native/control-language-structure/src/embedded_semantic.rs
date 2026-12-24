@@ -19,7 +19,7 @@ static MODEL:OnceLock<Result<SemanticGraphModel>>=OnceLock::new();
 struct Shards{part:usize,offset:usize}
 impl Read for Shards{fn read(&mut self,out:&mut[u8])->std::io::Result<usize>{if out.is_empty(){return Ok(0);}while let Some(part)=PARTS.get(self.part){if self.offset>=part.len(){self.part+=1;self.offset=0;continue;}let n=out.len().min(part.len()-self.offset);out[..n].copy_from_slice(&part[self.offset..self.offset+n]);self.offset+=n;return Ok(n);}Ok(0)}}
 pub fn loaded()->bool{MODEL.get().is_some_and(|model|model.is_ok())}
-pub fn required_memory()->u64{if loaded(){2<<20}else{LOAD_MEMORY_BYTES}}
+pub fn required_memory()->u64{if loaded(){2<<20}else{LOAD_MEMORY_BYTES+crate::DECODE_STREAM_BUFFER_BYTES as u64}}
 pub fn model(structure:&StructureModel,memory:u64)->Result<&'static SemanticGraphModel>{
     if memory<required_memory(){return Err(format!("E_RESOURCE: native contextual semantics requires {} bytes",required_memory()));}
     let result=MODEL.get_or_init(||{let result=semantic_graph::read_gzip(Shards{part:0,offset:0},structure,DECODE_BYTES)?;

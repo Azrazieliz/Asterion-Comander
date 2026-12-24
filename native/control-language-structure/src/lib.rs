@@ -331,7 +331,11 @@ pub fn resident_bytes(model:&StructureModel)->u64{
     model.tagger.resident().saturating_add(model.parser.resident()).saturating_add(lexical).saturating_add((model.tags.len()+model.relations.len())as u64*128).saturating_add(model.splits.len()as u64*128).saturating_add(65536)
 }
 pub fn write_gzip(model:&StructureModel,mut out:impl Write)->Result<()> {validate(model)?;let mut encoder=flate2::write::GzEncoder::new(&mut out,flate2::Compression::best());serde_json::to_writer(&mut encoder,model).map_err(|e|e.to_string())?;encoder.finish().map_err(|e|e.to_string())?;Ok(())}
-pub fn read_gzip(input:impl Read,maximum:u64)->Result<StructureModel>{let decoder=flate2::read::GzDecoder::new(input);let mut limited=decoder.take(maximum.saturating_add(1));let mut model:StructureModel=serde_json::from_reader(&mut limited).map_err(|e|e.to_string())?;if limited.limit()==0{return Err("E_RESOURCE: learned structure model admission".into());}validate(&model)?;model.tagger.shrink();model.parser.shrink();if resident_bytes(&model)>maximum{return Err("E_RESOURCE: learned structure resident model admission".into());}Ok(model)}
+// Source-trained JSON is large. serde_json's streaming reader requests
+// individual bytes; buffer *decoded* data, not only compressed input.
+// Retain the original decoded-byte ceiling and complete revision checks.
+pub const DECODE_STREAM_BUFFER_BYTES:usize=256<<10;
+pub fn read_gzip(input:impl Read,maximum:u64)->Result<StructureModel>{let decoder=flate2::read::GzDecoder::new(input);let mut limited=std::io::BufReader::with_capacity(DECODE_STREAM_BUFFER_BYTES,decoder.take(maximum.saturating_add(1)));let mut model:StructureModel=serde_json::from_reader(&mut limited).map_err(|e|e.to_string())?;if limited.get_ref().limit()==0{return Err("E_RESOURCE: learned structure model admission".into());}validate(&model)?;model.tagger.shrink();model.parser.shrink();if resident_bytes(&model)>maximum{return Err("E_RESOURCE: learned structure resident model admission".into());}Ok(model)}
 /// Adds only a separately learned representation from the same original fit
 /// corpus. The already measured structural parser parameters are unchanged.
 pub fn attach_semantic_space(model:&mut StructureModel,space:semantic::SemanticSpace)->Result<()> {validate(model)?;model.training["structuralPredecessorRevision"]=json!(model.revision);model.semantic=Some(space);model.revision=model_identity(model)?;Ok(())}

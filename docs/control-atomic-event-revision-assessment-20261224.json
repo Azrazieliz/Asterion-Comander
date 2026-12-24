@@ -1,0 +1,262 @@
+{
+  "scope": "Actual ordinary native dialogue with one explicit correction to a focused event, exact eight-fact revision and preserved sibling event.",
+  "cases": [
+    {
+      "text": "Mira delivered a radio to Leon in Paris.",
+      "answer": "Understood. Mira delivered a radio to Leon in Paris.",
+      "state": "answered",
+      "status": "supported",
+      "blocker": null,
+      "wallSeconds": 56.05696231500042,
+      "lexicalWork": [
+        {
+          "boundedMemoEstimatedBytes": 1776,
+          "reusedSearches": 2,
+          "sourceSearches": 1
+        }
+      ]
+    },
+    {
+      "text": "Ada delivered a parcel to Omar in Lyon.",
+      "answer": "Understood. Ada delivered a parcel to Omar in Lyon.",
+      "state": "answered",
+      "status": "supported",
+      "blocker": null,
+      "wallSeconds": 13.780473338003503,
+      "lexicalWork": [
+        {
+          "boundedMemoEstimatedBytes": 1776,
+          "reusedSearches": 2,
+          "sourceSearches": 1
+        }
+      ]
+    },
+    {
+      "text": "What happened in Paris?",
+      "answer": "You told me: Mira delivered a radio to Leon in Paris.",
+      "state": "answered",
+      "status": "supported",
+      "blocker": null,
+      "wallSeconds": 10.377721584998653,
+      "lexicalWork": [
+        {
+          "boundedMemoEstimatedBytes": 1404,
+          "reusedSearches": 3,
+          "sourceSearches": 1
+        }
+      ]
+    },
+    {
+      "text": "Actually, Mira delivered a radio to Leon in Berlin.",
+      "answer": "Understood. Actually, Mira delivered a radio to Leon in Berlin.",
+      "state": "answered",
+      "status": "supported",
+      "blocker": null,
+      "wallSeconds": 2.6439605790001224,
+      "lexicalWork": [
+        {
+          "boundedMemoEstimatedBytes": 1776,
+          "reusedSearches": 1,
+          "sourceSearches": 1
+        }
+      ]
+    },
+    {
+      "text": "What happened in Paris?",
+      "answer": "I don't have a matching reported event in our conversation.",
+      "state": "answered",
+      "status": "unknown",
+      "blocker": null,
+      "wallSeconds": 8.65716961799626,
+      "lexicalWork": [
+        {
+          "boundedMemoEstimatedBytes": 1404,
+          "reusedSearches": 3,
+          "sourceSearches": 1
+        }
+      ]
+    },
+    {
+      "text": "What happened in Berlin?",
+      "answer": "You told me: Actually, Mira delivered a radio to Leon in Berlin.",
+      "state": "answered",
+      "status": "supported",
+      "blocker": null,
+      "wallSeconds": 8.615839703001257,
+      "lexicalWork": [
+        {
+          "boundedMemoEstimatedBytes": 1404,
+          "reusedSearches": 3,
+          "sourceSearches": 1
+        }
+      ]
+    },
+    {
+      "text": "What happened in Lyon?",
+      "answer": "You told me: Ada delivered a parcel to Omar in Lyon.",
+      "state": "answered",
+      "status": "supported",
+      "blocker": null,
+      "wallSeconds": 8.007707464006671,
+      "lexicalWork": [
+        {
+          "boundedMemoEstimatedBytes": 1404,
+          "reusedSearches": 4,
+          "sourceSearches": 1
+        }
+      ]
+    },
+    {
+      "text": "To whom did Mira deliver a radio in Berlin?",
+      "answer": "Leon.",
+      "state": "answered",
+      "status": "supported",
+      "blocker": null,
+      "wallSeconds": 10.655067081002926,
+      "lexicalWork": [
+        {
+          "boundedMemoEstimatedBytes": 1768,
+          "reusedSearches": 0,
+          "sourceSearches": 1
+        }
+      ]
+    }
+  ],
+  "revisionReceipt": {
+    "originalSources": [
+      "utterance:bbb4b73880b3d7256ba8228fe0906f72e5e795d960269ddb2a6b18bd1bc006e6"
+    ],
+    "replacedFacts": 8,
+    "replacementSource": "utterance:c6ff54791cc77ea35ac3879d80d1fe23f420a45615564d11bd2b6429262bc3ad",
+    "siblingFactsPreserved": true,
+    "supersededEvent": "event:d8373604d82472fdeacf80b775e3fb0dedcde1bab395a003d03dc4d88c4e55a5"
+  },
+  "actualCorrectionSource": {
+    "event": "event:d8373604d82472fdeacf80b775e3fb0dedcde1bab395a003d03dc4d88c4e55a5",
+    "originalSources": [
+      "utterance:bbb4b73880b3d7256ba8228fe0906f72e5e795d960269ddb2a6b18bd1bc006e6"
+    ],
+    "priorFacts": [
+      {
+        "atom": {
+          "arguments": [
+            "event:d8373604d82472fdeacf80b775e3fb0dedcde1bab395a003d03dc4d88c4e55a5",
+            "deliver"
+          ],
+          "negative": false,
+          "predicate": "event_relation"
+        },
+        "id": "cbab9b9d3dbfc82b744c4d88272e729a66df317fc76a5d37a25012521edfe9ff",
+        "sources": [
+          "utterance:bbb4b73880b3d7256ba8228fe0906f72e5e795d960269ddb2a6b18bd1bc006e6"
+        ]
+      },
+      {
+        "atom": {
+          "arguments": [
+            "event:d8373604d82472fdeacf80b775e3fb0dedcde1bab395a003d03dc4d88c4e55a5",
+            "past"
+          ],
+          "negative": false,
+          "predicate": "event_grammatical_tense"
+        },
+        "id": "a4958f81336d8524dc0abe1f1e9dc2992be32c5baaa26cb5e2545517e93ece94",
+        "sources": [
+          "utterance:bbb4b73880b3d7256ba8228fe0906f72e5e795d960269ddb2a6b18bd1bc006e6"
+        ]
+      },
+      {
+        "atom": {
+          "arguments": [
+            "event:d8373604d82472fdeacf80b775e3fb0dedcde1bab395a003d03dc4d88c4e55a5",
+            "subject",
+            "mira"
+          ],
+          "negative": false,
+          "predicate": "event_argument"
+        },
+        "id": "5b29bec025965976a437bddf474d12cbf73d0446955a366d5c29d88d3cbbef89",
+        "sources": [
+          "utterance:bbb4b73880b3d7256ba8228fe0906f72e5e795d960269ddb2a6b18bd1bc006e6"
+        ]
+      },
+      {
+        "atom": {
+          "arguments": [
+            "event:d8373604d82472fdeacf80b775e3fb0dedcde1bab395a003d03dc4d88c4e55a5",
+            "object",
+            "radio"
+          ],
+          "negative": false,
+          "predicate": "event_argument"
+        },
+        "id": "f475cc518a6a204a47bbc0e462f3a644a0d534def5f345391d5c0fa7cdd160d9",
+        "sources": [
+          "utterance:bbb4b73880b3d7256ba8228fe0906f72e5e795d960269ddb2a6b18bd1bc006e6"
+        ]
+      },
+      {
+        "atom": {
+          "arguments": [
+            "event:d8373604d82472fdeacf80b775e3fb0dedcde1bab395a003d03dc4d88c4e55a5",
+            "oblique:to",
+            "leon"
+          ],
+          "negative": false,
+          "predicate": "event_argument"
+        },
+        "id": "de1cf5acbe3719fb5467d40644d25fea88598cd3c09546e7eb210fed9c884796",
+        "sources": [
+          "utterance:bbb4b73880b3d7256ba8228fe0906f72e5e795d960269ddb2a6b18bd1bc006e6"
+        ]
+      },
+      {
+        "atom": {
+          "arguments": [
+            "event:d8373604d82472fdeacf80b775e3fb0dedcde1bab395a003d03dc4d88c4e55a5",
+            "oblique:in",
+            "paris"
+          ],
+          "negative": false,
+          "predicate": "event_argument"
+        },
+        "id": "32f29c4056b124452dc29974c82d8e29db268ae0f815865209aead12e290c0dd",
+        "sources": [
+          "utterance:bbb4b73880b3d7256ba8228fe0906f72e5e795d960269ddb2a6b18bd1bc006e6"
+        ]
+      },
+      {
+        "atom": {
+          "arguments": [
+            "event:d8373604d82472fdeacf80b775e3fb0dedcde1bab395a003d03dc4d88c4e55a5",
+            "Mira delivered a radio to Leon in Paris."
+          ],
+          "negative": false,
+          "predicate": "event_source_statement"
+        },
+        "id": "b6e30b0a38856af45cbaba16effddc04d205022c11bd9a1a6ee579b0b4b4eb6f",
+        "sources": [
+          "utterance:bbb4b73880b3d7256ba8228fe0906f72e5e795d960269ddb2a6b18bd1bc006e6"
+        ]
+      },
+      {
+        "atom": {
+          "arguments": [
+            "mira",
+            "radio"
+          ],
+          "negative": false,
+          "predicate": "deliver"
+        },
+        "id": "dab3f940c5130b8116b56340252218ecbebf275994245728b75d1c4b7c9fe39e",
+        "sources": [
+          "utterance:bbb4b73880b3d7256ba8228fe0906f72e5e795d960269ddb2a6b18bd1bc006e6"
+        ]
+      }
+    ],
+    "sharedRoles": 3
+  },
+  "nativeMechanism": "Atomic exact source event-group replacement, source-bound role identity, proof closure reconstructed without sibling removal.",
+  "deviceExecuted": false,
+  "generalLanguageQualified": false
+}

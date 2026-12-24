@@ -1,0 +1,278 @@
+{
+  "scope": "General compiler from the exact closed native constructed program and its own prospective input observations into an isolated native Android application; two structurally different already constructed programs.",
+  "cases": [
+    {
+      "applicationId": "com.asterion.constructed.pb04230a12b7ee680",
+      "shapeSourceCount": 10,
+      "sections": [
+        {
+          "description": "",
+          "field": "variables",
+          "label": "laboratory instrument",
+          "layout": "record-collection",
+          "valueShape": {
+            "item": {
+              "fields": {
+                "domain": {
+                  "item": {
+                    "kind": "integer"
+                  },
+                  "kind": "array",
+                  "optional": false,
+                  "sourceObservedItems": 49
+                },
+                "id": {
+                  "kind": "string",
+                  "optional": false
+                }
+              },
+              "kind": "record"
+            },
+            "kind": "array",
+            "optional": false,
+            "sourceObservedItems": 24
+          }
+        },
+        {
+          "description": "Each conflicting pair must have different assigned values",
+          "field": "different",
+          "label": "different",
+          "layout": "record-collection",
+          "valueShape": {
+            "item": {
+              "fields": {
+                "left": {
+                  "kind": "string",
+                  "optional": false,
+                  "referenceSuggestion": {
+                    "identityField": "id",
+                    "section": "variables"
+                  }
+                },
+                "right": {
+                  "kind": "string",
+                  "optional": false
+                }
+              },
+              "kind": "record"
+            },
+            "kind": "array",
+            "optional": false,
+            "sourceObservedItems": 14
+          }
+        },
+        {
+          "description": "(((assigned value \u00d7 gain) + offset) \u2264 tolerance) and (assigned value \u2265 minimum)",
+          "field": "relation_5a653ad04422",
+          "label": "Value conditions",
+          "layout": "record-collection",
+          "valueShape": {
+            "item": {
+              "fields": {
+                "gain": {
+                  "kind": "integer",
+                  "optional": false
+                },
+                "id": {
+                  "kind": "string",
+                  "optional": false,
+                  "referenceSuggestion": {
+                    "identityField": "id",
+                    "section": "variables"
+                  }
+                },
+                "minimum": {
+                  "kind": "integer",
+                  "optional": false
+                },
+                "offset": {
+                  "kind": "integer",
+                  "optional": false
+                },
+                "tolerance": {
+                  "kind": "integer",
+                  "optional": false
+                }
+              },
+              "kind": "record"
+            },
+            "kind": "array",
+            "optional": false,
+            "sourceObservedItems": 24
+          }
+        },
+        {
+          "description": "Each linked pair must have the same assigned value",
+          "field": "same",
+          "label": "same",
+          "layout": "record-collection",
+          "valueShape": {
+            "item": {
+              "fields": {
+                "left": {
+                  "kind": "string",
+                  "optional": false
+                },
+                "right": {
+                  "kind": "string",
+                  "optional": false
+                }
+              },
+              "kind": "record"
+            },
+            "kind": "array",
+            "optional": false,
+            "sourceObservedItems": 11
+          }
+        }
+      ],
+      "referenceGraph": [
+        {
+          "distinctMatchedIdentities": 14,
+          "fromField": "left",
+          "fromSection": "different",
+          "matchingObservedValues": 14,
+          "observedValues": 14,
+          "suggestionOnly": true,
+          "targetField": "id",
+          "targetSection": "variables"
+        },
+        {
+          "distinctMatchedIdentities": 23,
+          "fromField": "id",
+          "fromSection": "relation_5a653ad04422",
+          "matchingObservedValues": 23,
+          "observedValues": 24,
+          "suggestionOnly": true,
+          "targetField": "id",
+          "targetSection": "variables"
+        }
+      ],
+      "omittedUnusedFields": [],
+      "programDigest": "02dd5fbaeff527323cb36ce38ffec8e902539d9d70a2a4c8e81cda785fbba8d5",
+      "sourcePins": {
+        "app/src/main/java/com/asterion/constructed/pb04230a12b7ee680/GeneratedProgram.java": "847ff30d29ad89af45532abf160c57ed6b66ac0caff5ee4cef1a6cf0f06b154f",
+        "app/src/main/java/com/asterion/constructed/pb04230a12b7ee680/MainActivity.java": "814f5720fe4dffda54eafc7b2ac64465344c4c9926458e1288cb0337d828b318",
+        "app/src/main/AndroidManifest.xml": "9ea36afc1c233bf8c4890d9a2d8287a7e95ea934c90542e0668ff9ae6c23550d",
+        "app/build.gradle": "ae18cff786d46d2810c33954068dd60040d8880673011d328399754653f63985",
+        "build.gradle": "8ebf0602839be8fd4c06f07a93e45da6b4a04444fa1b38df8b9def9c1b5c8032",
+        "settings.gradle": "127b0a498247b81f294a32c85b1b3b60f4fa34d432b23d836d0241007843b5b8"
+      },
+      "actualAndroidSourceCompiled": true,
+      "actualDexCompiled": true,
+      "actualUnsignedApkAssembled": true,
+      "androidDeviceExecuted": false,
+      "independentHostResult": "independent satisfiable, contradictory and cancellation cases passed",
+      "apkSha256": "8dd007024434e338dd72dbdf3686b466284b88a28095eb9161adb1d0b1638c85",
+      "apkBytes": 25096,
+      "originalCandidateSource": "utterance:d4f3872c39b7dc6e59e8015921623f6832c2b2beb2a280c4cc978caa22d3841e",
+      "sourceUnchangedDuringVerification": true,
+      "ordinaryChatConstruction": false,
+      "permissions": "package: com.asterion.constructed.pb04230a12b7ee680\n"
+    },
+    {
+      "applicationId": "com.asterion.constructed.paa1f3740b6102a7a",
+      "shapeSourceCount": 8,
+      "sections": [
+        {
+          "description": "",
+          "field": "stage1",
+          "label": "stage1",
+          "layout": "grouped-fields",
+          "valueShape": {
+            "fields": {
+              "dependencyValues": {
+                "item": {
+                  "kind": "integer"
+                },
+                "kind": "array",
+                "optional": false,
+                "sourceObservedItems": 18
+              },
+              "local": {
+                "kind": "integer",
+                "optional": false
+              }
+            },
+            "kind": "record",
+            "optional": false
+          }
+        },
+        {
+          "description": "",
+          "field": "stage2",
+          "label": "stage2",
+          "layout": "grouped-fields",
+          "valueShape": {
+            "fields": {
+              "dependencyValues": {
+                "item": {
+                  "kind": "integer"
+                },
+                "kind": "array",
+                "optional": false,
+                "sourceObservedItems": 18
+              }
+            },
+            "kind": "record",
+            "optional": false
+          }
+        },
+        {
+          "description": "",
+          "field": "stage3",
+          "label": "stage3",
+          "layout": "grouped-fields",
+          "valueShape": {
+            "fields": {
+              "dependencyValues": {
+                "item": {
+                  "kind": "integer"
+                },
+                "kind": "array",
+                "optional": false,
+                "sourceObservedItems": 18
+              }
+            },
+            "kind": "record",
+            "optional": false
+          }
+        }
+      ],
+      "referenceGraph": [],
+      "omittedUnusedFields": [
+        "/problem/stage2/local",
+        "/problem/stage3/local"
+      ],
+      "programDigest": "cd498065191cc930b1fc6ebffa7526d6b4cc438c759020b125f694cb878ea8d2",
+      "sourcePins": {
+        "app/src/main/java/com/asterion/constructed/paa1f3740b6102a7a/GeneratedProgram.java": "aa90bf407405ed2fa17f9cc6d9f961859420a4a8c64ee71be8c0d8b4e120e813",
+        "app/src/main/java/com/asterion/constructed/paa1f3740b6102a7a/MainActivity.java": "d50bbf6bd7ef97b47338c3a4b2ecc68072d9e00cf7d87667c6a0fac54d97cf22",
+        "app/src/main/AndroidManifest.xml": "735653fb5303457d7030872f43e7c660f8834040c6a891c07a1bf9394f17035a",
+        "app/build.gradle": "df7564c7836f95abbafdf2e06405a7cc4fcfcf96ac79565b867fa374e19f0e3e",
+        "build.gradle": "8ebf0602839be8fd4c06f07a93e45da6b4a04444fa1b38df8b9def9c1b5c8032",
+        "settings.gradle": "127b0a498247b81f294a32c85b1b3b60f4fa34d432b23d836d0241007843b5b8"
+      },
+      "actualAndroidSourceCompiled": true,
+      "actualDexCompiled": true,
+      "actualUnsignedApkAssembled": true,
+      "androidDeviceExecuted": false,
+      "independentHostResult": "independent connected pipeline with omitted unused fields passed",
+      "apkSha256": "814736862570cd04ff435acee59bb74993ffe20024c86edc9cb4089f11a77766",
+      "apkBytes": 19465,
+      "originalCandidateSource": "utterance:f34cdb0a23df13d3c52f876454ea57beb86bbda7a2b099a4730490091380b5da",
+      "sourceUnchangedDuringVerification": true,
+      "ordinaryChatConstruction": true,
+      "permissions": "package: com.asterion.constructed.paa1f3740b6102a7a\n"
+    }
+  ],
+  "manuallyEngineeredInfrastructure": "Reusable typed Android control primitives, recursive schema inference, evidence-based cross-collection suggestions, exact source-access projection, local persistence, background evaluation with cancellation, Gradle and Java lowerings.",
+  "nativeGenerated": "Exact owned computational body, inferred field shapes, source-specific section graph, observed identity suggestions, source-dependency omission, package identity and project files.",
+  "limits": [
+    "This is a compiler for closed computational programs, not arbitrary event-driven Android product invention.",
+    "The application UI has not been rendered or run on Android hardware; host execution only tests the exact generated solver.",
+    "Prospective examples may not reveal every valid input type; unknown array item types remain unresolved.",
+    "Identity suggestions are evidence-based hypotheses and do not impose new constraints.",
+    "No signed APK or production installation."
+  ]
+}

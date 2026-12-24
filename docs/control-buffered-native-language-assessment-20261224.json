@@ -1,0 +1,71 @@
+{
+  "scope": "Bounded decoded-stream buffering across native structure, semantic graph and boundary assets; exact original model validation and native dialogue retained.",
+  "before": [
+    {
+      "text": "Mira delivered a radio to Leon in Paris.",
+      "answer": "Understood. Mira delivered a radio to Leon in Paris.",
+      "state": "answered",
+      "status": "supported",
+      "blocker": null,
+      "wallSeconds": 60.32067697599996,
+      "lexicalWork": [
+        {
+          "boundedMemoEstimatedBytes": 1776,
+          "reusedSearches": 2,
+          "sourceSearches": 1
+        }
+      ]
+    },
+    {
+      "text": "What happened in Paris?",
+      "answer": "You told me: Mira delivered a radio to Leon in Paris.",
+      "state": "answered",
+      "status": "supported",
+      "blocker": null,
+      "wallSeconds": 4.904777572999592,
+      "lexicalWork": [
+        {
+          "boundedMemoEstimatedBytes": 1404,
+          "reusedSearches": 3,
+          "sourceSearches": 1
+        }
+      ]
+    }
+  ],
+  "after": [
+    {
+      "text": "Mira delivered a radio to Leon in Paris.",
+      "answer": "Understood. Mira delivered a radio to Leon in Paris.",
+      "state": "answered",
+      "status": "supported",
+      "blocker": null,
+      "wallSeconds": 49.45110292300524,
+      "lexicalWork": [
+        {
+          "boundedMemoEstimatedBytes": 1776,
+          "reusedSearches": 2,
+          "sourceSearches": 1
+        }
+      ]
+    },
+    {
+      "text": "What happened in Paris?",
+      "answer": "You told me: Mira delivered a radio to Leon in Paris.",
+      "state": "answered",
+      "status": "supported",
+      "blocker": null,
+      "wallSeconds": 7.794215693997103,
+      "lexicalWork": [
+        {
+          "boundedMemoEstimatedBytes": 1404,
+          "reusedSearches": 3,
+          "sourceSearches": 1
+        }
+      ]
+    }
+  ],
+  "originalDecodedByteCeilingsRetained": true,
+  "additionalColdBufferMemoryBytes": 262144,
+  "observations": "One measured cold host conversation was shorter; warm observation was slower under overlapping work. No controlled latency benchmark or mobile performance qualification.",
+  "originalModelUnchanged": true
+}

@@ -1,0 +1,865 @@
+{
+  "scope": "Ordinary native conversation; actual original event memory retrieved through partial abstract event questions after a distinct intervening event.",
+  "cases": [
+    {
+      "utterance": "Mira delivered a radio to Leon in Paris.",
+      "answer": "Understood. Mira delivered a radio to Leon in Paris.",
+      "actualStatus": "supported",
+      "meaning": {
+        "act": "assert",
+        "atoms": [
+          {
+            "arguments": [
+              "event:d8373604d82472fdeacf80b775e3fb0dedcde1bab395a003d03dc4d88c4e55a5",
+              "deliver"
+            ],
+            "negative": false,
+            "predicate": "event_relation"
+          },
+          {
+            "arguments": [
+              "event:d8373604d82472fdeacf80b775e3fb0dedcde1bab395a003d03dc4d88c4e55a5",
+              "past"
+            ],
+            "negative": false,
+            "predicate": "event_grammatical_tense"
+          },
+          {
+            "arguments": [
+              "event:d8373604d82472fdeacf80b775e3fb0dedcde1bab395a003d03dc4d88c4e55a5",
+              "subject",
+              "mira"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              "event:d8373604d82472fdeacf80b775e3fb0dedcde1bab395a003d03dc4d88c4e55a5",
+              "object",
+              "radio"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              "event:d8373604d82472fdeacf80b775e3fb0dedcde1bab395a003d03dc4d88c4e55a5",
+              "oblique:to",
+              "leon"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              "event:d8373604d82472fdeacf80b775e3fb0dedcde1bab395a003d03dc4d88c4e55a5",
+              "oblique:in",
+              "paris"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              "event:d8373604d82472fdeacf80b775e3fb0dedcde1bab395a003d03dc4d88c4e55a5",
+              "Mira delivered a radio to Leon in Paris."
+            ],
+            "negative": false,
+            "predicate": "event_source_statement"
+          },
+          {
+            "arguments": [
+              "mira",
+              "radio"
+            ],
+            "negative": false,
+            "predicate": "deliver"
+          }
+        ],
+        "composition": "asterion.control.open-dialogue-frame/1",
+        "openEventFrame": {
+          "event": "event:d8373604d82472fdeacf80b775e3fb0dedcde1bab395a003d03dc4d88c4e55a5",
+          "grammaticalTense": "past",
+          "predicate": "deliver",
+          "retrieveAttributedEvent": false,
+          "roles": [
+            {
+              "grammaticalRelation": "nsubj",
+              "originalSourceText": "Mira",
+              "role": "subject",
+              "sourceCaseTokens": [],
+              "sourceSpan": [
+                0,
+                4
+              ],
+              "value": "mira"
+            },
+            {
+              "grammaticalRelation": "obj",
+              "originalSourceText": "a radio",
+              "role": "object",
+              "sourceCaseTokens": [],
+              "sourceSpan": [
+                15,
+                22
+              ],
+              "value": "radio"
+            },
+            {
+              "grammaticalRelation": "obl",
+              "originalSourceText": "Leon",
+              "role": "oblique:to",
+              "sourceCaseTokens": [
+                5
+              ],
+              "sourceSpan": [
+                26,
+                30
+              ],
+              "value": "leon"
+            },
+            {
+              "grammaticalRelation": "obl",
+              "originalSourceText": "Paris",
+              "role": "oblique:in",
+              "sourceCaseTokens": [
+                7
+              ],
+              "sourceSpan": [
+                34,
+                39
+              ],
+              "value": "paris"
+            }
+          ]
+        },
+        "openOriginalText": "Mira delivered a radio to Leon in Paris.",
+        "openSourceAdmission": {
+          "completeSourceCoverage": true,
+          "externalEffectsAuthorized": false,
+          "independentStructuralWitness": true,
+          "originalUtteranceSource": "utterance:bbb4b73880b3d7256ba8228fe0906f72e5e795d960269ddb2a6b18bd1bc006e6",
+          "ownerStatementAttributed": true,
+          "uniqueInterpretableProposition": true
+        }
+      },
+      "actualResultSha256": "307cfafa848cdd0faeb2bbdb25f898eafac3ca07702c3a96d18e72bf791031f6"
+    },
+    {
+      "utterance": "Ada delivered a parcel to Omar in Lyon.",
+      "answer": "Understood. Ada delivered a parcel to Omar in Lyon.",
+      "actualStatus": "supported",
+      "meaning": {
+        "act": "assert",
+        "atoms": [
+          {
+            "arguments": [
+              "event:602a5cc90dcc3247c543d2086fd5381ed70cafb7dfcfb80e6b5d6a8372506cdc",
+              "deliver"
+            ],
+            "negative": false,
+            "predicate": "event_relation"
+          },
+          {
+            "arguments": [
+              "event:602a5cc90dcc3247c543d2086fd5381ed70cafb7dfcfb80e6b5d6a8372506cdc",
+              "past"
+            ],
+            "negative": false,
+            "predicate": "event_grammatical_tense"
+          },
+          {
+            "arguments": [
+              "event:602a5cc90dcc3247c543d2086fd5381ed70cafb7dfcfb80e6b5d6a8372506cdc",
+              "subject",
+              "ada"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              "event:602a5cc90dcc3247c543d2086fd5381ed70cafb7dfcfb80e6b5d6a8372506cdc",
+              "object",
+              "parcel"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              "event:602a5cc90dcc3247c543d2086fd5381ed70cafb7dfcfb80e6b5d6a8372506cdc",
+              "oblique:to",
+              "omar"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              "event:602a5cc90dcc3247c543d2086fd5381ed70cafb7dfcfb80e6b5d6a8372506cdc",
+              "oblique:in",
+              "lyon"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              "event:602a5cc90dcc3247c543d2086fd5381ed70cafb7dfcfb80e6b5d6a8372506cdc",
+              "Ada delivered a parcel to Omar in Lyon."
+            ],
+            "negative": false,
+            "predicate": "event_source_statement"
+          },
+          {
+            "arguments": [
+              "ada",
+              "parcel"
+            ],
+            "negative": false,
+            "predicate": "deliver"
+          }
+        ],
+        "composition": "asterion.control.open-dialogue-frame/1",
+        "openEventFrame": {
+          "event": "event:602a5cc90dcc3247c543d2086fd5381ed70cafb7dfcfb80e6b5d6a8372506cdc",
+          "grammaticalTense": "past",
+          "predicate": "deliver",
+          "retrieveAttributedEvent": false,
+          "roles": [
+            {
+              "grammaticalRelation": "nsubj",
+              "originalSourceText": "Ada",
+              "role": "subject",
+              "sourceCaseTokens": [],
+              "sourceSpan": [
+                0,
+                3
+              ],
+              "value": "ada"
+            },
+            {
+              "grammaticalRelation": "obj",
+              "originalSourceText": "a parcel",
+              "role": "object",
+              "sourceCaseTokens": [],
+              "sourceSpan": [
+                14,
+                22
+              ],
+              "value": "parcel"
+            },
+            {
+              "grammaticalRelation": "obl",
+              "originalSourceText": "Omar",
+              "role": "oblique:to",
+              "sourceCaseTokens": [
+                5
+              ],
+              "sourceSpan": [
+                26,
+                30
+              ],
+              "value": "omar"
+            },
+            {
+              "grammaticalRelation": "obl",
+              "originalSourceText": "Lyon",
+              "role": "oblique:in",
+              "sourceCaseTokens": [
+                7
+              ],
+              "sourceSpan": [
+                34,
+                38
+              ],
+              "value": "lyon"
+            }
+          ]
+        },
+        "openOriginalText": "Ada delivered a parcel to Omar in Lyon.",
+        "openSourceAdmission": {
+          "completeSourceCoverage": true,
+          "externalEffectsAuthorized": false,
+          "independentStructuralWitness": true,
+          "originalUtteranceSource": "utterance:b3d515cada9f746b486868fd766d7e2c05486d4fae96b6d590dfd51433de1a68",
+          "ownerStatementAttributed": true,
+          "uniqueInterpretableProposition": true
+        }
+      },
+      "actualResultSha256": "7bc57a284bca1f63f35494477b2c9bc6ff25074cd04315c2ee97b6377244d4b8"
+    },
+    {
+      "utterance": "What happened in Paris?",
+      "answer": "You told me: Mira delivered a radio to Leon in Paris.",
+      "actualStatus": "supported",
+      "meaning": {
+        "act": "query",
+        "atoms": [
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              {
+                "var": "reportedPredicate"
+              }
+            ],
+            "negative": false,
+            "predicate": "event_relation"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              {
+                "var": "answer"
+              }
+            ],
+            "negative": false,
+            "predicate": "event_source_statement"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "past"
+            ],
+            "negative": false,
+            "predicate": "event_grammatical_tense"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "oblique:in",
+              "paris"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          }
+        ],
+        "composition": "asterion.control.open-dialogue-frame/1",
+        "openEventFrame": {
+          "event": {
+            "var": "event"
+          },
+          "grammaticalTense": "past",
+          "predicate": "happen",
+          "retrieveAttributedEvent": true,
+          "roles": [
+            {
+              "grammaticalRelation": "nsubj",
+              "originalSourceText": "What",
+              "role": "subject",
+              "sourceCaseTokens": [],
+              "sourceSpan": [
+                0,
+                4
+              ],
+              "value": {
+                "var": "answer"
+              }
+            },
+            {
+              "grammaticalRelation": "obl",
+              "originalSourceText": "Paris",
+              "role": "oblique:in",
+              "sourceCaseTokens": [
+                3
+              ],
+              "sourceSpan": [
+                17,
+                22
+              ],
+              "value": "paris"
+            }
+          ]
+        },
+        "openSourceAdmission": {
+          "completeSourceCoverage": true,
+          "externalEffectsAuthorized": false,
+          "independentStructuralWitness": true,
+          "originalUtteranceSource": "utterance:5ffc65d28a5b43a142a3d6bc2e06711c2279b464d348715fe491710339585ca4",
+          "ownerStatementAttributed": false,
+          "uniqueInterpretableProposition": true
+        }
+      },
+      "actualResultSha256": "1bf2420046e4c97974a20651674ae370dc563a13b0debd5a505291e9a6fb3082"
+    },
+    {
+      "utterance": "What happened in Lyon?",
+      "answer": "You told me: Ada delivered a parcel to Omar in Lyon.",
+      "actualStatus": "supported",
+      "meaning": {
+        "act": "query",
+        "atoms": [
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              {
+                "var": "reportedPredicate"
+              }
+            ],
+            "negative": false,
+            "predicate": "event_relation"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              {
+                "var": "answer"
+              }
+            ],
+            "negative": false,
+            "predicate": "event_source_statement"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "past"
+            ],
+            "negative": false,
+            "predicate": "event_grammatical_tense"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "oblique:in",
+              "lyon"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          }
+        ],
+        "composition": "asterion.control.open-dialogue-frame/1",
+        "openEventFrame": {
+          "event": {
+            "var": "event"
+          },
+          "grammaticalTense": "past",
+          "predicate": "happen",
+          "retrieveAttributedEvent": true,
+          "roles": [
+            {
+              "grammaticalRelation": "nsubj",
+              "originalSourceText": "What",
+              "role": "subject",
+              "sourceCaseTokens": [],
+              "sourceSpan": [
+                0,
+                4
+              ],
+              "value": {
+                "var": "answer"
+              }
+            },
+            {
+              "grammaticalRelation": "obl",
+              "originalSourceText": "Lyon",
+              "role": "oblique:in",
+              "sourceCaseTokens": [
+                3
+              ],
+              "sourceSpan": [
+                17,
+                21
+              ],
+              "value": "lyon"
+            }
+          ]
+        },
+        "openSourceAdmission": {
+          "completeSourceCoverage": true,
+          "externalEffectsAuthorized": false,
+          "independentStructuralWitness": true,
+          "originalUtteranceSource": "utterance:ef3ce62c2beb6073f5039187bf38e09a5ecf99f0168548a621dc65f2e637a0fb",
+          "ownerStatementAttributed": false,
+          "uniqueInterpretableProposition": true
+        }
+      },
+      "actualResultSha256": "8deab0b308496d6b9fc1d086b62881e95138d196b9ba7ce54af1ff2a79aedbfb"
+    },
+    {
+      "utterance": "What did Mira do in Paris?",
+      "answer": "You told me: Mira delivered a radio to Leon in Paris.",
+      "actualStatus": "supported",
+      "meaning": {
+        "act": "query",
+        "atoms": [
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              {
+                "var": "reportedPredicate"
+              }
+            ],
+            "negative": false,
+            "predicate": "event_relation"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              {
+                "var": "answer"
+              }
+            ],
+            "negative": false,
+            "predicate": "event_source_statement"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "past"
+            ],
+            "negative": false,
+            "predicate": "event_grammatical_tense"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "subject",
+              "mira"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "oblique:in",
+              "paris"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          }
+        ],
+        "composition": "asterion.control.open-dialogue-frame/1",
+        "openEventFrame": {
+          "event": {
+            "var": "event"
+          },
+          "grammaticalTense": "past",
+          "predicate": "do",
+          "retrieveAttributedEvent": true,
+          "roles": [
+            {
+              "grammaticalRelation": "obj",
+              "originalSourceText": "What",
+              "role": "object",
+              "sourceCaseTokens": [],
+              "sourceSpan": [
+                0,
+                4
+              ],
+              "value": {
+                "var": "answer"
+              }
+            },
+            {
+              "grammaticalRelation": "nsubj",
+              "originalSourceText": "Mira",
+              "role": "subject",
+              "sourceCaseTokens": [],
+              "sourceSpan": [
+                9,
+                13
+              ],
+              "value": "mira"
+            },
+            {
+              "grammaticalRelation": "obl",
+              "originalSourceText": "Paris",
+              "role": "oblique:in",
+              "sourceCaseTokens": [
+                5
+              ],
+              "sourceSpan": [
+                20,
+                25
+              ],
+              "value": "paris"
+            }
+          ]
+        }
+      },
+      "actualResultSha256": "cae6d577b4e56efd6abf2fa7f9929e96a133f97a114582a26b7e8385cb149f2d"
+    },
+    {
+      "utterance": "To whom did Ada deliver a parcel in Lyon?",
+      "answer": "Omar.",
+      "actualStatus": "supported",
+      "meaning": {
+        "act": "query",
+        "atoms": [
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "deliver"
+            ],
+            "negative": false,
+            "predicate": "event_relation"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "past"
+            ],
+            "negative": false,
+            "predicate": "event_grammatical_tense"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "oblique:to",
+              {
+                "var": "answer"
+              }
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "subject",
+              "ada"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "object",
+              "parcel"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "oblique:in",
+              "lyon"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          }
+        ],
+        "composition": "asterion.control.open-dialogue-frame/1",
+        "openEventFrame": {
+          "event": {
+            "var": "event"
+          },
+          "grammaticalTense": "past",
+          "predicate": "deliver",
+          "retrieveAttributedEvent": false,
+          "roles": [
+            {
+              "grammaticalRelation": "obl",
+              "originalSourceText": "whom",
+              "role": "oblique:to",
+              "sourceCaseTokens": [
+                1
+              ],
+              "sourceSpan": [
+                3,
+                7
+              ],
+              "value": {
+                "var": "answer"
+              }
+            },
+            {
+              "grammaticalRelation": "nsubj",
+              "originalSourceText": "Ada",
+              "role": "subject",
+              "sourceCaseTokens": [],
+              "sourceSpan": [
+                12,
+                15
+              ],
+              "value": "ada"
+            },
+            {
+              "grammaticalRelation": "obj",
+              "originalSourceText": "a parcel",
+              "role": "object",
+              "sourceCaseTokens": [],
+              "sourceSpan": [
+                24,
+                32
+              ],
+              "value": "parcel"
+            },
+            {
+              "grammaticalRelation": "obl",
+              "originalSourceText": "Lyon",
+              "role": "oblique:in",
+              "sourceCaseTokens": [
+                8
+              ],
+              "sourceSpan": [
+                36,
+                40
+              ],
+              "value": "lyon"
+            }
+          ]
+        },
+        "openSourceAdmission": {
+          "completeSourceCoverage": true,
+          "externalEffectsAuthorized": false,
+          "independentStructuralWitness": true,
+          "originalUtteranceSource": "utterance:e210d551275aad39aaf05bb48bdab3e3d3f5266351b1df0566a5b49646fd6acb",
+          "ownerStatementAttributed": false,
+          "uniqueInterpretableProposition": true
+        }
+      },
+      "actualResultSha256": "81fd27bb2d9ecaf5282b1a08eec7a2ea4c3b5feaad2e7eeb17699ce64f7bfdd4"
+    },
+    {
+      "utterance": "What happened in Bristol?",
+      "answer": "I don't have a matching reported event in our conversation.",
+      "actualStatus": "unknown",
+      "meaning": {
+        "act": "query",
+        "atoms": [
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              {
+                "var": "reportedPredicate"
+              }
+            ],
+            "negative": false,
+            "predicate": "event_relation"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              {
+                "var": "answer"
+              }
+            ],
+            "negative": false,
+            "predicate": "event_source_statement"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "past"
+            ],
+            "negative": false,
+            "predicate": "event_grammatical_tense"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "oblique:in",
+              "bristol"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          }
+        ],
+        "composition": "asterion.control.open-dialogue-frame/1",
+        "openEventFrame": {
+          "event": {
+            "var": "event"
+          },
+          "grammaticalTense": "past",
+          "predicate": "happen",
+          "retrieveAttributedEvent": true,
+          "roles": [
+            {
+              "grammaticalRelation": "nsubj",
+              "originalSourceText": "What",
+              "role": "subject",
+              "sourceCaseTokens": [],
+              "sourceSpan": [
+                0,
+                4
+              ],
+              "value": {
+                "var": "answer"
+              }
+            },
+            {
+              "grammaticalRelation": "obl",
+              "originalSourceText": "Bristol",
+              "role": "oblique:in",
+              "sourceCaseTokens": [
+                3
+              ],
+              "sourceSpan": [
+                17,
+                24
+              ],
+              "value": "bristol"
+            }
+          ]
+        },
+        "openSourceAdmission": {
+          "completeSourceCoverage": true,
+          "externalEffectsAuthorized": false,
+          "independentStructuralWitness": true,
+          "originalUtteranceSource": "utterance:5dc0741583de8cbc1e9d2ddd0ee5fb5f2e78028ea881359889f144a86e46b510",
+          "ownerStatementAttributed": false,
+          "uniqueInterpretableProposition": true
+        }
+      },
+      "actualResultSha256": "2b65e9557a9a6964c6f02dc251a9dd96decf9a2d70f8a6d48b19acb204a4a85a"
+    }
+  ],
+  "manualArchitecture": "Source-statement event provenance, abstract interrogative event retrieval through original source roles, proof-bound exact statement response and explicit unknown state handling.",
+  "limits": [
+    "Not a general conversation or realtime latency qualification.",
+    "Queries require a directly interpretable source event role; unobserved events are not reconstructed.",
+    "No Android device execution."
+  ]
+}

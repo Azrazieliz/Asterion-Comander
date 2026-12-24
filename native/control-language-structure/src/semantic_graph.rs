@@ -205,9 +205,9 @@ pub fn write_gzip(model:&SemanticGraphModel,out:impl Write)->Result<()>{
     let mut encoder=flate2::write::GzEncoder::new(out,flate2::Compression::best());serde_json::to_writer(&mut encoder,model).map_err(|e|e.to_string())?;encoder.finish().map_err(|e|e.to_string())?;Ok(())
 }
 pub fn read_gzip(input:impl Read,structure:&StructureModel,maximum:u64)->Result<SemanticGraphModel>{
-    let mut decoder=flate2::read::GzDecoder::new(input).take(maximum.saturating_add(1));
+    let mut decoder=std::io::BufReader::with_capacity(crate::DECODE_STREAM_BUFFER_BYTES,flate2::read::GzDecoder::new(input).take(maximum.saturating_add(1)));
     let mut value:SemanticGraphModel=serde_json::from_reader(&mut decoder).map_err(|e|e.to_string())?;
-    if decoder.limit()==0{return Err("E_RESOURCE: semantic model admission".into());}
+    if decoder.get_ref().limit()==0{return Err("E_RESOURCE: semantic model admission".into());}
     validate(&value,structure)?;for ch in &mut value.channels{ch.weights.shrink();}
     if resident_bytes(&value)>maximum{return Err("E_RESOURCE: semantic component resident extent".into());}Ok(value)
 }

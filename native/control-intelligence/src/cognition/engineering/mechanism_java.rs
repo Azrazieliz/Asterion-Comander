@@ -15,15 +15,16 @@ const RUNTIME:&str=r#"
     static long length(Object value){if(value instanceof List<?> rows)return rows.size();if(value instanceof Map<?,?> m)return m.size();if(value instanceof String s)return s.codePointCount(0,s.length());throw new IllegalArgumentException("native extent");}
     static boolean equal(Object a,Object b){if(a instanceof Number&&b instanceof Number)return integer(a)==integer(b);if(a instanceof List<?> x&&b instanceof List<?> y){if(x.size()!=y.size())return false;for(int i=0;i<x.size();i++)if(!equal(x.get(i),y.get(i)))return false;return true;}if(a instanceof Map<?,?> x&&b instanceof Map<?,?> y){if(!x.keySet().equals(y.keySet()))return false;for(Object k:x.keySet())if(!equal(x.get(k),y.get(k)))return false;return true;}return Objects.equals(a,b);}
     static boolean cmp(String operator,Object a,Object b){switch(operator){case "eq":return equal(a,b);case "ne":return !equal(a,b);case "in":for(Object v:list(b))if(equal(a,v))return true;return false;default:long x=integer(a),y=integer(b);return switch(operator){case "lt"->x<y;case "le"->x<=y;case "gt"->x>y;case "ge"->x>=y;default->throw new IllegalArgumentException("native compare");};}}
-    static Object fold(Object values,Object initial,Step step){Object acc=initial;long i=0;for(Object item:list(values))acc=step.apply(item,i++,acc);return acc;}
-    static List<Object> map(Object values,Item item){ArrayList<Object> result=new ArrayList<>();long i=0;for(Object value:list(values))result.add(item.apply(value,i++));return result;}
-    static List<Object> filter(Object values,Item predicate){ArrayList<Object> result=new ArrayList<>();long i=0;for(Object value:list(values))if(truth(predicate.apply(value,i++)))result.add(value);return result;}
-    static List<Object> range(Object start,Object end){long a=integer(start),b=integer(end);if(a>b)throw new IllegalArgumentException("native range");ArrayList<Object> result=new ArrayList<>();for(long n=a;n<b;n++)result.add(n);return result;}
+    static void active(){if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException("native computation cancelled");}
+    static Object fold(Object values,Object initial,Step step){Object acc=initial;long i=0;for(Object item:list(values)){active();acc=step.apply(item,i++,acc);}return acc;}
+    static List<Object> map(Object values,Item item){ArrayList<Object> result=new ArrayList<>();long i=0;for(Object value:list(values)){active();result.add(item.apply(value,i++));}return result;}
+    static List<Object> filter(Object values,Item predicate){ArrayList<Object> result=new ArrayList<>();long i=0;for(Object value:list(values)){active();if(truth(predicate.apply(value,i++)))result.add(value);}return result;}
+    static List<Object> range(Object start,Object end){long a=integer(start),b=integer(end);if(a>b)throw new IllegalArgumentException("native range");ArrayList<Object> result=new ArrayList<>();for(long n=a;n<b;n++){active();result.add(n);}return result;}
     static Object concat(Object... values){boolean strings=true;for(Object v:values)strings&=v instanceof String;if(strings){StringBuilder s=new StringBuilder();for(Object v:values)s.append((String)v);return s.toString();}ArrayList<Object> a=new ArrayList<>();for(Object v:values)a.addAll(list(v));return a;}
-    static List<Object> sort(Object values,Item key,boolean unique){record Row(Object value,Object key,long ordinal){}ArrayList<Row> rows=new ArrayList<>();long i=0;for(Object value:list(values))rows.add(new Row(value,key.apply(value,i),i++));
+    static List<Object> sort(Object values,Item key,boolean unique){record Row(Object value,Object key,long ordinal){}ArrayList<Row> rows=new ArrayList<>();long i=0;for(Object value:list(values)){active();rows.add(new Row(value,key.apply(value,i),i++));}
         rows.sort((a,b)->{int c=Long.compare(integer(a.key()),integer(b.key()));return c==0?Long.compare(a.ordinal(),b.ordinal()):c;});ArrayList<Object> out=new ArrayList<>();Object last=null;boolean started=false;for(Row row:rows){if(!unique||!started||!equal(last,row.key())){out.add(row.value());last=row.key();started=true;}}return out;}
     static Object integerOp(String op,Object left,Object right){long a=integer(left),b=integer(right);return switch(op){case "add"->Math.addExact(a,b);case "sub"->Math.subtractExact(a,b);case "mul"->Math.multiplyExact(a,b);default->throw new IllegalArgumentException("native integer operator");};}
-    static Object block(java.util.function.Supplier<Object> action){return action.get();}
+    static Object block(java.util.function.Supplier<Object> action){active();return action.get();}
 "#;
 fn quoted(s:&str)->String{serde_json::to_string(s).unwrap()}
 fn lit(value:&Value)->Result<String,String>{Ok(match value{
@@ -75,7 +76,7 @@ pub(super) fn compile(program:&Value,class:&str)->Result<String,String>{
  for(name,function)in functions{
   let id=emitter.names[name].clone();let mut env=BTreeMap::new();let mut params=vec!["Object input".to_owned()];
   for p in function["parameters"].as_array().ok_or("E_TYPE: Java function parameters")?{let symbol=emitter.fresh();env.insert(p.as_str().ok_or("E_TYPE: Java parameter name")?.into(),symbol.clone());params.push(format!("Object {symbol}"));}
-  let body=emitter.expression(&function["body"],&env,0)?;code.push_str(&format!(" static Object {id}({}){{return {body};}}\n",params.join(",")));
+  let body=emitter.expression(&function["body"],&env,0)?;code.push_str(&format!(" static Object {id}({}){{active();return {body};}}\n",params.join(",")));
  }
  let body=emitter.expression(&program["body"],&BTreeMap::new(),0)?;
  code.push_str(&format!(" public static Object solve(Object input){{return {body};}}\n}}\n"));
