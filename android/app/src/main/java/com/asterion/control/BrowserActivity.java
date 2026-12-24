@@ -1260,8 +1260,8 @@ public final class BrowserActivity extends Activity {
         startActivity(intent);
     }
     private void showTorOptions(){
-        new AlertDialog.Builder(this).setTitle("Tor network")
-            .setItems(new String[]{"Embedded Tor (restricted browsing)","Official Tor Browser / Tor VPN"},(d,choice)->{
+        new AlertDialog.Builder(this).setTitle("Hide your public IP")
+            .setItems(new String[]{"Private web through Tor (no setup, restricted browsing)","Official Tor Browser / Tor VPN"},(d,choice)->{
                 if(choice==0)openEmbeddedTor(null);else ControlTorRoute.panel(this);
             }).setNegativeButton("Cancel",null).show();
     }
@@ -2366,7 +2366,7 @@ public final class BrowserActivity extends Activity {
                 BrowserActivity.this::showSitePermissions);
             if(url!=null&&!privateTab&&verifiedActiveHttpsOrigin()!=null)
                 page("shield","Encrypted vault",null,url,BrowserActivity.this::showVault);
-            run("globe","Tor network",null,BrowserActivity.this::showTorOptions);
+            run("globe","Hide IP · Tor",null,BrowserActivity.this::showTorOptions);
         }
         void research(String url){
             if(url!=null){

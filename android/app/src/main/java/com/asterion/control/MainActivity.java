@@ -84,7 +84,7 @@ public final class MainActivity extends Activity {
   }
   private static final int CAPTURE_REQUEST=112,NOTIFICATION_REQUEST=113,MICROPHONE_REQUEST=115,VPN_REQUEST=119,HUB_MICROPHONE_REQUEST=120,HUB_NOTIFICATION_REQUEST=121,PHONE_EXPORT_REQUEST=123,HUB_SETTINGS_REQUEST=124,
       PHONE_FOLDER_EXPORT_REQUEST=125,PHONE_FOLDER_BUNDLE_REQUEST=126,PHONE_FOLDER_RESTORE_REQUEST=127,MANUAL_TALK_PERMISSION_REQUEST=128;
-  private static final int VPN_PROVIDER_DOCUMENT_REQUEST=129;
+  private static final int VPN_PROVIDER_DOCUMENT_REQUEST=129, VPN_PROVIDER_ENROLLMENT_REQUEST=130;
   private String pendingProviderCountry="";
   private Uri pendingFolderBundle;
   private String folderMonitorId="";
@@ -1458,18 +1458,21 @@ public final class MainActivity extends Activity {
       gap(privacy,9);
       if(!changing){
         if(!active&&!systemVpn){
-          wide(privacy,t("Control finds a location automatically. If needed, it will reconnect to your computer and request VPN access using this phone’s public key.",14,DesignSystem.MUTED,false));
+          wide(privacy,t("Control can hide your public IP using a verified network exit. Whole-phone protection uses a free provider or existing regional connection; private web access needs no account or VPN profile.",14,DesignSystem.MUTED,false));
           gap(privacy,6);
           wide(privacy,t("Connect checks your addresses with ipify and Cloudflare before and after connecting. Your GPS location won’t change.",12,DesignSystem.MUTED,false));
         }
         gap(privacy,12);
         if(active||systemVpn)button(privacy,"Check location","globe",true,()->{page.dialog.dismiss();showVpnVerification();});
-        else button(privacy,"Connect","shield",true,()->{
+        else button(privacy,"Protect whole phone","shield",true,()->{
           if(!page.dialog.isShowing())return;
           page.dialog.dismiss();beginDefaultRegionalExit();
         });
       }
       page.add(page.body,privacy);
+      page.row("globe","Private web · no setup","Open the verified Tor route for websites. Other apps are not protected; active content is restricted.",()->{
+        page.dialog.dismiss();startActivity(new Intent(this,TorActivity.class));
+      });
       if(active&&full&&!changing){
         if(ControlPrivateVpn.canSwitchProtected(this)&&ControlPrivateVpn.defaultProtectedAlternative(this)!=null)
           page.row("globe","Change location","Use the next eligible location automatically",()->{
@@ -1646,12 +1649,12 @@ public final class MainActivity extends Activity {
       if(activeVpnRoute()||tunnel.optBoolean("active")||tunnel.optBoolean("transition_in_progress")){
         showVpnDetails();return;
       }
-      boolean saved=ControlPrivateVpn.hasSavedRegionalDefault(this);
       VpnSetup setup=new VpnSetup(ControlPrivateVpn.regionalPairing(this));
       vpnSetup=setup;
       setup.page.show();
-      if(saved)checkRegionalExit(setup,false);
-      else setup.awaitLink();
+      // Discover the actual direct exit first. No configured PC relay
+      // or manually imported document is required to start provider setup.
+      checkRegionalExit(setup,false);
     }catch(Exception unavailable){
       if(vpnSetup!=null)vpnSetup.cancel();
       toast("Could not check your VPN connection.");
@@ -1759,14 +1762,21 @@ public final class MainActivity extends Activity {
       runOnUiThread(()->{
         if(!setup.current())return;
         try{
-          if(!preflightFailure.isEmpty()){setup.failed(preflightFailure,false);return;}
+          if(!preflightFailure.isEmpty()){
+            // A paired computer without an eligible exit is not a reason
+            // to give a manual-profile workflow to the owner.
+            setup.cancel();offerAutomaticVpnProvider(setup.directCountry);return;
+          }
           if(!vpnRouteStillFree()){setup.cancel();showVpnDetails();return;}
           if(needBaseline){
             if(direct==null||!"normal_baseline".equals(direct.optString("exit_comparison"))||
                 direct.optLong("direct_evidence_epoch",-1)<0||
                 !"IPv4 and IPv6".equals(direct.optString("country_observed_address_family"))){
               ControlPrivateVpn.DefaultRegionalConnection imported=ControlPrivateVpn.importedProviderConnection(this);
-              if(imported==null){setup.failed("Could not check both internet addresses. Try a different network.",false);return;}
+              if(imported==null){
+                String known=direct==null?"":direct.optString("observed_country_code","");
+                setup.cancel();offerAutomaticVpnProvider(known);return;
+              }
               setup.cancel();confirmImportedProviderWithoutBaseline(imported);return;
             }
             String country=direct.getString("observed_country_code");
@@ -1780,14 +1790,32 @@ public final class MainActivity extends Activity {
           }
           // An expired or same-country saved connection cannot skip relay
           // readiness. Reuse this exact recent baseline instead of probing twice.
-          if(!checkManagedFirst){setup.awaitLink();return;}
+          if(!checkManagedFirst){
+            if(ManagedRegionalProvisioner.available()){checkRegionalExit(setup,true);return;}
+            setup.cancel();offerAutomaticVpnProvider(setup.directCountry);return;
+          }
           if(setup.directCountry.equals(relayCountry)){
-            setup.failed("A VPN location outside your country is not available right now.",false);return;
+            setup.cancel();offerAutomaticVpnProvider(setup.directCountry);return;
           }
           prepareManagedRegionalExit(setup,relayCountry);
         }catch(Exception unavailable){setup.failed("Could not prepare the VPN connection. Try again.",false);}
       });
     });}catch(java.util.concurrent.RejectedExecutionException stopped){setup.failed("Location check unavailable.",false);}
+  }
+  private void offerAutomaticVpnProvider(String directCountry){
+    if(destroyed||foregroundActivity()!=this)return;
+    String country=VpnEvidencePolicy.validExitCountry(directCountry)?directCountry:"";
+    new AlertDialog.Builder(this).setTitle("Set up free VPN")
+      .setMessage("Control will use Proton VPN’s official free WireGuard setup. Sign in or create a free account with Proton if required. Control selects a free foreign server, generates and saves the connection privately, then checks your public IP and location. No purchased plan or manual configuration file.")
+      .setNegativeButton("Cancel",(d,w)->showVpnDetails())
+      .setNeutralButton("Private web",(d,w)->startActivity(new Intent(this,TorActivity.class)))
+      .setPositiveButton("Set up",(d,w)->{
+        try{
+          if(!vpnRouteStillFree()){showVpnDetails();return;}
+          startActivityForResult(new Intent(this,VpnProviderEnrollmentActivity.class)
+              .putExtra("direct_country",country),VPN_PROVIDER_ENROLLMENT_REQUEST);
+        }catch(Exception unavailable){toast("Could not open private provider setup.");}
+      }).show();
   }
   private void prepareManagedRegionalExit(VpnSetup setup,String offered)throws Exception{
     String country=setup.directCountry;
@@ -5654,6 +5682,22 @@ public final class MainActivity extends Activity {
       Uri source=pendingFolderBundle;pendingFolderBundle=null;
       if(source!=null&&code==RESULT_OK&&data!=null&&data.getData()!=null)
         restoreSelectedFolder(source,data.getData());
+      return;
+    }
+    if(request==VPN_PROVIDER_ENROLLMENT_REQUEST){
+      if(code==RESULT_OK&&data!=null){
+        String config=data.getStringExtra("provider_configuration");
+        String country=data.getStringExtra("provider_country");
+        data.removeExtra("provider_configuration");
+        handler.post(()->{
+          if(destroyed||foregroundActivity()!=this)return;
+          try{
+            if(!vpnRouteStillFree())throw new IllegalStateException("VPN already active");
+            ControlPrivateVpn.importProviderDocument(this,config,country);
+            beginDefaultRegionalExit();
+          }catch(Exception rejected){toast("The provider configuration was not accepted. No VPN was started.");showVpnDetails();}
+        });
+      }else showVpnDetails();
       return;
     }
     if(request==VPN_PROVIDER_DOCUMENT_REQUEST){
