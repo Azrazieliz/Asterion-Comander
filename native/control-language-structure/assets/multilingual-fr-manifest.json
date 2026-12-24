@@ -1,0 +1,24 @@
+{
+  "language": "fr",
+  "revision": "db966e36a84241c68979d6a8de9ac07d2ff9be7fe0cf809910a3d7e0e3ca54ee",
+  "gzipSha256": "ee6e82d98e3567f7184528f70fe93caf0f6df26eb479c9f5195d9380ef45d45f",
+  "gzipBytes": 16078150,
+  "decodedBytes": 44177586,
+  "residentBytes": 27898035,
+  "surfaceRevision": "2a64ab50b288f4e5b4d1cee3e0eb5970f23bee6b90b55c8a1021eebee35e9823",
+  "fitSha256": "d7806ef36cb14893c691beb873657c552ac956687ca2c1805a43bfc2ac53d0f8",
+  "nativeSourceTrained": true,
+  "generalLanguageQualified": false,
+  "parts": [
+    "multilingual-fr-structure-000.gzpart",
+    "multilingual-fr-structure-001.gzpart",
+    "multilingual-fr-structure-002.gzpart",
+    "multilingual-fr-structure-003.gzpart",
+    "multilingual-fr-structure-004.gzpart",
+    "multilingual-fr-structure-005.gzpart",
+    "multilingual-fr-structure-006.gzpart",
+    "multilingual-fr-structure-007.gzpart"
+  ],
+  "receipt": "multilingual-fr-source-receipt.json",
+  "surface": "multilingual-fr-surface-inventory.json"
+}

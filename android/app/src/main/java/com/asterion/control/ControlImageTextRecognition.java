@@ -19,6 +19,7 @@ import java.util.function.BooleanSupplier;
 final class ControlImageTextRecognition {
     private record Font(String family,int style,int size){}
     private static volatile ControlVisualGlyphModel base;
+    private static volatile ControlVisualGlyphModel numericCandidate;
     private static final Object modelLock=new Object();
     private static void check(BooleanSupplier cancelled)throws InterruptedException{if(cancelled.getAsBoolean())throw new InterruptedException("visual_recognition_cancelled");}
     /** Seed inventory for everyday Latin and Japanese kana interfaces. The
@@ -61,6 +62,16 @@ final class ControlImageTextRecognition {
             if(fit.isEmpty()||held.isEmpty()||evaluation.isEmpty())return null;
             var candidate=ControlVisualGlyphModel.learn(fit,held,evaluation,cancelled);check(cancelled);
             if(candidate.calibration.classes()==0||candidate.calibration.evaluationExamples()==0)return null;
+            // The context-specific classifier is independently fit to actual
+            // original digit glyphs. Holdout and evaluation retain the other
+            // source glyphs as non-digit counterexamples; do not activate an
+            // unqualified context model.
+            var numericFit=fit.stream().filter(x->x.label().length()==1&&x.label().matches("[0-9.+-]")).toList();
+            if(numericFit.size()>=20){
+                var contextual=ControlVisualGlyphModel.learn(numericFit,held,evaluation,cancelled);check(cancelled);
+                var c=contextual.calibration;
+                if(c.classes()>=8&&c.evaluationExamples()>0&&c.evaluationAccepted()>=10&&c.evaluationWrong()*100L<=c.evaluationExamples())numericCandidate=contextual;
+            }
             base=candidate;return base;
         }
     }
@@ -69,6 +80,10 @@ final class ControlImageTextRecognition {
     }
     static ControlVisualTextLines.Result refineDiagramNodes(int w,int h,byte[] rgb,ControlVisualLayoutModel.Result layout,ControlVisualTextLines.Result recognition,BooleanSupplier cancelled)throws InterruptedException{
         return ControlVisualTextLines.refineChartAxes(w,h,rgb,layout,ControlVisualTextLines.refineDiagramNodes(w,h,rgb,layout,recognition,ControlImageTextRecognition::model,cancelled),ControlImageTextRecognition::model,cancelled);
+    }
+
+    static ControlVisualTextLines.Result refineTable(int w,int h,byte[] rgb,ControlVisualTextLines.Result recognition,String objective,BooleanSupplier cancelled)throws Exception{
+        return ControlVisualTableRefinement.applicable(objective)?ControlVisualTableRefinement.refine(w,h,rgb,recognition,ControlImageTextRecognition::model,stop->{model(stop);return numericCandidate;},cancelled):recognition;
     }
 
 }

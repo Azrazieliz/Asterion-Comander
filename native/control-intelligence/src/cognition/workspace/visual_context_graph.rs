@@ -6,7 +6,7 @@ use super::*;
 use super::super::vision_table::{self,Cell};
 use std::collections::{VecDeque,BTreeMap,BTreeSet};
 #[derive(Clone,Serialize)]
-struct Label{value:String,witness:String,kind:String}
+struct Label{value:String,witness:String,kind:String,lexical_evidence:Option<Value>}
 #[derive(Clone,Serialize)]
 struct Node{id:String,source:String,kind:String,labels:Vec<Label>,witnesses:BTreeSet<String>}
 #[derive(Clone,Serialize)]
@@ -18,7 +18,8 @@ fn meaningful(p:&str)->bool{(p.starts_with("image_")||p.starts_with("local_ocr_"
 fn category(id:&str,root:&str)->String{if id==root{return "image".into();}id.strip_prefix(root).unwrap_or(id).trim_start_matches(':').split(':').filter(|v|v.parse::<usize>().is_err()).last().unwrap_or("region").into()}
 impl Graph {
  fn node(&mut self,root:&str,id:&str,witness:&str){self.nodes.entry(id.into()).or_insert_with(||Node{id:id.into(),source:root.into(),kind:category(id,root),labels:vec![],witnesses:BTreeSet::new()}).witnesses.insert(witness.into());}
- fn label(&mut self,id:&str,value:&str,witness:&str,kind:&str){if let Some(n)=self.nodes.get_mut(id){if !value.trim().is_empty()&&value.len()<=256&&!n.labels.iter().any(|x|x.value==value&&x.witness==witness){n.labels.push(Label{value:value.into(),witness:witness.into(),kind:kind.into()});}}}
+ fn label(&mut self,id:&str,value:&str,witness:&str,kind:&str){if let Some(n)=self.nodes.get_mut(id){if !value.trim().is_empty()&&value.len()<=256&&!n.labels.iter().any(|x|x.value==value&&x.witness==witness){n.labels.push(Label{value:value.into(),witness:witness.into(),kind:kind.into(),lexical_evidence:None});}}}
+ fn lexical_label(&mut self,id:&str,value:&str,witness:&str,evidence:Value){if let Some(n)=self.nodes.get_mut(id){if !value.is_empty()&&!n.labels.iter().any(|x|x.value==value&&x.kind=="source-lexical-visual-hypothesis"){n.labels.push(Label{value:value.into(),witness:witness.into(),kind:"source-lexical-visual-hypothesis".into(),lexical_evidence:Some(evidence)});}}}
  fn link(&mut self,a:&str,b:&str,relation:&str,witnesses:Vec<String>,kind:&str){if a==b||!self.nodes.contains_key(a)||!self.nodes.contains_key(b){return;}if !self.links.iter().any(|e|e.from==a&&e.to==b&&e.relation==relation&&e.witnesses==witnesses){self.links.push(Link{from:a.into(),to:b.into(),relation:relation.into(),witnesses,kind:kind.into()});}}
 }
 fn exact_region(v:&Value,root:&str)->Option<String>{let s=v.as_str()?;(s==root||s.strip_prefix(root).is_some_and(|tail|tail.starts_with(':'))).then_some(s.into())}
@@ -35,7 +36,7 @@ fn read_cells(root:&str,facts:&[&semantic::Fact])->Vec<Cell>{
  boxes.into_iter().filter_map(|(witness,bounds)|{let text=texts.remove(&witness)?;let tentative_text=tentative.remove(&witness)?;let(admitted,total)=support.remove(&witness)?;Some(Cell{witness,text,tentative_text,admitted,total,bounds})}).collect()
 }
 fn build(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Graph>,String>{
- let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(10000);let mut g=Graph{nodes:BTreeMap::new(),links:vec![],source_roots:BTreeSet::new(),fact_count:0};let mut correspondences:BTreeMap<String,Vec<(String,String,Vec<String>)>>=BTreeMap::new();
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(10000);let mut g=Graph{nodes:BTreeMap::new(),links:vec![],source_roots:BTreeSet::new(),fact_count:0};let mut correspondences:BTreeMap<String,Vec<(String,String,Vec<String>)>>=BTreeMap::new();let mut lexical_bank=None;let mut lexical_processed=0u64;
  for(root,raw)in s.evidence.original_image_facts(){let facts=raw.iter().filter(|f|!f.atom.negative&&f.valid.contains(s.time)&&f.sources.len()==1&&f.sources[0]==root&&matches!(f.epistemic,Epistemic::Observed|Epistemic::Hypothesis)).collect::<Vec<_>>();
   if (facts.len()as u64).saturating_mul(2048)>memory||g.fact_count.saturating_add(facts.len())as u64>work/2{return Ok(None);}g.source_roots.insert(root.to_owned());
   for f in &facts{stop(c)?;let p=f.atom.predicate.as_str();if !meaningful(p){continue;}g.fact_count+=1;let args=&f.atom.arguments;let ids=args.iter().filter_map(|v|exact_region(v,root)).collect::<Vec<_>>();for id in &ids{g.node(root,id,&f.id);}
@@ -50,7 +51,20 @@ fn build(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Graph>,String
      for e in scene["edges"].as_array().into_iter().flatten(){if let(Some(a),Some(b),Some(rel))=(ids.get(&e["subjectRegion"].to_string()),ids.get(&e["objectRegion"].to_string()),e["relation"].as_str()){g.link(a,b,rel,vec![f.id.clone()],"image-derived-hypothesis");}}
    }}
   }
-  let cells=read_cells(root,&facts);for cell in &cells{if cell.admitted==cell.total&&!cell.text.contains('�'){let t=token(&cell.text).join(" ");if t.len()>=3{let exact=facts.iter().filter(|f|f.atom.arguments.first().and_then(Value::as_str)==Some(cell.witness.as_str())&&matches!(f.atom.predicate.as_str(),"local_ocr_candidate_text"|"local_ocr_candidate_support"|"local_ocr_candidate_bounds")).map(|f|f.id.clone()).collect::<Vec<_>>();if exact.len()>=3{correspondences.entry(t).or_default().push((root.into(),cell.witness.clone(),exact));}}}}
+  let cells=read_cells(root,&facts);
+  // Lexical evidence interprets actual glyph alternatives, without rewriting
+  // any observed OCR receipt or allowing a cross-image identity match.
+  let context=cells.iter().filter(|v|v.admitted==v.total).map(|v|v.text.as_str()).take(12).collect::<Vec<_>>().join(" ");
+  let context=format!("{} {}",s.text,context);
+  if memory>=96<<20{
+   for f in &facts{if lexical_processed>=4{break;}if f.atom.predicate!="local_ocr_candidate_glyph_lattice"||f.epistemic!=Epistemic::Observed{continue;}
+    let Some(id)=f.atom.arguments.first().and_then(|v|exact_region(v,root))else{continue;};let Some(lattice)=f.atom.arguments.get(1)else{continue;};
+    let bank=lexical_bank.get_or_insert_with(||control_language_structure::lexical_knowledge::Bank::new(memory/3));
+    let decoded=super::super::vision_ocr_lexical::decode(lattice,&context,bank,c);lexical_processed+=1;
+    match decoded{Ok(v)=>for word in v["wordHypotheses"].as_array().into_iter().flatten(){for candidate in word["rankedWordCandidates"].as_array().into_iter().flatten().filter(|v|v["originalLexicalSupport"]==true).take(2){if let Some(value)=candidate["wordCandidate"].as_str(){g.lexical_label(&id,value,&f.id,candidate.clone());}}},Err(e) if e.starts_with("E_CANCELLED:")=>return Err(e),Err(_)=>{}}
+   }
+  }
+  for cell in &cells{if cell.admitted==cell.total&&!cell.text.contains('�'){let t=token(&cell.text).join(" ");if t.len()>=3{let exact=facts.iter().filter(|f|f.atom.arguments.first().and_then(Value::as_str)==Some(cell.witness.as_str())&&matches!(f.atom.predicate.as_str(),"local_ocr_candidate_text"|"local_ocr_candidate_support"|"local_ocr_candidate_bounds")).map(|f|f.id.clone()).collect::<Vec<_>>();if exact.len()>=3{correspondences.entry(t).or_default().push((root.into(),cell.witness.clone(),exact));}}}}
   if cells.len()>5{let table=vision_table::reconstruct(&cells,c)?;if table["state"]=="reconstructed"{
    let id=format!("{root}:inferred-document-grid");g.node(root,&id,root);g.label(&id,"document grid",root,"inferred-layout");
    for col in table["columns"].as_array().into_iter().flatten(){let j=col["index"].as_u64().unwrap_or(0);let colid=format!("{id}:column:{}",j+1);g.node(root,&colid,root);if let Some(h)=col["headerCandidate"].as_str(){g.label(&colid,h,root,"inferred-layout-ocr-hypothesis");}g.link(&id,&colid,"inferred_grid_column",vec![],"inferred-layout");}

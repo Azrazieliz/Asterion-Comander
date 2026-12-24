@@ -2909,6 +2909,14 @@ public final class ControlCognitionActivity extends Activity {
     }
     private static JSONArray generatedSystemFiles(JSONObject result){
         JSONArray protocol=ControlCognitivePresentation.protocolProjectFiles(result);if(protocol!=null)return protocol;
+        if("asterion.control.hybrid-work-task/1".equals(result.opt("schema"))&&"completed".equals(result.opt("state"))&&Boolean.TRUE.equals(result.opt("objectiveComplete"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))){
+            JSONObject execution=result.optJSONObject("execution"),candidate=result.optJSONObject("candidate");
+            if(execution==null||candidate==null||!result.optString("workflowDigest").equals(execution.optString("workflowDigest"))||!result.optString("workflowRequestId").equals(execution.optString("requestId"))||!result.optString("ownerSource").equals(candidate.optString("sourceRoot")))return null;
+            try{JSONObject outputs=execution.getJSONObject("outputs"),copy=new JSONObject(candidate.toString());copy.remove("sourceRoot");String exact=ControlCognitiveTasks.requestSha256(copy);boolean matched=false;
+                for(java.util.Iterator<String> it=outputs.keys();it.hasNext();){JSONObject actual=outputs.optJSONObject(it.next());if(actual!=null&&"asterion.control.source-evidence-document/1".equals(actual.opt("schema"))&&exact.equals(ControlCognitiveTasks.requestSha256(actual))){if(matched)return null;matched=true;}}
+                return matched?generatedSystemFiles(candidate):null;
+            }catch(Exception invalid){return null;}
+        }
         if("asterion.control.interaction-result/1".equals(result.opt("schema"))&&"answered".equals(result.opt("state"))){
             JSONObject answers=result.optJSONObject("answers"),meaning=result.optJSONObject("meaning");
             if(answers!=null&&meaning!=null&&"hybrid-workflow-executed".equals(answers.opt("status"))&&"owner-source-hybrid-workflow/1".equals(meaning.opt("composition"))&&"invoke".equals(meaning.opt("act"))&&Boolean.FALSE.equals(answers.opt("publicationAuthorized"))&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))){
@@ -2935,6 +2943,7 @@ public final class ControlCognitionActivity extends Activity {
             "asterion.control.portable-native-skill-source/1".equals(result.opt("schema"))&&"native-skill-capsule-source-proposed".equals(result.opt("state"))||
             "asterion.control.native-event-workspace/1".equals(result.opt("schema"))&&"native-event-workspace-source-proposed".equals(result.opt("state"))||
             "asterion.control.native-network-application/1".equals(result.opt("schema"))&&"native-network-application-source-proposed".equals(result.opt("state"))||
+            "asterion.control.native-declarative-transition/1".equals(result.opt("schema"))&&"native-declarative-transition-source-proposed".equals(result.opt("state"))||
             "asterion.control.native-integrated-product/1".equals(result.opt("schema"))&&"native-integrated-product-source-proposed".equals(result.opt("state"))||
             "asterion.control.native-constrained-scheduler/1".equals(result.opt("schema"))&&"native-constrained-scheduler-source-proposed".equals(result.opt("state"))){
             if(!Boolean.TRUE.equals(result.opt("complete"))||!Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))return null;

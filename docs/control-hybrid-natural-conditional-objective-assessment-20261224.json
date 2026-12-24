@@ -1,0 +1,810 @@
+{
+  "originalOwnerObjective": "Inspect an exact reusable skill native:conditional-0 definition version and revision identity then if returned version is at least 2, discover reusable skills otherwise observe paired computer resource health",
+  "userSuppliedGraph": false,
+  "actualNativeConditionalPlan": {
+    "condition": {
+      "operator": "ge",
+      "sourceNode": "observe",
+      "sourcePath": "/version",
+      "value": 2
+    },
+    "goalDecomposition": "actual source observation and runtime-dependent authorized read choice",
+    "graphLinkCount": 0,
+    "graphNodeCount": 2,
+    "noValuesInvented": true,
+    "originalObjective": "Inspect an exact reusable skill native:conditional-0 definition version and revision identity then if returned version is at least 2, discover reusable skills otherwise observe paired computer resource health",
+    "selectionWitnesses": [
+      {
+        "access": "local-read",
+        "action": null,
+        "authorityRequired": "existing-host-authorization",
+        "authorityRevision": null,
+        "capability": "skills.inspect",
+        "catalogSpecificity": {
+          "distinctOriginalCatalogTerms": [
+            "definition",
+            "exact",
+            "identity",
+            "inspect",
+            "reusable",
+            "revision",
+            "skill",
+            "version"
+          ],
+          "score": 0.697432461856292
+        },
+        "evidence": [
+          {
+            "clause": 6,
+            "directiveMorphology": false,
+            "evidence": [
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorTerm": "skill",
+                "objectiveSpan": [
+                  32,
+                  38
+                ],
+                "role": "predicate",
+                "score": 0.08360749423156928
+              },
+              {
+                "basis": "exact-original-form",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "amod",
+                "descriptorTerm": "exact",
+                "objectiveRole": "nsubj",
+                "objectiveSpan": [
+                  11,
+                  16
+                ],
+                "score": 0.87
+              },
+              {
+                "basis": "exact-original-form",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "amod",
+                "descriptorTerm": "reusable",
+                "objectiveRole": "nsubj",
+                "objectiveSpan": [
+                  17,
+                  25
+                ],
+                "score": 0.87
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "amod",
+                "descriptorTerm": "reusable",
+                "objectiveRole": "nsubj",
+                "objectiveSpan": [
+                  26,
+                  31
+                ],
+                "score": 0.23545117334140675
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "amod",
+                "descriptorTerm": "reusable",
+                "objectiveRole": "conj",
+                "objectiveSpan": [
+                  39,
+                  50
+                ],
+                "score": 0.4619171921591993
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "amod",
+                "descriptorTerm": "reusable",
+                "objectiveRole": "conj",
+                "objectiveSpan": [
+                  51,
+                  52
+                ],
+                "score": 0.1255343885528434
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "amod",
+                "descriptorTerm": "exact",
+                "objectiveRole": "conj",
+                "objectiveSpan": [
+                  53,
+                  63
+                ],
+                "score": 0.08100984307178836
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "amod",
+                "descriptorTerm": "reusable",
+                "objectiveRole": "conj",
+                "objectiveSpan": [
+                  64,
+                  71
+                ],
+                "score": 0.15002114742464615
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "amod",
+                "descriptorTerm": "exact",
+                "objectiveRole": "conj",
+                "objectiveSpan": [
+                  76,
+                  84
+                ],
+                "score": 0.13946322910001382
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "amod",
+                "descriptorTerm": "reusable",
+                "objectiveRole": "conj",
+                "objectiveSpan": [
+                  85,
+                  93
+                ],
+                "score": 0.012748380995588953
+              }
+            ],
+            "matchScore": 0.33967184713442133,
+            "negativeDirectiveConstraint": false,
+            "parent": 0,
+            "predicate": "native",
+            "predicateConceptHypothesis": null,
+            "primary": true,
+            "relation": "root",
+            "semanticScopeHypothesis": {
+              "construction": [],
+              "sourceRelations": []
+            },
+            "sentence": 0,
+            "sourceSpans": [
+              [
+                0,
+                7
+              ],
+              [
+                8,
+                10
+              ],
+              [
+                11,
+                16
+              ],
+              [
+                17,
+                25
+              ],
+              [
+                26,
+                31
+              ],
+              [
+                32,
+                38
+              ],
+              [
+                38,
+                39
+              ],
+              [
+                39,
+                50
+              ],
+              [
+                50,
+                51
+              ],
+              [
+                51,
+                52
+              ],
+              [
+                53,
+                63
+              ],
+              [
+                64,
+                71
+              ],
+              [
+                72,
+                75
+              ],
+              [
+                76,
+                84
+              ],
+              [
+                85,
+                93
+              ]
+            ]
+          },
+          {
+            "clause": 8,
+            "directiveMorphology": false,
+            "evidence": [
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorTerm": "state",
+                "objectiveSpan": [
+                  39,
+                  50
+                ],
+                "role": "predicate",
+                "score": 0.29731195217257916
+              }
+            ],
+            "matchScore": 0.1724409322600959,
+            "negativeDirectiveConstraint": false,
+            "parent": 6,
+            "predicate": "conditional",
+            "predicateConceptHypothesis": null,
+            "primary": true,
+            "relation": "conj",
+            "semanticScopeHypothesis": {
+              "construction": [],
+              "sourceRelations": []
+            },
+            "sentence": 0,
+            "sourceSpans": [
+              [
+                38,
+                39
+              ],
+              [
+                39,
+                50
+              ]
+            ]
+          },
+          {
+            "clause": 12,
+            "directiveMorphology": false,
+            "evidence": [
+              {
+                "basis": "exact-original-form",
+                "contextualConceptEvidence": null,
+                "descriptorTerm": "version",
+                "objectiveSpan": [
+                  64,
+                  71
+                ],
+                "role": "predicate",
+                "score": 1.0
+              }
+            ],
+            "matchScore": 0.58,
+            "negativeDirectiveConstraint": false,
+            "parent": 6,
+            "predicate": "version",
+            "predicateConceptHypothesis": null,
+            "primary": true,
+            "relation": "conj",
+            "semanticScopeHypothesis": {
+              "construction": [],
+              "sourceRelations": []
+            },
+            "sentence": 0,
+            "sourceSpans": [
+              [
+                50,
+                51
+              ],
+              [
+                51,
+                52
+              ],
+              [
+                53,
+                63
+              ],
+              [
+                64,
+                71
+              ],
+              [
+                72,
+                75
+              ],
+              [
+                76,
+                84
+              ],
+              [
+                85,
+                93
+              ]
+            ]
+          },
+          {
+            "clause": 15,
+            "directiveMorphology": false,
+            "evidence": [
+              {
+                "basis": "exact-original-form",
+                "contextualConceptEvidence": null,
+                "descriptorTerm": "identity",
+                "objectiveSpan": [
+                  85,
+                  93
+                ],
+                "role": "predicate",
+                "score": 1.0
+              },
+              {
+                "basis": "exact-original-form",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "compound",
+                "descriptorTerm": "revision",
+                "objectiveRole": "compound",
+                "objectiveSpan": [
+                  76,
+                  84
+                ],
+                "score": 1.0
+              }
+            ],
+            "matchScore": 0.7899999999999999,
+            "negativeDirectiveConstraint": false,
+            "parent": 12,
+            "predicate": "identity",
+            "predicateConceptHypothesis": null,
+            "primary": true,
+            "relation": "conj",
+            "semanticScopeHypothesis": {
+              "construction": [],
+              "sourceRelations": []
+            },
+            "sentence": 0,
+            "sourceSpans": [
+              [
+                72,
+                75
+              ],
+              [
+                76,
+                84
+              ],
+              [
+                85,
+                93
+              ]
+            ]
+          }
+        ],
+        "externalEffectsAuthorized": false,
+        "inputs": {
+          "skill_id": "native:conditional-0"
+        },
+        "missingInputs": [],
+        "partner": null,
+        "provider": "paired-windows-worker",
+        "readyForOwnerReview": true,
+        "revision": "c47052a2966a52d585bf8e3ac8013c44f47e7f1555422c920fd08a24bf155a5f",
+        "score": 1.8653931185612134,
+        "semanticScore": 0.4705281948486293,
+        "title": "Inspect an exact reusable skill"
+      },
+      {
+        "access": "local-read",
+        "action": null,
+        "authorityRequired": "existing-host-authorization",
+        "authorityRevision": null,
+        "capability": "skills.catalog",
+        "catalogSpecificity": {
+          "distinctOriginalCatalogTerms": [
+            "discover",
+            "reusable",
+            "skill",
+            "skills"
+          ],
+          "score": 1.0
+        },
+        "evidence": [
+          {
+            "clause": 3,
+            "directiveMorphology": false,
+            "evidence": [
+              {
+                "basis": "exact-original-form",
+                "contextualConceptEvidence": {
+                  "commonConcepts": [
+                    "n.TIME"
+                  ],
+                  "descriptorDecisionMargin": 637,
+                  "objectiveDecisionMargin": 542
+                },
+                "descriptorTerm": "skills",
+                "objectiveSpan": [
+                  18,
+                  24
+                ],
+                "role": "predicate",
+                "score": 1.0
+              },
+              {
+                "basis": "exact-original-form",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "amod",
+                "descriptorTerm": "reusable",
+                "objectiveRole": "amod",
+                "objectiveSpan": [
+                  9,
+                  17
+                ],
+                "score": 1.0
+              }
+            ],
+            "matchScore": 0.7899999999999999,
+            "negativeDirectiveConstraint": false,
+            "parent": 0,
+            "predicate": "skills",
+            "predicateConceptHypothesis": {
+              "alternative": "n.COGNITION",
+              "decisionMargin": 542,
+              "labels": [
+                "n.TIME"
+              ]
+            },
+            "primary": true,
+            "relation": "root",
+            "semanticScopeHypothesis": {
+              "construction": [],
+              "sourceRelations": []
+            },
+            "sentence": 0,
+            "sourceSpans": [
+              [
+                0,
+                8
+              ],
+              [
+                9,
+                17
+              ],
+              [
+                18,
+                24
+              ]
+            ]
+          }
+        ],
+        "externalEffectsAuthorized": false,
+        "inputs": {},
+        "missingInputs": [],
+        "partner": null,
+        "provider": "paired-windows-worker",
+        "readyForOwnerReview": true,
+        "revision": "148e6643e5c9b4911a65d9080d563197ed937fd430594c33605b47a6f08a1ba3",
+        "score": 2.79,
+        "semanticScore": 0.7899999999999999,
+        "title": "Discover reusable skills"
+      },
+      {
+        "access": "local-read",
+        "action": null,
+        "authorityRequired": "existing-host-authorization",
+        "authorityRevision": null,
+        "capability": "device.health",
+        "catalogSpecificity": {
+          "distinctOriginalCatalogTerms": [
+            "computer",
+            "health",
+            "observe",
+            "paired",
+            "resource"
+          ],
+          "score": 0.9291912892840066
+        },
+        "evidence": [
+          {
+            "clause": 1,
+            "directiveMorphology": false,
+            "evidence": [
+              {
+                "basis": "exact-original-form",
+                "contextualConceptEvidence": null,
+                "descriptorTerm": "Observe",
+                "objectiveSpan": [
+                  0,
+                  7
+                ],
+                "role": "predicate",
+                "score": 1.0
+              },
+              {
+                "basis": "exact-original-form",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "parataxis",
+                "descriptorTerm": "paired",
+                "objectiveRole": "acl",
+                "objectiveSpan": [
+                  8,
+                  14
+                ],
+                "score": 0.87
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "parataxis",
+                "descriptorTerm": "device",
+                "objectiveRole": "acl",
+                "objectiveSpan": [
+                  15,
+                  23
+                ],
+                "score": 0.1020586047808938
+              },
+              {
+                "basis": "exact-original-form",
+                "contextualConceptEvidence": {
+                  "commonConcepts": [
+                    "n.COGNITION"
+                  ],
+                  "descriptorDecisionMargin": 2310,
+                  "objectiveDecisionMargin": 1103
+                },
+                "descriptorRole": "parataxis",
+                "descriptorTerm": "resource",
+                "objectiveRole": "acl",
+                "objectiveSpan": [
+                  24,
+                  32
+                ],
+                "score": 0.87
+              },
+              {
+                "basis": "exact-original-form",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "parataxis",
+                "descriptorTerm": "health",
+                "objectiveRole": "acl",
+                "objectiveSpan": [
+                  33,
+                  39
+                ],
+                "score": 0.87
+              }
+            ],
+            "matchScore": 0.7223830767509969,
+            "negativeDirectiveConstraint": false,
+            "parent": 0,
+            "predicate": "observe",
+            "predicateConceptHypothesis": {
+              "alternative": "n.PERSON",
+              "decisionMargin": 317,
+              "labels": [
+                "n.ACT"
+              ]
+            },
+            "primary": true,
+            "relation": "root",
+            "semanticScopeHypothesis": {
+              "construction": [],
+              "sourceRelations": []
+            },
+            "sentence": 0,
+            "sourceSpans": [
+              [
+                0,
+                7
+              ],
+              [
+                8,
+                14
+              ],
+              [
+                15,
+                23
+              ],
+              [
+                24,
+                32
+              ],
+              [
+                33,
+                39
+              ]
+            ]
+          },
+          {
+            "clause": 2,
+            "directiveMorphology": false,
+            "evidence": [
+              {
+                "basis": "exact-original-form",
+                "contextualConceptEvidence": null,
+                "descriptorTerm": "paired",
+                "objectiveSpan": [
+                  8,
+                  14
+                ],
+                "role": "predicate",
+                "score": 1.0
+              },
+              {
+                "basis": "exact-original-form",
+                "contextualConceptEvidence": {
+                  "commonConcepts": [
+                    "n.ARTIFACT"
+                  ],
+                  "descriptorDecisionMargin": 4000,
+                  "objectiveDecisionMargin": 1433
+                },
+                "descriptorRole": "obj",
+                "descriptorTerm": "computer",
+                "objectiveRole": "obj",
+                "objectiveSpan": [
+                  15,
+                  23
+                ],
+                "score": 1.0
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "obj",
+                "descriptorTerm": "bytes",
+                "objectiveRole": "obj",
+                "objectiveSpan": [
+                  24,
+                  32
+                ],
+                "score": 0.24706788335453317
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "obj",
+                "descriptorTerm": "bytes",
+                "objectiveRole": "obj",
+                "objectiveSpan": [
+                  33,
+                  39
+                ],
+                "score": 0.1769830803523734
+              }
+            ],
+            "matchScore": 0.8896835674594834,
+            "negativeDirectiveConstraint": false,
+            "parent": 1,
+            "predicate": "paired",
+            "predicateConceptHypothesis": {
+              "alternative": "v.possession",
+              "decisionMargin": 552,
+              "labels": [
+                "v.social"
+              ]
+            },
+            "primary": false,
+            "relation": "acl",
+            "semanticScopeHypothesis": {
+              "construction": [],
+              "sourceRelations": []
+            },
+            "sentence": 0,
+            "sourceSpans": [
+              [
+                8,
+                14
+              ],
+              [
+                15,
+                23
+              ],
+              [
+                24,
+                32
+              ],
+              [
+                33,
+                39
+              ]
+            ]
+          }
+        ],
+        "externalEffectsAuthorized": false,
+        "inputs": {},
+        "missingInputs": [],
+        "partner": null,
+        "provider": "paired-windows-worker",
+        "readyForOwnerReview": true,
+        "revision": "0c728e168c83ab962bbc22a9d8fe608962dfcd5b20a8c1c60bcec033b3517ada",
+        "score": 2.6142257534607074,
+        "semanticScore": 0.7558431748926943,
+        "title": "Observe paired device resource health"
+      }
+    ],
+    "userSuppliedGraph": false
+  },
+  "actualDecisionRuns": [
+    {
+      "actualOriginalVersion": 1,
+      "actualReads": [
+        {
+          "capability": "skills.inspect",
+          "requestId": "hybrid-143d0d7c1a5182abe33a9e324eec39f0bb10732f",
+          "revision": "c47052a2966a52d585bf8e3ac8013c44f47e7f1555422c920fd08a24bf155a5f",
+          "payloadSha256": "c9b27117cd7d018af609746f8616a28d78909c3e810a91944bd6442bfc499cd7"
+        },
+        {
+          "capability": "device.health",
+          "requestId": "hybrid-cffce92c2086be339f6cb7e5dafe074524d37c61",
+          "revision": "0c728e168c83ab962bbc22a9d8fe608962dfcd5b20a8c1c60bcec033b3517ada",
+          "payloadSha256": "8ec2defb8abd6cb57bdc08e7a61e1ba6066df1a1021517ee5956e095198db054"
+        }
+      ],
+      "actualDecisionEvidence": {
+        "actualLeftValue": 1,
+        "actualRightValue": 2,
+        "condition": {
+          "operator": "ge",
+          "sourceNode": "observe",
+          "sourcePath": "/version",
+          "value": 2
+        },
+        "conditionEstablishedFromObservedOutputs": true,
+        "decision": false,
+        "externalEffectsAuthorized": false,
+        "producerOutputDigest": "6bb61ed6d9c63527ed1dac352af1f5b2c65b1c4c6806ee16709c68d93823b767",
+        "selectedBranch": "otherwise",
+        "selectedCapability": "device.health",
+        "selectedCapabilityRevision": "0c728e168c83ab962bbc22a9d8fe608962dfcd5b20a8c1c60bcec033b3517ada"
+      },
+      "onlySelectedAlternativeExecuted": true
+    },
+    {
+      "actualOriginalVersion": 2,
+      "actualReads": [
+        {
+          "capability": "skills.inspect",
+          "requestId": "hybrid-655cf23a7c9405cb1ca4b4efee7110342c92f4b2",
+          "revision": "c47052a2966a52d585bf8e3ac8013c44f47e7f1555422c920fd08a24bf155a5f",
+          "payloadSha256": "2266ae596f687d78b2a83e56426e3eeaccbc0f8fdae0d4f3bd94edf3cd212879"
+        },
+        {
+          "capability": "skills.catalog",
+          "requestId": "hybrid-11bc770f48ffa7dbff761e4f45cdce43d3ae94be",
+          "revision": "148e6643e5c9b4911a65d9080d563197ed937fd430594c33605b47a6f08a1ba3",
+          "payloadSha256": "2da2e1f60ad065f655757a56a63c7363bf58788df683a9ed2fd75d849de682e5"
+        }
+      ],
+      "actualDecisionEvidence": {
+        "actualLeftValue": 2,
+        "actualRightValue": 2,
+        "condition": {
+          "operator": "ge",
+          "sourceNode": "observe",
+          "sourcePath": "/version",
+          "value": 2
+        },
+        "conditionEstablishedFromObservedOutputs": true,
+        "decision": true,
+        "externalEffectsAuthorized": false,
+        "producerOutputDigest": "b9530d4c27f887f58578215e95ea505ea1bf725a4fa59004d08683bc99aeed40",
+        "selectedBranch": "then",
+        "selectedCapability": "skills.catalog",
+        "selectedCapabilityRevision": "148e6643e5c9b4911a65d9080d563197ed937fd430594c33605b47a6f08a1ba3"
+      },
+      "onlySelectedAlternativeExecuted": true
+    }
+  ],
+  "externalEffectsAuthorized": false,
+  "physicalAndroidExecution": false
+}

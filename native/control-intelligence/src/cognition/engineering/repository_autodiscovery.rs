@@ -79,7 +79,7 @@ fn compact_start(s:&mut Value,q:&Value,c:&AtomicBool)->Result<(),String>{
 }
 fn pin(q:&Value)->Result<String,String>{
  let mut identity=json!({"snapshot":required(q,"snapshot")?,"probeObjective":required(q,"probeObjective")?});
- for key in ["diagnoseOnly","targetedObjectiveProbes","includeRepositoryAuthoredEvidence"]{if let Some(value)=q.get(key){identity[key]=value.clone();}}
+ for key in ["diagnoseOnly","targetedObjectiveProbes","includeRepositoryAuthoredEvidence","observeSourceBehavior","sourceDerivedStructuralProbes"]{if let Some(value)=q.get(key){identity[key]=value.clone();}}
  if let Some(index)=q.get("index"){identity["indexDigest"]=json!(digest("control.source.autodiscovered-repair.reused-index",index)?);}
  digest("control.source.autodiscovered-repair.input",&identity)
 }
@@ -104,20 +104,26 @@ fn best_contract_scores(s:&Value)->BTreeMap<String,(u64,u64)>{
   best.entry(span).and_modify(|v|*v=(*v).max(score)).or_insert(score);
  }}best
 }
-fn prepare_bounds(s:&mut Value,objective:&str,diagnostic:bool)->Result<(),String>{
+fn observation_role(objective:&str,entry:&Value)->(u64,u64){
+ let mut desired=words(objective);for n in ["investigate","observe","diagnose","behavior","source","original","nested","json","the","and","of","for","in","an","a","what","how"]{desired.remove(n);}
+ let symbol=words(entry["symbol"].as_str().unwrap_or(""));let mut role=words(entry["path"].as_str().unwrap_or(""));role.extend(symbol.iter().cloned());
+ let hits=desired.intersection(&symbol).count()as u64;
+ if hits==0{return (0,0);} (hits,desired.intersection(&role).count()as u64)
+}
+fn prepare_bounds(s:&mut Value,objective:&str,diagnostic:bool,broad:bool)->Result<(),String>{
  let priorities=s["sourceImpactInvestigation"]["rankedPriorities"].clone();
  let rows=s["candidates"].as_array_mut().ok_or("E_REVISION: original source role candidates")?;
- for (i,row)in rows.iter_mut().enumerate(){row["originalSourceOrder"]=json!(i);if diagnostic{row["entry"]["diagnosticExceptionalContracts"]=json!(true);}row["roleUpperBounds"]=json!(repository_probe_objective::role_upper_bounds(objective,&row["entry"])?);}
+ for (i,row)in rows.iter_mut().enumerate(){row["originalSourceOrder"]=json!(i);if diagnostic{row["entry"]["diagnosticExceptionalContracts"]=json!(true);}row["roleUpperBounds"]=json!(repository_probe_objective::role_upper_bounds(objective,&row["entry"])?);if broad{row["sourceBehaviorRoleScore"]=json!(observation_role(objective,&row["entry"]));}}
  // Only search order is changed. All equal or potentially better lexical
  // bounds are still submitted for original typed linkage.
- rows.sort_by_key(|row|std::cmp::Reverse((row["roleUpperBounds"].as_array().into_iter().flatten().map(|b|pair(&b["score"])).max().unwrap_or((0,0)),
+ rows.sort_by_key(|row|std::cmp::Reverse((if broad{pair(&row["sourceBehaviorRoleScore"])}else{row["roleUpperBounds"].as_array().into_iter().flatten().map(|b|pair(&b["score"])).max().unwrap_or((0,0))},
     priorities[row["entry"]["path"].as_str().unwrap_or("")].as_u64().unwrap_or(0))));
  Ok(())
 }
 fn discovery(s:&Value)->Value{json!({"sourceIndexDigest":s["indexDigest"],"indexedSourceUnits":s["indexedSourceUnits"],"sourceManifestEntries":s["sourceManifestEntries"],"unresolvedSourceUnits":s["unresolvedSourceUnits"],"retiredDeepIndexUnits":s["retiredDeepIndexUnits"],"compactDeclarationDiscovery":true,"globalCallGraphRetainedForDiscovery":s["sourceImpactInvestigation"].is_object(),"sourceImpactInvestigation":s["sourceImpactInvestigation"],"strictRoleDominancePreservesAllEqualOrBetterCandidates":true,"admittedTypedEntries":s["candidateCount"],"unadmittedFunctionDeclarations":s["unsupported"],"evaluatedEntryCandidates":s["evaluated"],"selectedEntries":s["selected"],"ambiguousSourceSpans":s["ambiguity"],"linkedReturnShapeRoleTieBreaks":s["linkedReturnShapeRoleTieBreaks"],"ownerSuppliedEntryPoints":false,"independentSourceEvaluationEstablished":false})}
 fn finish(s:&Value,reason:&str)->Result<Value,String>{Ok(json!({"schema":"asterion.control.source-autodiscovered-repair/1","state":"source-entry-discovery-unresolved","complete":true,"objectiveComplete":false,"reason":reason,"entryDiscovery":discovery(s),"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
- let id=pin(q)?;let objective=q["probeObjective"].as_str().filter(|v|!v.trim().is_empty()).ok_or("E_SOURCE: original natural-language objective")?;
+ let broad=q["observeSourceBehavior"]==true;if broad&&q["diagnoseOnly"]!=true{return Err("E_SCOPE: broad source behavior observation is read-only".into());}let id=pin(q)?;let objective=q["probeObjective"].as_str().filter(|v|!v.trim().is_empty()).ok_or("E_SOURCE: original natural-language objective")?;
  if q.get("entries").is_some(){return Err("E_SCOPE: original source discovery expects no owner entry point descriptors".into());}
  let mut s=if let Some(cp)=q.get("checkpoint"){
   let st=&cp["state"];if cp["digest"]!=digest("control.source.autodiscovered-repair.cursor",st)?||st["inputDigest"]!=id||st["schema"]!="asterion.control.source-autodiscovered-repair-cursor/1"{return Err("E_REVISION: original source discovery cursor changed".into())}st.clone()
@@ -161,7 +167,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
     }
     at+=1;s["fileAt"]=json!(at);
    }
-   if at==manifest.len(){prepare_bounds(&mut s,objective,q["diagnoseOnly"]==true)?;s["candidateCount"]=json!(s["candidates"].as_array().unwrap().len());s["phase"]=json!("bind");}
+   if at==manifest.len(){prepare_bounds(&mut s,objective,q["diagnoseOnly"]==true,broad)?;s["candidateCount"]=json!(s["candidates"].as_array().unwrap().len());s["phase"]=json!("bind");}
    return suspended(&s,Value::Null);
   }
   Some("bind")=>{
@@ -182,7 +188,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
     // Java's original named primitive/String parameter projection is
     // determined by the exact declaration. Reject impossible condition
     // bindings before parsing a potentially large linked repository.
-    if entry["language"]=="python"{
+    if !broad&&entry["language"]=="python"{
      let signature=&record["declaredValueSignature"];let witness=super::source_projection::python_witness_projection(signature);let projection=&witness;
      if super::source_projection::validate(projection).is_ok(){
       let mut contracts=repository_probe_objective::derive(objective,entry,projection)?;
@@ -190,7 +196,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
       let original_bound_count=bounds.len();bounds.retain(|bound|contracts.iter().any(|r|r["contract"]["sourceSpan"]==bound["sourceSpan"]));
       assessed["declarationTypedScopeRejected"]=json!(original_bound_count.saturating_sub(bounds.len()));
      }
-    }else if entry["language"]=="rust"{
+    }else if !broad&&entry["language"]=="rust"{
      let signature=&record["declaredValueSignature"];let p=&signature["inputProjection"];
      if super::source_projection::validate(p).is_ok(){
       let mut contracts=repository_probe_objective::derive(objective,entry,p)?;
@@ -198,7 +204,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
       let original_bound_count=bounds.len();bounds.retain(|bound|contracts.iter().any(|r|r["contract"]["sourceSpan"]==bound["sourceSpan"]));
       assessed["declarationTypedScopeRejected"]=json!(original_bound_count.saturating_sub(bounds.len()));
      }
-    }else if entry["language"]=="java"{
+    }else if !broad&&entry["language"]=="java"{
      let signature=&record["declaredValueSignature"];
      if let Ok(p)=super::source_projection::java(signature){
       let mut contracts=repository_probe_objective::derive(objective,entry,&p)?;
@@ -212,9 +218,13 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
     }
     assessed["roleUpperBounds"]=json!(bounds);
     let known=best_contract_scores(&s);
-    if bounds.is_empty(){
+    if broad&&pair(&assessed["sourceBehaviorRoleScore"])==(0,0){
+     assessed["status"]=json!("no-original-symbol-role-overlap");
+    }else if broad&&s["evaluated"].as_array().into_iter().flatten().any(|r|r["status"]=="source-behavior-role-candidate"&&pair(&r["sourceBehaviorRoleScore"])>pair(&assessed["sourceBehaviorRoleScore"])){
+     assessed["status"]=json!("strictly-dominated-by-linked-observation-role");
+    }else if !broad&&bounds.is_empty(){
      assessed["status"]=json!(if assessed["declarationTypedScopeRejected"].as_u64().unwrap_or(0)>0{"no-typed-objective-at-exact-declaration"}else{"no-explicit-source-role-scope"});
-    }else if bounds.iter().all(|b|known.get(&b["sourceSpan"].to_string()).is_some_and(|best|*best>pair(&b["score"]))){
+    }else if !broad&&bounds.iter().all(|b|known.get(&b["sourceSpan"].to_string()).is_some_and(|best|*best>pair(&b["score"]))){
      assessed["status"]=json!("strictly-dominated-by-typed-role-evidence");
      assessed["dominanceWitnesses"]=json!(bounds.iter().map(|b|{let best=known[&b["sourceSpan"].to_string()];json!({"sourceSpan":b["sourceSpan"],"candidateUpperBound":b["score"],"establishedTypedRoleScore":[best.0,best.1]})}).collect::<Vec<_>>());
     }else{
@@ -235,7 +245,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
           else if entry["language"]=="rust"{let shape=if linked["originalEntryBinding"]["returnProjection"]=="boolean"{json!({"kind":"boolean"})}else{json!({"kind":"any"})};contracts.retain(|rule|repository_probe_objective::expected_matches_shape(rule,&shape));}
           else if entry["language"]=="java"{let ty=linked["originalEntryBinding"]["returnType"].as_str().unwrap_or("");let shape=match ty{"boolean"=>json!({"kind":"boolean"}),"String"=>json!({"kind":"string"}),"int"=>json!({"kind":"integer","minimum":i32::MIN,"maximum":i32::MAX}),_=>Value::Null};contracts.retain(|rule|!shape.is_null()&&repository_probe_objective::expected_matches_shape(rule,&shape));}
 
-          assessed["status"]=json!(if contracts.is_empty(){"no-explicit-typed-objective-binding"}else{"source-role-candidate"});
+          assessed["status"]=json!(if broad{"source-behavior-role-candidate"}else if contracts.is_empty(){"no-explicit-typed-objective-binding"}else{"source-role-candidate"});
           assessed["contracts"]=json!(contracts);assessed["sourceClosureDigest"]=linked["closureDigest"].clone();
           assessed["nativeLinkedRootResultType"]=json!(linked["semantics"]["nodes"].as_array().into_iter().flatten().find(|node|node["path"]=="/body").and_then(|node|node["resultType"].as_str()).unwrap_or("any"));
          }
@@ -252,6 +262,12 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
     // complete original repository and cursor again.
     if linked_this_quantum{return suspended(&s,Value::Null);}
     continue;
+   }
+   if broad{
+    let best=s["evaluated"].as_array().into_iter().flatten().filter(|r|r["status"]=="source-behavior-role-candidate").map(|r|pair(&r["sourceBehaviorRoleScore"])).max();
+    let entries=s["evaluated"].as_array().into_iter().flatten().filter(|r|r["status"]=="source-behavior-role-candidate"&&Some(pair(&r["sourceBehaviorRoleScore"]))==best).map(|r|r["entry"].clone()).collect::<Vec<_>>();
+    if entries.len()!=1{s["ambiguity"]=json!(entries);return finish(&s,"Broad read-only observation could not uniquely bind an original source role.");}
+    s["selected"]=json!(entries);s["candidates"]=Value::Null;s["phase"]=json!("diagnose");return suspended(&s,Value::Null);
    }
    let mut spans=BTreeMap::<String,Vec<(usize,(u64,u64,u64))>>::new();
    for (i,row) in s["evaluated"].as_array().unwrap().iter().enumerate(){for rule in row["contracts"].as_array().into_iter().flatten(){
@@ -279,10 +295,10 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
    }
   }
   Some("diagnose")=>{
-   let mut child=json!({"snapshot":q["snapshot"],"entries":s["selected"],"probeObjective":objective,"grant":grant,"targetedObjectiveProbes":q["targetedObjectiveProbes"]==true,"includeRepositoryAuthoredEvidence":q["includeRepositoryAuthoredEvidence"]==true});
+   let mut child=json!({"snapshot":q["snapshot"],"entries":s["selected"],"probeObjective":objective,"grant":grant,"targetedObjectiveProbes":q["targetedObjectiveProbes"]==true,"includeRepositoryAuthoredEvidence":q["includeRepositoryAuthoredEvidence"]==true,"sourceDerivedStructuralProbes":broad||q["sourceDerivedStructuralProbes"]==true});
    if !s["child"].is_null(){child["checkpoint"]=s["child"].clone();}
    let mut result=super::repository_probes::run(&child,c)?;
-   if result["complete"]==true{result["entryDiscovery"]=discovery(&s);result["ownerSuppliedEntryPoints"]=json!(false);result["diagnoseOnly"]=json!(true);result["originalSnapshotModified"]=json!(false);return Ok(result);}
+   if result["complete"]==true{result["entryDiscovery"]=discovery(&s);result["ownerSuppliedEntryPoints"]=json!(false);result["diagnoseOnly"]=json!(true);result["broadOriginalSourceObservation"]=json!(broad);result["originalSnapshotModified"]=json!(false);return Ok(result);}
    s["child"]=result["checkpoint"].take();let mut blocker=result["blocker"].take();super::include_parent_memory(&mut blocker,held);return suspended(&s,blocker);
   }
   Some("repair")=>{

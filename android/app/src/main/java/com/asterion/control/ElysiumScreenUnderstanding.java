@@ -68,6 +68,7 @@ final class ElysiumScreenUnderstanding {
                 try{icons=ControlVisualIconAsset.inspect(app,w,h,rgb,text,stop);}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
                 try{layout=ControlVisualLayoutAsset.inspect(app,w,h,rgb,measurements,text,stop);}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
                 try{text=ControlImageTextRecognition.refineDiagramNodes(w,h,rgb,layout,text,stop);}catch(InterruptedException stopped){throw stopped;}catch(RuntimeException|OutOfMemoryError unavailable){}
+                try{text=ControlImageTextRecognition.refineTable(w,h,rgb,text,question,stop);}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
                 JSONObject source=ControlImageEvidence.source(hex.toString(),originalWidth,originalHeight,w,h,measurements,text,icons,layout);
                 if(ControlVisualInterfaceEvidence.applicable(question))try{ControlVisualInterfaceEvidence.append(source,w,h,rgb,measurements,stop);}
                 catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}

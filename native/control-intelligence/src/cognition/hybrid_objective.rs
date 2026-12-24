@@ -102,6 +102,29 @@ fn implicit_target(source_path:&str,producer:&Value,consumer:&Value,inputs:&Valu
  }else{missing};
  if compatible.len()==1{Ok(compatible[0].clone())}else{Err(format!("E_INPUT: returned result has {} compatible unfilled target ports; exact consumer intent is unresolved",compatible.len()))}
 }
+/// Formulate an actual data-dependent operation choice from a natural
+/// conditional objective. Both alternatives are selected from the current
+/// read catalog, but only the runtime predicate can choose one.
+fn formulate_conditional_goal(q:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ let objective=field(q,"objective")?;let Some((source_clause,rest))=split_ci(objective," then if ")else{return Ok(None);};
+ let Some((condition,branches))=rest.split_once(',').or_else(||split_ci(rest," then "))else{return Ok(Some(json!({"state":"workflow-objective-inputs-unresolved","originalObjective":objective,"unresolvedClauses":[{"reason":"conditional objective requires both original predicate and read alternatives"}],"externalEffectsAuthorized":false})))};
+ let Some((yes,no))=split_ci(branches," otherwise ")else{return Ok(Some(json!({"state":"workflow-objective-inputs-unresolved","originalObjective":objective,"unresolvedClauses":[{"reason":"conditional objective needs an explicit alternative"}],"externalEffectsAuthorized":false})))};
+ let mut comparison=None;for (phrase,op) in [(" is at least ","ge"),(" is at most ","le"),(" is greater than ","gt"),(" exceeds ","gt"),(" is above ","gt"),(" is less than ","lt"),(" is below ","lt"),(" equals ","eq"),(" is equal to ","eq"),(" is not equal to ","ne")]{
+  if let Some((path,value_text))=split_ci(condition,phrase){comparison=Some((path,op,value(value_text)?));break;}
+ }
+ let Some((path,operator,literal))=comparison else{return Ok(Some(json!({"state":"workflow-objective-inputs-unresolved","originalObjective":objective,"unresolvedClauses":[{"reason":"original conditional comparison not established"}],"externalEffectsAuthorized":false})))};
+ let mut selected=Vec::new();for clause in [source_clause,yes,no]{let Some((d,inputs,witness))=read_for_clause(clause.trim(),&q["catalog"],&q["grant"],cancel)?else{return Ok(Some(json!({"state":"workflow-objective-inputs-unresolved","originalObjective":objective,"unresolvedClauses":[{"clause":clause,"reason":"no unique current read capability"}],"externalEffectsAuthorized":false})))};
+  for required in d["inputSchema"]["required"].as_array().into_iter().flatten().filter_map(Value::as_str){if inputs.get(required).is_none(){return Ok(Some(json!({"state":"workflow-objective-inputs-unresolved","originalObjective":objective,"missingInputs":[{"clause":clause,"inputPath":format!("/{}",esc(required))}],"externalEffectsAuthorized":false})));}}
+  selected.push((d,inputs,witness));
+ }
+ let source=json!({"id":"observe","kind":"read","capability":selected[0].0["id"],"descriptor":selected[0].0,"inputs":selected[0].1});
+ let source_path=source_path(path,&source)?;
+ let condition=json!({"sourceNode":"observe","sourcePath":source_path,"operator":operator,"value":literal});
+ let choice=json!({"id":"decision","kind":"conditional-read","condition":condition,"after":["observe"],"inputs":{},"branches":{
+  "then":{"capability":selected[1].0["id"],"inputs":selected[1].1},"otherwise":{"capability":selected[2].0["id"],"inputs":selected[2].1}}});
+ let result=compile(&json!({"objective":objective,"catalog":q["catalog"],"nodes":[source,choice],"links":[],"grant":q["grant"]}),cancel)?;
+ Ok(Some(json!({"state":result["state"],"definition":result["definition"],"nativeObjectivePlan":{"originalObjective":objective,"goalDecomposition":"actual source observation and runtime-dependent authorized read choice","condition":condition,"selectionWitnesses":selected.into_iter().map(|(_,_,w)|w).collect::<Vec<_>>(),"graphNodeCount":2,"graphLinkCount":0,"userSuppliedGraph":false,"noValuesInvented":true},"noConnectorExecuted":true,"externalEffectsAuthorized":false})))
+}
 fn report_intent(text:&str)->bool{let lower=text.to_ascii_lowercase();["create a report","write a report","generate a report","make a report","create a document","generate a document","produce a report","prepare a report"].iter().any(|v|lower.starts_with(v))}
 /// A high-level report goal itself establishes independent source acquisition
 /// tasks and a terminal artifact objective. The owner need not enumerate
@@ -123,6 +146,7 @@ fn formulate_report_goal(q:&Value,cancel:&AtomicBool)->Result<Option<Value>,Stri
 }
 pub(super) fn formulate(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  stop(cancel)?;let objective=field(q,"objective")?;let catalog=&q["catalog"];let skills=&q["skills"];
+ if let Some(conditional)=formulate_conditional_goal(q,cancel)?{return Ok(conditional);}
  if let Some(report)=formulate_report_goal(q,cancel)?{return Ok(report);}
  let clauses=clauses(objective);
  if clauses.len()<2||clauses.len()>16{return Ok(json!({"state":"workflow-objective-needs-sequenced-clauses","originalObjective":objective,"externalEffectsAuthorized":false}));}

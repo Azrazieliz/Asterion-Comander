@@ -166,3 +166,5 @@ mod tests{
         assert!(lookup("ran",Some("VERB"),"run",4096,&cancel).unwrap_err().starts_with("E_RESOURCE"));
     }
 }
+
+mod taxonomy;

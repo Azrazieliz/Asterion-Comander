@@ -154,6 +154,20 @@ public final class ControlCognitiveStore {
      * source and record state without rebuilding unrelated UI/memory views or
      * expressive personality for every cognitive quantum. */
     JSONObject evidenceMetadata()throws Exception{return snapshot(false,false);}
+    /** Exact host property metadata for a single project, including
+     * superseded rows for idempotent Work publication recovery. Never load
+     * unrelated memory records or paged source text for this lookup. */
+    JSONObject scopedHostPropertyRecords(String project,String predicate)throws Exception{
+        if(project==null||project.isBlank()||predicate==null||predicate.isBlank())throw new IllegalArgumentException("host_property_scope_required");
+        synchronized(processLock){
+            try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);
+                FileLock ignored=channel.lock()){
+                Image image=liveImage();JSONObject records=image.data.getJSONObject("records"),out=new JSONObject();
+                for(String id:keys(records)){JSONObject row=records.getJSONObject(id);if(project.equals(row.opt("project"))&&predicate.equals(row.opt("predicate"))&&("project:"+project).equals(row.opt("scope")))out.put(id,copy(row));}
+                return out;
+            }
+        }
+    }
     private static JSONObject sourcePinMetadata(JSONObject row)throws Exception{
         JSONObject pin=new JSONObject();
         for(String field:new String[]{"id","kind","project","conversation_id","revision","sha256","scope","expiry_ms"})
@@ -350,7 +364,7 @@ public final class ControlCognitiveStore {
                     if(!row.optBoolean("active",true)||"experience".equals(row.optString("category")))continue;
                     // Discourse cursors and neural weights are host state,
                     // not free-text memories to surface in other conversations.
-                    if("native_semantic_context".equals(row.optString("predicate"))||ControlNativeCognition.SOURCE_LEARNING.equals(row.optString("predicate")))continue;
+                    if("native_semantic_context".equals(row.optString("predicate"))||"native_source_semantic_learning".equals(row.optString("predicate"))||"native_source_competence_repertoire".equals(row.optString("predicate")))continue;
                     String scope=row.optString("scope");
                     if(!conversation.isEmpty()&&scope.startsWith("conversation:")&&
                         (!scope.equals("conversation:"+conversation)||!project.equals(row.optString("project","General"))))continue;

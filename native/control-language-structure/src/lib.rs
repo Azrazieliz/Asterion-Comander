@@ -10,6 +10,8 @@ use std::{collections::{BTreeMap,BTreeSet,HashMap,VecDeque},io::{Read,Write},syn
 pub mod semantic;
 pub mod objective;
 pub mod embedded;
+pub mod multilingual_pack;
+pub mod multilingual_surface;
 pub mod semantic_graph;
 pub mod embedded_semantic;
 pub mod source_retrieval;

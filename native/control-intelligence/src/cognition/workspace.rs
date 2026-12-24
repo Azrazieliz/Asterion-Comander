@@ -925,6 +925,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&semantic_choice::choose(s,grant)?{return Ok(());}
             if s.pending.is_none()&&open_dialogue::choose(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::role_equivalence_teach(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::foreign_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::scenario_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::pattern_first(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::topic_first(s)?{return Ok(());}
@@ -1663,6 +1664,8 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                     // An explicit owner reading can identify the exact missing
                     // observation for separate review, never authorize fetching.
                     finish_unanswered_context(s)?;
+                }else if let Some(reply)=dialogue::foreign_reply(s,grant,cancel)?{s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
+                }else if let Some(reply)=dialogue::role_equivalence_reply(s){s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if let Some(reply)=open_dialogue::scope_reply(s,grant,cancel)?{s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if let Some(reply)=open_dialogue::reply(s){s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if s.meaning["composition"]==SOURCE_REFERENCE{

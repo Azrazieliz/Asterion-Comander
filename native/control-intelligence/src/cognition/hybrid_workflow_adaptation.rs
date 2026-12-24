@@ -22,7 +22,7 @@ pub(super) fn resolve(edge:&Value,source_node:&Value,output:&Value,target:&Value
  let (actual,value,origin)=if let Some(value)=output.pointer(expected).filter(|v|accepts(v,target)){
   (expected.to_owned(),value,"exact-observed-output-path")
  }else{
-  if policy!="unique-same-field-type"||source_node["kind"]!="read"{return Err("E_EVIDENCE: exact observed producer output field unavailable or incompatible".into());}
+  if policy!="unique-same-field-type"||!matches!(source_node["kind"].as_str(),Some("read"|"conditional-read")){return Err("E_EVIDENCE: exact observed producer output field unavailable or incompatible".into());}
   let names=parts(expected)?;let key=names.last().filter(|s|!s.is_empty()).ok_or("E_TYPE: adaptive binding requires an original named output field")?;
   let candidates=locate(output,key,target)?;
   if candidates.len()!=1{return Err(format!("E_EVIDENCE: adaptive connector field {key} has {} compatible paths; a unique field identity is required",candidates.len()));}

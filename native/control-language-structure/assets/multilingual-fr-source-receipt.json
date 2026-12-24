@@ -1,0 +1,76 @@
+{
+  "candidateBytes": 16078150,
+  "candidateSha256": "ee6e82d98e3567f7184528f70fe93caf0f6df26eb479c9f5195d9380ef45d45f",
+  "developmentSentences": 599,
+  "externalModelUsed": false,
+  "fitSentences": 2401,
+  "generalLanguageQualified": false,
+  "heldoutMetrics": {
+    "exactSentenceFraction": 0.075,
+    "incomplete": 0,
+    "las": 0.7433333333333333,
+    "rootAccuracy": 0.705,
+    "sentences": 200,
+    "tagAccuracy": 0.9466666666666667,
+    "uas": 0.8131372549019608,
+    "words": 5100
+  },
+  "heldoutParametersUpdated": false,
+  "heldoutSentences": 200,
+  "heldoutSha256": "32b4521d4e981c5b01379b1076441bbb305de7757e4f6488e1bf9bf5444cb3e3",
+  "language": "fr",
+  "nativeModelRevision": "db966e36a84241c68979d6a8de9ac07d2ff9be7fe0cf809910a3d7e0e3ca54ee",
+  "residentModelBytes": 27898035,
+  "schema": "asterion.control.multilingual-structural-acquisition/1",
+  "source": {
+    "attribution": "Universal Dependencies French-GSD originators; original source comments and license retained",
+    "developmentSha256": "e5bcd18aae017d0c821a56cce865cc7e9b490872dad857d7fc90db9ab11d0808",
+    "externalModelUsed": false,
+    "fitSha256": "d7806ef36cb14893c691beb873657c552ac956687ca2c1805a43bfc2ac53d0f8",
+    "independentHeldoutSource": {
+      "byteRange": [
+        35075,
+        405368
+      ],
+      "completeBytes": 729227,
+      "completeSha256": "3c79747e673809587088e2e3f62927aa050b1b7944eb7d6e7ffc2a2f4a0eb6aa",
+      "selection": "new consecutive test cohort, excluding first 16 earlier assessed sentence blocks; not consulted for model selection",
+      "sentenceOrdinalRange": [
+        16,
+        216
+      ],
+      "sliceSha256": "32b4521d4e981c5b01379b1076441bbb305de7757e4f6488e1bf9bf5444cb3e3",
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-test.conllu"
+    },
+    "license": "CC-BY-SA-4.0",
+    "licenseSource": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/LICENSE.txt",
+    "method": "native sparse contextual structure learner and source-conditioned distributional lexeme representation",
+    "originalDevelopmentByteRange": [
+      4277124,
+      5373963
+    ],
+    "originalFitByteRange": [
+      0,
+      4277124
+    ],
+    "originalFitSource": {
+      "byteRange": [
+        0,
+        5373963
+      ],
+      "completeBytes": 25775984,
+      "completeSha256": "3071c358be75f8c8c05cc3e676555d2307c2ecca710e4d35174a3d3bcb14d8b2",
+      "selection": "consecutive original training cohort frozen before native parameter fitting",
+      "sentenceOrdinalRange": [
+        0,
+        3000
+      ],
+      "sliceSha256": "59c160a99736aa6842ebeecc9b2418d4c444e91c8b6cea21f1fac428b057202a",
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-train.conllu"
+    },
+    "originalSourceSha256": "59c160a99736aa6842ebeecc9b2418d4c444e91c8b6cea21f1fac428b057202a",
+    "source": "Universal Dependencies French-GSD immutable original corpus, newly acquired larger independent source cohort",
+    "sourceCommit": "7110d4660ba088b630eb5928a6a1d35523898e05",
+    "sourceLanguage": "fr"
+  }
+}

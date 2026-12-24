@@ -22,6 +22,7 @@ mod repository_workflow;
 mod repository_execution;
 mod repository_contracts;
 mod repository_probes;
+mod repository_input_structure;
 mod repository_probe_objective;
 mod repository_authored_evidence;
 mod repository_objective_repair;
@@ -72,6 +73,7 @@ mod semantic_port_projection;
 mod product_workspace;
 mod active_automaton_invention;
 mod symbolic_transducer_invention;
+mod declarative_transition_invention;
 mod transfer_repertoire;
 mod transfer_callable;
 mod output_visual_plan;
@@ -143,6 +145,7 @@ pub(crate) fn probe_event_project(original:&str,root:&str,projects:&Value)->Resu
 pub(crate) fn probe_project_dataflow(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{project_dataflow::probe(original,root,projects)}
 pub(crate) fn probe_conditional_project(original:&str,root:&str,projects:&Value,grammar:&Value)->Result<Option<Value>,String>{conditional_project::probe(original,root,projects,grammar)}
 pub(crate) fn probe_original_construction(original:&str,root:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ if let Some(contract)=declarative_transition_invention::probe(original,root)?{return Ok(Some(json!({"operation":"cognition.engineering.project.declarative-transition","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
  if let Some(contract)=integrated_product::probe(original,root,memory,cancel)?{return Ok(Some(json!({"operation":"cognition.engineering.project.integrated-product","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
  if let Some(contract)=constrained_scheduler::probe(original,root)?{return Ok(Some(json!({"operation":"cognition.engineering.project.constrained-scheduler","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
  if let Some(contract)=relational_report::probe(original,root)?{return Ok(Some(json!({"operation":"cognition.engineering.project.relational-report","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
@@ -315,6 +318,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.transfer.learn_repository_repairs" => transfer_repair_learning::learn(request,cancel),
         "cognition.engineering.project.event-workspace" => event_workspace::construct(request,cancel),
         "cognition.engineering.project.network-application" => network_application::construct(request,cancel),
+        "cognition.engineering.project.declarative-transition" => declarative_transition_invention::construct(request,cancel),
         "cognition.engineering.project.integrated-product" => integrated_product::construct(request,cancel),
         "cognition.engineering.source.lexical_equivalence" => source_alias_proof::run(request,cancel),
         "cognition.engineering.project.constrained-scheduler" => constrained_scheduler::construct(request,cancel),

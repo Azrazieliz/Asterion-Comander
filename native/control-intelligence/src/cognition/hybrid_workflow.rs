@@ -14,6 +14,8 @@ mod hybrid_workflow_adaptation;
 mod hybrid_objective;
 #[path="hybrid_report.rs"]
 mod hybrid_report;
+#[path="hybrid_conditional.rs"]
+mod hybrid_conditional;
 const SCHEMA:&str="asterion.control.hybrid-native-workflow/1";
 fn pin(domain:&str,v:&Value)->Result<String,String>{asterion_store::operative::digest(domain,v).map_err(|e|e.to_string())}
 fn field<'a>(v:&'a Value,k:&str)->Result<&'a str,String>{v[k].as_str().filter(|s|!s.is_empty()).ok_or_else(||format!("E_TYPE: hybrid workflow {k}"))}
@@ -62,7 +64,7 @@ fn find<'a>(body:&'a Value,name:&str)->Result<&'a Value,String>{nodes(body)?.ite
 fn checked_graph(body:&Value)->Result<(),String>{
  if body["schema"]!=SCHEMA||body["externalEffectsAuthorized"]!=false||body["hostAuthorityGranted"]!=false{return Err("E_SCOPE: hybrid workflow authority boundary".into());}
  let ns=nodes(body)?;let mut pos=BTreeMap::new();
- for(i,n)in ns.iter().enumerate(){let name=field(n,"id")?;if !id(name)||pos.insert(name,i).is_some()||!n["inputs"].is_object(){return Err("E_TYPE: node identity or input contract".into());}match n["kind"].as_str(){Some("read")=>validate_descriptor(n)?,Some("native")=>native_skill::validate_capsule(&n["capsule"])?,Some("report")=>{if i+1!=ns.len(){return Err("E_SCOPE: native document artifact must be the terminal workflow node".into());}field(n,"objective")?;let names=n["sourceNodes"].as_array().filter(|v|!v.is_empty()).ok_or("E_EVIDENCE: report source dependencies")?;for name in names{let source=name.as_str().ok_or("E_TYPE: report source identity")?;if !n["after"].as_array().into_iter().flatten().any(|v|v==source)||find(body,source)?["kind"]!="read"{return Err("E_SCOPE: report dependencies must be explicit preceding read nodes".into());}}},_=>return Err("E_SCOPE: hybrid node is not pure or read-only".into())}}
+ for(i,n)in ns.iter().enumerate(){let name=field(n,"id")?;if !id(name)||pos.insert(name,i).is_some()||!n["inputs"].is_object(){return Err("E_TYPE: node identity or input contract".into());}match n["kind"].as_str(){Some("read")=>validate_descriptor(n)?,Some("native")=>native_skill::validate_capsule(&n["capsule"])?,Some("conditional-read")=>hybrid_conditional::validate(body,n)?,Some("report")=>{if i+1!=ns.len(){return Err("E_SCOPE: native document artifact must be the terminal workflow node".into());}field(n,"objective")?;let names=n["sourceNodes"].as_array().filter(|v|!v.is_empty()).ok_or("E_EVIDENCE: report source dependencies")?;for name in names{let source=name.as_str().ok_or("E_TYPE: report source identity")?;if !n["after"].as_array().into_iter().flatten().any(|v|v==source)||!matches!(find(body,source)?["kind"].as_str(),Some("read"|"conditional-read")){return Err("E_SCOPE: report dependencies must be explicit preceding read nodes".into());}}},_=>return Err("E_SCOPE: hybrid node is not pure or read-only".into())}}
  let edges=body["links"].as_array().filter(|v|v.len()<=128).ok_or("E_TYPE: hybrid links")?;
  let dependencies=hybrid_workflow_scheduling::dependencies(ns,edges)?;
  for (node,parents) in dependencies{for parent in parents{if pos[parent.as_str()]>=pos[node.as_str()]{return Err("E_SCOPE: graph execution order contradicts dependency".into());}}}
@@ -71,8 +73,8 @@ fn checked_graph(body:&Value)->Result<(),String>{
  for e in edges{let a=field(e,"fromNode")?;let b=field(e,"toNode")?;let from=e["fromPath"].as_str().ok_or("E_TYPE: output path")?;let to=e["toPath"].as_str().ok_or("E_TYPE: input path")?;parts(from)?;parts(to)?;if to.is_empty(){return Err("E_TYPE: hybrid consumer must be a named input port".into());}
  if pos.get(a).zip(pos.get(b)).is_none_or(|(a,b)|a>=b){return Err("E_SCOPE: workflow dependencies must be acyclic and ordered".into());}
  if consumed.iter().any(|(node,p):&(&str,&str)|*node==b&&overlap(p,to)){return Err("E_SCOPE: overlapping workflow input producers".into());}consumed.push((b,to));
- let sn=find(body,a)?;let tn=find(body,b)?;if sn["kind"]=="report"||tn["kind"]=="report"{return Err("E_SCOPE: terminal document artifact consumes exact receipts, not an arbitrary result binding".into());}if tn["kind"]=="read"&&tn["descriptor"]["access"]=="public-source-read"{return Err("E_SCOPE: public network inputs remain explicit owner supplied; no result-derived public request".into());}
- if let Some(policy)=e.get("bindingPolicy"){if !matches!(policy.as_str(),Some("exact-path"|"unique-same-field-type"))||policy=="unique-same-field-type"&&sn["kind"]!="read"{return Err("E_SCOPE: adaptive field repair must be explicitly opted in for a read observation".into());}}
+ let sn=find(body,a)?;let tn=find(body,b)?;if sn["kind"]=="report"||tn["kind"]=="report"||tn["kind"]=="conditional-read"{return Err("E_SCOPE: terminal document artifact consumes exact receipts, not an arbitrary result binding".into());}if tn["kind"]=="read"&&tn["descriptor"]["access"]=="public-source-read"{return Err("E_SCOPE: public network inputs remain explicit owner supplied; no result-derived public request".into());}
+ if let Some(policy)=e.get("bindingPolicy"){if !matches!(policy.as_str(),Some("exact-path"|"unique-same-field-type"))||policy=="unique-same-field-type"&&!matches!(sn["kind"].as_str(),Some("read"|"conditional-read")){return Err("E_SCOPE: adaptive field repair must be explicitly opted in for a read observation".into());}}
  let t=target_shape(tn,to)?.ok_or("E_TYPE: unknown or internally produced workflow input port")?;
  if sn["kind"]=="native"{let s=source_schemas(sn,from)?.ok_or("E_TYPE: unknown native output port")?;if kind(s)!=kind(t)&&!(kind(s)==Some("integer")&&kind(t)==Some("number")){return Err("E_TYPE: incompatible typed workflow edge".into());}}
  if tn["inputs"].pointer(to).is_some(){return Err("E_SCOPE: workflow edge collides with explicit input".into());}
@@ -92,6 +94,12 @@ pub(crate) fn compile(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let Some(best)=opts.first()else{return Ok(json!({"state":"workflow-capability-unresolved","clause":original,"alternatives":e,"externalEffectsAuthorized":false}));};if opts.get(1).is_some_and(|v|(best["score"].as_f64().unwrap_or(0.)-v["score"].as_f64().unwrap_or(0.)).abs()<0.1){return Ok(json!({"state":"workflow-capability-ambiguous","clause":original,"alternatives":e,"externalEffectsAuthorized":false}));}field(best,"capability")?.to_owned()
  };let d=rows.iter().find(|v|v["id"]==selected).ok_or("E_SCOPE: read capability absent from exact catalog")?;
  nodes.push(json!({"id":name,"kind":"read","descriptor":d,"inputs":inputs,"after":after,"selectionEvidence":n.get("objective").unwrap_or(&Value::Null)}));},
+ Some("conditional-read")=>{
+  let mut branches=json!({});for label in ["then","otherwise"]{let requested=&n["branches"][label];let cap=field(requested,"capability")?;let d=rows.iter().find(|r|r["id"]==cap).ok_or("E_SCOPE: conditional branch capability absent from current exact catalog")?;
+   branches[label]=json!({"descriptor":d,"inputs":requested.get("inputs").cloned().unwrap_or(json!({}))});
+  }
+  nodes.push(json!({"id":name,"kind":"conditional-read","condition":n["condition"],"branches":branches,"inputs":{},"after":after}));
+ },
  Some("report")=>nodes.push(json!({"id":name,"kind":"report","objective":field(n,"objective")?,"sourceNodes":n["sourceNodes"],"inputs":{},"after":after})),
  _=>return Err("E_SCOPE: unsupported workflow node".into())}}
  let links=q.get("links").cloned().unwrap_or(json!([]));let edge_rows=links.as_array().ok_or("E_TYPE: hybrid links")?;
@@ -127,6 +135,7 @@ fn validate_cursor(v:&Value)->Result<(),String>{
  if at>ns.len()||receipts.len()!=at||outs.len()!=at{return Err("E_INTEGRITY: hybrid workflow execution position changed".into());}
  for (i,n) in ns.iter().take(at).enumerate(){let key=field(n,"id")?;let out=outs.get(key).ok_or("E_EVIDENCE: prior workflow output unavailable")?;let (inputs,bindings)=input_with_bindings(b,&v["outputs"],n)?;let r=&receipts[i];if r["node"]!=key||r["kind"]!=n["kind"]||r["inputDigest"]!=pin("control.hybrid-workflow.node-input",&inputs)?||r["outputDigest"]!=pin("control.hybrid-workflow.node-output",out)?||b["bindingEvidenceVersion"]==1&&r["resultBindings"]!=bindings{return Err("E_INTEGRITY: workflow result lineage changed".into());}
  if n["kind"]=="read"{field(&r["receipt"],"sourceRoot")?;let plan=planned_read(field(v,"run")?,n,inputs)?;if valid_read(&plan,&r["receipt"]["observation"])?!=*out{return Err("E_INTEGRITY: retained workflow tool result changed".into());}}
+ else if n["kind"]=="conditional-read"{hybrid_conditional::verify_completed(field(v,"run")?,n,&v["outputs"],&r["receipt"],out)?;}
  else if n["kind"]=="report"{hybrid_report::validate(n,v,out,&r["receipt"])?;}
  else if r["receipt"]["state"]!="completed"||r["receipt"]["results"]!=*out||r["receipt"]["skillDigest"]!=n["capsule"]["digest"]||r["receipt"]["executionEstablished"]!=true||r["receipt"]["requestId"]!=request_id(field(v,"run")?,key,&inputs)?{return Err("E_INTEGRITY: retained workflow native execution changed".into());}}
  Ok(())
@@ -167,6 +176,14 @@ pub(crate) fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  if v["pending"]!=plan{return Err("E_INTEGRITY: pending read plan changed".into());}
  if q["observation"].is_null(){return Ok(json!({"state":"awaiting-read","request":plan,"checkpoint":checkpoint(v)?,"externalEffectsAuthorized":false}));}
  let source=field(q,"sourceRoot")?;let out=valid_read(&plan,&q["observation"])?;completed(&mut v,node,&inputs,out,json!({"sourceRoot":source,"observation":q["observation"]}))?;
+ }else if node["kind"]=="conditional-read"{
+  if !v["nativeCursor"].is_null(){return Err("E_INTEGRITY: native cursor at conditional read".into());}
+  let (plan,decision)=hybrid_conditional::request(&run,node,&v["outputs"])?;
+  if v["pending"].is_null(){if !q["observation"].is_null(){return Err("E_SCOPE: no pending conditional read to admit".into());}v["pending"]=plan.clone();}
+  if v["pending"]!=plan{return Err("E_INTEGRITY: selected conditional read plan changed".into());}
+  if q["observation"].is_null(){return Ok(json!({"state":"awaiting-read","request":plan,"decisionEvidence":decision,"checkpoint":checkpoint(v)?,"externalEffectsAuthorized":false}));}
+  let source=field(q,"sourceRoot")?;let out=valid_read(&plan,&q["observation"])?;
+  completed(&mut v,node,&inputs,out,json!({"sourceRoot":source,"observation":q["observation"],"decisionEvidence":decision}))?;
  }else if node["kind"]=="report"{
   if !q["observation"].is_null()||!v["pending"].is_null()||!v["nativeCursor"].is_null(){return Err("E_SCOPE: report creation cannot receive an unrelated observation".into());}
   let held=engineering::resident_bytes(&v)?.saturating_mul(2);let available=m.checked_sub(held).filter(|n|*n>0).ok_or("E_RESOURCE: workflow document child grant")?;

@@ -212,6 +212,16 @@ public final class ControlCognitivePresentation {
             String hint="completed".equals(reply.state())?"Open Exact evidence for the full answer.":"No complete answer.";
             return hint.length()<=budget?hint:budget==0?"":"…";
         }
+        JSONObject hybridWork="asterion.control.hybrid-work-task/1".equals(result.opt("schema"))?result:nested!=null&&"asterion.control.hybrid-work-task/1".equals(nested.opt("schema"))?nested:null;
+        if(hybridWork!=null){
+            JSONObject actual=hybridWork.optJSONObject("execution");
+            if("completed".equals(hybridWork.opt("state"))&&Boolean.TRUE.equals(hybridWork.opt("objectiveComplete"))&&actual!=null&&"completed".equals(actual.opt("state"))&&hybridWork.optString("workflowDigest").equals(actual.optString("workflowDigest"))&&hybridWork.optString("workflowRequestId").equals(actual.optString("requestId"))&&Boolean.FALSE.equals(actual.opt("externalEffectsAuthorized"))&&actual.optJSONArray("receipts")!=null){
+                String detail="Hybrid Work completed "+actual.optJSONArray("receipts").length()+" actual source/native nodes.";
+                if(hybridWork.optJSONObject("candidate")!=null)detail+=" Editable document and evidence artifacts are retained for review/export; nothing was published.";
+                return limitText(detail,budget);
+            }
+            return limitText("Hybrid Work remains incomplete. The exact native cursor and any admitted source receipts are retained; no completed result is claimed.",budget);
+        }
         String execution=repositoryExecutionPreview(result,budget);if(execution!=null)return execution;
         String repositoryLearning=repositoryLearningPreview(result,budget);if(repositoryLearning!=null)return repositoryLearning;
         String assembly=repositoryAssemblyPreview(result,budget);if(assembly!=null)return assembly;
@@ -546,6 +556,11 @@ public final class ControlCognitivePresentation {
             if(verified)for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i),c=coverage.optJSONObject(i);verified&=row!=null&&c!=null&&operands.optString(i).equals(row.optString("sourceRoot"))&&c.optString("sourceRoot").equals(row.optString("sourceRoot"));}
             if(verified&&"answered".equals(result.opt("state"))&&result.opt("answer") instanceof String text&&!text.isBlank())return new Reply(inertAnswer(text),"completed");
             message="The exact research source comparison could not be verified.";
+        }else if("hybrid-workflow-work-queued".equals(status)){
+            JSONObject meaning=result.optJSONObject("meaning"),plan=result.optJSONObject("plan");
+            if(meaning!=null&&plan!=null&&answers!=null&&"invoke".equals(meaning.opt("act"))&&"owner-source-hybrid-workflow/1".equals(meaning.opt("composition"))&&"hybrid-workflow-background".equals(plan.opt("kind"))&&
+                answers.optString("queuedTaskId").equals(result.optString("workTaskId"))&&!result.optString("workTaskId").isBlank()&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))&&!result.optBoolean("objectiveComplete")&&result.opt("answer") instanceof String text&&!text.isBlank())return new Reply(inertAnswer(text),"unresolved");
+            message="The exact owner-admitted Work submission could not be verified.";
         }else if(java.util.Set.of("hybrid-workflow-constructed","hybrid-workflow-unresolved","hybrid-workflow-executed","hybrid-workflow-suspended","hybrid-workflow-blocked").contains(status)){
             JSONObject meaning=result.optJSONObject("meaning"),grounding=result.optJSONObject("grounding"),plan=result.optJSONObject("plan");
             boolean verified=meaning!=null&&grounding!=null&&answers!=null&&"owner-source-hybrid-workflow/1".equals(meaning.opt("composition"))&&Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"));
@@ -566,6 +581,7 @@ public final class ControlCognitivePresentation {
                         verified&=node!=null&&row!=null&&receipt!=null&&id.equals(row.optString("node"))&&nodeKind.equals(row.optString("kind"))&&outputs.has(id);
                         if(verified&&"read".equals(nodeKind)){JSONObject actual=receipt.optJSONObject("observation"),descriptor=node.optJSONObject("descriptor");verified&=actual!=null&&descriptor!=null&&descriptor.optString("id").equals(actual.optString("capability"))&&descriptor.optString("revision").equals(actual.optString("revision"))&&Boolean.TRUE.equals(actual.opt("observedOnly"))&&Boolean.FALSE.equals(actual.opt("externalEffectsAuthorized"));}
                         else if(verified&&"native".equals(nodeKind)){JSONObject capsule=node.optJSONObject("capsule");verified&=capsule!=null&&capsule.optString("digest").equals(receipt.optString("skillDigest"))&&"completed".equals(receipt.opt("state"))&&Boolean.TRUE.equals(receipt.opt("executionEstablished"))&&Boolean.FALSE.equals(receipt.opt("externalEffectsAuthorized"));}
+                        else if(verified&&"conditional-read".equals(nodeKind)){JSONObject condition=receipt.optJSONObject("decisionEvidence"),actual=receipt.optJSONObject("observation"),branches=node.optJSONObject("branches");String selected=condition==null?"":condition.optString("selectedBranch");JSONObject branch=branches==null?null:branches.optJSONObject(selected),descriptor=branch==null?null:branch.optJSONObject("descriptor");verified&=condition!=null&&actual!=null&&descriptor!=null&&java.util.Set.of("then","otherwise").contains(selected)&&Boolean.TRUE.equals(condition.opt("conditionEstablishedFromObservedOutputs"))&&descriptor.optString("id").equals(condition.optString("selectedCapability"))&&descriptor.optString("id").equals(actual.optString("capability"))&&descriptor.optString("revision").equals(actual.optString("revision"))&&Boolean.TRUE.equals(actual.opt("observedOnly"))&&Boolean.FALSE.equals(actual.opt("externalEffectsAuthorized"));}
                         else if(verified&&"report".equals(nodeKind)){JSONObject document=outputs.optJSONObject(id);JSONArray sourceNodes=node.optJSONArray("sourceNodes"),pins=receipt.optJSONArray("actualArtifactPins");verified&=document!=null&&sourceNodes!=null&&pins!=null&&pins.length()>0&&"asterion.control.source-evidence-document/1".equals(document.opt("schema"))&&"native-document-created".equals(receipt.opt("state"))&&Boolean.TRUE.equals(receipt.opt("actualConventionalDocumentEncoded"))&&Boolean.FALSE.equals(receipt.opt("publicationAuthorized"))&&Boolean.FALSE.equals(receipt.opt("externalEffectsAuthorized"))&&document.optJSONArray("sourceReceiptDigests")!=null&&sourceNodes.toString().equals(receipt.optJSONArray("sourceNodes")==null?"":receipt.optJSONArray("sourceNodes").toString());}
                         else verified=false;
                     }

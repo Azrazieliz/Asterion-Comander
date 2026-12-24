@@ -9,13 +9,16 @@ const FIELD:&str="roleEquivalenceLearning";
 fn clause(s:&Interaction,text:&str,grant:&Value,cancel:&AtomicBool)->Result<Option<(Atom,Value)>,String>{
  let q=json!({"text":text,"sourceId":s.source,"language":"en","model":s.model,"knowledge":s.knowledge,"discourse":s.discourse,"nativeLearning":s.learning,"objectiveAnalysisAuthorized":false});
  let mut child=open(&q,cancel)?;
- if !open_dialogue::structural_priority(&mut child,grant,cancel)?{
+ let likely_foreign=text.chars().any(|c|matches!(c,'é'|'è'|'ê'|'ë'|'à'|'â'|'î'|'ï'|'ô'|'ù'|'û'|'ç'|'É'|'À'));
+ if likely_foreign{if let Some(row)=super::foreign_roles::read(s,text,"fr",grant,cancel)?{child.meaning=row["meaning"].clone();child.interpretations=json!([row]);}}
+ if child.meaning.is_null()&&!open_dialogue::structural_priority(&mut child,grant,cancel)?{
   if let Ok(meaning)=compose(&child,text,0){child.meaning=meaning;}
   else{
    let known=json!(s.knowledge);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
    if let Some(row)=document_open_reading(text,&s.source,&s.model,Some(&known),false,memory,cancel)?{child.meaning=row["meaning"].clone();child.interpretations=row["sourceRoleEvidence"].clone();}
   }
  }
+ if child.meaning.is_null(){if let Some(row)=super::foreign_roles::read(s,text,"fr",grant,cancel)?{child.meaning=row["meaning"].clone();child.interpretations=json!([row]);}}
  if child.meaning["act"]!="assert"||child.meaning.get("supersedesFact").is_some(){return Ok(None);}
  let Ok(rows)=atoms(&child.meaning)else{return Ok(None);};let [atom]=rows.as_slice()else{return Ok(None);};
  if atom.validate(true).is_err()||atom.arguments.len()<2||atom.arguments.len()>4||atom.arguments.iter().any(|v|!v.is_string()){return Ok(None);}
@@ -23,6 +26,7 @@ fn clause(s:&Interaction,text:&str,grant:&Value,cancel:&AtomicBool)->Result<Opti
 }
 fn lexical_lemma(atom:&Atom)->&str{if let Some(rest)=atom.predicate.strip_prefix("preposition:"){rest.split(':').next().unwrap_or(&atom.predicate)}else{&atom.predicate}}
 fn contextual(atom:&Atom,text:&str,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
+ if atom.predicate.starts_with("fr:"){return super::foreign_roles::lexical_context(atom,text,memory,cancel);}
  let lemma=lexical_lemma(atom);let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(Value::Null),Err(e)=>return Err(e)};
  let baseline=control_language_structure::analyze(model,text,memory,cancel)?;
  let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,text,6,8,memory/4,cancel)?;
@@ -56,6 +60,29 @@ fn transformed(atom:&Atom,map:&Value)->Option<Atom>{
  if role_indices.iter().copied().collect::<BTreeSet<_>>().len()!=role_indices.len(){return None;}
  let arguments=role_indices.into_iter().map(|i|atom.arguments.get(i).cloned()).collect::<Option<Vec<_>>>()?;
  let result=Atom{predicate:map["targetPredicate"].as_str()?.into(),arguments,negative:atom.negative^map["polarityFlip"].as_bool()?};result.validate(false).ok()?;Some(result)
+}
+fn inverse_mapping(map:&Value)->Option<Value>{
+ let roles=map["targetRoleFromSource"].as_array()?;let mut inverse=vec![0usize;roles.len()];
+ for (target,source) in roles.iter().enumerate(){let source=source.as_u64()?as usize;if source>=inverse.len(){return None;}inverse[source]=target;}
+ Some(json!({"sourcePredicate":map["targetPredicate"],"targetPredicate":map["sourcePredicate"],"arity":roles.len(),"targetRoleFromSource":inverse,"polarityFlip":map["polarityFlip"]}))
+}
+fn reversed_pair(mut pair:Value)->Value{
+ if let Some(obj)=pair.as_object_mut(){
+  for (a,b) in [("sourceAtom","targetAtom"),("sourceSpan","targetSpan"),("nativeSourceEvidence","nativeTargetEvidence"),("sourceCorpusSenseEvidence","targetCorpusSenseEvidence")]{
+   let left=obj.remove(a).unwrap_or(Value::Null);let right=obj.remove(b).unwrap_or(Value::Null);obj.insert(a.into(),right);obj.insert(b.into(),left);
+  }
+ }pair
+}
+fn install_inverse(catalog:&mut Value,entry_key:&str,variant_key:&str,entry:&Value){
+ if entry["status"]!="source-disjoint-validated-role-equivalence"||entry["mapping"]["sourcePredicate"]==entry["mapping"]["targetPredicate"]{return;}
+ let Some(map)=inverse_mapping(&entry["mapping"])else{return;};
+ let inverse_key=json!([map["sourcePredicate"],map["arity"]]).to_string();let variant=map.to_string();
+ let mut family=catalog["entries"][&inverse_key].clone();if !family.is_object(){family=json!({"sourcePredicate":map["sourcePredicate"],"arity":map["arity"],"variants":{}});}
+ if family["variants"][&variant]["status"]=="source-disjoint-validated-role-equivalence"{return;}
+ let fit=entry["fit"].as_array().into_iter().flatten().cloned().map(reversed_pair).collect::<Vec<_>>();
+ let heldout=entry["heldout"].as_array().into_iter().flatten().cloned().map(reversed_pair).collect::<Vec<_>>();
+ family["variants"][&variant]=json!({"mapping":map,"fit":fit,"heldout":heldout,"contrary":[],"status":"source-disjoint-validated-role-equivalence","inverseOf":{"family":entry_key,"variant":variant_key},"explicitBidirectionalRoleReplay":true});
+ catalog["entries"][&inverse_key]=family;
 }
 pub(super) fn teach(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"){return Ok(false);}
@@ -106,7 +133,7 @@ pub(super) fn teach(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
    }
   }
  }
- family["variants"][&variant_key]=entry.clone();catalog["entries"][&entry_key]=family;s.discourse[FIELD]=catalog;
+ family["variants"][&variant_key]=entry.clone();catalog["entries"][&entry_key]=family;install_inverse(&mut catalog,&entry_key,&variant_key,&entry);s.discourse[FIELD]=catalog;
  s.meaning=json!({"act":"role-equivalence-teaching","composition":SCHEMA,"mapping":map,"explicitOwnerEquivalence":true,"externalEffectsAuthorized":false});
  s.interpretations=json!([{"meaning":s.meaning,"sourcePair":pair}]);s.answers=json!({"status":"role-equivalence-learning","learningStatus":entry["status"],"fitCount":fit.len(),"heldoutCount":heldout.len(),"candidateMapping":entry["mapping"],"sourceDisjointValidation":true,"readOnlyTransfer":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
  let reply=match entry["status"].as_str(){
@@ -135,6 +162,7 @@ pub(super) fn apply(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
   let mut candidates=vec![];
   for entry in variants.values(){
    if entry["status"]!="source-disjoint-validated-role-equivalence"{continue;}
+   if let Some(parent)=entry["inverseOf"].as_object(){let Some(f)=parent.get("family").and_then(Value::as_str)else{continue;};let Some(v)=parent.get("variant").and_then(Value::as_str)else{continue;};if catalog["entries"][f]["variants"][v]["status"]!="source-disjoint-validated-role-equivalence"{continue;}}
    let fit=entry["fit"].as_array().filter(|v|v.len()>=2);let held=entry["heldout"].as_array().filter(|v|!v.is_empty());
    let (Some(fit),Some(held))=(fit,held)else{continue;};
    let roots=fit.iter().chain(held).filter_map(|r|r["source"].as_str().filter(|v|registered_utterance(v))).collect::<BTreeSet<_>>();
@@ -169,4 +197,13 @@ pub(super) fn roots(s:&Interaction)->BTreeSet<String>{
   }}}
  }
  roots
+}
+
+pub(super) fn reply(s:&Interaction)->Option<String>{
+ if s.language=="fr"||s.meaning["act"]!="query"||!s.meaning["roleEquivalenceTransfer"].is_array()||s.answers["closureComplete"]!=true{return None;}
+ match s.answers["status"].as_str()?{
+  "unknown"=>Some("I couldn't establish that relationship using the learned equivalent wording.".into()),
+  "refuted"=>Some("The evidence contradicts that relationship under the learned equivalent wording.".into()),
+  "supported"=>{let mut names=BTreeSet::new();for row in s.answers["solutions"].as_array().into_iter().flatten(){for v in row["bindings"].as_object().into_iter().flat_map(|m|m.values()){if let Some(name)=v.as_str(){names.insert(scoped_subject_label(s,name));}}}Some(if names.is_empty(){"Yes, using the validated equivalent wording.".into()}else{format!("{}.",names.into_iter().collect::<Vec<_>>().join(", "))})},_=>None
+ }
 }

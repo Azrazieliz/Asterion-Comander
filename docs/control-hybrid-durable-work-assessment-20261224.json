@@ -1,0 +1,21 @@
+{
+  "actualSchedulerAttempts": 24,
+  "changedPairingRejected": true,
+  "physicalAndroidExecution": false,
+  "externalEffectsAuthorized": false,
+  "actualReadCount": 2,
+  "actualNativeOwnerWorkPlan": true,
+  "actualEncryptedWorkScheduler": true,
+  "actualRestartRecoveredExactCursor": true,
+  "actualPersistedReadBeforeAdmission": {
+    "requestId": "hybrid-e983c31adc67583b38f55f587ba22199274b6ef7",
+    "sourceRoot": "hybrid-observation:hybrid-e983c31adc67583b38f55f587ba22199274b6ef7"
+  },
+  "actualProductionJavaWorkWrapper": true,
+  "actualExecutionSummary": {
+    "state": "completed",
+    "totalNativeWork": 340,
+    "receiptCount": 3,
+    "finalResultCount": 22
+  }
+}

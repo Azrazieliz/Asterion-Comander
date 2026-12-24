@@ -317,6 +317,21 @@ final class ControlImageEvidence {
                 relation(facts,root,"local_ocr_tentative_text",entity,line.tentative());
                 relation(facts,root,"local_ocr_candidate_bounds",entity,line.left(),line.top(),line.right(),line.bottom());
                 relation(facts,root,"local_ocr_candidate_support",entity,line.admitted(),line.total());
+                if(!line.glyphLattice().isEmpty()&&line.glyphLattice().size()==line.total()&&line.admitted()<line.total()){
+                    JSONArray lattice=new JSONArray();
+                    for(var glyph:line.glyphLattice()){
+                        if(glyph.left()<line.left()||glyph.top()<line.top()||glyph.right()>line.right()||glyph.bottom()>line.bottom())throw new IllegalArgumentException("invalid_ocr_glyph_lattice_extent");
+                        JSONArray alternatives=new JSONArray();for(var candidate:glyph.alternatives())if(!candidate.label().isBlank()&&Double.isFinite(candidate.distance()))alternatives.put(new JSONObject().put("label",candidate.label()).put("distance",candidate.distance()).put("globallyAdmitted",candidate.admitted()));
+                        lattice.put(new JSONObject().put("bounds",new JSONArray().put(glyph.left()).put(glyph.top()).put(glyph.right()).put(glyph.bottom())).put("spaceBefore",glyph.spaceBefore()).put("admitted",glyph.admitted()).put("alternatives",alternatives));
+                    }
+                    relation(facts,root,"local_ocr_candidate_glyph_lattice",entity,lattice);
+                }
+
+                if(!line.recognitionContext().isEmpty()){
+                    if(!line.contextualModelRevision().matches("[a-f0-9]{64}")||line.contextualEvaluationExamples()<1||line.contextualEvaluationWrong()<0||line.contextualEvaluationWrong()>line.contextualEvaluationExamples())throw new IllegalArgumentException("invalid_contextual_ocr_receipt");
+                    relation(facts,root,"local_ocr_contextual_reading",entity,line.recognitionContext(),line.contextualModelRevision(),line.contextualEvaluationExamples(),line.contextualEvaluationWrong());
+                }
+
                 // Inferred text is a hypothesis; the fact above only attests
                 // the recognizer produced this candidate, not its truth.
                 JSONObject hypothesis=observed(root,"ocr-hypothesis:"+ordinal,"image_text_hypothesis",new JSONArray().put(entity).put(line.tentative()));hypothesis.put("epistemic","hypothesis");facts.put(hypothesis);

@@ -20,6 +20,13 @@ public class TableRasterProbe{
   var held=ChartEvidenceProbe.samples(new Font[]{new Font("Monospaced",0,34),new Font("Dialog",1,38)});
   var glyph=ControlVisualGlyphModel.learn(fit,selection,held,()->false);
   var rec=ControlVisualTextLines.inspect(w,h,rgb,ignored->glyph,()->false);
+  if(args.length>1){System.out.println("Global OCR before native grid feedback: "+rec.lines());
+      if(args[1].equals("--context")){
+       var numeric=ControlVisualGlyphModel.learn(fit.stream().filter(sample->sample.label().matches("[0-9.+-]")).toList(),selection,held,()->false);
+       System.out.println("Independent contextual recognition evaluation: "+numeric.calibration);
+       rec=ControlVisualTableRefinement.refine(w,h,rgb,rec,ignored->glyph,ignored->numeric,()->false);
+      }else if(args[1].equals("--refine"))rec=ControlVisualTableRefinement.refine(w,h,rgb,rec,ignored->glyph,()->false);
+  }
   var measured=ControlImageMeasurements.inspect("Read the entire report",w,h,w,h,rgb,()->false);
   Files.writeString(out.resolve("evidence.json"),ControlImageEvidence.source(ChartEvidenceProbe.pin(rgb),w,h,w,h,measured,rec,null,null).toString());
   System.out.println("Original raster OCR candidates: "+rec.lines());

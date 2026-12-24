@@ -8,7 +8,12 @@ import java.util.function.BooleanSupplier;
 /** Raster-to-line segmentation and calibrated native local glyph inference.
  * A learned model is admitted by the caller only for explicit owner images. */
 final class ControlVisualTextLines {
-    record Line(String text,String tentative,int left,int top,int right,int bottom,int admitted,int total){}
+    record GlyphEvidence(int left,int top,int right,int bottom,boolean spaceBefore,boolean admitted,List<ControlVisualGlyphModel.Candidate> alternatives){GlyphEvidence{alternatives=List.copyOf(alternatives);}}
+    record Line(String text,String tentative,int left,int top,int right,int bottom,int admitted,int total,String recognitionContext,String contextualModelRevision,int contextualEvaluationExamples,int contextualEvaluationWrong,List<GlyphEvidence> glyphLattice){
+        Line(String text,String tentative,int left,int top,int right,int bottom,int admitted,int total){this(text,tentative,left,top,right,bottom,admitted,total,"","",0,0,List.of());}
+        Line(String text,String tentative,int left,int top,int right,int bottom,int admitted,int total,String recognitionContext,String contextualModelRevision,int contextualEvaluationExamples,int contextualEvaluationWrong){this(text,tentative,left,top,right,bottom,admitted,total,recognitionContext,contextualModelRevision,contextualEvaluationExamples,contextualEvaluationWrong,List.of());}
+        Line{glyphLattice=List.copyOf(glyphLattice);}
+    }
     record Panel(int left,int top,int right,int bottom){}
     record InteriorRegion(int panelIndex,int nodeIndex,int left,int top,int right,int bottom,int lineCandidates,boolean resourceAdmitted){}
     record Result(List<Line> lines,ControlVisualGlyphModel.Calibration calibration,String modelRevision,boolean resourceAdmitted,List<Panel> panels,List<InteriorRegion> interiorRegions){
@@ -90,12 +95,15 @@ final class ControlVisualTextLines {
         }lines.add(candidate);
     }
     private static void recognizeRows(List<Row> rows,byte[] ink,int w,ControlVisualGlyphModel model,List<Line> lines,BooleanSupplier cancelled)throws InterruptedException{
-        for(Row row:rows){check(cancelled);StringBuilder text=new StringBuilder(),tentative=new StringBuilder();int admitted=0,previous=-1;int[] widths=row.glyphs.stream().mapToInt(Box::width).sorted().toArray();int[] gaps=new int[row.glyphs.size()-1];for(int i=1;i<row.glyphs.size();i++)gaps[i-1]=row.glyphs.get(i).left-row.glyphs.get(i-1).right;Arrays.sort(gaps);double gap=Math.max(widths[widths.length/2]*.45,gaps[gaps.length/2]*2.5);
-            for(Box glyph:row.glyphs){check(cancelled);if(previous>=0&&glyph.left-previous>gap){text.append(' ');tentative.append(' ');}previous=glyph.right;
-                var candidate=model.recognize(ControlVisualGlyphModel.features(ink,w,glyph.left,glyph.top,glyph.width(),glyph.height(),cancelled),cancelled);
+        for(Row row:rows){check(cancelled);StringBuilder text=new StringBuilder(),tentative=new StringBuilder();int admitted=0,previous=-1,ambiguous=0;var lattice=new ArrayList<GlyphEvidence>();int[] widths=row.glyphs.stream().mapToInt(Box::width).sorted().toArray();int[] gaps=new int[row.glyphs.size()-1];for(int i=1;i<row.glyphs.size();i++)gaps[i-1]=row.glyphs.get(i).left-row.glyphs.get(i-1).right;Arrays.sort(gaps);double gap=Math.max(widths[widths.length/2]*.45,gaps[gaps.length/2]*2.5);
+            for(Box glyph:row.glyphs){check(cancelled);boolean space=previous>=0&&glyph.left-previous>gap;if(space){text.append(' ');tentative.append(' ');}previous=glyph.right;
+                float[] feature=ControlVisualGlyphModel.features(ink,w,glyph.left,glyph.top,glyph.width(),glyph.height(),cancelled);var candidate=model.recognize(feature,cancelled);
                 if(candidate.admitted()){text.append(candidate.label());admitted++;}else text.append('�');tentative.append(candidate.label().isEmpty()?"�":candidate.label());
+                List<ControlVisualGlyphModel.Candidate> hypotheses=List.of(candidate);
+                if(!candidate.admitted()&&ambiguous++<12&&row.glyphs.size()<=64)hypotheses=model.ambiguity(feature,3,cancelled);
+                lattice.add(new GlyphEvidence(glyph.left,glyph.top,glyph.right,glyph.bottom,space,candidate.admitted(),hypotheses));
             }
-            if(admitted>=2&&admitted*2>=row.glyphs.size())retain(lines,new Line(text.toString(),tentative.toString(),row.box.left,row.box.top,row.box.right,row.box.bottom,admitted,row.glyphs.size()));
+            if(admitted>=2&&admitted*2>=row.glyphs.size())retain(lines,new Line(text.toString(),tentative.toString(),row.box.left,row.box.top,row.box.right,row.box.bottom,admitted,row.glyphs.size(),"","",0,0,lattice));
         }
     }
     static Result inspect(int w,int h,byte[] rgb,ModelProvider provider,BooleanSupplier cancelled)throws InterruptedException{return inspect(w,h,rgb,provider,false,cancelled);}

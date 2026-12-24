@@ -1,0 +1,74 @@
+//! Prospective source-derived JSON probes. Lexical provenance identifies
+//! concrete input accesses in the original closed IR, not assumed requirements.
+use serde_json::{json,Value};
+use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
+#[derive(Clone,Debug,PartialEq)]
+enum Origin{Path(Vec<String>),Keys(Vec<String>),Tuple(Vec<Origin>),Literal(Value),Unknown}
+#[derive(Default)]
+struct Evidence{paths:BTreeMap<Vec<String>,BTreeSet<String>>,owned_call:bool,recursive:bool,active:BTreeSet<String>}
+fn merge(a:Origin,b:Origin)->Origin{
+ if a==b{return a;}match(a,b){
+  (Origin::Tuple(a),Origin::Tuple(b))if a.len()==b.len()=>Origin::Tuple(a.into_iter().zip(b).map(|(x,y)|merge(x,y)).collect()),
+  (Origin::Tuple(a),Origin::Literal(Value::Array(b)))|(Origin::Literal(Value::Array(b)),Origin::Tuple(a))if a.len()==b.len()=>Origin::Tuple(a.into_iter().zip(b).map(|(x,y)|merge(x,Origin::Literal(y))).collect()),
+  (Origin::Path(p),Origin::Literal(Value::Null))|(Origin::Literal(Value::Null),Origin::Path(p))=>Origin::Path(p),
+  _=>Origin::Unknown
+ }
+}
+fn ptr(s:&str)->Vec<String>{s.split('/').skip(1).map(|p|p.replace("~1","/").replace("~0","~")).collect()}
+fn trace(node:&Value,env:&BTreeMap<String,Origin>,functions:&Value,e:&mut Evidence,c:&AtomicBool,depth:usize)->Result<Origin,String>{
+ if c.load(Ordering::Acquire){return Err("E_CANCELLED: source structural provenance".into())}
+ if depth>256{return Err("E_RESOURCE: source structural provenance depth".into())}
+ let walk=|v:&Value,e:&mut Evidence|trace(v,env,functions,e,c,depth+1);
+ let unknown=Origin::Unknown;
+ Ok(match node["op"].as_str(){
+  Some("input")=>Origin::Path(ptr(node["path"].as_str().unwrap_or(""))),
+  Some("const")=>Origin::Literal(node["value"].clone()),
+  Some("var")=>env.get(node["name"].as_str().unwrap_or("")).cloned().unwrap_or(unknown),
+  Some("let")=>{let mut nested=env.clone();for b in node["bindings"].as_array().into_iter().flatten(){let o=trace(&b["value"],&nested,functions,e,c,depth+1)?;if let Some(n)=b["name"].as_str(){nested.insert(n.into(),o);}}trace(&node["body"],&nested,functions,e,c,depth+1)?},
+  Some("at"|"get")=>{let value=walk(&node["value"],e)?;let key=if node["op"]=="get"{Origin::Literal(json!(ptr(node["path"].as_str().unwrap_or(""))))}else{walk(&node["key"],e)?};
+   if let (Origin::Literal(Value::Array(items)),Origin::Literal(k))=(&value,&key){if let Some(i)=k.as_u64().and_then(|v|usize::try_from(v).ok()){return Ok(items.get(i).cloned().map(Origin::Literal).unwrap_or(unknown));}}
+   if let Origin::Tuple(items)=&value{if let Origin::Literal(k)=&key{if let Some(i)=k.as_u64().and_then(|v|usize::try_from(v).ok()){return Ok(items.get(i).cloned().unwrap_or(unknown));}}}
+   if let Origin::Path(mut p)=value{let keys=match key{Origin::Literal(Value::String(s))=>vec![s],Origin::Literal(Value::Array(a))=>a.into_iter().filter_map(|x|x.as_str().map(str::to_owned)).collect(),_=>vec![]};
+    for k in keys{e.paths.entry(p.clone()).or_default().insert("object-access".into());p.push(k);e.paths.entry(p.clone()).or_default().insert("field-access".into());}Origin::Path(p)
+   }else{unknown}},
+  Some("match")=>{let o=walk(&node["value"],e)?;if let (Origin::Path(p),Some(t))=(o,node["pattern"]["$type"].as_str()){e.paths.entry(p).or_default().insert(format!("type:{t}"));}unknown},
+  Some("compare")=>{let args=node["args"].as_array().map(|a|a.iter().map(|v|walk(v,e)).collect::<Result<Vec<_>,_>>()).transpose()?.unwrap_or_default();
+   for (i,arg) in args.iter().enumerate(){if let Origin::Path(p)=arg{for (j,other) in args.iter().enumerate(){if i!=j{if let Origin::Literal(v)=other{e.paths.entry(p.clone()).or_default().insert(format!("literal:{v}"));}}}}}
+   if node["operator"]=="in"&&args.len()==2{if let (Origin::Literal(Value::String(key)),Origin::Keys(p))=(&args[0],&args[1]){
+    let mut field=p.clone();field.push(key.clone());e.paths.entry(field).or_default().insert("membership-presence".into());
+   }}unknown},
+  Some("array")=>{let values=node["items"].as_array().into_iter().flatten().map(|item|walk(item,e)).collect::<Result<Vec<_>,_>>()?;if values.iter().all(|v|matches!(v,Origin::Literal(_))){Origin::Literal(json!(values.into_iter().filter_map(|v|if let Origin::Literal(x)=v{Some(x)}else{None}).collect::<Vec<_>>()))}else{Origin::Tuple(values)}},
+  Some("if")=>{walk(&node["condition"],e)?;let a=walk(&node["then"],e)?;let b=walk(&node["else"],e)?;merge(a,b)},
+  Some("keys"|"entries")=>{if let Origin::Path(p)=walk(&node["value"],e)?{e.paths.entry(p.clone()).or_default().insert("object-iteration".into());if node["op"]=="keys"{Origin::Keys(p)}else{unknown}}else{unknown}},
+  Some("call")=>{e.owned_call=true;let name=node["name"].as_str().unwrap_or("");let args=node["args"].as_array().into_iter().flatten().map(|a|walk(a,e)).collect::<Result<Vec<_>,_>>()?;
+   if e.active.contains(name){e.recursive=true;unknown}else if let Some(f)=functions.get(name){e.active.insert(name.into());let nested=f["parameters"].as_array().into_iter().flatten().filter_map(Value::as_str).zip(args).map(|(n,o)|(n.to_owned(),o)).collect();let result=trace(&f["body"],&nested,functions,e,c,depth+1)?;e.active.remove(name);result}else{unknown}
+  },
+  _=>{if let Some(fields)=node.as_object(){for v in fields.values(){if v["op"].is_string(){walk(v,e)?;}else if let Some(a)=v.as_array(){for x in a{if x["op"].is_string(){walk(x,e)?;}}}}}unknown}
+ })
+}
+fn assign(root:&mut Value,path:&[String],value:Value){if path.is_empty(){*root=value;return;}if !root.is_object(){*root=json!({});}assign(&mut root.as_object_mut().unwrap().entry(path[0].clone()).or_insert(Value::Null),&path[1..],value);}
+fn remove(root:&mut Value,path:&[String]){if let Some((last,parent))=path.split_last(){let mut n=root;for k in parent{let Some(v)=n.get_mut(k)else{return;};n=v;}if let Some(o)=n.as_object_mut(){o.remove(last);}}}
+fn domain(tags:&BTreeSet<String>)->Vec<Value>{
+ let mut a=vec![Value::Null,json!(false),json!(true),json!(0),json!(""),json!({}),json!({"probeValue":true}),json!([]),json!([true])];
+ for t in tags{if let Some(s)=t.strip_prefix("literal:"){if let Ok(v)=serde_json::from_str::<Value>(s){if let Some(items)=v.as_array(){a.extend(items.iter().cloned());}else{a.push(v);}}}}
+ let mut seen=BTreeSet::new();a.retain(|v|seen.insert(v.to_string()));a
+}
+pub(super) fn construct(program:&Value,projection:&Value,default:&Value,memory:u64,c:&AtomicBool)->Result<(Vec<Value>,Value),String>{
+ let mut e=Evidence::default();trace(&program["body"],&BTreeMap::new(),&program["functions"],&mut e,c,0)?;
+ let leaves=e.paths.iter().filter(|(p,_)|p.len()>1&&!e.paths.keys().any(|q|q.len()>p.len()&&q.starts_with(p))).map(|(p,t)|(p.clone(),domain(t))).collect::<Vec<_>>();
+ let mut base=default.clone();for (p,_) in &leaves{assign(&mut base,p,json!({}));}
+ let mut out=vec![];let mut seen=BTreeSet::new();let mut held=0u64;let mut limited=false;
+ let mut add=|value:Value|->Result<(),String>{if c.load(Ordering::Acquire){return Err("E_CANCELLED: source structural witnesses".into());}if !super::source_projection::matches(projection,&value)?{return Ok(());}let key=value.to_string();if seen.contains(&key){return Ok(());}let cost=super::resident_bytes(&value)?.saturating_mul(4).saturating_add(key.len()as u64);if held.saturating_add(cost)>memory/4{limited=true;return Ok(());}held+=cost;seen.insert(key);out.push(value);Ok(())};
+ add(base.clone())?;
+ for (p,values)in &leaves{let mut omitted=base.clone();remove(&mut omitted,p);add(omitted)?;for v in values{let mut row=base.clone();assign(&mut row,p,v.clone());add(row)?;}}
+ for (i,(p,values))in leaves.iter().enumerate(){for (q,other)in leaves.iter().skip(i+1){for v in values{for w in other{let mut row=base.clone();assign(&mut row,p,v.clone());assign(&mut row,q,w.clone());add(row)?;}}}}
+ // Calls may cross owned lexical functions, including self-recursion. Only
+ // the existence of calls is established here; wrapping is a prospective
+ // structural variation, not proof of recursion or a required field.
+ drop(add);
+ if e.recursive{
+  let original=out.clone();for p in e.paths.keys().filter(|p|p.len()==1){for item in &original{if c.load(Ordering::Acquire){return Err("E_CANCELLED: recursive structural witnesses".into());}if let Some(v)=item.pointer(&format!("/{}",p[0].replace('~',"~0").replace('/',"~1"))){for wrapped in [json!([v]),json!({"probeChild":v})]{let mut row=default.clone();assign(&mut row,p,wrapped);if !super::source_projection::matches(projection,&row)?{continue;}let key=row.to_string();if seen.contains(&key){continue;}let cost=super::resident_bytes(&row)?.saturating_mul(4).saturating_add(key.len()as u64);if held.saturating_add(cost)>memory/4{limited=true;continue;}held+=cost;seen.insert(key);out.push(row);}}}}
+ }
+ let evidence=json!({"sourceObservedAccesses":e.paths.iter().map(|(p,t)|json!({"path":p,"observations":t})).collect::<Vec<_>>(),"ownedCallObserved":e.owned_call,"recursiveCallObserved":e.recursive,"generatedWitnessCount":out.len(),"memoryLimited":limited,"sourceStructureDoesNotEstablishIntendedRequirements":true,"syntheticContainerFieldsAreNotSourceRequirements":true});
+ Ok((out,evidence))
+}

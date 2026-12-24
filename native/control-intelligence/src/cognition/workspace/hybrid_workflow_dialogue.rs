@@ -67,9 +67,9 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
   s.answers=json!({"status":"hybrid-workflow-constructed","candidate":result,"name":name,"externalEffectsAuthorized":false});
   s.responses.push(json!({"text":format!("I built and retained hybrid workflow {name}, with {} ordered read or native computation nodes and {} result bindings. Nothing was invoked. ‘Run hybrid workflow {name}’ requests execution through the current authorized host.",ns.len(),q["links"].as_array().map(Vec::len).unwrap_or(0))}));s.phase="done".into();s.blocker=Value::Null;return Ok(true);
  }
- let (name,resume)=if let Some(v)=lower.strip_prefix("run hybrid workflow "){(v.trim(),false)}else if let Some(v)=lower.strip_prefix("resume hybrid workflow "){(v.trim(),true)}else{return Ok(false);};
+ let (name,resume,background)=if let Some(v)=lower.strip_prefix("run hybrid workflow "){if let Some(name)=v.strip_suffix(" in work"){(name.trim(),false,true)}else{(v.trim(),false,false)}}else if let Some(v)=lower.strip_prefix("resume hybrid workflow "){(v.trim(),true,false)}else{return Ok(false);};
  if !key(name){return Ok(false);}let Some(record)=index(s,name)?else{return Ok(false);};let def=&record["body"]["definition"];
- let mut plan=json!({"kind":"hybrid-workflow-run","name":name,"definition":def,"originalSource":s.source});
+ let mut plan=json!({"kind":if background{"hybrid-workflow-background"}else{"hybrid-workflow-run"},"name":name,"definition":def,"originalSource":s.source});
  if resume{let saved=s.discourse[CURSORS].get(name).cloned().ok_or("E_CONTINUATION: no retained hybrid workflow cursor")?;
   if saved["workflowDigest"]!=def["digest"]||saved["checkpoint"]["body"]["definition"]!=*def||saved["requestId"]!=saved["checkpoint"]["body"]["run"]{return Err("E_INTEGRITY: hybrid continuation identity changed".into());}
   plan["request_id"]=saved["requestId"].clone();plan["retainedContinuation"]=saved;

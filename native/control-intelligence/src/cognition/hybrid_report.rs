@@ -9,7 +9,7 @@ fn actual_sources(node:&Value,cursor:&Value)->Result<Vec<Value>,String>{
  let names=node["sourceNodes"].as_array().filter(|v|!v.is_empty()).ok_or("E_EVIDENCE: report requires actual observation dependencies")?;
  let mut seen=BTreeSet::new();let rows=cursor["receipts"].as_array().ok_or("E_TYPE: retained workflow node receipts")?;let mut result=Vec::new();
  for name in names{let name=name.as_str().ok_or("E_TYPE: report source node")?;if !seen.insert(name){return Err("E_SCOPE: duplicate report observation source".into());}
-  let source=rows.iter().find(|r|r["node"]==name&&r["kind"]=="read").ok_or("E_EVIDENCE: report source read has not completed")?;
+  let source=rows.iter().find(|r|r["node"]==name&&matches!(r["kind"].as_str(),Some("read"|"conditional-read"))).ok_or("E_EVIDENCE: report source read has not completed")?;
   let r=&source["receipt"]["observation"];let root=field(&source["receipt"],"sourceRoot")?;
   let raw=field(r,"payloadJson")?;if r["schema"]!="asterion.control.integration-observation/1"||r["observedOnly"]!=true||r["externalEffectsAuthorized"]!=false||r["payloadSha256"]!=asterion_store::persistence::hash(raw.as_bytes()){return Err("E_INTEGRITY: report source observation changed".into());}
   result.push(json!({"sourceRoot":root,"observation":r}));

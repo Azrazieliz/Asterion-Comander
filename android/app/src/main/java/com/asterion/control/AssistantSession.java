@@ -605,6 +605,8 @@ final class AssistantSession {
                             catch(InterruptedException stopped){throw stopped;}
                             catch(OutOfMemoryError unavailable){/* Preserve original global recognition. */}
                             catch(RuntimeException unavailable){/* Preserve original global recognition. */}
+                            try{recognition=ControlImageTextRecognition.refineTable(frame.width,frame.height,frame.rgb,recognition,admittedPrompt,request::isCancelled);}
+                            catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Preserve independent global OCR. */}
                             evidence.image(frame,measurement,recognition,icons,layout);
                             try{evidence.visualInterfaceFeedback(frame,measurement,admittedPrompt,request::isCancelled);}
                             catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Preserve other exact image evidence. */}

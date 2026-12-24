@@ -1109,3 +1109,8 @@ mod role_equivalence_learning;
 pub(super) fn role_equivalence_teach(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{role_equivalence_learning::teach(s,grant,cancel)}
 pub(super) fn role_equivalence_apply(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{role_equivalence_learning::apply(s,grant,cancel)}
 pub(super) fn role_equivalence_roots(s:&Interaction)->BTreeSet<String>{role_equivalence_learning::roots(s)}
+
+mod foreign_roles;
+pub(super) fn foreign_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{foreign_roles::begin(s,grant,cancel)}
+pub(super) fn foreign_reply(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{foreign_roles::reply(s,grant,cancel)}
+pub(super) fn role_equivalence_reply(s:&Interaction)->Option<String>{role_equivalence_learning::reply(s)}

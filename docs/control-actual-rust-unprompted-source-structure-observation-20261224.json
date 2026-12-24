@@ -1,0 +1,9374 @@
+{
+  "schema": "asterion.control.actual-native-rust-source-derived-structure-observation/1",
+  "originalSourcePath": "native/control-intelligence/src/cognition/acquisition.rs",
+  "originalSourceSha256": "680437c88361b2f29faba0d4e394d4bd0c3b9c63db6f214e59bae7d9f8b23bc3",
+  "actualOriginalRustSourceSubsetFileCount": 59,
+  "originalNaturalObjective": "Investigate the acquisition binds scope nested JSON behavior.",
+  "nativeNoSuppliedEntryPoints": true,
+  "nativeDiscoveredActualOriginalFunction": {
+    "diagnosticExceptionalContracts": true,
+    "discoveredSourceRoleTokens": [
+      "acquisition",
+      "binds",
+      "cognition",
+      "control",
+      "intelligence",
+      "native",
+      "rs",
+      "scope",
+      "src"
+    ],
+    "language": "rust",
+    "path": "native/control-intelligence/src/cognition/acquisition.rs",
+    "symbol": "binds_scope"
+  },
+  "sourceDerivedStructureEvidence": {
+    "generatedWitnessCount": 762,
+    "memoryLimited": false,
+    "ownedCallObserved": true,
+    "recursiveCallObserved": true,
+    "sourceObservedAccesses": [
+      {
+        "observations": [
+          "object-access",
+          "object-iteration",
+          "type:array",
+          "type:object"
+        ],
+        "path": [
+          "value"
+        ]
+      },
+      {
+        "observations": [
+          "field-access",
+          "membership-presence"
+        ],
+        "path": [
+          "value",
+          "$hole"
+        ]
+      },
+      {
+        "observations": [
+          "field-access",
+          "membership-presence",
+          "type:object"
+        ],
+        "path": [
+          "value",
+          "bind"
+        ]
+      },
+      {
+        "observations": [
+          "field-access",
+          "literal:[\"const\"]",
+          "literal:[\"match\"]",
+          "membership-presence"
+        ],
+        "path": [
+          "value",
+          "op"
+        ]
+      }
+    ],
+    "sourceStructureDoesNotEstablishIntendedRequirements": true,
+    "syntheticContainerFieldsAreNotSourceRequirements": true
+  },
+  "explicitObjectiveContractCount": 0,
+  "ownerSuppliedInputs": false,
+  "objectiveContradictions": 0,
+  "nativeGeneratedActualCompiledHostComparedCases": [
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": {},
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "bind": {},
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": null,
+          "bind": {},
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": false,
+          "bind": {},
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": true,
+          "bind": {},
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": 0,
+          "bind": {},
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": "",
+          "bind": {},
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {
+            "probeValue": true
+          },
+          "bind": {},
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [],
+          "bind": {},
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [
+            true
+          ],
+          "bind": {},
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": null,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": false,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": true,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": 0,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": "",
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": {
+            "probeValue": true
+          },
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": [],
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": [
+            true
+          ],
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": {},
+          "op": null
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": {},
+          "op": false
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": {},
+          "op": true
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": {},
+          "op": 0
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": {},
+          "op": ""
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": {},
+          "op": {
+            "probeValue": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": {},
+          "op": []
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": {},
+          "op": [
+            true
+          ]
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": {},
+          "op": "const"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": {},
+          "op": "match"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": null,
+          "bind": null,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": null,
+          "bind": false,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": null,
+          "bind": true,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": null,
+          "bind": 0,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": null,
+          "bind": "",
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": null,
+          "bind": {
+            "probeValue": true
+          },
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": null,
+          "bind": [],
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": null,
+          "bind": [
+            true
+          ],
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": false,
+          "bind": null,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": false,
+          "bind": false,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": false,
+          "bind": true,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": false,
+          "bind": 0,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": false,
+          "bind": "",
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": false,
+          "bind": {
+            "probeValue": true
+          },
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": false,
+          "bind": [],
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": false,
+          "bind": [
+            true
+          ],
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": true,
+          "bind": null,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": true,
+          "bind": false,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": true,
+          "bind": true,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": true,
+          "bind": 0,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": true,
+          "bind": "",
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": true,
+          "bind": {
+            "probeValue": true
+          },
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": true,
+          "bind": [],
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": true,
+          "bind": [
+            true
+          ],
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": 0,
+          "bind": null,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": 0,
+          "bind": false,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": 0,
+          "bind": true,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": 0,
+          "bind": 0,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": 0,
+          "bind": "",
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": 0,
+          "bind": {
+            "probeValue": true
+          },
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": 0,
+          "bind": [],
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": 0,
+          "bind": [
+            true
+          ],
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": "",
+          "bind": null,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": "",
+          "bind": false,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": "",
+          "bind": true,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": "",
+          "bind": 0,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": "",
+          "bind": "",
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": "",
+          "bind": {
+            "probeValue": true
+          },
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": "",
+          "bind": [],
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": "",
+          "bind": [
+            true
+          ],
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {
+            "probeValue": true
+          },
+          "bind": null,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {
+            "probeValue": true
+          },
+          "bind": false,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {
+            "probeValue": true
+          },
+          "bind": true,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {
+            "probeValue": true
+          },
+          "bind": 0,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {
+            "probeValue": true
+          },
+          "bind": "",
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {
+            "probeValue": true
+          },
+          "bind": {
+            "probeValue": true
+          },
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {
+            "probeValue": true
+          },
+          "bind": [],
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {
+            "probeValue": true
+          },
+          "bind": [
+            true
+          ],
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [],
+          "bind": null,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [],
+          "bind": false,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [],
+          "bind": true,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [],
+          "bind": 0,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [],
+          "bind": "",
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [],
+          "bind": {
+            "probeValue": true
+          },
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [],
+          "bind": [],
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [],
+          "bind": [
+            true
+          ],
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [
+            true
+          ],
+          "bind": null,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [
+            true
+          ],
+          "bind": false,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [
+            true
+          ],
+          "bind": true,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [
+            true
+          ],
+          "bind": 0,
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [
+            true
+          ],
+          "bind": "",
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [
+            true
+          ],
+          "bind": {
+            "probeValue": true
+          },
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [
+            true
+          ],
+          "bind": [],
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [
+            true
+          ],
+          "bind": [
+            true
+          ],
+          "op": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": null,
+          "bind": {},
+          "op": null
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": null,
+          "bind": {},
+          "op": false
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": null,
+          "bind": {},
+          "op": true
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": null,
+          "bind": {},
+          "op": 0
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": null,
+          "bind": {},
+          "op": ""
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": null,
+          "bind": {},
+          "op": {
+            "probeValue": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": null,
+          "bind": {},
+          "op": []
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": null,
+          "bind": {},
+          "op": [
+            true
+          ]
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": null,
+          "bind": {},
+          "op": "const"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": null,
+          "bind": {},
+          "op": "match"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": false,
+          "bind": {},
+          "op": null
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": false,
+          "bind": {},
+          "op": false
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": false,
+          "bind": {},
+          "op": true
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": false,
+          "bind": {},
+          "op": 0
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": false,
+          "bind": {},
+          "op": ""
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": false,
+          "bind": {},
+          "op": {
+            "probeValue": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": false,
+          "bind": {},
+          "op": []
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": false,
+          "bind": {},
+          "op": [
+            true
+          ]
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": false,
+          "bind": {},
+          "op": "const"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": false,
+          "bind": {},
+          "op": "match"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": true,
+          "bind": {},
+          "op": null
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": true,
+          "bind": {},
+          "op": false
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": true,
+          "bind": {},
+          "op": true
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": true,
+          "bind": {},
+          "op": 0
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": true,
+          "bind": {},
+          "op": ""
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": true,
+          "bind": {},
+          "op": {
+            "probeValue": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": true,
+          "bind": {},
+          "op": []
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": true,
+          "bind": {},
+          "op": [
+            true
+          ]
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": true,
+          "bind": {},
+          "op": "const"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": true,
+          "bind": {},
+          "op": "match"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": 0,
+          "bind": {},
+          "op": null
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": 0,
+          "bind": {},
+          "op": false
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": 0,
+          "bind": {},
+          "op": true
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": 0,
+          "bind": {},
+          "op": 0
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": 0,
+          "bind": {},
+          "op": ""
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": 0,
+          "bind": {},
+          "op": {
+            "probeValue": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": 0,
+          "bind": {},
+          "op": []
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": 0,
+          "bind": {},
+          "op": [
+            true
+          ]
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": 0,
+          "bind": {},
+          "op": "const"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": 0,
+          "bind": {},
+          "op": "match"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": "",
+          "bind": {},
+          "op": null
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": "",
+          "bind": {},
+          "op": false
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": "",
+          "bind": {},
+          "op": true
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": "",
+          "bind": {},
+          "op": 0
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": "",
+          "bind": {},
+          "op": ""
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": "",
+          "bind": {},
+          "op": {
+            "probeValue": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": "",
+          "bind": {},
+          "op": []
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": "",
+          "bind": {},
+          "op": [
+            true
+          ]
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": "",
+          "bind": {},
+          "op": "const"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": "",
+          "bind": {},
+          "op": "match"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {
+            "probeValue": true
+          },
+          "bind": {},
+          "op": null
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {
+            "probeValue": true
+          },
+          "bind": {},
+          "op": false
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {
+            "probeValue": true
+          },
+          "bind": {},
+          "op": true
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {
+            "probeValue": true
+          },
+          "bind": {},
+          "op": 0
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {
+            "probeValue": true
+          },
+          "bind": {},
+          "op": ""
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {
+            "probeValue": true
+          },
+          "bind": {},
+          "op": {
+            "probeValue": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {
+            "probeValue": true
+          },
+          "bind": {},
+          "op": []
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {
+            "probeValue": true
+          },
+          "bind": {},
+          "op": [
+            true
+          ]
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {
+            "probeValue": true
+          },
+          "bind": {},
+          "op": "const"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {
+            "probeValue": true
+          },
+          "bind": {},
+          "op": "match"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [],
+          "bind": {},
+          "op": null
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [],
+          "bind": {},
+          "op": false
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [],
+          "bind": {},
+          "op": true
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [],
+          "bind": {},
+          "op": 0
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [],
+          "bind": {},
+          "op": ""
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [],
+          "bind": {},
+          "op": {
+            "probeValue": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [],
+          "bind": {},
+          "op": []
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [],
+          "bind": {},
+          "op": [
+            true
+          ]
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [],
+          "bind": {},
+          "op": "const"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [],
+          "bind": {},
+          "op": "match"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [
+            true
+          ],
+          "bind": {},
+          "op": null
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [
+            true
+          ],
+          "bind": {},
+          "op": false
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [
+            true
+          ],
+          "bind": {},
+          "op": true
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [
+            true
+          ],
+          "bind": {},
+          "op": 0
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [
+            true
+          ],
+          "bind": {},
+          "op": ""
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [
+            true
+          ],
+          "bind": {},
+          "op": {
+            "probeValue": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [
+            true
+          ],
+          "bind": {},
+          "op": []
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [
+            true
+          ],
+          "bind": {},
+          "op": [
+            true
+          ]
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [
+            true
+          ],
+          "bind": {},
+          "op": "const"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": [
+            true
+          ],
+          "bind": {},
+          "op": "match"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": null,
+          "op": null
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": null,
+          "op": false
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": null,
+          "op": true
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": null,
+          "op": 0
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": null,
+          "op": ""
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": null,
+          "op": {
+            "probeValue": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": null,
+          "op": []
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": null,
+          "op": [
+            true
+          ]
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": null,
+          "op": "const"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": null,
+          "op": "match"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": false,
+          "op": null
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": false,
+          "op": false
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": false,
+          "op": true
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": false,
+          "op": 0
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": false,
+          "op": ""
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": false,
+          "op": {
+            "probeValue": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": false,
+          "op": []
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": false,
+          "op": [
+            true
+          ]
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": false,
+          "op": "const"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": false,
+          "op": "match"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": true,
+          "op": null
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": true,
+          "op": false
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": true,
+          "op": true
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": true,
+          "op": 0
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": true,
+          "op": ""
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": true,
+          "op": {
+            "probeValue": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": true,
+          "op": []
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": true,
+          "op": [
+            true
+          ]
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": true,
+          "op": "const"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": true,
+          "op": "match"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": 0,
+          "op": null
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": 0,
+          "op": false
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": 0,
+          "op": true
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": 0,
+          "op": 0
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": 0,
+          "op": ""
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": 0,
+          "op": {
+            "probeValue": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": 0,
+          "op": []
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": 0,
+          "op": [
+            true
+          ]
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": 0,
+          "op": "const"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": 0,
+          "op": "match"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": "",
+          "op": null
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": "",
+          "op": false
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": "",
+          "op": true
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": "",
+          "op": 0
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": "",
+          "op": ""
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": "",
+          "op": {
+            "probeValue": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": "",
+          "op": []
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": "",
+          "op": [
+            true
+          ]
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": "",
+          "op": "const"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": "",
+          "op": "match"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": {
+            "probeValue": true
+          },
+          "op": null
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": {
+            "probeValue": true
+          },
+          "op": false
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": {
+            "probeValue": true
+          },
+          "op": true
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": {
+            "probeValue": true
+          },
+          "op": 0
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": {
+            "probeValue": true
+          },
+          "op": ""
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": {
+            "probeValue": true
+          },
+          "op": {
+            "probeValue": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": {
+            "probeValue": true
+          },
+          "op": []
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": {
+            "probeValue": true
+          },
+          "op": [
+            true
+          ]
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": {
+            "probeValue": true
+          },
+          "op": "const"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": {
+            "probeValue": true
+          },
+          "op": "match"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": [],
+          "op": null
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": [],
+          "op": false
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": [],
+          "op": true
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": [],
+          "op": 0
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": [],
+          "op": ""
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": [],
+          "op": {
+            "probeValue": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": [],
+          "op": []
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": [],
+          "op": [
+            true
+          ]
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": [],
+          "op": "const"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": [],
+          "op": "match"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": [
+            true
+          ],
+          "op": null
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": [
+            true
+          ],
+          "op": false
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": [
+            true
+          ],
+          "op": true
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": [
+            true
+          ],
+          "op": 0
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": [
+            true
+          ],
+          "op": ""
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": [
+            true
+          ],
+          "op": {
+            "probeValue": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": [
+            true
+          ],
+          "op": []
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": [
+            true
+          ],
+          "op": [
+            true
+          ]
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": [
+            true
+          ],
+          "op": "const"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": {},
+          "bind": [
+            true
+          ],
+          "op": "match"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": {},
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": {},
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "bind": {},
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "bind": {},
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": null,
+            "bind": {},
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": null,
+            "bind": {},
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": false,
+            "bind": {},
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": false,
+            "bind": {},
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": true,
+            "bind": {},
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": true,
+            "bind": {},
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": 0,
+            "bind": {},
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": 0,
+            "bind": {},
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": "",
+            "bind": {},
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": "",
+            "bind": {},
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": {},
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": {},
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [],
+            "bind": {},
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [],
+            "bind": {},
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [
+              true
+            ],
+            "bind": {},
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [
+              true
+            ],
+            "bind": {},
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": null,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": null,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": false,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": false,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": true,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": true,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": 0,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": 0,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": "",
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": "",
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": {
+              "probeValue": true
+            },
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": {
+              "probeValue": true
+            },
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": [],
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": [],
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": [
+              true
+            ],
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": [
+              true
+            ],
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": {},
+            "op": null
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": {},
+            "op": null
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": {},
+            "op": false
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": {},
+            "op": false
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": {},
+            "op": true
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": {},
+            "op": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": {},
+            "op": 0
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": {},
+            "op": 0
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": {},
+            "op": ""
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": {},
+            "op": ""
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": {},
+            "op": {
+              "probeValue": true
+            }
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": {},
+            "op": {
+              "probeValue": true
+            }
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": {},
+            "op": []
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": {},
+            "op": []
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": {},
+            "op": [
+              true
+            ]
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": {},
+            "op": [
+              true
+            ]
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": {},
+            "op": "const"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": {},
+            "op": "const"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": {},
+            "op": "match"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": {},
+            "op": "match"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": null,
+            "bind": null,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": null,
+            "bind": null,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": null,
+            "bind": false,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": null,
+            "bind": false,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": null,
+            "bind": true,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": null,
+            "bind": true,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": null,
+            "bind": 0,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": null,
+            "bind": 0,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": null,
+            "bind": "",
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": null,
+            "bind": "",
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": null,
+            "bind": {
+              "probeValue": true
+            },
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": null,
+            "bind": {
+              "probeValue": true
+            },
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": null,
+            "bind": [],
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": null,
+            "bind": [],
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": null,
+            "bind": [
+              true
+            ],
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": null,
+            "bind": [
+              true
+            ],
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": false,
+            "bind": null,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": false,
+            "bind": null,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": false,
+            "bind": false,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": false,
+            "bind": false,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": false,
+            "bind": true,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": false,
+            "bind": true,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": false,
+            "bind": 0,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": false,
+            "bind": 0,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": false,
+            "bind": "",
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": false,
+            "bind": "",
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": false,
+            "bind": {
+              "probeValue": true
+            },
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": false,
+            "bind": {
+              "probeValue": true
+            },
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": false,
+            "bind": [],
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": false,
+            "bind": [],
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": false,
+            "bind": [
+              true
+            ],
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": false,
+            "bind": [
+              true
+            ],
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": true,
+            "bind": null,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": true,
+            "bind": null,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": true,
+            "bind": false,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": true,
+            "bind": false,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": true,
+            "bind": true,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": true,
+            "bind": true,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": true,
+            "bind": 0,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": true,
+            "bind": 0,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": true,
+            "bind": "",
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": true,
+            "bind": "",
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": true,
+            "bind": {
+              "probeValue": true
+            },
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": true,
+            "bind": {
+              "probeValue": true
+            },
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": true,
+            "bind": [],
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": true,
+            "bind": [],
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": true,
+            "bind": [
+              true
+            ],
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": true,
+            "bind": [
+              true
+            ],
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": 0,
+            "bind": null,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": 0,
+            "bind": null,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": 0,
+            "bind": false,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": 0,
+            "bind": false,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": 0,
+            "bind": true,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": 0,
+            "bind": true,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": 0,
+            "bind": 0,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": 0,
+            "bind": 0,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": 0,
+            "bind": "",
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": 0,
+            "bind": "",
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": 0,
+            "bind": {
+              "probeValue": true
+            },
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": 0,
+            "bind": {
+              "probeValue": true
+            },
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": 0,
+            "bind": [],
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": 0,
+            "bind": [],
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": 0,
+            "bind": [
+              true
+            ],
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": 0,
+            "bind": [
+              true
+            ],
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": "",
+            "bind": null,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": "",
+            "bind": null,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": "",
+            "bind": false,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": "",
+            "bind": false,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": "",
+            "bind": true,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": "",
+            "bind": true,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": "",
+            "bind": 0,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": "",
+            "bind": 0,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": "",
+            "bind": "",
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": "",
+            "bind": "",
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": "",
+            "bind": {
+              "probeValue": true
+            },
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": "",
+            "bind": {
+              "probeValue": true
+            },
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": "",
+            "bind": [],
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": "",
+            "bind": [],
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": "",
+            "bind": [
+              true
+            ],
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": "",
+            "bind": [
+              true
+            ],
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": null,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": null,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": false,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": false,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": true,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": true,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": 0,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": 0,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": "",
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": "",
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": {
+              "probeValue": true
+            },
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": {
+              "probeValue": true
+            },
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": [],
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": [],
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": [
+              true
+            ],
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": [
+              true
+            ],
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [],
+            "bind": null,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [],
+            "bind": null,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [],
+            "bind": false,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [],
+            "bind": false,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [],
+            "bind": true,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [],
+            "bind": true,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [],
+            "bind": 0,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [],
+            "bind": 0,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [],
+            "bind": "",
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [],
+            "bind": "",
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [],
+            "bind": {
+              "probeValue": true
+            },
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [],
+            "bind": {
+              "probeValue": true
+            },
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [],
+            "bind": [],
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [],
+            "bind": [],
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [],
+            "bind": [
+              true
+            ],
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [],
+            "bind": [
+              true
+            ],
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [
+              true
+            ],
+            "bind": null,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [
+              true
+            ],
+            "bind": null,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [
+              true
+            ],
+            "bind": false,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [
+              true
+            ],
+            "bind": false,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [
+              true
+            ],
+            "bind": true,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [
+              true
+            ],
+            "bind": true,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [
+              true
+            ],
+            "bind": 0,
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [
+              true
+            ],
+            "bind": 0,
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [
+              true
+            ],
+            "bind": "",
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [
+              true
+            ],
+            "bind": "",
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [
+              true
+            ],
+            "bind": {
+              "probeValue": true
+            },
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [
+              true
+            ],
+            "bind": {
+              "probeValue": true
+            },
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [
+              true
+            ],
+            "bind": [],
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [
+              true
+            ],
+            "bind": [],
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [
+              true
+            ],
+            "bind": [
+              true
+            ],
+            "op": {}
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [
+              true
+            ],
+            "bind": [
+              true
+            ],
+            "op": {}
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": null,
+            "bind": {},
+            "op": null
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": null,
+            "bind": {},
+            "op": null
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": null,
+            "bind": {},
+            "op": false
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": null,
+            "bind": {},
+            "op": false
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": null,
+            "bind": {},
+            "op": true
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": null,
+            "bind": {},
+            "op": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": null,
+            "bind": {},
+            "op": 0
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": null,
+            "bind": {},
+            "op": 0
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": null,
+            "bind": {},
+            "op": ""
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": null,
+            "bind": {},
+            "op": ""
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": null,
+            "bind": {},
+            "op": {
+              "probeValue": true
+            }
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": null,
+            "bind": {},
+            "op": {
+              "probeValue": true
+            }
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": null,
+            "bind": {},
+            "op": []
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": null,
+            "bind": {},
+            "op": []
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": null,
+            "bind": {},
+            "op": [
+              true
+            ]
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": null,
+            "bind": {},
+            "op": [
+              true
+            ]
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": null,
+            "bind": {},
+            "op": "const"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": null,
+            "bind": {},
+            "op": "const"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": null,
+            "bind": {},
+            "op": "match"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": null,
+            "bind": {},
+            "op": "match"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": false,
+            "bind": {},
+            "op": null
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": false,
+            "bind": {},
+            "op": null
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": false,
+            "bind": {},
+            "op": false
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": false,
+            "bind": {},
+            "op": false
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": false,
+            "bind": {},
+            "op": true
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": false,
+            "bind": {},
+            "op": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": false,
+            "bind": {},
+            "op": 0
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": false,
+            "bind": {},
+            "op": 0
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": false,
+            "bind": {},
+            "op": ""
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": false,
+            "bind": {},
+            "op": ""
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": false,
+            "bind": {},
+            "op": {
+              "probeValue": true
+            }
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": false,
+            "bind": {},
+            "op": {
+              "probeValue": true
+            }
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": false,
+            "bind": {},
+            "op": []
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": false,
+            "bind": {},
+            "op": []
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": false,
+            "bind": {},
+            "op": [
+              true
+            ]
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": false,
+            "bind": {},
+            "op": [
+              true
+            ]
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": false,
+            "bind": {},
+            "op": "const"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": false,
+            "bind": {},
+            "op": "const"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": false,
+            "bind": {},
+            "op": "match"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": false,
+            "bind": {},
+            "op": "match"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": true,
+            "bind": {},
+            "op": null
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": true,
+            "bind": {},
+            "op": null
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": true,
+            "bind": {},
+            "op": false
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": true,
+            "bind": {},
+            "op": false
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": true,
+            "bind": {},
+            "op": true
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": true,
+            "bind": {},
+            "op": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": true,
+            "bind": {},
+            "op": 0
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": true,
+            "bind": {},
+            "op": 0
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": true,
+            "bind": {},
+            "op": ""
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": true,
+            "bind": {},
+            "op": ""
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": true,
+            "bind": {},
+            "op": {
+              "probeValue": true
+            }
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": true,
+            "bind": {},
+            "op": {
+              "probeValue": true
+            }
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": true,
+            "bind": {},
+            "op": []
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": true,
+            "bind": {},
+            "op": []
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": true,
+            "bind": {},
+            "op": [
+              true
+            ]
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": true,
+            "bind": {},
+            "op": [
+              true
+            ]
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": true,
+            "bind": {},
+            "op": "const"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": true,
+            "bind": {},
+            "op": "const"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": true,
+            "bind": {},
+            "op": "match"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": true,
+            "bind": {},
+            "op": "match"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": 0,
+            "bind": {},
+            "op": null
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": 0,
+            "bind": {},
+            "op": null
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": 0,
+            "bind": {},
+            "op": false
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": 0,
+            "bind": {},
+            "op": false
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": 0,
+            "bind": {},
+            "op": true
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": 0,
+            "bind": {},
+            "op": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": 0,
+            "bind": {},
+            "op": 0
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": 0,
+            "bind": {},
+            "op": 0
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": 0,
+            "bind": {},
+            "op": ""
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": 0,
+            "bind": {},
+            "op": ""
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": 0,
+            "bind": {},
+            "op": {
+              "probeValue": true
+            }
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": 0,
+            "bind": {},
+            "op": {
+              "probeValue": true
+            }
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": 0,
+            "bind": {},
+            "op": []
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": 0,
+            "bind": {},
+            "op": []
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": 0,
+            "bind": {},
+            "op": [
+              true
+            ]
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": 0,
+            "bind": {},
+            "op": [
+              true
+            ]
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": 0,
+            "bind": {},
+            "op": "const"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": 0,
+            "bind": {},
+            "op": "const"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": 0,
+            "bind": {},
+            "op": "match"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": 0,
+            "bind": {},
+            "op": "match"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": "",
+            "bind": {},
+            "op": null
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": "",
+            "bind": {},
+            "op": null
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": "",
+            "bind": {},
+            "op": false
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": "",
+            "bind": {},
+            "op": false
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": "",
+            "bind": {},
+            "op": true
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": "",
+            "bind": {},
+            "op": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": "",
+            "bind": {},
+            "op": 0
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": "",
+            "bind": {},
+            "op": 0
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": "",
+            "bind": {},
+            "op": ""
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": "",
+            "bind": {},
+            "op": ""
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": "",
+            "bind": {},
+            "op": {
+              "probeValue": true
+            }
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": "",
+            "bind": {},
+            "op": {
+              "probeValue": true
+            }
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": "",
+            "bind": {},
+            "op": []
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": "",
+            "bind": {},
+            "op": []
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": "",
+            "bind": {},
+            "op": [
+              true
+            ]
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": "",
+            "bind": {},
+            "op": [
+              true
+            ]
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": "",
+            "bind": {},
+            "op": "const"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": "",
+            "bind": {},
+            "op": "const"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": "",
+            "bind": {},
+            "op": "match"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": "",
+            "bind": {},
+            "op": "match"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": {},
+            "op": null
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": {},
+            "op": null
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": {},
+            "op": false
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": {},
+            "op": false
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": {},
+            "op": true
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": {},
+            "op": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": {},
+            "op": 0
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": {},
+            "op": 0
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": {},
+            "op": ""
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": {},
+            "op": ""
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": {},
+            "op": {
+              "probeValue": true
+            }
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": {},
+            "op": {
+              "probeValue": true
+            }
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": {},
+            "op": []
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": {},
+            "op": []
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": {},
+            "op": [
+              true
+            ]
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": {},
+            "op": [
+              true
+            ]
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": {},
+            "op": "const"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": {},
+            "op": "const"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": {},
+            "op": "match"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {
+              "probeValue": true
+            },
+            "bind": {},
+            "op": "match"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [],
+            "bind": {},
+            "op": null
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [],
+            "bind": {},
+            "op": null
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [],
+            "bind": {},
+            "op": false
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [],
+            "bind": {},
+            "op": false
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [],
+            "bind": {},
+            "op": true
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [],
+            "bind": {},
+            "op": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [],
+            "bind": {},
+            "op": 0
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [],
+            "bind": {},
+            "op": 0
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [],
+            "bind": {},
+            "op": ""
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [],
+            "bind": {},
+            "op": ""
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [],
+            "bind": {},
+            "op": {
+              "probeValue": true
+            }
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [],
+            "bind": {},
+            "op": {
+              "probeValue": true
+            }
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [],
+            "bind": {},
+            "op": []
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [],
+            "bind": {},
+            "op": []
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [],
+            "bind": {},
+            "op": [
+              true
+            ]
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [],
+            "bind": {},
+            "op": [
+              true
+            ]
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [],
+            "bind": {},
+            "op": "const"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [],
+            "bind": {},
+            "op": "const"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [],
+            "bind": {},
+            "op": "match"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [],
+            "bind": {},
+            "op": "match"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [
+              true
+            ],
+            "bind": {},
+            "op": null
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [
+              true
+            ],
+            "bind": {},
+            "op": null
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [
+              true
+            ],
+            "bind": {},
+            "op": false
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [
+              true
+            ],
+            "bind": {},
+            "op": false
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [
+              true
+            ],
+            "bind": {},
+            "op": true
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [
+              true
+            ],
+            "bind": {},
+            "op": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [
+              true
+            ],
+            "bind": {},
+            "op": 0
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [
+              true
+            ],
+            "bind": {},
+            "op": 0
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [
+              true
+            ],
+            "bind": {},
+            "op": ""
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [
+              true
+            ],
+            "bind": {},
+            "op": ""
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [
+              true
+            ],
+            "bind": {},
+            "op": {
+              "probeValue": true
+            }
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [
+              true
+            ],
+            "bind": {},
+            "op": {
+              "probeValue": true
+            }
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [
+              true
+            ],
+            "bind": {},
+            "op": []
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [
+              true
+            ],
+            "bind": {},
+            "op": []
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [
+              true
+            ],
+            "bind": {},
+            "op": [
+              true
+            ]
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [
+              true
+            ],
+            "bind": {},
+            "op": [
+              true
+            ]
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [
+              true
+            ],
+            "bind": {},
+            "op": "const"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [
+              true
+            ],
+            "bind": {},
+            "op": "const"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": [
+              true
+            ],
+            "bind": {},
+            "op": "match"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": [
+              true
+            ],
+            "bind": {},
+            "op": "match"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": null,
+            "op": null
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": null,
+            "op": null
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": null,
+            "op": false
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": null,
+            "op": false
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": null,
+            "op": true
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": null,
+            "op": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": null,
+            "op": 0
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": null,
+            "op": 0
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": null,
+            "op": ""
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": null,
+            "op": ""
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": null,
+            "op": {
+              "probeValue": true
+            }
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": null,
+            "op": {
+              "probeValue": true
+            }
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": null,
+            "op": []
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": null,
+            "op": []
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": null,
+            "op": [
+              true
+            ]
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": null,
+            "op": [
+              true
+            ]
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": null,
+            "op": "const"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": null,
+            "op": "const"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": null,
+            "op": "match"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": null,
+            "op": "match"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": false,
+            "op": null
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": false,
+            "op": null
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": false,
+            "op": false
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": false,
+            "op": false
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": false,
+            "op": true
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": false,
+            "op": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": false,
+            "op": 0
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": false,
+            "op": 0
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": false,
+            "op": ""
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": false,
+            "op": ""
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": false,
+            "op": {
+              "probeValue": true
+            }
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": false,
+            "op": {
+              "probeValue": true
+            }
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": false,
+            "op": []
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": false,
+            "op": []
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": false,
+            "op": [
+              true
+            ]
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": false,
+            "op": [
+              true
+            ]
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": false,
+            "op": "const"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": false,
+            "op": "const"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": false,
+            "op": "match"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": false,
+            "op": "match"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": true,
+            "op": null
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": true,
+            "op": null
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": true,
+            "op": false
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": true,
+            "op": false
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": true,
+            "op": true
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": true,
+            "op": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": true,
+            "op": 0
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": true,
+            "op": 0
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": true,
+            "op": ""
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": true,
+            "op": ""
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": true,
+            "op": {
+              "probeValue": true
+            }
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": true,
+            "op": {
+              "probeValue": true
+            }
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": true,
+            "op": []
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": true,
+            "op": []
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": true,
+            "op": [
+              true
+            ]
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": true,
+            "op": [
+              true
+            ]
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": true,
+            "op": "const"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": true,
+            "op": "const"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": true,
+            "op": "match"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": true,
+            "op": "match"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": 0,
+            "op": null
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": 0,
+            "op": null
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": 0,
+            "op": false
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": 0,
+            "op": false
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": 0,
+            "op": true
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": 0,
+            "op": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": 0,
+            "op": 0
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": 0,
+            "op": 0
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": 0,
+            "op": ""
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": 0,
+            "op": ""
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": 0,
+            "op": {
+              "probeValue": true
+            }
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": 0,
+            "op": {
+              "probeValue": true
+            }
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": 0,
+            "op": []
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": 0,
+            "op": []
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": 0,
+            "op": [
+              true
+            ]
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": 0,
+            "op": [
+              true
+            ]
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": 0,
+            "op": "const"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": 0,
+            "op": "const"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": 0,
+            "op": "match"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": 0,
+            "op": "match"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": "",
+            "op": null
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": "",
+            "op": null
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": "",
+            "op": false
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": "",
+            "op": false
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": "",
+            "op": true
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": "",
+            "op": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": "",
+            "op": 0
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": "",
+            "op": 0
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": "",
+            "op": ""
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": "",
+            "op": ""
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": "",
+            "op": {
+              "probeValue": true
+            }
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": "",
+            "op": {
+              "probeValue": true
+            }
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": "",
+            "op": []
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": "",
+            "op": []
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": "",
+            "op": [
+              true
+            ]
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": "",
+            "op": [
+              true
+            ]
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": "",
+            "op": "const"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": "",
+            "op": "const"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": "",
+            "op": "match"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": "",
+            "op": "match"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": {
+              "probeValue": true
+            },
+            "op": null
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": {
+              "probeValue": true
+            },
+            "op": null
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": {
+              "probeValue": true
+            },
+            "op": false
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": {
+              "probeValue": true
+            },
+            "op": false
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": {
+              "probeValue": true
+            },
+            "op": true
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": {
+              "probeValue": true
+            },
+            "op": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": {
+              "probeValue": true
+            },
+            "op": 0
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": {
+              "probeValue": true
+            },
+            "op": 0
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": {
+              "probeValue": true
+            },
+            "op": ""
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": {
+              "probeValue": true
+            },
+            "op": ""
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": {
+              "probeValue": true
+            },
+            "op": {
+              "probeValue": true
+            }
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": {
+              "probeValue": true
+            },
+            "op": {
+              "probeValue": true
+            }
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": {
+              "probeValue": true
+            },
+            "op": []
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": {
+              "probeValue": true
+            },
+            "op": []
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": {
+              "probeValue": true
+            },
+            "op": [
+              true
+            ]
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": {
+              "probeValue": true
+            },
+            "op": [
+              true
+            ]
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": {
+              "probeValue": true
+            },
+            "op": "const"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": {
+              "probeValue": true
+            },
+            "op": "const"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": {
+              "probeValue": true
+            },
+            "op": "match"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": {
+              "probeValue": true
+            },
+            "op": "match"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": [],
+            "op": null
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": [],
+            "op": null
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": [],
+            "op": false
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": [],
+            "op": false
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": [],
+            "op": true
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": [],
+            "op": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": [],
+            "op": 0
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": [],
+            "op": 0
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": [],
+            "op": ""
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": [],
+            "op": ""
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": [],
+            "op": {
+              "probeValue": true
+            }
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": [],
+            "op": {
+              "probeValue": true
+            }
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": [],
+            "op": []
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": [],
+            "op": []
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": [],
+            "op": [
+              true
+            ]
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": [],
+            "op": [
+              true
+            ]
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": [],
+            "op": "const"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": [],
+            "op": "const"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": [],
+            "op": "match"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": [],
+            "op": "match"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": [
+              true
+            ],
+            "op": null
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": [
+              true
+            ],
+            "op": null
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": [
+              true
+            ],
+            "op": false
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": [
+              true
+            ],
+            "op": false
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": [
+              true
+            ],
+            "op": true
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": [
+              true
+            ],
+            "op": true
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": [
+              true
+            ],
+            "op": 0
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": [
+              true
+            ],
+            "op": 0
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": [
+              true
+            ],
+            "op": ""
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": [
+              true
+            ],
+            "op": ""
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": [
+              true
+            ],
+            "op": {
+              "probeValue": true
+            }
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": [
+              true
+            ],
+            "op": {
+              "probeValue": true
+            }
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": [
+              true
+            ],
+            "op": []
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": [
+              true
+            ],
+            "op": []
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": [
+              true
+            ],
+            "op": [
+              true
+            ]
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": [
+              true
+            ],
+            "op": [
+              true
+            ]
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": [
+              true
+            ],
+            "op": "const"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": [
+              true
+            ],
+            "op": "const"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "$hole": {},
+            "bind": [
+              true
+            ],
+            "op": "match"
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "probeChild": {
+            "$hole": {},
+            "bind": [
+              true
+            ],
+            "op": "match"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    }
+  ],
+  "actualIndependentOriginalRustcHostCases": [],
+  "actualOriginalRustFunctionCompiledWithSerdeJson": true,
+  "scope": "Actual original Control recursive binding-scope analysis across nested JSON arrays/maps, explicit source early returns and finite iterator predicates. No explicit output or owner-supplied inputs. Independent actual original source comparison establishes host parity, not intended correctness."
+}

@@ -1,0 +1,1789 @@
+{
+  "actualReviewedRaster": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde",
+  "sourceLatticesAssessed": 4,
+  "nativeResults": [
+    {
+      "sourceFactWitness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_glyph_lattice:4bd87c2aacb89ad80cff696738b713ca5e99821235be6e182d1aca580bebfd10",
+      "candidate": {
+        "externalModel": false,
+        "lexicalContextOnly": true,
+        "observedTextEstablished": false,
+        "schema": "asterion.control.visual-ocr-lexical-hypothesis/1",
+        "sourcePixelAlternativesOnly": true,
+        "wordHypotheses": [
+          {
+            "admittedGlyphsChanged": false,
+            "glyphCount": 10,
+            "missingGlyphsReconstructed": false,
+            "rankedWordCandidates": [
+              {
+                "candidateTextVerified": false,
+                "originalContextScore": 0,
+                "originalGlyphWitnesses": [
+                  {
+                    "bounds": [
+                      40,
+                      24,
+                      73,
+                      50
+                    ],
+                    "label": "W",
+                    "originalDistance": 0.0022877833349906253,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      75,
+                      24,
+                      99,
+                      50
+                    ],
+                    "label": "O",
+                    "originalDistance": 0.018439196856206465,
+                    "originallyAdmitted": false
+                  },
+                  {
+                    "bounds": [
+                      104,
+                      24,
+                      123,
+                      50
+                    ],
+                    "label": "R",
+                    "originalDistance": 0.011440405208406078,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      126,
+                      24,
+                      145,
+                      50
+                    ],
+                    "label": "K",
+                    "originalDistance": 0.007896800330387888,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      155,
+                      24,
+                      172,
+                      50
+                    ],
+                    "label": "S",
+                    "originalDistance": 0.0016978155727414151,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      177,
+                      24,
+                      197,
+                      50
+                    ],
+                    "label": "U",
+                    "originalDistance": 0.007286354849101145,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      203,
+                      24,
+                      230,
+                      50
+                    ],
+                    "label": "M",
+                    "originalDistance": 0.011323621329973355,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      236,
+                      24,
+                      263,
+                      50
+                    ],
+                    "label": "M",
+                    "originalDistance": 0.011323621329973355,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      266,
+                      24,
+                      289,
+                      50
+                    ],
+                    "label": "A",
+                    "originalDistance": 0.0014994784217297146,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      292,
+                      24,
+                      332,
+                      50
+                    ],
+                    "label": "W",
+                    "originalDistance": 0.1521194678684972,
+                    "originallyAdmitted": false
+                  }
+                ],
+                "originalLexicalFileSha256": null,
+                "originalLexicalSense": null,
+                "originalLexicalSourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+                "originalLexicalSupport": false,
+                "relativeObservedPixelCost": 0.0,
+                "wordCandidate": "WORKSUMMAW"
+              },
+              {
+                "candidateTextVerified": false,
+                "originalContextScore": 0,
+                "originalGlyphWitnesses": [
+                  {
+                    "bounds": [
+                      40,
+                      24,
+                      73,
+                      50
+                    ],
+                    "label": "W",
+                    "originalDistance": 0.0022877833349906253,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      75,
+                      24,
+                      99,
+                      50
+                    ],
+                    "label": "0",
+                    "originalDistance": 0.03048080230691394,
+                    "originallyAdmitted": false
+                  },
+                  {
+                    "bounds": [
+                      104,
+                      24,
+                      123,
+                      50
+                    ],
+                    "label": "R",
+                    "originalDistance": 0.011440405208406078,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      126,
+                      24,
+                      145,
+                      50
+                    ],
+                    "label": "K",
+                    "originalDistance": 0.007896800330387888,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      155,
+                      24,
+                      172,
+                      50
+                    ],
+                    "label": "S",
+                    "originalDistance": 0.0016978155727414151,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      177,
+                      24,
+                      197,
+                      50
+                    ],
+                    "label": "U",
+                    "originalDistance": 0.007286354849101145,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      203,
+                      24,
+                      230,
+                      50
+                    ],
+                    "label": "M",
+                    "originalDistance": 0.011323621329973355,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      236,
+                      24,
+                      263,
+                      50
+                    ],
+                    "label": "M",
+                    "originalDistance": 0.011323621329973355,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      266,
+                      24,
+                      289,
+                      50
+                    ],
+                    "label": "A",
+                    "originalDistance": 0.0014994784217297146,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      292,
+                      24,
+                      332,
+                      50
+                    ],
+                    "label": "W",
+                    "originalDistance": 0.1521194678684972,
+                    "originallyAdmitted": false
+                  }
+                ],
+                "originalLexicalFileSha256": null,
+                "originalLexicalSense": null,
+                "originalLexicalSourceRoot": null,
+                "originalLexicalSupport": false,
+                "relativeObservedPixelCost": 0.012041605450707475,
+                "wordCandidate": "W0RKSUMMAW"
+              },
+              {
+                "candidateTextVerified": false,
+                "originalContextScore": 0,
+                "originalGlyphWitnesses": [
+                  {
+                    "bounds": [
+                      40,
+                      24,
+                      73,
+                      50
+                    ],
+                    "label": "W",
+                    "originalDistance": 0.0022877833349906253,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      75,
+                      24,
+                      99,
+                      50
+                    ],
+                    "label": "D",
+                    "originalDistance": 0.059208524823061257,
+                    "originallyAdmitted": false
+                  },
+                  {
+                    "bounds": [
+                      104,
+                      24,
+                      123,
+                      50
+                    ],
+                    "label": "R",
+                    "originalDistance": 0.011440405208406078,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      126,
+                      24,
+                      145,
+                      50
+                    ],
+                    "label": "K",
+                    "originalDistance": 0.007896800330387888,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      155,
+                      24,
+                      172,
+                      50
+                    ],
+                    "label": "S",
+                    "originalDistance": 0.0016978155727414151,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      177,
+                      24,
+                      197,
+                      50
+                    ],
+                    "label": "U",
+                    "originalDistance": 0.007286354849101145,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      203,
+                      24,
+                      230,
+                      50
+                    ],
+                    "label": "M",
+                    "originalDistance": 0.011323621329973355,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      236,
+                      24,
+                      263,
+                      50
+                    ],
+                    "label": "M",
+                    "originalDistance": 0.011323621329973355,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      266,
+                      24,
+                      289,
+                      50
+                    ],
+                    "label": "A",
+                    "originalDistance": 0.0014994784217297146,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      292,
+                      24,
+                      332,
+                      50
+                    ],
+                    "label": "W",
+                    "originalDistance": 0.1521194678684972,
+                    "originallyAdmitted": false
+                  }
+                ],
+                "originalLexicalFileSha256": null,
+                "originalLexicalSense": null,
+                "originalLexicalSourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+                "originalLexicalSupport": false,
+                "relativeObservedPixelCost": 0.04076932796685479,
+                "wordCandidate": "WDRKSUMMAW"
+              },
+              {
+                "candidateTextVerified": false,
+                "originalContextScore": 0,
+                "originalGlyphWitnesses": [
+                  {
+                    "bounds": [
+                      40,
+                      24,
+                      73,
+                      50
+                    ],
+                    "label": "W",
+                    "originalDistance": 0.0022877833349906253,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      75,
+                      24,
+                      99,
+                      50
+                    ],
+                    "label": "O",
+                    "originalDistance": 0.018439196856206465,
+                    "originallyAdmitted": false
+                  },
+                  {
+                    "bounds": [
+                      104,
+                      24,
+                      123,
+                      50
+                    ],
+                    "label": "R",
+                    "originalDistance": 0.011440405208406078,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      126,
+                      24,
+                      145,
+                      50
+                    ],
+                    "label": "K",
+                    "originalDistance": 0.007896800330387888,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      155,
+                      24,
+                      172,
+                      50
+                    ],
+                    "label": "S",
+                    "originalDistance": 0.0016978155727414151,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      177,
+                      24,
+                      197,
+                      50
+                    ],
+                    "label": "U",
+                    "originalDistance": 0.007286354849101145,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      203,
+                      24,
+                      230,
+                      50
+                    ],
+                    "label": "M",
+                    "originalDistance": 0.011323621329973355,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      236,
+                      24,
+                      263,
+                      50
+                    ],
+                    "label": "M",
+                    "originalDistance": 0.011323621329973355,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      266,
+                      24,
+                      289,
+                      50
+                    ],
+                    "label": "A",
+                    "originalDistance": 0.0014994784217297146,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      292,
+                      24,
+                      332,
+                      50
+                    ],
+                    "label": "U",
+                    "originalDistance": 0.20918361520192957,
+                    "originallyAdmitted": false
+                  }
+                ],
+                "originalLexicalFileSha256": null,
+                "originalLexicalSense": null,
+                "originalLexicalSourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+                "originalLexicalSupport": false,
+                "relativeObservedPixelCost": 0.057064147333432375,
+                "wordCandidate": "WORKSUMMAU"
+              },
+              {
+                "candidateTextVerified": false,
+                "originalContextScore": 0,
+                "originalGlyphWitnesses": [
+                  {
+                    "bounds": [
+                      40,
+                      24,
+                      73,
+                      50
+                    ],
+                    "label": "W",
+                    "originalDistance": 0.0022877833349906253,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      75,
+                      24,
+                      99,
+                      50
+                    ],
+                    "label": "O",
+                    "originalDistance": 0.018439196856206465,
+                    "originallyAdmitted": false
+                  },
+                  {
+                    "bounds": [
+                      104,
+                      24,
+                      123,
+                      50
+                    ],
+                    "label": "R",
+                    "originalDistance": 0.011440405208406078,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      126,
+                      24,
+                      145,
+                      50
+                    ],
+                    "label": "K",
+                    "originalDistance": 0.007896800330387888,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      155,
+                      24,
+                      172,
+                      50
+                    ],
+                    "label": "S",
+                    "originalDistance": 0.0016978155727414151,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      177,
+                      24,
+                      197,
+                      50
+                    ],
+                    "label": "U",
+                    "originalDistance": 0.007286354849101145,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      203,
+                      24,
+                      230,
+                      50
+                    ],
+                    "label": "M",
+                    "originalDistance": 0.011323621329973355,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      236,
+                      24,
+                      263,
+                      50
+                    ],
+                    "label": "M",
+                    "originalDistance": 0.011323621329973355,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      266,
+                      24,
+                      289,
+                      50
+                    ],
+                    "label": "A",
+                    "originalDistance": 0.0014994784217297146,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      292,
+                      24,
+                      332,
+                      50
+                    ],
+                    "label": "A",
+                    "originalDistance": 0.21789782072414327,
+                    "originallyAdmitted": false
+                  }
+                ],
+                "originalLexicalFileSha256": null,
+                "originalLexicalSense": null,
+                "originalLexicalSourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+                "originalLexicalSupport": false,
+                "relativeObservedPixelCost": 0.06577835285564607,
+                "wordCandidate": "WORKSUMMAA"
+              },
+              {
+                "candidateTextVerified": false,
+                "originalContextScore": 0,
+                "originalGlyphWitnesses": [
+                  {
+                    "bounds": [
+                      40,
+                      24,
+                      73,
+                      50
+                    ],
+                    "label": "W",
+                    "originalDistance": 0.0022877833349906253,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      75,
+                      24,
+                      99,
+                      50
+                    ],
+                    "label": "0",
+                    "originalDistance": 0.03048080230691394,
+                    "originallyAdmitted": false
+                  },
+                  {
+                    "bounds": [
+                      104,
+                      24,
+                      123,
+                      50
+                    ],
+                    "label": "R",
+                    "originalDistance": 0.011440405208406078,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      126,
+                      24,
+                      145,
+                      50
+                    ],
+                    "label": "K",
+                    "originalDistance": 0.007896800330387888,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      155,
+                      24,
+                      172,
+                      50
+                    ],
+                    "label": "S",
+                    "originalDistance": 0.0016978155727414151,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      177,
+                      24,
+                      197,
+                      50
+                    ],
+                    "label": "U",
+                    "originalDistance": 0.007286354849101145,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      203,
+                      24,
+                      230,
+                      50
+                    ],
+                    "label": "M",
+                    "originalDistance": 0.011323621329973355,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      236,
+                      24,
+                      263,
+                      50
+                    ],
+                    "label": "M",
+                    "originalDistance": 0.011323621329973355,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      266,
+                      24,
+                      289,
+                      50
+                    ],
+                    "label": "A",
+                    "originalDistance": 0.0014994784217297146,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      292,
+                      24,
+                      332,
+                      50
+                    ],
+                    "label": "U",
+                    "originalDistance": 0.20918361520192957,
+                    "originallyAdmitted": false
+                  }
+                ],
+                "originalLexicalFileSha256": null,
+                "originalLexicalSense": null,
+                "originalLexicalSourceRoot": null,
+                "originalLexicalSupport": false,
+                "relativeObservedPixelCost": 0.06910575278413986,
+                "wordCandidate": "W0RKSUMMAU"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "sourceFactWitness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_glyph_lattice:1558896a81fc01c4e99c721cd38580cbb0040999951da1985334db6dca930ea9",
+      "candidate": {
+        "externalModel": false,
+        "lexicalContextOnly": true,
+        "observedTextEstablished": false,
+        "schema": "asterion.control.visual-ocr-lexical-hypothesis/1",
+        "sourcePixelAlternativesOnly": true,
+        "wordHypotheses": [
+          {
+            "admittedGlyphsChanged": false,
+            "glyphCount": 4,
+            "missingGlyphsReconstructed": false,
+            "rankedWordCandidates": [
+              {
+                "candidateTextVerified": false,
+                "originalContextScore": 0,
+                "originalGlyphWitnesses": [
+                  {
+                    "bounds": [
+                      353,
+                      89,
+                      374,
+                      115
+                    ],
+                    "label": "D",
+                    "originalDistance": 0.008636593201828026,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      378,
+                      89,
+                      402,
+                      115
+                    ],
+                    "label": "O",
+                    "originalDistance": 0.018439196856206465,
+                    "originallyAdmitted": false
+                  },
+                  {
+                    "bounds": [
+                      407,
+                      89,
+                      428,
+                      115
+                    ],
+                    "label": "N",
+                    "originalDistance": 0.01320729150960985,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      434,
+                      89,
+                      449,
+                      115
+                    ],
+                    "label": "E",
+                    "originalDistance": 0.012130317710286533,
+                    "originallyAdmitted": true
+                  }
+                ],
+                "originalLexicalFileSha256": "a9938ff8d2b6e059ae00d80a7d09b2181945a17a410265712efd7da72d436139",
+                "originalLexicalSense": "do%2:41:01::",
+                "originalLexicalSourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+                "originalLexicalSupport": true,
+                "relativeObservedPixelCost": 0.0,
+                "wordCandidate": "DONE"
+              },
+              {
+                "candidateTextVerified": false,
+                "originalContextScore": 0,
+                "originalGlyphWitnesses": [
+                  {
+                    "bounds": [
+                      353,
+                      89,
+                      374,
+                      115
+                    ],
+                    "label": "D",
+                    "originalDistance": 0.008636593201828026,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      378,
+                      89,
+                      402,
+                      115
+                    ],
+                    "label": "0",
+                    "originalDistance": 0.03048080230691394,
+                    "originallyAdmitted": false
+                  },
+                  {
+                    "bounds": [
+                      407,
+                      89,
+                      428,
+                      115
+                    ],
+                    "label": "N",
+                    "originalDistance": 0.01320729150960985,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      434,
+                      89,
+                      449,
+                      115
+                    ],
+                    "label": "E",
+                    "originalDistance": 0.012130317710286533,
+                    "originallyAdmitted": true
+                  }
+                ],
+                "originalLexicalFileSha256": null,
+                "originalLexicalSense": null,
+                "originalLexicalSourceRoot": null,
+                "originalLexicalSupport": false,
+                "relativeObservedPixelCost": 0.012041605450707475,
+                "wordCandidate": "D0NE"
+              },
+              {
+                "candidateTextVerified": false,
+                "originalContextScore": 0,
+                "originalGlyphWitnesses": [
+                  {
+                    "bounds": [
+                      353,
+                      89,
+                      374,
+                      115
+                    ],
+                    "label": "D",
+                    "originalDistance": 0.008636593201828026,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      378,
+                      89,
+                      402,
+                      115
+                    ],
+                    "label": "D",
+                    "originalDistance": 0.059208524823061257,
+                    "originallyAdmitted": false
+                  },
+                  {
+                    "bounds": [
+                      407,
+                      89,
+                      428,
+                      115
+                    ],
+                    "label": "N",
+                    "originalDistance": 0.01320729150960985,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      434,
+                      89,
+                      449,
+                      115
+                    ],
+                    "label": "E",
+                    "originalDistance": 0.012130317710286533,
+                    "originallyAdmitted": true
+                  }
+                ],
+                "originalLexicalFileSha256": null,
+                "originalLexicalSense": null,
+                "originalLexicalSourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+                "originalLexicalSupport": false,
+                "relativeObservedPixelCost": 0.04076932796685479,
+                "wordCandidate": "DDNE"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "sourceFactWitness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_glyph_lattice:44d97061afd096ccacda8f68a052fd8e93f89d5bbf078d63250f07d90429cbeb",
+      "candidate": {
+        "externalModel": false,
+        "lexicalContextOnly": true,
+        "observedTextEstablished": false,
+        "schema": "asterion.control.visual-ocr-lexical-hypothesis/1",
+        "sourcePixelAlternativesOnly": true,
+        "wordHypotheses": [
+          {
+            "admittedGlyphsChanged": false,
+            "glyphCount": 4,
+            "missingGlyphsReconstructed": false,
+            "rankedWordCandidates": [
+              {
+                "candidateTextVerified": false,
+                "originalContextScore": 4,
+                "originalGlyphWitnesses": [
+                  {
+                    "bounds": [
+                      607,
+                      89,
+                      631,
+                      115
+                    ],
+                    "label": "O",
+                    "originalDistance": 0.018439196856206465,
+                    "originallyAdmitted": false
+                  },
+                  {
+                    "bounds": [
+                      636,
+                      89,
+                      653,
+                      115
+                    ],
+                    "label": "P",
+                    "originalDistance": 0.008730063827127753,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      658,
+                      89,
+                      673,
+                      115
+                    ],
+                    "label": "E",
+                    "originalDistance": 0.012130317710286533,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      678,
+                      89,
+                      699,
+                      115
+                    ],
+                    "label": "N",
+                    "originalDistance": 0.01320729150960985,
+                    "originallyAdmitted": true
+                  }
+                ],
+                "originalLexicalFileSha256": "fcbf379a7f1c88f0774b2b92153aa95244185a889920b2c6aa7c64c73e6667f0",
+                "originalLexicalSense": "open%1:15:02::",
+                "originalLexicalSourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+                "originalLexicalSupport": true,
+                "relativeObservedPixelCost": 0.0,
+                "wordCandidate": "OPEN"
+              },
+              {
+                "candidateTextVerified": false,
+                "originalContextScore": 0,
+                "originalGlyphWitnesses": [
+                  {
+                    "bounds": [
+                      607,
+                      89,
+                      631,
+                      115
+                    ],
+                    "label": "0",
+                    "originalDistance": 0.03048080230691394,
+                    "originallyAdmitted": false
+                  },
+                  {
+                    "bounds": [
+                      636,
+                      89,
+                      653,
+                      115
+                    ],
+                    "label": "P",
+                    "originalDistance": 0.008730063827127753,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      658,
+                      89,
+                      673,
+                      115
+                    ],
+                    "label": "E",
+                    "originalDistance": 0.012130317710286533,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      678,
+                      89,
+                      699,
+                      115
+                    ],
+                    "label": "N",
+                    "originalDistance": 0.01320729150960985,
+                    "originallyAdmitted": true
+                  }
+                ],
+                "originalLexicalFileSha256": null,
+                "originalLexicalSense": null,
+                "originalLexicalSourceRoot": null,
+                "originalLexicalSupport": false,
+                "relativeObservedPixelCost": 0.012041605450707475,
+                "wordCandidate": "0PEN"
+              },
+              {
+                "candidateTextVerified": false,
+                "originalContextScore": 0,
+                "originalGlyphWitnesses": [
+                  {
+                    "bounds": [
+                      607,
+                      89,
+                      631,
+                      115
+                    ],
+                    "label": "D",
+                    "originalDistance": 0.059208524823061257,
+                    "originallyAdmitted": false
+                  },
+                  {
+                    "bounds": [
+                      636,
+                      89,
+                      653,
+                      115
+                    ],
+                    "label": "P",
+                    "originalDistance": 0.008730063827127753,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      658,
+                      89,
+                      673,
+                      115
+                    ],
+                    "label": "E",
+                    "originalDistance": 0.012130317710286533,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      678,
+                      89,
+                      699,
+                      115
+                    ],
+                    "label": "N",
+                    "originalDistance": 0.01320729150960985,
+                    "originallyAdmitted": true
+                  }
+                ],
+                "originalLexicalFileSha256": null,
+                "originalLexicalSense": null,
+                "originalLexicalSourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+                "originalLexicalSupport": false,
+                "relativeObservedPixelCost": 0.04076932796685479,
+                "wordCandidate": "DPEN"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "sourceFactWitness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_glyph_lattice:6311cf8533b459a9fd15b5180d86370c1c0da87d893ba6502a99599b5c3c83c2",
+      "candidate": {
+        "externalModel": false,
+        "lexicalContextOnly": true,
+        "observedTextEstablished": false,
+        "schema": "asterion.control.visual-ocr-lexical-hypothesis/1",
+        "sourcePixelAlternativesOnly": true,
+        "wordHypotheses": [
+          {
+            "admittedGlyphsChanged": false,
+            "glyphCount": 5,
+            "missingGlyphsReconstructed": false,
+            "rankedWordCandidates": [
+              {
+                "candidateTextVerified": false,
+                "originalContextScore": 4,
+                "originalGlyphWitnesses": [
+                  {
+                    "bounds": [
+                      871,
+                      89,
+                      888,
+                      115
+                    ],
+                    "label": "S",
+                    "originalDistance": 0.0016978155727414151,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      892,
+                      89,
+                      912,
+                      115
+                    ],
+                    "label": "C",
+                    "originalDistance": 0.011329514914701884,
+                    "originallyAdmitted": false
+                  },
+                  {
+                    "bounds": [
+                      915,
+                      89,
+                      939,
+                      115
+                    ],
+                    "label": "O",
+                    "originalDistance": 0.018439196856206465,
+                    "originallyAdmitted": false
+                  },
+                  {
+                    "bounds": [
+                      944,
+                      89,
+                      963,
+                      115
+                    ],
+                    "label": "R",
+                    "originalDistance": 0.011440405208406078,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      966,
+                      89,
+                      981,
+                      115
+                    ],
+                    "label": "E",
+                    "originalDistance": 0.012130317710286533,
+                    "originallyAdmitted": true
+                  }
+                ],
+                "originalLexicalFileSha256": "c99501958b598b3e5ba849953c823a3def83f64db8b5e9ff7d61abe17a3d479f",
+                "originalLexicalSense": "score%2:35:00::",
+                "originalLexicalSourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+                "originalLexicalSupport": true,
+                "relativeObservedPixelCost": 0.0,
+                "wordCandidate": "SCORE"
+              },
+              {
+                "candidateTextVerified": false,
+                "originalContextScore": 0,
+                "originalGlyphWitnesses": [
+                  {
+                    "bounds": [
+                      871,
+                      89,
+                      888,
+                      115
+                    ],
+                    "label": "S",
+                    "originalDistance": 0.0016978155727414151,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      892,
+                      89,
+                      912,
+                      115
+                    ],
+                    "label": "C",
+                    "originalDistance": 0.011329514914701884,
+                    "originallyAdmitted": false
+                  },
+                  {
+                    "bounds": [
+                      915,
+                      89,
+                      939,
+                      115
+                    ],
+                    "label": "0",
+                    "originalDistance": 0.03048080230691394,
+                    "originallyAdmitted": false
+                  },
+                  {
+                    "bounds": [
+                      944,
+                      89,
+                      963,
+                      115
+                    ],
+                    "label": "R",
+                    "originalDistance": 0.011440405208406078,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      966,
+                      89,
+                      981,
+                      115
+                    ],
+                    "label": "E",
+                    "originalDistance": 0.012130317710286533,
+                    "originallyAdmitted": true
+                  }
+                ],
+                "originalLexicalFileSha256": null,
+                "originalLexicalSense": null,
+                "originalLexicalSourceRoot": null,
+                "originalLexicalSupport": false,
+                "relativeObservedPixelCost": 0.012041605450707475,
+                "wordCandidate": "SC0RE"
+              },
+              {
+                "candidateTextVerified": false,
+                "originalContextScore": 0,
+                "originalGlyphWitnesses": [
+                  {
+                    "bounds": [
+                      871,
+                      89,
+                      888,
+                      115
+                    ],
+                    "label": "S",
+                    "originalDistance": 0.0016978155727414151,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      892,
+                      89,
+                      912,
+                      115
+                    ],
+                    "label": "C",
+                    "originalDistance": 0.011329514914701884,
+                    "originallyAdmitted": false
+                  },
+                  {
+                    "bounds": [
+                      915,
+                      89,
+                      939,
+                      115
+                    ],
+                    "label": "D",
+                    "originalDistance": 0.059208524823061257,
+                    "originallyAdmitted": false
+                  },
+                  {
+                    "bounds": [
+                      944,
+                      89,
+                      963,
+                      115
+                    ],
+                    "label": "R",
+                    "originalDistance": 0.011440405208406078,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      966,
+                      89,
+                      981,
+                      115
+                    ],
+                    "label": "E",
+                    "originalDistance": 0.012130317710286533,
+                    "originallyAdmitted": true
+                  }
+                ],
+                "originalLexicalFileSha256": null,
+                "originalLexicalSense": null,
+                "originalLexicalSourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+                "originalLexicalSupport": false,
+                "relativeObservedPixelCost": 0.04076932796685479,
+                "wordCandidate": "SCDRE"
+              },
+              {
+                "candidateTextVerified": false,
+                "originalContextScore": 0,
+                "originalGlyphWitnesses": [
+                  {
+                    "bounds": [
+                      871,
+                      89,
+                      888,
+                      115
+                    ],
+                    "label": "S",
+                    "originalDistance": 0.0016978155727414151,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      892,
+                      89,
+                      912,
+                      115
+                    ],
+                    "label": "G",
+                    "originalDistance": 0.06322163892790669,
+                    "originallyAdmitted": false
+                  },
+                  {
+                    "bounds": [
+                      915,
+                      89,
+                      939,
+                      115
+                    ],
+                    "label": "O",
+                    "originalDistance": 0.018439196856206465,
+                    "originallyAdmitted": false
+                  },
+                  {
+                    "bounds": [
+                      944,
+                      89,
+                      963,
+                      115
+                    ],
+                    "label": "R",
+                    "originalDistance": 0.011440405208406078,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      966,
+                      89,
+                      981,
+                      115
+                    ],
+                    "label": "E",
+                    "originalDistance": 0.012130317710286533,
+                    "originallyAdmitted": true
+                  }
+                ],
+                "originalLexicalFileSha256": null,
+                "originalLexicalSense": null,
+                "originalLexicalSourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+                "originalLexicalSupport": false,
+                "relativeObservedPixelCost": 0.05189212401320481,
+                "wordCandidate": "SGORE"
+              },
+              {
+                "candidateTextVerified": false,
+                "originalContextScore": 0,
+                "originalGlyphWitnesses": [
+                  {
+                    "bounds": [
+                      871,
+                      89,
+                      888,
+                      115
+                    ],
+                    "label": "S",
+                    "originalDistance": 0.0016978155727414151,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      892,
+                      89,
+                      912,
+                      115
+                    ],
+                    "label": "G",
+                    "originalDistance": 0.06322163892790669,
+                    "originallyAdmitted": false
+                  },
+                  {
+                    "bounds": [
+                      915,
+                      89,
+                      939,
+                      115
+                    ],
+                    "label": "0",
+                    "originalDistance": 0.03048080230691394,
+                    "originallyAdmitted": false
+                  },
+                  {
+                    "bounds": [
+                      944,
+                      89,
+                      963,
+                      115
+                    ],
+                    "label": "R",
+                    "originalDistance": 0.011440405208406078,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      966,
+                      89,
+                      981,
+                      115
+                    ],
+                    "label": "E",
+                    "originalDistance": 0.012130317710286533,
+                    "originallyAdmitted": true
+                  }
+                ],
+                "originalLexicalFileSha256": null,
+                "originalLexicalSense": null,
+                "originalLexicalSourceRoot": null,
+                "originalLexicalSupport": false,
+                "relativeObservedPixelCost": 0.06393372946391229,
+                "wordCandidate": "SG0RE"
+              },
+              {
+                "candidateTextVerified": false,
+                "originalContextScore": 0,
+                "originalGlyphWitnesses": [
+                  {
+                    "bounds": [
+                      871,
+                      89,
+                      888,
+                      115
+                    ],
+                    "label": "S",
+                    "originalDistance": 0.0016978155727414151,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      892,
+                      89,
+                      912,
+                      115
+                    ],
+                    "label": "O",
+                    "originalDistance": 0.10063332758853032,
+                    "originallyAdmitted": false
+                  },
+                  {
+                    "bounds": [
+                      915,
+                      89,
+                      939,
+                      115
+                    ],
+                    "label": "O",
+                    "originalDistance": 0.018439196856206465,
+                    "originallyAdmitted": false
+                  },
+                  {
+                    "bounds": [
+                      944,
+                      89,
+                      963,
+                      115
+                    ],
+                    "label": "R",
+                    "originalDistance": 0.011440405208406078,
+                    "originallyAdmitted": true
+                  },
+                  {
+                    "bounds": [
+                      966,
+                      89,
+                      981,
+                      115
+                    ],
+                    "label": "E",
+                    "originalDistance": 0.012130317710286533,
+                    "originallyAdmitted": true
+                  }
+                ],
+                "originalLexicalFileSha256": null,
+                "originalLexicalSense": null,
+                "originalLexicalSourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+                "originalLexicalSupport": false,
+                "relativeObservedPixelCost": 0.08930381267382843,
+                "wordCandidate": "SOORE"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "worldTextEstablished": false,
+  "actualOrdinaryDialogue": {
+    "sourceRoots": [
+      "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde"
+    ],
+    "answer": "I found relevant source evidence in 1 reviewed image.\n\u2022 Image 1: SCORE\n\u2022 Image 1: row \u2014 inferred grid row cell\n\u2022 Image 1: document grid \u2014 inferred grid column\n\u2022 Image 1: 92 \u2014 inferred grid column cell\n\u2022 Image 1: 61 \u2014 inferred grid column cell\n\u2022 Image 1: 74 \u2014 inferred grid column cell\n\u2022 Image 1: 95 \u2014 inferred grid column cell\nThese are attributed visual readings, structural inferences and hypotheses, not confirmed real-world meaning.",
+    "sourceBackedLexicalWitnesses": [
+      {
+        "kind": "source-lexical-visual-hypothesis",
+        "lexical_evidence": {
+          "candidateTextVerified": false,
+          "originalContextScore": 26,
+          "originalGlyphWitnesses": [
+            {
+              "bounds": [
+                871,
+                89,
+                888,
+                115
+              ],
+              "label": "S",
+              "originalDistance": 0.0016978155727414151,
+              "originallyAdmitted": true
+            },
+            {
+              "bounds": [
+                892,
+                89,
+                912,
+                115
+              ],
+              "label": "C",
+              "originalDistance": 0.011329514914701884,
+              "originallyAdmitted": false
+            },
+            {
+              "bounds": [
+                915,
+                89,
+                939,
+                115
+              ],
+              "label": "O",
+              "originalDistance": 0.018439196856206465,
+              "originallyAdmitted": false
+            },
+            {
+              "bounds": [
+                944,
+                89,
+                963,
+                115
+              ],
+              "label": "R",
+              "originalDistance": 0.011440405208406078,
+              "originallyAdmitted": true
+            },
+            {
+              "bounds": [
+                966,
+                89,
+                981,
+                115
+              ],
+              "label": "E",
+              "originalDistance": 0.012130317710286533,
+              "originallyAdmitted": true
+            }
+          ],
+          "originalLexicalFileSha256": "c99501958b598b3e5ba849953c823a3def83f64db8b5e9ff7d61abe17a3d479f",
+          "originalLexicalSense": "score%1:23:00::",
+          "originalLexicalSourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+          "originalLexicalSupport": true,
+          "relativeObservedPixelCost": 0.0,
+          "wordCandidate": "SCORE"
+        },
+        "value": "SCORE",
+        "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_glyph_lattice:6311cf8533b459a9fd15b5180d86370c1c0da87d893ba6502a99599b5c3c83c2"
+      },
+      {
+        "kind": "source-lexical-visual-hypothesis",
+        "lexical_evidence": {
+          "candidateTextVerified": false,
+          "originalContextScore": 6,
+          "originalGlyphWitnesses": [
+            {
+              "bounds": [
+                353,
+                89,
+                374,
+                115
+              ],
+              "label": "D",
+              "originalDistance": 0.008636593201828026,
+              "originallyAdmitted": true
+            },
+            {
+              "bounds": [
+                378,
+                89,
+                402,
+                115
+              ],
+              "label": "O",
+              "originalDistance": 0.018439196856206465,
+              "originallyAdmitted": false
+            },
+            {
+              "bounds": [
+                407,
+                89,
+                428,
+                115
+              ],
+              "label": "N",
+              "originalDistance": 0.01320729150960985,
+              "originallyAdmitted": true
+            },
+            {
+              "bounds": [
+                434,
+                89,
+                449,
+                115
+              ],
+              "label": "E",
+              "originalDistance": 0.012130317710286533,
+              "originallyAdmitted": true
+            }
+          ],
+          "originalLexicalFileSha256": "a9938ff8d2b6e059ae00d80a7d09b2181945a17a410265712efd7da72d436139",
+          "originalLexicalSense": "do%2:41:01::",
+          "originalLexicalSourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+          "originalLexicalSupport": true,
+          "relativeObservedPixelCost": 0.0,
+          "wordCandidate": "DONE"
+        },
+        "value": "DONE",
+        "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_glyph_lattice:1558896a81fc01c4e99c721cd38580cbb0040999951da1985334db6dca930ea9"
+      },
+      {
+        "kind": "source-lexical-visual-hypothesis",
+        "lexical_evidence": {
+          "candidateTextVerified": false,
+          "originalContextScore": 12,
+          "originalGlyphWitnesses": [
+            {
+              "bounds": [
+                607,
+                89,
+                631,
+                115
+              ],
+              "label": "O",
+              "originalDistance": 0.018439196856206465,
+              "originallyAdmitted": false
+            },
+            {
+              "bounds": [
+                636,
+                89,
+                653,
+                115
+              ],
+              "label": "P",
+              "originalDistance": 0.008730063827127753,
+              "originallyAdmitted": true
+            },
+            {
+              "bounds": [
+                658,
+                89,
+                673,
+                115
+              ],
+              "label": "E",
+              "originalDistance": 0.012130317710286533,
+              "originallyAdmitted": true
+            },
+            {
+              "bounds": [
+                678,
+                89,
+                699,
+                115
+              ],
+              "label": "N",
+              "originalDistance": 0.01320729150960985,
+              "originallyAdmitted": true
+            }
+          ],
+          "originalLexicalFileSha256": "fcbf379a7f1c88f0774b2b92153aa95244185a889920b2c6aa7c64c73e6667f0",
+          "originalLexicalSense": "open%5:00:00:public:00",
+          "originalLexicalSourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+          "originalLexicalSupport": true,
+          "relativeObservedPixelCost": 0.0,
+          "wordCandidate": "OPEN"
+        },
+        "value": "OPEN",
+        "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_glyph_lattice:44d97061afd096ccacda8f68a052fd8e93f89d5bbf078d63250f07d90429cbeb"
+      }
+    ],
+    "worldTruthEstablished": false
+  },
+  "glyphMetricIndependentCandidate": {
+    "candidate": {
+      "total": 144,
+      "correct": 76,
+      "accepted": 76,
+      "wrong": 0
+    },
+    "selectionCount": 36,
+    "fitSamples": 252,
+    "strength": 0,
+    "candidateActivated": false,
+    "selectionCorrectBaseline": 18,
+    "selectionSamples": 108,
+    "evaluationSamples": 144,
+    "baseline": {
+      "total": 144,
+      "correct": 76,
+      "accepted": 76,
+      "wrong": 0
+    },
+    "externalModel": false,
+    "selectionCorrectMetric": 18,
+    "exactReloadAllEvaluationSamples": true
+  },
+  "contextualNumericIndependentCandidate": {
+    "evaluationExamples": 72,
+    "evaluationAccepted": 18,
+    "evaluationCorrect": 17,
+    "evaluationWrong": 1,
+    "candidateActivated": false,
+    "originalRasterReobservationImprovementEstablished": false
+  },
+  "qualification": "Actual original raster ambiguous glyph alternatives constrained possible lexical words. DONE, OPEN and SCORE had original lexical source support while the incomplete title did not. No candidate word promoted to confirmed text; numeric arithmetic remains unresolved when original source OCR incomplete. Weighted metric did not improve independent calibrated selection and remains inactive."
+}

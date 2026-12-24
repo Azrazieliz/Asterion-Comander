@@ -1,0 +1,5969 @@
+{
+  "actualIndependentOriginalOptimizationObjectives": 2,
+  "actualOriginalAlgorithmNotProvided": true,
+  "actualNativeProspectiveCases": 18,
+  "actualIndependentExternalTraceCases": 18,
+  "actualIndependentExternalTransitionSteps": 206,
+  "actualPythonJavaCompiledAndExecuted": true,
+  "reports": [
+    {
+      "originalObjective": "Build a declarative stateful optimization algorithm. State fields reserve, allocated_a, allocated_b, count. Event fields request_a, request_b, replenishment. Choose grant_a integer from 0 to 8. Choose grant_b integer from 0 to 8. Require grant_a at most request_a. Require grant_b at most request_b. Require grant_a plus grant_b at most reserve plus replenishment. Maximize grant_a plus grant_b. Then maximize grant_a. Next reserve equals reserve plus replenishment minus grant_a minus grant_b. Next allocated_a equals allocated_a plus grant_a. Next allocated_b equals allocated_b plus grant_b. Next count equals count plus one. If no feasible decision preserve state. Return updated state after each event.",
+      "nativeContract": {
+        "candidateDecisionSpace": 81,
+        "complete": true,
+        "externalEffectsAuthorized": false,
+        "inferredAlgorithm": "finite lexicographic constrained transition search; stable ascending decision tie order; explicit preserve-state on infeasibility",
+        "originalAlgorithmSpecified": false,
+        "originalObjective": "Build a declarative stateful optimization algorithm. State fields reserve, allocated_a, allocated_b, count. Event fields request_a, request_b, replenishment. Choose grant_a integer from 0 to 8. Choose grant_b integer from 0 to 8. Require grant_a at most request_a. Require grant_b at most request_b. Require grant_a plus grant_b at most reserve plus replenishment. Maximize grant_a plus grant_b. Then maximize grant_a. Next reserve equals reserve plus replenishment minus grant_a minus grant_b. Next allocated_a equals allocated_a plus grant_a. Next allocated_b equals allocated_b plus grant_b. Next count equals count plus one. If no feasible decision preserve state. Return updated state after each event.",
+        "publicationAuthorized": false,
+        "schema": "asterion.control.declarative-transition-contract/1",
+        "semantics": {
+          "constraints": [
+            {
+              "kind": "comparison",
+              "left": {
+                "kind": "field",
+                "name": "grant_a"
+              },
+              "op": "le",
+              "right": {
+                "kind": "field",
+                "name": "request_a"
+              }
+            },
+            {
+              "kind": "comparison",
+              "left": {
+                "kind": "field",
+                "name": "grant_b"
+              },
+              "op": "le",
+              "right": {
+                "kind": "field",
+                "name": "request_b"
+              }
+            },
+            {
+              "kind": "comparison",
+              "left": {
+                "kind": "arithmetic",
+                "left": {
+                  "kind": "field",
+                  "name": "grant_a"
+                },
+                "op": "add",
+                "right": {
+                  "kind": "field",
+                  "name": "grant_b"
+                }
+              },
+              "op": "le",
+              "right": {
+                "kind": "arithmetic",
+                "left": {
+                  "kind": "field",
+                  "name": "reserve"
+                },
+                "op": "add",
+                "right": {
+                  "kind": "field",
+                  "name": "replenishment"
+                }
+              }
+            }
+          ],
+          "decisions": [
+            {
+              "max": 8,
+              "min": 0,
+              "name": "grant_a"
+            },
+            {
+              "max": 8,
+              "min": 0,
+              "name": "grant_b"
+            }
+          ],
+          "event": [
+            "request_a",
+            "request_b",
+            "replenishment"
+          ],
+          "objectives": [
+            {
+              "direction": "max",
+              "expression": {
+                "kind": "arithmetic",
+                "left": {
+                  "kind": "field",
+                  "name": "grant_a"
+                },
+                "op": "add",
+                "right": {
+                  "kind": "field",
+                  "name": "grant_b"
+                }
+              }
+            },
+            {
+              "direction": "max",
+              "expression": {
+                "kind": "field",
+                "name": "grant_a"
+              }
+            }
+          ],
+          "state": [
+            "reserve",
+            "allocated_a",
+            "allocated_b",
+            "count"
+          ],
+          "updates": {
+            "allocated_a": {
+              "kind": "arithmetic",
+              "left": {
+                "kind": "field",
+                "name": "allocated_a"
+              },
+              "op": "add",
+              "right": {
+                "kind": "field",
+                "name": "grant_a"
+              }
+            },
+            "allocated_b": {
+              "kind": "arithmetic",
+              "left": {
+                "kind": "field",
+                "name": "allocated_b"
+              },
+              "op": "add",
+              "right": {
+                "kind": "field",
+                "name": "grant_b"
+              }
+            },
+            "count": {
+              "kind": "arithmetic",
+              "left": {
+                "kind": "field",
+                "name": "count"
+              },
+              "op": "add",
+              "right": {
+                "kind": "literal",
+                "value": 1
+              }
+            },
+            "reserve": {
+              "kind": "arithmetic",
+              "left": {
+                "kind": "arithmetic",
+                "left": {
+                  "kind": "arithmetic",
+                  "left": {
+                    "kind": "field",
+                    "name": "reserve"
+                  },
+                  "op": "add",
+                  "right": {
+                    "kind": "field",
+                    "name": "replenishment"
+                  }
+                },
+                "op": "sub",
+                "right": {
+                  "kind": "field",
+                  "name": "grant_a"
+                }
+              },
+              "op": "sub",
+              "right": {
+                "kind": "field",
+                "name": "grant_b"
+              }
+            }
+          }
+        },
+        "sourceClauses": [
+          {
+            "sourceRoot": "utterance:d071155f1cff233f5695b6464136949bf7d03d24b03c2f91d04d66a5989b243d",
+            "span": [
+              0,
+              51
+            ],
+            "text": "Build a declarative stateful optimization algorithm"
+          },
+          {
+            "sourceRoot": "utterance:d071155f1cff233f5695b6464136949bf7d03d24b03c2f91d04d66a5989b243d",
+            "span": [
+              52,
+              106
+            ],
+            "text": " State fields reserve, allocated_a, allocated_b, count"
+          },
+          {
+            "sourceRoot": "utterance:d071155f1cff233f5695b6464136949bf7d03d24b03c2f91d04d66a5989b243d",
+            "span": [
+              107,
+              156
+            ],
+            "text": " Event fields request_a, request_b, replenishment"
+          },
+          {
+            "sourceRoot": "utterance:d071155f1cff233f5695b6464136949bf7d03d24b03c2f91d04d66a5989b243d",
+            "span": [
+              157,
+              192
+            ],
+            "text": " Choose grant_a integer from 0 to 8"
+          },
+          {
+            "sourceRoot": "utterance:d071155f1cff233f5695b6464136949bf7d03d24b03c2f91d04d66a5989b243d",
+            "span": [
+              193,
+              228
+            ],
+            "text": " Choose grant_b integer from 0 to 8"
+          },
+          {
+            "sourceRoot": "utterance:d071155f1cff233f5695b6464136949bf7d03d24b03c2f91d04d66a5989b243d",
+            "span": [
+              229,
+              263
+            ],
+            "text": " Require grant_a at most request_a"
+          },
+          {
+            "sourceRoot": "utterance:d071155f1cff233f5695b6464136949bf7d03d24b03c2f91d04d66a5989b243d",
+            "span": [
+              264,
+              298
+            ],
+            "text": " Require grant_b at most request_b"
+          },
+          {
+            "sourceRoot": "utterance:d071155f1cff233f5695b6464136949bf7d03d24b03c2f91d04d66a5989b243d",
+            "span": [
+              299,
+              363
+            ],
+            "text": " Require grant_a plus grant_b at most reserve plus replenishment"
+          },
+          {
+            "sourceRoot": "utterance:d071155f1cff233f5695b6464136949bf7d03d24b03c2f91d04d66a5989b243d",
+            "span": [
+              364,
+              394
+            ],
+            "text": " Maximize grant_a plus grant_b"
+          },
+          {
+            "sourceRoot": "utterance:d071155f1cff233f5695b6464136949bf7d03d24b03c2f91d04d66a5989b243d",
+            "span": [
+              395,
+              417
+            ],
+            "text": " Then maximize grant_a"
+          },
+          {
+            "sourceRoot": "utterance:d071155f1cff233f5695b6464136949bf7d03d24b03c2f91d04d66a5989b243d",
+            "span": [
+              418,
+              493
+            ],
+            "text": " Next reserve equals reserve plus replenishment minus grant_a minus grant_b"
+          },
+          {
+            "sourceRoot": "utterance:d071155f1cff233f5695b6464136949bf7d03d24b03c2f91d04d66a5989b243d",
+            "span": [
+              494,
+              543
+            ],
+            "text": " Next allocated_a equals allocated_a plus grant_a"
+          },
+          {
+            "sourceRoot": "utterance:d071155f1cff233f5695b6464136949bf7d03d24b03c2f91d04d66a5989b243d",
+            "span": [
+              544,
+              593
+            ],
+            "text": " Next allocated_b equals allocated_b plus grant_b"
+          },
+          {
+            "sourceRoot": "utterance:d071155f1cff233f5695b6464136949bf7d03d24b03c2f91d04d66a5989b243d",
+            "span": [
+              594,
+              627
+            ],
+            "text": " Next count equals count plus one"
+          },
+          {
+            "sourceRoot": "utterance:d071155f1cff233f5695b6464136949bf7d03d24b03c2f91d04d66a5989b243d",
+            "span": [
+              628,
+              667
+            ],
+            "text": " If no feasible decision preserve state"
+          },
+          {
+            "sourceRoot": "utterance:d071155f1cff233f5695b6464136949bf7d03d24b03c2f91d04d66a5989b243d",
+            "span": [
+              668,
+              706
+            ],
+            "text": " Return updated state after each event"
+          }
+        ],
+        "sourceRoot": "utterance:d071155f1cff233f5695b6464136949bf7d03d24b03c2f91d04d66a5989b243d"
+      },
+      "actualIndependentCases": [
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "reserve": 3,
+                "allocated_a": 79,
+                "allocated_b": 31,
+                "count": 77
+              },
+              "events": [
+                {
+                  "request_a": 2,
+                  "request_b": 0,
+                  "replenishment": 3
+                },
+                {
+                  "request_a": 10,
+                  "request_b": 5,
+                  "replenishment": 12
+                },
+                {
+                  "request_a": -1,
+                  "request_b": 3,
+                  "replenishment": -2
+                },
+                {
+                  "request_a": 6,
+                  "request_b": 11,
+                  "replenishment": 11
+                },
+                {
+                  "request_a": 6,
+                  "request_b": 5,
+                  "replenishment": 4
+                },
+                {
+                  "request_a": 2,
+                  "request_b": -2,
+                  "replenishment": 1
+                },
+                {
+                  "request_a": 1,
+                  "request_b": 1,
+                  "replenishment": 6
+                },
+                {
+                  "request_a": 1,
+                  "request_b": 4,
+                  "replenishment": -3
+                },
+                {
+                  "request_a": 2,
+                  "request_b": 14,
+                  "replenishment": 0
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOptimizationExpected": [
+            {
+              "reserve": 4,
+              "allocated_a": 81,
+              "allocated_b": 31,
+              "count": 78
+            },
+            {
+              "reserve": 3,
+              "allocated_a": 89,
+              "allocated_b": 36,
+              "count": 79
+            },
+            {
+              "reserve": 3,
+              "allocated_a": 89,
+              "allocated_b": 36,
+              "count": 79
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 95,
+              "allocated_b": 44,
+              "count": 80
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 99,
+              "allocated_b": 44,
+              "count": 81
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 99,
+              "allocated_b": 44,
+              "count": 81
+            },
+            {
+              "reserve": 4,
+              "allocated_a": 100,
+              "allocated_b": 45,
+              "count": 82
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 101,
+              "allocated_b": 45,
+              "count": 83
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 101,
+              "allocated_b": 45,
+              "count": 84
+            }
+          ],
+          "actualPython": [
+            {
+              "allocated_a": 81,
+              "allocated_b": 31,
+              "count": 78,
+              "reserve": 4
+            },
+            {
+              "allocated_a": 89,
+              "allocated_b": 36,
+              "count": 79,
+              "reserve": 3
+            },
+            {
+              "allocated_a": 89,
+              "allocated_b": 36,
+              "count": 79,
+              "reserve": 3
+            },
+            {
+              "allocated_a": 95,
+              "allocated_b": 44,
+              "count": 80,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 99,
+              "allocated_b": 44,
+              "count": 81,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 99,
+              "allocated_b": 44,
+              "count": 81,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 100,
+              "allocated_b": 45,
+              "count": 82,
+              "reserve": 4
+            },
+            {
+              "allocated_a": 101,
+              "allocated_b": 45,
+              "count": 83,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 101,
+              "allocated_b": 45,
+              "count": 84,
+              "reserve": 0
+            }
+          ],
+          "actualJava": [
+            {
+              "count": 78,
+              "reserve": 4,
+              "allocated_a": 81,
+              "allocated_b": 31
+            },
+            {
+              "count": 79,
+              "reserve": 3,
+              "allocated_a": 89,
+              "allocated_b": 36
+            },
+            {
+              "count": 79,
+              "reserve": 3,
+              "allocated_a": 89,
+              "allocated_b": 36
+            },
+            {
+              "count": 80,
+              "reserve": 0,
+              "allocated_a": 95,
+              "allocated_b": 44
+            },
+            {
+              "count": 81,
+              "reserve": 0,
+              "allocated_a": 99,
+              "allocated_b": 44
+            },
+            {
+              "count": 81,
+              "reserve": 0,
+              "allocated_a": 99,
+              "allocated_b": 44
+            },
+            {
+              "count": 82,
+              "reserve": 4,
+              "allocated_a": 100,
+              "allocated_b": 45
+            },
+            {
+              "count": 83,
+              "reserve": 0,
+              "allocated_a": 101,
+              "allocated_b": 45
+            },
+            {
+              "count": 84,
+              "reserve": 0,
+              "allocated_a": 101,
+              "allocated_b": 45
+            }
+          ]
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "reserve": 11,
+                "allocated_a": 44,
+                "allocated_b": 2,
+                "count": 55
+              },
+              "events": [
+                {
+                  "request_a": 4,
+                  "request_b": 6,
+                  "replenishment": -3
+                },
+                {
+                  "request_a": 7,
+                  "request_b": 1,
+                  "replenishment": -1
+                },
+                {
+                  "request_a": 0,
+                  "request_b": -2,
+                  "replenishment": 12
+                },
+                {
+                  "request_a": 13,
+                  "request_b": 6,
+                  "replenishment": 0
+                },
+                {
+                  "request_a": 0,
+                  "request_b": 0,
+                  "replenishment": 10
+                },
+                {
+                  "request_a": 12,
+                  "request_b": -2,
+                  "replenishment": 8
+                },
+                {
+                  "request_a": 2,
+                  "request_b": -1,
+                  "replenishment": 6
+                },
+                {
+                  "request_a": 14,
+                  "request_b": -2,
+                  "replenishment": 1
+                },
+                {
+                  "request_a": 9,
+                  "request_b": 7,
+                  "replenishment": 4
+                },
+                {
+                  "request_a": 11,
+                  "request_b": 8,
+                  "replenishment": 9
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOptimizationExpected": [
+            {
+              "reserve": 0,
+              "allocated_a": 48,
+              "allocated_b": 6,
+              "count": 56
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 48,
+              "allocated_b": 6,
+              "count": 56
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 48,
+              "allocated_b": 6,
+              "count": 56
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 48,
+              "allocated_b": 6,
+              "count": 57
+            },
+            {
+              "reserve": 10,
+              "allocated_a": 48,
+              "allocated_b": 6,
+              "count": 58
+            },
+            {
+              "reserve": 10,
+              "allocated_a": 48,
+              "allocated_b": 6,
+              "count": 58
+            },
+            {
+              "reserve": 10,
+              "allocated_a": 48,
+              "allocated_b": 6,
+              "count": 58
+            },
+            {
+              "reserve": 10,
+              "allocated_a": 48,
+              "allocated_b": 6,
+              "count": 58
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 56,
+              "allocated_b": 12,
+              "count": 59
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 64,
+              "allocated_b": 13,
+              "count": 60
+            }
+          ],
+          "actualPython": [
+            {
+              "allocated_a": 48,
+              "allocated_b": 6,
+              "count": 56,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 48,
+              "allocated_b": 6,
+              "count": 56,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 48,
+              "allocated_b": 6,
+              "count": 56,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 48,
+              "allocated_b": 6,
+              "count": 57,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 48,
+              "allocated_b": 6,
+              "count": 58,
+              "reserve": 10
+            },
+            {
+              "allocated_a": 48,
+              "allocated_b": 6,
+              "count": 58,
+              "reserve": 10
+            },
+            {
+              "allocated_a": 48,
+              "allocated_b": 6,
+              "count": 58,
+              "reserve": 10
+            },
+            {
+              "allocated_a": 48,
+              "allocated_b": 6,
+              "count": 58,
+              "reserve": 10
+            },
+            {
+              "allocated_a": 56,
+              "allocated_b": 12,
+              "count": 59,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 64,
+              "allocated_b": 13,
+              "count": 60,
+              "reserve": 0
+            }
+          ],
+          "actualJava": [
+            {
+              "count": 56,
+              "reserve": 0,
+              "allocated_a": 48,
+              "allocated_b": 6
+            },
+            {
+              "count": 56,
+              "reserve": 0,
+              "allocated_a": 48,
+              "allocated_b": 6
+            },
+            {
+              "count": 56,
+              "reserve": 0,
+              "allocated_a": 48,
+              "allocated_b": 6
+            },
+            {
+              "count": 57,
+              "reserve": 0,
+              "allocated_a": 48,
+              "allocated_b": 6
+            },
+            {
+              "count": 58,
+              "reserve": 10,
+              "allocated_a": 48,
+              "allocated_b": 6
+            },
+            {
+              "count": 58,
+              "reserve": 10,
+              "allocated_a": 48,
+              "allocated_b": 6
+            },
+            {
+              "count": 58,
+              "reserve": 10,
+              "allocated_a": 48,
+              "allocated_b": 6
+            },
+            {
+              "count": 58,
+              "reserve": 10,
+              "allocated_a": 48,
+              "allocated_b": 6
+            },
+            {
+              "count": 59,
+              "reserve": 0,
+              "allocated_a": 56,
+              "allocated_b": 12
+            },
+            {
+              "count": 60,
+              "reserve": 0,
+              "allocated_a": 64,
+              "allocated_b": 13
+            }
+          ]
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "reserve": 16,
+                "allocated_a": 23,
+                "allocated_b": 41,
+                "count": 83
+              },
+              "events": [
+                {
+                  "request_a": -1,
+                  "request_b": 6,
+                  "replenishment": 1
+                },
+                {
+                  "request_a": -3,
+                  "request_b": 7,
+                  "replenishment": -3
+                },
+                {
+                  "request_a": 9,
+                  "request_b": 10,
+                  "replenishment": 8
+                },
+                {
+                  "request_a": 1,
+                  "request_b": -3,
+                  "replenishment": 6
+                },
+                {
+                  "request_a": 2,
+                  "request_b": -3,
+                  "replenishment": -1
+                },
+                {
+                  "request_a": 12,
+                  "request_b": 9,
+                  "replenishment": 0
+                },
+                {
+                  "request_a": 8,
+                  "request_b": 2,
+                  "replenishment": -6
+                },
+                {
+                  "request_a": 0,
+                  "request_b": 8,
+                  "replenishment": 4
+                },
+                {
+                  "request_a": 0,
+                  "request_b": 8,
+                  "replenishment": 10
+                },
+                {
+                  "request_a": 3,
+                  "request_b": 6,
+                  "replenishment": -3
+                },
+                {
+                  "request_a": 9,
+                  "request_b": 0,
+                  "replenishment": 11
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOptimizationExpected": [
+            {
+              "reserve": 16,
+              "allocated_a": 23,
+              "allocated_b": 41,
+              "count": 83
+            },
+            {
+              "reserve": 16,
+              "allocated_a": 23,
+              "allocated_b": 41,
+              "count": 83
+            },
+            {
+              "reserve": 8,
+              "allocated_a": 31,
+              "allocated_b": 49,
+              "count": 84
+            },
+            {
+              "reserve": 8,
+              "allocated_a": 31,
+              "allocated_b": 49,
+              "count": 84
+            },
+            {
+              "reserve": 8,
+              "allocated_a": 31,
+              "allocated_b": 49,
+              "count": 84
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 39,
+              "allocated_b": 49,
+              "count": 85
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 39,
+              "allocated_b": 49,
+              "count": 85
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 39,
+              "allocated_b": 53,
+              "count": 86
+            },
+            {
+              "reserve": 2,
+              "allocated_a": 39,
+              "allocated_b": 61,
+              "count": 87
+            },
+            {
+              "reserve": 2,
+              "allocated_a": 39,
+              "allocated_b": 61,
+              "count": 87
+            },
+            {
+              "reserve": 5,
+              "allocated_a": 47,
+              "allocated_b": 61,
+              "count": 88
+            }
+          ],
+          "actualPython": [
+            {
+              "reserve": 16,
+              "allocated_a": 23,
+              "allocated_b": 41,
+              "count": 83
+            },
+            {
+              "reserve": 16,
+              "allocated_a": 23,
+              "allocated_b": 41,
+              "count": 83
+            },
+            {
+              "allocated_a": 31,
+              "allocated_b": 49,
+              "count": 84,
+              "reserve": 8
+            },
+            {
+              "allocated_a": 31,
+              "allocated_b": 49,
+              "count": 84,
+              "reserve": 8
+            },
+            {
+              "allocated_a": 31,
+              "allocated_b": 49,
+              "count": 84,
+              "reserve": 8
+            },
+            {
+              "allocated_a": 39,
+              "allocated_b": 49,
+              "count": 85,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 39,
+              "allocated_b": 49,
+              "count": 85,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 39,
+              "allocated_b": 53,
+              "count": 86,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 39,
+              "allocated_b": 61,
+              "count": 87,
+              "reserve": 2
+            },
+            {
+              "allocated_a": 39,
+              "allocated_b": 61,
+              "count": 87,
+              "reserve": 2
+            },
+            {
+              "allocated_a": 47,
+              "allocated_b": 61,
+              "count": 88,
+              "reserve": 5
+            }
+          ],
+          "actualJava": [
+            {
+              "reserve": 16,
+              "count": 83,
+              "allocated_a": 23,
+              "allocated_b": 41
+            },
+            {
+              "reserve": 16,
+              "count": 83,
+              "allocated_a": 23,
+              "allocated_b": 41
+            },
+            {
+              "count": 84,
+              "reserve": 8,
+              "allocated_a": 31,
+              "allocated_b": 49
+            },
+            {
+              "count": 84,
+              "reserve": 8,
+              "allocated_a": 31,
+              "allocated_b": 49
+            },
+            {
+              "count": 84,
+              "reserve": 8,
+              "allocated_a": 31,
+              "allocated_b": 49
+            },
+            {
+              "count": 85,
+              "reserve": 0,
+              "allocated_a": 39,
+              "allocated_b": 49
+            },
+            {
+              "count": 85,
+              "reserve": 0,
+              "allocated_a": 39,
+              "allocated_b": 49
+            },
+            {
+              "count": 86,
+              "reserve": 0,
+              "allocated_a": 39,
+              "allocated_b": 53
+            },
+            {
+              "count": 87,
+              "reserve": 2,
+              "allocated_a": 39,
+              "allocated_b": 61
+            },
+            {
+              "count": 87,
+              "reserve": 2,
+              "allocated_a": 39,
+              "allocated_b": 61
+            },
+            {
+              "count": 88,
+              "reserve": 5,
+              "allocated_a": 47,
+              "allocated_b": 61
+            }
+          ]
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "reserve": 2,
+                "allocated_a": 10,
+                "allocated_b": 5,
+                "count": 50
+              },
+              "events": [
+                {
+                  "request_a": 13,
+                  "request_b": 6,
+                  "replenishment": 0
+                },
+                {
+                  "request_a": 8,
+                  "request_b": 14,
+                  "replenishment": -3
+                },
+                {
+                  "request_a": -2,
+                  "request_b": 12,
+                  "replenishment": -4
+                },
+                {
+                  "request_a": 8,
+                  "request_b": 10,
+                  "replenishment": 12
+                },
+                {
+                  "request_a": 12,
+                  "request_b": 1,
+                  "replenishment": 2
+                },
+                {
+                  "request_a": 14,
+                  "request_b": 9,
+                  "replenishment": 6
+                },
+                {
+                  "request_a": 6,
+                  "request_b": 6,
+                  "replenishment": 1
+                },
+                {
+                  "request_a": 1,
+                  "request_b": 0,
+                  "replenishment": 3
+                },
+                {
+                  "request_a": 1,
+                  "request_b": 4,
+                  "replenishment": -2
+                },
+                {
+                  "request_a": 8,
+                  "request_b": 11,
+                  "replenishment": -5
+                },
+                {
+                  "request_a": 9,
+                  "request_b": 1,
+                  "replenishment": 8
+                },
+                {
+                  "request_a": 4,
+                  "request_b": 2,
+                  "replenishment": 8
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOptimizationExpected": [
+            {
+              "reserve": 0,
+              "allocated_a": 12,
+              "allocated_b": 5,
+              "count": 51
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 12,
+              "allocated_b": 5,
+              "count": 51
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 12,
+              "allocated_b": 5,
+              "count": 51
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 20,
+              "allocated_b": 9,
+              "count": 52
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 22,
+              "allocated_b": 9,
+              "count": 53
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 28,
+              "allocated_b": 9,
+              "count": 54
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 29,
+              "allocated_b": 9,
+              "count": 55
+            },
+            {
+              "reserve": 2,
+              "allocated_a": 30,
+              "allocated_b": 9,
+              "count": 56
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 30,
+              "allocated_b": 9,
+              "count": 57
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 30,
+              "allocated_b": 9,
+              "count": 57
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 38,
+              "allocated_b": 9,
+              "count": 58
+            },
+            {
+              "reserve": 2,
+              "allocated_a": 42,
+              "allocated_b": 11,
+              "count": 59
+            }
+          ],
+          "actualPython": [
+            {
+              "allocated_a": 12,
+              "allocated_b": 5,
+              "count": 51,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 12,
+              "allocated_b": 5,
+              "count": 51,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 12,
+              "allocated_b": 5,
+              "count": 51,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 20,
+              "allocated_b": 9,
+              "count": 52,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 22,
+              "allocated_b": 9,
+              "count": 53,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 28,
+              "allocated_b": 9,
+              "count": 54,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 29,
+              "allocated_b": 9,
+              "count": 55,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 30,
+              "allocated_b": 9,
+              "count": 56,
+              "reserve": 2
+            },
+            {
+              "allocated_a": 30,
+              "allocated_b": 9,
+              "count": 57,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 30,
+              "allocated_b": 9,
+              "count": 57,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 38,
+              "allocated_b": 9,
+              "count": 58,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 42,
+              "allocated_b": 11,
+              "count": 59,
+              "reserve": 2
+            }
+          ],
+          "actualJava": [
+            {
+              "count": 51,
+              "reserve": 0,
+              "allocated_a": 12,
+              "allocated_b": 5
+            },
+            {
+              "count": 51,
+              "reserve": 0,
+              "allocated_a": 12,
+              "allocated_b": 5
+            },
+            {
+              "count": 51,
+              "reserve": 0,
+              "allocated_a": 12,
+              "allocated_b": 5
+            },
+            {
+              "count": 52,
+              "reserve": 0,
+              "allocated_a": 20,
+              "allocated_b": 9
+            },
+            {
+              "count": 53,
+              "reserve": 0,
+              "allocated_a": 22,
+              "allocated_b": 9
+            },
+            {
+              "count": 54,
+              "reserve": 0,
+              "allocated_a": 28,
+              "allocated_b": 9
+            },
+            {
+              "count": 55,
+              "reserve": 0,
+              "allocated_a": 29,
+              "allocated_b": 9
+            },
+            {
+              "count": 56,
+              "reserve": 2,
+              "allocated_a": 30,
+              "allocated_b": 9
+            },
+            {
+              "count": 57,
+              "reserve": 0,
+              "allocated_a": 30,
+              "allocated_b": 9
+            },
+            {
+              "count": 57,
+              "reserve": 0,
+              "allocated_a": 30,
+              "allocated_b": 9
+            },
+            {
+              "count": 58,
+              "reserve": 0,
+              "allocated_a": 38,
+              "allocated_b": 9
+            },
+            {
+              "count": 59,
+              "reserve": 2,
+              "allocated_a": 42,
+              "allocated_b": 11
+            }
+          ]
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "reserve": -2,
+                "allocated_a": 6,
+                "allocated_b": 94,
+                "count": 76
+              },
+              "events": [
+                {
+                  "request_a": 4,
+                  "request_b": 3,
+                  "replenishment": 0
+                },
+                {
+                  "request_a": -3,
+                  "request_b": 9,
+                  "replenishment": 12
+                },
+                {
+                  "request_a": 12,
+                  "request_b": 1,
+                  "replenishment": 6
+                },
+                {
+                  "request_a": 14,
+                  "request_b": 12,
+                  "replenishment": 3
+                },
+                {
+                  "request_a": 4,
+                  "request_b": 14,
+                  "replenishment": 3
+                },
+                {
+                  "request_a": 1,
+                  "request_b": -2,
+                  "replenishment": 4
+                },
+                {
+                  "request_a": 6,
+                  "request_b": 11,
+                  "replenishment": -4
+                },
+                {
+                  "request_a": 10,
+                  "request_b": 9,
+                  "replenishment": -4
+                },
+                {
+                  "request_a": 13,
+                  "request_b": 5,
+                  "replenishment": 5
+                },
+                {
+                  "request_a": -3,
+                  "request_b": 9,
+                  "replenishment": 3
+                },
+                {
+                  "request_a": 11,
+                  "request_b": 2,
+                  "replenishment": 10
+                },
+                {
+                  "request_a": 11,
+                  "request_b": 8,
+                  "replenishment": 6
+                },
+                {
+                  "request_a": 6,
+                  "request_b": -3,
+                  "replenishment": 0
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOptimizationExpected": [
+            {
+              "reserve": -2,
+              "allocated_a": 6,
+              "allocated_b": 94,
+              "count": 76
+            },
+            {
+              "reserve": -2,
+              "allocated_a": 6,
+              "allocated_b": 94,
+              "count": 76
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 10,
+              "allocated_b": 94,
+              "count": 77
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 13,
+              "allocated_b": 94,
+              "count": 78
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 16,
+              "allocated_b": 94,
+              "count": 79
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 16,
+              "allocated_b": 94,
+              "count": 79
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 16,
+              "allocated_b": 94,
+              "count": 79
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 16,
+              "allocated_b": 94,
+              "count": 79
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 21,
+              "allocated_b": 94,
+              "count": 80
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 21,
+              "allocated_b": 94,
+              "count": 80
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 29,
+              "allocated_b": 96,
+              "count": 81
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 35,
+              "allocated_b": 96,
+              "count": 82
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 35,
+              "allocated_b": 96,
+              "count": 82
+            }
+          ],
+          "actualPython": [
+            {
+              "reserve": -2,
+              "allocated_a": 6,
+              "allocated_b": 94,
+              "count": 76
+            },
+            {
+              "reserve": -2,
+              "allocated_a": 6,
+              "allocated_b": 94,
+              "count": 76
+            },
+            {
+              "allocated_a": 10,
+              "allocated_b": 94,
+              "count": 77,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 13,
+              "allocated_b": 94,
+              "count": 78,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 16,
+              "allocated_b": 94,
+              "count": 79,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 16,
+              "allocated_b": 94,
+              "count": 79,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 16,
+              "allocated_b": 94,
+              "count": 79,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 16,
+              "allocated_b": 94,
+              "count": 79,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 21,
+              "allocated_b": 94,
+              "count": 80,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 21,
+              "allocated_b": 94,
+              "count": 80,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 29,
+              "allocated_b": 96,
+              "count": 81,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 35,
+              "allocated_b": 96,
+              "count": 82,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 35,
+              "allocated_b": 96,
+              "count": 82,
+              "reserve": 0
+            }
+          ],
+          "actualJava": [
+            {
+              "reserve": -2,
+              "count": 76,
+              "allocated_a": 6,
+              "allocated_b": 94
+            },
+            {
+              "reserve": -2,
+              "count": 76,
+              "allocated_a": 6,
+              "allocated_b": 94
+            },
+            {
+              "count": 77,
+              "reserve": 0,
+              "allocated_a": 10,
+              "allocated_b": 94
+            },
+            {
+              "count": 78,
+              "reserve": 0,
+              "allocated_a": 13,
+              "allocated_b": 94
+            },
+            {
+              "count": 79,
+              "reserve": 0,
+              "allocated_a": 16,
+              "allocated_b": 94
+            },
+            {
+              "count": 79,
+              "reserve": 0,
+              "allocated_a": 16,
+              "allocated_b": 94
+            },
+            {
+              "count": 79,
+              "reserve": 0,
+              "allocated_a": 16,
+              "allocated_b": 94
+            },
+            {
+              "count": 79,
+              "reserve": 0,
+              "allocated_a": 16,
+              "allocated_b": 94
+            },
+            {
+              "count": 80,
+              "reserve": 0,
+              "allocated_a": 21,
+              "allocated_b": 94
+            },
+            {
+              "count": 80,
+              "reserve": 0,
+              "allocated_a": 21,
+              "allocated_b": 94
+            },
+            {
+              "count": 81,
+              "reserve": 0,
+              "allocated_a": 29,
+              "allocated_b": 96
+            },
+            {
+              "count": 82,
+              "reserve": 0,
+              "allocated_a": 35,
+              "allocated_b": 96
+            },
+            {
+              "count": 82,
+              "reserve": 0,
+              "allocated_a": 35,
+              "allocated_b": 96
+            }
+          ]
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "reserve": 23,
+                "allocated_a": 51,
+                "allocated_b": 21,
+                "count": 57
+              },
+              "events": [
+                {
+                  "request_a": 8,
+                  "request_b": -2,
+                  "replenishment": 12
+                },
+                {
+                  "request_a": 9,
+                  "request_b": 6,
+                  "replenishment": 5
+                },
+                {
+                  "request_a": 11,
+                  "request_b": 2,
+                  "replenishment": 1
+                },
+                {
+                  "request_a": 5,
+                  "request_b": 11,
+                  "replenishment": 12
+                },
+                {
+                  "request_a": 6,
+                  "request_b": 3,
+                  "replenishment": 11
+                },
+                {
+                  "request_a": 14,
+                  "request_b": 2,
+                  "replenishment": -5
+                },
+                {
+                  "request_a": 12,
+                  "request_b": 7,
+                  "replenishment": 4
+                },
+                {
+                  "request_a": 13,
+                  "request_b": 1,
+                  "replenishment": 9
+                },
+                {
+                  "request_a": 2,
+                  "request_b": 9,
+                  "replenishment": 3
+                },
+                {
+                  "request_a": 3,
+                  "request_b": 1,
+                  "replenishment": 3
+                },
+                {
+                  "request_a": 10,
+                  "request_b": 6,
+                  "replenishment": 6
+                },
+                {
+                  "request_a": 2,
+                  "request_b": 4,
+                  "replenishment": 3
+                },
+                {
+                  "request_a": 2,
+                  "request_b": 7,
+                  "replenishment": -1
+                },
+                {
+                  "request_a": 8,
+                  "request_b": 1,
+                  "replenishment": 0
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOptimizationExpected": [
+            {
+              "reserve": 23,
+              "allocated_a": 51,
+              "allocated_b": 21,
+              "count": 57
+            },
+            {
+              "reserve": 14,
+              "allocated_a": 59,
+              "allocated_b": 27,
+              "count": 58
+            },
+            {
+              "reserve": 5,
+              "allocated_a": 67,
+              "allocated_b": 29,
+              "count": 59
+            },
+            {
+              "reserve": 4,
+              "allocated_a": 72,
+              "allocated_b": 37,
+              "count": 60
+            },
+            {
+              "reserve": 6,
+              "allocated_a": 78,
+              "allocated_b": 40,
+              "count": 61
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 79,
+              "allocated_b": 40,
+              "count": 62
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 83,
+              "allocated_b": 40,
+              "count": 63
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 91,
+              "allocated_b": 41,
+              "count": 64
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 93,
+              "allocated_b": 42,
+              "count": 65
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 96,
+              "allocated_b": 42,
+              "count": 66
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 102,
+              "allocated_b": 42,
+              "count": 67
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 104,
+              "allocated_b": 43,
+              "count": 68
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 104,
+              "allocated_b": 43,
+              "count": 68
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 104,
+              "allocated_b": 43,
+              "count": 69
+            }
+          ],
+          "actualPython": [
+            {
+              "reserve": 23,
+              "allocated_a": 51,
+              "allocated_b": 21,
+              "count": 57
+            },
+            {
+              "allocated_a": 59,
+              "allocated_b": 27,
+              "count": 58,
+              "reserve": 14
+            },
+            {
+              "allocated_a": 67,
+              "allocated_b": 29,
+              "count": 59,
+              "reserve": 5
+            },
+            {
+              "allocated_a": 72,
+              "allocated_b": 37,
+              "count": 60,
+              "reserve": 4
+            },
+            {
+              "allocated_a": 78,
+              "allocated_b": 40,
+              "count": 61,
+              "reserve": 6
+            },
+            {
+              "allocated_a": 79,
+              "allocated_b": 40,
+              "count": 62,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 83,
+              "allocated_b": 40,
+              "count": 63,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 91,
+              "allocated_b": 41,
+              "count": 64,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 93,
+              "allocated_b": 42,
+              "count": 65,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 96,
+              "allocated_b": 42,
+              "count": 66,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 102,
+              "allocated_b": 42,
+              "count": 67,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 104,
+              "allocated_b": 43,
+              "count": 68,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 104,
+              "allocated_b": 43,
+              "count": 68,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 104,
+              "allocated_b": 43,
+              "count": 69,
+              "reserve": 0
+            }
+          ],
+          "actualJava": [
+            {
+              "reserve": 23,
+              "count": 57,
+              "allocated_a": 51,
+              "allocated_b": 21
+            },
+            {
+              "count": 58,
+              "reserve": 14,
+              "allocated_a": 59,
+              "allocated_b": 27
+            },
+            {
+              "count": 59,
+              "reserve": 5,
+              "allocated_a": 67,
+              "allocated_b": 29
+            },
+            {
+              "count": 60,
+              "reserve": 4,
+              "allocated_a": 72,
+              "allocated_b": 37
+            },
+            {
+              "count": 61,
+              "reserve": 6,
+              "allocated_a": 78,
+              "allocated_b": 40
+            },
+            {
+              "count": 62,
+              "reserve": 0,
+              "allocated_a": 79,
+              "allocated_b": 40
+            },
+            {
+              "count": 63,
+              "reserve": 0,
+              "allocated_a": 83,
+              "allocated_b": 40
+            },
+            {
+              "count": 64,
+              "reserve": 0,
+              "allocated_a": 91,
+              "allocated_b": 41
+            },
+            {
+              "count": 65,
+              "reserve": 0,
+              "allocated_a": 93,
+              "allocated_b": 42
+            },
+            {
+              "count": 66,
+              "reserve": 0,
+              "allocated_a": 96,
+              "allocated_b": 42
+            },
+            {
+              "count": 67,
+              "reserve": 0,
+              "allocated_a": 102,
+              "allocated_b": 42
+            },
+            {
+              "count": 68,
+              "reserve": 0,
+              "allocated_a": 104,
+              "allocated_b": 43
+            },
+            {
+              "count": 68,
+              "reserve": 0,
+              "allocated_a": 104,
+              "allocated_b": 43
+            },
+            {
+              "count": 69,
+              "reserve": 0,
+              "allocated_a": 104,
+              "allocated_b": 43
+            }
+          ]
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "reserve": 0,
+                "allocated_a": 79,
+                "allocated_b": 35,
+                "count": 24
+              },
+              "events": [
+                {
+                  "request_a": -1,
+                  "request_b": 5,
+                  "replenishment": 1
+                },
+                {
+                  "request_a": 4,
+                  "request_b": 0,
+                  "replenishment": -3
+                },
+                {
+                  "request_a": -1,
+                  "request_b": -3,
+                  "replenishment": 8
+                },
+                {
+                  "request_a": 1,
+                  "request_b": 14,
+                  "replenishment": -5
+                },
+                {
+                  "request_a": 3,
+                  "request_b": 3,
+                  "replenishment": -4
+                },
+                {
+                  "request_a": 2,
+                  "request_b": 1,
+                  "replenishment": -1
+                },
+                {
+                  "request_a": 4,
+                  "request_b": -3,
+                  "replenishment": -1
+                },
+                {
+                  "request_a": 8,
+                  "request_b": 6,
+                  "replenishment": -2
+                },
+                {
+                  "request_a": 11,
+                  "request_b": -1,
+                  "replenishment": 11
+                },
+                {
+                  "request_a": 4,
+                  "request_b": 10,
+                  "replenishment": 2
+                },
+                {
+                  "request_a": 6,
+                  "request_b": 4,
+                  "replenishment": 1
+                },
+                {
+                  "request_a": 0,
+                  "request_b": 14,
+                  "replenishment": -4
+                },
+                {
+                  "request_a": 10,
+                  "request_b": 2,
+                  "replenishment": 5
+                },
+                {
+                  "request_a": 8,
+                  "request_b": 3,
+                  "replenishment": 0
+                },
+                {
+                  "request_a": 0,
+                  "request_b": 8,
+                  "replenishment": 12
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOptimizationExpected": [
+            {
+              "reserve": 0,
+              "allocated_a": 79,
+              "allocated_b": 35,
+              "count": 24
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 79,
+              "allocated_b": 35,
+              "count": 24
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 79,
+              "allocated_b": 35,
+              "count": 24
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 79,
+              "allocated_b": 35,
+              "count": 24
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 79,
+              "allocated_b": 35,
+              "count": 24
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 79,
+              "allocated_b": 35,
+              "count": 24
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 79,
+              "allocated_b": 35,
+              "count": 24
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 79,
+              "allocated_b": 35,
+              "count": 24
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 79,
+              "allocated_b": 35,
+              "count": 24
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 81,
+              "allocated_b": 35,
+              "count": 25
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 82,
+              "allocated_b": 35,
+              "count": 26
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 82,
+              "allocated_b": 35,
+              "count": 26
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 87,
+              "allocated_b": 35,
+              "count": 27
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 87,
+              "allocated_b": 35,
+              "count": 28
+            },
+            {
+              "reserve": 4,
+              "allocated_a": 87,
+              "allocated_b": 43,
+              "count": 29
+            }
+          ],
+          "actualPython": [
+            {
+              "reserve": 0,
+              "allocated_a": 79,
+              "allocated_b": 35,
+              "count": 24
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 79,
+              "allocated_b": 35,
+              "count": 24
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 79,
+              "allocated_b": 35,
+              "count": 24
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 79,
+              "allocated_b": 35,
+              "count": 24
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 79,
+              "allocated_b": 35,
+              "count": 24
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 79,
+              "allocated_b": 35,
+              "count": 24
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 79,
+              "allocated_b": 35,
+              "count": 24
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 79,
+              "allocated_b": 35,
+              "count": 24
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 79,
+              "allocated_b": 35,
+              "count": 24
+            },
+            {
+              "allocated_a": 81,
+              "allocated_b": 35,
+              "count": 25,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 82,
+              "allocated_b": 35,
+              "count": 26,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 82,
+              "allocated_b": 35,
+              "count": 26,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 87,
+              "allocated_b": 35,
+              "count": 27,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 87,
+              "allocated_b": 35,
+              "count": 28,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 87,
+              "allocated_b": 43,
+              "count": 29,
+              "reserve": 4
+            }
+          ],
+          "actualJava": [
+            {
+              "reserve": 0,
+              "count": 24,
+              "allocated_a": 79,
+              "allocated_b": 35
+            },
+            {
+              "reserve": 0,
+              "count": 24,
+              "allocated_a": 79,
+              "allocated_b": 35
+            },
+            {
+              "reserve": 0,
+              "count": 24,
+              "allocated_a": 79,
+              "allocated_b": 35
+            },
+            {
+              "reserve": 0,
+              "count": 24,
+              "allocated_a": 79,
+              "allocated_b": 35
+            },
+            {
+              "reserve": 0,
+              "count": 24,
+              "allocated_a": 79,
+              "allocated_b": 35
+            },
+            {
+              "reserve": 0,
+              "count": 24,
+              "allocated_a": 79,
+              "allocated_b": 35
+            },
+            {
+              "reserve": 0,
+              "count": 24,
+              "allocated_a": 79,
+              "allocated_b": 35
+            },
+            {
+              "reserve": 0,
+              "count": 24,
+              "allocated_a": 79,
+              "allocated_b": 35
+            },
+            {
+              "reserve": 0,
+              "count": 24,
+              "allocated_a": 79,
+              "allocated_b": 35
+            },
+            {
+              "count": 25,
+              "reserve": 0,
+              "allocated_a": 81,
+              "allocated_b": 35
+            },
+            {
+              "count": 26,
+              "reserve": 0,
+              "allocated_a": 82,
+              "allocated_b": 35
+            },
+            {
+              "count": 26,
+              "reserve": 0,
+              "allocated_a": 82,
+              "allocated_b": 35
+            },
+            {
+              "count": 27,
+              "reserve": 0,
+              "allocated_a": 87,
+              "allocated_b": 35
+            },
+            {
+              "count": 28,
+              "reserve": 0,
+              "allocated_a": 87,
+              "allocated_b": 35
+            },
+            {
+              "count": 29,
+              "reserve": 4,
+              "allocated_a": 87,
+              "allocated_b": 43
+            }
+          ]
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "reserve": 0,
+                "allocated_a": 84,
+                "allocated_b": 61,
+                "count": 12
+              },
+              "events": [
+                {
+                  "request_a": 4,
+                  "request_b": 10,
+                  "replenishment": -4
+                },
+                {
+                  "request_a": 7,
+                  "request_b": -2,
+                  "replenishment": 8
+                },
+                {
+                  "request_a": 10,
+                  "request_b": 1,
+                  "replenishment": 12
+                },
+                {
+                  "request_a": 6,
+                  "request_b": 0,
+                  "replenishment": -3
+                },
+                {
+                  "request_a": 6,
+                  "request_b": 3,
+                  "replenishment": 8
+                },
+                {
+                  "request_a": 13,
+                  "request_b": 13,
+                  "replenishment": 8
+                },
+                {
+                  "request_a": 8,
+                  "request_b": 14,
+                  "replenishment": -2
+                },
+                {
+                  "request_a": -3,
+                  "request_b": -1,
+                  "replenishment": -6
+                },
+                {
+                  "request_a": 2,
+                  "request_b": 14,
+                  "replenishment": 6
+                },
+                {
+                  "request_a": 4,
+                  "request_b": 14,
+                  "replenishment": 3
+                },
+                {
+                  "request_a": -1,
+                  "request_b": 5,
+                  "replenishment": 1
+                },
+                {
+                  "request_a": 5,
+                  "request_b": 12,
+                  "replenishment": -6
+                },
+                {
+                  "request_a": 11,
+                  "request_b": -2,
+                  "replenishment": 1
+                },
+                {
+                  "request_a": 6,
+                  "request_b": 6,
+                  "replenishment": 12
+                },
+                {
+                  "request_a": 0,
+                  "request_b": -1,
+                  "replenishment": -4
+                },
+                {
+                  "request_a": 4,
+                  "request_b": 10,
+                  "replenishment": 3
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOptimizationExpected": [
+            {
+              "reserve": 0,
+              "allocated_a": 84,
+              "allocated_b": 61,
+              "count": 12
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 84,
+              "allocated_b": 61,
+              "count": 12
+            },
+            {
+              "reserve": 3,
+              "allocated_a": 92,
+              "allocated_b": 62,
+              "count": 13
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 92,
+              "allocated_b": 62,
+              "count": 14
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 98,
+              "allocated_b": 64,
+              "count": 15
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 106,
+              "allocated_b": 64,
+              "count": 16
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 106,
+              "allocated_b": 64,
+              "count": 16
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 106,
+              "allocated_b": 64,
+              "count": 16
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 108,
+              "allocated_b": 68,
+              "count": 17
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 111,
+              "allocated_b": 68,
+              "count": 18
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 111,
+              "allocated_b": 68,
+              "count": 18
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 111,
+              "allocated_b": 68,
+              "count": 18
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 111,
+              "allocated_b": 68,
+              "count": 18
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 117,
+              "allocated_b": 74,
+              "count": 19
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 117,
+              "allocated_b": 74,
+              "count": 19
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 120,
+              "allocated_b": 74,
+              "count": 20
+            }
+          ],
+          "actualPython": [
+            {
+              "reserve": 0,
+              "allocated_a": 84,
+              "allocated_b": 61,
+              "count": 12
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 84,
+              "allocated_b": 61,
+              "count": 12
+            },
+            {
+              "allocated_a": 92,
+              "allocated_b": 62,
+              "count": 13,
+              "reserve": 3
+            },
+            {
+              "allocated_a": 92,
+              "allocated_b": 62,
+              "count": 14,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 98,
+              "allocated_b": 64,
+              "count": 15,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 106,
+              "allocated_b": 64,
+              "count": 16,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 106,
+              "allocated_b": 64,
+              "count": 16,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 106,
+              "allocated_b": 64,
+              "count": 16,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 108,
+              "allocated_b": 68,
+              "count": 17,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 111,
+              "allocated_b": 68,
+              "count": 18,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 111,
+              "allocated_b": 68,
+              "count": 18,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 111,
+              "allocated_b": 68,
+              "count": 18,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 111,
+              "allocated_b": 68,
+              "count": 18,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 117,
+              "allocated_b": 74,
+              "count": 19,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 117,
+              "allocated_b": 74,
+              "count": 19,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 120,
+              "allocated_b": 74,
+              "count": 20,
+              "reserve": 0
+            }
+          ],
+          "actualJava": [
+            {
+              "reserve": 0,
+              "count": 12,
+              "allocated_a": 84,
+              "allocated_b": 61
+            },
+            {
+              "reserve": 0,
+              "count": 12,
+              "allocated_a": 84,
+              "allocated_b": 61
+            },
+            {
+              "count": 13,
+              "reserve": 3,
+              "allocated_a": 92,
+              "allocated_b": 62
+            },
+            {
+              "count": 14,
+              "reserve": 0,
+              "allocated_a": 92,
+              "allocated_b": 62
+            },
+            {
+              "count": 15,
+              "reserve": 0,
+              "allocated_a": 98,
+              "allocated_b": 64
+            },
+            {
+              "count": 16,
+              "reserve": 0,
+              "allocated_a": 106,
+              "allocated_b": 64
+            },
+            {
+              "count": 16,
+              "reserve": 0,
+              "allocated_a": 106,
+              "allocated_b": 64
+            },
+            {
+              "count": 16,
+              "reserve": 0,
+              "allocated_a": 106,
+              "allocated_b": 64
+            },
+            {
+              "count": 17,
+              "reserve": 0,
+              "allocated_a": 108,
+              "allocated_b": 68
+            },
+            {
+              "count": 18,
+              "reserve": 0,
+              "allocated_a": 111,
+              "allocated_b": 68
+            },
+            {
+              "count": 18,
+              "reserve": 0,
+              "allocated_a": 111,
+              "allocated_b": 68
+            },
+            {
+              "count": 18,
+              "reserve": 0,
+              "allocated_a": 111,
+              "allocated_b": 68
+            },
+            {
+              "count": 18,
+              "reserve": 0,
+              "allocated_a": 111,
+              "allocated_b": 68
+            },
+            {
+              "count": 19,
+              "reserve": 0,
+              "allocated_a": 117,
+              "allocated_b": 74
+            },
+            {
+              "count": 19,
+              "reserve": 0,
+              "allocated_a": 117,
+              "allocated_b": 74
+            },
+            {
+              "count": 20,
+              "reserve": 0,
+              "allocated_a": 120,
+              "allocated_b": 74
+            }
+          ]
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "reserve": 0,
+                "allocated_a": 0,
+                "allocated_b": 0,
+                "count": 0
+              },
+              "events": [
+                {
+                  "request_a": 8,
+                  "request_b": 8,
+                  "replenishment": 7
+                },
+                {
+                  "request_a": 8,
+                  "request_b": 8,
+                  "replenishment": 16
+                },
+                {
+                  "request_a": -1,
+                  "request_b": 4,
+                  "replenishment": 8
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOptimizationExpected": [
+            {
+              "reserve": 0,
+              "allocated_a": 7,
+              "allocated_b": 0,
+              "count": 1
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 15,
+              "allocated_b": 8,
+              "count": 2
+            },
+            {
+              "reserve": 0,
+              "allocated_a": 15,
+              "allocated_b": 8,
+              "count": 2
+            }
+          ],
+          "actualPython": [
+            {
+              "allocated_a": 7,
+              "allocated_b": 0,
+              "count": 1,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 15,
+              "allocated_b": 8,
+              "count": 2,
+              "reserve": 0
+            },
+            {
+              "allocated_a": 15,
+              "allocated_b": 8,
+              "count": 2,
+              "reserve": 0
+            }
+          ],
+          "actualJava": [
+            {
+              "count": 1,
+              "reserve": 0,
+              "allocated_a": 7,
+              "allocated_b": 0
+            },
+            {
+              "count": 2,
+              "reserve": 0,
+              "allocated_a": 15,
+              "allocated_b": 8
+            },
+            {
+              "count": 2,
+              "reserve": 0,
+              "allocated_a": 15,
+              "allocated_b": 8
+            }
+          ]
+        }
+      ],
+      "nativeProspectiveCount": 9
+    },
+    {
+      "originalObjective": "Build a declarative stateful optimization algorithm. State fields budget, units, quality, rounds. Event fields required, price, limit. Choose x integer from 0 to 5. Choose y integer from 0 to 5. Choose z integer from 0 to 5. Require x plus y plus z at least required. Require x times 3 plus y times 2 plus z times 4 at most budget plus price. Require x plus z at most limit. Minimize x times 3 plus y times 2 plus z times 4. Then maximize x times 2 plus y plus z times 3. Then minimize z. Next budget equals budget plus price minus x times 3 minus y times 2 minus z times 4. Next units equals units plus x plus y plus z. Next quality equals quality plus x times 2 plus y plus z times 3. Next rounds equals rounds plus one. If no feasible decision preserve state. Return state after each event.",
+      "nativeContract": {
+        "candidateDecisionSpace": 216,
+        "complete": true,
+        "externalEffectsAuthorized": false,
+        "inferredAlgorithm": "finite lexicographic constrained transition search; stable ascending decision tie order; explicit preserve-state on infeasibility",
+        "originalAlgorithmSpecified": false,
+        "originalObjective": "Build a declarative stateful optimization algorithm. State fields budget, units, quality, rounds. Event fields required, price, limit. Choose x integer from 0 to 5. Choose y integer from 0 to 5. Choose z integer from 0 to 5. Require x plus y plus z at least required. Require x times 3 plus y times 2 plus z times 4 at most budget plus price. Require x plus z at most limit. Minimize x times 3 plus y times 2 plus z times 4. Then maximize x times 2 plus y plus z times 3. Then minimize z. Next budget equals budget plus price minus x times 3 minus y times 2 minus z times 4. Next units equals units plus x plus y plus z. Next quality equals quality plus x times 2 plus y plus z times 3. Next rounds equals rounds plus one. If no feasible decision preserve state. Return state after each event.",
+        "publicationAuthorized": false,
+        "schema": "asterion.control.declarative-transition-contract/1",
+        "semantics": {
+          "constraints": [
+            {
+              "kind": "comparison",
+              "left": {
+                "kind": "arithmetic",
+                "left": {
+                  "kind": "arithmetic",
+                  "left": {
+                    "kind": "field",
+                    "name": "x"
+                  },
+                  "op": "add",
+                  "right": {
+                    "kind": "field",
+                    "name": "y"
+                  }
+                },
+                "op": "add",
+                "right": {
+                  "kind": "field",
+                  "name": "z"
+                }
+              },
+              "op": "ge",
+              "right": {
+                "kind": "field",
+                "name": "required"
+              }
+            },
+            {
+              "kind": "comparison",
+              "left": {
+                "kind": "arithmetic",
+                "left": {
+                  "kind": "arithmetic",
+                  "left": {
+                    "kind": "arithmetic",
+                    "left": {
+                      "kind": "field",
+                      "name": "x"
+                    },
+                    "op": "mul",
+                    "right": {
+                      "kind": "literal",
+                      "value": 3
+                    }
+                  },
+                  "op": "add",
+                  "right": {
+                    "kind": "arithmetic",
+                    "left": {
+                      "kind": "field",
+                      "name": "y"
+                    },
+                    "op": "mul",
+                    "right": {
+                      "kind": "literal",
+                      "value": 2
+                    }
+                  }
+                },
+                "op": "add",
+                "right": {
+                  "kind": "arithmetic",
+                  "left": {
+                    "kind": "field",
+                    "name": "z"
+                  },
+                  "op": "mul",
+                  "right": {
+                    "kind": "literal",
+                    "value": 4
+                  }
+                }
+              },
+              "op": "le",
+              "right": {
+                "kind": "arithmetic",
+                "left": {
+                  "kind": "field",
+                  "name": "budget"
+                },
+                "op": "add",
+                "right": {
+                  "kind": "field",
+                  "name": "price"
+                }
+              }
+            },
+            {
+              "kind": "comparison",
+              "left": {
+                "kind": "arithmetic",
+                "left": {
+                  "kind": "field",
+                  "name": "x"
+                },
+                "op": "add",
+                "right": {
+                  "kind": "field",
+                  "name": "z"
+                }
+              },
+              "op": "le",
+              "right": {
+                "kind": "field",
+                "name": "limit"
+              }
+            }
+          ],
+          "decisions": [
+            {
+              "max": 5,
+              "min": 0,
+              "name": "x"
+            },
+            {
+              "max": 5,
+              "min": 0,
+              "name": "y"
+            },
+            {
+              "max": 5,
+              "min": 0,
+              "name": "z"
+            }
+          ],
+          "event": [
+            "required",
+            "price",
+            "limit"
+          ],
+          "objectives": [
+            {
+              "direction": "min",
+              "expression": {
+                "kind": "arithmetic",
+                "left": {
+                  "kind": "arithmetic",
+                  "left": {
+                    "kind": "arithmetic",
+                    "left": {
+                      "kind": "field",
+                      "name": "x"
+                    },
+                    "op": "mul",
+                    "right": {
+                      "kind": "literal",
+                      "value": 3
+                    }
+                  },
+                  "op": "add",
+                  "right": {
+                    "kind": "arithmetic",
+                    "left": {
+                      "kind": "field",
+                      "name": "y"
+                    },
+                    "op": "mul",
+                    "right": {
+                      "kind": "literal",
+                      "value": 2
+                    }
+                  }
+                },
+                "op": "add",
+                "right": {
+                  "kind": "arithmetic",
+                  "left": {
+                    "kind": "field",
+                    "name": "z"
+                  },
+                  "op": "mul",
+                  "right": {
+                    "kind": "literal",
+                    "value": 4
+                  }
+                }
+              }
+            },
+            {
+              "direction": "max",
+              "expression": {
+                "kind": "arithmetic",
+                "left": {
+                  "kind": "arithmetic",
+                  "left": {
+                    "kind": "arithmetic",
+                    "left": {
+                      "kind": "field",
+                      "name": "x"
+                    },
+                    "op": "mul",
+                    "right": {
+                      "kind": "literal",
+                      "value": 2
+                    }
+                  },
+                  "op": "add",
+                  "right": {
+                    "kind": "field",
+                    "name": "y"
+                  }
+                },
+                "op": "add",
+                "right": {
+                  "kind": "arithmetic",
+                  "left": {
+                    "kind": "field",
+                    "name": "z"
+                  },
+                  "op": "mul",
+                  "right": {
+                    "kind": "literal",
+                    "value": 3
+                  }
+                }
+              }
+            },
+            {
+              "direction": "min",
+              "expression": {
+                "kind": "field",
+                "name": "z"
+              }
+            }
+          ],
+          "state": [
+            "budget",
+            "units",
+            "quality",
+            "rounds"
+          ],
+          "updates": {
+            "budget": {
+              "kind": "arithmetic",
+              "left": {
+                "kind": "arithmetic",
+                "left": {
+                  "kind": "arithmetic",
+                  "left": {
+                    "kind": "arithmetic",
+                    "left": {
+                      "kind": "field",
+                      "name": "budget"
+                    },
+                    "op": "add",
+                    "right": {
+                      "kind": "field",
+                      "name": "price"
+                    }
+                  },
+                  "op": "sub",
+                  "right": {
+                    "kind": "arithmetic",
+                    "left": {
+                      "kind": "field",
+                      "name": "x"
+                    },
+                    "op": "mul",
+                    "right": {
+                      "kind": "literal",
+                      "value": 3
+                    }
+                  }
+                },
+                "op": "sub",
+                "right": {
+                  "kind": "arithmetic",
+                  "left": {
+                    "kind": "field",
+                    "name": "y"
+                  },
+                  "op": "mul",
+                  "right": {
+                    "kind": "literal",
+                    "value": 2
+                  }
+                }
+              },
+              "op": "sub",
+              "right": {
+                "kind": "arithmetic",
+                "left": {
+                  "kind": "field",
+                  "name": "z"
+                },
+                "op": "mul",
+                "right": {
+                  "kind": "literal",
+                  "value": 4
+                }
+              }
+            },
+            "quality": {
+              "kind": "arithmetic",
+              "left": {
+                "kind": "arithmetic",
+                "left": {
+                  "kind": "arithmetic",
+                  "left": {
+                    "kind": "field",
+                    "name": "quality"
+                  },
+                  "op": "add",
+                  "right": {
+                    "kind": "arithmetic",
+                    "left": {
+                      "kind": "field",
+                      "name": "x"
+                    },
+                    "op": "mul",
+                    "right": {
+                      "kind": "literal",
+                      "value": 2
+                    }
+                  }
+                },
+                "op": "add",
+                "right": {
+                  "kind": "field",
+                  "name": "y"
+                }
+              },
+              "op": "add",
+              "right": {
+                "kind": "arithmetic",
+                "left": {
+                  "kind": "field",
+                  "name": "z"
+                },
+                "op": "mul",
+                "right": {
+                  "kind": "literal",
+                  "value": 3
+                }
+              }
+            },
+            "rounds": {
+              "kind": "arithmetic",
+              "left": {
+                "kind": "field",
+                "name": "rounds"
+              },
+              "op": "add",
+              "right": {
+                "kind": "literal",
+                "value": 1
+              }
+            },
+            "units": {
+              "kind": "arithmetic",
+              "left": {
+                "kind": "arithmetic",
+                "left": {
+                  "kind": "arithmetic",
+                  "left": {
+                    "kind": "field",
+                    "name": "units"
+                  },
+                  "op": "add",
+                  "right": {
+                    "kind": "field",
+                    "name": "x"
+                  }
+                },
+                "op": "add",
+                "right": {
+                  "kind": "field",
+                  "name": "y"
+                }
+              },
+              "op": "add",
+              "right": {
+                "kind": "field",
+                "name": "z"
+              }
+            }
+          }
+        },
+        "sourceClauses": [
+          {
+            "sourceRoot": "utterance:eddfdf1863cfdffb207234590deac6c37c4e298f8a99db698a82a72f15d5ba94",
+            "span": [
+              0,
+              51
+            ],
+            "text": "Build a declarative stateful optimization algorithm"
+          },
+          {
+            "sourceRoot": "utterance:eddfdf1863cfdffb207234590deac6c37c4e298f8a99db698a82a72f15d5ba94",
+            "span": [
+              52,
+              96
+            ],
+            "text": " State fields budget, units, quality, rounds"
+          },
+          {
+            "sourceRoot": "utterance:eddfdf1863cfdffb207234590deac6c37c4e298f8a99db698a82a72f15d5ba94",
+            "span": [
+              97,
+              133
+            ],
+            "text": " Event fields required, price, limit"
+          },
+          {
+            "sourceRoot": "utterance:eddfdf1863cfdffb207234590deac6c37c4e298f8a99db698a82a72f15d5ba94",
+            "span": [
+              134,
+              163
+            ],
+            "text": " Choose x integer from 0 to 5"
+          },
+          {
+            "sourceRoot": "utterance:eddfdf1863cfdffb207234590deac6c37c4e298f8a99db698a82a72f15d5ba94",
+            "span": [
+              164,
+              193
+            ],
+            "text": " Choose y integer from 0 to 5"
+          },
+          {
+            "sourceRoot": "utterance:eddfdf1863cfdffb207234590deac6c37c4e298f8a99db698a82a72f15d5ba94",
+            "span": [
+              194,
+              223
+            ],
+            "text": " Choose z integer from 0 to 5"
+          },
+          {
+            "sourceRoot": "utterance:eddfdf1863cfdffb207234590deac6c37c4e298f8a99db698a82a72f15d5ba94",
+            "span": [
+              224,
+              266
+            ],
+            "text": " Require x plus y plus z at least required"
+          },
+          {
+            "sourceRoot": "utterance:eddfdf1863cfdffb207234590deac6c37c4e298f8a99db698a82a72f15d5ba94",
+            "span": [
+              267,
+              341
+            ],
+            "text": " Require x times 3 plus y times 2 plus z times 4 at most budget plus price"
+          },
+          {
+            "sourceRoot": "utterance:eddfdf1863cfdffb207234590deac6c37c4e298f8a99db698a82a72f15d5ba94",
+            "span": [
+              342,
+              373
+            ],
+            "text": " Require x plus z at most limit"
+          },
+          {
+            "sourceRoot": "utterance:eddfdf1863cfdffb207234590deac6c37c4e298f8a99db698a82a72f15d5ba94",
+            "span": [
+              374,
+              423
+            ],
+            "text": " Minimize x times 3 plus y times 2 plus z times 4"
+          },
+          {
+            "sourceRoot": "utterance:eddfdf1863cfdffb207234590deac6c37c4e298f8a99db698a82a72f15d5ba94",
+            "span": [
+              424,
+              470
+            ],
+            "text": " Then maximize x times 2 plus y plus z times 3"
+          },
+          {
+            "sourceRoot": "utterance:eddfdf1863cfdffb207234590deac6c37c4e298f8a99db698a82a72f15d5ba94",
+            "span": [
+              471,
+              487
+            ],
+            "text": " Then minimize z"
+          },
+          {
+            "sourceRoot": "utterance:eddfdf1863cfdffb207234590deac6c37c4e298f8a99db698a82a72f15d5ba94",
+            "span": [
+              488,
+              573
+            ],
+            "text": " Next budget equals budget plus price minus x times 3 minus y times 2 minus z times 4"
+          },
+          {
+            "sourceRoot": "utterance:eddfdf1863cfdffb207234590deac6c37c4e298f8a99db698a82a72f15d5ba94",
+            "span": [
+              574,
+              619
+            ],
+            "text": " Next units equals units plus x plus y plus z"
+          },
+          {
+            "sourceRoot": "utterance:eddfdf1863cfdffb207234590deac6c37c4e298f8a99db698a82a72f15d5ba94",
+            "span": [
+              620,
+              685
+            ],
+            "text": " Next quality equals quality plus x times 2 plus y plus z times 3"
+          },
+          {
+            "sourceRoot": "utterance:eddfdf1863cfdffb207234590deac6c37c4e298f8a99db698a82a72f15d5ba94",
+            "span": [
+              686,
+              721
+            ],
+            "text": " Next rounds equals rounds plus one"
+          },
+          {
+            "sourceRoot": "utterance:eddfdf1863cfdffb207234590deac6c37c4e298f8a99db698a82a72f15d5ba94",
+            "span": [
+              722,
+              761
+            ],
+            "text": " If no feasible decision preserve state"
+          },
+          {
+            "sourceRoot": "utterance:eddfdf1863cfdffb207234590deac6c37c4e298f8a99db698a82a72f15d5ba94",
+            "span": [
+              762,
+              792
+            ],
+            "text": " Return state after each event"
+          }
+        ],
+        "sourceRoot": "utterance:eddfdf1863cfdffb207234590deac6c37c4e298f8a99db698a82a72f15d5ba94"
+      },
+      "actualIndependentCases": [
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "budget": 28,
+                "units": 68,
+                "quality": 16,
+                "rounds": 74
+              },
+              "events": [
+                {
+                  "required": 8,
+                  "price": 7,
+                  "limit": 2
+                },
+                {
+                  "required": 16,
+                  "price": 9,
+                  "limit": 9
+                },
+                {
+                  "required": -1,
+                  "price": 12,
+                  "limit": 5
+                },
+                {
+                  "required": 13,
+                  "price": 1,
+                  "limit": 11
+                },
+                {
+                  "required": 0,
+                  "price": 14,
+                  "limit": 0
+                },
+                {
+                  "required": 8,
+                  "price": 1,
+                  "limit": 6
+                },
+                {
+                  "required": 6,
+                  "price": 6,
+                  "limit": 13
+                },
+                {
+                  "required": 17,
+                  "price": -2,
+                  "limit": 4
+                },
+                {
+                  "required": 7,
+                  "price": 10,
+                  "limit": 8
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOptimizationExpected": [
+            {
+              "budget": 28,
+              "units": 68,
+              "quality": 16,
+              "rounds": 74
+            },
+            {
+              "budget": 28,
+              "units": 68,
+              "quality": 16,
+              "rounds": 74
+            },
+            {
+              "budget": 40,
+              "units": 68,
+              "quality": 16,
+              "rounds": 75
+            },
+            {
+              "budget": 4,
+              "units": 81,
+              "quality": 40,
+              "rounds": 76
+            },
+            {
+              "budget": 18,
+              "units": 81,
+              "quality": 40,
+              "rounds": 77
+            },
+            {
+              "budget": 0,
+              "units": 89,
+              "quality": 51,
+              "rounds": 78
+            },
+            {
+              "budget": 0,
+              "units": 89,
+              "quality": 51,
+              "rounds": 78
+            },
+            {
+              "budget": 0,
+              "units": 89,
+              "quality": 51,
+              "rounds": 78
+            },
+            {
+              "budget": 0,
+              "units": 89,
+              "quality": 51,
+              "rounds": 78
+            }
+          ],
+          "actualPython": [
+            {
+              "budget": 28,
+              "units": 68,
+              "quality": 16,
+              "rounds": 74
+            },
+            {
+              "budget": 28,
+              "units": 68,
+              "quality": 16,
+              "rounds": 74
+            },
+            {
+              "budget": 40,
+              "quality": 16,
+              "rounds": 75,
+              "units": 68
+            },
+            {
+              "budget": 4,
+              "quality": 40,
+              "rounds": 76,
+              "units": 81
+            },
+            {
+              "budget": 18,
+              "quality": 40,
+              "rounds": 77,
+              "units": 81
+            },
+            {
+              "budget": 0,
+              "quality": 51,
+              "rounds": 78,
+              "units": 89
+            },
+            {
+              "budget": 0,
+              "quality": 51,
+              "rounds": 78,
+              "units": 89
+            },
+            {
+              "budget": 0,
+              "quality": 51,
+              "rounds": 78,
+              "units": 89
+            },
+            {
+              "budget": 0,
+              "quality": 51,
+              "rounds": 78,
+              "units": 89
+            }
+          ],
+          "actualJava": [
+            {
+              "units": 68,
+              "rounds": 74,
+              "budget": 28,
+              "quality": 16
+            },
+            {
+              "units": 68,
+              "rounds": 74,
+              "budget": 28,
+              "quality": 16
+            },
+            {
+              "units": 68,
+              "rounds": 75,
+              "budget": 40,
+              "quality": 16
+            },
+            {
+              "units": 81,
+              "rounds": 76,
+              "budget": 4,
+              "quality": 40
+            },
+            {
+              "units": 81,
+              "rounds": 77,
+              "budget": 18,
+              "quality": 40
+            },
+            {
+              "units": 89,
+              "rounds": 78,
+              "budget": 0,
+              "quality": 51
+            },
+            {
+              "units": 89,
+              "rounds": 78,
+              "budget": 0,
+              "quality": 51
+            },
+            {
+              "units": 89,
+              "rounds": 78,
+              "budget": 0,
+              "quality": 51
+            },
+            {
+              "units": 89,
+              "rounds": 78,
+              "budget": 0,
+              "quality": 51
+            }
+          ]
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "budget": 18,
+                "units": 71,
+                "quality": 30,
+                "rounds": 11
+              },
+              "events": [
+                {
+                  "required": 12,
+                  "price": 7,
+                  "limit": 8
+                },
+                {
+                  "required": 8,
+                  "price": 17,
+                  "limit": 2
+                },
+                {
+                  "required": 17,
+                  "price": 4,
+                  "limit": 4
+                },
+                {
+                  "required": -1,
+                  "price": -6,
+                  "limit": 7
+                },
+                {
+                  "required": 17,
+                  "price": 5,
+                  "limit": 12
+                },
+                {
+                  "required": 5,
+                  "price": 15,
+                  "limit": 8
+                },
+                {
+                  "required": 4,
+                  "price": -3,
+                  "limit": 12
+                },
+                {
+                  "required": 4,
+                  "price": 14,
+                  "limit": 2
+                },
+                {
+                  "required": 6,
+                  "price": -4,
+                  "limit": 14
+                },
+                {
+                  "required": 15,
+                  "price": -6,
+                  "limit": 0
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOptimizationExpected": [
+            {
+              "budget": 18,
+              "units": 71,
+              "quality": 30,
+              "rounds": 11
+            },
+            {
+              "budget": 18,
+              "units": 71,
+              "quality": 30,
+              "rounds": 11
+            },
+            {
+              "budget": 18,
+              "units": 71,
+              "quality": 30,
+              "rounds": 11
+            },
+            {
+              "budget": 12,
+              "units": 71,
+              "quality": 30,
+              "rounds": 12
+            },
+            {
+              "budget": 12,
+              "units": 71,
+              "quality": 30,
+              "rounds": 12
+            },
+            {
+              "budget": 17,
+              "units": 76,
+              "quality": 35,
+              "rounds": 13
+            },
+            {
+              "budget": 6,
+              "units": 80,
+              "quality": 39,
+              "rounds": 14
+            },
+            {
+              "budget": 12,
+              "units": 84,
+              "quality": 43,
+              "rounds": 15
+            },
+            {
+              "budget": 12,
+              "units": 84,
+              "quality": 43,
+              "rounds": 15
+            },
+            {
+              "budget": 12,
+              "units": 84,
+              "quality": 43,
+              "rounds": 15
+            }
+          ],
+          "actualPython": [
+            {
+              "budget": 18,
+              "units": 71,
+              "quality": 30,
+              "rounds": 11
+            },
+            {
+              "budget": 18,
+              "units": 71,
+              "quality": 30,
+              "rounds": 11
+            },
+            {
+              "budget": 18,
+              "units": 71,
+              "quality": 30,
+              "rounds": 11
+            },
+            {
+              "budget": 12,
+              "quality": 30,
+              "rounds": 12,
+              "units": 71
+            },
+            {
+              "budget": 12,
+              "quality": 30,
+              "rounds": 12,
+              "units": 71
+            },
+            {
+              "budget": 17,
+              "quality": 35,
+              "rounds": 13,
+              "units": 76
+            },
+            {
+              "budget": 6,
+              "quality": 39,
+              "rounds": 14,
+              "units": 80
+            },
+            {
+              "budget": 12,
+              "quality": 43,
+              "rounds": 15,
+              "units": 84
+            },
+            {
+              "budget": 12,
+              "quality": 43,
+              "rounds": 15,
+              "units": 84
+            },
+            {
+              "budget": 12,
+              "quality": 43,
+              "rounds": 15,
+              "units": 84
+            }
+          ],
+          "actualJava": [
+            {
+              "units": 71,
+              "rounds": 11,
+              "budget": 18,
+              "quality": 30
+            },
+            {
+              "units": 71,
+              "rounds": 11,
+              "budget": 18,
+              "quality": 30
+            },
+            {
+              "units": 71,
+              "rounds": 11,
+              "budget": 18,
+              "quality": 30
+            },
+            {
+              "units": 71,
+              "rounds": 12,
+              "budget": 12,
+              "quality": 30
+            },
+            {
+              "units": 71,
+              "rounds": 12,
+              "budget": 12,
+              "quality": 30
+            },
+            {
+              "units": 76,
+              "rounds": 13,
+              "budget": 17,
+              "quality": 35
+            },
+            {
+              "units": 80,
+              "rounds": 14,
+              "budget": 6,
+              "quality": 39
+            },
+            {
+              "units": 84,
+              "rounds": 15,
+              "budget": 12,
+              "quality": 43
+            },
+            {
+              "units": 84,
+              "rounds": 15,
+              "budget": 12,
+              "quality": 43
+            },
+            {
+              "units": 84,
+              "rounds": 15,
+              "budget": 12,
+              "quality": 43
+            }
+          ]
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "budget": 18,
+                "units": 82,
+                "quality": 15,
+                "rounds": 83
+              },
+              "events": [
+                {
+                  "required": 11,
+                  "price": 19,
+                  "limit": 14
+                },
+                {
+                  "required": 8,
+                  "price": 6,
+                  "limit": 8
+                },
+                {
+                  "required": 10,
+                  "price": 9,
+                  "limit": 6
+                },
+                {
+                  "required": 9,
+                  "price": 12,
+                  "limit": 3
+                },
+                {
+                  "required": 15,
+                  "price": 8,
+                  "limit": 9
+                },
+                {
+                  "required": 17,
+                  "price": 3,
+                  "limit": 0
+                },
+                {
+                  "required": 11,
+                  "price": 12,
+                  "limit": 13
+                },
+                {
+                  "required": -1,
+                  "price": 9,
+                  "limit": 9
+                },
+                {
+                  "required": 15,
+                  "price": 15,
+                  "limit": 13
+                },
+                {
+                  "required": 3,
+                  "price": -5,
+                  "limit": 5
+                },
+                {
+                  "required": 16,
+                  "price": 11,
+                  "limit": 11
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOptimizationExpected": [
+            {
+              "budget": 8,
+              "units": 93,
+              "quality": 33,
+              "rounds": 84
+            },
+            {
+              "budget": 8,
+              "units": 93,
+              "quality": 33,
+              "rounds": 84
+            },
+            {
+              "budget": 8,
+              "units": 93,
+              "quality": 33,
+              "rounds": 84
+            },
+            {
+              "budget": 8,
+              "units": 93,
+              "quality": 33,
+              "rounds": 84
+            },
+            {
+              "budget": 8,
+              "units": 93,
+              "quality": 33,
+              "rounds": 84
+            },
+            {
+              "budget": 8,
+              "units": 93,
+              "quality": 33,
+              "rounds": 84
+            },
+            {
+              "budget": 8,
+              "units": 93,
+              "quality": 33,
+              "rounds": 84
+            },
+            {
+              "budget": 17,
+              "units": 93,
+              "quality": 33,
+              "rounds": 85
+            },
+            {
+              "budget": 17,
+              "units": 93,
+              "quality": 33,
+              "rounds": 85
+            },
+            {
+              "budget": 6,
+              "units": 96,
+              "quality": 36,
+              "rounds": 86
+            },
+            {
+              "budget": 6,
+              "units": 96,
+              "quality": 36,
+              "rounds": 86
+            }
+          ],
+          "actualPython": [
+            {
+              "budget": 8,
+              "quality": 33,
+              "rounds": 84,
+              "units": 93
+            },
+            {
+              "budget": 8,
+              "quality": 33,
+              "rounds": 84,
+              "units": 93
+            },
+            {
+              "budget": 8,
+              "quality": 33,
+              "rounds": 84,
+              "units": 93
+            },
+            {
+              "budget": 8,
+              "quality": 33,
+              "rounds": 84,
+              "units": 93
+            },
+            {
+              "budget": 8,
+              "quality": 33,
+              "rounds": 84,
+              "units": 93
+            },
+            {
+              "budget": 8,
+              "quality": 33,
+              "rounds": 84,
+              "units": 93
+            },
+            {
+              "budget": 8,
+              "quality": 33,
+              "rounds": 84,
+              "units": 93
+            },
+            {
+              "budget": 17,
+              "quality": 33,
+              "rounds": 85,
+              "units": 93
+            },
+            {
+              "budget": 17,
+              "quality": 33,
+              "rounds": 85,
+              "units": 93
+            },
+            {
+              "budget": 6,
+              "quality": 36,
+              "rounds": 86,
+              "units": 96
+            },
+            {
+              "budget": 6,
+              "quality": 36,
+              "rounds": 86,
+              "units": 96
+            }
+          ],
+          "actualJava": [
+            {
+              "units": 93,
+              "rounds": 84,
+              "budget": 8,
+              "quality": 33
+            },
+            {
+              "units": 93,
+              "rounds": 84,
+              "budget": 8,
+              "quality": 33
+            },
+            {
+              "units": 93,
+              "rounds": 84,
+              "budget": 8,
+              "quality": 33
+            },
+            {
+              "units": 93,
+              "rounds": 84,
+              "budget": 8,
+              "quality": 33
+            },
+            {
+              "units": 93,
+              "rounds": 84,
+              "budget": 8,
+              "quality": 33
+            },
+            {
+              "units": 93,
+              "rounds": 84,
+              "budget": 8,
+              "quality": 33
+            },
+            {
+              "units": 93,
+              "rounds": 84,
+              "budget": 8,
+              "quality": 33
+            },
+            {
+              "units": 93,
+              "rounds": 85,
+              "budget": 17,
+              "quality": 33
+            },
+            {
+              "units": 93,
+              "rounds": 85,
+              "budget": 17,
+              "quality": 33
+            },
+            {
+              "units": 96,
+              "rounds": 86,
+              "budget": 6,
+              "quality": 36
+            },
+            {
+              "units": 96,
+              "rounds": 86,
+              "budget": 6,
+              "quality": 36
+            }
+          ]
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "budget": 20,
+                "units": 89,
+                "quality": 28,
+                "rounds": 58
+              },
+              "events": [
+                {
+                  "required": 18,
+                  "price": 10,
+                  "limit": 5
+                },
+                {
+                  "required": 1,
+                  "price": 0,
+                  "limit": 3
+                },
+                {
+                  "required": 18,
+                  "price": 15,
+                  "limit": 8
+                },
+                {
+                  "required": -1,
+                  "price": 7,
+                  "limit": 12
+                },
+                {
+                  "required": 2,
+                  "price": 15,
+                  "limit": 13
+                },
+                {
+                  "required": -2,
+                  "price": -6,
+                  "limit": -1
+                },
+                {
+                  "required": 0,
+                  "price": 4,
+                  "limit": 12
+                },
+                {
+                  "required": 18,
+                  "price": 7,
+                  "limit": -1
+                },
+                {
+                  "required": 15,
+                  "price": -5,
+                  "limit": 3
+                },
+                {
+                  "required": 16,
+                  "price": -3,
+                  "limit": 7
+                },
+                {
+                  "required": 14,
+                  "price": 2,
+                  "limit": 0
+                },
+                {
+                  "required": 4,
+                  "price": 11,
+                  "limit": 0
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOptimizationExpected": [
+            {
+              "budget": 20,
+              "units": 89,
+              "quality": 28,
+              "rounds": 58
+            },
+            {
+              "budget": 18,
+              "units": 90,
+              "quality": 29,
+              "rounds": 59
+            },
+            {
+              "budget": 18,
+              "units": 90,
+              "quality": 29,
+              "rounds": 59
+            },
+            {
+              "budget": 25,
+              "units": 90,
+              "quality": 29,
+              "rounds": 60
+            },
+            {
+              "budget": 36,
+              "units": 92,
+              "quality": 31,
+              "rounds": 61
+            },
+            {
+              "budget": 36,
+              "units": 92,
+              "quality": 31,
+              "rounds": 61
+            },
+            {
+              "budget": 40,
+              "units": 92,
+              "quality": 31,
+              "rounds": 62
+            },
+            {
+              "budget": 40,
+              "units": 92,
+              "quality": 31,
+              "rounds": 62
+            },
+            {
+              "budget": 40,
+              "units": 92,
+              "quality": 31,
+              "rounds": 62
+            },
+            {
+              "budget": 40,
+              "units": 92,
+              "quality": 31,
+              "rounds": 62
+            },
+            {
+              "budget": 40,
+              "units": 92,
+              "quality": 31,
+              "rounds": 62
+            },
+            {
+              "budget": 43,
+              "units": 96,
+              "quality": 35,
+              "rounds": 63
+            }
+          ],
+          "actualPython": [
+            {
+              "budget": 20,
+              "units": 89,
+              "quality": 28,
+              "rounds": 58
+            },
+            {
+              "budget": 18,
+              "quality": 29,
+              "rounds": 59,
+              "units": 90
+            },
+            {
+              "budget": 18,
+              "quality": 29,
+              "rounds": 59,
+              "units": 90
+            },
+            {
+              "budget": 25,
+              "quality": 29,
+              "rounds": 60,
+              "units": 90
+            },
+            {
+              "budget": 36,
+              "quality": 31,
+              "rounds": 61,
+              "units": 92
+            },
+            {
+              "budget": 36,
+              "quality": 31,
+              "rounds": 61,
+              "units": 92
+            },
+            {
+              "budget": 40,
+              "quality": 31,
+              "rounds": 62,
+              "units": 92
+            },
+            {
+              "budget": 40,
+              "quality": 31,
+              "rounds": 62,
+              "units": 92
+            },
+            {
+              "budget": 40,
+              "quality": 31,
+              "rounds": 62,
+              "units": 92
+            },
+            {
+              "budget": 40,
+              "quality": 31,
+              "rounds": 62,
+              "units": 92
+            },
+            {
+              "budget": 40,
+              "quality": 31,
+              "rounds": 62,
+              "units": 92
+            },
+            {
+              "budget": 43,
+              "quality": 35,
+              "rounds": 63,
+              "units": 96
+            }
+          ],
+          "actualJava": [
+            {
+              "units": 89,
+              "rounds": 58,
+              "budget": 20,
+              "quality": 28
+            },
+            {
+              "units": 90,
+              "rounds": 59,
+              "budget": 18,
+              "quality": 29
+            },
+            {
+              "units": 90,
+              "rounds": 59,
+              "budget": 18,
+              "quality": 29
+            },
+            {
+              "units": 90,
+              "rounds": 60,
+              "budget": 25,
+              "quality": 29
+            },
+            {
+              "units": 92,
+              "rounds": 61,
+              "budget": 36,
+              "quality": 31
+            },
+            {
+              "units": 92,
+              "rounds": 61,
+              "budget": 36,
+              "quality": 31
+            },
+            {
+              "units": 92,
+              "rounds": 62,
+              "budget": 40,
+              "quality": 31
+            },
+            {
+              "units": 92,
+              "rounds": 62,
+              "budget": 40,
+              "quality": 31
+            },
+            {
+              "units": 92,
+              "rounds": 62,
+              "budget": 40,
+              "quality": 31
+            },
+            {
+              "units": 92,
+              "rounds": 62,
+              "budget": 40,
+              "quality": 31
+            },
+            {
+              "units": 92,
+              "rounds": 62,
+              "budget": 40,
+              "quality": 31
+            },
+            {
+              "units": 96,
+              "rounds": 63,
+              "budget": 43,
+              "quality": 35
+            }
+          ]
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "budget": 14,
+                "units": 52,
+                "quality": 89,
+                "rounds": 33
+              },
+              "events": [
+                {
+                  "required": 3,
+                  "price": 12,
+                  "limit": -1
+                },
+                {
+                  "required": 18,
+                  "price": 18,
+                  "limit": 10
+                },
+                {
+                  "required": 5,
+                  "price": 15,
+                  "limit": -1
+                },
+                {
+                  "required": 6,
+                  "price": 4,
+                  "limit": 7
+                },
+                {
+                  "required": 5,
+                  "price": 12,
+                  "limit": 1
+                },
+                {
+                  "required": 6,
+                  "price": 4,
+                  "limit": 5
+                },
+                {
+                  "required": 13,
+                  "price": 9,
+                  "limit": 8
+                },
+                {
+                  "required": 7,
+                  "price": 16,
+                  "limit": 3
+                },
+                {
+                  "required": 0,
+                  "price": -6,
+                  "limit": 9
+                },
+                {
+                  "required": 13,
+                  "price": 0,
+                  "limit": 4
+                },
+                {
+                  "required": 17,
+                  "price": 1,
+                  "limit": 8
+                },
+                {
+                  "required": 8,
+                  "price": 13,
+                  "limit": 10
+                },
+                {
+                  "required": -1,
+                  "price": -3,
+                  "limit": 4
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOptimizationExpected": [
+            {
+              "budget": 14,
+              "units": 52,
+              "quality": 89,
+              "rounds": 33
+            },
+            {
+              "budget": 14,
+              "units": 52,
+              "quality": 89,
+              "rounds": 33
+            },
+            {
+              "budget": 14,
+              "units": 52,
+              "quality": 89,
+              "rounds": 33
+            },
+            {
+              "budget": 5,
+              "units": 58,
+              "quality": 96,
+              "rounds": 34
+            },
+            {
+              "budget": 7,
+              "units": 63,
+              "quality": 101,
+              "rounds": 35
+            },
+            {
+              "budget": 7,
+              "units": 63,
+              "quality": 101,
+              "rounds": 35
+            },
+            {
+              "budget": 7,
+              "units": 63,
+              "quality": 101,
+              "rounds": 35
+            },
+            {
+              "budget": 7,
+              "units": 70,
+              "quality": 110,
+              "rounds": 36
+            },
+            {
+              "budget": 1,
+              "units": 70,
+              "quality": 110,
+              "rounds": 37
+            },
+            {
+              "budget": 1,
+              "units": 70,
+              "quality": 110,
+              "rounds": 37
+            },
+            {
+              "budget": 1,
+              "units": 70,
+              "quality": 110,
+              "rounds": 37
+            },
+            {
+              "budget": 1,
+              "units": 70,
+              "quality": 110,
+              "rounds": 37
+            },
+            {
+              "budget": 1,
+              "units": 70,
+              "quality": 110,
+              "rounds": 37
+            }
+          ],
+          "actualPython": [
+            {
+              "budget": 14,
+              "units": 52,
+              "quality": 89,
+              "rounds": 33
+            },
+            {
+              "budget": 14,
+              "units": 52,
+              "quality": 89,
+              "rounds": 33
+            },
+            {
+              "budget": 14,
+              "units": 52,
+              "quality": 89,
+              "rounds": 33
+            },
+            {
+              "budget": 5,
+              "quality": 96,
+              "rounds": 34,
+              "units": 58
+            },
+            {
+              "budget": 7,
+              "quality": 101,
+              "rounds": 35,
+              "units": 63
+            },
+            {
+              "budget": 7,
+              "quality": 101,
+              "rounds": 35,
+              "units": 63
+            },
+            {
+              "budget": 7,
+              "quality": 101,
+              "rounds": 35,
+              "units": 63
+            },
+            {
+              "budget": 7,
+              "quality": 110,
+              "rounds": 36,
+              "units": 70
+            },
+            {
+              "budget": 1,
+              "quality": 110,
+              "rounds": 37,
+              "units": 70
+            },
+            {
+              "budget": 1,
+              "quality": 110,
+              "rounds": 37,
+              "units": 70
+            },
+            {
+              "budget": 1,
+              "quality": 110,
+              "rounds": 37,
+              "units": 70
+            },
+            {
+              "budget": 1,
+              "quality": 110,
+              "rounds": 37,
+              "units": 70
+            },
+            {
+              "budget": 1,
+              "quality": 110,
+              "rounds": 37,
+              "units": 70
+            }
+          ],
+          "actualJava": [
+            {
+              "units": 52,
+              "rounds": 33,
+              "budget": 14,
+              "quality": 89
+            },
+            {
+              "units": 52,
+              "rounds": 33,
+              "budget": 14,
+              "quality": 89
+            },
+            {
+              "units": 52,
+              "rounds": 33,
+              "budget": 14,
+              "quality": 89
+            },
+            {
+              "units": 58,
+              "rounds": 34,
+              "budget": 5,
+              "quality": 96
+            },
+            {
+              "units": 63,
+              "rounds": 35,
+              "budget": 7,
+              "quality": 101
+            },
+            {
+              "units": 63,
+              "rounds": 35,
+              "budget": 7,
+              "quality": 101
+            },
+            {
+              "units": 63,
+              "rounds": 35,
+              "budget": 7,
+              "quality": 101
+            },
+            {
+              "units": 70,
+              "rounds": 36,
+              "budget": 7,
+              "quality": 110
+            },
+            {
+              "units": 70,
+              "rounds": 37,
+              "budget": 1,
+              "quality": 110
+            },
+            {
+              "units": 70,
+              "rounds": 37,
+              "budget": 1,
+              "quality": 110
+            },
+            {
+              "units": 70,
+              "rounds": 37,
+              "budget": 1,
+              "quality": 110
+            },
+            {
+              "units": 70,
+              "rounds": 37,
+              "budget": 1,
+              "quality": 110
+            },
+            {
+              "units": 70,
+              "rounds": 37,
+              "budget": 1,
+              "quality": 110
+            }
+          ]
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "budget": 18,
+                "units": 33,
+                "quality": 39,
+                "rounds": 20
+              },
+              "events": [
+                {
+                  "required": 12,
+                  "price": 17,
+                  "limit": 12
+                },
+                {
+                  "required": 18,
+                  "price": 0,
+                  "limit": 8
+                },
+                {
+                  "required": -2,
+                  "price": 0,
+                  "limit": 12
+                },
+                {
+                  "required": -1,
+                  "price": -3,
+                  "limit": -1
+                },
+                {
+                  "required": 4,
+                  "price": 2,
+                  "limit": 5
+                },
+                {
+                  "required": 11,
+                  "price": 19,
+                  "limit": 4
+                },
+                {
+                  "required": 10,
+                  "price": 2,
+                  "limit": 8
+                },
+                {
+                  "required": 15,
+                  "price": 17,
+                  "limit": 11
+                },
+                {
+                  "required": 12,
+                  "price": 4,
+                  "limit": 13
+                },
+                {
+                  "required": 14,
+                  "price": -3,
+                  "limit": 3
+                },
+                {
+                  "required": 10,
+                  "price": -4,
+                  "limit": 13
+                },
+                {
+                  "required": 17,
+                  "price": 19,
+                  "limit": 12
+                },
+                {
+                  "required": 18,
+                  "price": 17,
+                  "limit": 3
+                },
+                {
+                  "required": 17,
+                  "price": 10,
+                  "limit": 8
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOptimizationExpected": [
+            {
+              "budget": 2,
+              "units": 45,
+              "quality": 60,
+              "rounds": 21
+            },
+            {
+              "budget": 2,
+              "units": 45,
+              "quality": 60,
+              "rounds": 21
+            },
+            {
+              "budget": 2,
+              "units": 45,
+              "quality": 60,
+              "rounds": 22
+            },
+            {
+              "budget": 2,
+              "units": 45,
+              "quality": 60,
+              "rounds": 22
+            },
+            {
+              "budget": 2,
+              "units": 45,
+              "quality": 60,
+              "rounds": 22
+            },
+            {
+              "budget": 2,
+              "units": 45,
+              "quality": 60,
+              "rounds": 22
+            },
+            {
+              "budget": 2,
+              "units": 45,
+              "quality": 60,
+              "rounds": 22
+            },
+            {
+              "budget": 2,
+              "units": 45,
+              "quality": 60,
+              "rounds": 22
+            },
+            {
+              "budget": 2,
+              "units": 45,
+              "quality": 60,
+              "rounds": 22
+            },
+            {
+              "budget": 2,
+              "units": 45,
+              "quality": 60,
+              "rounds": 22
+            },
+            {
+              "budget": 2,
+              "units": 45,
+              "quality": 60,
+              "rounds": 22
+            },
+            {
+              "budget": 2,
+              "units": 45,
+              "quality": 60,
+              "rounds": 22
+            },
+            {
+              "budget": 2,
+              "units": 45,
+              "quality": 60,
+              "rounds": 22
+            },
+            {
+              "budget": 2,
+              "units": 45,
+              "quality": 60,
+              "rounds": 22
+            }
+          ],
+          "actualPython": [
+            {
+              "budget": 2,
+              "quality": 60,
+              "rounds": 21,
+              "units": 45
+            },
+            {
+              "budget": 2,
+              "quality": 60,
+              "rounds": 21,
+              "units": 45
+            },
+            {
+              "budget": 2,
+              "quality": 60,
+              "rounds": 22,
+              "units": 45
+            },
+            {
+              "budget": 2,
+              "quality": 60,
+              "rounds": 22,
+              "units": 45
+            },
+            {
+              "budget": 2,
+              "quality": 60,
+              "rounds": 22,
+              "units": 45
+            },
+            {
+              "budget": 2,
+              "quality": 60,
+              "rounds": 22,
+              "units": 45
+            },
+            {
+              "budget": 2,
+              "quality": 60,
+              "rounds": 22,
+              "units": 45
+            },
+            {
+              "budget": 2,
+              "quality": 60,
+              "rounds": 22,
+              "units": 45
+            },
+            {
+              "budget": 2,
+              "quality": 60,
+              "rounds": 22,
+              "units": 45
+            },
+            {
+              "budget": 2,
+              "quality": 60,
+              "rounds": 22,
+              "units": 45
+            },
+            {
+              "budget": 2,
+              "quality": 60,
+              "rounds": 22,
+              "units": 45
+            },
+            {
+              "budget": 2,
+              "quality": 60,
+              "rounds": 22,
+              "units": 45
+            },
+            {
+              "budget": 2,
+              "quality": 60,
+              "rounds": 22,
+              "units": 45
+            },
+            {
+              "budget": 2,
+              "quality": 60,
+              "rounds": 22,
+              "units": 45
+            }
+          ],
+          "actualJava": [
+            {
+              "units": 45,
+              "rounds": 21,
+              "budget": 2,
+              "quality": 60
+            },
+            {
+              "units": 45,
+              "rounds": 21,
+              "budget": 2,
+              "quality": 60
+            },
+            {
+              "units": 45,
+              "rounds": 22,
+              "budget": 2,
+              "quality": 60
+            },
+            {
+              "units": 45,
+              "rounds": 22,
+              "budget": 2,
+              "quality": 60
+            },
+            {
+              "units": 45,
+              "rounds": 22,
+              "budget": 2,
+              "quality": 60
+            },
+            {
+              "units": 45,
+              "rounds": 22,
+              "budget": 2,
+              "quality": 60
+            },
+            {
+              "units": 45,
+              "rounds": 22,
+              "budget": 2,
+              "quality": 60
+            },
+            {
+              "units": 45,
+              "rounds": 22,
+              "budget": 2,
+              "quality": 60
+            },
+            {
+              "units": 45,
+              "rounds": 22,
+              "budget": 2,
+              "quality": 60
+            },
+            {
+              "units": 45,
+              "rounds": 22,
+              "budget": 2,
+              "quality": 60
+            },
+            {
+              "units": 45,
+              "rounds": 22,
+              "budget": 2,
+              "quality": 60
+            },
+            {
+              "units": 45,
+              "rounds": 22,
+              "budget": 2,
+              "quality": 60
+            },
+            {
+              "units": 45,
+              "rounds": 22,
+              "budget": 2,
+              "quality": 60
+            },
+            {
+              "units": 45,
+              "rounds": 22,
+              "budget": 2,
+              "quality": 60
+            }
+          ]
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "budget": -5,
+                "units": 68,
+                "quality": 85,
+                "rounds": 14
+              },
+              "events": [
+                {
+                  "required": -1,
+                  "price": 1,
+                  "limit": 12
+                },
+                {
+                  "required": -2,
+                  "price": 17,
+                  "limit": 5
+                },
+                {
+                  "required": 17,
+                  "price": 12,
+                  "limit": 6
+                },
+                {
+                  "required": 4,
+                  "price": 10,
+                  "limit": -1
+                },
+                {
+                  "required": -2,
+                  "price": 16,
+                  "limit": 5
+                },
+                {
+                  "required": 0,
+                  "price": 15,
+                  "limit": 10
+                },
+                {
+                  "required": 9,
+                  "price": -5,
+                  "limit": 6
+                },
+                {
+                  "required": 10,
+                  "price": 0,
+                  "limit": 11
+                },
+                {
+                  "required": 8,
+                  "price": -1,
+                  "limit": 3
+                },
+                {
+                  "required": 7,
+                  "price": 19,
+                  "limit": 4
+                },
+                {
+                  "required": 2,
+                  "price": 16,
+                  "limit": 4
+                },
+                {
+                  "required": 0,
+                  "price": -1,
+                  "limit": 0
+                },
+                {
+                  "required": 2,
+                  "price": 3,
+                  "limit": 7
+                },
+                {
+                  "required": 17,
+                  "price": 6,
+                  "limit": 1
+                },
+                {
+                  "required": 16,
+                  "price": 9,
+                  "limit": 3
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOptimizationExpected": [
+            {
+              "budget": -5,
+              "units": 68,
+              "quality": 85,
+              "rounds": 14
+            },
+            {
+              "budget": 12,
+              "units": 68,
+              "quality": 85,
+              "rounds": 15
+            },
+            {
+              "budget": 12,
+              "units": 68,
+              "quality": 85,
+              "rounds": 15
+            },
+            {
+              "budget": 12,
+              "units": 68,
+              "quality": 85,
+              "rounds": 15
+            },
+            {
+              "budget": 28,
+              "units": 68,
+              "quality": 85,
+              "rounds": 16
+            },
+            {
+              "budget": 43,
+              "units": 68,
+              "quality": 85,
+              "rounds": 17
+            },
+            {
+              "budget": 16,
+              "units": 77,
+              "quality": 98,
+              "rounds": 18
+            },
+            {
+              "budget": 16,
+              "units": 77,
+              "quality": 98,
+              "rounds": 18
+            },
+            {
+              "budget": 16,
+              "units": 77,
+              "quality": 98,
+              "rounds": 18
+            },
+            {
+              "budget": 19,
+              "units": 84,
+              "quality": 107,
+              "rounds": 19
+            },
+            {
+              "budget": 31,
+              "units": 86,
+              "quality": 109,
+              "rounds": 20
+            },
+            {
+              "budget": 30,
+              "units": 86,
+              "quality": 109,
+              "rounds": 21
+            },
+            {
+              "budget": 29,
+              "units": 88,
+              "quality": 111,
+              "rounds": 22
+            },
+            {
+              "budget": 29,
+              "units": 88,
+              "quality": 111,
+              "rounds": 22
+            },
+            {
+              "budget": 29,
+              "units": 88,
+              "quality": 111,
+              "rounds": 22
+            }
+          ],
+          "actualPython": [
+            {
+              "budget": -5,
+              "units": 68,
+              "quality": 85,
+              "rounds": 14
+            },
+            {
+              "budget": 12,
+              "quality": 85,
+              "rounds": 15,
+              "units": 68
+            },
+            {
+              "budget": 12,
+              "quality": 85,
+              "rounds": 15,
+              "units": 68
+            },
+            {
+              "budget": 12,
+              "quality": 85,
+              "rounds": 15,
+              "units": 68
+            },
+            {
+              "budget": 28,
+              "quality": 85,
+              "rounds": 16,
+              "units": 68
+            },
+            {
+              "budget": 43,
+              "quality": 85,
+              "rounds": 17,
+              "units": 68
+            },
+            {
+              "budget": 16,
+              "quality": 98,
+              "rounds": 18,
+              "units": 77
+            },
+            {
+              "budget": 16,
+              "quality": 98,
+              "rounds": 18,
+              "units": 77
+            },
+            {
+              "budget": 16,
+              "quality": 98,
+              "rounds": 18,
+              "units": 77
+            },
+            {
+              "budget": 19,
+              "quality": 107,
+              "rounds": 19,
+              "units": 84
+            },
+            {
+              "budget": 31,
+              "quality": 109,
+              "rounds": 20,
+              "units": 86
+            },
+            {
+              "budget": 30,
+              "quality": 109,
+              "rounds": 21,
+              "units": 86
+            },
+            {
+              "budget": 29,
+              "quality": 111,
+              "rounds": 22,
+              "units": 88
+            },
+            {
+              "budget": 29,
+              "quality": 111,
+              "rounds": 22,
+              "units": 88
+            },
+            {
+              "budget": 29,
+              "quality": 111,
+              "rounds": 22,
+              "units": 88
+            }
+          ],
+          "actualJava": [
+            {
+              "units": 68,
+              "rounds": 14,
+              "budget": -5,
+              "quality": 85
+            },
+            {
+              "units": 68,
+              "rounds": 15,
+              "budget": 12,
+              "quality": 85
+            },
+            {
+              "units": 68,
+              "rounds": 15,
+              "budget": 12,
+              "quality": 85
+            },
+            {
+              "units": 68,
+              "rounds": 15,
+              "budget": 12,
+              "quality": 85
+            },
+            {
+              "units": 68,
+              "rounds": 16,
+              "budget": 28,
+              "quality": 85
+            },
+            {
+              "units": 68,
+              "rounds": 17,
+              "budget": 43,
+              "quality": 85
+            },
+            {
+              "units": 77,
+              "rounds": 18,
+              "budget": 16,
+              "quality": 98
+            },
+            {
+              "units": 77,
+              "rounds": 18,
+              "budget": 16,
+              "quality": 98
+            },
+            {
+              "units": 77,
+              "rounds": 18,
+              "budget": 16,
+              "quality": 98
+            },
+            {
+              "units": 84,
+              "rounds": 19,
+              "budget": 19,
+              "quality": 107
+            },
+            {
+              "units": 86,
+              "rounds": 20,
+              "budget": 31,
+              "quality": 109
+            },
+            {
+              "units": 86,
+              "rounds": 21,
+              "budget": 30,
+              "quality": 109
+            },
+            {
+              "units": 88,
+              "rounds": 22,
+              "budget": 29,
+              "quality": 111
+            },
+            {
+              "units": 88,
+              "rounds": 22,
+              "budget": 29,
+              "quality": 111
+            },
+            {
+              "units": 88,
+              "rounds": 22,
+              "budget": 29,
+              "quality": 111
+            }
+          ]
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "budget": 1,
+                "units": 79,
+                "quality": 21,
+                "rounds": 21
+              },
+              "events": [
+                {
+                  "required": 5,
+                  "price": 17,
+                  "limit": 8
+                },
+                {
+                  "required": 2,
+                  "price": 6,
+                  "limit": 0
+                },
+                {
+                  "required": 18,
+                  "price": -5,
+                  "limit": 10
+                },
+                {
+                  "required": 14,
+                  "price": -2,
+                  "limit": 14
+                },
+                {
+                  "required": 15,
+                  "price": 13,
+                  "limit": 14
+                },
+                {
+                  "required": -1,
+                  "price": 3,
+                  "limit": 7
+                },
+                {
+                  "required": -2,
+                  "price": 19,
+                  "limit": 1
+                },
+                {
+                  "required": 12,
+                  "price": -4,
+                  "limit": 8
+                },
+                {
+                  "required": 9,
+                  "price": 3,
+                  "limit": 14
+                },
+                {
+                  "required": 4,
+                  "price": 14,
+                  "limit": 3
+                },
+                {
+                  "required": -1,
+                  "price": 8,
+                  "limit": 10
+                },
+                {
+                  "required": 2,
+                  "price": 10,
+                  "limit": 10
+                },
+                {
+                  "required": 3,
+                  "price": 14,
+                  "limit": 7
+                },
+                {
+                  "required": 13,
+                  "price": 11,
+                  "limit": 9
+                },
+                {
+                  "required": 9,
+                  "price": 13,
+                  "limit": 7
+                },
+                {
+                  "required": 6,
+                  "price": 0,
+                  "limit": -1
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOptimizationExpected": [
+            {
+              "budget": 8,
+              "units": 84,
+              "quality": 26,
+              "rounds": 22
+            },
+            {
+              "budget": 10,
+              "units": 86,
+              "quality": 28,
+              "rounds": 23
+            },
+            {
+              "budget": 10,
+              "units": 86,
+              "quality": 28,
+              "rounds": 23
+            },
+            {
+              "budget": 10,
+              "units": 86,
+              "quality": 28,
+              "rounds": 23
+            },
+            {
+              "budget": 10,
+              "units": 86,
+              "quality": 28,
+              "rounds": 23
+            },
+            {
+              "budget": 13,
+              "units": 86,
+              "quality": 28,
+              "rounds": 24
+            },
+            {
+              "budget": 32,
+              "units": 86,
+              "quality": 28,
+              "rounds": 25
+            },
+            {
+              "budget": 32,
+              "units": 86,
+              "quality": 28,
+              "rounds": 25
+            },
+            {
+              "budget": 13,
+              "units": 95,
+              "quality": 41,
+              "rounds": 26
+            },
+            {
+              "budget": 19,
+              "units": 99,
+              "quality": 45,
+              "rounds": 27
+            },
+            {
+              "budget": 27,
+              "units": 99,
+              "quality": 45,
+              "rounds": 28
+            },
+            {
+              "budget": 33,
+              "units": 101,
+              "quality": 47,
+              "rounds": 29
+            },
+            {
+              "budget": 41,
+              "units": 104,
+              "quality": 50,
+              "rounds": 30
+            },
+            {
+              "budget": 15,
+              "units": 117,
+              "quality": 74,
+              "rounds": 31
+            },
+            {
+              "budget": 6,
+              "units": 126,
+              "quality": 87,
+              "rounds": 32
+            },
+            {
+              "budget": 6,
+              "units": 126,
+              "quality": 87,
+              "rounds": 32
+            }
+          ],
+          "actualPython": [
+            {
+              "budget": 8,
+              "quality": 26,
+              "rounds": 22,
+              "units": 84
+            },
+            {
+              "budget": 10,
+              "quality": 28,
+              "rounds": 23,
+              "units": 86
+            },
+            {
+              "budget": 10,
+              "quality": 28,
+              "rounds": 23,
+              "units": 86
+            },
+            {
+              "budget": 10,
+              "quality": 28,
+              "rounds": 23,
+              "units": 86
+            },
+            {
+              "budget": 10,
+              "quality": 28,
+              "rounds": 23,
+              "units": 86
+            },
+            {
+              "budget": 13,
+              "quality": 28,
+              "rounds": 24,
+              "units": 86
+            },
+            {
+              "budget": 32,
+              "quality": 28,
+              "rounds": 25,
+              "units": 86
+            },
+            {
+              "budget": 32,
+              "quality": 28,
+              "rounds": 25,
+              "units": 86
+            },
+            {
+              "budget": 13,
+              "quality": 41,
+              "rounds": 26,
+              "units": 95
+            },
+            {
+              "budget": 19,
+              "quality": 45,
+              "rounds": 27,
+              "units": 99
+            },
+            {
+              "budget": 27,
+              "quality": 45,
+              "rounds": 28,
+              "units": 99
+            },
+            {
+              "budget": 33,
+              "quality": 47,
+              "rounds": 29,
+              "units": 101
+            },
+            {
+              "budget": 41,
+              "quality": 50,
+              "rounds": 30,
+              "units": 104
+            },
+            {
+              "budget": 15,
+              "quality": 74,
+              "rounds": 31,
+              "units": 117
+            },
+            {
+              "budget": 6,
+              "quality": 87,
+              "rounds": 32,
+              "units": 126
+            },
+            {
+              "budget": 6,
+              "quality": 87,
+              "rounds": 32,
+              "units": 126
+            }
+          ],
+          "actualJava": [
+            {
+              "units": 84,
+              "rounds": 22,
+              "budget": 8,
+              "quality": 26
+            },
+            {
+              "units": 86,
+              "rounds": 23,
+              "budget": 10,
+              "quality": 28
+            },
+            {
+              "units": 86,
+              "rounds": 23,
+              "budget": 10,
+              "quality": 28
+            },
+            {
+              "units": 86,
+              "rounds": 23,
+              "budget": 10,
+              "quality": 28
+            },
+            {
+              "units": 86,
+              "rounds": 23,
+              "budget": 10,
+              "quality": 28
+            },
+            {
+              "units": 86,
+              "rounds": 24,
+              "budget": 13,
+              "quality": 28
+            },
+            {
+              "units": 86,
+              "rounds": 25,
+              "budget": 32,
+              "quality": 28
+            },
+            {
+              "units": 86,
+              "rounds": 25,
+              "budget": 32,
+              "quality": 28
+            },
+            {
+              "units": 95,
+              "rounds": 26,
+              "budget": 13,
+              "quality": 41
+            },
+            {
+              "units": 99,
+              "rounds": 27,
+              "budget": 19,
+              "quality": 45
+            },
+            {
+              "units": 99,
+              "rounds": 28,
+              "budget": 27,
+              "quality": 45
+            },
+            {
+              "units": 101,
+              "rounds": 29,
+              "budget": 33,
+              "quality": 47
+            },
+            {
+              "units": 104,
+              "rounds": 30,
+              "budget": 41,
+              "quality": 50
+            },
+            {
+              "units": 117,
+              "rounds": 31,
+              "budget": 15,
+              "quality": 74
+            },
+            {
+              "units": 126,
+              "rounds": 32,
+              "budget": 6,
+              "quality": 87
+            },
+            {
+              "units": 126,
+              "rounds": 32,
+              "budget": 6,
+              "quality": 87
+            }
+          ]
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "budget": 0,
+                "units": 0,
+                "quality": 0,
+                "rounds": 0
+              },
+              "events": [
+                {
+                  "required": 8,
+                  "price": 20,
+                  "limit": 4
+                },
+                {
+                  "required": 15,
+                  "price": 30,
+                  "limit": 2
+                },
+                {
+                  "required": 20,
+                  "price": 80,
+                  "limit": 20
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOptimizationExpected": [
+            {
+              "budget": 1,
+              "units": 8,
+              "quality": 11,
+              "rounds": 1
+            },
+            {
+              "budget": 1,
+              "units": 8,
+              "quality": 11,
+              "rounds": 1
+            },
+            {
+              "budget": 1,
+              "units": 8,
+              "quality": 11,
+              "rounds": 1
+            }
+          ],
+          "actualPython": [
+            {
+              "budget": 1,
+              "quality": 11,
+              "rounds": 1,
+              "units": 8
+            },
+            {
+              "budget": 1,
+              "quality": 11,
+              "rounds": 1,
+              "units": 8
+            },
+            {
+              "budget": 1,
+              "quality": 11,
+              "rounds": 1,
+              "units": 8
+            }
+          ],
+          "actualJava": [
+            {
+              "units": 8,
+              "rounds": 1,
+              "budget": 1,
+              "quality": 11
+            },
+            {
+              "units": 8,
+              "rounds": 1,
+              "budget": 1,
+              "quality": 11
+            },
+            {
+              "units": 8,
+              "rounds": 1,
+              "budget": 1,
+              "quality": 11
+            }
+          ]
+        }
+      ],
+      "nativeProspectiveCount": 9
+    }
+  ],
+  "externalEffectsAuthorized": false
+}
