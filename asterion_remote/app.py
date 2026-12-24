@@ -716,6 +716,41 @@ def desktop_input(data: DesktopInput):
     return _serialized_desktop_input(data)
 
 
+@app.post('/api/v1/input/text-stream',dependencies=[Depends(require_token)])
+async def desktop_text_stream(request: Request):
+    # Stage exact raw UTF-8 in a spooled file. Disk/memory resources are the
+    # actual bound, not a caller-visible fixed character limit.
+    import asyncio
+    from .desktop_text_stream import DesktopTextUpload
+    from .windows_text_input import capture_focus
+    upload=None
+    try:
+        if request.headers.get('content-type','').split(';',1)[0].strip().lower()!='text/plain':
+            raise HTTPException(415,'Expected UTF-8 text/plain')
+        upload=DesktopTextUpload(capture_focus())
+        async for chunk in request.stream():upload.add(chunk)
+        upload.finish()
+        return await asyncio.to_thread(_serialized_desktop_text_upload,upload,None)
+    except HTTPException:raise
+    except Exception as exc:raise api_error(exc,'Desktop text stream')
+    finally:
+        if upload is not None:upload.close()
+
+
+def _serialized_desktop_text_upload(upload,preflight=None):
+    if not _DESKTOP_INPUT_LOCK.acquire(blocking=False):
+        raise HTTPException(429,"Another Windows input is in progress; inspect the desktop before retrying")
+    try:
+        if preflight is not None:preflight()
+        from .windows_text_input import insert_text_chunks
+        result=insert_text_chunks(upload.chunks(),expected_focus=upload.focus)
+        receipt=upload.receipt()
+        if result['requested_characters']!=receipt['requested_characters']:
+            raise RuntimeError('Windows text extent differs; do not replay automatically')
+        return {'ok':True,**result,**receipt}
+    finally:_DESKTOP_INPUT_LOCK.release()
+
+
 def _serialized_desktop_input(data: DesktopInput, preflight=None):
     # All callers share one dispatch lane. A drag and a key sequence must
     # never interleave merely because they arrived on REST and WSS.
@@ -993,7 +1028,7 @@ def _desktop_ws_bound_input(payload:dict,preflight):
 
 
 install_stream(app,_desktop_jpeg,_desktop_ws_input,monitors,desktop_capture_bound=_desktop_bound_jpeg,
-               desktop_input_bound=_desktop_ws_bound_input)
+               desktop_input_bound=_desktop_ws_bound_input,desktop_text_upload=_serialized_desktop_text_upload)
 
 @app.on_event('shutdown')
 def stop_lan_discovery():

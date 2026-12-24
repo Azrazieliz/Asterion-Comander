@@ -6,7 +6,7 @@ final class DesktopTextDraft {
   final String value;
   final long revision;
   DesktopTextDraft(String value,long revision){
-    if(value==null||value.isEmpty()||value.length()>MAX_CHARS)
+    if(value==null||value.isEmpty())
       throw new IllegalArgumentException("Remote text length outside supported range");
     this.value=value;this.revision=revision;
   }
@@ -15,6 +15,6 @@ final class DesktopTextDraft {
   }
   long ackTimeout(){
     // The full bounded Unicode message may take substantially longer than a click.
-    return Math.max(7000L,Math.min(90000L,7000L+value.length()/2L));
+    return Math.max(7000L,7000L+value.length()/2L);
   }
 }

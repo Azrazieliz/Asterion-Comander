@@ -4,8 +4,9 @@ Windows SendInput with KEYEVENTF_UNICODE sends the user's UTF-16 input directly
 to the focused desktop application. No clipboard, global hotkeys, shell execution,
 pasteboard overwrite, external service, or per-character PyAutoGUI delay.
 
-The remote UI/API deliberately caps one request at 128 Ki characters. Larger
-data should be handled as a transferred file, not millions of synthetic keys.
+The compatibility request keeps a bounded wire size. New streaming text
+uploads are staged and verified before dispatch, with no arbitrary total
+character ceiling; limits follow actual storage and transport resources.
 """
 from __future__ import annotations
 
@@ -103,17 +104,16 @@ def _focus_observer(user32):
     return observe
 
 
-def _send_units(units,send,observe_focus,*,pause=time.sleep):
-    focus=observe_focus()
-    if focus is None:raise RuntimeError("No verifiable Windows keyboard focus; nothing submitted")
+def _send_batches(chunks,send,observe_focus,*,expected_focus=None,pause=time.sleep):
+    focus=expected_focus if expected_focus is not None else observe_focus()
+    if focus is None or observe_focus()!=focus:
+        raise RuntimeError("No matching Windows keyboard focus; nothing submitted")
     dispatched=0
-    while dispatched<len(units):
+    pending=[]
+    def flush(batch):
+        nonlocal dispatched
         if observe_focus()!=focus:
             raise RuntimeError(f"Windows keyboard focus changed after {dispatched} UTF-16 code units; do not automatically replay")
-        end=min(len(units),dispatched+MAX_BATCH_UNITS)
-        if end<len(units) and 0xD800<=units[end-1]<=0xDBFF:
-            end-=1  # Do not split one supplementary character across batches.
-        batch=units[dispatched:end]
         events=(_INPUT*(2*len(batch)))()
         for index,unit in enumerate(batch):
             events[2*index]=_keyboard_event(unit,False)
@@ -121,29 +121,50 @@ def _send_units(units,send,observe_focus,*,pause=time.sleep):
         count=int(send(len(events),events,ctypes.sizeof(_INPUT)))
         if count!=len(events) or observe_focus()!=focus:
             raise RuntimeError(f"Windows keyboard injection outcome unknown after {dispatched} UTF-16 code units; do not automatically replay the text")
-        dispatched=end
-        if dispatched<len(units):pause(0.004)
+        dispatched+=len(batch)
+    for units in chunks:
+        pending.extend(units)
+        while len(pending)>MAX_BATCH_UNITS:
+            end=MAX_BATCH_UNITS
+            if 0xD800<=pending[end-1]<=0xDBFF:end-=1
+            flush(pending[:end]);del pending[:end];pause(0.004)
+    if pending:flush(pending)
     return dispatched
 
 
-def insert_text(text: str) -> dict[str, int | bool]:
-    """Insert requested text exactly once; throw on a partial/unverified SendInput.
+def _send_units(units,send,observe_focus,*,pause=time.sleep):
+    return _send_batches([units],send,observe_focus,pause=pause)
 
-    Recheck the same foreground window and focused child around each batch.
-    OS submission and focus agreement do not prove the target document changed.
-    """
-    if not isinstance(text, str) or len(text) > MAX_TEXT_CHARS:
-        raise ValueError("Remote text exceeds the 131072-character request limit")
-    if not text:
-        return {"submitted_utf16_units": 0, "requested_characters": 0,
-                "target_state_verified": False}
+
+def capture_focus():
+    if os.name!="nt":raise RuntimeError("Native Unicode input requires Windows")
+    return _focus_observer(ctypes.WinDLL("user32",use_last_error=True))()
+
+
+def insert_text_chunks(chunks,*,expected_focus=None):
+    """Stream already-validated original text, keeping one exact focus binding."""
     if os.name != "nt":
         raise RuntimeError("Native Unicode keyboard injection requires Windows")
-    units = _utf16_units(text)
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     send = user32.SendInput
     send.argtypes = [wintypes.UINT, ctypes.POINTER(_INPUT), ctypes.c_int]
     send.restype = wintypes.UINT
-    dispatched=_send_units(units,send,_focus_observer(user32))
-    return {"submitted_utf16_units":dispatched,"requested_characters":len(text),
+    characters=0
+    def units():
+        nonlocal characters
+        for text in chunks:
+            if not isinstance(text,str):raise ValueError("Text input requires Unicode")
+            characters+=len(text)
+            yield _utf16_units(text)
+    dispatched=_send_batches(units(),send,_focus_observer(user32),expected_focus=expected_focus)
+    return {"submitted_utf16_units":dispatched,"requested_characters":characters,
             "focus_binding_preserved":True,"target_state_verified":False}
+
+
+def insert_text(text: str) -> dict[str, int | bool]:
+    """Compatibility path; new text-stream transport removes total-size cap."""
+    if not isinstance(text, str) or len(text) > MAX_TEXT_CHARS:
+        raise ValueError("Remote text exceeds the 131072-character compatibility request limit")
+    if not text:
+        return {"submitted_utf16_units":0,"requested_characters":0,"target_state_verified":False}
+    return insert_text_chunks([text])

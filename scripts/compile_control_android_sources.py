@@ -48,7 +48,8 @@ def compile_sources(root, inputs, javac):
     # Refuse to certify a compilation against earlier dependencies after the app moves on.
     project = (root / 'android/app/build.gradle').read_text(encoding='utf-8')
     coordinates = re.findall(r"(?m)^\s*implementation\s+['\"]([^'\"]+)['\"]\s*$", project)
-    if '1bbdf035cf1185bcff63a3c8396b4949cff8cf385023d3f4d16dff786902ad34' not in project or sorted(coordinates) != sorted(('info.guardianproject:tor-android:0.4.9.17','androidx.webkit:webkit:1.13.0','com.wireguard.android:tunnel:1.0.20260102')):
+    transport_project = (root / 'android/tor-egress/build.gradle').read_text(encoding='utf-8')
+    if PINS['hev.aar'] not in transport_project or sorted(coordinates) != sorted(('info.guardianproject:tor-android:0.4.9.17','androidx.webkit:webkit:1.13.0','com.wireguard.android:tunnel:1.0.20260102')):
         raise ValueError('Android dependency declaration changed; update the verified classpath')
     from check_control_android_aar_sdk import declaration
     if declaration(root) != ((37,2),(9,4,0)):

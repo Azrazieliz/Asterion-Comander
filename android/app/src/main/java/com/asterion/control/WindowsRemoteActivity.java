@@ -60,7 +60,7 @@ public final class WindowsRemoteActivity extends Activity {
       if(visible)ui.postDelayed(this,500);
     }
   };
-  private FrameData displayed;
+  private volatile FrameData displayed;
   private long gestureFrame=0,gestureTime=0;
   private int[] gestureStart;
   private float gestureX,gestureY;
@@ -145,11 +145,11 @@ public final class WindowsRemoteActivity extends Activity {
     quickText.setTextSize(15);quickText.setTextColor(DesignSystem.TEXT);quickText.setHintTextColor(DesignSystem.MUTED);
     quickText.setPadding(dp(12),dp(10),dp(12),dp(10));
     quickText.setBackground(DesignSystem.shape(this,DesignSystem.BG,DesignSystem.EDGE,12));
-    quickText.setFilters(new InputFilter[]{new InputFilter.LengthFilter(DesktopTextDraft.MAX_CHARS)});
+    quickText.setFilters(new InputFilter[0]);
     quickText.setHorizontallyScrolling(false);quickText.setVerticalScrollBarEnabled(true);
     composer.addView(quickText,new LinearLayout.LayoutParams(-1,-2));
     LinearLayout footer=row();
-    draftCount=label("0 / 131072",11,DesignSystem.MUTED);
+    draftCount=label("0 characters",11,DesignSystem.MUTED);
     footer.addView(draftCount,new LinearLayout.LayoutParams(0,-2,1));
     quickSend=button(footer,"Send →",this::sendQuickText);
     quickSend.setTextColor(android.graphics.Color.WHITE);
@@ -331,7 +331,8 @@ public final class WindowsRemoteActivity extends Activity {
     volatile boolean closed=false;
     volatile String pending=null;
     DesktopTextDraft pendingDraft;
-    boolean bound=false;long lastSequence=0;
+    volatile String pendingTextDigest;volatile long pendingTextBytes;
+    boolean bound=false;volatile boolean textStream=false;long lastSequence=0;
     final long openedAt=SystemClock.elapsedRealtime();
     volatile long lastFrameAt=0;
     Connection(Monitor monitor,Network network,String windows,String phone){
@@ -392,14 +393,14 @@ public final class WindowsRemoteActivity extends Activity {
           if(frame.opcode==1){
             JSONObject event=new JSONObject(new String(frame.payload,StandardCharsets.UTF_8));
             String type=event.optString("type","");
-            if("stream_binding".equals(type)&&!bound&&monitor.matches(event.getJSONObject("monitor"))){bound=true;continue;}
+            if("stream_binding".equals(type)&&!bound&&monitor.matches(event.getJSONObject("monitor"))){bound=true;textStream=event.optBoolean("text_stream_v1",false);ui.post(()->refreshQuickComposer());continue;}
             if("input_ack".equals(type)){
               String id=event.getString("id");Object ok=event.opt("ok");
               if(!(ok instanceof Boolean)||!id.equals(pending))throw new IOException("Unmatched input acknowledgement");
-              final boolean applied=(Boolean)ok;
+              final boolean applied=(Boolean)ok&&(!textStream||pendingDraft==null||(pendingTextDigest!=null&&pendingTextDigest.equals(event.optString("text_sha256"))&&pendingTextBytes==event.optLong("text_bytes",-1)&&pendingDraft.value.codePointCount(0,pendingDraft.value.length())==event.optLong("requested_characters",-1)));
               ui.post(()->{
                 if(current!=this||!id.equals(pending))return;
-                pending=null;
+                pending=null;pendingTextDigest=null;pendingTextBytes=0;
                 DesktopTextDraft submitted=pendingDraft;pendingDraft=null;
                 if(applied){
                   if(submitted!=null&&submitted.consume(quickText.getText().toString(),draftRevision,true))
@@ -458,6 +459,40 @@ public final class WindowsRemoteActivity extends Activity {
     void terminate(String reason){
       if(current!=this)return;
       stopCurrent();retry.failed(SystemClock.elapsedRealtime());note(reason);
+    }
+    private JSONObject textEnvelope(String id,long frame,JSONObject payload)throws Exception{
+      return new JSONObject().put("type","input").put("id",id).put("frame_id",frame).put("payload",payload.put("monitor",monitor.index));
+    }
+    void dispatchTextStream(DesktopTextDraft draft,long frame,long received)throws Exception{
+      if(!valid()||output==null||pending!=null||!textStream||SystemClock.elapsedRealtime()-received>1800)
+        throw new IOException("Current display and previous acknowledgement required");
+      String id=UUID.randomUUID().toString().replace("-","");
+      pending=id;pendingDraft=draft;uncertainInput=false;
+      note("Staging exact Unicode text…");refreshQuickComposer();
+      writer.execute(()->{
+        try{
+          java.nio.ByteBuffer encoded=StandardCharsets.UTF_8.newEncoder()
+            .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT).encode(java.nio.CharBuffer.wrap(draft.value));
+          byte[] bytes=new byte[encoded.remaining()];encoded.get(bytes);
+          byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
+          StringBuilder sha=new StringBuilder();for(byte b:digest)sha.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+          pendingTextDigest=sha.toString();pendingTextBytes=bytes.length;
+          if(!id.equals(pending)||SystemClock.elapsedRealtime()-received>1800)throw new IOException("Displayed frame expired");
+          sendJson(textEnvelope(id,frame,new JSONObject().put("action","text_stage").put("bytes",bytes.length).put("sha256",sha.toString())));
+          for(int offset=0,sequence=0;offset<bytes.length;sequence++){
+            if(!valid()||!id.equals(pending))throw new IOException("Connection changed");
+            int count=Math.min(64*1024,bytes.length-offset);
+            String chunk=android.util.Base64.encodeToString(bytes,offset,count,android.util.Base64.NO_WRAP);
+            sendJson(textEnvelope(id,frame,new JSONObject().put("action","text_part").put("sequence",sequence).put("data",chunk)));offset+=count;
+          }
+          FrameData latestShown=displayed;
+          if(latestShown==null||!valid()||!id.equals(pending)||SystemClock.elapsedRealtime()-latestShown.received>1800)
+            throw new IOException("No current display to apply staged text");
+          sendJson(textEnvelope(id,latestShown.id,new JSONObject().put("action","text_apply")));
+        }catch(Exception error){ui.post(()->terminate("Text input not confirmed. Draft retained; inspect Windows before retrying."));}
+      });
+      ui.postDelayed(()->{if(current==this&&id.equals(pending))terminate("Input outcome unknown. Draft retained. Inspect the screen; no replay.");},draft.ackTimeout());
     }
     void dispatch(JSONObject payload,long frameId,long received)throws Exception{
       dispatch(payload,frameId,received,null);
@@ -563,9 +598,9 @@ public final class WindowsRemoteActivity extends Activity {
   private void refreshQuickComposer(){
     if(quickText==null||quickSend==null||draftCount==null)return;
     int count=quickText.length();
-    draftCount.setText(count+" / "+DesktopTextDraft.MAX_CHARS);
+    draftCount.setText(count+" characters");
     Connection c=current;
-    boolean enabled=count>0&&count<=DesktopTextDraft.MAX_CHARS&&fresh()&&c!=null&&c.pending==null;
+    boolean enabled=count>0&&fresh()&&c!=null&&c.pending==null&&(c.textStream||count<=DesktopTextDraft.MAX_CHARS);
     quickSend.setEnabled(enabled);quickSend.setAlpha(enabled?1f:.45f);
   }
   private void sendQuickText(){
@@ -573,7 +608,9 @@ public final class WindowsRemoteActivity extends Activity {
       Connection c=current;
       if(!fresh()||c==null||c.pending!=null)throw new IOException("Fresh display required");
       DesktopTextDraft draft=new DesktopTextDraft(quickText.getText().toString(),draftRevision);
-      c.dispatch(new JSONObject().put("action","type").put("text",draft.value),displayed.id,displayed.received,draft);
+      if(c.textStream)c.dispatchTextStream(draft,displayed.id,displayed.received);
+      else if(draft.value.length()<=DesktopTextDraft.MAX_CHARS)c.dispatch(new JSONObject().put("action","type").put("text",draft.value),displayed.id,displayed.received,draft);
+      else note("Update the Windows worker to send long text. Draft retained.");
     }catch(Exception e){note("Text not sent. Draft retained; wait for a fresh Windows display.");}
   }
 }

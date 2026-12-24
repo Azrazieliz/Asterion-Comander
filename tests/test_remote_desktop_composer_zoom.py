@@ -39,8 +39,7 @@ public class RemoteCheck {
     check(!d.consume("changed",7,true),"changed retained");
     DesktopTextDraft big=new DesktopTextDraft("a".repeat(131072),8);
     check(big.ackTimeout()>7000,"long acknowledgement budget");
-    try{new DesktopTextDraft("a".repeat(131073),9);throw new AssertionError("oversized");}
-    catch(IllegalArgumentException expected){}
+    check(new DesktopTextDraft("a".repeat(200000),9).value.length()==200000,"unbounded draft");
   }
 }""",encoding="utf-8")
     subprocess.run(["javac","-d",str(tmp_path),str(SRC/"DesktopViewport.java"),str(SRC/"DesktopTextDraft.java"),str(harness)],check=True,timeout=30)
@@ -76,4 +75,4 @@ def test_both_remote_paths_use_local_pinch_and_exact_acknowledgement():
     assert "viewport.point(event.getX(),event.getY()" in native
     assert "desktopZoomTransform(desktopZoom" in web and "if(multi){pressed=null;" in web
     assert "revision===desktopDraftRevision" in web and "result?.ok!==true" in web
-    assert 'maxlength="131072"' in html
+    assert 'maxlength=' not in html.split('id="desktop-text"',1)[1].split('>',1)[0]

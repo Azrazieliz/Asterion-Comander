@@ -31,7 +31,7 @@ function resetDesktopZoom(){desktopZoom={zoom:1,x:0,y:0};applyDesktopZoom();}
 function updateDesktopDraft(){
  const field=$('#desktop-text'),count=$('#desktop-draft-count');
  if(!field||!count)return;
- count.textContent=field.value.length+' / '+DESKTOP_TEXT_LIMIT;
+ count.textContent=Array.from(field.value).length+' characters';
 }
 function desktopDraftStatus(message){const label=$('#desktop-draft-status');if(label)label.textContent=message;}
 function clearPendingInputs(error){
@@ -963,7 +963,7 @@ async function submitRemoteText(source){
  if(!screenVisible())throw Error('Remote screen is not active. No input was sent.');
  const draft=field.value;
  if(!draft)return false;
- if(source==='desktop'&&draft.length>DESKTOP_TEXT_LIMIT)throw Error('Windows text is limited to 131072 characters per message.');
+
  const revision=source==='desktop'?desktopDraftRevision:phoneDraftRevision;
  const context={token:state.token,device:state.device,page:state.page};
  if(!context.token||context.page!==(source==='desktop'?'desktop':'android')||
@@ -972,8 +972,15 @@ async function submitRemoteText(source){
  button.disabled=true;
  if(source==='desktop')desktopDraftStatus('Sending · awaiting Windows acknowledgement…');
  try{
-  const result=source==='desktop'?await request('/input',{method:'POST',body:{action:'type',text:draft}}):
-    await controlInput(source,{action:'type',text:draft});
+  let result;
+  if(source==='desktop'){
+   const body=new Blob([draft],{type:'text/plain;charset=utf-8'});
+   // A Unicode string is transferred as exact UTF-8; a lone UTF-16
+   // surrogate would otherwise silently become the replacement character.
+   if(new TextDecoder('utf-8',{fatal:true}).decode(new TextEncoder().encode(draft))!==draft)throw Error('Text contains an invalid Unicode surrogate');
+   result=await request('/input/text-stream',{method:'POST',body});
+   if(result?.text_bytes!==body.size||result?.requested_characters!==Array.from(draft).length)throw Error('Windows text extent was not acknowledged');
+  }else result=await controlInput(source,{action:'type',text:draft});
   if(result?.ok!==true)throw Error('Input was not acknowledged; inspect the device before retrying');
   // A tab switch neither changes the already-dispatched target nor makes
   // its acknowledgement reusable. Only consume this exact draft revision.

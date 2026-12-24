@@ -7,6 +7,7 @@ VPN is provisioned. The WebSocket handshake requires a previously paired token.
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import secrets
 import struct
@@ -77,7 +78,7 @@ def _take_mjpeg_frame(buffer: bytearray) -> bytes | None:
 
 
 def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *, desktop_capture_bound=None,
-                   desktop_input_bound=None):
+                   desktop_input_bound=None,desktop_text_upload=None):
     @app.websocket('/api/v1/stream/{source}')
     async def stream(websocket: WebSocket, source: str):
         if source not in ('desktop', 'phone'):
@@ -129,6 +130,8 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
         seen_inputs=set()
         recent_frames={}
         frame_sequence=0
+        text_upload=None
+        text_upload_id=None
         phone_route_epoch=0
         phone_frame_stamp=None
         phone_frame_tickets={}
@@ -354,7 +357,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                 return
             if binding is not None:
                 verify_session();await verify_monitor()
-                await report({'type':'stream_binding','monitor':binding})
+                await report({'type':'stream_binding','monitor':binding,**({'text_stream_v1':True} if desktop_text_upload is not None else {})})
             while not closed.is_set():
                 verify_session()
                 start=time.perf_counter()
@@ -386,7 +389,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                 await asyncio.sleep(max(.005,interval-(time.perf_counter()-start)))
 
         async def pull_actions():
-            nonlocal last_action,phone_frame_stamp
+            nonlocal last_action,phone_frame_stamp,text_upload,text_upload_id
             while not closed.is_set():
                 request=await websocket.receive_json()
                 if not isinstance(request,dict) or request.get('type')!='input':
@@ -396,6 +399,40 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                 if not isinstance(ident,str) or not 1<=len(ident)<=64:
                     await report({'type':'error','error':'Invalid input request ID'})
                     continue
+                payload=request.get('payload')
+                action=payload.get('action') if isinstance(payload,dict) else None
+                if source=='desktop' and action in ('text_stage','text_part'):
+                    try:
+                        verify_session()
+                        if desktop_text_upload is None or binding is None or payload.get('monitor')!=monitor:
+                            raise ValueError('Bound text streaming unavailable')
+                        if action=='text_stage':
+                            if ident in seen_inputs or text_upload is not None:
+                                raise ValueError('Text upload already active')
+                            frame=request.get('frame_id')
+                            if type(frame) is not int or frame not in recent_frames or not _frame_current(recent_frames[frame]):
+                                raise HTTPException(409,'Fresh displayed frame required to stage text')
+                            await verify_monitor()
+                            from .desktop_text_stream import DesktopTextUpload
+                            from .windows_text_input import capture_focus
+                            if type(payload.get('bytes')) is not int or not isinstance(payload.get('sha256'),str):
+                                raise ValueError('Declared text extent and digest required')
+                            text_upload=DesktopTextUpload(await asyncio.to_thread(capture_focus),expected_bytes=payload.get('bytes'),expected_sha=payload.get('sha256'))
+                            text_upload_id=ident
+                        else:
+                            if text_upload is None or text_upload_id!=ident:
+                                raise ValueError('No matching text upload')
+                            data=payload.get('data')
+                            if not isinstance(data,str) or len(data)>90000 or type(payload.get('sequence')) is not int:
+                                raise ValueError('Invalid text chunk transport extent')
+                            text_upload.add(base64.b64decode(data,validate=True),payload.get('sequence'))
+                        continue
+                    except Exception as exc:
+                        await report({'type':'input_ack','id':ident,'ok':False,'error':str(exc)[:160]})
+                        return
+                if source=='desktop' and text_upload is not None and (action!='text_apply' or ident!=text_upload_id):
+                    await report({'type':'input_ack','id':ident,'ok':False,'error':'A text upload is staged; no other input was dispatched'})
+                    return
                 if ident in seen_inputs:
                     await report({'type':'input_ack','id':ident,'ok':False,'error':'Duplicate input ID; not dispatched'})
                     continue
@@ -430,6 +467,11 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                                 if not _frame_current(captured):
                                     raise HTTPException(409,'Displayed frame expired before input dispatch')
                             def dispatch_bound():
+                                if payload.get('action')=='text_apply':
+                                    if text_upload is None or text_upload_id!=ident or desktop_text_upload is None:
+                                        raise HTTPException(409,'No original staged text')
+                                    text_upload.finish()
+                                    return desktop_text_upload(text_upload,preflight)
                                 if desktop_input_bound is not None:
                                     return desktop_input_bound(payload,preflight)
                                 preflight()
@@ -462,11 +504,14 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                             return phone_request('/input','POST',action.model_dump(exclude_none=True),9,
                                                  expected_pairing=phone)
                         result=(await asyncio.to_thread(dispatch_phone_input)).json()
+                    if source=='desktop' and action=='text_apply' and text_upload is not None:
+                        text_upload.close();text_upload=None;text_upload_id=None
                     verify_session()
                     if not isinstance(result,dict) or result.get('ok') is not True:
                         raise ValueError('Device did not confirm the requested input')
+                    receipt={k:result[k] for k in ('text_bytes','text_sha256','requested_characters') if k in result} if source=='desktop' and action=='text_apply' else {}
                     await report({'type':'input_ack','id':ident,'ok':True,
-                                  'device_ms':round((time.perf_counter()-started)*1000,1)})
+                                  'device_ms':round((time.perf_counter()-started)*1000,1),**receipt})
                 except Exception as exc:
                     await report({'type':'input_ack','id':ident,'ok':False,
                                   'error':type(exc).__name__+': '+str(exc)[:160]})
@@ -500,4 +545,5 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
             for task in (first,second):
                 if task:
                     with contextlib.suppress(Exception,asyncio.CancelledError):await task
+            if text_upload is not None:text_upload.close()
             with contextlib.suppress(Exception):await websocket.close()
