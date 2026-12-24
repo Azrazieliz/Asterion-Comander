@@ -205,10 +205,7 @@ fn refined_env(env:&BTreeMap<String,Expr>,guard:&Value,truth:bool)->BTreeMap<Str
         }}
     }result
 }
-fn int(op:&str,a:Value,b:Value)->Value{json!({"op":"integer","operator":op,"args":[a,b]})}
-// All Int arithmetic intermediates remain in i64 (including i32*i32).
-// Kotlin JVM Int overflow wraps to signed 32 bits, not WP09 overflow.
-fn wrap_int(value:Value,id:&str)->Value{let var=json!({"op":"var","name":id});json!({"op":"let","bindings":[{"name":id,"value":int("rem",value,constant(json!(4294967296u64)))}],"body":{"op":"if","condition":{"op":"compare","operator":"ge","numeric":"exact-real","args":[var,constant(json!(2147483648u64))]},"then":int("sub",var.clone(),constant(json!(4294967296u64))),"else":var}})}
+use super::jvm_numeric::{int,wrap_int};
 /// Bind original arguments to the source-owned declaration without changing
 /// evaluation order. Positional-after-named and currently unsupported
 /// default/vararg semantics are not guessed.

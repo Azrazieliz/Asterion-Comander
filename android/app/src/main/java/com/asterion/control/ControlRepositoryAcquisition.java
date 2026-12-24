@@ -131,6 +131,59 @@ final class ControlRepositoryAcquisition {
         validateCurrent(store,request);
         return parent;
     }
+    /** Native declaration discovery does not require the complete structural
+     * graph. A suspended original index already pins the complete manifest,
+     * but must still be a current, owner-admitted, settled retained task.
+     * This is not permission to supply a new snapshot or select a different
+     * repository, and the general requireIndex fence remains unchanged. */
+    private static JSONObject requireObjectiveSourceSelection(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexTaskId,String indexDigest,boolean followingPartial)throws Exception{
+        JSONObject parent=tasks.task(indexTaskId),request=parent.getJSONObject("request"),result=parent.optJSONObject("result");
+        if(result!=null&&"indexed".equals(result.opt("state"))&&Boolean.TRUE.equals(result.opt("complete")))return requireIndex(tasks,store,indexTaskId,indexDigest);
+        if(!OPERATION.equals(request.opt("operation"))||!retained(request)||result==null||!"suspended".equals(result.opt("state"))||
+            !Boolean.FALSE.equals(result.opt("complete"))||!Boolean.TRUE.equals(result.opt("continuationInTaskCheckpoint"))||
+            !"resource-admission".equals(result.opt("blockKind"))||indexDigest==null||!indexDigest.matches("[0-9a-f]{64}")||!indexDigest.equals(result.opt("snapshotDigest"))||
+            (!followingPartial&&parent.optBoolean("workerActive",false))||parent.optBoolean("deletionPending",false)||!parent.optString("requestedControl","").isEmpty()||
+            !("blocked".equals(parent.opt("status"))||followingPartial&&"running".equals(parent.opt("status")))||!request.getString("repositoryId").equals(result.opt("repositoryId"))||
+            !request.getString("repositoryRevision").equals(result.opt("revision")))
+            throw new SecurityException("The selected blocked original source index is not current");
+        validateCurrent(store,request);
+        validateObjectiveManifest(result.getJSONArray("sourceManifest"),request.getJSONArray("repositoryReferences"));
+        return parent;
+    }
+    private static void validateObjectiveManifest(JSONArray manifest,JSONArray refs)throws Exception{
+        if(manifest.length()!=refs.length())throw new SecurityException("The blocked original index does not pin the entire retained source selection");
+        java.util.HashMap<String,JSONObject> byPath=new java.util.HashMap<>();
+        for(int i=0;i<refs.length();i++){JSONObject ref=refs.getJSONObject(i);if(byPath.put(ref.getString("path"),ref)!=null)throw new SecurityException("Duplicate retained source path");}
+        for(int i=0;i<manifest.length();i++){
+            JSONObject row=manifest.getJSONObject(i),ref=byPath.remove(row.getString("path"));
+            if(ref==null||!effectiveSourceSha256(ref).equals(row.opt("sourceSha256"))||effectiveSourceBytes(ref)!=row.optLong("bytes",-1)||
+                !ref.optString("module","").equals(row.isNull("module")?"":row.optString("module","")))throw new SecurityException("The blocked original manifest changed");
+        }
+        if(!byPath.isEmpty())throw new SecurityException("The blocked original manifest is incomplete");
+    }
+    /** Resource renewal of the original index can legitimately withdraw its
+     * previous suspended result while leaving the exact original selection
+     * intact. Validate the host-retained previous-result receipt and the
+     * immutable child source manifest rather than requiring the parent to
+     * remain blocked throughout the independent compact computation. */
+    private static JSONObject validatePartialObjectiveParent(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject child)throws Exception{
+        JSONObject parent=tasks.task(child.getString("indexedFromTaskId")),request=parent.getJSONObject("request"),result=parent.optJSONObject("result");
+        if(!OPERATION.equals(request.opt("operation"))||!retained(request)||parent.optBoolean("deletionPending",false)||!ElysiumInitiative.visible(parent)
+            ||!parent.optString("requestedControl","").isEmpty()||!java.util.Set.of("blocked","queued","running","completed").contains(parent.optString("status")))
+            throw new SecurityException("The selected original index is no longer available");
+        validateCurrent(store,request);
+        if(result==null){
+            JSONObject renewal=parent.optJSONObject("resourceRenewal");
+            if(renewal==null||!Boolean.TRUE.equals(renewal.opt("computationInputsUnchanged")))throw new SecurityException("The original index result disappeared without an exact resource renewal");
+            result=renewal.optJSONObject("previousResult");
+        }
+        if(result==null||!child.getString("retainedIndexDigest").equals(result.opt("snapshotDigest"))||
+            !request.getString("repositoryId").equals(result.opt("repositoryId"))||!request.getString("repositoryRevision").equals(result.opt("revision"))||
+            !ControlCognitiveTasks.requestSha256(new JSONObject().put("value",result.getJSONArray("sourceManifest"))).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("value",child.getJSONArray("nativeDiscoverySourceManifest")))))
+            throw new SecurityException("The compact source selection's original index identity changed");
+        validateObjectiveManifest(child.getJSONArray("nativeDiscoverySourceManifest"),request.getJSONArray("repositoryReferences"));
+        return request;
+    }
     static JSONObject hydrateProductSourceIndex(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
         if(!PRODUCT_DESIGN_OPERATION.equals(request.opt("operation")))throw new SecurityException("invalid_product_source_index_operation");
         return requireIndex(tasks,store,request.getString("indexedFromTaskId"),request.getString("retainedIndexDigest")).getJSONObject("result");
@@ -207,10 +260,18 @@ final class ControlRepositoryAcquisition {
     }
     static JSONObject objectiveRepairRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,String objective)throws Exception{
         if(objective.isBlank())throw new IllegalArgumentException("Describe the original expected behavior before preparing a conditional source correction");
-        JSONObject parent=requireIndex(tasks,store,indexId,digest),prior=parent.getJSONObject("request");
-        JSONArray units=parent.getJSONObject("result").getJSONArray("units");
+        JSONObject parent=requireObjectiveSourceSelection(tasks,store,indexId,digest,false),prior=parent.getJSONObject("request");
+        boolean partial=!"indexed".equals(parent.getJSONObject("result").opt("state"));
+        JSONArray units=parent.getJSONObject("result").optJSONArray("units");
         boolean jvmSource=false,explicitLegacyEntry=false;
-        for(int i=0;i<units.length();i++){
+        if(partial){
+            JSONArray refs=prior.getJSONArray("repositoryReferences");
+            for(int i=0;i<refs.length();i++){
+                String path=refs.getJSONObject(i).getString("path").toLowerCase(java.util.Locale.ROOT);
+                if(path.endsWith(".java")||path.endsWith(".kt")||path.endsWith(".kts"))jvmSource=true;
+            }
+        }
+        for(int i=0;units!=null&&i<units.length();i++){
             JSONObject unit=units.getJSONObject(i);String language=unit.optString("language");
             if("java".equals(language)||"kotlin".equals(language))jvmSource=true;
             else if("python".equals(language)||"rust".equals(language)){
@@ -225,11 +286,14 @@ final class ControlRepositoryAcquisition {
         // source frontends support native role discovery. For JVM source,
         // let the native mechanism itself index and bind the original
         // objective; do not constrain it with a host-selected entry list.
+        if(partial&&!jvmSource)throw new IllegalArgumentException("Compact native source discovery currently requires original Java or Kotlin source");
         if(!jvmSource||explicitLegacyEntry)return probeRequest(tasks,store,indexId,digest,objective).put("operation",OBJECTIVE_REPAIR_OPERATION);
         JSONObject request=new JSONObject();
         for(String field:new String[]{"retainedRepository","ownerRepositoryPermission","project","repositoryId","repositoryRevision","repositoryReferences","repositoryBytes","largestRepositorySourceBytes","sourceDependencies"})request.put(field,prior.get(field));
         copyDraftPins(prior,request);
-        return request.put("operation",OBJECTIVE_REPAIR_OPERATION).put("indexedFromTaskId",indexId).put("retainedIndexDigest",digest).put("probeObjective",objective);
+        request.put("operation",OBJECTIVE_REPAIR_OPERATION).put("indexedFromTaskId",indexId).put("retainedIndexDigest",digest).put("probeObjective",objective);
+        if(partial)request.put("nativeDiscoveryFromPartialIndex",true).put("nativeDiscoverySourceManifest",new JSONArray(parent.getJSONObject("result").getJSONArray("sourceManifest").toString()));
+        return request;
     }
     static JSONObject compilerRepairRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,String objective,JSONObject observation,JSONArray signatures)throws Exception{
         if(objective==null||objective.isBlank()||observation==null||signatures==null||signatures.length()==0||
@@ -284,7 +348,9 @@ final class ControlRepositoryAcquisition {
     }
     private static void validateProbeCurrent(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
         if(!PROBE_OPERATION.equals(request.opt("operation"))&&!OBJECTIVE_REPAIR_OPERATION.equals(request.opt("operation"))&&!SOURCE_MECHANISM_OPERATION.equals(request.opt("operation")))return;
-        JSONObject parent=requireIndex(tasks,store,request.getString("indexedFromTaskId"),request.getString("retainedIndexDigest")).getJSONObject("request");
+        boolean partial=Boolean.TRUE.equals(request.opt("nativeDiscoveryFromPartialIndex"));
+        if(partial&&(!OBJECTIVE_REPAIR_OPERATION.equals(request.opt("operation"))||request.has("entries")||request.has("compilerObservation")||request.has("repositoryObjectiveFocus")))throw new SecurityException("The compact original source task cannot change its discovery scope");
+        JSONObject parent=partial?validatePartialObjectiveParent(tasks,store,request):requireIndex(tasks,store,request.getString("indexedFromTaskId"),request.getString("retainedIndexDigest")).getJSONObject("request");
         for(String field:new String[]{"project","repositoryId","repositoryRevision","repositoryReferences"})
             if(!ControlCognitiveTasks.requestSha256(new JSONObject().put("value",parent.get(field))).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("value",request.get(field)))))throw new SecurityException("source_probe_index_scope_changed");
     }

@@ -796,6 +796,11 @@ public final class ControlCognitionActivity extends Activity {
             addAction(actions,"Maintain selected entry",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryMaintenanceEntryTask(id,report);});
             if(!repositoryEntries(report,true).isEmpty())addAction(actions,"Learn repository mechanisms",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryConceptTask(id,task,report);});
         }
+        if(ControlRepositoryAcquisition.OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject partial
+            &&"suspended".equals(partial.opt("state"))&&"resource-admission".equals(partial.opt("blockKind"))&&Boolean.FALSE.equals(partial.opt("complete"))
+            &&Boolean.TRUE.equals(partial.opt("continuationInTaskCheckpoint"))&&partial.optString("snapshotDigest","").matches("[0-9a-f]{64}")&&!task.optBoolean("workerActive",false)&&"blocked".equals(status)){
+            addAction(actions,"Investigate original objective",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryProbeTask(id,partial);});
+        }
         if(ControlRepositoryAcquisition.PRODUCT_DESIGN_OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject product&&
             "workshop-design-proposed".equals(product.opt("state"))&&Boolean.TRUE.equals(product.opt("complete"))&&
             Boolean.FALSE.equals(product.opt("publicationAuthorized"))){
@@ -2160,9 +2165,11 @@ public final class ControlCognitionActivity extends Activity {
     private void repositoryProbeTask(String indexId,JSONObject index){
         LinearLayout form=form();form.addView(text("Describe expected behavior to discover the relevant original Java or Kotlin source without supplying a function name. Control derives typed cases from exact source; independent validation remains separate. No original files change.",14,DesignSystem.MUTED,false));
         EditText objective=editor("Focus objective (optional)",true);form.addView(objective);
-        new AlertDialog.Builder(this).setTitle("Explore original source behavior").setView(form).setNegativeButton("Cancel",null).setNeutralButton("Explore",(d,w)->{
+        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("Explore original source behavior").setView(form).setNegativeButton("Cancel",null);
+        if(index.optBoolean("complete"))dialog.setNeutralButton("Explore",(d,w)->{
             perform(()->new JSONObject().put("id",runtime.submitRepositoryProbe(indexId,index.getString("snapshotDigest"),objective.getText().toString().strip())),r->{select("Work");toast("Original source exploration queued");refresh();});
-        }).setPositiveButton("Prepare correction",(d,w)->{
+        });
+        dialog.setPositiveButton("Prepare correction",(d,w)->{
             String goal=objective.getText().toString().strip();if(goal.isEmpty()){showNotice("Describe the expected behavior to construct a source correction.");return;}
             perform(()->new JSONObject().put("id",runtime.submitRepositoryObjectiveRepair(indexId,index.getString("snapshotDigest"),goal)),r->{select("Work");toast("Objective-derived isolated correction queued");refresh();});
         }).show();

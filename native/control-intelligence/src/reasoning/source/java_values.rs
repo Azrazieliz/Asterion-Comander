@@ -3,13 +3,14 @@
 //! WP09 dataflow, typed source linkage and continuation as Rust and Python.
 //! No class initialization, receiver mutation, reflection or Java execution.
 use super::{Token,Symbol,tokens,pairs,symbols,java_namespace};
+use super::jvm_numeric::{int,wrap_int,wrapped,remainder_parts,signed_remainder};
 use crate::cognition::engineering::{digest,program,analyze_program,nonempty,required,resident_bytes};
 use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
-const UNSUPPORTED:&str="E_UNSUPPORTED: outside pure Java string/boolean source projection";
+const UNSUPPORTED:&str="E_UNSUPPORTED: outside pure Java string/boolean/int source projection";
 #[derive(Clone,Copy,Debug,PartialEq,Eq,PartialOrd,Ord)]
-enum Ty{String,Bool}
-impl Ty{fn name(self)->&'static str{match self{Self::String=>"String",Self::Bool=>"boolean"}}fn parse(s:&str)->Option<Self>{match s{"String"=>Some(Self::String),"boolean"=>Some(Self::Bool),_=>None}}}
+enum Ty{String,Bool,Int}
+impl Ty{fn name(self)->&'static str{match self{Self::String=>"String",Self::Bool=>"boolean",Self::Int=>"int"}}fn parse(s:&str)->Option<Self>{match s{"String"=>Some(Self::String),"boolean"=>Some(Self::Bool),"int"=>Some(Self::Int),_=>None}}}
 #[derive(Clone)]struct Signature{params:Vec<(String,Ty)>,result:Ty,body:usize,end:usize,public:bool,private:bool}
 fn signature(t:&[Token],s:&Symbol)->Option<Signature>{
     let i=s.index;let body=s.body?;if i<2||t.get(i+1)?.word!="("||t.get(body)?.word!="{"||t.get(s.end)?.word!="}"{return None;}
@@ -93,9 +94,28 @@ impl<'a> Parser<'a>{
         if sig.private&&method.owner!=current.owner||package(declaring)!=package(u)&&(!sig.public||!declaring.public_types.contains(&method.owner)){return Err("E_SCOPE: Java callable visibility not established".into());}
         self.pending.insert(id);Ok(Expression::new(sig.result,json!({"op":"call","name":method.id,"args":args.into_iter().map(|a|a.code).collect::<Vec<_>>()})))
     }
+    fn adjacent_mutation(&self)->bool{matches!(self.peek(),"+"|"-")&&self.tokens.get(self.at+1).is_some_and(|t|t.word==self.peek()&&self.tokens[self.at].end==t.byte)}
+    fn unique(&mut self)->Result<String,String>{self.serial=self.serial.checked_add(1).ok_or("E_RESOURCE: native Java integer identity")?;Ok(format!("jvmInt{}",self.serial))}
+    fn digits(&mut self)->Result<Option<i64>,String>{
+        let start=self.at;
+        while self.at<self.end&&self.peek().len()==1&&self.peek().as_bytes()[0].is_ascii_digit()&&(self.at==start||self.tokens[self.at-1].end==self.tokens[self.at].byte){self.at+=1;}
+        if self.at==start{return Ok(None);}
+        let raw=&self.unit().source[self.tokens[start].byte..self.tokens[self.at-1].end];
+        // Nonzero leading-zero Java literals are octal, not decimal. Do not
+        // change the original numeric meaning by treating them as decimal.
+        if raw.len()>1&&raw.starts_with('0'){return Err(UNSUPPORTED.into());}
+        Ok(Some(raw.parse().map_err(|_|"E_TYPE: Java integer literal extent")?))
+    }
     fn primary(&mut self,env:&BTreeMap<String,Expression>,depth:usize)->Result<Expression,String>{
         self.check(depth)?;
+        if self.adjacent_mutation(){return Err("E_UNSUPPORTED: Java increment/decrement mutates original source state".into());}
         let mut value=if self.take("!"){Expression::new(Ty::Bool,json!({"op":"not","value":self.primary(env,depth+1)?.expect(Ty::Bool)?}))}
+        else if self.take("-"){
+            if let Some(n)=self.digits()?{literal(Ty::Int,json!(i32::try_from(-n).map_err(|_|"E_TYPE: Java Int literal range")?))}
+            else{let v=self.primary(env,depth+1)?.expect(Ty::Int)?;let id=self.unique()?;Expression::new(Ty::Int,wrap_int(int("sub",json!({"op":"const","value":0}),v),&id))}
+        }
+        else if self.take("+"){let v=self.primary(env,depth+1)?.expect(Ty::Int)?;Expression::new(Ty::Int,v)}
+        else if let Some(n)=self.digits()?{literal(Ty::Int,json!(i32::try_from(n).map_err(|_|"E_TYPE: Java Int literal range")?))}
         else if self.take("("){let value=self.expr(env,0,depth+1)?;self.must(")")?;value}
         else if self.take("true"){literal(Ty::Bool,json!(true))}else if self.take("false"){literal(Ty::Bool,json!(false))}
         else if self.peek()=="<literal>"{let token=&self.tokens[self.at];let text=string_literal(&self.unit().source[token.byte..token.end])?;self.at+=1;literal(Ty::String,json!(text))}
@@ -118,11 +138,23 @@ impl<'a> Parser<'a>{
         self.check(depth)?;let mut left=self.primary(env,depth+1)?;
         loop{
             let save=self.at;
-            let (op,precedence)=if self.double("|","|"){("or",1)}else if self.double("&","&"){("and",2)}else if self.double("=","="){("eq",3)}else if self.double("!","="){("ne",3)}else if self.take("+"){("concat",4)}else{break};
+            if self.adjacent_mutation(){return Err("E_UNSUPPORTED: Java increment/decrement mutates original source state".into());}
+            let (op,precedence)=if self.double("|","|"){("or",1)}else if self.double("&","&"){("and",2)}
+                else if self.double("=","="){("eq",3)}else if self.double("!","="){("ne",3)}
+                else if self.double("<","="){("le",4)}else if self.double(">","="){("ge",4)}
+                else if self.take("<"){("lt",4)}else if self.take(">"){("gt",4)}
+                else if self.take("+"){("add",5)}else if self.take("-"){("sub",5)}
+                else if self.take("*"){("mul",6)}else if self.take("/"){("div",6)}else if self.take("%"){("rem",6)}else{break};
             if precedence<min{self.at=save;break;}let right=self.expr(env,precedence+1,depth+1)?;
-            left=match op{"concat"=>Expression::new(Ty::String,json!({"op":"concat","args":[left.expect(Ty::String)?,right.expect(Ty::String)?]})),
-                "eq"|"ne"=>Expression::new(Ty::Bool,json!({"op":"compare","operator":op,"args":[left.expect(Ty::Bool)?,right.expect(Ty::Bool)?]})),
-                _=>Expression::new(Ty::Bool,json!({"op":op,"items":[left.expect(Ty::Bool)?,right.expect(Ty::Bool)?]}))};
+            left=match op{
+                "add" if left.ty==Ty::String&&right.ty==Ty::String=>Expression::new(Ty::String,json!({"op":"concat","args":[left.code,right.code]})),
+                "eq"|"ne"=>{let ty=left.ty;if !matches!(ty,Ty::Bool|Ty::Int){return Err(UNSUPPORTED.into());}Expression::new(Ty::Bool,json!({"op":"compare","operator":op,"args":[left.code,right.expect(ty)?]}))},
+                "lt"|"le"|"gt"|"ge"=>Expression::new(Ty::Bool,json!({"op":"compare","operator":op,"numeric":"exact-real","args":[left.expect(Ty::Int)?,right.expect(Ty::Int)?]})),
+                "and"|"or"=>Expression::new(Ty::Bool,json!({"op":op,"items":[left.expect(Ty::Bool)?,right.expect(Ty::Bool)?]})),
+                "rem"=>{let a=left.expect(Ty::Int)?;let b=right.expect(Ty::Int)?;let aid=self.unique()?;let bid=self.unique()?;Expression::new(Ty::Int,signed_remainder(a,b,&aid,&bid))},
+                "add"|"sub"|"mul"|"div"=>{let a=left.expect(Ty::Int)?;let b=right.expect(Ty::Int)?;let id=self.unique()?;Expression::new(Ty::Int,wrap_int(int(op,a,b),&id))},
+                _=>return Err(UNSUPPORTED.into())
+            };
         }
         if min==0&&self.take("?"){let condition=left.expect(Ty::Bool)?;let yes=self.expr(env,0,depth+1)?;self.must(":")?;let no=self.expr(env,0,depth+1)?;
             let ty=yes.ty;left=Expression::new(ty,json!({"op":"if","condition":condition,"then":yes.code,"else":no.expect(ty)?}));}
@@ -213,14 +245,14 @@ pub(crate) fn import(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let program_digest=digest("control.engineering.source",&program)?;
     Ok(json!({"schema":"asterion.control.repository-semantics/1","state":"linked","repositoryId":repo,"revision":revision,"entry":entry,
         "snapshotDigest":snapshot_id,"closureDigest":closure_id,"programDigest":program_digest,"sourceUnits":manifest,"sourceClosure":closure,"resolvedSymbols":reached,
-        "program":program,"semantics":semantics,"originalEntryBinding":{"sourcePath":path,"sourceSha256":u.sha,"entry":name,"type":owner,"parameters":parameters,"returnType":sig.result.name(),"signature":{"type":owner,"symbol":name,"parameters":parameters,"returnType":sig.result.name()},"bodyStartByte":t[sig.body].byte,"bodyEndByte":t[sig.end].end},
-        "parserAuthority":"native exact original Java lexical source; typed pure string and boolean expressions, lexical static calls, immutable locals and conditional returns",
+        "program":program,"semantics":semantics,"originalEntryBinding":{"sourcePath":path,"sourceSha256":u.sha,"entry":name,"type":owner,"parameters":parameters,"returnType":sig.result.name(),"returnProjection":{"shape":match sig.result{Ty::String=>json!({"kind":"string"}),Ty::Bool=>json!({"kind":"boolean"}),Ty::Int=>json!({"kind":"integer","minimum":i32::MIN,"maximum":i32::MAX})}},"signature":{"type":owner,"symbol":name,"parameters":parameters,"returnType":sig.result.name()},"bodyStartByte":t[sig.body].byte,"bodyEndByte":t[sig.end].end},
+        "parserAuthority":"native exact original Java lexical source; typed pure string, boolean and exact JVM int expressions, lexical static calls, immutable locals and conditional returns",
         "ambientModuleCodeExecuted":false,"publicationAuthorized":false,"generalRepositoryComprehension":false,"runtimeEquivalenceEstablished":false}))
 }
 pub(crate) fn validate_input(binding:&Value,input:&Value)->Result<Value,String>{
     let projection=crate::cognition::engineering::source_projection::java(binding)?;
-    if !crate::cognition::engineering::source_projection::matches(&projection,input)?{return Err("E_TYPE: exact named non-null original Java String and primitive boolean inputs required".into());}
-    Ok(json!({"validated":true,"parameters":binding["parameters"],"scope":"exact non-null Java String and primitive boolean values","inputProjection":projection}))
+    if !crate::cognition::engineering::source_projection::matches(&projection,input)?{return Err("E_TYPE: exact named non-null original Java String, primitive boolean and signed int inputs required".into());}
+    Ok(json!({"validated":true,"parameters":binding["parameters"],"scope":"exact non-null Java String, primitive boolean and signed int values","inputProjection":projection}))
 }
 
 #[derive(Clone)]struct Rendered{ty:Ty,text:String}
@@ -233,14 +265,23 @@ impl<'a> Emitter<'a>{
     fn slot(&mut self)->Result<String,String>{self.serial=self.serial.checked_add(1).ok_or("E_RESOURCE: native Java emission binding identity")?;Ok(format!("{}{}",self.prefix,self.serial))}
     fn expr(&mut self,node:&Value,env:&BTreeMap<String,Rendered>,depth:usize)->Result<Rendered,String>{
         if depth>256{return Err("E_RESOURCE: Java source reconstruction stack admission".into());}
+        if let Some(inner)=wrapped(node){
+            let operator=match inner["operator"].as_str(){Some("add")=>"+",Some("sub")=>"-",Some("mul")=>"*",Some("div")=>"/",_=>return Err(UNSUPPORTED.into())};
+            let args=inner["args"].as_array().filter(|v|v.len()==2).ok_or(UNSUPPORTED)?;
+            let a=self.expr(&args[0],env,depth+1)?.expect(Ty::Int)?;let b=self.expr(&args[1],env,depth+1)?.expect(Ty::Int)?;
+            return Ok(Rendered{ty:Ty::Int,text:format!("({a} {operator} {b})")});
+        }
+        if let Some((a,b))=remainder_parts(node){
+            return Ok(Rendered{ty:Ty::Int,text:format!("({} % {})",self.expr(a,env,depth+1)?.expect(Ty::Int)?,self.expr(b,env,depth+1)?.expect(Ty::Int)?)});
+        }
         let code=match node["op"].as_str().ok_or(UNSUPPORTED)?{
             "input"=>{let path=node["path"].as_str().ok_or(UNSUPPORTED)?;return self.inputs.get(path).cloned().ok_or("E_SCOPE: reconstructed Java input is not a named original parameter".into());},
             "var"=>return env.get(node["name"].as_str().ok_or(UNSUPPORTED)?).cloned().ok_or("E_SCOPE: unbound native Java reconstruction value".into()),
-            "const"=>if let Some(s)=node["value"].as_str(){Rendered{ty:Ty::String,text:quote_java(s)}}else if let Some(b)=node["value"].as_bool(){Rendered{ty:Ty::Bool,text:b.to_string()}}else{return Err(UNSUPPORTED.into());},
+            "const"=>if let Some(s)=node["value"].as_str(){Rendered{ty:Ty::String,text:quote_java(s)}}else if let Some(b)=node["value"].as_bool(){Rendered{ty:Ty::Bool,text:b.to_string()}}else if let Some(i)=node["value"].as_i64().and_then(|i|i32::try_from(i).ok()){Rendered{ty:Ty::Int,text:i.to_string()}}else{return Err(UNSUPPORTED.into());},
             "concat"=>{let args=node["args"].as_array().filter(|v|!v.is_empty()).ok_or(UNSUPPORTED)?;let mut parts=vec![];for a in args{parts.push(self.expr(a,env,depth+1)?.expect(Ty::String)?);}Rendered{ty:Ty::String,text:format!("({})",parts.join(" + "))}},
             "compare"=>{let args=node["args"].as_array().filter(|v|v.len()==2).ok_or(UNSUPPORTED)?;let a=self.expr(&args[0],env,depth+1)?;let ty=a.ty;let b=self.expr(&args[1],env,depth+1)?.expect(ty)?;
-                let same=match node["operator"].as_str(){Some("eq")=>true,Some("ne")=>false,_=>return Err(UNSUPPORTED.into())};
-                let text=if ty==Ty::String{format!("{}({}).equals({})",if same{""}else{"!"},a.text,b)}else{format!("({} {} {})",a.text,if same{"=="}else{"!="},b)};
+                let op=match node["operator"].as_str(){Some("eq")=>"==",Some("ne")=>"!=",Some("lt")if ty==Ty::Int=>"<",Some("le")if ty==Ty::Int=>"<=",Some("gt")if ty==Ty::Int=>">",Some("ge")if ty==Ty::Int=>">=",_=>return Err(UNSUPPORTED.into())};
+                let text=if ty==Ty::String{format!("{}({}).equals({})",if op=="=="{""}else{"!"},a.text,b)}else{format!("({} {} {})",a.text,op,b)};
                 Rendered{ty:Ty::Bool,text}},
             "and"|"or"=>{let is_and=node["op"]=="and";let args=node["items"].as_array().ok_or(UNSUPPORTED)?;let mut parts=vec![];for a in args{parts.push(self.expr(a,env,depth+1)?.expect(Ty::Bool)?);}Rendered{ty:Ty::Bool,text:if parts.is_empty(){is_and.to_string()}else{format!("({})",parts.join(if is_and{" && "}else{" || "}))}}},
             "not"=>Rendered{ty:Ty::Bool,text:format!("!({})",self.expr(&node["value"],env,depth+1)?.expect(Ty::Bool)?)},
@@ -269,7 +310,7 @@ impl<'a> Emitter<'a>{
     fn body(&mut self,node:&Value,mut env:BTreeMap<String,Rendered>,result:Ty,indent:&str,out:&mut String,depth:usize)->Result<(),String>{
         if depth>256{return Err("E_RESOURCE: Java source reconstruction stack admission".into());}
         match node["op"].as_str(){
-            Some("let")=>{let rows=node["bindings"].as_array().ok_or(UNSUPPORTED)?;
+            Some("let") if wrapped(node).is_none()&&remainder_parts(node).is_none()=>{let rows=node["bindings"].as_array().ok_or(UNSUPPORTED)?;
                 // WP09 let bindings are evaluated in declaration order. The
                 // fresh Java names preserve earlier values and lexical scope.
                 for row in rows{let name=nonempty(row,"name")?;let value=self.expr(&row["value"],&env,depth+1)?;let slot=self.slot()?;
@@ -304,6 +345,14 @@ pub(crate) fn emit(binding:&Value,source:&str,program:&Value,original:&Value,ent
         "written":false,"publicationAuthorized":false,"verificationRequired":["relink exact revised source with the original Java pure value frontend","independent behavioral replay","original downstream source retention"],"generalJavaEngineeringQualified":false}))
 }
 fn contract_literal(t:&[Token],source:&str,locals:&BTreeMap<String,Value>)->Option<Value>{
+    if t.is_empty(){return None;}
+    if t.windows(2).all(|p|p[0].end==p[1].byte){
+        let raw=source.get(t.first()?.byte..t.last()?.end)?;
+        let unsigned=raw.strip_prefix('-').or_else(||raw.strip_prefix('+')).unwrap_or(raw);
+        if !unsigned.is_empty()&&unsigned.bytes().all(|b|b.is_ascii_digit())&&(unsigned.len()==1||!unsigned.starts_with('0')){
+            return raw.parse::<i32>().ok().map(|n|json!(n));
+        }
+    }
     if t.len()!=1{return None;}let token=&t[0];match token.word.as_str(){"true"=>Some(json!(true)),"false"=>Some(json!(false)),"<literal>"=>string_literal(source.get(token.byte..token.end)?).ok().map(|v|json!(v)),name=>locals.get(name).cloned()}
 }
 fn contract_call(t:&[Token],p:&BTreeMap<usize,usize>,start:usize,end:usize)->Option<(String,Vec<(usize,usize)>)>{
@@ -372,7 +421,7 @@ pub(crate) fn contracts(source:&str,path:&str,entry:&Value,binding:&Value,memory
             if let Some(ty)=Ty::parse(&t[first].word){
                 if first+3>=end||!t[first+1].identifier||t[first+2].word!="="{admitted=false;break;}
                 let Some(v)=contract_literal(&t[first+3..end],source,&locals)else{admitted=false;break;};
-                if ty==Ty::String&&!v.is_string()||ty==Ty::Bool&&!v.is_boolean()||locals.insert(t[first+1].word.clone(),v).is_some(){admitted=false;break;}continue;
+                if ty==Ty::String&&!v.is_string()||ty==Ty::Bool&&!v.is_boolean()||ty==Ty::Int&&v.as_i64().and_then(|n|i32::try_from(n).ok()).is_none()||locals.insert(t[first+1].word.clone(),v).is_some(){admitted=false;break;}continue;
             }
             let Some((assertion,args))=contract_call(&t,&p,start,end)else{admitted=false;break;};let assertion_name=assertion.rsplit('.').next().unwrap_or("");
             // A standalone recognized assertion about another source is not
@@ -386,7 +435,7 @@ pub(crate) fn contracts(source:&str,path:&str,entry:&Value,binding:&Value,memory
             let Some(values)=arguments.iter().map(|&(a,b)|contract_literal(&t[a..b],source,&locals)).collect::<Option<Vec<_>>>()else{continue;};
             let input=Value::Object(params.iter().zip(values).map(|(p,v)|Ok((nonempty(p,"name")?,v))).collect::<Result<_,String>>()?);
             if validate_input(binding,&input).is_err(){continue;}
-            if binding["returnType"]=="String"&&!expected.is_string()||binding["returnType"]=="boolean"&&!expected.is_boolean(){continue;}
+            if binding["returnType"]=="String"&&!expected.is_string()||binding["returnType"]=="boolean"&&!expected.is_boolean()||binding["returnType"]=="int"&&expected.as_i64().and_then(|n|i32::try_from(n).ok()).is_none(){continue;}
             let a=t[start].byte;let b=t[end].end;let assertion_sha=asterion_store::persistence::hash(source[a..b].as_bytes());
             let id=digest("control.engineering.original-assertion",&json!({"path":path,"sourceSha256":sha,"startByte":a,"endByte":b,"entry":entry,"input":input,"output":expected}))?;
             staged.push(json!({"id":id,"sourceRoot":format!("sha256:{sha}"),"sourcePath":path,"sourceSha256":sha,"assertionSha256":assertion_sha,
@@ -396,4 +445,20 @@ pub(crate) fn contracts(source:&str,path:&str,entry:&Value,binding:&Value,memory
         }
         if admitted{result.extend(staged);}
     }Ok(result)
+}
+
+#[cfg(test)]mod jvm_integer_tests{
+ use super::*;
+ #[test]fn original_java_int_import_wraps_and_checks_input_domain(){
+  let c=AtomicBool::new(false);
+  let snapshot=json!({"repositoryId":"owner/jvm-source","revision":"source","files":[{"path":"MathBox.java","source":"public final class MathBox { public static int mix(int a, int b) { return (a + b) * 3 - a; } }"}]});
+  let entry=json!({"language":"java","path":"MathBox.java","type":"MathBox","symbol":"mix","parameterTypes":["int","int"]});
+  let linked=import(&json!({"snapshot":snapshot,"entry":entry,"grant":{"memoryBytes":64<<20}}),&c).unwrap();
+  for (a,b) in [(i32::MAX,1i32),(i32::MIN,-1i32),(-512,19)]{
+   let input=json!({"a":a,"b":b});validate_input(&linked["originalEntryBinding"],&input).unwrap();
+   let native=crate::cognition::continuation::run(&linked["program"],&input,&json!({"steps":4096,"memoryBytes":64<<20}),&c).unwrap();
+   assert_eq!(native["result"],a.wrapping_add(b).wrapping_mul(3).wrapping_sub(a));
+  }
+  assert!(validate_input(&linked["originalEntryBinding"],&json!({"a":2147483648i64,"b":0})).is_err());
+ }
 }

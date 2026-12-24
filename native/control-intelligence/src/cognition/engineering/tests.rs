@@ -2191,3 +2191,18 @@ fn acquired_subplan_priority_preserves_original_search_and_replays_its_seed(){
     let mut changed=q.clone();changed["observations"][0]["output"]=json!(99);
     assert!(execute_cancelable(&changed,&stop()).unwrap_err().starts_with("E_REVISION"));
 }
+
+#[test]
+fn original_java_numeric_profile_migrates_exact_stale_declaration_without_replaying_other_units(){
+ let snapshot=json!({"repositoryId":"owner/java-value-migration","revision":"source","files":[
+ {"path":"A.java","source":"public class A {public static int increment(int a){return a+1;}}"},
+ {"path":"B.kt","source":"fun ready(value:Boolean):Boolean = value"}]});
+ let mut q=json!({"operation":"cognition.engineering.repository.index","snapshot":snapshot,"grant":{"work":1,"memoryBytes":128<<20}});
+ let r=execute_cancelable(&q,&stop()).unwrap();let mut old=r["checkpoint"]["state"].clone();assert_eq!(old["cursor"],1);old["structuralProfile"]=json!(13);old["units"][0]["file"].as_object_mut().unwrap().remove("javaValueProfile");
+ for symbol in old["units"][0]["file"]["symbols"].as_array_mut().unwrap(){symbol.as_object_mut().unwrap().remove("javaValueSignature");}
+ let digest=asterion_store::operative::digest("control.engineering.repository-index-checkpoint",&old).unwrap();q["checkpoint"]=json!({"state":old,"digest":digest});q["grant"]["work"]=json!(128);
+ let finished=execute_cancelable(&q,&stop()).unwrap();assert_eq!(finished["state"],"indexed");
+ assert_eq!(finished["progress"]["javaUnitsReindexed"],1);assert_eq!(finished["progress"]["kotlinUnitsReindexed"],0);
+ let a=&finished["units"][0]["file"];assert_eq!(a["javaValueProfile"],2);
+ assert!(a["symbols"].as_array().unwrap().iter().any(|u|u["name"]=="increment"&&u["javaValueSignature"]["returnType"]=="int"));
+}

@@ -4,6 +4,7 @@ use super::{array, cancelled, text};
 mod java;
 mod rust;
 pub(crate) mod java_values;
+mod jvm_numeric;
 pub(crate) mod java_api_repair;
 pub(crate) mod kotlin;
 pub(crate) mod gradle_kotlin;
@@ -824,7 +825,7 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
             if let Some(owner)=java_owners.get(&s.id){row["javaOwner"]=json!(owner);if let Some(signature)=java_values::signature_metadata(&ts,s,owner){row["javaValueSignature"]=signature;}}row}).collect::<Vec<_>>();
         let digest = asterion_store::persistence::hash(source.as_bytes());
         let mut file=json!({"path":path,"language":language,"source_sha256":digest,"revision_claim":file.get("revision"),"lines":source.lines().count(),"tokens":ts.len(),"symbols":encoded,"lexicalOnly":true,"semanticQualification":false});
-        if language=="java"{file["javaNamespace"]=namespace;}file_results.push(file);
+        if language=="java"{file["javaNamespace"]=namespace;file["javaValueProfile"]=json!(2);}file_results.push(file);
     }
     let java_index=JavaSourceIndex::new(file_results.iter());
     for dep in &mut dependencies{if dep["javaImport"]==true{dep["candidateSourcePaths"]=json!(java_index.import_paths(dep));dep["runtimeBindingEstablished"]=json!(false);}}

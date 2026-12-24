@@ -53,8 +53,8 @@ pub(crate) fn matches_value_shape(shape:&Value,value:&Value)->Result<bool,String
 pub(crate) fn matches(projection:&Value,value:&Value)->Result<bool,String>{validate(projection)?;matches_shape(&projection["shape"],value,0)}
 pub(crate) fn java(binding:&Value)->Result<Value,String>{
     let params=binding["parameters"].as_array().ok_or("E_TYPE: exact Java source parameter profile")?;let mut fields=serde_json::Map::new();
-    for p in params{let name=super::nonempty(p,"name")?;let kind=match p["type"].as_str(){Some("String")=>"string",Some("boolean")=>"boolean",_=>return Err("E_TYPE: unsupported original Java value projection".into())};
-        if fields.insert(name,json!({"kind":kind})).is_some(){return Err("E_TYPE: duplicate named original argument".into());}}
+    for p in params{let name=super::nonempty(p,"name")?;let shape=match p["type"].as_str(){Some("String")=>json!({"kind":"string"}),Some("boolean")=>json!({"kind":"boolean"}),Some("int")=>json!({"kind":"integer","minimum":i32::MIN,"maximum":i32::MAX}),_=>return Err("E_TYPE: unsupported original Java value projection".into())};
+        if fields.insert(name,shape).is_some(){return Err("E_TYPE: duplicate named original argument".into());}}
     let profile=json!({"schema":"asterion.control.source-input-projection/1","sourceLanguage":"java","shape":{"kind":"record","fields":fields,"additional":false}});validate(&profile)?;Ok(profile)
 }
 

@@ -1,0 +1,546 @@
+{
+  "actualIndependentJVMNumericParity": {
+    "actualChecks": 1686,
+    "actualMismatches": [],
+    "actualNativeSourceExecution": true,
+    "androidDeviceExecuted": false,
+    "generalEngineeringQualified": false,
+    "independentInputDigest": "786d679dd9747e8cc1a5555b742d680fb68942cf26292237f98872ccecb15336",
+    "independentJavaCompilerAndExecution": true,
+    "linkedEntryCount": 6,
+    "linkedSourceIdentity": [
+      {
+        "entry": {
+          "language": "java",
+          "parameterTypes": [
+            "int",
+            "int"
+          ],
+          "path": "core/Arithmetic.java",
+          "symbol": "mix",
+          "type": "core.Arithmetic"
+        },
+        "programDigest": "33a4dd9789c842340475bc8ea0c35f49ce7489152446defbaca366428180a4fe",
+        "sourceClosure": [
+          {
+            "path": "core/Arithmetic.java",
+            "sourceSha256": "148926aa516fb5f94cd0deb7a2ad1ca9b43947fd1c8456d39cdfe61b4746ae86"
+          }
+        ]
+      },
+      {
+        "entry": {
+          "language": "java",
+          "parameterTypes": [
+            "int",
+            "int"
+          ],
+          "path": "core/Arithmetic.java",
+          "symbol": "quotient",
+          "type": "core.Arithmetic"
+        },
+        "programDigest": "0df0c8a56f1efc46419880f001523995fe2e14df1deab95f22aef588315a33e5",
+        "sourceClosure": [
+          {
+            "path": "core/Arithmetic.java",
+            "sourceSha256": "148926aa516fb5f94cd0deb7a2ad1ca9b43947fd1c8456d39cdfe61b4746ae86"
+          }
+        ]
+      },
+      {
+        "entry": {
+          "language": "java",
+          "parameterTypes": [
+            "int",
+            "int"
+          ],
+          "path": "core/Arithmetic.java",
+          "symbol": "residual",
+          "type": "core.Arithmetic"
+        },
+        "programDigest": "c1d5814dfcad80caa515af61108de0453e60c47b5791641b57a04b72fde4a82f",
+        "sourceClosure": [
+          {
+            "path": "core/Arithmetic.java",
+            "sourceSha256": "148926aa516fb5f94cd0deb7a2ad1ca9b43947fd1c8456d39cdfe61b4746ae86"
+          }
+        ]
+      },
+      {
+        "entry": {
+          "language": "java",
+          "parameterTypes": [
+            "int",
+            "int"
+          ],
+          "path": "core/Arithmetic.java",
+          "symbol": "ordered",
+          "type": "core.Arithmetic"
+        },
+        "programDigest": "b088108d188644754eaccf4262c6aaa5c2d875e1bfc7baa456c9402f08a4f77f",
+        "sourceClosure": [
+          {
+            "path": "core/Arithmetic.java",
+            "sourceSha256": "148926aa516fb5f94cd0deb7a2ad1ca9b43947fd1c8456d39cdfe61b4746ae86"
+          }
+        ]
+      },
+      {
+        "entry": {
+          "language": "java",
+          "parameterTypes": [
+            "int",
+            "int"
+          ],
+          "path": "core/Arithmetic.java",
+          "symbol": "revert",
+          "type": "core.Arithmetic"
+        },
+        "programDigest": "e5dd9eec65f3d68d3b0effc77cb4ae09c21eda5a682fa999711a55e26a4cc319",
+        "sourceClosure": [
+          {
+            "path": "core/Arithmetic.java",
+            "sourceSha256": "148926aa516fb5f94cd0deb7a2ad1ca9b43947fd1c8456d39cdfe61b4746ae86"
+          }
+        ]
+      },
+      {
+        "entry": {
+          "language": "java",
+          "parameterTypes": [
+            "int",
+            "int"
+          ],
+          "path": "flow/Dispatcher.java",
+          "symbol": "result",
+          "type": "flow.Dispatcher"
+        },
+        "programDigest": "2bf2f7ca890eefcbe65d8c05e91a7875c5c9b4356044ce9466b9211f746ae0d3",
+        "sourceClosure": [
+          {
+            "path": "core/Arithmetic.java",
+            "sourceSha256": "148926aa516fb5f94cd0deb7a2ad1ca9b43947fd1c8456d39cdfe61b4746ae86"
+          },
+          {
+            "path": "flow/Dispatcher.java",
+            "sourceSha256": "7b41a58ed314b65d349bb293d715001468540f814b2ac97bb5b77433ccca2b50"
+          }
+        ]
+      }
+    ],
+    "originalDriverSha256": "7ad304efc50077d27c0fdc55953dbeebecddf7d272ca91234b6a306dc31c9805",
+    "originalPairs": 281,
+    "originalSourcePins": {
+      "core/Arithmetic.java": "148926aa516fb5f94cd0deb7a2ad1ca9b43947fd1c8456d39cdfe61b4746ae86",
+      "flow/Dispatcher.java": "7b41a58ed314b65d349bb293d715001468540f814b2ac97bb5b77433ccca2b50"
+    },
+    "originalSourceUnits": 2,
+    "originalSourcesDevelopmentAuthored": true,
+    "schema": "asterion.control.actual-jvm-numeric-source-assessment/1"
+  },
+  "actualNativeCliJniIdentityVerified": true,
+  "actualNativeFullTests": {
+    "failed": 0,
+    "ignored": 4,
+    "passed": 226
+  },
+  "actualNativeSourceCommit": "4c837a16f8406f1258d075ae5d44bfcb5a4c0814",
+  "actualNativeSourceTree": "200d61eb1146d4003e834c55616bdb6a2ee03de7",
+  "actualOriginalNumericRepair": {
+    "actualIndependentJavaCompilerAndBehavior": {
+      "nativeCandidate": {
+        "checks": 777,
+        "compiled": true,
+        "executed": true,
+        "failures": 0,
+        "sourcePins": {
+          "allocation/AllocationBoundary.java": "0930947c68f2130e9182e6cb9ff40ad7a92d42411ff73bd8d76097b5095c9e28",
+          "service/AllocationDispatch.java": "713037d2e06015b5478c1fd5eea173673e3803fb394c8bcb0df0e8bd86c2aa56",
+          "ui/AllocationStatus.java": "00bd776bb550c84815d269b49f62cd6ea36172cf3d6d982399f3d378939f2b32"
+        }
+      },
+      "original": {
+        "checks": 777,
+        "compiled": true,
+        "executed": true,
+        "failures": 6,
+        "sourcePins": {
+          "allocation/AllocationBoundary.java": "7f10dbc22b0fbd86eb7dafc82f101baa9684b5bc8eb44f945fe15cd9a863a251",
+          "service/AllocationDispatch.java": "713037d2e06015b5478c1fd5eea173673e3803fb394c8bcb0df0e8bd86c2aa56",
+          "ui/AllocationStatus.java": "00bd776bb550c84815d269b49f62cd6ea36172cf3d6d982399f3d378939f2b32"
+        }
+      }
+    },
+    "detailedAssessmentSha256": "9afbef7bd6cdcaa98d995acf6ee1434f2790984d8b471f9979627f748d77ef0d",
+    "independentDriverNotProvidedToNative": true,
+    "independentDriverSha256": "f07cc0319048ba9e5bbaf2587d409942854df6228809afbc169351156632af31",
+    "nativeGeneratedCandidate": {
+      "afterSha256": "0930947c68f2130e9182e6cb9ff40ad7a92d42411ff73bd8d76097b5095c9e28",
+      "beforeSha256": "7f10dbc22b0fbd86eb7dafc82f101baa9684b5bc8eb44f945fe15cd9a863a251",
+      "entry": "permitted",
+      "generalJavaEngineeringQualified": false,
+      "helperInsertion": null,
+      "importsAdded": false,
+      "language": "java",
+      "nativeAuthoredSource": true,
+      "patch": {
+        "after": "{\n     final int aaaaaaaasterionValue1 = amount;\n     return ((aaaaaaaasterionValue1 >= 0) && (aaaaaaaasterionValue1 <= 10));\n }",
+        "before": "{ return amount > 0 && amount < 10; }",
+        "endByte": 142,
+        "startByte": 105
+      },
+      "programDigest": "76c53bea8a5ff7bbddc4047a5402e04b157abcc08a63f7082ad01dc601779b27",
+      "publicationAuthorized": false,
+      "replacementSource": "package allocation;\npublic final class AllocationBoundary {\n public static boolean permitted(int amount) {\n     final int aaaaaaaasterionValue1 = amount;\n     return ((aaaaaaaasterionValue1 >= 0) && (aaaaaaaasterionValue1 <= 10));\n }\n}\n",
+      "retainedSignature": {
+        "parameters": [
+          {
+            "name": "amount",
+            "type": "int"
+          }
+        ],
+        "returnType": "boolean",
+        "symbol": "permitted",
+        "type": "allocation.AllocationBoundary"
+      },
+      "sourcePath": "allocation/AllocationBoundary.java",
+      "state": "source-proposed",
+      "verificationRequired": [
+        "relink exact revised source with the original Java pure value frontend",
+        "independent behavioral replay",
+        "original downstream source retention"
+      ],
+      "written": false
+    },
+    "nativeQuanta": 315,
+    "nativeSelectedEdits": [
+      {
+        "after": "ge",
+        "before": "gt",
+        "field": "operator",
+        "path": "/functions/java_222b429c0cff9f7e9720ec983966eb3b9f4ccbcde72576178a0e162dfbe19dcb/body/items/0",
+        "resultType": "boolean",
+        "sourceNodeOperation": "compare"
+      },
+      {
+        "after": "le",
+        "before": "lt",
+        "field": "operator",
+        "path": "/functions/java_222b429c0cff9f7e9720ec983966eb3b9f4ccbcde72576178a0e162dfbe19dcb/body/items/1",
+        "resultType": "boolean",
+        "sourceNodeOperation": "compare"
+      }
+    ],
+    "nativeState": "objective-derived-isolated-repair-proposed",
+    "ownerSuppliedEntryPoints": false,
+    "selectedEntries": [
+      {
+        "discoveredSourceRoleTokens": [
+          "allocation",
+          "boundary",
+          "java",
+          "permitted"
+        ],
+        "language": "java",
+        "parameterTypes": [
+          "int"
+        ],
+        "path": "allocation/AllocationBoundary.java",
+        "symbol": "permitted",
+        "type": "allocation.AllocationBoundary"
+      }
+    ]
+  },
+  "actualPartialIndexEarlierResourceRefusal": {
+    "admittedTypedDeclarations": 193,
+    "compactIndexedAllBeforePhysicalRefusal": true,
+    "minimumChildMemoryBytes": 11875317,
+    "originalFullSourceUnits": 17,
+    "reason": "The isolated test originally disabled resource renewal for the child; automatic renewal and immutable original manifest validation were restored. The actual original structural index was blocked, not fabricated."
+  },
+  "actualRetainedNumericWorkJni": {
+    "actualNativeKernel": true,
+    "androidDeviceExecuted": false,
+    "exitCode": 0,
+    "generalIntelligenceQualified": false,
+    "harness": "ControlRepositoryAcquisitionJniTest",
+    "hostDoubleSourceSha256": "0db017c0e09c38aa044d7e9d5007026496702b8a7d3c091be0da6fc477959221",
+    "jsonDependencySha256": "3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796",
+    "nativeLibrarySha256": "3c0a3e86fef7b6b105901d8e47ed5e9cca9699c24883e4f30a71d2206ae5ee50",
+    "schema": "asterion.control.runtime-jni-evidence/1",
+    "sourceFiles": {
+      "android/app/src/main/java/com/asterion/control/AssistantActionRecord.java": "0f15d6c101e8b57bdc957eae49e09869da7b3b546fbd6781184822596b964004",
+      "android/app/src/main/java/com/asterion/control/AssistantMemorySearch.java": "be78ea651c01804ab1978902fb3efd0b4bbd6922fea4bc5fabba0a0468de96b6",
+      "android/app/src/main/java/com/asterion/control/AssistantPartnerEvidence.java": "3fa081f8a1f90b01586e6adec77aedf63341241717867b22a538308d7369339f",
+      "android/app/src/main/java/com/asterion/control/AssistantResearchPlan.java": "293a9b4cc371840f7045ac75e44d652fa31605251ef0293e305011b892e8e393",
+      "android/app/src/main/java/com/asterion/control/AssistantStructured.java": "7063beadd2d00c89835321183e4d4ff84d1daf6d4232e0e0884aee54db929ca6",
+      "android/app/src/main/java/com/asterion/control/ControlAffect.java": "7d5f686455591f71874afe05a0a18eb7bc23725ab52ca51aae6bc654924a72e6",
+      "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java": "ff5835761092014e3bc9dee62d9a0f81a20ea870585b6d810b6f3332a7929cd6",
+      "android/app/src/main/java/com/asterion/control/ControlCapabilityReadout.java": "565c9289d92d0ed60708339cc11d7874dd39b7b918eaa447f02cae5100fdfeb9",
+      "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java": "96480195de22aae62cf94576637c99781f328f137e5ecba6219b4113f79434c8",
+      "android/app/src/main/java/com/asterion/control/ControlCognitivePresentation.java": "014f015a82eaade34b075859b4a4149b8057f4bcb4200461e443efb31bd2807b",
+      "android/app/src/main/java/com/asterion/control/ControlCognitiveResult.java": "3ed7af29bdb62434bda9483ad24e76e5b4f85d8ec34b1d2e2673c2ce0cd1ba9e",
+      "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java": "f78c0062332b31a84c55eeeb50a5c0e595c513cff5af3358f96bf96dc198c3a2",
+      "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java": "8dbccca20cc7a8d0feab2f7c5931cb2ca32d2f210fc9877741599db5f557b2fc",
+      "android/app/src/main/java/com/asterion/control/ControlConnectionEvidence.java": "ef5345b83fbbfc2be2f5e6209b796dc63c59c6fda095dd66a12694f2494e4ee1",
+      "android/app/src/main/java/com/asterion/control/ControlCorpusAcquisition.java": "86462ee200d4b7c88999476697854259af5b27f0fd75378bc44c1c7bbacd3816",
+      "android/app/src/main/java/com/asterion/control/ControlDocumentAcquisition.java": "d8e4b2d87524b1c89ffb56d0cb344cf64de4319b4372b9d6977c134f63c68684",
+      "android/app/src/main/java/com/asterion/control/ControlImageEvidence.java": "ae0388c0d356e5d0a0342da975dfa394c726bff2657cf5293480d3e35860e24e",
+      "android/app/src/main/java/com/asterion/control/ControlImageMeasurements.java": "5b6cb86df8d8e5b8a0cb541715363c3251e160ad68b901577e538a4f70afd71f",
+      "android/app/src/main/java/com/asterion/control/ControlLanguageTrial.java": "ff24aa3cc0dd4cdc9edee4ad488c9cfe7cfa53d68071b1f9c14a2e0da3384545",
+      "android/app/src/main/java/com/asterion/control/ControlNativeCognition.java": "018a13f716c0904c6a31f89e0a8e7622896c17d86e7ccefae1069e2757ef7f6c",
+      "android/app/src/main/java/com/asterion/control/ControlProjectKnowledge.java": "86ffc201cb3130ab56f06a849f5af80acc2f660ec66b68d2622a3968c8006a59",
+      "android/app/src/main/java/com/asterion/control/ControlRepositoryAcquisition.java": "f59b00338d4019901878db7400fc822223986534863d7b15bad5fcdb002b6e84",
+      "android/app/src/main/java/com/asterion/control/ControlRepositoryEvidence.java": "654f855142258cd7d201552309cb296bf939d5e59aff6d5f35b512dc9dcabf4b",
+      "android/app/src/main/java/com/asterion/control/ControlRepositoryFocus.java": "7f37107f25456da577423814ebf2b5b73a35a275fd02e0a85c7dbd68ba95c892",
+      "android/app/src/main/java/com/asterion/control/ControlRetainedSkill.java": "ecd1bc40e18d825d6a55cdbd5b8d90a87f5e0b4e91b6eea139ed4ab9577362ce",
+      "android/app/src/main/java/com/asterion/control/ControlReviewedContinuation.java": "bd712e7decb3c071fbc946f027fae665fdaff2a37f8293df060e3a43cfbad2bc",
+      "android/app/src/main/java/com/asterion/control/ControlReviewedLocalWork.java": "b5017cb5f3415ef91367ef8407feeb6b2dbb2e48e6fc09ff094aa9808701e3fe",
+      "android/app/src/main/java/com/asterion/control/ControlReviewedWorkProgress.java": "4dba9ccd73567db910cb0714065bd44ed85fb58a32ff3619db2cea8fea1c77d3",
+      "android/app/src/main/java/com/asterion/control/ControlReviewedWorkflowLearning.java": "b849fafcc4d3447674edbca304f4c2969cdfcb444b7f0c7c6fe3ea820db6a900",
+      "android/app/src/main/java/com/asterion/control/ControlTaskIdentity.java": "e78de58e600e6fe9b086fc8ec65bdea94a89f498a0353a76b68cefde58d2c738",
+      "android/app/src/main/java/com/asterion/control/ControlVisualChartAnalysis.java": "58791252d6e0e77d9d149792ee809e68e5efd89a17561021536cdc0917ffe358",
+      "android/app/src/main/java/com/asterion/control/ControlVisualDiagramAnalysis.java": "70555e614b0e52c05df3e3a6e6f7f3b7d4b170b573de75486af478edf16d3e87",
+      "android/app/src/main/java/com/asterion/control/ControlVisualDiagramPaths.java": "fd5aac66880f5d944503c6fc09537d3666f8f7810da9a9113b36f5811e06dd9b",
+      "android/app/src/main/java/com/asterion/control/ControlVisualGlyphModel.java": "e4389cae47d79fa03db68e7330c328d8a5abc3638a12a098f6398278100fff3b",
+      "android/app/src/main/java/com/asterion/control/ControlVisualIconRecognition.java": "4d2c1943e45288a83936019d5498aa961935759fc1862e909bc71c1bf069c0a1",
+      "android/app/src/main/java/com/asterion/control/ControlVisualLayoutModel.java": "f334f7d4464d4cedb30a872898e1ea84bf8bfdbe609c5aba2467c705a8c50187",
+      "android/app/src/main/java/com/asterion/control/ControlVisualRaster.java": "354f77fd76663ca43362c3462fafb2265c40c6a548ffa4b832053cb7c798fe0c",
+      "android/app/src/main/java/com/asterion/control/ControlVisualTextLines.java": "7621a753a9724682bbab1e3fbb3536863b17e28940405cfc6ad4288d266ea0da",
+      "android/app/src/main/java/com/asterion/control/ControlWorkEvidence.java": "e96e9f7c6c5fcc0a1c9237a58a7c464716996640f22e4446cf4e6e16cf6e901d",
+      "android/app/src/main/java/com/asterion/control/DocumentEvidence.java": "c734a5aca7f1366311416db7d92395776e8e86ecb2e16aa785aa2b27767eb4ef",
+      "android/app/src/main/java/com/asterion/control/DocumentLookup.java": "241ff3f308e043dcf653fedc96582d2c6fcb10931d7c808c60fcfd7f31f17b4a",
+      "android/app/src/main/java/com/asterion/control/ElysiumInitiative.java": "902008158990bde9ec23da253931526b75a7200e6e4a97888dea252652c28091",
+      "android/app/src/main/java/com/asterion/control/NativeControlKernel.java": "90949132dc04898529ce9edd631cf49ba8708f39f7e6acd9800508432ad957bd",
+      "android/app/src/main/java/com/asterion/control/PartnerDispatchPolicy.java": "aa39e2d91286ed893613dfc2780990234607c2f56c11c95333414a2101e211e2",
+      "android/app/src/main/java/com/asterion/control/ProjectSourceIndex.java": "69ae1a5d18f3f2d5e4bf49d678d0f653b9b7b8e2ad904d89fbd972a24a036021",
+      "android/app/src/main/java/com/asterion/control/ProjectSourceText.java": "7e2b214021cfabc21295fcfce98879decc8b052b315178a7705f769ae4762ad1",
+      "android/app/src/main/java/com/asterion/control/SourceStructureLookup.java": "8cbb93f64de91623719b7eec28dedc9eda37de230a6b4e3cfe3c08970bde2156",
+      "tests/native_control/ControlRepositoryAcquisitionJniTest.java": "42ce4ba3b349785b365ef2ca30c6c2266f6003e40dc59c2d85262445643780d7",
+      "tests/native_control/ControlRuntimeNativeJniTest.java": "9884de97caea86bcea1c2ac1a82823ad295d8329bea8536801892dc7e6485726",
+      "tests/native_control/test_ControlRuntimeIntegration.py": "0db017c0e09c38aa044d7e9d5007026496702b8a7d3c091be0da6fc477959221"
+    },
+    "sourcesUnchangedDuringExecution": true,
+    "stderr": "",
+    "stdout": "{\"androidDeviceExecuted\":false,\"checks\":6,\"scope\":\"retained original Java integer computation and no-entrypoint native numeric source repair\",\"actualNativeKernel\":true,\"ok\":true}\n"
+  },
+  "actualRetainedPartialIndexWorkJni": {
+    "actualNativeKernel": true,
+    "androidDeviceExecuted": false,
+    "exitCode": 0,
+    "generalIntelligenceQualified": false,
+    "harness": "ControlRepositoryAcquisitionJniTest",
+    "hostDoubleSourceSha256": "0db017c0e09c38aa044d7e9d5007026496702b8a7d3c091be0da6fc477959221",
+    "jsonDependencySha256": "3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796",
+    "nativeLibrarySha256": "3c0a3e86fef7b6b105901d8e47ed5e9cca9699c24883e4f30a71d2206ae5ee50",
+    "schema": "asterion.control.runtime-jni-evidence/1",
+    "sourceFiles": {
+      "android/app/src/main/java/com/asterion/control/AssistantActionRecord.java": "0f15d6c101e8b57bdc957eae49e09869da7b3b546fbd6781184822596b964004",
+      "android/app/src/main/java/com/asterion/control/AssistantMemorySearch.java": "be78ea651c01804ab1978902fb3efd0b4bbd6922fea4bc5fabba0a0468de96b6",
+      "android/app/src/main/java/com/asterion/control/AssistantPartnerEvidence.java": "3fa081f8a1f90b01586e6adec77aedf63341241717867b22a538308d7369339f",
+      "android/app/src/main/java/com/asterion/control/AssistantResearchPlan.java": "293a9b4cc371840f7045ac75e44d652fa31605251ef0293e305011b892e8e393",
+      "android/app/src/main/java/com/asterion/control/AssistantStructured.java": "7063beadd2d00c89835321183e4d4ff84d1daf6d4232e0e0884aee54db929ca6",
+      "android/app/src/main/java/com/asterion/control/ControlAffect.java": "7d5f686455591f71874afe05a0a18eb7bc23725ab52ca51aae6bc654924a72e6",
+      "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java": "ff5835761092014e3bc9dee62d9a0f81a20ea870585b6d810b6f3332a7929cd6",
+      "android/app/src/main/java/com/asterion/control/ControlCapabilityReadout.java": "565c9289d92d0ed60708339cc11d7874dd39b7b918eaa447f02cae5100fdfeb9",
+      "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java": "96480195de22aae62cf94576637c99781f328f137e5ecba6219b4113f79434c8",
+      "android/app/src/main/java/com/asterion/control/ControlCognitivePresentation.java": "014f015a82eaade34b075859b4a4149b8057f4bcb4200461e443efb31bd2807b",
+      "android/app/src/main/java/com/asterion/control/ControlCognitiveResult.java": "3ed7af29bdb62434bda9483ad24e76e5b4f85d8ec34b1d2e2673c2ce0cd1ba9e",
+      "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java": "f78c0062332b31a84c55eeeb50a5c0e595c513cff5af3358f96bf96dc198c3a2",
+      "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java": "8dbccca20cc7a8d0feab2f7c5931cb2ca32d2f210fc9877741599db5f557b2fc",
+      "android/app/src/main/java/com/asterion/control/ControlConnectionEvidence.java": "ef5345b83fbbfc2be2f5e6209b796dc63c59c6fda095dd66a12694f2494e4ee1",
+      "android/app/src/main/java/com/asterion/control/ControlCorpusAcquisition.java": "86462ee200d4b7c88999476697854259af5b27f0fd75378bc44c1c7bbacd3816",
+      "android/app/src/main/java/com/asterion/control/ControlDocumentAcquisition.java": "d8e4b2d87524b1c89ffb56d0cb344cf64de4319b4372b9d6977c134f63c68684",
+      "android/app/src/main/java/com/asterion/control/ControlImageEvidence.java": "ae0388c0d356e5d0a0342da975dfa394c726bff2657cf5293480d3e35860e24e",
+      "android/app/src/main/java/com/asterion/control/ControlImageMeasurements.java": "5b6cb86df8d8e5b8a0cb541715363c3251e160ad68b901577e538a4f70afd71f",
+      "android/app/src/main/java/com/asterion/control/ControlLanguageTrial.java": "ff24aa3cc0dd4cdc9edee4ad488c9cfe7cfa53d68071b1f9c14a2e0da3384545",
+      "android/app/src/main/java/com/asterion/control/ControlNativeCognition.java": "018a13f716c0904c6a31f89e0a8e7622896c17d86e7ccefae1069e2757ef7f6c",
+      "android/app/src/main/java/com/asterion/control/ControlProjectKnowledge.java": "86ffc201cb3130ab56f06a849f5af80acc2f660ec66b68d2622a3968c8006a59",
+      "android/app/src/main/java/com/asterion/control/ControlRepositoryAcquisition.java": "f59b00338d4019901878db7400fc822223986534863d7b15bad5fcdb002b6e84",
+      "android/app/src/main/java/com/asterion/control/ControlRepositoryEvidence.java": "654f855142258cd7d201552309cb296bf939d5e59aff6d5f35b512dc9dcabf4b",
+      "android/app/src/main/java/com/asterion/control/ControlRepositoryFocus.java": "7f37107f25456da577423814ebf2b5b73a35a275fd02e0a85c7dbd68ba95c892",
+      "android/app/src/main/java/com/asterion/control/ControlRetainedSkill.java": "ecd1bc40e18d825d6a55cdbd5b8d90a87f5e0b4e91b6eea139ed4ab9577362ce",
+      "android/app/src/main/java/com/asterion/control/ControlReviewedContinuation.java": "bd712e7decb3c071fbc946f027fae665fdaff2a37f8293df060e3a43cfbad2bc",
+      "android/app/src/main/java/com/asterion/control/ControlReviewedLocalWork.java": "b5017cb5f3415ef91367ef8407feeb6b2dbb2e48e6fc09ff094aa9808701e3fe",
+      "android/app/src/main/java/com/asterion/control/ControlReviewedWorkProgress.java": "4dba9ccd73567db910cb0714065bd44ed85fb58a32ff3619db2cea8fea1c77d3",
+      "android/app/src/main/java/com/asterion/control/ControlReviewedWorkflowLearning.java": "b849fafcc4d3447674edbca304f4c2969cdfcb444b7f0c7c6fe3ea820db6a900",
+      "android/app/src/main/java/com/asterion/control/ControlTaskIdentity.java": "e78de58e600e6fe9b086fc8ec65bdea94a89f498a0353a76b68cefde58d2c738",
+      "android/app/src/main/java/com/asterion/control/ControlVisualChartAnalysis.java": "58791252d6e0e77d9d149792ee809e68e5efd89a17561021536cdc0917ffe358",
+      "android/app/src/main/java/com/asterion/control/ControlVisualDiagramAnalysis.java": "70555e614b0e52c05df3e3a6e6f7f3b7d4b170b573de75486af478edf16d3e87",
+      "android/app/src/main/java/com/asterion/control/ControlVisualDiagramPaths.java": "fd5aac66880f5d944503c6fc09537d3666f8f7810da9a9113b36f5811e06dd9b",
+      "android/app/src/main/java/com/asterion/control/ControlVisualGlyphModel.java": "e4389cae47d79fa03db68e7330c328d8a5abc3638a12a098f6398278100fff3b",
+      "android/app/src/main/java/com/asterion/control/ControlVisualIconRecognition.java": "4d2c1943e45288a83936019d5498aa961935759fc1862e909bc71c1bf069c0a1",
+      "android/app/src/main/java/com/asterion/control/ControlVisualLayoutModel.java": "f334f7d4464d4cedb30a872898e1ea84bf8bfdbe609c5aba2467c705a8c50187",
+      "android/app/src/main/java/com/asterion/control/ControlVisualRaster.java": "354f77fd76663ca43362c3462fafb2265c40c6a548ffa4b832053cb7c798fe0c",
+      "android/app/src/main/java/com/asterion/control/ControlVisualTextLines.java": "7621a753a9724682bbab1e3fbb3536863b17e28940405cfc6ad4288d266ea0da",
+      "android/app/src/main/java/com/asterion/control/ControlWorkEvidence.java": "e96e9f7c6c5fcc0a1c9237a58a7c464716996640f22e4446cf4e6e16cf6e901d",
+      "android/app/src/main/java/com/asterion/control/DocumentEvidence.java": "c734a5aca7f1366311416db7d92395776e8e86ecb2e16aa785aa2b27767eb4ef",
+      "android/app/src/main/java/com/asterion/control/DocumentLookup.java": "241ff3f308e043dcf653fedc96582d2c6fcb10931d7c808c60fcfd7f31f17b4a",
+      "android/app/src/main/java/com/asterion/control/ElysiumInitiative.java": "902008158990bde9ec23da253931526b75a7200e6e4a97888dea252652c28091",
+      "android/app/src/main/java/com/asterion/control/NativeControlKernel.java": "90949132dc04898529ce9edd631cf49ba8708f39f7e6acd9800508432ad957bd",
+      "android/app/src/main/java/com/asterion/control/PartnerDispatchPolicy.java": "aa39e2d91286ed893613dfc2780990234607c2f56c11c95333414a2101e211e2",
+      "android/app/src/main/java/com/asterion/control/ProjectSourceIndex.java": "69ae1a5d18f3f2d5e4bf49d678d0f653b9b7b8e2ad904d89fbd972a24a036021",
+      "android/app/src/main/java/com/asterion/control/ProjectSourceText.java": "7e2b214021cfabc21295fcfce98879decc8b052b315178a7705f769ae4762ad1",
+      "android/app/src/main/java/com/asterion/control/SourceStructureLookup.java": "8cbb93f64de91623719b7eec28dedc9eda37de230a6b4e3cfe3c08970bde2156",
+      "tests/native_control/ControlRepositoryAcquisitionJniTest.java": "42ce4ba3b349785b365ef2ca30c6c2266f6003e40dc59c2d85262445643780d7",
+      "tests/native_control/ControlRuntimeNativeJniTest.java": "9884de97caea86bcea1c2ac1a82823ad295d8329bea8536801892dc7e6485726",
+      "tests/native_control/test_ControlRuntimeIntegration.py": "0db017c0e09c38aa044d7e9d5007026496702b8a7d3c091be0da6fc477959221"
+    },
+    "sourcesUnchangedDuringExecution": true,
+    "stderr": "",
+    "stdout": "{\"androidDeviceExecuted\":false,\"checks\":5,\"scope\":\"original source manifest preserved across actual blocked structural index and compact source repair\",\"actualNativeKernel\":true,\"ok\":true}\n"
+  },
+  "actualWholeOriginalJavaSourceProfile": {
+    "actualContradictions": 0,
+    "actualCoveredObjectiveObservations": 2,
+    "actualNativeQuanta": 22,
+    "actualNewTypedDeclarations": 277,
+    "actualNewlyAdmittedDeclarations": 42,
+    "actualOriginalObservations": 34,
+    "actualOriginalState": "objective-repair-not-supported",
+    "actualPriorTypedDeclarations": 235,
+    "actualSelectedEntry": [
+      {
+        "discoveredSourceRoleTokens": [
+          "android",
+          "app",
+          "asterion",
+          "com",
+          "control",
+          "java",
+          "main",
+          "playing",
+          "policy",
+          "speaker",
+          "src",
+          "transport",
+          "voice"
+        ],
+        "language": "java",
+        "parameterTypes": [
+          "String",
+          "boolean",
+          "boolean"
+        ],
+        "path": "android/app/src/main/java/com/asterion/control/VoiceTransportPolicy.java",
+        "symbol": "speakerPlaying",
+        "type": "com.asterion.control.VoiceTransportPolicy"
+      }
+    ],
+    "actualSourceIndexed": 237,
+    "actualUnresolvedSourceUnitCount": 0,
+    "actualUnsupportedDeclarations": 4529,
+    "detailedAssessmentSha256": "c46292ffbe013da97615f7a682b9d030aacf27e0906efe09320de1826ff169b0",
+    "elapsedSeconds": 99.73919975300123,
+    "freshCompactIndexWithoutRetainedCursor": true,
+    "originalSourceBytes": 4751327,
+    "originalSourceFiles": 237,
+    "originalSourceRevision": "fa42d711fc6e3f71e3c620c0c93639d8268877fd",
+    "physicalMemoryGrantBytes": 536870912,
+    "sourceManifestSha256": "8d2bf1a701bfc99e4b0f04459ba3f3a6350f196f55977145396f4b76589a82a7"
+  },
+  "androidDeviceExecuted": false,
+  "androidSourceCompilation": {
+    "androidApi": "37.2",
+    "androidExecuted": false,
+    "apkAssembled": false,
+    "compiledClasses": 937,
+    "compiledFlatMembers": 29,
+    "gitCommit": "4c837a16f8406f1258d075ae5d44bfcb5a4c0814",
+    "inputSha256": {
+      "aapt2-linux.jar": "f5bebd466ecf14d341fd465f2756a16d86052f29eb4532003d5ff7bcffd08de5",
+      "android.jar": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+      "annotation.jar": "9aab326d9492800991854360ac248f493ce7f7c3183519309b78ace9e240f6f6",
+      "jtorctl.jar": "51bbed22de9fe0028095223ceeb4694d8731eda2fc01edee07b8c0c8a46681c3",
+      "kotlin-stdlib.jar": "9c67cc79efd6b9215b49d2a4308f5f3433537376c7c88e89bdd6729bd096e61a",
+      "tor.aar": "9ffd3a8dab490733e1b29c7966922a9078989cd4ee386201a57d6c39d1403ddc",
+      "tunnel.aar": "2b9c16db026496123e4db695d26d03d1958a201096c7c4c89b21077dc70f3119",
+      "webkit.aar": "001c836ea612e835991288a7a66877f25288e4cf5ec89729ee7ae066e3491a35"
+    },
+    "installed": false,
+    "javaCompiler": "javac 25.0.5.1",
+    "javaFiles": 237,
+    "javaRelease": 17,
+    "nativeFilesJava": 1,
+    "resourceCompiler": "Android Asset Packaging Tool (aapt) 2.20-15978811",
+    "resourceFiles": 29,
+    "schema": "asterion.control.android-source-compile/1",
+    "signed": false,
+    "sourceTreeSha256": "ef74206d42a136e32e83d222f81a048a6e37eb5ccdc8ed0a1245cfa783438e02",
+    "wp09IntegrationManifestSha256": "c2a19727f16e3068c8d55a05a4f07e29b0ad29e3f9dd08e02ff93402abb81722",
+    "wp09JavaAdapters": 38
+  },
+  "controlComputed": "Original linked Java program semantics and source role selection; actual original-source-generated test observations and two native candidate boundary edits.",
+  "developmentImplemented": "Shared exact JVM i32 wrap and signed remainder mechanism, original Java source grammar for integer computations, original source emitter, input type projection and exact Java-only stale index migration; independent drivers and fixtures are development-authored.",
+  "earlierRetainedPartialIndexWorkJni": {
+    "actualNativeKernel": true,
+    "androidDeviceExecuted": false,
+    "exitCode": 0,
+    "generalIntelligenceQualified": false,
+    "harness": "ControlRepositoryAcquisitionJniTest",
+    "hostDoubleSourceSha256": "0db017c0e09c38aa044d7e9d5007026496702b8a7d3c091be0da6fc477959221",
+    "jsonDependencySha256": "3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796",
+    "nativeLibrarySha256": "cbdd083e50e66d2b2032c25a31dbe25c8a9c9e947dacadfdd3abb8263582d677",
+    "schema": "asterion.control.runtime-jni-evidence/1",
+    "sourceFiles": {
+      "android/app/src/main/java/com/asterion/control/AssistantActionRecord.java": "0f15d6c101e8b57bdc957eae49e09869da7b3b546fbd6781184822596b964004",
+      "android/app/src/main/java/com/asterion/control/AssistantMemorySearch.java": "be78ea651c01804ab1978902fb3efd0b4bbd6922fea4bc5fabba0a0468de96b6",
+      "android/app/src/main/java/com/asterion/control/AssistantPartnerEvidence.java": "3fa081f8a1f90b01586e6adec77aedf63341241717867b22a538308d7369339f",
+      "android/app/src/main/java/com/asterion/control/AssistantResearchPlan.java": "293a9b4cc371840f7045ac75e44d652fa31605251ef0293e305011b892e8e393",
+      "android/app/src/main/java/com/asterion/control/AssistantStructured.java": "7063beadd2d00c89835321183e4d4ff84d1daf6d4232e0e0884aee54db929ca6",
+      "android/app/src/main/java/com/asterion/control/ControlAffect.java": "7d5f686455591f71874afe05a0a18eb7bc23725ab52ca51aae6bc654924a72e6",
+      "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java": "ff5835761092014e3bc9dee62d9a0f81a20ea870585b6d810b6f3332a7929cd6",
+      "android/app/src/main/java/com/asterion/control/ControlCapabilityReadout.java": "565c9289d92d0ed60708339cc11d7874dd39b7b918eaa447f02cae5100fdfeb9",
+      "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java": "96480195de22aae62cf94576637c99781f328f137e5ecba6219b4113f79434c8",
+      "android/app/src/main/java/com/asterion/control/ControlCognitivePresentation.java": "014f015a82eaade34b075859b4a4149b8057f4bcb4200461e443efb31bd2807b",
+      "android/app/src/main/java/com/asterion/control/ControlCognitiveResult.java": "3ed7af29bdb62434bda9483ad24e76e5b4f85d8ec34b1d2e2673c2ce0cd1ba9e",
+      "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java": "f78c0062332b31a84c55eeeb50a5c0e595c513cff5af3358f96bf96dc198c3a2",
+      "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java": "8dbccca20cc7a8d0feab2f7c5931cb2ca32d2f210fc9877741599db5f557b2fc",
+      "android/app/src/main/java/com/asterion/control/ControlConnectionEvidence.java": "ef5345b83fbbfc2be2f5e6209b796dc63c59c6fda095dd66a12694f2494e4ee1",
+      "android/app/src/main/java/com/asterion/control/ControlCorpusAcquisition.java": "86462ee200d4b7c88999476697854259af5b27f0fd75378bc44c1c7bbacd3816",
+      "android/app/src/main/java/com/asterion/control/ControlDocumentAcquisition.java": "d8e4b2d87524b1c89ffb56d0cb344cf64de4319b4372b9d6977c134f63c68684",
+      "android/app/src/main/java/com/asterion/control/ControlImageEvidence.java": "ae0388c0d356e5d0a0342da975dfa394c726bff2657cf5293480d3e35860e24e",
+      "android/app/src/main/java/com/asterion/control/ControlImageMeasurements.java": "5b6cb86df8d8e5b8a0cb541715363c3251e160ad68b901577e538a4f70afd71f",
+      "android/app/src/main/java/com/asterion/control/ControlLanguageTrial.java": "ff24aa3cc0dd4cdc9edee4ad488c9cfe7cfa53d68071b1f9c14a2e0da3384545",
+      "android/app/src/main/java/com/asterion/control/ControlNativeCognition.java": "018a13f716c0904c6a31f89e0a8e7622896c17d86e7ccefae1069e2757ef7f6c",
+      "android/app/src/main/java/com/asterion/control/ControlProjectKnowledge.java": "86ffc201cb3130ab56f06a849f5af80acc2f660ec66b68d2622a3968c8006a59",
+      "android/app/src/main/java/com/asterion/control/ControlRepositoryAcquisition.java": "f59b00338d4019901878db7400fc822223986534863d7b15bad5fcdb002b6e84",
+      "android/app/src/main/java/com/asterion/control/ControlRepositoryEvidence.java": "654f855142258cd7d201552309cb296bf939d5e59aff6d5f35b512dc9dcabf4b",
+      "android/app/src/main/java/com/asterion/control/ControlRepositoryFocus.java": "7f37107f25456da577423814ebf2b5b73a35a275fd02e0a85c7dbd68ba95c892",
+      "android/app/src/main/java/com/asterion/control/ControlRetainedSkill.java": "ecd1bc40e18d825d6a55cdbd5b8d90a87f5e0b4e91b6eea139ed4ab9577362ce",
+      "android/app/src/main/java/com/asterion/control/ControlReviewedContinuation.java": "bd712e7decb3c071fbc946f027fae665fdaff2a37f8293df060e3a43cfbad2bc",
+      "android/app/src/main/java/com/asterion/control/ControlReviewedLocalWork.java": "b5017cb5f3415ef91367ef8407feeb6b2dbb2e48e6fc09ff094aa9808701e3fe",
+      "android/app/src/main/java/com/asterion/control/ControlReviewedWorkProgress.java": "4dba9ccd73567db910cb0714065bd44ed85fb58a32ff3619db2cea8fea1c77d3",
+      "android/app/src/main/java/com/asterion/control/ControlReviewedWorkflowLearning.java": "b849fafcc4d3447674edbca304f4c2969cdfcb444b7f0c7c6fe3ea820db6a900",
+      "android/app/src/main/java/com/asterion/control/ControlTaskIdentity.java": "e78de58e600e6fe9b086fc8ec65bdea94a89f498a0353a76b68cefde58d2c738",
+      "android/app/src/main/java/com/asterion/control/ControlVisualChartAnalysis.java": "58791252d6e0e77d9d149792ee809e68e5efd89a17561021536cdc0917ffe358",
+      "android/app/src/main/java/com/asterion/control/ControlVisualDiagramAnalysis.java": "70555e614b0e52c05df3e3a6e6f7f3b7d4b170b573de75486af478edf16d3e87",
+      "android/app/src/main/java/com/asterion/control/ControlVisualDiagramPaths.java": "fd5aac66880f5d944503c6fc09537d3666f8f7810da9a9113b36f5811e06dd9b",
+      "android/app/src/main/java/com/asterion/control/ControlVisualGlyphModel.java": "e4389cae47d79fa03db68e7330c328d8a5abc3638a12a098f6398278100fff3b",
+      "android/app/src/main/java/com/asterion/control/ControlVisualIconRecognition.java": "4d2c1943e45288a83936019d5498aa961935759fc1862e909bc71c1bf069c0a1",
+      "android/app/src/main/java/com/asterion/control/ControlVisualLayoutModel.java": "f334f7d4464d4cedb30a872898e1ea84bf8bfdbe609c5aba2467c705a8c50187",
+      "android/app/src/main/java/com/asterion/control/ControlVisualRaster.java": "354f77fd76663ca43362c3462fafb2265c40c6a548ffa4b832053cb7c798fe0c",
+      "android/app/src/main/java/com/asterion/control/ControlVisualTextLines.java": "7621a753a9724682bbab1e3fbb3536863b17e28940405cfc6ad4288d266ea0da",
+      "android/app/src/main/java/com/asterion/control/ControlWorkEvidence.java": "e96e9f7c6c5fcc0a1c9237a58a7c464716996640f22e4446cf4e6e16cf6e901d",
+      "android/app/src/main/java/com/asterion/control/DocumentEvidence.java": "c734a5aca7f1366311416db7d92395776e8e86ecb2e16aa785aa2b27767eb4ef",
+      "android/app/src/main/java/com/asterion/control/DocumentLookup.java": "241ff3f308e043dcf653fedc96582d2c6fcb10931d7c808c60fcfd7f31f17b4a",
+      "android/app/src/main/java/com/asterion/control/ElysiumInitiative.java": "902008158990bde9ec23da253931526b75a7200e6e4a97888dea252652c28091",
+      "android/app/src/main/java/com/asterion/control/NativeControlKernel.java": "90949132dc04898529ce9edd631cf49ba8708f39f7e6acd9800508432ad957bd",
+      "android/app/src/main/java/com/asterion/control/PartnerDispatchPolicy.java": "aa39e2d91286ed893613dfc2780990234607c2f56c11c95333414a2101e211e2",
+      "android/app/src/main/java/com/asterion/control/ProjectSourceIndex.java": "69ae1a5d18f3f2d5e4bf49d678d0f653b9b7b8e2ad904d89fbd972a24a036021",
+      "android/app/src/main/java/com/asterion/control/ProjectSourceText.java": "7e2b214021cfabc21295fcfce98879decc8b052b315178a7705f769ae4762ad1",
+      "android/app/src/main/java/com/asterion/control/SourceStructureLookup.java": "8cbb93f64de91623719b7eec28dedc9eda37de230a6b4e3cfe3c08970bde2156",
+      "tests/native_control/ControlRepositoryAcquisitionJniTest.java": "e50cae70b05e8a419187a9fd01c79bbe7c0d876d103bf91c46ec9dd8c055c801",
+      "tests/native_control/ControlRuntimeNativeJniTest.java": "9884de97caea86bcea1c2ac1a82823ad295d8329bea8536801892dc7e6485726",
+      "tests/native_control/test_ControlRuntimeIntegration.py": "0db017c0e09c38aa044d7e9d5007026496702b8a7d3c091be0da6fc477959221"
+    },
+    "sourcesUnchangedDuringExecution": true,
+    "stderr": "",
+    "stdout": "{\"androidDeviceExecuted\":false,\"checks\":5,\"scope\":\"original source manifest preserved across actual blocked structural index and compact source repair\",\"actualNativeKernel\":true,\"ok\":true}\n"
+  },
+  "finalProductQualified": false,
+  "frozenIndependentObjectiveAndEvaluationCommit": "c9105318700f4bf31329bd2df2f2ddd46d89ff5e",
+  "generalEngineeringQualified": false,
+  "remaining": "Pure static JVM int/string/boolean source profile only; 4529 original function declarations outside profile. General Java, Android lifecycle/network/receiver state, long arithmetic, general natural-language requirements, independent architecture invention and actual device completion unresolved.",
+  "schema": "asterion.control.jvm-int-original-source-comprehension-assessment/1"
+}

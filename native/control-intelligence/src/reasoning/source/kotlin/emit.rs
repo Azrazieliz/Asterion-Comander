@@ -7,23 +7,7 @@ impl Rendered{fn expect(self,ty:Ty)->Result<String,String>{if ty.accepts(&self.t
 fn kotlin_string(value:&str)->Result<String,String>{let mut out=String::from("\"");for c in value.chars(){match c{'"'=>out.push_str("\\\""),'\\'=>out.push_str("\\\\"),'$'=>out.push_str("\\$"),'\n'=>out.push_str("\\n"),'\r'=>out.push_str("\\r"),'\t'=>out.push_str("\\t"),'\x08'=>out.push_str("\\b"),c if c.is_control()=>return Err(UNSUPPORTED.into()),_=>out.push(c)}}out.push('"');Ok(out)}
 struct NewRoute{qualified:String,member:bool,types:Vec<Ty>,result:Ty,function:Value}
 struct Emitter<'a>{program:&'a Value,original:&'a Value,entry:&'a Value,new_routes:Option<&'a BTreeMap<String,NewRoute>>,new_records:&'a [Ty],params:BTreeMap<String,Ty>,stack:BTreeSet<String>,prefix:String,serial:u64}
-fn wrapped(node:&Value)->Option<&Value>{
-    if node["op"]!="let"{return None;}let bindings=node["bindings"].as_array()?;if bindings.len()!=1{return None;}
-    let id=bindings[0]["name"].as_str()?;let value=&bindings[0]["value"];
-    if value["op"]!="integer"||value["operator"]!="rem"{return None;}let args=value["args"].as_array()?;if args.len()!=2{return None;}
-    let inner=&args[0];if wrap_int(inner.clone(),id)!=*node{return None;}Some(inner)
-}
-/// Invert only the exact signed Kotlin remainder lowering. Native rem is
-/// Euclidean and is not generally equivalent to JVM %, so recognize the
-/// two eager bindings and original truncating division structure exactly.
-fn remainder_parts(node:&Value)->Option<(&Value,&Value)>{
-    if node["op"]!="let"{return None;}
-    let bindings=node["bindings"].as_array()?;if bindings.len()!=2{return None;}
-    let a=bindings[0]["name"].as_str()?;let b=bindings[1]["name"].as_str()?;if a==b{return None;}
-    let av=json!({"op":"var","name":a});let bv=json!({"op":"var","name":b});
-    if node["body"]!=int("sub",av.clone(),int("mul",int("div",av,bv.clone()),bv)){return None;}
-    Some((&bindings[0]["value"],&bindings[1]["value"]))
-}
+use super::super::jvm_numeric::{wrapped,remainder_parts};
 fn elvis_parts(node:&Value)->Option<(&Value,&Value)>{
     if node["op"]!="let"{return None;}let bindings=node["bindings"].as_array()?;if bindings.len()!=1{return None;}
     let id=bindings[0]["name"].as_str()?;let body=&node["body"];let var=json!({"op":"var","name":id});

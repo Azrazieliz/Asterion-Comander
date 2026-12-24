@@ -482,7 +482,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         var styles=source(runtime,"app/src/main/res/values/styles.xml","","<resources><style name=\"AppTheme\"/></resources>");
         var work=tasks(runtime);String index=runtime.submitRetainedRepository("Repository integration","owner/android-kotlin-app","declared-original",List.of(settings,build,main,core,coreBuild,model,bundle,manifest,styles));
         JSONObject indexed=await(work,index).getJSONObject("result");
-        check(indexed.getBoolean("complete")&&indexed.getJSONObject("progress").getInt("structuralProfile")==13,"Native Android structure did not finish exact source indexing");
+        check(indexed.getBoolean("complete")&&indexed.getJSONObject("progress").getInt("structuralProfile")==14,"Native Android structure did not finish exact source indexing");
         var reviewed=runtime.reviewedRepository("Repository integration",index,indexed.getString("snapshotDigest"));
         String evidence=reviewed.evidence().toString();
         check(evidence.contains("android_source_declaration")&&evidence.contains("candidate_android_source_reference"),"Original XML manifest/resources and source class evidence did not reach reviewed Work");
@@ -844,6 +844,55 @@ public final class ControlRepositoryAcquisitionJniTest {
         }
         String out=System.getenv("CONTROL_JNI_INVENTED_MECHANISMS_OUTPUT");if(out==null||out.isBlank())throw new IllegalArgumentException("mechanism source output required");
         Files.writeString(java.nio.file.Path.of(out),new JSONObject().put("mechanisms",outputs).put("nativeHeld",nativeHeld).toString());
+    }
+    private static void retainedJavaIntegerSourceCorrection(ControlCognitionRuntime runtime)throws Exception{
+        String gate="package stock; public final class QuantityBoundary { public static boolean accepted(int amount){return amount > 0 && amount < 10;} }";
+        String caller="package stock; public final class QuantityLabel { public static String label(int amount){return QuantityBoundary.accepted(amount)?\"accepted\":\"rejected\";} }";
+        var a=source(runtime,"stock/QuantityBoundary.java","",gate);var b=source(runtime,"stock/QuantityLabel.java","",caller);
+        ControlCognitiveTasks work=tasks(runtime);String indexId=runtime.submitRetainedRepository("Repository integration","owner/original-java-numeric-source-correction","source-only",List.of(a,b));
+        JSONObject indexed=await(work,indexId).getJSONObject("result");String digest=indexed.getString("snapshotDigest");
+        check(indexed.getJSONObject("progress").getInt("structuralProfile")==14,"Exact integer source declaration profile missing");
+        JSONObject entry=new JSONObject().put("language","java").put("path","stock/QuantityBoundary.java").put("type","stock.QuantityBoundary").put("symbol","accepted").put("parameterTypes",new JSONArray().put("int"));
+        JSONObject original=await(work,runtime.submitRepositoryExecution(indexId,digest,entry,new JSONObject().put("amount",0))).getJSONObject("result");
+        check("repository-computed".equals(original.opt("state"))&&Boolean.FALSE.equals(original.opt("result")),"Actual original Java integer source execution did not reproduce boundary defect");
+        String goal="When amount is 0, the quantity boundary must return true. When amount is 10, the quantity boundary must return true. When amount is less than 0, the quantity boundary must return false. When amount is greater than 10, the quantity boundary must return false.";
+        JSONObject task=await(work,runtime.submitRepositoryObjectiveRepair(indexId,digest,goal)),result=task.getJSONObject("result");
+        check(!task.getJSONObject("request").has("entries")&&"objective-derived-isolated-repair-proposed".equals(result.opt("state")),"Actual original integer repository objective repair did not settle: "+result.opt("state")+" / "+result.opt("blocker"));
+        JSONObject candidate=result.getJSONObject("candidate");
+        check(candidate.getString("sourcePath").equals("stock/QuantityBoundary.java")&&candidate.getString("replacementSource").contains(">= 0")&&candidate.getString("replacementSource").contains("<= 10")&&result.getJSONArray("selectedEdits").length()==2,"Actual Java numeric candidate did not correct both original boundaries");
+        check(!result.getBoolean("originalSnapshotModified")&&!result.getBoolean("publicationAuthorized"),"Original integer source candidate over-authorized");
+    }
+    private static void retainedBlockedIndexCompactCorrection(ControlCognitionRuntime runtime)throws Exception{
+        var all=new java.util.ArrayList<ControlRepositoryAcquisition.Selection>();
+        String gate="package partial; public final class ReservationGate { public static boolean enter(boolean ready,boolean verified){return ready || verified;} }";
+        all.add(source(runtime,"partial/ReservationGate.java","",gate));
+        for(int i=0;i<16;i++){
+            String name="Audit"+i;StringBuilder decoy=new StringBuilder("package partial; public final class "+name+" {");
+            for(int j=0;j<12;j++)decoy.append("public static boolean retain").append(j).append("(boolean ready, boolean verified){return ready;}");
+            decoy.append("}");all.add(source(runtime,"partial/"+name+".java","",decoy.toString()));
+        }
+        ControlCognitiveTasks work=tasks(runtime);work.setAutomaticResourceRenewal(false);
+        try{
+            var storeField=ControlCognitionRuntime.class.getDeclaredField("cognition");storeField.setAccessible(true);
+            ControlCognitiveStore store=(ControlCognitiveStore)storeField.get(runtime);
+            JSONObject original=ControlRepositoryAcquisition.request(store,"Repository integration","owner/physically-limited-source-index","original-source-selection",all)
+                .put("grant",new JSONObject().put("memoryBytes",1L<<20).put("work",128));
+            // Test-only invocation of the same private retained submission
+            // boundary using an actual validated source selection. No fake
+            // source index, result, cursor or authorization is introduced.
+            var submit=ControlCognitionRuntime.class.getDeclaredMethod("submit",JSONObject.class,boolean.class,boolean.class);submit.setAccessible(true);
+            String id=(String)submit.invoke(runtime,new JSONObject().put("objective","Index complete exact original source selection").put("request",original),false,true);
+            JSONObject blocked=await(work,id),index=blocked.getJSONObject("result");
+            check("blocked".equals(blocked.opt("status"))&&"suspended".equals(index.opt("state"))&&Boolean.FALSE.equals(index.opt("complete"))&&index.getJSONArray("sourceManifest").length()==all.size(),"Original full index did not actually reach a physical resource boundary: "+index.opt("state")+" / "+index.opt("blocker"));
+            String objective="When ready is false, the reservation gate must return false. When verified is false, the reservation gate must return false. When ready is true and verified is true, the reservation gate must return true.";
+            String correction=runtime.submitRepositoryObjectiveRepair(id,index.getString("snapshotDigest"),objective);
+            work.setAutomaticResourceRenewal(true);
+            JSONObject task=await(work,correction),result=task.getJSONObject("result");
+            check(Boolean.TRUE.equals(task.getJSONObject("request").opt("nativeDiscoveryFromPartialIndex"))&&!task.getJSONObject("request").has("entries"),"Host substituted a new original source scope");
+            check("objective-derived-isolated-repair-proposed".equals(result.opt("state"))&&"partial/ReservationGate.java".equals(result.getJSONObject("candidate").optString("sourcePath")),"Compact repair did not use the exact blocked original source selection: "+result.opt("state")+" / "+result.opt("blocker"));
+            JSONObject parentNow=work.task(id);
+            check(ControlCognitiveTasks.requestSha256(new JSONObject().put("value",blocked.getJSONObject("request").getJSONArray("repositoryReferences"))).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("value",parentNow.getJSONObject("request").getJSONArray("repositoryReferences"))))&&!result.getBoolean("originalSnapshotModified")&&!result.getBoolean("publicationAuthorized"),"Original blocked source selection or repository changed");
+        }finally{work.setAutomaticResourceRenewal(true);}
     }
     private static void retainedAutodiscoveredSourceRepair(ControlCognitionRuntime runtime)throws Exception{
         String gate="package warehouse; public final class StockBoundary { public static boolean admit(boolean available,boolean verified,boolean requested){return available || verified || requested;} }";
@@ -1635,6 +1684,8 @@ public final class ControlRepositoryAcquisitionJniTest {
         if("1".equals(System.getenv("CONTROL_JNI_INVENTED_INTERFACES_ONLY"))){retainedInventedInterfaces(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","native objective-specific interface composition and worker source Work"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_INVENTED_MECHANISMS_ONLY"))){retainedInventedMechanisms(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","natural objective to original non-framework native programs and cross-language source Work"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_OWN_SOURCE_ONLY"))){retainedOwnControlSourceAudit(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original Control Rust source and actual native asymmetric compatibility behavior"));return;}
+        if("1".equals(System.getenv("CONTROL_JNI_JAVA_INTEGER_REPAIR_ONLY"))){retainedJavaIntegerSourceCorrection(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original Java integer computation and no-entrypoint native numeric source repair"));return;}
+        if("1".equals(System.getenv("CONTROL_JNI_PARTIAL_INDEX_REPAIR_ONLY"))){retainedBlockedIndexCompactCorrection(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","original source manifest preserved across actual blocked structural index and compact source repair"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_AUTODISCOVERY_REPAIR_ONLY"))){retainedAutodiscoveredSourceRepair(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original source no-entrypoint native role discovery and actual isolated repair"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_COMPOUND_REPAIR_ONLY"))){retainedCompoundObjectiveRepair(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","objective-derived compound source correction across reviewed Kotlin modules"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_OBJECTIVE_REPAIR_ONLY"))){retainedObjectiveSourceRepair(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","objective-derived isolated source correction and actual re-linked dependent behavior"));return;}
