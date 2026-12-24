@@ -103,20 +103,22 @@ class ResourcePipeline:
     async def recover_queued(self):
         # The caller explicitly authorizes recovery; no remote request occurs
         # merely by constructing this worker or opening its saved state.
-        snapshot=await self.lifecycle.snapshot()
-        states={row["id"]:row["state"] for row in (snapshot or {"records":[]})["records"]}
-        recovered=[]
-        for key in self.jobs:
-            if key not in states:
-                created=await self.lifecycle.submit(key,CREATE_EVENT)
-                if created["accepted"]:recovered.append(self._launch(key))
-            elif states[key]==INITIAL_STATE:
-                recovered.append(self._launch(key))
-            elif states[key]==ACTIVE_STATE and RECOVERY_EVENT is not None:
-                # The original graph supplies an interrupted-work event;
-                # no completed remote effect or automatic retry is asserted.
-                await self.lifecycle.submit(key,RECOVERY_EVENT)
-        return recovered
+        async with self.lock:
+            snapshot=await self.lifecycle.snapshot()
+            states={row["id"]:row["state"] for row in (snapshot or {"records":[]})["records"]}
+            recovered=[]
+            for key in self.jobs:
+                if key in self.running and not self.running[key].done():continue
+                if key not in states:
+                    created=await self.lifecycle.submit(key,CREATE_EVENT)
+                    if created["accepted"]:recovered.append(self._launch(key))
+                elif states[key]==INITIAL_STATE:
+                    recovered.append(self._launch(key))
+                elif states[key]==ACTIVE_STATE and RECOVERY_EVENT is not None:
+                    # The original graph supplies an interrupted-work event;
+                    # no completed remote effect or automatic retry is asserted.
+                    await self.lifecycle.submit(key,RECOVERY_EVENT)
+            return recovered
     async def snapshot(self):return await self.lifecycle.snapshot()
     async def close(self):
         await asyncio.gather(*self.running.values(),return_exceptions=True)
@@ -149,7 +151,7 @@ public final class __PIPELINE__ implements AutoCloseable{
   lifecycle=new __LIFECYCLE__(journal);manifest=Path.of(journal.toString()+".jobs").toAbsolutePath();effects=Executors.newFixedThreadPool(parallelism);this.idleTimeout=idleTimeout;
   if(Files.exists(manifest)){JSONObject envelope=new JSONObject(Files.readString(manifest));String payload=envelope.getString("payload");
    if(!CONTRACT.equals(envelope.getString("contract"))||!sha(payload).equals(envelope.getString("sha256")))throw new IllegalStateException("resource manifest identity changed");
-   JSONObject records=new JSONObject(payload);for(String key:records.keySet())jobs.put(key,records.getJSONObject(key));}
+   JSONObject records=new JSONObject(payload);for(Iterator<String> it=records.keys();it.hasNext();){String key=it.next();jobs.put(key,records.getJSONObject(key));}}
  }
  static String sha(String value)throws Exception{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));}
  static void atomicBytes(Path path,byte[] data)throws Exception{
@@ -214,6 +216,7 @@ public final class __PIPELINE__ implements AutoCloseable{
   if(snap!=null){JSONArray records=snap.getJSONArray("records");for(int i=0;i<records.length();i++){JSONObject row=records.getJSONObject(i);states.put(row.getString("id"),row.getString("state"));}}
   List<CompletableFuture<JSONObject>> recovered=new ArrayList<>();
   for(var entry:jobs.entrySet()){String key=entry.getKey(),state=states.get(key);
+   if(running.containsKey(key)&&!running.get(key).isDone())continue;
    if(state==null){if(lifecycle.submit(key,CREATE).join().getBoolean("accepted"))recovered.add(launch(key,entry.getValue()));}
    else if(INITIAL.equals(state))recovered.add(launch(key,entry.getValue()));
    else if(ACTIVE.equals(state)&&RECOVERY!=null)lifecycle.submit(key,RECOVERY).join();}

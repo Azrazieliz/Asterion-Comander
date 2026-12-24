@@ -2890,6 +2890,11 @@ public final class ControlCognitionActivity extends Activity {
         dialog.show();
     }
     private static JSONArray generatedSystemFiles(JSONObject result){
+        if("asterion.control.lifecycle-interface-source/1".equals(result.opt("schema"))&&"native-lifecycle-interface-source-proposed".equals(result.opt("state"))&&
+            Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("originalSnapshotModified"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))){
+            JSONArray files=result.optJSONArray("generatedFiles");return files==null||files.length()==0?null:files;
+        }
+
         if("asterion.control.interface-invention/1".equals(result.opt("schema"))&&"native-interactive-source-proposed".equals(result.opt("state"))&&
             Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("originalSnapshotModified"))){
             JSONArray files=result.optJSONArray("generatedFiles");return files==null||files.length()==0?null:files;

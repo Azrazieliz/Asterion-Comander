@@ -1,0 +1,544 @@
+{
+  "actualControlAndroidSourceCompile": {
+    "androidApi": "37.2",
+    "androidExecuted": false,
+    "apkAssembled": false,
+    "compiledClasses": 936,
+    "compiledFlatMembers": 29,
+    "gitCommit": "48e308935b122545f5d0b0b2a691deb73ca18c0f",
+    "inputSha256": {
+      "aapt2-linux.jar": "f5bebd466ecf14d341fd465f2756a16d86052f29eb4532003d5ff7bcffd08de5",
+      "android.jar": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+      "annotation.jar": "9aab326d9492800991854360ac248f493ce7f7c3183519309b78ace9e240f6f6",
+      "jtorctl.jar": "51bbed22de9fe0028095223ceeb4694d8731eda2fc01edee07b8c0c8a46681c3",
+      "kotlin-stdlib.jar": "9c67cc79efd6b9215b49d2a4308f5f3433537376c7c88e89bdd6729bd096e61a",
+      "tor.aar": "9ffd3a8dab490733e1b29c7966922a9078989cd4ee386201a57d6c39d1403ddc",
+      "tunnel.aar": "2b9c16db026496123e4db695d26d03d1958a201096c7c4c89b21077dc70f3119",
+      "webkit.aar": "001c836ea612e835991288a7a66877f25288e4cf5ec89729ee7ae066e3491a35"
+    },
+    "installed": false,
+    "javaCompiler": "javac 25.0.5.1",
+    "javaFiles": 237,
+    "javaRelease": 17,
+    "nativeFilesJava": 1,
+    "resourceCompiler": "Android Asset Packaging Tool (aapt) 2.20-15978811",
+    "resourceFiles": 29,
+    "schema": "asterion.control.android-source-compile/1",
+    "signed": false,
+    "sourceTreeSha256": "997d2a4e488dcdd64d6de5d13b7df61e4a380a7512d4431ce0c9cba3c29cd69f",
+    "wp09IntegrationManifestSha256": "c2a19727f16e3068c8d55a05a4f07e29b0ad29e3f9dd08e02ff93402abb81722",
+    "wp09JavaAdapters": 38
+  },
+  "actualIndependentAndroidApkAssessment": {
+    "actualAndroidApkAssembly": true,
+    "actualDeviceExecution": false,
+    "actualRenderObserved": false,
+    "generalEngineeringQualified": false,
+    "independentInterfaceFixtureSha256": "50a80dde310e57d3ad3c5d08bc76efbaae6b5fe220b1695edcf8a8e4ec618399",
+    "originalNativeWorkSha256": "dfe2a9b8bf2a35c90cec5465d636797fcb7a7b29996c2b92207e3ef27f4f0e10",
+    "reports": [
+      {
+        "actualInterfacePlan": {
+          "background": {
+            "mode": "foreground-data-sync-service",
+            "networkStartsOnlyAfterExplicitAction": true,
+            "recoverExplicit": true
+          },
+          "createAction": {
+            "binding": "enqueue",
+            "event": "submitted",
+            "label": "New transfer"
+          },
+          "entity": "transfer",
+          "historyRequested": true,
+          "informationStructure": "concurrent-resource-state-board",
+          "inputControls": [
+            {
+              "hint": "https://example.org/resource",
+              "id": "source_url",
+              "kind": "http-address",
+              "label": "Source url",
+              "ownerSupplied": true,
+              "required": true
+            },
+            {
+              "hint": "File name in app storage",
+              "id": "destination_file",
+              "kind": "local-filename",
+              "label": "Destination file",
+              "ownerSupplied": true,
+              "required": true
+            }
+          ],
+          "navigation": [
+            {
+              "id": "board",
+              "label": "Workspace"
+            },
+            {
+              "id": "history",
+              "label": "Event history"
+            }
+          ],
+          "originalMechanismDigest": "44d03d530af26cc68abedcfa6751b29a6b25751178199dc554ad0f0ee05b2bec",
+          "platformAssumptions": [
+            "App-private destination filename, no broad storage permission",
+            "Physical worker count from available processors",
+            "Finite transport idle timeout; no overall procedure lifetime cap",
+            "Network execution begins only after explicit user action",
+            "Android API 34 or later"
+          ],
+          "schema": "asterion.control.original-lifecycle-interface-plan/1",
+          "stateViews": [
+            {
+              "actions": [
+                {
+                  "binding": "cancel",
+                  "event": "cancels",
+                  "label": "Cancels"
+                }
+              ],
+              "group": "active",
+              "label": "Running",
+              "progress": "observed-indeterminate",
+              "state": "running",
+              "terminal": false
+            },
+            {
+              "actions": [
+                {
+                  "binding": "cancel",
+                  "event": "cancels",
+                  "label": "Cancels"
+                }
+              ],
+              "group": "pending",
+              "label": "Queued",
+              "progress": "none",
+              "state": "queued",
+              "terminal": false
+            },
+            {
+              "actions": [
+                {
+                  "binding": "retry",
+                  "event": "retries",
+                  "label": "Retries"
+                }
+              ],
+              "group": "attention",
+              "label": "Retryable",
+              "progress": "none",
+              "state": "retryable",
+              "terminal": false
+            },
+            {
+              "actions": [],
+              "group": "finished",
+              "label": "Cancelled",
+              "progress": "none",
+              "state": "cancelled",
+              "terminal": true
+            },
+            {
+              "actions": [],
+              "group": "finished",
+              "label": "Completed",
+              "progress": "none",
+              "state": "completed",
+              "terminal": true
+            }
+          ],
+          "title": "Transfer workspace",
+          "userFacingQualityEstablished": false,
+          "visual": {
+            "accent": "#25467A",
+            "contentHierarchy": [
+              "active work",
+              "pending work",
+              "attention",
+              "finished work"
+            ],
+            "minimumTouchTargetDp": 48,
+            "progressUsesObservedStateOnly": true
+          }
+        },
+        "apkAssessment": {
+          "androidApkAssembled": true,
+          "androidBytecodeCompiled": true,
+          "androidDeviceExecuted": false,
+          "apkBytes": 27349,
+          "apkSha256": "1f122903668423ad1d016cf159cc056b77899723cfd43dbdce3f4ab026a29ba2",
+          "badging": "package: name='com.asterion.generated.lifecycle44d03d530af2' versionCode='1' versionName='1.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'\nuses-permission: name='android.permission.INTERNET'\nuses-permission: name='android.permission.FOREGROUND_SERVICE'\nuses-permission: name='android.permission.FOREGROUND_SERVICE_DATA_SYNC'\napplication: label='Transfer workspace' icon=''\nlaunchable-activity: name='com.asterion.generated.lifecycle44d03d530af2.MainActivity'  label='' icon=''\nminSdkVersion:'34'\ntargetSdkVersion:'35'\nfeature-group: label=''\n  uses-feature: name='android.hardware.faketouch'\n  uses-implied-feature: name='android.hardware.faketouch' reason='default feature for all apps'\nmain\nother-services\nsupports-screens: 'small' 'normal' 'large' 'xlarge'\nsupports-any-density: 'true'\nlocales:\ndensities:\n",
+          "designDigest": "00ff6d4e51a501c7bcfaae760b0dd7ff24d1e8f67880bcde0db8b2b3fcb2092d",
+          "dexFiles": 1,
+          "generatedFiles": 9,
+          "package": "com.asterion.generated.lifecycle44d03d530af2",
+          "permissions": "package: com.asterion.generated.lifecycle44d03d530af2\nuses-permission: name='android.permission.INTERNET'\nuses-permission: name='android.permission.FOREGROUND_SERVICE'\nuses-permission: name='android.permission.FOREGROUND_SERVICE_DATA_SYNC'\n",
+          "publicationAuthorized": false,
+          "schema": "asterion.control.generated-system-unsigned-apk-assessment/1",
+          "sourceDigest": "cb8878c75469fb1066d1bcec57dafcfb0aae1de97f5c3e1d9aba209895a79213",
+          "sourcePins": {
+            "app/build.gradle": "6becd161843c27b2a262d4142501a279286b68af0c783fc80c672e3e0c3f4669",
+            "app/src/main/AndroidManifest.xml": "0059d7971d226efb32c18588c7c616ea4aaf1e0a8938f51e16820a0d464583d1",
+            "app/src/main/java/com/asterion/generated/lifecycle44d03d530af2/Lifecycle44d03d530af2.java": "cf1b3004644777ea66598389fc96097ac0f13f0f8b3589c96bdea45a3c49899c",
+            "app/src/main/java/com/asterion/generated/lifecycle44d03d530af2/LifecycleWorker44d03d530af2.java": "298115bd8e691e7c47527fb25ef2af4a1a3c4dbaaa7b17c341227760ab33d468",
+            "app/src/main/java/com/asterion/generated/lifecycle44d03d530af2/MainActivity.java": "2cc2fb81a3f6eca0daf3bc004bec0ac30d76bfa745b25db6d61197d815b726aa",
+            "app/src/main/java/com/asterion/generated/lifecycle44d03d530af2/ResourcePipeline44d03d530af2.java": "bf88ccb030c91f169fa9a9cf5c5e5a4a39084eeb8c6f1d859c7c1f4956ea3217",
+            "app/src/main/java/com/asterion/generated/lifecycle44d03d530af2/ResourceService.java": "e8343a92b71768b13882a23d136c76be301890e91a3ef96e16b54afedb3c9e44",
+            "build.gradle": "8ebf0602839be8fd4c06f07a93e45da6b4a04444fa1b38df8b9def9c1b5c8032",
+            "settings.gradle": "97b836dcb733c1d90609f0103d2b2fd7a0bfcaa3b466a921ff3b615b053cb25f"
+          },
+          "sourceUnchangedDuringVerification": true,
+          "toolSha256": {
+            "aapt2": "7f0587c898f8401986b9c32385fb25d1ecea1e9007907376215f30f99c4894a9",
+            "android.jar": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+            "r8.jar": "8a66c15e50565c853fb5e975aba7e1ed4158ea7cfcdbffb99e7011bf2026c7b8"
+          },
+          "unsigned": true
+        },
+        "entity": "transfer",
+        "exactOriginalJavaMechanismPackageProjection": true,
+        "independentGraphAndInteractionChecksPassed": true,
+        "originalMechanismDigest": "44d03d530af26cc68abedcfa6751b29a6b25751178199dc554ad0f0ee05b2bec",
+        "originalObjective": "Create a persistent background transfer lifecycle. When a new transfer is submitted it begins queued. When a queued transfer starts it becomes running. When a running transfer succeeds it becomes completed. When a running transfer fails it becomes retryable. When a running transfer is interrupted it becomes retryable. When a retryable transfer retries it becomes queued. When a queued transfer cancels it becomes cancelled. When a running transfer cancels it becomes cancelled. While running, retrieve bytes from the supplied HTTP URL. Atomically store received bytes in the supplied destination file. Run background resource processing concurrently. Preserve state between sessions. Return current state and event history."
+      },
+      {
+        "actualInterfacePlan": {
+          "background": {
+            "mode": "foreground-data-sync-service",
+            "networkStartsOnlyAfterExplicitAction": true,
+            "recoverExplicit": true
+          },
+          "createAction": {
+            "binding": "enqueue",
+            "event": "requested",
+            "label": "New archive"
+          },
+          "entity": "archive",
+          "historyRequested": true,
+          "informationStructure": "concurrent-resource-state-board",
+          "inputControls": [
+            {
+              "hint": "https://example.org/resource",
+              "id": "source_url",
+              "kind": "http-address",
+              "label": "Source url",
+              "ownerSupplied": true,
+              "required": true
+            },
+            {
+              "hint": "File name in app storage",
+              "id": "destination_file",
+              "kind": "local-filename",
+              "label": "Destination file",
+              "ownerSupplied": true,
+              "required": true
+            }
+          ],
+          "navigation": [
+            {
+              "id": "board",
+              "label": "Workspace"
+            },
+            {
+              "id": "history",
+              "label": "Event history"
+            }
+          ],
+          "originalMechanismDigest": "0faa4d31477f11b3a2eb689070ca3cbb76e03b9397f24c158e37d88321776f0d",
+          "platformAssumptions": [
+            "App-private destination filename, no broad storage permission",
+            "Physical worker count from available processors",
+            "Finite transport idle timeout; no overall procedure lifetime cap",
+            "Network execution begins only after explicit user action",
+            "Android API 34 or later"
+          ],
+          "schema": "asterion.control.original-lifecycle-interface-plan/1",
+          "stateViews": [
+            {
+              "actions": [
+                {
+                  "binding": "cancel",
+                  "event": "cancels",
+                  "label": "Cancels"
+                }
+              ],
+              "group": "active",
+              "label": "Fetching",
+              "progress": "observed-indeterminate",
+              "state": "fetching",
+              "terminal": false
+            },
+            {
+              "actions": [
+                {
+                  "binding": "cancel",
+                  "event": "cancels",
+                  "label": "Cancels"
+                }
+              ],
+              "group": "pending",
+              "label": "Waiting",
+              "progress": "none",
+              "state": "waiting",
+              "terminal": false
+            },
+            {
+              "actions": [
+                {
+                  "binding": "retry",
+                  "event": "retries",
+                  "label": "Retries"
+                }
+              ],
+              "group": "attention",
+              "label": "Faulted",
+              "progress": "none",
+              "state": "faulted",
+              "terminal": false
+            },
+            {
+              "actions": [],
+              "group": "finished",
+              "label": "Discarded",
+              "progress": "none",
+              "state": "discarded",
+              "terminal": true
+            },
+            {
+              "actions": [],
+              "group": "finished",
+              "label": "Stored",
+              "progress": "none",
+              "state": "stored",
+              "terminal": true
+            }
+          ],
+          "title": "Archive workspace",
+          "userFacingQualityEstablished": false,
+          "visual": {
+            "accent": "#25467A",
+            "contentHierarchy": [
+              "active work",
+              "pending work",
+              "attention",
+              "finished work"
+            ],
+            "minimumTouchTargetDp": 48,
+            "progressUsesObservedStateOnly": true
+          }
+        },
+        "apkAssessment": {
+          "androidApkAssembled": true,
+          "androidBytecodeCompiled": true,
+          "androidDeviceExecuted": false,
+          "apkBytes": 27352,
+          "apkSha256": "6ab856646c5443d271a77d283fc7864a75de0fff7f2e478e414ce5641f16cce5",
+          "badging": "package: name='com.asterion.generated.lifecycle0faa4d31477f' versionCode='1' versionName='1.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'\nuses-permission: name='android.permission.INTERNET'\nuses-permission: name='android.permission.FOREGROUND_SERVICE'\nuses-permission: name='android.permission.FOREGROUND_SERVICE_DATA_SYNC'\napplication: label='Archive workspace' icon=''\nlaunchable-activity: name='com.asterion.generated.lifecycle0faa4d31477f.MainActivity'  label='' icon=''\nminSdkVersion:'34'\ntargetSdkVersion:'35'\nfeature-group: label=''\n  uses-feature: name='android.hardware.faketouch'\n  uses-implied-feature: name='android.hardware.faketouch' reason='default feature for all apps'\nmain\nother-services\nsupports-screens: 'small' 'normal' 'large' 'xlarge'\nsupports-any-density: 'true'\nlocales:\ndensities:\n",
+          "designDigest": "85ab03379f024c90d67bd00acbab7bd1c69677b3016f70dc4251af0ffea00057",
+          "dexFiles": 1,
+          "generatedFiles": 9,
+          "package": "com.asterion.generated.lifecycle0faa4d31477f",
+          "permissions": "package: com.asterion.generated.lifecycle0faa4d31477f\nuses-permission: name='android.permission.INTERNET'\nuses-permission: name='android.permission.FOREGROUND_SERVICE'\nuses-permission: name='android.permission.FOREGROUND_SERVICE_DATA_SYNC'\n",
+          "publicationAuthorized": false,
+          "schema": "asterion.control.generated-system-unsigned-apk-assessment/1",
+          "sourceDigest": "e8ace68309673fe703c62c456e1f7e3aa108b195d9a86b903bf6f158b9bd85bb",
+          "sourcePins": {
+            "app/build.gradle": "fba57728018bbdbf8e9d3943830f9003c92a4ace923b2380aba160b7d0476a0c",
+            "app/src/main/AndroidManifest.xml": "6ea5d03b732dcf9554ba65cf8fbe907ca9ad4a5c28e523aff1522ec8771e2d16",
+            "app/src/main/java/com/asterion/generated/lifecycle0faa4d31477f/Lifecycle0faa4d31477f.java": "21177d89e0d4edf9615f679c8e36019f7af9f7d615dfc4872113a48d514ddead",
+            "app/src/main/java/com/asterion/generated/lifecycle0faa4d31477f/LifecycleWorker0faa4d31477f.java": "3f32a0360fe67b926b7414ef5851d94674f8dd38f0154ef1dea519327c4b11fe",
+            "app/src/main/java/com/asterion/generated/lifecycle0faa4d31477f/MainActivity.java": "ffcaf525514849b2982881e163a57fcc117d369328229b09330c4ce254c3af84",
+            "app/src/main/java/com/asterion/generated/lifecycle0faa4d31477f/ResourcePipeline0faa4d31477f.java": "56db45c972e4db5dd5ac11af33f899f4a4ff50f99b6a0cbc043250d8208fbdc7",
+            "app/src/main/java/com/asterion/generated/lifecycle0faa4d31477f/ResourceService.java": "19f63accb80419c5e11214c757ffc6271b0f26139b822bc10e7317ee352ab610",
+            "build.gradle": "8ebf0602839be8fd4c06f07a93e45da6b4a04444fa1b38df8b9def9c1b5c8032",
+            "settings.gradle": "97b836dcb733c1d90609f0103d2b2fd7a0bfcaa3b466a921ff3b615b053cb25f"
+          },
+          "sourceUnchangedDuringVerification": true,
+          "toolSha256": {
+            "aapt2": "7f0587c898f8401986b9c32385fb25d1ecea1e9007907376215f30f99c4894a9",
+            "android.jar": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+            "r8.jar": "8a66c15e50565c853fb5e975aba7e1ed4158ea7cfcdbffb99e7011bf2026c7b8"
+          },
+          "unsigned": true
+        },
+        "entity": "archive",
+        "exactOriginalJavaMechanismPackageProjection": true,
+        "independentGraphAndInteractionChecksPassed": true,
+        "originalMechanismDigest": "0faa4d31477f11b3a2eb689070ca3cbb76e03b9397f24c158e37d88321776f0d",
+        "originalObjective": "Create a persistent background archive lifecycle. When a new archive is requested it begins waiting. When a waiting archive starts it becomes fetching. When a fetching archive succeeds it becomes stored. When a fetching archive fails it becomes faulted. When a fetching archive is interrupted it becomes faulted. When a faulted archive retries it becomes waiting. When a waiting archive cancels it becomes discarded. When a fetching archive cancels it becomes discarded. While fetching, read bytes from the supplied HTTP URL. Atomically persist received bytes in the supplied destination file. Run background resource processing concurrently. Preserve state between sessions. Return current state and event history."
+      }
+    ],
+    "schema": "asterion.control.original-lifecycle-android-interface-assessment/1",
+    "userFacingQualityEstablished": false
+  },
+  "actualIndependentHostResourceReassessment": {
+    "actualConcurrentHttpEffects": true,
+    "actualHostExecution": true,
+    "androidDeviceExecuted": false,
+    "externalServiceContacted": false,
+    "generalEngineeringQualified": false,
+    "independentlyAuthoredHostRequirementsSha256": "f0e8c02559e6121364b45f31b4087f5833c27ff69e537c155b5289cfca774301",
+    "loopbackOnly": true,
+    "originalWorkSha256": "dfe2a9b8bf2a35c90cec5465d636797fcb7a7b29996c2b92207e3ef27f4f0e10",
+    "reports": [
+      {
+        "actualCancellationPreservedDestination": 2,
+        "actualCrossLanguageRetryAndRestart": true,
+        "actualFailurePreservedDestination": true,
+        "compiledJava": true,
+        "exactResourceBytesVerified": 5,
+        "executedPython": true,
+        "javaPeakConcurrentHttpRequests": 2,
+        "liveRecoveryPreservedActiveWork": true,
+        "localHttpRequests": {
+          "/one?j-one": 1,
+          "/one?p-one": 1,
+          "/retry?retry": 2,
+          "/slow?j-slow": 1,
+          "/slow?p-slow": 1,
+          "/two?j-two": 1,
+          "/two?p-two": 1
+        },
+        "mechanismDigest": "44d03d530af26cc68abedcfa6751b29a6b25751178199dc554ad0f0ee05b2bec",
+        "originalObjective": "Create a persistent background transfer lifecycle. When a new transfer is submitted it begins queued. When a queued transfer starts it becomes running. When a running transfer succeeds it becomes completed. When a running transfer fails it becomes retryable. When a running transfer is interrupted it becomes retryable. When a retryable transfer retries it becomes queued. When a queued transfer cancels it becomes cancelled. When a running transfer cancels it becomes cancelled. While running, retrieve bytes from the supplied HTTP URL. Atomically store received bytes in the supplied destination file. Run background resource processing concurrently. Preserve state between sessions. Return current state and event history.",
+        "pythonPeakConcurrentHttpRequests": 2,
+        "sourcePins": {
+          "Lifecycle44d03d530af2.java": "ead88cd5be3ceb561ee2218399b675ea6d02bf446d6ed5f2ad885facc4287ca8",
+          "LifecycleWorker44d03d530af2.java": "6331973afe6f54af54473330ae9757324d9cee21118ff0dc466c8f18d81e86d5",
+          "ResourcePipeline44d03d530af2.java": "59a607283d23bdaa2ad79491bbe62112cee4778640071a009fdb6a90f0a43eb7",
+          "lifecycle.py": "27d0f1c970a1a4f2a2b2168f60d2ad99fe40b31014e45ac516982558f1c9b159",
+          "resource_pipeline.py": "3de2770438472c48fc7a2a6165f2cdb437a3f5cde09f9940402a87ccff17001d"
+        },
+        "terminalRecoverDidNotDuplicateRequests": true
+      },
+      {
+        "actualCancellationPreservedDestination": 2,
+        "actualCrossLanguageRetryAndRestart": true,
+        "actualFailurePreservedDestination": true,
+        "compiledJava": true,
+        "exactResourceBytesVerified": 5,
+        "executedPython": true,
+        "javaPeakConcurrentHttpRequests": 2,
+        "liveRecoveryPreservedActiveWork": true,
+        "localHttpRequests": {
+          "/one?j-one": 1,
+          "/one?p-one": 1,
+          "/retry?retry": 2,
+          "/slow?j-slow": 1,
+          "/slow?p-slow": 1,
+          "/two?j-two": 1,
+          "/two?p-two": 1
+        },
+        "mechanismDigest": "0faa4d31477f11b3a2eb689070ca3cbb76e03b9397f24c158e37d88321776f0d",
+        "originalObjective": "Create a persistent background archive lifecycle. When a new archive is requested it begins waiting. When a waiting archive starts it becomes fetching. When a fetching archive succeeds it becomes stored. When a fetching archive fails it becomes faulted. When a fetching archive is interrupted it becomes faulted. When a faulted archive retries it becomes waiting. When a waiting archive cancels it becomes discarded. When a fetching archive cancels it becomes discarded. While fetching, read bytes from the supplied HTTP URL. Atomically persist received bytes in the supplied destination file. Run background resource processing concurrently. Preserve state between sessions. Return current state and event history.",
+        "pythonPeakConcurrentHttpRequests": 2,
+        "sourcePins": {
+          "Lifecycle0faa4d31477f.java": "3786ed83781c2ee7fa16edbfacbd3575e48f048a3cb699ba1b05d959907ef3e7",
+          "LifecycleWorker0faa4d31477f.java": "8ef0490606faa840afe45536b5bec3e779b7f5c28b535392415786253dc282c3",
+          "ResourcePipeline0faa4d31477f.java": "e8689e503b7103d7f74fd620f3ca1d8940b9f71b46c277fb0c7d9377a9dea9a4",
+          "lifecycle.py": "744005d6b9aad046e109bac5b364c0e60d509c73b3040210f68275e3fe902eaa",
+          "resource_pipeline.py": "45670d13e35bc1e2d6de95b110c8580bc8c1095413a1a1153151e8c262e5b200"
+        },
+        "terminalRecoverDidNotDuplicateRequests": true
+      }
+    ],
+    "schema": "asterion.control.generated-resource-pipeline-host-assessment/1"
+  },
+  "actualWorkJni": {
+    "actualNativeKernel": true,
+    "androidDeviceExecuted": false,
+    "exitCode": 0,
+    "generalIntelligenceQualified": false,
+    "harness": "ControlRepositoryAcquisitionJniTest",
+    "hostDoubleSourceSha256": "0db017c0e09c38aa044d7e9d5007026496702b8a7d3c091be0da6fc477959221",
+    "jsonDependencySha256": "3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796",
+    "nativeLibrarySha256": "819442f3fbdbe970d0a08f9d11a2fe11762813f41bc127566fa3006cdc574faf",
+    "schema": "asterion.control.runtime-jni-evidence/1",
+    "sourceFiles": {
+      "android/app/src/main/java/com/asterion/control/AssistantActionRecord.java": "0f15d6c101e8b57bdc957eae49e09869da7b3b546fbd6781184822596b964004",
+      "android/app/src/main/java/com/asterion/control/AssistantMemorySearch.java": "be78ea651c01804ab1978902fb3efd0b4bbd6922fea4bc5fabba0a0468de96b6",
+      "android/app/src/main/java/com/asterion/control/AssistantPartnerEvidence.java": "3fa081f8a1f90b01586e6adec77aedf63341241717867b22a538308d7369339f",
+      "android/app/src/main/java/com/asterion/control/AssistantResearchPlan.java": "293a9b4cc371840f7045ac75e44d652fa31605251ef0293e305011b892e8e393",
+      "android/app/src/main/java/com/asterion/control/AssistantStructured.java": "7063beadd2d00c89835321183e4d4ff84d1daf6d4232e0e0884aee54db929ca6",
+      "android/app/src/main/java/com/asterion/control/ControlAffect.java": "7d5f686455591f71874afe05a0a18eb7bc23725ab52ca51aae6bc654924a72e6",
+      "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java": "ff5835761092014e3bc9dee62d9a0f81a20ea870585b6d810b6f3332a7929cd6",
+      "android/app/src/main/java/com/asterion/control/ControlCapabilityReadout.java": "565c9289d92d0ed60708339cc11d7874dd39b7b918eaa447f02cae5100fdfeb9",
+      "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java": "f48b4aebd52ba8bf2ae6610ec608539655fa235439c23ef53288bb3591e14d65",
+      "android/app/src/main/java/com/asterion/control/ControlCognitivePresentation.java": "69b3a72eab54162f0a923be2b5c0add87145c2ea02771dc71fb5dba4d40aacb3",
+      "android/app/src/main/java/com/asterion/control/ControlCognitiveResult.java": "3ed7af29bdb62434bda9483ad24e76e5b4f85d8ec34b1d2e2673c2ce0cd1ba9e",
+      "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java": "f78c0062332b31a84c55eeeb50a5c0e595c513cff5af3358f96bf96dc198c3a2",
+      "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java": "8dbccca20cc7a8d0feab2f7c5931cb2ca32d2f210fc9877741599db5f557b2fc",
+      "android/app/src/main/java/com/asterion/control/ControlConnectionEvidence.java": "ef5345b83fbbfc2be2f5e6209b796dc63c59c6fda095dd66a12694f2494e4ee1",
+      "android/app/src/main/java/com/asterion/control/ControlCorpusAcquisition.java": "86462ee200d4b7c88999476697854259af5b27f0fd75378bc44c1c7bbacd3816",
+      "android/app/src/main/java/com/asterion/control/ControlDocumentAcquisition.java": "d8e4b2d87524b1c89ffb56d0cb344cf64de4319b4372b9d6977c134f63c68684",
+      "android/app/src/main/java/com/asterion/control/ControlImageEvidence.java": "229963b89f4c57c5370cf428fccfa11efa5872920b610cc4b40d80ab7f469bc8",
+      "android/app/src/main/java/com/asterion/control/ControlImageMeasurements.java": "5b6cb86df8d8e5b8a0cb541715363c3251e160ad68b901577e538a4f70afd71f",
+      "android/app/src/main/java/com/asterion/control/ControlLanguageTrial.java": "ff24aa3cc0dd4cdc9edee4ad488c9cfe7cfa53d68071b1f9c14a2e0da3384545",
+      "android/app/src/main/java/com/asterion/control/ControlNativeCognition.java": "f5e7f50abb3e737e7003d5628fc59d54ffa9b718e032ea55fc85e074def93561",
+      "android/app/src/main/java/com/asterion/control/ControlProjectKnowledge.java": "86ffc201cb3130ab56f06a849f5af80acc2f660ec66b68d2622a3968c8006a59",
+      "android/app/src/main/java/com/asterion/control/ControlRepositoryAcquisition.java": "702295f1a7be8afc383b583ed36519622342c06f3036f6e5f885b864d0023d9e",
+      "android/app/src/main/java/com/asterion/control/ControlRepositoryEvidence.java": "654f855142258cd7d201552309cb296bf939d5e59aff6d5f35b512dc9dcabf4b",
+      "android/app/src/main/java/com/asterion/control/ControlRepositoryFocus.java": "7f37107f25456da577423814ebf2b5b73a35a275fd02e0a85c7dbd68ba95c892",
+      "android/app/src/main/java/com/asterion/control/ControlRetainedSkill.java": "ecd1bc40e18d825d6a55cdbd5b8d90a87f5e0b4e91b6eea139ed4ab9577362ce",
+      "android/app/src/main/java/com/asterion/control/ControlReviewedContinuation.java": "bd712e7decb3c071fbc946f027fae665fdaff2a37f8293df060e3a43cfbad2bc",
+      "android/app/src/main/java/com/asterion/control/ControlReviewedLocalWork.java": "b5017cb5f3415ef91367ef8407feeb6b2dbb2e48e6fc09ff094aa9808701e3fe",
+      "android/app/src/main/java/com/asterion/control/ControlReviewedWorkProgress.java": "4dba9ccd73567db910cb0714065bd44ed85fb58a32ff3619db2cea8fea1c77d3",
+      "android/app/src/main/java/com/asterion/control/ControlReviewedWorkflowLearning.java": "b849fafcc4d3447674edbca304f4c2969cdfcb444b7f0c7c6fe3ea820db6a900",
+      "android/app/src/main/java/com/asterion/control/ControlTaskIdentity.java": "e78de58e600e6fe9b086fc8ec65bdea94a89f498a0353a76b68cefde58d2c738",
+      "android/app/src/main/java/com/asterion/control/ControlVisualChartAnalysis.java": "58791252d6e0e77d9d149792ee809e68e5efd89a17561021536cdc0917ffe358",
+      "android/app/src/main/java/com/asterion/control/ControlVisualDiagramAnalysis.java": "9437ff49dbfc087357b47bab425ce7ca31b08ad51632f1dadeaa07c1aec030ac",
+      "android/app/src/main/java/com/asterion/control/ControlVisualDiagramPaths.java": "fd5aac66880f5d944503c6fc09537d3666f8f7810da9a9113b36f5811e06dd9b",
+      "android/app/src/main/java/com/asterion/control/ControlVisualGlyphModel.java": "e4389cae47d79fa03db68e7330c328d8a5abc3638a12a098f6398278100fff3b",
+      "android/app/src/main/java/com/asterion/control/ControlVisualIconRecognition.java": "4d2c1943e45288a83936019d5498aa961935759fc1862e909bc71c1bf069c0a1",
+      "android/app/src/main/java/com/asterion/control/ControlVisualLayoutModel.java": "c8c5398ad196e87f4fe7a702371c7dd6e86d4f3f5dc4d4d7cda0a3ae9dea00a0",
+      "android/app/src/main/java/com/asterion/control/ControlVisualRaster.java": "354f77fd76663ca43362c3462fafb2265c40c6a548ffa4b832053cb7c798fe0c",
+      "android/app/src/main/java/com/asterion/control/ControlVisualTextLines.java": "7621a753a9724682bbab1e3fbb3536863b17e28940405cfc6ad4288d266ea0da",
+      "android/app/src/main/java/com/asterion/control/ControlWorkEvidence.java": "e96e9f7c6c5fcc0a1c9237a58a7c464716996640f22e4446cf4e6e16cf6e901d",
+      "android/app/src/main/java/com/asterion/control/DocumentEvidence.java": "c734a5aca7f1366311416db7d92395776e8e86ecb2e16aa785aa2b27767eb4ef",
+      "android/app/src/main/java/com/asterion/control/DocumentLookup.java": "241ff3f308e043dcf653fedc96582d2c6fcb10931d7c808c60fcfd7f31f17b4a",
+      "android/app/src/main/java/com/asterion/control/ElysiumInitiative.java": "8336d7c91ff295f77df66c7435143c1c76a1833eb629958350a80657eb7457a6",
+      "android/app/src/main/java/com/asterion/control/NativeControlKernel.java": "90949132dc04898529ce9edd631cf49ba8708f39f7e6acd9800508432ad957bd",
+      "android/app/src/main/java/com/asterion/control/PartnerDispatchPolicy.java": "aa39e2d91286ed893613dfc2780990234607c2f56c11c95333414a2101e211e2",
+      "android/app/src/main/java/com/asterion/control/ProjectSourceIndex.java": "69ae1a5d18f3f2d5e4bf49d678d0f653b9b7b8e2ad904d89fbd972a24a036021",
+      "android/app/src/main/java/com/asterion/control/ProjectSourceText.java": "7e2b214021cfabc21295fcfce98879decc8b052b315178a7705f769ae4762ad1",
+      "android/app/src/main/java/com/asterion/control/SourceStructureLookup.java": "8cbb93f64de91623719b7eec28dedc9eda37de230a6b4e3cfe3c08970bde2156",
+      "tests/native_control/ControlRepositoryAcquisitionJniTest.java": "b766ad0badf005452af5710e5a95d20e7ebb202a1b1132397a0b52069b7c0ffa",
+      "tests/native_control/ControlRuntimeNativeJniTest.java": "9884de97caea86bcea1c2ac1a82823ad295d8329bea8536801892dc7e6485726",
+      "tests/native_control/test_ControlRuntimeIntegration.py": "0db017c0e09c38aa044d7e9d5007026496702b8a7d3c091be0da6fc477959221"
+    },
+    "sourcesUnchangedDuringExecution": true,
+    "stderr": "",
+    "stdout": "{\"androidDeviceExecuted\":false,\"checks\":13,\"scope\":\"native inferred concurrent resource effect pipeline source\",\"actualNativeKernel\":true,\"ok\":true}\n"
+  },
+  "controlAndroidJavaUnchangedSinceCompile": true,
+  "failedInitialAssessmentsAndCorrections": [
+    {
+      "failure": "actual generated APK javac: JSONObject.keySet unavailable on Android platform",
+      "generalCorrection": "iterate public JSONObject.keys() using typed Java iterator; both reusable durable graph and job manifest lowerings fixed"
+    },
+    {
+      "failure": "real live recovery request falsely classified active stream as interrupted; later cancellation state assertion failed",
+      "generalCorrection": "skip live workers during explicit recovery, serialize Python recovery with descriptor mutations; same independent cancellation objective retained"
+    }
+  ],
+  "finalProductQualified": false,
+  "limitations": [
+    "APK assembly used actual SDK jar 37 with generated minSdk34/targetSdk35 metadata; Android device not executed",
+    "no actual Android rendering or professional user-facing quality qualification",
+    "original lifecycle requires explicit, typed graph/effect clauses; not unconstrained product design",
+    "no actual byte-progress UI yet; indeterminate indicator follows observed state",
+    "general software invention and full Control product unqualified"
+  ],
+  "manualInfrastructure": "generic Android typed input, state board and foreground service lowering; public API compatibility and live recovery fixes",
+  "nativeGeneration": "original graph/effect plan, different state identities and order, actions bound to original transitions, typed input controls, Android source package projection and emitted isolated source",
+  "nativeUnitTests": {
+    "failed": 0,
+    "ignored": 4,
+    "passed": 194
+  },
+  "schema": "asterion.control.lifecycle-android-interface-checkpoint/1",
+  "testedSourceCommit": "3d274a2633617edcb01f8b759bdedc0b0f746705",
+  "testedSourceTree": "0f5b726bcbd830d6584186d6e2b711d637e7c628"
+}

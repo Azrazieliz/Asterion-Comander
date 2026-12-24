@@ -51,6 +51,9 @@ public final class ResourceAssessment {
      case "enqueue"->pending.put(c.getString("id"),(CompletableFuture<?>)type.getMethod("enqueue",String.class,String.class,String.class).invoke(runner,c.getString("id"),c.getString("url"),c.getString("destination")));
      case "retry"->pending.put(c.getString("id"),(CompletableFuture<?>)type.getMethod("retry",String.class).invoke(runner,c.getString("id")));
      case "wait"->{JSONArray ids=c.getJSONArray("ids");for(int k=0;k<ids.length();k++)pending.get(ids.getString(k)).join();}
+     case "recover-live"->{Path marker=Path.of(c.getString("marker"));long deadline=System.nanoTime()+10_000_000_000L;while(!Files.exists(marker)&&System.nanoTime()<deadline)Thread.sleep(10);if(!Files.exists(marker))throw new IllegalStateException("loopback server did not start active resource");
+       if(!((List<?>)type.getMethod("recoverQueued").invoke(runner)).isEmpty())throw new IllegalStateException("recovery duplicated active resource");}
+
      case "cancel"->{Path marker=Path.of(c.getString("marker"));long deadline=System.nanoTime()+10_000_000_000L;while(!Files.exists(marker)&&System.nanoTime()<deadline)Thread.sleep(10);if(!Files.exists(marker))throw new IllegalStateException("loopback server did not start slow resource");
       ((CompletableFuture<?>)type.getMethod("cancel",String.class).invoke(runner,c.getString("id"))).join();}
      default->throw new IllegalArgumentException(op);
@@ -81,7 +84,7 @@ async def python_phase(mod,root,url,marker,expect,server):
   assert state(snap,'retry')==expect['failureState'] and retry_path.read_bytes()==b'previous exact destination'
   slow_path=root/'p-slow.bin';slow_path.write_bytes(b'previous slow destination')
   slow=await runner.enqueue('p-slow',url+'/slow?p-slow',slow_path)
-  await wait_marker(marker/'slow-p-slow');await runner.cancel('p-slow');await slow
+  await wait_marker(marker/'slow-p-slow');assert not await runner.recover_queued(),'recovery duplicated a live resource';await runner.cancel('p-slow');await slow
   snap=await runner.snapshot();assert state(snap,'p-slow')==expect['cancellationState'] and slow_path.read_bytes()==b'previous slow destination'
  finally:await runner.close()
  return journal
@@ -117,7 +120,7 @@ def main():
     (root/'j-slow.bin').write_bytes(b'previous java slow destination')
     commands=[{'op':'retry','id':'retry'},{'op':'wait','ids':['retry']},
       {'op':'enqueue','id':'j-one','url':url+'/one?j-one','destination':str(root/'j-one.bin')},{'op':'enqueue','id':'j-two','url':url+'/two?j-two','destination':str(root/'j-two.bin')},{'op':'wait','ids':['j-one','j-two']},
-      {'op':'enqueue','id':'j-slow','url':url+'/slow?j-slow','destination':str(root/'j-slow.bin')},{'op':'cancel','id':'j-slow','marker':str(marker/'slow-j-slow')}]
+      {'op':'enqueue','id':'j-slow','url':url+'/slow?j-slow','destination':str(root/'j-slow.bin')},{'op':'recover-live','marker':str(marker/'slow-j-slow')},{'op':'cancel','id':'j-slow','marker':str(marker/'slow-j-slow')}]
     r=subprocess.run([a.java,'-cp',str(root)+':'+a.json_jar,'ResourceAssessment',files['java-effects'].stem,str(journal)],input=json.dumps(commands),capture_output=True,text=True)
     if r.returncode:raise RuntimeError('actual generated Java effect pipeline: '+r.stderr)
     final=json.loads(r.stdout);assert state(final,'retry')==expect['successState']
@@ -127,7 +130,7 @@ def main():
     assert state(final,'j-slow')==expect['cancellationState'] and (root/'j-slow.bin').read_bytes()==b'previous java slow destination'
     with server.lock:java_peak=server.peak_by['j'];assert java_peak>=2;hits=dict(server.hits);assert hits['/retry?retry']==2
     reopened=asyncio.run(python_reopen(module,journal,server));assert reopened==final
-    reports.append({'mechanismDigest':mechanism['mechanismDigest'],'originalObjective':mechanism['originalObjective'],'sourcePins':pins,'compiledJava':True,'executedPython':True,'pythonPeakConcurrentHttpRequests':python_peak,'javaPeakConcurrentHttpRequests':java_peak,'exactResourceBytesVerified':5,'actualCancellationPreservedDestination':2,'actualFailurePreservedDestination':True,'actualCrossLanguageRetryAndRestart':True,'terminalRecoverDidNotDuplicateRequests':True,'localHttpRequests':hits})
+    reports.append({'mechanismDigest':mechanism['mechanismDigest'],'originalObjective':mechanism['originalObjective'],'sourcePins':pins,'compiledJava':True,'executedPython':True,'pythonPeakConcurrentHttpRequests':python_peak,'javaPeakConcurrentHttpRequests':java_peak,'exactResourceBytesVerified':5,'actualCancellationPreservedDestination':2,'liveRecoveryPreservedActiveWork':True,'actualFailurePreservedDestination':True,'actualCrossLanguageRetryAndRestart':True,'terminalRecoverDidNotDuplicateRequests':True,'localHttpRequests':hits})
    finally:server.shutdown();server.server_close();sys.path.remove(str(root))
  report={'schema':'asterion.control.generated-resource-pipeline-host-assessment/1','originalWorkSha256':sha(a.work.read_bytes()),'independentlyAuthoredHostRequirementsSha256':sha(a.held.read_bytes()),'actualHostExecution':True,'actualConcurrentHttpEffects':True,'loopbackOnly':True,'externalServiceContacted':False,'androidDeviceExecuted':False,'generalEngineeringQualified':False,'reports':reports}
  a.report.write_text(json.dumps(report,indent=2,sort_keys=True)+'\n');print(json.dumps({'mechanisms':len(reports),'exactResourceDownloads':sum(r['exactResourceBytesVerified']for r in reports),'actualCancellationChecks':sum(r['actualCancellationPreservedDestination']for r in reports),'crossLanguageRestartAndRetry':len(reports),'externalServiceContacted':False,'ok':True}))

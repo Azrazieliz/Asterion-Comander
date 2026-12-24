@@ -227,7 +227,7 @@ public final class __WORKER__ implements AutoCloseable {
     }
     static Object decode(Object x)throws Exception{
         if(x==JSONObject.NULL)return null;
-        if(x instanceof JSONObject o){Map<String,Object> m=new LinkedHashMap<>();for(String key:o.keySet())m.put(key,decode(o.get(key)));return m;}
+        if(x instanceof JSONObject o){Map<String,Object> m=new LinkedHashMap<>();for(java.util.Iterator<String> it=o.keys();it.hasNext();){String key=it.next();m.put(key,decode(o.get(key)));}return m;}
         if(x instanceof JSONArray a){List<Object> list=new ArrayList<>();for(int i=0;i<a.length();i++)list.add(decode(a.get(i)));return list;}
         if(x instanceof Number n)return n.longValue();return x;
     }

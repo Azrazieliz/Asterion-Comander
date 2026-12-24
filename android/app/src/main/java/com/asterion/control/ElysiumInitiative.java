@@ -65,6 +65,11 @@ final class ElysiumInitiative {
         }else if("cognition.engineering.repository.repair_workflow".equals(operation)&&"repository-revision-assessed".equals(state)&&
             assessment!=null&&Boolean.TRUE.equals(assessment.opt("declaredCasesPassed"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))){
             title="A source repair is ready to review";detail="The retained candidate passed its supplied native checks. It has not been published or fully qualified.";
+        }else if("cognition.engineering.interface.invent".equals(operation)&&"native-lifecycle-interface-source-proposed".equals(state)&&
+            "asterion.control.lifecycle-interface-source/1".equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("complete"))&&
+            Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))&&result.optJSONObject("interfacePlan")!=null){
+            title="I constructed a background Android application source candidate";
+            detail="The interface follows the original lifecycle and its effect bindings. Compilation, actual Android rendering and independent product qualification remain separate.";
         }else if("cognition.engineering.interface.invent".equals(operation)&&"native-interactive-source-proposed".equals(state)&&
             "asterion.control.interface-invention/1".equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("complete"))&&
             Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&result.optJSONObject("interfacePlan")!=null){

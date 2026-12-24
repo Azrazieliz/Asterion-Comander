@@ -145,6 +145,7 @@ document.querySelectorAll('[data-nav]').forEach(button=>button.addEventListener(
 render();
 "#;
 pub(super) fn plan(mechanism:&Value,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
+ if mechanism["schema"]=="asterion.control.lifecycle-invention/1"{return super::lifecycle_interface::plan(mechanism,memory,cancel);}
  if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: interface source composition".into());}
  if mechanism["schema"]!="asterion.control.mechanism-invention/1"||mechanism["state"]!="constraint-derived-mechanism-source-proposed"||mechanism["mechanismDigest"]!=digest("control.mechanism.invention",&json!({"contract":mechanism["contract"],"program":mechanism["program"]}))?{return Err("E_REVISION: exact original invented mechanism identity required".into());}
  let contract=&mechanism["contract"];let mode=contract["domainMode"].as_str().ok_or("E_UI: original information structure")?;
@@ -225,7 +226,9 @@ pub(super) fn plan(mechanism:&Value,memory:u64,cancel:&AtomicBool)->Result<Value
 
 pub(super) fn invent(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
- let mechanism=super::mechanism_invention::invent(q,cancel)?;
+ let mut mechanism_request=q.clone();mechanism_request["operation"]=json!("cognition.engineering.mechanism.invent");
+ let mechanism=super::mechanism_invention::invent(&mechanism_request,cancel)?;
+ if mechanism["state"]=="native-lifecycle-source-proposed"{return super::lifecycle_interface::plan(&mechanism,memory,cancel);}
  if mechanism["state"]!="constraint-derived-mechanism-source-proposed"{return Ok(mechanism);}
  let interface=plan(&mechanism,memory,cancel)?;
  if interface["state"]!="native-interface-composition-source-proposed"{return Ok(interface);}

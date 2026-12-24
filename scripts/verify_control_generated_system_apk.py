@@ -9,7 +9,11 @@ def run(cmd):
 def main():
  p=argparse.ArgumentParser();p.add_argument('draft',type=pathlib.Path);p.add_argument('--javac',type=pathlib.Path,required=True);p.add_argument('--java',type=pathlib.Path,required=True);p.add_argument('--android-jar',type=pathlib.Path,required=True);p.add_argument('--aapt2',type=pathlib.Path,required=True);p.add_argument('--r8-jar',type=pathlib.Path,required=True);p.add_argument('--apk',type=pathlib.Path,required=True);p.add_argument('--report',type=pathlib.Path,required=True);a=p.parse_args()
  draft=json.loads(a.draft.read_bytes())
- if draft['schema']!='asterion.control.complete-system-source-draft/1' or draft['publicationAuthorized'] or draft['originalSnapshotModified']:raise ValueError('not an isolated native source draft')
+ lifecycle=draft['schema']=='asterion.control.lifecycle-interface-source/1'
+ if draft['schema'] not in ('asterion.control.complete-system-source-draft/1','asterion.control.lifecycle-interface-source/1') or draft['publicationAuthorized'] or draft['originalSnapshotModified']:raise ValueError('not an isolated native source draft')
+ if lifecycle:
+  if draft['externalEffectsAuthorized'] or draft['interfacePlan']['informationStructure']!='concurrent-resource-state-board' or not draft['interfacePlan']['background']['networkStartsOnlyAfterExplicitAction']:raise ValueError('original resource effect scope not established')
+  draft['files']=draft['generatedFiles']
  # Extract the exact generated platform literals, not local defaults.
  build=next(r for r in draft['files']if r['path']=='app/build.gradle')['source']
  import re
@@ -40,7 +44,13 @@ def main():
    for file in dexes:z.write(file,file.name)
   badging=run([a.aapt2.resolve(),'dump','badging',linked]);permissions=run([a.aapt2.resolve(),'dump','permissions',linked])
   if f"name='{package}'" not in badging or f"name='{package}.MainActivity'" not in badging:raise ValueError('APK launch package identity mismatch')
-  if 'android.permission.INTERNET' in permissions:raise ValueError('unexpected network permission')
+  if lifecycle:
+   actual=set(re.findall(r"uses-permission: name='([^']+)'",permissions))
+   expected={'android.permission.INTERNET','android.permission.FOREGROUND_SERVICE','android.permission.FOREGROUND_SERVICE_DATA_SYNC'}
+   if actual!=expected:raise ValueError('resource application permission scope changed: '+str(actual))
+   service=m.find('application/service')
+   if service is None or service.get(ns+'exported')!='false' or service.get(ns+'foregroundServiceType')!='dataSync':raise ValueError('generated effect service is not an isolated foreground data sync service')
+  elif 'android.permission.INTERNET' in permissions:raise ValueError('unexpected network permission')
   with zipfile.ZipFile(linked)as z:
    if z.testzip()is not None or not {'AndroidManifest.xml','classes.dex'}.issubset(z.namelist()):raise ValueError('APK assembly incomplete')
    if any(x.upper().startswith('META-INF/')and x.upper().endswith(('.RSA','.DSA','.SF'))for x in z.namelist()):raise ValueError('unexpected signing data')

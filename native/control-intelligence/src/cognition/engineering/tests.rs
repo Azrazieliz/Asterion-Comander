@@ -2039,4 +2039,20 @@ fn original_resource_effect_objective_derives_stream_pipeline_and_concurrent_wor
     assert_eq!(generated["provenance"]["effectPipelineDerivedFromOriginalObjective"],true);assert_eq!(generated["externalEffectsAuthorized"],false);
     assert!(generated["generatedFiles"].as_array().unwrap().iter().any(|f|f["language"]=="python-effects"&&f["source"].as_str().unwrap().contains("asyncio.Semaphore")));
     assert!(generated["generatedFiles"].as_array().unwrap().iter().any(|f|f["language"]=="java-effects"&&f["source"].as_str().unwrap().contains("Executors.newFixedThreadPool")));
+    let view=super::interface_invention::plan(&generated,128<<20,&stop()).unwrap();
+    assert_eq!(view["state"],"native-lifecycle-interface-source-proposed","{view}");
+    let plan=&view["interfacePlan"];assert_eq!(plan["informationStructure"],"concurrent-resource-state-board");
+    assert_eq!(plan["createAction"]["event"],"submitted");
+    assert_eq!(plan["inputControls"][0]["kind"],"http-address");
+    assert_eq!(plan["inputControls"][1]["kind"],"local-filename");
+    let states=plan["stateViews"].as_array().unwrap();
+    let running=states.iter().find(|r|r["state"]=="running").unwrap();assert_eq!(running["progress"],"observed-indeterminate");
+    assert_eq!(running["actions"],json!([{"label":"Cancels","event":"cancels","binding":"cancel"}]));
+    let retryable=states.iter().find(|r|r["state"]=="retryable").unwrap();assert_eq!(retryable["actions"][0]["binding"],"retry");
+    assert!(states.iter().find(|r|r["state"]=="completed").unwrap()["actions"].as_array().unwrap().is_empty());
+    assert_eq!(view["externalEffectsAuthorized"],false);
+    assert_eq!(view["androidDeviceExecuted"],false);
+    assert!(view["generatedFiles"].as_array().unwrap().iter().any(|f|f["path"]=="app/src/main/AndroidManifest.xml"&&f["source"].as_str().unwrap().contains("android.permission.INTERNET")));
+    assert!(view["generatedFiles"].as_array().unwrap().iter().any(|f|f["path"].as_str().unwrap().ends_with("/ResourceService.java")));
+
 }

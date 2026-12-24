@@ -1,0 +1,14 @@
+{
+  "schema":"asterion.control.independently-authored-lifecycle-interface-assessment/1",
+  "cases":[
+    {"entity":"transfer","createEvent":"submitted","stateOrder":["running","queued","retryable","cancelled","completed"],"actions":{"running":["cancel"],"queued":["cancel"],"retryable":["retry"],"cancelled":[],"completed":[]},"activeState":"running"},
+    {"entity":"archive","createEvent":"requested","stateOrder":["fetching","waiting","faulted","discarded","stored"],"actions":{"fetching":["cancel"],"waiting":["cancel"],"faulted":["retry"],"discarded":[],"stored":[]},"activeState":"fetching"}
+  ],
+  "requirements":[
+    "Active, pending, and attention states precede terminal records; original state identities retained.",
+    "Only explicit user actions corresponding to original graph transitions are offered. Transport completion, failure and interruption are not user buttons.",
+    "Original source address and local file descriptor have different typed controls. No fabricated completion or numeric progress.",
+    "Network authorization is limited to explicit user interaction with the generated app; foreground data-sync service is nonexported.",
+    "Actual platform compilation and unsigned APK assembly are separate from source generation and device execution."
+  ]
+}

@@ -583,7 +583,7 @@ public final class ControlRepositoryAcquisitionJniTest {
             "Create a persistent background transfer lifecycle. When a new transfer is submitted it begins queued. When a queued transfer starts it becomes running. When a running transfer succeeds it becomes completed. When a running transfer fails it becomes retryable. When a running transfer is interrupted it becomes retryable. When a retryable transfer retries it becomes queued. When a queued transfer cancels it becomes cancelled. When a running transfer cancels it becomes cancelled. While running, retrieve bytes from the supplied HTTP URL. Atomically store received bytes in the supplied destination file. Run background resource processing concurrently. Preserve state between sessions. Return current state and event history.",
             "Create a persistent background archive lifecycle. When a new archive is requested it begins waiting. When a waiting archive starts it becomes fetching. When a fetching archive succeeds it becomes stored. When a fetching archive fails it becomes faulted. When a fetching archive is interrupted it becomes faulted. When a faulted archive retries it becomes waiting. When a waiting archive cancels it becomes discarded. When a fetching archive cancels it becomes discarded. While fetching, read bytes from the supplied HTTP URL. Atomically persist received bytes in the supplied destination file. Run background resource processing concurrently. Preserve state between sessions. Return current state and event history."
         };
-        JSONArray generated=new JSONArray();java.util.Set<String> graphs=new java.util.HashSet<>();
+        JSONArray generated=new JSONArray(),interfaces=new JSONArray();java.util.Set<String> graphs=new java.util.HashSet<>();
         for(String goal:objectives){
             JSONObject task=await(tasks(runtime),runtime.submitInventedMechanism(goal)),result=task.getJSONObject("result");
             check("native-lifecycle-source-proposed".equals(result.opt("state")),"Actual original goal did not reach new resource mechanism: "+result.opt("contract"));
@@ -591,8 +591,15 @@ public final class ControlRepositoryAcquisitionJniTest {
             check(effect.getJSONArray("dataflow").length()==2&&graphs.add(effect.getString("originalActiveState"))&&provenance.getBoolean("effectPipelineDerivedFromOriginalObjective"),"Original effect dataflow and novel lifecycle binding not established");
             check(result.getJSONArray("generatedFiles").length()==5&&!result.getBoolean("externalEffectsAuthorized")&&!provenance.getBoolean("hostExecutionObserved"),"Generated source IO scope or provenance lost");
             generated.put(result);
+            if("1".equals(System.getenv("CONTROL_JNI_LIFECYCLE_INTERFACE"))){
+                JSONObject app=await(tasks(runtime),runtime.submitInventedInterface(goal)).getJSONObject("result");
+                check("native-lifecycle-interface-source-proposed".equals(app.opt("state")),"Actual original goal did not reach Android lifecycle interface: "+app.opt("state")+" "+app.opt("error"));
+                check(result.getString("mechanismDigest").equals(app.getString("originalMechanismDigest"))&&app.getJSONObject("interfacePlan").getString("title").toLowerCase().contains(contract.getString("originalEntity")),"Interface not composed from original native graph");
+                check(app.getJSONArray("generatedFiles").length()==9&&!app.getBoolean("externalEffectsAuthorized")&&!app.getBoolean("publicationAuthorized"),"Android source scope or generated file inventory changed");
+                interfaces.put(app);
+            }
         }
-        String out=System.getenv("CONTROL_JNI_RESOURCE_PIPELINE_OUTPUT");if(out==null||out.isBlank())throw new IllegalArgumentException("resource effect source output required");Files.writeString(java.nio.file.Path.of(out),new JSONObject().put("mechanisms",generated).toString());
+        String out=System.getenv("CONTROL_JNI_RESOURCE_PIPELINE_OUTPUT");if(out==null||out.isBlank())throw new IllegalArgumentException("resource effect source output required");Files.writeString(java.nio.file.Path.of(out),new JSONObject().put("mechanisms",generated).put("interfaces",interfaces).toString());
     }
     private static void retainedInventedLifecycle(ControlCognitionRuntime runtime)throws Exception{
         String[] objectives={
