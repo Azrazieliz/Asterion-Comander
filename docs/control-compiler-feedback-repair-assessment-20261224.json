@@ -1,0 +1,273 @@
+{
+  "actualControlAndroidSourceCompile": {
+    "androidApi": "37.2",
+    "androidExecuted": false,
+    "apkAssembled": false,
+    "compiledClasses": 936,
+    "compiledFlatMembers": 29,
+    "gitCommit": "78e081407df7870607356cc08e827734f35dfcaa",
+    "inputSha256": {
+      "aapt2-linux.jar": "f5bebd466ecf14d341fd465f2756a16d86052f29eb4532003d5ff7bcffd08de5",
+      "android.jar": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+      "annotation.jar": "9aab326d9492800991854360ac248f493ce7f7c3183519309b78ace9e240f6f6",
+      "jtorctl.jar": "51bbed22de9fe0028095223ceeb4694d8731eda2fc01edee07b8c0c8a46681c3",
+      "kotlin-stdlib.jar": "9c67cc79efd6b9215b49d2a4308f5f3433537376c7c88e89bdd6729bd096e61a",
+      "tor.aar": "9ffd3a8dab490733e1b29c7966922a9078989cd4ee386201a57d6c39d1403ddc",
+      "tunnel.aar": "2b9c16db026496123e4db695d26d03d1958a201096c7c4c89b21077dc70f3119",
+      "webkit.aar": "001c836ea612e835991288a7a66877f25288e4cf5ec89729ee7ae066e3491a35"
+    },
+    "installed": false,
+    "javaCompiler": "javac 25.0.5.1",
+    "javaFiles": 237,
+    "javaRelease": 17,
+    "nativeFilesJava": 1,
+    "resourceCompiler": "Android Asset Packaging Tool (aapt) 2.20-15978811",
+    "resourceFiles": 29,
+    "schema": "asterion.control.android-source-compile/1",
+    "signed": false,
+    "sourceTreeSha256": "328e1d7feb1ab66f76511c3af5b1edac844136ddcbc21e51d10459e376eb3c2e",
+    "wp09IntegrationManifestSha256": "c2a19727f16e3068c8d55a05a4f07e29b0ad29e3f9dd08e02ff93402abb81722",
+    "wp09JavaAdapters": 38
+  },
+  "actualIndependentCompilerAndHostBehaviorAssessment": {
+    "actualCompilerReexecutionObserved": true,
+    "generalEngineeringQualified": false,
+    "independentFixtureSha256": "6800b39979606d27f53f200bcb4c063db6a83871b6c639426985f31e9481eb7e",
+    "nativeCandidatesSha256": "c2a065c2b212324fc8d7135b306d6867b1255f3cedb113dc38ad545196c2087d",
+    "originalRequestsSha256": "0c3fca769750bfd1b8c660f43685d145f612ac2a54139f2674369d0afe2bc069",
+    "originalSourceModified": false,
+    "publicationAuthorized": false,
+    "reports": [
+      {
+        "actualNativeCandidateCompilationSucceeded": true,
+        "actualOriginalCompilationFailed": true,
+        "androidDeviceExecuted": false,
+        "changedSourcePins": {
+          "app/src/main/java/com/asterion/generated/lifecycle44d03d530af2/LifecycleWorker44d03d530af2.java": "5dd264c0d6a10f12c2609429fd83e9e7d7c9ec8449aa95ae483d20314c4fc5ff",
+          "app/src/main/java/com/asterion/generated/lifecycle44d03d530af2/ResourcePipeline44d03d530af2.java": "8df22f56997fc61ad049508a95895bdaf3a896d3513727013fe7c22d65388df0"
+        },
+        "independentHostBehavior": null,
+        "nativeAdaptations": [
+          {
+            "beforeSha256": "21982f9b9a66dc1d0c0544373c7546042efd627152c477f1c6a912f87d522f02",
+            "derivation": {
+              "availableSignature": "public java.util.Iterator<java.lang.String> keys();",
+              "compilerDiagnostic": "/tmp/control-compiler-feedback-actual-v2/android/original/app/src/main/java/com/asterion/generated/lifecycle44d03d530af2/LifecycleWorker44d03d530af2.java:29: error: cannot find symbol\n        if(x instanceof JSONObject o){Map<String,Object> m=new LinkedHashMap<>();for(String key:o.keySet())m.put(key,decode(o.get(key)));return m;}\n                                                                                                 ^\n  symbol:   method keySet()\n  location: variable o of type JSONObject",
+              "compilerLine": 29,
+              "dependencyArtifactSha256": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+              "dependencyClass": "org.json.JSONObject",
+              "failedMethod": "keySet",
+              "freshCursor": "__controlIterator0",
+              "iteratorElementType": "java.lang.String",
+              "lexicalRoleOverlap": 1,
+              "originalBodyPreserved": true,
+              "originalBodySha256": "54577e8bc95634c9e97c613a094cdaeedbb7293a9dd4fb297dc9e54430e68ce0",
+              "originalLoopVariableDeclaration": "String key",
+              "receiver": "o",
+              "receiverEvaluatedOnce": true,
+              "receiverType": "JSONObject",
+              "replacementMethod": "keys",
+              "semanticEquivalenceEstablished": false
+            },
+            "path": "app/src/main/java/com/asterion/generated/lifecycle44d03d530af2/LifecycleWorker44d03d530af2.java",
+            "replacement": "for (java.util.Iterator<java.lang.String> __controlIterator0 = o.keys(); __controlIterator0.hasNext();) { String key = __controlIterator0.next(); m.put(key,decode(o.get(key))); }",
+            "sourceSpan": [
+              1558,
+              1614
+            ]
+          },
+          {
+            "beforeSha256": "8c90d3a886f8f6c58a6d8155b1de0d8cb27ad10ccfbaec4a66dfd9832c210605",
+            "derivation": {
+              "availableSignature": "public java.util.Iterator<java.lang.String> keys();",
+              "compilerDiagnostic": "/tmp/control-compiler-feedback-actual-v2/android/original/app/src/main/java/com/asterion/generated/lifecycle44d03d530af2/ResourcePipeline44d03d530af2.java:29: error: cannot find symbol\n   JSONObject records=new JSONObject(payload);for(String key:records.keySet())jobs.put(key,records.getJSONObject(key));}\n                                                                    ^\n  symbol:   method keySet()\n  location: variable records of type JSONObject\nNote: /tmp/control-compiler-feedback-actual-v2/android/original/app/src/main/java/com/asterion/generated/lifecycle44d03d530af2/MainActivity.java uses or overrides a deprecated API.\nNote: Recompile with -Xlint:deprecation for details.\n2 errors",
+              "compilerLine": 29,
+              "dependencyArtifactSha256": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+              "dependencyClass": "org.json.JSONObject",
+              "failedMethod": "keySet",
+              "freshCursor": "__controlIterator0",
+              "iteratorElementType": "java.lang.String",
+              "lexicalRoleOverlap": 1,
+              "originalBodyPreserved": true,
+              "originalBodySha256": "5543957c1d6bd42b0ca15d392489d25dff14b883bad5af3562000671dacfeb53",
+              "originalLoopVariableDeclaration": "String key",
+              "receiver": "records",
+              "receiverEvaluatedOnce": true,
+              "receiverType": "JSONObject",
+              "replacementMethod": "keys",
+              "semanticEquivalenceEstablished": false
+            },
+            "path": "app/src/main/java/com/asterion/generated/lifecycle44d03d530af2/ResourcePipeline44d03d530af2.java",
+            "replacement": "for (java.util.Iterator<java.lang.String> __controlIterator0 = records.keys(); __controlIterator0.hasNext();) { String key = __controlIterator0.next(); jobs.put(key,records.getJSONObject(key)); }",
+            "sourceSpan": [
+              1958,
+              2031
+            ]
+          }
+        ],
+        "originalCompilerDiagnostics": 2,
+        "originalSourceFiles": 5,
+        "repositoryId": "original-generated-android-project"
+      },
+      {
+        "actualNativeCandidateCompilationSucceeded": true,
+        "actualOriginalCompilationFailed": true,
+        "androidDeviceExecuted": false,
+        "changedSourcePins": {
+          "app/Audit.java": "042d9e95f42423f661ec3ce0e6b9676fbc981544dcec46f83ccbe23a843d493f",
+          "app/Summary.java": "c7f1882510fb563da6d72e819fbfa01581524ff46005825093832e3586e175c8"
+        },
+        "independentHostBehavior": "4 independent behavioral checks passed",
+        "nativeAdaptations": [
+          {
+            "beforeSha256": "282ebc9ecb15ab8ad37f79d00abc0ca8eb1525b9d4ddabe0b1f67a52d7f07adb",
+            "derivation": {
+              "availableSignature": "public java.util.Iterator<java.lang.String> members();",
+              "compilerDiagnostic": "/tmp/control-compiler-feedback-actual-v2/independent/original/app/Audit.java:1: error: cannot find symbol\npackage app; import java.util.*; import catalogue.Catalogue; public final class Audit { public static List<String> summarize(Catalogue catalog){List<String> result=new ArrayList<>(); for(String item:catalog.memberSet()){if(item.isEmpty())continue; result.add(item.toUpperCase(Locale.ROOT));} return result;} }\n                                                                                                                                                                                                              ^\n  symbol:   method memberSet()\n  location: variable catalog of type Catalogue",
+              "compilerLine": 1,
+              "dependencyArtifactSha256": "f01d147b253021ed459858832d88f4069744992cae0efe2d0b5489c51d69cdb3",
+              "dependencyClass": "catalogue.Catalogue",
+              "failedMethod": "memberSet",
+              "freshCursor": "__controlIterator0",
+              "iteratorElementType": "java.lang.String",
+              "lexicalRoleOverlap": 1,
+              "originalBodyPreserved": true,
+              "originalBodySha256": "fcffb90ba9bb8bde6d39693a03299c0a179190a66bc0f588f976305c536b84cb",
+              "originalLoopVariableDeclaration": "String item",
+              "receiver": "catalog",
+              "receiverEvaluatedOnce": true,
+              "receiverType": "Catalogue",
+              "replacementMethod": "members",
+              "semanticEquivalenceEstablished": false
+            },
+            "path": "app/Audit.java",
+            "replacement": "for (java.util.Iterator<java.lang.String> __controlIterator0 = catalog.members(); __controlIterator0.hasNext();) { String item = __controlIterator0.next(); if(item.isEmpty())continue; result.add(item.toUpperCase(Locale.ROOT)); }",
+            "sourceSpan": [
+              183,
+              291
+            ]
+          },
+          {
+            "beforeSha256": "160bf761d7ab7550788742c11f5629ac45f944c151779fea5f979c2f6a553bf5",
+            "derivation": {
+              "availableSignature": "public java.util.Iterator<java.lang.String> entries();",
+              "compilerDiagnostic": "/tmp/control-compiler-feedback-actual-v2/independent/original/app/Summary.java:1: error: cannot find symbol\npackage app; import java.util.*; import catalogue.Archive; public final class Summary { public static String output(Archive archive){StringBuilder result=new StringBuilder(); for(final String item:archive.entrySet()) result.append(item).append(\"|\"); return result.toString();} }\n                                                                                                                                                                                                            ^\n  symbol:   method entrySet()\n  location: variable archive of type Archive\n2 errors",
+              "compilerLine": 1,
+              "dependencyArtifactSha256": "f01d147b253021ed459858832d88f4069744992cae0efe2d0b5489c51d69cdb3",
+              "dependencyClass": "catalogue.Archive",
+              "failedMethod": "entrySet",
+              "freshCursor": "__controlIterator0",
+              "iteratorElementType": "java.lang.String",
+              "lexicalRoleOverlap": 1,
+              "originalBodyPreserved": true,
+              "originalBodySha256": "4e1b636bd5668c1740055856eabae09415a950a81796ffd5ac4bf395a62841ae",
+              "originalLoopVariableDeclaration": "final String item",
+              "receiver": "archive",
+              "receiverEvaluatedOnce": true,
+              "receiverType": "Archive",
+              "replacementMethod": "entries",
+              "semanticEquivalenceEstablished": false
+            },
+            "path": "app/Summary.java",
+            "replacement": "for (java.util.Iterator<java.lang.String> __controlIterator0 = archive.entries(); __controlIterator0.hasNext();) { final String item = __controlIterator0.next(); result.append(item).append(\"|\"); }",
+            "sourceSpan": [
+              175,
+              249
+            ]
+          }
+        ],
+        "originalCompilerDiagnostics": 2,
+        "originalSourceFiles": 2,
+        "repositoryId": "unfamiliar-independent-java-repository"
+      }
+    ],
+    "schema": "asterion.control.compiler-feedback-repair-assessment/1"
+  },
+  "actualRetainedWorkJni": {
+    "actualNativeKernel": true,
+    "androidDeviceExecuted": false,
+    "exitCode": 0,
+    "generalIntelligenceQualified": false,
+    "harness": "ControlRepositoryAcquisitionJniTest",
+    "hostDoubleSourceSha256": "0db017c0e09c38aa044d7e9d5007026496702b8a7d3c091be0da6fc477959221",
+    "jsonDependencySha256": "3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796",
+    "nativeLibrarySha256": "6ea613b36b51e61362e5761410666ee486b34ca5517811ad3ecb54af2bd25893",
+    "schema": "asterion.control.runtime-jni-evidence/1",
+    "sourceFiles": {
+      "android/app/src/main/java/com/asterion/control/AssistantActionRecord.java": "0f15d6c101e8b57bdc957eae49e09869da7b3b546fbd6781184822596b964004",
+      "android/app/src/main/java/com/asterion/control/AssistantMemorySearch.java": "be78ea651c01804ab1978902fb3efd0b4bbd6922fea4bc5fabba0a0468de96b6",
+      "android/app/src/main/java/com/asterion/control/AssistantPartnerEvidence.java": "3fa081f8a1f90b01586e6adec77aedf63341241717867b22a538308d7369339f",
+      "android/app/src/main/java/com/asterion/control/AssistantResearchPlan.java": "293a9b4cc371840f7045ac75e44d652fa31605251ef0293e305011b892e8e393",
+      "android/app/src/main/java/com/asterion/control/AssistantStructured.java": "7063beadd2d00c89835321183e4d4ff84d1daf6d4232e0e0884aee54db929ca6",
+      "android/app/src/main/java/com/asterion/control/ControlAffect.java": "7d5f686455591f71874afe05a0a18eb7bc23725ab52ca51aae6bc654924a72e6",
+      "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java": "ff5835761092014e3bc9dee62d9a0f81a20ea870585b6d810b6f3332a7929cd6",
+      "android/app/src/main/java/com/asterion/control/ControlCapabilityReadout.java": "565c9289d92d0ed60708339cc11d7874dd39b7b918eaa447f02cae5100fdfeb9",
+      "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java": "c966d98bacfd1bcb16e93332cf41e4b17098ecadb2d4d99e2a70c49fdbc230a1",
+      "android/app/src/main/java/com/asterion/control/ControlCognitivePresentation.java": "69b3a72eab54162f0a923be2b5c0add87145c2ea02771dc71fb5dba4d40aacb3",
+      "android/app/src/main/java/com/asterion/control/ControlCognitiveResult.java": "3ed7af29bdb62434bda9483ad24e76e5b4f85d8ec34b1d2e2673c2ce0cd1ba9e",
+      "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java": "f78c0062332b31a84c55eeeb50a5c0e595c513cff5af3358f96bf96dc198c3a2",
+      "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java": "8dbccca20cc7a8d0feab2f7c5931cb2ca32d2f210fc9877741599db5f557b2fc",
+      "android/app/src/main/java/com/asterion/control/ControlConnectionEvidence.java": "ef5345b83fbbfc2be2f5e6209b796dc63c59c6fda095dd66a12694f2494e4ee1",
+      "android/app/src/main/java/com/asterion/control/ControlCorpusAcquisition.java": "86462ee200d4b7c88999476697854259af5b27f0fd75378bc44c1c7bbacd3816",
+      "android/app/src/main/java/com/asterion/control/ControlDocumentAcquisition.java": "d8e4b2d87524b1c89ffb56d0cb344cf64de4319b4372b9d6977c134f63c68684",
+      "android/app/src/main/java/com/asterion/control/ControlImageEvidence.java": "229963b89f4c57c5370cf428fccfa11efa5872920b610cc4b40d80ab7f469bc8",
+      "android/app/src/main/java/com/asterion/control/ControlImageMeasurements.java": "5b6cb86df8d8e5b8a0cb541715363c3251e160ad68b901577e538a4f70afd71f",
+      "android/app/src/main/java/com/asterion/control/ControlLanguageTrial.java": "ff24aa3cc0dd4cdc9edee4ad488c9cfe7cfa53d68071b1f9c14a2e0da3384545",
+      "android/app/src/main/java/com/asterion/control/ControlNativeCognition.java": "f5e7f50abb3e737e7003d5628fc59d54ffa9b718e032ea55fc85e074def93561",
+      "android/app/src/main/java/com/asterion/control/ControlProjectKnowledge.java": "86ffc201cb3130ab56f06a849f5af80acc2f660ec66b68d2622a3968c8006a59",
+      "android/app/src/main/java/com/asterion/control/ControlRepositoryAcquisition.java": "93980a8241e480f4b8774448e0c1c398fd3d858ded3629caa72aa99f3591bf8c",
+      "android/app/src/main/java/com/asterion/control/ControlRepositoryEvidence.java": "654f855142258cd7d201552309cb296bf939d5e59aff6d5f35b512dc9dcabf4b",
+      "android/app/src/main/java/com/asterion/control/ControlRepositoryFocus.java": "7f37107f25456da577423814ebf2b5b73a35a275fd02e0a85c7dbd68ba95c892",
+      "android/app/src/main/java/com/asterion/control/ControlRetainedSkill.java": "ecd1bc40e18d825d6a55cdbd5b8d90a87f5e0b4e91b6eea139ed4ab9577362ce",
+      "android/app/src/main/java/com/asterion/control/ControlReviewedContinuation.java": "bd712e7decb3c071fbc946f027fae665fdaff2a37f8293df060e3a43cfbad2bc",
+      "android/app/src/main/java/com/asterion/control/ControlReviewedLocalWork.java": "b5017cb5f3415ef91367ef8407feeb6b2dbb2e48e6fc09ff094aa9808701e3fe",
+      "android/app/src/main/java/com/asterion/control/ControlReviewedWorkProgress.java": "4dba9ccd73567db910cb0714065bd44ed85fb58a32ff3619db2cea8fea1c77d3",
+      "android/app/src/main/java/com/asterion/control/ControlReviewedWorkflowLearning.java": "b849fafcc4d3447674edbca304f4c2969cdfcb444b7f0c7c6fe3ea820db6a900",
+      "android/app/src/main/java/com/asterion/control/ControlTaskIdentity.java": "e78de58e600e6fe9b086fc8ec65bdea94a89f498a0353a76b68cefde58d2c738",
+      "android/app/src/main/java/com/asterion/control/ControlVisualChartAnalysis.java": "58791252d6e0e77d9d149792ee809e68e5efd89a17561021536cdc0917ffe358",
+      "android/app/src/main/java/com/asterion/control/ControlVisualDiagramAnalysis.java": "9437ff49dbfc087357b47bab425ce7ca31b08ad51632f1dadeaa07c1aec030ac",
+      "android/app/src/main/java/com/asterion/control/ControlVisualDiagramPaths.java": "fd5aac66880f5d944503c6fc09537d3666f8f7810da9a9113b36f5811e06dd9b",
+      "android/app/src/main/java/com/asterion/control/ControlVisualGlyphModel.java": "e4389cae47d79fa03db68e7330c328d8a5abc3638a12a098f6398278100fff3b",
+      "android/app/src/main/java/com/asterion/control/ControlVisualIconRecognition.java": "4d2c1943e45288a83936019d5498aa961935759fc1862e909bc71c1bf069c0a1",
+      "android/app/src/main/java/com/asterion/control/ControlVisualLayoutModel.java": "c8c5398ad196e87f4fe7a702371c7dd6e86d4f3f5dc4d4d7cda0a3ae9dea00a0",
+      "android/app/src/main/java/com/asterion/control/ControlVisualRaster.java": "354f77fd76663ca43362c3462fafb2265c40c6a548ffa4b832053cb7c798fe0c",
+      "android/app/src/main/java/com/asterion/control/ControlVisualTextLines.java": "7621a753a9724682bbab1e3fbb3536863b17e28940405cfc6ad4288d266ea0da",
+      "android/app/src/main/java/com/asterion/control/ControlWorkEvidence.java": "e96e9f7c6c5fcc0a1c9237a58a7c464716996640f22e4446cf4e6e16cf6e901d",
+      "android/app/src/main/java/com/asterion/control/DocumentEvidence.java": "c734a5aca7f1366311416db7d92395776e8e86ecb2e16aa785aa2b27767eb4ef",
+      "android/app/src/main/java/com/asterion/control/DocumentLookup.java": "241ff3f308e043dcf653fedc96582d2c6fcb10931d7c808c60fcfd7f31f17b4a",
+      "android/app/src/main/java/com/asterion/control/ElysiumInitiative.java": "50f72412823cf4dc7460e6ed22f0600ce307273a5b8fc58360b84e9db4301513",
+      "android/app/src/main/java/com/asterion/control/NativeControlKernel.java": "90949132dc04898529ce9edd631cf49ba8708f39f7e6acd9800508432ad957bd",
+      "android/app/src/main/java/com/asterion/control/PartnerDispatchPolicy.java": "aa39e2d91286ed893613dfc2780990234607c2f56c11c95333414a2101e211e2",
+      "android/app/src/main/java/com/asterion/control/ProjectSourceIndex.java": "69ae1a5d18f3f2d5e4bf49d678d0f653b9b7b8e2ad904d89fbd972a24a036021",
+      "android/app/src/main/java/com/asterion/control/ProjectSourceText.java": "7e2b214021cfabc21295fcfce98879decc8b052b315178a7705f769ae4762ad1",
+      "android/app/src/main/java/com/asterion/control/SourceStructureLookup.java": "8cbb93f64de91623719b7eec28dedc9eda37de230a6b4e3cfe3c08970bde2156",
+      "tests/native_control/ControlRepositoryAcquisitionJniTest.java": "d156b5a882188ba6318d9e79547fc661efe76e44374cbbfa766984535692cadc",
+      "tests/native_control/ControlRuntimeNativeJniTest.java": "9884de97caea86bcea1c2ac1a82823ad295d8329bea8536801892dc7e6485726",
+      "tests/native_control/test_ControlRuntimeIntegration.py": "0db017c0e09c38aa044d7e9d5007026496702b8a7d3c091be0da6fc477959221"
+    },
+    "sourcesUnchangedDuringExecution": true,
+    "stderr": "",
+    "stdout": "{\"androidDeviceExecuted\":false,\"checks\":9,\"scope\":\"retained original compiler-feedback-driven source adaptation\",\"actualNativeKernel\":true,\"ok\":true}\n"
+  },
+  "finalProductQualified": false,
+  "limitations": [
+    "Typed enhanced-for to Iterator adapter only; not arbitrary compiler or repository repair.",
+    "Actual host compiler evidence and dependency signature observations provided by authorized host harness; native itself does not invoke an external compiler.",
+    "Independent unfamiliar repository has two source files and separate library; Android source had five Java units; no Android runtime execution or general source-repair qualification.",
+    "Candidate source remains isolated and unpromoted; compiler success does not establish full product behavior."
+  ],
+  "nativeUnitTests": {
+    "failed": 0,
+    "ignored": 4,
+    "passed": 196
+  },
+  "provenance": {
+    "independentEvaluation": "actual failed original javac, actual dependency javap, actual candidate javac and four independent behavior checks withheld from native for unfamiliar fixture",
+    "manualInfrastructure": "generic compiler diagnostics parser, public dependency signature parser, typed iteration adapter, native retained Work source admission and exact candidate export",
+    "nativeConstruction": "four source adaptations across two original projects from actual compiler error source/line/receiver/method, public dependency return type and lexical relation. The native engine derived the replacement methods and fresh iterator scope rather than receiving manually supplied function-level instructions.",
+    "reuseOfPreviouslyExposedAndroidDefect": "The Android candidate was independently reproduced from the exact earlier broken native-generated application, whose two source portability fixes had previously been supplied by development; the present native mechanism derived new exact replacements from observed compiler/dependency evidence."
+  },
+  "schema": "asterion.control.compiler-feedback-repair-checkpoint/1",
+  "testedSourceCommit": "78e081407df7870607356cc08e827734f35dfcaa",
+  "testedSourceTree": "474add08d79dfe0420aa4924b39691ee02090c88"
+}

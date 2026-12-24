@@ -85,6 +85,11 @@ final class ElysiumInitiative {
             Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&result.optJSONArray("generatedFiles")!=null){
             title="I constructed a new computational mechanism";
             detail="The native engine compared generated strategies and checked the selected mechanism on prospective cases. Cross-language source is ready; independently authored host and application-quality assessment remain separate.";
+        }else if(ControlRepositoryAcquisition.OBJECTIVE_REPAIR_OPERATION.equals(operation)&&"compiler-guided-source-candidate".equals(state)&&
+            "asterion.control.compiler-feedback-source-candidate/1".equals(result.opt("schema"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&
+            Boolean.FALSE.equals(result.opt("candidateCompilerReexecutionObserved"))){
+            title="I constructed a candidate source correction from compiler feedback";
+            detail="The candidate follows the observed dependency signatures and source diagnostics. It has not been applied or independently recompiled yet.";
         }else if(ControlRepositoryAcquisition.OBJECTIVE_REPAIR_OPERATION.equals(operation)&&"objective-derived-isolated-repair-proposed".equals(state)&&
             "asterion.control.objective-source-repair/1".equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("complete"))&&
             Boolean.FALSE.equals(result.opt("independentSourceEvaluationEstablished"))&&Boolean.FALSE.equals(result.opt("originalSnapshotModified"))&&

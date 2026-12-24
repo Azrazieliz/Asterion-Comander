@@ -1007,6 +1007,10 @@ public final class ControlCognitionRuntime {
         JSONObject request=ControlRepositoryAcquisition.objectiveRepairRequest(tasks,cognition,indexId,digest,objective);
         return submit(new JSONObject().put("objective",objective).put("request",request),false,true);
     }
+    String submitRepositoryCompilerRepair(String indexId,String digest,String objective,JSONObject observation,JSONArray signatures)throws Exception{
+        JSONObject request=ControlRepositoryAcquisition.compilerRepairRequest(tasks,cognition,indexId,digest,objective,observation,signatures);
+        return submit(new JSONObject().put("objective",objective).put("request",request),false,true);
+    }
     String submitRepositoryProbe(String indexId,String digest,String objective)throws Exception{
         JSONObject request=ControlRepositoryAcquisition.probeRequest(tasks,cognition,indexId,digest,objective);
         return submit(new JSONObject().put("objective",objective.isBlank()?"Explore original repository behavior through typed cases":objective).put("request",request),false,true);

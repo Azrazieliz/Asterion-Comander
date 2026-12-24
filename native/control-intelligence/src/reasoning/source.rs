@@ -4,6 +4,7 @@ use super::{array, cancelled, text};
 mod java;
 mod rust;
 pub(crate) mod java_values;
+pub(crate) mod java_api_repair;
 pub(crate) mod kotlin;
 pub(crate) mod gradle_kotlin;
 pub(crate) mod android_xml;

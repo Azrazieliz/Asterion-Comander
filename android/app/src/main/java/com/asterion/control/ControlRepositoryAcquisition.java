@@ -209,6 +209,20 @@ final class ControlRepositoryAcquisition {
         if(objective.isBlank())throw new IllegalArgumentException("Describe the original expected behavior before preparing a conditional source correction");
         return probeRequest(tasks,store,indexId,digest,objective).put("operation",OBJECTIVE_REPAIR_OPERATION);
     }
+    static JSONObject compilerRepairRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,String objective,JSONObject observation,JSONArray signatures)throws Exception{
+        if(objective==null||objective.isBlank()||observation==null||signatures==null||signatures.length()==0||
+            !"javac".equals(observation.opt("compiler"))||observation.optInt("exitCode",0)==0||
+            !hash(observation.getString("diagnosticText")).equals(observation.opt("diagnosticSha256")))
+            throw new IllegalArgumentException("Exact failed compiler evidence and dependency signature observations are required");
+        JSONObject prior=requireIndex(tasks,store,indexId,digest).getJSONObject("request"),pins=observation.getJSONObject("sourcePins");
+        JSONArray refs=prior.getJSONArray("repositoryReferences");if(refs.length()!=pins.length())throw new SecurityException("compiler source extent changed");
+        for(int i=0;i<refs.length();i++){JSONObject ref=refs.getJSONObject(i);if(!effectiveSourceSha256(ref).equals(pins.opt(ref.getString("path"))))throw new SecurityException("compiler source revision changed");}
+        for(int i=0;i<signatures.length();i++){JSONObject sig=signatures.getJSONObject(i);if(!hash(sig.getString("javap")).equals(sig.opt("signatureSha256"))||!sig.optString("artifactSha256").matches("[a-f0-9]{64}"))throw new SecurityException("compiler dependency signature changed");}
+        JSONObject request=new JSONObject();for(String field:new String[]{"retainedRepository","ownerRepositoryPermission","project","repositoryId","repositoryRevision","repositoryReferences","repositoryBytes","largestRepositorySourceBytes","sourceDependencies"})request.put(field,prior.get(field));
+        copyDraftPins(prior,request);
+        return request.put("operation",OBJECTIVE_REPAIR_OPERATION).put("indexedFromTaskId",indexId).put("retainedIndexDigest",digest)
+            .put("entries",new JSONArray()).put("probeObjective",objective).put("compilerObservation",new JSONObject(observation.toString())).put("dependencySignatures",new JSONArray(signatures.toString()));
+    }
     static JSONObject sourceMechanismRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,String objective)throws Exception{
         if(objective==null||objective.isBlank())throw new IllegalArgumentException("Describe the original computational objective");
         return probeRequest(tasks,store,indexId,digest,objective).put("operation",SOURCE_MECHANISM_OPERATION).put("objective",objective)

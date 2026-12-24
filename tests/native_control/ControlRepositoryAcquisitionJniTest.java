@@ -578,6 +578,28 @@ public final class ControlRepositoryAcquisitionJniTest {
         }
         String out=System.getenv("CONTROL_JNI_INTERFACE_REVISION_OUTPUT");if(out==null||out.isBlank())throw new IllegalArgumentException("interface revision source output required");Files.writeString(java.nio.file.Path.of(out),outputs.toString());
     }
+    private static void retainedCompilerFeedback(ControlCognitionRuntime runtime)throws Exception{
+        String path=System.getenv("CONTROL_JNI_COMPILER_FEEDBACK_INPUT"),out=System.getenv("CONTROL_JNI_COMPILER_FEEDBACK_OUTPUT");
+        if(path==null||out==null)throw new IllegalArgumentException("actual compiler feedback paths required");
+        JSONArray requests=new JSONArray(Files.readString(java.nio.file.Path.of(path))),results=new JSONArray();
+        for(int i=0;i<requests.length();i++){
+            JSONObject request=requests.getJSONObject(i),snapshot=request.getJSONObject("snapshot"),observation=request.getJSONObject("compilerObservation");
+            JSONArray files=snapshot.getJSONArray("files");java.util.ArrayList<ControlRepositoryAcquisition.Selection> sources=new java.util.ArrayList<>();
+            for(int j=0;j<files.length();j++){JSONObject file=files.getJSONObject(j);sources.add(source(runtime,file.getString("path"),null,file.getString("source")));}
+            String index=runtime.submitRetainedRepository("Repository integration",snapshot.getString("repositoryId"),snapshot.getString("revision"),sources);
+            JSONObject indexed=await(tasks(runtime),index).getJSONObject("result");String digest=indexed.getString("snapshotDigest");
+            JSONObject invalid=new JSONObject(observation.toString());invalid.getJSONObject("sourcePins").put(files.getJSONObject(0).getString("path"),"0".repeat(64));
+            boolean rejected=false;try{runtime.submitRepositoryCompilerRepair(index,digest,request.getString("objective"),invalid,request.getJSONArray("dependencySignatures"));}catch(SecurityException expected){rejected=true;}
+            check(rejected,"compiler feedback incorrectly accepted changed original source");
+            String task=runtime.submitRepositoryCompilerRepair(index,digest,request.getString("objective"),observation,request.getJSONArray("dependencySignatures"));
+            JSONObject result=await(tasks(runtime),task).getJSONObject("result");
+            check("compiler-guided-source-candidate".equals(result.opt("state")),"Actual compiler feedback Work did not derive isolated source: "+result.toString());
+            check(result.getJSONArray("sourceAdaptations").length()==2&&result.getJSONArray("candidateFiles").length()==2&&result.getJSONArray("unresolvedDiagnostics").length()==0,"Actual native feedback did not encompass both original defects");
+            check(!result.getBoolean("publicationAuthorized")&&!result.getBoolean("originalSnapshotModified")&&!result.getBoolean("candidateCompilerReexecutionObserved"),"Compiler source proposal falsely claims execution or authority");
+            results.put(result);
+        }
+        Files.writeString(java.nio.file.Path.of(out),results.toString());
+    }
     private static void retainedResourceEffectPipeline(ControlCognitionRuntime runtime)throws Exception{
         String[] objectives={
             "Create a persistent background transfer lifecycle. When a new transfer is submitted it begins queued. When a queued transfer starts it becomes running. When a running transfer succeeds it becomes completed. When a running transfer fails it becomes retryable. When a running transfer is interrupted it becomes retryable. When a retryable transfer retries it becomes queued. When a queued transfer cancels it becomes cancelled. When a running transfer cancels it becomes cancelled. While running, retrieve bytes from the supplied HTTP URL. Atomically store received bytes in the supplied destination file. Run background resource processing concurrently. Preserve state between sessions. Return current state and event history.",
@@ -1492,6 +1514,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         if("1".equals(System.getenv("CONTROL_JNI_SYSTEM_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_WORKFLOW_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_INFERRED_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_ANALYTICS_ONLY"))){completeSystemSourceWorkshop(runtime,"1".equals(System.getenv("CONTROL_JNI_SYSTEM_WORKFLOW_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_ANALYTICS_ONLY")),"1".equals(System.getenv("CONTROL_JNI_SYSTEM_INFERRED_SOURCE_ONLY")));System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","natural-language interconnected system contract and isolated Android source construction"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_OWNED_MECHANISM_ONLY"))){retainedOwnedMechanism(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","objective-driven acquisition and composition of original Control source mechanism"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_INTERFACE_REVISION_ONLY"))){reviseActualRenderedInterfaces();System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","native source revision from actual measured browser render evidence"));return;}
+        if("1".equals(System.getenv("CONTROL_JNI_COMPILER_FEEDBACK_ONLY"))){retainedCompilerFeedback(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original compiler-feedback-driven source adaptation"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_RESOURCE_PIPELINE_ONLY"))){retainedResourceEffectPipeline(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","native inferred concurrent resource effect pipeline source"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_LIFECYCLE_ONLY"))){retainedInventedLifecycle(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","native original event lifecycle derivation, background durable worker source and independent event traces"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_SEMANTIC_EXPRESSION_ONLY"))){retainedSemanticExpressionMechanism(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","native source-free semantic operator invention and typed interface composition"));return;}
