@@ -18,11 +18,11 @@ fn fields_list(s:&str)->Vec<&str>{s.split(',').flat_map(|x|x.split(" and ")).map
 fn field_id(w:&[String])->Option<String>{if w.is_empty()||w.iter().any(|x|!x.bytes().all(|c|c.is_ascii_alphabetic()||c==b'_')){return None;}Some(w.join("_"))}
 fn label(s:&str)->String{s.split_whitespace().map(|w|{let mut c=w.chars();c.next().map(|v|v.to_uppercase().collect::<String>()+c.as_str()).unwrap_or_default()}).collect::<Vec<_>>().join(" ")}
 fn derive(original:&str,root:&str)->Result<Option<Value>,String>{
- let source=clauses(original,root)?;let mut consumed=BTreeSet::new();let mut title=None;let mut entity=None;let mut fields=None;let mut searchable=None;let mut persist=false;let mut mutations=false;let mut layout=None;
+ let source=clauses(original,root)?;let mut consumed=BTreeSet::new();let mut title=None;let mut entity=None;let mut fields=None;let mut searchable=None;let mut persist=false;let mut explicit_persistence=false;let mut mutations=false;let mut layout=None;let mut explicit_word_query=false;
  for (i,row)in source.iter().enumerate(){let raw=row["source"]["text"].as_str().unwrap_or("").trim();let lower=raw.to_lowercase();let w=words(raw);let slice=w.iter().map(String::as_str).collect::<Vec<_>>();
   if matches!(slice.first().copied(),Some("build"|"create"|"construct"|"design"))&&w.iter().any(|v|matches!(v.as_str(),"library"|"catalog"|"collection"|"archive"|"inventory"|"workspace")){
    let names=w.iter().skip(1).skip_while(|v|matches!(v.as_str(),"a"|"an"|"the"|"persistent")).cloned().collect::<Vec<_>>();
-   if title.replace(label(&names.join(" "))).is_some(){return Ok(None);}consumed.insert(i);continue;
+   if title.replace(label(&names.join(" "))).is_some(){return Ok(None);}persist|=w.iter().any(|v|v=="persistent");consumed.insert(i);continue;
   }
   if let Some(after)=lower.strip_prefix("each "){
    let Some((decl,body))=after.split_once(" has ")else{continue;};let entity_words=words(decl);
@@ -35,25 +35,32 @@ fn derive(original:&str,root:&str)->Result<Option<Value>,String>{
    }
    if schema.is_empty()||entity.replace(name).is_some()||fields.replace(schema).is_some(){return Ok(None);}consumed.insert(i);continue;
   }
-  if let Some(rest)=lower.strip_prefix("search "){
-   let rest=rest.strip_prefix("across ").unwrap_or(rest);let Some(body)=rest.strip_suffix(" by words")else{continue;};
+  if let Some(rest)=lower.strip_prefix("search ").or_else(||lower.strip_prefix("find records by ")){
+   let by=rest.strip_prefix("records by ").or_else(||rest.strip_prefix("by "));
+   let explicit=rest.strip_suffix(" by words");
+   let body=if let Some(v)=explicit{explicit_word_query=true;v.strip_prefix("across ").or_else(||v.strip_prefix("records by ")).or_else(||v.strip_prefix("by ")).unwrap_or(v)}
+    else if let Some(v)=by{v}else{continue;};
    let mut f=vec![];for part in fields_list(body){let Some(name)=field_id(&words(part))else{return Ok(None);};if f.contains(&name){return Ok(None);}f.push(name);}
-   if searchable.replace(f).is_some(){return Ok(None);}consumed.insert(i);continue;
+   if searchable.replace((f,row["id"].clone())).is_some(){return Ok(None);}consumed.insert(i);continue;
   }
   if slice==["add","update","and","remove","records"]||slice==["add","update","remove","records"]{mutations=true;consumed.insert(i);continue;}
-  if matches!(slice.as_slice(),["retain"|"preserve"|"persist","records","across","restarts"|"sessions"]){persist=true;consumed.insert(i);continue;}
+  if matches!(slice.as_slice(),["retain"|"preserve"|"persist","records","across","restarts"|"sessions"]){persist=true;explicit_persistence=true;consumed.insert(i);continue;}
   if matches!(slice.as_slice(),["show","a","gallery","with","record","details"]|["show","a","compact","list","with","record","details"]){
    let kind=if w.iter().any(|v|v=="gallery"){"gallery"}else{"list"};if layout.replace(kind).is_some(){return Ok(None);}consumed.insert(i);continue;
   }
  }
- let(Some(title),Some(entity),Some(fields),Some(searchable))=(title,entity,fields,searchable)else{return Ok(None);};
- if !persist||!mutations||searchable.is_empty()||searchable.iter().any(|f|!fields.iter().any(|row|row["id"]==*f)){return Ok(None);}
+ let(Some(title),Some((searchable,search_requirement)))=(title,searchable)else{return Ok(None);};
+ if !persist||searchable.is_empty(){return Ok(None);}
+ let inferred_schema=fields.is_none();let inferred_entity=entity.is_none();
+ let entity=entity.unwrap_or_else(||title.split_whitespace().next().unwrap_or("record").to_lowercase());
+ let fields=fields.unwrap_or_else(||searchable.iter().map(|name|json!({"id":name,"many":false,"sourceRequirement":search_requirement,"inferredTextFieldFromSearchRole":true})).collect());
+ if searchable.iter().any(|f|!fields.iter().any(|row|row["id"]==*f)){return Ok(None);}
  let unresolved=source.iter().enumerate().filter(|(i,_)|!consumed.contains(i)).map(|(_,r)|r.clone()).collect::<Vec<_>>();
  if !unresolved.is_empty(){return Ok(None);}
  let primary=fields[0]["id"].clone();let selected_layout=layout.unwrap_or(if fields.len()>4{"list"}else{"gallery"});
  let accent=if selected_layout=="gallery"{"#6B3977"}else{"#235D72"};
  let plan=json!({"title":title,"entity":entity.replace('_'," "),"fields":fields,"search":searchable,"primary":primary,"layout":selected_layout,"accent":accent,"layoutExplicitlyRequested":layout.is_some(),"layoutDerivation":"source information organization, card gallery or compact detail list; search-first editing workflow","minimumTouchTargetDp":48,"actualRenderedQualityEstablished":false});
- Ok(Some(json!({"schema":"asterion.control.original-record-index-contract/1","complete":true,"originalSourceClauses":source,"recordFields":fields,"searchableFields":searchable,"queryInterpretation":"conjunction of case-normalized word tokens anywhere in original searchable text fields","operations":["put","remove","search"],"durable":true,"storagePolicy":"atomic same-directory replacement and typed schema validation; UTF-8 length framing","interfacePlan":plan,"scopeAssumptions":["String record identities and text or lists of text; no media decoding, external file access or translation inferred","empty search lists all records; exact tokens rather than substring or semantic retrieval","original metadata is supplied by the user; no external effects during generation"],"fullOriginalObjectiveInterpreted":false})))
+ Ok(Some(json!({"schema":"asterion.control.original-record-index-contract/1","complete":true,"originalSourceClauses":source,"recordFields":fields,"searchableFields":searchable,"queryInterpretation":"conjunction of case-normalized word tokens anywhere in original searchable text fields","operations":["put","remove","search"],"requirementsInference":{"fieldSchemaInferredFromSearchRoles":inferred_schema,"entityInferredFromProductIntent":inferred_entity,"editableRecordOperationsInferredAsImplementation":!mutations,"persistenceInferredFromProductIntent":!explicit_persistence,"exactWordMatchingInferredAsImplementation":!explicit_word_query},"durable":true,"storagePolicy":"atomic same-directory replacement and typed schema validation; UTF-8 length framing","interfacePlan":plan,"scopeAssumptions":["String record identities and text or lists of text; no media decoding, external file access or translation inferred","empty search lists all records; exact tokens rather than substring or semantic retrieval","original metadata is supplied by the user; editable collection operations and field shapes may be inferred implementation choices; no external effects during generation"],"fullOriginalObjectiveInterpreted":false})))
 }
 pub(super) fn conversational_contract(original:&str,root:&str)->Result<Option<Value>,String>{derive(original,root)}
 pub(super) fn recognizes(q:&Value)->Result<bool,String>{Ok(derive(q["objective"].as_str().unwrap_or(""),q["sourceRoot"].as_str().unwrap_or(""))?.is_some())}
@@ -112,12 +119,15 @@ fn emit(contract:&Value,fingerprint:&str,indexed:bool)->Result<(Vec<Value>,Value
  let android=json!({"schema":"asterion.control.generated-record-index-android/1","namespace":namespace,"generatedFiles":android,"actualCompilationObserved":false,"actualDeviceExecutionObserved":false,"publicationAuthorized":false});
  files.shrink_to_fit();Ok((files,android))
 }
+fn memory_block(pin:&str,minimum:u64)->Result<Value,String>{let state=json!({"schema":"asterion.control.record-index-invention-cursor/1","originalInputDigest":pin});Ok(json!({"state":"suspended","complete":false,"checkpoint":{"digest":digest("control.record-index.cursor",&state)?,"state":state},"blocker":{"kind":"memory","minimumMemoryBytes":minimum}}))}
 pub(super) fn invent(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let objective=q["objective"].as_str().ok_or("E_SOURCE: original index objective")?;let root=q["sourceRoot"].as_str().ok_or("E_SOURCE: original index source root")?;
+ let pin=digest("control.record-index.original-input",&json!({"objective":objective,"sourceRoot":root}))?;
+ if let Some(cursor)=q.get("checkpoint").filter(|v|v.is_object()){let st=&cursor["state"];if st["originalInputDigest"]!=pin||cursor["digest"]!=digest("control.record-index.cursor",st)?{return Err("E_REVISION: original record indexing objective changed".into());}}
  let Some(contract)=derive(objective,root)?else{return Ok(json!({"state":"record-index-objective-unresolved","complete":false,"generalEngineeringQualified":false}));};
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
  let estimate=resident_bytes(&contract)?.saturating_mul(4).saturating_add((contract["recordFields"].as_array().unwrap().len()as u64).saturating_mul(1024).saturating_mul(2048)).saturating_add(4<<20);
- if estimate>memory{return Ok(json!({"state":"suspended","complete":false,"blocker":{"kind":"memory","minimumMemoryBytes":estimate}}));}
+ if estimate>memory{return memory_block(&pin,estimate);}
  let mut comparison=vec![];for indexed in [false,true]{
   let a=test_strategy(&contract,64,indexed,c)?;let b=test_strategy(&contract,256,indexed,c)?;
   comparison.push(json!({"strategy":if indexed{"inverted-index"}else{"scan"},"fit":a,"selection":b,"selectionWork":a["primitiveWork"].as_u64().unwrap()+b["primitiveWork"].as_u64().unwrap()}));
@@ -129,10 +139,60 @@ pub(super) fn invent(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let fingerprint=digest("control.original.record.index.mechanism",&json!({"objective":objective,"sourceRoot":root,"contract":contract,"selectedStrategy":winner["strategy"]}))?;
  let (files,android)=emit(&contract,&fingerprint,indexed)?;
  let result=json!({"schema":"asterion.control.index-mechanism-invention/1","state":"native-indexed-catalog-source-proposed","complete":true,"objectiveComplete":false,"originalObjective":objective,"sourceRoot":root,"contract":contract,"mechanismDigest":fingerprint,"nativeProspectiveAssessment":{"candidateStrategies":comparison,"selectedStrategy":winner["strategy"],"candidateFrozenBeforeFinalEvaluation":true,"finalGeneratedEvaluation":final_assessment,"independentlyAuthoredEvaluationEstablished":false},"generatedFiles":files,"androidCandidate":android,"provenance":{"reusedInfrastructure":"native generic typed record parsing, scan and inverted index candidate operations, generic Java/Python durable backends, interface primitives and local loopback adapter","generatedMechanism":"source-derived field shape, search relation, data index strategy selected by actual native work and prospective cases, cross-language source and connected search-first workspace","algorithmProvidedByOwner":false,"domainSpecificImplementationTemplateCopied":false,"originalApplicationFrameworkUsed":false,"hostExecutionObserved":false,"androidDeviceExecuted":false},"originalSnapshotModified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"generalEngineeringQualified":false});
- let required=resident_bytes(&result)?.saturating_mul(2);if required>memory{return Ok(json!({"state":"suspended","complete":false,"blocker":{"kind":"memory","minimumMemoryBytes":required}}));}Ok(result)
+ let required=resident_bytes(&result)?.saturating_mul(2);if required>memory{return memory_block(&pin,required);}Ok(result)
 }
+/// Native UI correction from exact independently observed geometry. No
+/// domain-specific application names enter the measured layout decision.
+pub(super) fn revise(q:&Value,c:&AtomicBool)->Result<Value,String>{
+ let prior=&q["interface"];let evidence=&q["renderEvidence"];
+ if prior["schema"]!="asterion.control.index-mechanism-invention/1"||!matches!(prior["state"].as_str(),Some("native-indexed-catalog-source-proposed"|"native-index-interface-revision-proposed"|"native-index-interface-render-assessed"))||prior["mechanismDigest"]!=evidence["mechanismDigest"]||evidence["actualChromiumRendered"]!=true{return Err("E_REVISION: exact rendered original record index interface required".into());}
+ let mut files=prior["generatedFiles"].as_array().ok_or("E_UI: original index source files")?.clone();
+ let pins=evidence["sourcePins"].as_object().ok_or("E_REVISION: rendered original index pins")?;
+ if pins.len()!=files.len(){return Err("E_REVISION: rendered index source extent changed".into());}
+ for f in &files{check(c)?;let path=f["path"].as_str().ok_or("E_UI: source path")?;let source=f["source"].as_str().ok_or("E_UI: source bytes")?;
+  if f["sha256"]!=asterion_store::persistence::hash(source.as_bytes())||pins.get(path)!=Some(&f["sha256"]){return Err("E_REVISION: rendered original index source changed".into());}
+ }
+ let plan=&prior["contract"]["interfacePlan"];let desktop=&evidence["desktop"];let mobile=&evidence["mobile"];
+ if desktop["layout"]!=plan["layout"]||mobile["layout"]!=plan["layout"]{return Err("E_REVISION: original interface layout evidence is inconsistent".into());}
+ let fields=plan["fields"].as_array().map_or(0,Vec::len).saturating_sub(1);
+ let width=desktop["recordWidth"].as_f64().filter(|v|v.is_finite()&&*v>0.).ok_or("E_UI: observed record width")?;
+ let height=desktop["meanRecordHeight"].as_f64().filter(|v|v.is_finite()&&*v>0.).ok_or("E_UI: observed record height")?;
+ let occupied=desktop["maxFieldTextWidthRatio"].as_f64().filter(|v|v.is_finite()&&*v>=0.&&*v<=1.).ok_or("E_UI: observed text occupancy")?;
+ let mut css=String::new();let mut reasons=vec![];
+ if plan["layout"]=="list"&&desktop["width"].as_u64().unwrap_or(0)>=900&&fields>=3&&height>145.&&occupied<0.7{
+  let columns=fields.min(((width-160.).max(0.)/170.).floor()as usize).max(2);
+  reasons.push(json!({"observedProblem":"compact-list records stack short fields vertically while leaving horizontal capacity unused","observedCardHeightPx":height,"observedTextWidthRatio":occupied,"originalDetailFieldCount":fields,"derivedColumnCount":columns,"derivedCorrection":"reflow original metadata fields into a desktop responsive grid; preserve original mobile list and record operations"}));
+  css.push_str(&format!("\n@media(min-width:900px){{html[data-layout=list] .record-body{{display:grid;grid-template-columns:repeat({columns},minmax(0,1fr));gap:5px 16px}}html[data-layout=list] .record-body h2,html[data-layout=list] .record-body .identity{{grid-column:1/-1;margin:0 0 3px}}html[data-layout=list] .record-body .field{{display:grid;grid-template-columns:1fr;gap:3px;margin:0}}}}\n"));
+ }
+ if [desktop,mobile].iter().any(|r|r["documentWidth"].as_u64().unwrap_or(0)>r["width"].as_u64().unwrap_or(0)){
+  reasons.push(json!({"observedProblem":"original record view overflows viewport","derivedCorrection":"responsive wrapping and zero minimum width"}));
+  css.push_str("\n.record,.record-body,.field{min-width:0;max-width:100%;overflow-wrap:anywhere}\n");
+ }
+ if [desktop,mobile].iter().any(|r|r["buttonMinimum"].as_f64().is_some_and(|v|v<44.)){
+  reasons.push(json!({"observedProblem":"target height below 44px","derivedCorrection":"restore minimum target height"}));
+  css.push_str("\nbutton,input,textarea{min-height:44px!important}\n");
+ }
+ let evidence_digest=digest("control.record-index.actual-render-evidence",evidence)?;let mut changes=vec![];
+ if !css.is_empty(){
+  let file=files.iter_mut().find(|f|f["path"]=="web/style.css").ok_or("E_UI: record stylesheet absent")?;
+  let before=file["sha256"].clone();let original=file["source"].as_str().ok_or("E_UI: original stylesheet")?;
+  let source=format!("{original}\n/* Native revision from exact measured render evidence. */{css}");
+  let after=asterion_store::persistence::hash(source.as_bytes());file["source"]=json!(source);file["sha256"]=json!(after);
+  changes.push(json!({"path":"web/style.css","beforeSha256":before,"afterSha256":after,"evidenceDigest":evidence_digest}));
+ }
+ let mut result=prior.clone();result["state"]=json!(if changes.is_empty(){"native-index-interface-render-assessed"}else{"native-index-interface-revision-proposed"});
+ result["generatedFiles"]=json!(files);result["actualRenderEvidenceDigest"]=json!(evidence_digest);result["renderDerivedRevisionReasons"]=json!(reasons);result["sourceChanges"]=json!(changes);result["sourceMechanismChanged"]=json!(false);result["actualPriorRenderObserved"]=json!(true);result["revisedRenderObserved"]=json!(false);result["userFacingQualityEstablished"]=json!(false);
+ let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);let need=resident_bytes(&result)?.saturating_mul(2);if need>memory{return Ok(json!({"state":"suspended","complete":false,"blocker":{"kind":"memory","minimumMemoryBytes":need}}));}Ok(result)
+}
+
 #[cfg(test)]mod tests{
  use super::*;
+ #[test]fn high_level_search_intent_derives_missing_record_schema_and_required_workflows(){
+  let c=AtomicBool::new(false);let goal="Build a persistent equipment inventory. Search records by name, owner and category. Show a compact list with record details.";
+  let mut q=json!({"objective":goal,"sourceRoot":"original/inferred-record-index","grant":{"memoryBytes":1024}});
+  let blocked=invent(&q,&c).unwrap();assert_eq!(blocked["state"],"suspended");q["checkpoint"]=blocked["checkpoint"].clone();q["grant"]["memoryBytes"]=json!(128<<20);
+  let r=invent(&q,&c).unwrap();assert_eq!(r["state"],"native-indexed-catalog-source-proposed");assert_eq!(r["contract"]["requirementsInference"]["fieldSchemaInferredFromSearchRoles"],true);assert_eq!(r["contract"]["requirementsInference"]["editableRecordOperationsInferredAsImplementation"],true);assert_eq!(r["contract"]["requirementsInference"]["exactWordMatchingInferredAsImplementation"],true);assert_eq!(r["contract"]["recordFields"].as_array().unwrap().len(),3);
+ }
  #[test]fn original_fields_derive_a_new_index_schema_and_native_strategy_instead_of_domain_generator(){
   let c=AtomicBool::new(false);let goal="Build a persistent research collection. Each note record has title, topic, labels as multiple text values, and source. Search title, topic and labels by words. Add, update and remove records. Retain records across restarts. Show a compact list with record details.";
   let q=json!({"objective":goal,"sourceRoot":"original/record-index","grant":{"memoryBytes":128<<20}});

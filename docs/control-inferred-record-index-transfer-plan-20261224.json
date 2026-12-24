@@ -1,0 +1,13 @@
+{
+  "schema": "asterion.control.inferred-record-index-independent-transfer-plan/1",
+  "originalGoal": "Build a persistent equipment inventory. Search records by name, owner and category. Show a compact list with record details.",
+  "actualNativeInputs": "only original goal, no explicit field declaration, record entity definition, mutation instructions, word matching strategy, persistence architecture or UI implementation",
+  "independentExpectedFields": [
+    "name",
+    "owner",
+    "category"
+  ],
+  "independentDriverSha256": "cd9c23bd6f38313958963bf3f5d23b633cce80bf37dc061c211a8bfff6a9c532",
+  "heldOutputOpened": false,
+  "generalEngineeringQualified": false
+}

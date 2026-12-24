@@ -75,6 +75,11 @@ final class ElysiumInitiative {
             Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&result.optJSONObject("interfacePlan")!=null){
             title="I constructed an interactive application source candidate";
             detail="The interface follows the original information structure, with generated local mechanism and asynchronous worker. Actual rendering and device qualification remain outstanding.";
+        }else if("cognition.engineering.mechanism.invent".equals(operation)&&"native-indexed-catalog-source-proposed".equals(state)&&
+            "asterion.control.index-mechanism-invention/1".equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("complete"))&&
+            Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))&&result.optJSONObject("androidCandidate")!=null){
+            title="I constructed a searchable record system";
+            detail="The native engine derived the original record structure, compared query strategies, and emitted connected host and Android sources. Actual independent application execution and final acceptance remain separate.";
         }else if("cognition.engineering.mechanism.invent".equals(operation)&&"native-incremental-graph-source-proposed".equals(state)&&
             "asterion.control.graph-recurrence-invention/1".equals(result.opt("schema"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))){
             title="I constructed an incremental dependency computation source candidate";
