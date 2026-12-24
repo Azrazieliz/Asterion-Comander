@@ -24,6 +24,7 @@ mod repository_probes;
 mod repository_probe_objective;
 mod repository_objective_repair;
 mod repository_autodiscovery;
+mod repository_investigation;
 mod repository_behavioral_compiler;
 mod repository_exception_scope;
 mod source_role_learning;
@@ -36,6 +37,8 @@ mod graph_formula;
 mod lifecycle_interface;
 mod resource_pipeline_sources;
 mod mechanism_linker;
+mod mechanism_graph;
+mod behavioral_agenda;
 mod mechanism_owned_predicate;
 mod mechanism_semantic_expression;
 mod mechanism_java;
@@ -97,6 +100,9 @@ pub(crate) fn program(body: Value, functions: &BTreeMap<String, Value>) -> Value
 /// selection or a special UI mode. A typed source-derived contract is the
 /// admission evidence; no external effects or publication are requested.
 pub(crate) fn probe_original_construction(original:&str,root:&str)->Result<Option<Value>,String>{
+ if let Some(contract)=mechanism_graph::probe(original,root)?{
+  return Ok(Some(json!({"operation":"cognition.engineering.mechanism.compose","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));
+ }
  if let Some(contract)=replica_invention::conversational_contract(original,root)?{
   return Ok(Some(json!({"operation":"cognition.engineering.mechanism.invent","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));
  }
@@ -221,6 +227,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.python.arguments" => python_frontend::arguments(request),
         "cognition.engineering.repository.import" => repository::import(request,cancel),
         "cognition.engineering.repository.index" => repository::index(request,cancel),
+        "cognition.engineering.repository.investigate" => repository_investigation::run(request,cancel),
         "cognition.engineering.repository.propose_repair" => repository_revision::propose(request,cancel),
         "cognition.engineering.repository.repair_workflow" => repository_workflow::run(request,cancel),
         "cognition.engineering.repository.execute_workflow" => repository_execution::run(request,cancel),
@@ -235,6 +242,8 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.repository.objective_repair" if request.get("entries").is_none() => repository_autodiscovery::run(request,cancel),
         "cognition.engineering.repository.objective_repair" => repository_objective_repair::run(request,cancel),
         "cognition.engineering.mechanism.invent" | "cognition.engineering.mechanism.invent_from_source" => mechanism_invention::invent(request,cancel),
+        "cognition.engineering.mechanism.compose" => mechanism_graph::construct(request,cancel),
+        "cognition.engineering.behavioral.agenda" => behavioral_agenda::run(request,cancel),
         "cognition.engineering.interface.invent" => interface_invention::invent(request,cancel),
         "cognition.engineering.interface.revise" => interface_revision::revise(request,cancel),
         "cognition.engineering.interface.plan" => interface_invention::plan(required(request,"mechanism")?,request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20),cancel),

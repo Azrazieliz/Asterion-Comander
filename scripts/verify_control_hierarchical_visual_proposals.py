@@ -40,11 +40,19 @@ def aggregate(actual,profile=None):
 def fit_selection():
  rows=read(a.training/"acquired.json");actual={}
  for key in ("fit","selection"):
-  chosen=[r for r in rows if r["partition"]==key and "error"not in r];actual[key]=assess(chosen,a.training/"images")
-  write(a.out/(key+"-actual.json"),actual[key])
+  chosen=[r for r in rows if r["partition"]==key and "error"not in r];path=a.out/(key+"-actual.json")
+  cached=read(path) if path.exists() else []
+  pins={r["id"]:r["sourceSha256"]for r in chosen}
+  if len(cached)==len(chosen) and all(pins.get(r["image"])==r["sourceSha256"] for r in cached):
+   actual[key]=cached
+  else:
+   actual[key]=assess(chosen,a.training/"images");write(path,actual[key])
  profiles=[x["profile"]for x in actual["fit"][0]["profiles"]]
  q={"operation":"cognition.vision.hierarchical_select","fitGroups":[r["image"]for r in actual["fit"]],"selectionGroups":[r["image"]for r in actual["selection"]],"fit":[aggregate(actual["fit"],x)for x in profiles],"selection":[aggregate(actual["selection"],x)for x in profiles]}
- frozen,_,_=native(a.kernel,q);write(a.out/"selection-frozen.json",frozen);write(a.out/"fit-selection-assessment.json",{"nativeSelected":frozen,"fitBaseline":aggregate(actual["fit"]),"selectionBaseline":aggregate(actual["selection"]),"actualProfileEvidence":q,"fitRowsSha256":sha((a.out/"fit-actual.json").read_bytes()),"selectionRowsSha256":sha((a.out/"selection-actual.json").read_bytes())});print(json.dumps(frozen),flush=True)
+ raw=subprocess.run([str(a.kernel)],input=json.dumps(q)+"\n",text=True,capture_output=True,check=True)
+ response=json.loads(raw.stdout);assert response["ok"],response
+ frozen=response["result"];assert frozen["schema"]=="asterion.control.native-hierarchical-localization-selection/1"
+ write(a.out/"selection-frozen.json",frozen);write(a.out/"fit-selection-assessment.json",{"nativeSelected":frozen,"fitBaseline":aggregate(actual["fit"]),"selectionBaseline":aggregate(actual["selection"]),"actualProfileEvidence":q,"fitRowsSha256":sha((a.out/"fit-actual.json").read_bytes()),"selectionRowsSha256":sha((a.out/"selection-actual.json").read_bytes())});print(json.dumps(frozen),flush=True)
 def prepare_held():
  frozen=read(a.out/"selection-frozen.json");assert frozen["heldOpened"]is False
  prior=set()

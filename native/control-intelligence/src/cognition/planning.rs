@@ -20,7 +20,7 @@ pub struct Constraint {pub relation:String,pub left:Value,pub right:Value}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 pub struct PlanStep {pub operator:String,pub action:Value,pub bindings:Bindings,pub sources:Vec<String>,pub before:String,pub after:String}
 #[derive(Clone,Debug,Serialize,Deserialize)]
-struct Node {facts:Vec<Atom>,parent:Option<usize>,step:Option<PlanStep>}
+struct Node {facts:Vec<Atom>,parent:Option<usize>,step:Option<PlanStep>,#[serde(default)] milestone:usize}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct MatchFrame {premise:usize,candidate:usize,bindings:Bindings}
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -30,6 +30,7 @@ pub struct PlanState {
     schema:String,revision:String,initial:Vec<Atom>,goal:Vec<Atom>,operators:Vec<Operator>,nodes:Vec<Node>,
     frontier:VecDeque<usize>,visited:BTreeMap<String,usize>,expansion:Option<Expansion>,found:Option<usize>,work:u64,
     #[serde(default)] parallel_checkpoint:Option<Value>,#[serde(default)] verification:Option<Value>,
+    #[serde(default)] milestones:Vec<Vec<Atom>>,#[serde(default)] invariants:Vec<Atom>,
     // Derived only from the actual current problem/state. Neither a saved nor
     // an externally supplied checkpoint can inject these accelerators.
     #[serde(skip)] relevant:Option<BTreeSet<usize>>,
@@ -39,6 +40,18 @@ fn canonical(mut facts:Vec<Atom>)->Vec<Atom>{facts.sort_by_key(Atom::key);facts.
 fn state_key(facts:&[Atom])->Result<String,String>{digest("control.plan.world",&json!(facts))}
 fn consistency(facts:&[Atom])->bool{let set=facts.iter().map(Atom::key).collect::<BTreeSet<_>>();facts.iter().all(|a|!set.contains(&a.opposite().key()))}
 fn satisfied(facts:&[Atom],goal:&[Atom])->bool{goal.iter().all(|g|facts.contains(g)&&!facts.contains(&g.opposite()))}
+// State identity includes attained ordered obligations. Returning to the
+// same world after completing a milestone is a different planning state.
+fn advance_milestones(facts:&[Atom],milestones:&[Vec<Atom>],mut at:usize)->usize{
+    while at<milestones.len()&&satisfied(facts,&milestones[at]){at+=1;}at
+}
+fn search_key(facts:&[Atom],milestone:usize,ordered:bool)->Result<String,String>{
+    if ordered{digest("control.plan.ordered-world",&json!({"facts":facts,"milestone":milestone}))}else{state_key(facts)}
+}
+fn problem_revision(initial:&[Atom],goal:&[Atom],operators:&[Operator],milestones:&[Vec<Atom>],invariants:&[Atom])->Result<String,String>{
+    if milestones.is_empty()&&invariants.is_empty(){return digest("control.plan.problem",&json!({"initial":initial,"goal":goal,"operators":operators}));}
+    digest("control.plan.constrained-problem",&json!({"initial":initial,"goal":goal,"operators":operators,"milestones":milestones,"invariants":invariants}))
+}
 fn relation_key(atom:&Atom)->(String,usize){(atom.predicate.clone(),atom.arguments.len())}
 /// Exact conservative backward relevance. Both polarities share a key:
 /// removing a conflicting opposite fact can enable an effect, even when it
@@ -109,9 +122,18 @@ fn validated_problem(initial:Vec<Atom>,goal:Vec<Atom>,operators:&[Operator],symb
 }
 impl PlanState{
     pub fn new(initial:Vec<Atom>,goal:Vec<Atom>,operators:Vec<Operator>)->Result<Self,String>{
-        let (initial,goal)=validated_problem(initial,goal,&operators,false)?;let root=state_key(&initial)?;
-        Ok(Self{schema:"asterion.control.planning-continuation/1".into(),revision:digest("control.plan.problem",&json!({"initial":initial,"goal":goal,"operators":operators}))?,initial:initial.clone(),goal,operators,
-            nodes:vec![Node{facts:initial,parent:None,step:None}],frontier:VecDeque::from([0]),visited:BTreeMap::from([(root,0)]),expansion:None,found:None,work:0,parallel_checkpoint:None,verification:None,relevant:None,match_index:None})
+        Self::constrained(initial,goal,operators,vec![],vec![])
+    }
+    pub fn constrained(initial:Vec<Atom>,goal:Vec<Atom>,operators:Vec<Operator>,milestones:Vec<Vec<Atom>>,invariants:Vec<Atom>)->Result<Self,String>{
+        let (initial,goal)=validated_problem(initial,goal,&operators,false)?;
+        for phase in &milestones{if phase.is_empty()||!consistency(phase){return Err("E_GOAL: nonempty consistent ordered milestone".into());}for a in phase{a.validate(true)?;}}
+        for a in &invariants{a.validate(true)?;}
+        if !consistency(&invariants)||!satisfied(&initial,&invariants){return Err("E_INVARIANT: initial evidence does not establish protected constraints".into());}
+        let milestones=milestones.into_iter().map(canonical).collect::<Vec<_>>();let invariants=canonical(invariants);
+        let milestone=advance_milestones(&initial,&milestones,0);let root=search_key(&initial,milestone,!milestones.is_empty())?;
+        let revision=problem_revision(&initial,&goal,&operators,&milestones,&invariants)?;
+        Ok(Self{schema:"asterion.control.planning-continuation/1".into(),revision,initial:initial.clone(),goal,operators,
+            nodes:vec![Node{facts:initial,parent:None,step:None,milestone}],frontier:VecDeque::from([0]),visited:BTreeMap::from([(root,0)]),expansion:None,found:None,work:0,parallel_checkpoint:None,verification:None,relevant:None,match_index:None,milestones,invariants})
     }
     fn complete(&self)->bool{self.found.is_some()||(self.frontier.is_empty()&&self.expansion.is_none())}
     fn index_reservation(&self)->u64{
@@ -122,7 +144,10 @@ impl PlanState{
     }
     pub fn step(&mut self)->Result<bool,String>{
         if self.found.is_some(){return Ok(false);}
-        if self.relevant.is_none(){self.relevant=Some(relevant_operators(&self.goal,&self.operators));}
+        if self.relevant.is_none(){
+            let mut obligations=self.goal.clone();obligations.extend(self.milestones.iter().flatten().cloned());obligations.extend(self.invariants.iter().cloned());
+            self.relevant=Some(relevant_operators(&obligations,&self.operators));
+        }
         let relevant=self.relevant.as_ref().unwrap();
         if let Some(mut ex)=self.expansion.clone(){
             if ex.operator>=self.operators.len(){return Err("E_CONTINUATION: operator cursor".into());}
@@ -140,9 +165,14 @@ impl PlanState{
                 if let Some(mut frame)=ex.stack.pop(){
                     if frame.premise==op.preconditions.len(){
                         if let Some((after,action))=apply_operator(world,op,&frame.bindings)?{
-                            let key=state_key(&after)?;if !self.visited.contains_key(&key){
-                                let node=Node{facts:after,parent:Some(ex.node),step:Some(PlanStep{operator:op.id.clone(),action,bindings:frame.bindings,sources:op.sources.clone(),before:state_key(world)?,after:key.clone()})};
-                                let index=self.nodes.len();self.nodes.push(node);self.visited.insert(key,index);self.frontier.push_back(index);
+                            if satisfied(&after,&self.invariants){
+                                let milestone=advance_milestones(&after,&self.milestones,self.nodes[ex.node].milestone);
+                                let key=search_key(&after,milestone,!self.milestones.is_empty())?;
+                                if !self.visited.contains_key(&key){
+                                    let receipt=state_key(&after)?;
+                                    let node=Node{facts:after,parent:Some(ex.node),step:Some(PlanStep{operator:op.id.clone(),action,bindings:frame.bindings,sources:op.sources.clone(),before:state_key(world)?,after:receipt}),milestone};
+                                    let index=self.nodes.len();self.nodes.push(node);self.visited.insert(key,index);self.frontier.push_back(index);
+                                }
                             }
                         }
                     }else{
@@ -170,7 +200,7 @@ impl PlanState{
                 self.expansion=Some(ex);
             }else{self.expansion=None;self.match_index=None;}
         }else if let Some(node)=self.frontier.pop_front(){
-            if satisfied(&self.nodes[node].facts,&self.goal){self.found=Some(node);}
+            if self.nodes[node].milestone==self.milestones.len()&&satisfied(&self.nodes[node].facts,&self.goal){self.found=Some(node);}
             else if let Some(&operator)=relevant.iter().next(){self.expansion=Some(Expansion{node,operator,stack:vec![MatchFrame{premise:0,candidate:0,bindings:Bindings::new()}]});}
         }else{return Ok(false);}
         self.work=self.work.checked_add(1).ok_or("E_RESOURCE: planning counter representation")?;Ok(true)
@@ -184,9 +214,10 @@ impl PlanState{
     }
     fn validate_resume(&self)->Result<(),String>{
         if self.schema!="asterion.control.planning-continuation/1"||self.nodes.is_empty(){return Err("E_VERSION: planning continuation".into());}
-        if self.revision!=digest("control.plan.problem",&json!({"initial":self.initial,"goal":self.goal,"operators":self.operators}))?{
+        if self.revision!=problem_revision(&self.initial,&self.goal,&self.operators,&self.milestones,&self.invariants)?{
             return Err("E_REVISION: planning problem changed across continuation".into());
         }
+        if self.nodes.iter().any(|n|n.milestone>self.milestones.len()||!satisfied(&n.facts,&self.invariants)){return Err("E_CONTINUATION: constrained planning ancestry".into());}
         if self.frontier.iter().any(|&i|i>=self.nodes.len())||self.found.is_some_and(|i|i>=self.nodes.len()){return Err("E_CONTINUATION: planning node cursor".into());}
         if let Some(e)=&self.expansion{if e.node>=self.nodes.len()||e.operator>=self.operators.len()||e.stack.iter().any(|f|f.premise>self.operators[e.operator].preconditions.len()){
             return Err("E_CONTINUATION: planning binding cursor".into());}}
@@ -206,6 +237,23 @@ pub fn verify(initial:&[Atom],goal:&[Atom],operators:&[Operator],plan:&[PlanStep
     }
     if !satisfied(&world,goal){return Err("E_PROOF: proposed plan does not establish all goal atoms".into());}
     Ok(json!({"verified":true,"steps":plan.len(),"predictedFinalState":world,"objectiveComplete":false,"executionObserved":false,"scope":"independent symbolic transition replay under trusted operator semantics"}))
+}
+fn verify_constrained(initial:&[Atom],goal:&[Atom],operators:&[Operator],plan:&[PlanStep],milestones:&[Vec<Atom>],invariants:&[Atom])->Result<Value,String>{
+ let mut base=verify(initial,goal,operators,plan)?;
+ if milestones.is_empty()&&invariants.is_empty(){return Ok(base);}
+ let mut world=canonical(initial.to_vec());let mut at=advance_milestones(&world,milestones,0);
+ if !satisfied(&world,invariants){return Err("E_PROOF: protected invariant absent initially".into());}
+ let mut epochs=vec![json!({"step":0,"attainedMilestones":at})];
+ for (i,step) in plan.iter().enumerate(){
+  let op=operators.iter().find(|o|o.id==step.operator).ok_or("E_PROOF: trusted operator unavailable")?;
+  let Some((next,_))=apply_operator(&world,op,&step.bindings)?else{return Err("E_PROOF: constrained replay failed".into());};
+  if !satisfied(&next,invariants){return Err("E_PROOF: protected invariant violated during execution".into());}
+  let advanced=advance_milestones(&next,milestones,at);
+  if advanced!=at{epochs.push(json!({"step":i+1,"attainedMilestones":advanced}));}at=advanced;world=next;
+ }
+ if at!=milestones.len(){return Err("E_PROOF: ordered milestones not established".into());}
+ base["orderedMilestonesVerified"]=json!(at);base["protectedInvariantsVerified"]=json!(invariants.len());base["milestoneTrace"]=json!(epochs);
+ base["operationOrderingBeyondStateMilestonesClaimed"]=json!(false);Ok(base)
 }
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -233,11 +281,11 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "cognition.plan.learn"=>return acquisition::execute(q,cancel),
         "cognition.plan.parallelize"=>return parallel::execute(q,cancel),
         "cognition.plan.regress"=>return regression::execute(q,cancel),
-        "cognition.plan.verify"=>return verify(&decode::<Vec<Atom>>(&q["initial"],"initial")?,&decode::<Vec<Atom>>(&q["goal"],"goal")?,&decode::<Vec<Operator>>(&q["operators"],"trusted operators")?,&decode::<Vec<PlanStep>>(&q["plan"],"plan")?),
+        "cognition.plan.verify"=>return verify_constrained(&decode::<Vec<Atom>>(&q["initial"],"initial")?,&decode::<Vec<Atom>>(&q["goal"],"goal")?,&decode::<Vec<Operator>>(&q["operators"],"trusted operators")?,&decode::<Vec<PlanStep>>(&q["plan"],"plan")?,&decode::<Vec<Vec<Atom>>>(q.get("milestones").unwrap_or(&json!([])),"ordered milestones")?,&decode::<Vec<Atom>>(q.get("invariants").unwrap_or(&json!([])),"protected invariants")?),
         "cognition.plan.search"=>{},_=>return Err("E_UNSUPPORTED: planning operation".into())
     }
     let mut s=if let Some(v)=q.get("checkpoint"){let s:PlanState=decode(v,"planning checkpoint")?;s.validate_resume()?;s}
-        else{PlanState::new(decode(&q["initial"],"initial state")?,decode(&q["goal"],"goal")?,decode(&q["operators"],"operators")?)?};
+        else{PlanState::constrained(decode(&q["initial"],"initial state")?,decode(&q["goal"],"goal")?,decode(&q["operators"],"operators")?,decode(q.get("milestones").unwrap_or(&json!([])),"ordered milestones")?,decode(q.get("invariants").unwrap_or(&json!([])),"protected invariants")?)?};
     let grant=q.get("workGrant").map_or(Ok(10000),|v|v.as_u64().ok_or("E_TYPE: workGrant"))?;
     let memory=q.get("memoryBytes").map_or(Ok(64u64<<20),|v|v.as_u64().filter(|&n|n>0).ok_or("E_TYPE: memoryBytes"))?;
     let start=s.work;let mut size=serde_json::to_vec(&s).map_err(|e|e.to_string())?.len()as u64*8;let mut why="work-grant".to_owned();let mut blocked=false;let mut blocker=Value::Null;
@@ -248,8 +296,12 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         let count=s.nodes.len();if let Err(error)=s.step(){blocked=!error.starts_with("E_RESOURCE")&&!error.starts_with("E_LIMIT");why=error;break;}if s.nodes.len()>count{size=size.saturating_add(serde_json::to_vec(s.nodes.last().unwrap()).map_err(|e|e.to_string())?.len()as u64*16+1024);}
     }
     let plan=s.plan()?;let found=s.found.is_some();let exhausted=s.complete()&&!found;
-    if found&&s.verification.is_none(){s.verification=Some(verify(&s.initial,&s.goal,&s.operators,&plan)?);}
-    let parallelism=if found{
+    if found&&s.verification.is_none(){s.verification=Some(verify_constrained(&s.initial,&s.goal,&s.operators,&plan,&s.milestones,&s.invariants)?);}
+    // The existing parallel decomposition certifies ordinary conjunctions.
+    // Preserve the actual proven order until a constrained parallel proof exists.
+    let parallelism=if found&&(!s.milestones.is_empty()||!s.invariants.is_empty()){
+        json!({"state":"constrained-order-retained","complete":true,"parallelizationQualified":false})
+    }else if found{
         let remaining=grant.saturating_sub(s.work-start);
         let parent=(serde_json::to_vec(&s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8).saturating_add(s.index_reservation());
         if parent>=memory{

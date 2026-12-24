@@ -64,6 +64,21 @@ fn ground_goal_set(receipt:&Value)->Result<Option<Vec<Atom>>,String>{
     }
     Ok((!goals.is_empty()).then_some(goals))
 }
+fn ordered_goal_set(receipt:&Value)->Result<Option<Vec<Vec<Atom>>>,String>{
+    if receipt["complete"]!=true||receipt["originalSurfacePreserved"]!=true{return Ok(None);}
+    let Some(rows)=receipt["clauses"].as_array().filter(|v|v.len()>1)else{return Ok(None);};
+    let mut stages=vec![];
+    for (i,row) in rows.iter().enumerate(){
+        let text=row["text"].as_str().unwrap_or("").trim_start().to_ascii_lowercase();
+        if i>0&&!text.starts_with("then ")&&!text.starts_with("after that, "){return Ok(None);}
+        let Some(meaning)=clause_meaning(row)else{return Ok(None);};
+        if meaning["act"]!="goal"||meaning.as_object().is_none_or(|fields|fields.keys().any(|key|!matches!(key.as_str(),"act"|"atoms"))){return Ok(None);}
+        let goals=atoms(meaning)?;
+        if goals.is_empty()||goals.iter().any(|a|a.validate(true).is_err()){return Ok(None);}
+        stages.push(goals);
+    }
+    Ok(Some(stages))
+}
 pub(super) fn begin(s:&mut Interaction,result:&Value)->Result<(),String>{
     begin_mode(s,result["compoundInterpretation"].clone(),true)
 }
@@ -75,6 +90,13 @@ fn begin_mode(s:&mut Interaction,receipt:Value,allow_general_objective:bool)->Re
     let verified=rows.iter().filter(|row|clause_meaning(row).is_some()).count();
     let all_query=(receipt["fullyUnderstood"]==true||receipt["allReadOnlyClausesInterpretable"]==true)&&rows.iter().all(|row|clause_meaning(row).is_some_and(is_read_only));
     s.pending=None;goal_input::clear(s);lexical_context::clear_pending(s);
+    if let Some(stages)=ordered_goal_set(&receipt)?{
+        s.meaning=json!({"act":"goal","atoms":stages.last().unwrap(),"orderedMilestones":stages,
+            "composition":"source-ordered-compound-goal/1","compoundInterpretation":receipt,
+            "proposalOnly":true,"crossClauseOrderEstablished":true,"externalEffectsAuthorized":false});
+        s.interpretations=Value::Array(rows.iter().flat_map(|row|row["interpretations"].as_array().into_iter().flatten().cloned()).collect());
+        s.phase="interpret".into();s.blocker=Value::Null;return Ok(());
+    }
     if let Some(goals)=ground_goal_set(&receipt)?{
         s.meaning=json!({"act":"goal","atoms":goals,"composition":"acquired-compound-goal/1","compoundInterpretation":receipt,
             "proposalOnly":true,"crossClauseOrderEstablished":false,"externalEffectsAuthorized":false});

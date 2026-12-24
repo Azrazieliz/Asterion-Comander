@@ -1699,7 +1699,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             if parent>=limit{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(1)});return Ok(());}
             let conditional=s.answers["planningProjection"]=="source-conditional";
             let (initial,evidence)=planning_context(s,time,conditional)?;
-            if !conditional{
+            if !conditional&&s.meaning.get("orderedMilestones").is_none(){
                 if let Some(observed)=selection::observe_goal(s,&initial,time)?{
                     s.answers=observed;s.plan=Value::Null;s.pending=None;s.blocker=Value::Null;
                     s.responses.push(json!({"text":"The stated selected objective is established by current reviewed observations. No additional Work or project completion is implied.","state":"observed"}));
@@ -1709,6 +1709,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             }
             let mut request=json!({"operation":"cognition.plan.search","initial":initial,"goal":atoms(&s.meaning)?,"operators":s.operators,
                 "workGrant":grant["work"].as_u64().unwrap_or(10000),"memoryBytes":limit-parent});
+            if let Some(stages)=s.meaning.get("orderedMilestones"){request["milestones"]=stages.clone();}
             if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
             let result=planning::execute_cancelable(&request,cancel)?;
             experience(s,"plan.search",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["state"]!="suspended").then_some(result["state"]=="plan_found"),result["missingCompetence"].clone());

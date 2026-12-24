@@ -51,7 +51,13 @@ fn compact_start(s:&mut Value,q:&Value,c:&AtomicBool)->Result<(),String>{
  let child=s["child"].take();
  s["indexDigest"]=json!(index_digest);s["sourceManifestEntries"]=json!(manifest.len());s["indexedSourceUnits"]=json!(0);s["unsupported"]=json!(0);s["unresolvedSourceUnits"]=json!([]);s["candidates"]=json!([]);
  let mut scanned=0;
- if !child.is_null(){
+ if let Some(index)=q.get("index").filter(|v|v.is_object()){
+  repository::validate_completed_index(&q["snapshot"],index,c)?;
+  let impact=super::repository_investigation::impact(index,q["probeObjective"].as_str().unwrap_or(""),c)?;
+  let priorities=impact["rankedSourceSlice"].as_array().into_iter().flatten().filter_map(|r|Some((r["path"].as_str()?.to_owned(),r["priority"].as_u64()?))).collect::<BTreeMap<_,_>>();
+  for (unit,pin) in index["units"].as_array().ok_or("E_REVISION: completed source units")?.iter().zip(&manifest){retain_unit(s,unit,pin)?;scanned+=1;}
+  s["sourceImpactInvestigation"]=json!({"snapshotDigest":impact["originalSnapshotDigest"],"rankedPriorities":priorities,"impactedSourceFiles":impact["impactedSourceFiles"],"ambiguousRelevantLinks":impact["ambiguousRelevantLinks"],"runtimeBindingEstablished":false});
+ }else if !child.is_null(){
   let st=&child["state"];
   if child["digest"]!=digest("control.engineering.repository-index-checkpoint",st)?||st["snapshotDigest"]!=s["indexDigest"]||st["manifest"]!=json!(manifest){return Err("E_REVISION: original full index migration identity changed".into())}
   let units=st["units"].as_array().ok_or("E_REVISION: original indexed units")?;
@@ -60,7 +66,11 @@ fn compact_start(s:&mut Value,q:&Value,c:&AtomicBool)->Result<(),String>{
  }
  s["retiredDeepIndexUnits"]=json!(scanned);s["fileAt"]=json!(scanned);s["phase"]=json!("compact-index");Ok(())
 }
-fn pin(q:&Value)->Result<String,String>{digest("control.source.autodiscovered-repair.input",&json!({"snapshot":required(q,"snapshot")?,"probeObjective":required(q,"probeObjective")?}))}
+fn pin(q:&Value)->Result<String,String>{
+ let mut identity=json!({"snapshot":required(q,"snapshot")?,"probeObjective":required(q,"probeObjective")?});
+ if let Some(index)=q.get("index"){identity["indexDigest"]=json!(digest("control.source.autodiscovered-repair.reused-index",index)?);}
+ digest("control.source.autodiscovered-repair.input",&identity)
+}
 fn suspended(s:&Value,b:Value)->Result<Value,String>{Ok(json!({"schema":"asterion.control.source-autodiscovered-repair/1","state":"suspended","complete":false,"objectiveComplete":false,"checkpoint":{"state":s,"digest":digest("control.source.autodiscovered-repair.cursor",s)?},"progress":{"phase":s["phase"],"sourceCandidatesScanned":s["at"],"sourceCandidateCount":s["candidateCount"],"originalSourceUnitsScanned":s["fileAt"],"originalSourceUnitsTotal":s["sourceManifestEntries"]},"blocker":b,"ownerSuppliedEntryPoints":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
 fn pair(value:&Value)->(u64,u64){(value[0].as_u64().unwrap_or(0),value[1].as_u64().unwrap_or(0))}
 fn best_contract_scores(s:&Value)->BTreeMap<String,(u64,u64)>{
@@ -71,14 +81,16 @@ fn best_contract_scores(s:&Value)->BTreeMap<String,(u64,u64)>{
  }}best
 }
 fn prepare_bounds(s:&mut Value,objective:&str)->Result<(),String>{
+ let priorities=s["sourceImpactInvestigation"]["rankedPriorities"].clone();
  let rows=s["candidates"].as_array_mut().ok_or("E_REVISION: original source role candidates")?;
  for (i,row)in rows.iter_mut().enumerate(){row["originalSourceOrder"]=json!(i);row["roleUpperBounds"]=json!(repository_probe_objective::role_upper_bounds(objective,&row["entry"])?);}
  // Only search order is changed. All equal or potentially better lexical
  // bounds are still submitted for original typed linkage.
- rows.sort_by_key(|row|std::cmp::Reverse(row["roleUpperBounds"].as_array().into_iter().flatten().map(|b|pair(&b["score"])).max().unwrap_or((0,0))));
+ rows.sort_by_key(|row|std::cmp::Reverse((row["roleUpperBounds"].as_array().into_iter().flatten().map(|b|pair(&b["score"])).max().unwrap_or((0,0)),
+    priorities[row["entry"]["path"].as_str().unwrap_or("")].as_u64().unwrap_or(0))));
  Ok(())
 }
-fn discovery(s:&Value)->Value{json!({"sourceIndexDigest":s["indexDigest"],"indexedSourceUnits":s["indexedSourceUnits"],"sourceManifestEntries":s["sourceManifestEntries"],"unresolvedSourceUnits":s["unresolvedSourceUnits"],"retiredDeepIndexUnits":s["retiredDeepIndexUnits"],"compactDeclarationDiscovery":true,"globalCallGraphRetainedForDiscovery":false,"strictRoleDominancePreservesAllEqualOrBetterCandidates":true,"admittedTypedEntries":s["candidateCount"],"unadmittedFunctionDeclarations":s["unsupported"],"evaluatedEntryCandidates":s["evaluated"],"selectedEntries":s["selected"],"ambiguousSourceSpans":s["ambiguity"],"ownerSuppliedEntryPoints":false,"independentSourceEvaluationEstablished":false})}
+fn discovery(s:&Value)->Value{json!({"sourceIndexDigest":s["indexDigest"],"indexedSourceUnits":s["indexedSourceUnits"],"sourceManifestEntries":s["sourceManifestEntries"],"unresolvedSourceUnits":s["unresolvedSourceUnits"],"retiredDeepIndexUnits":s["retiredDeepIndexUnits"],"compactDeclarationDiscovery":true,"globalCallGraphRetainedForDiscovery":s["sourceImpactInvestigation"].is_object(),"sourceImpactInvestigation":s["sourceImpactInvestigation"],"strictRoleDominancePreservesAllEqualOrBetterCandidates":true,"admittedTypedEntries":s["candidateCount"],"unadmittedFunctionDeclarations":s["unsupported"],"evaluatedEntryCandidates":s["evaluated"],"selectedEntries":s["selected"],"ambiguousSourceSpans":s["ambiguity"],"ownerSuppliedEntryPoints":false,"independentSourceEvaluationEstablished":false})}
 fn finish(s:&Value,reason:&str)->Result<Value,String>{Ok(json!({"schema":"asterion.control.source-autodiscovered-repair/1","state":"source-entry-discovery-unresolved","complete":true,"objectiveComplete":false,"reason":reason,"entryDiscovery":discovery(s),"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let id=pin(q)?;let objective=q["probeObjective"].as_str().filter(|v|!v.trim().is_empty()).ok_or("E_SOURCE: original natural-language objective")?;

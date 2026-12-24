@@ -20,7 +20,8 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     let held=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
     let Some(available)=memory.checked_sub(held).filter(|v|*v>0)else{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(());};
-    let mut request=json!({"operation":"cognition.engineering.mechanism.invent","objective":s.text,"sourceRoot":s.source,
+    let operation=s.answers["operation"].as_str().filter(|op|*op=="cognition.engineering.mechanism.compose").unwrap_or("cognition.engineering.mechanism.invent");
+    let mut request=json!({"operation":operation,"objective":s.text,"sourceRoot":s.source,
         "grant":{"memoryBytes":available,"steps":grant["work"].as_u64().unwrap_or(1),"executionSteps":grant["work"].as_u64().unwrap_or(1)}});
     if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
     let result=crate::cognition::engineering::execute_cancelable(&request,cancel)?;
@@ -30,7 +31,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         crate::cognition::engineering::include_parent_memory(&mut s.blocker,held);return Ok(());
     }
     s.pending=None;s.blocker=Value::Null;
-    let known=matches!(result["state"].as_str(),Some("native-incremental-graph-source-proposed"|"native-lifecycle-source-proposed"|"native-indexed-catalog-source-proposed"|"native-replica-algebra-source-proposed"));
+    let known=matches!(result["state"].as_str(),Some("native-incremental-graph-source-proposed"|"native-lifecycle-source-proposed"|"native-indexed-catalog-source-proposed"|"native-replica-algebra-source-proposed"|"native-composite-mechanism-source-proposed"));
     let validated=known&&result["complete"]==true&&result["publicationAuthorized"]==false&&result["externalEffectsAuthorized"]==false&&
         result["originalObjective"]==s.text&&result["sourceRoot"]==s.source&&result["contract"]==s.answers["contract"]&&
         result["generatedFiles"].as_array().is_some_and(|rows|!rows.is_empty());
