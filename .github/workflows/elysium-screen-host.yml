@@ -10,6 +10,29 @@ on:
 permissions:
   contents: read
 jobs:
+  android-source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.6.0'
+          cache-disabled: true
+      - name: Compile Android sources without assembling or deploying a release
+        run: |
+          SDK="$ANDROID_HOME"
+          if [ ! -f "$SDK/platforms/android-37.2/android.jar" ]; then
+            "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" 'platforms;android-37.2' </dev/null
+          fi
+          cd android
+          gradle --no-daemon --console=plain :app:compileDebugJavaWithJavac
   screen:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -17,6 +40,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            native/control-intelligence/target/debug
+            ~/.cargo/registry
+          key: elysium-host-${{ runner.os }}-${{ hashFiles('native/control-intelligence/Cargo.lock','native/control-intelligence/src/**/*.rs') }}
+          restore-keys: elysium-host-${{ runner.os }}-
       - name: Build original native cognition and JNI
         run: cargo build --locked --manifest-path native/control-intelligence/Cargo.toml --lib
       - name: Run screen observation and real native dialogue

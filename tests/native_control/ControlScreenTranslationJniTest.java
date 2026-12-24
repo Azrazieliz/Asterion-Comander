@@ -58,6 +58,7 @@ final class ControlScreenTranslationJniTest {
         JSONObject below=spatial.ask("What is below it?",()->false,conversational);
         require(below.getString("answer").contains("軌道")&&!below.getJSONObject("grounding").getBoolean("worldEffectsExecuted"),
             "Missing root-bound reference or unauthorized action");
+        require(ControlCognitivePresentation.interaction(below).text().contains("軌道"),"Layout evidence did not reach user presentation");
         JSONObject change=spatial.ask("What changed?",()->false,conversational);
         require(change.getString("answer").contains("lower right")&&
             !change.getJSONObject("answers").getJSONObject("layout").getBoolean("pixelAlignmentVerified"),"Inferred false pixel alignment");

@@ -25,9 +25,8 @@ class CaptureService {static final class Frame {long generation=42;}
     static ControlScreenContext.Session observationSession(Frame f){return f==frame?session:null;}
 }
 """)
-    files=[SRC/(name+".java") for name in ("ControlCognitiveTasks","AssistantMemorySearch","ProjectSourceIndex","ProjectSourceText","ControlTaskIdentity","ControlAttentionPolicy",
-        "ControlNativeCognition", "ControlCorpusAcquisition","ControlRepositoryAcquisition","ControlLanguageTrial","ControlProjectKnowledge","ControlCognitiveStore","ControlAffect","NativeControlKernel","ControlScreenTranslation",
-        "ControlDocumentAcquisition","ControlWorkEvidence","ControlRepositoryEvidence","ControlReviewedWorkflowLearning","ControlReviewedLocalWork")]
+    from cognitive_host_sources import presentation_sources
+    files=presentation_sources(tmp_path)+[SRC/"ElysiumInitiative.java",SRC/"ControlScreenTranslation.java"]
     files.extend([fixture,ROOT/"tests/native_control/ControlScreenTranslationJniTest.java"])
     compiled=subprocess.run([javac,"--release","17","-encoding","UTF-8","-cp",jar,"-d",str(tmp_path),*map(str,files)],
                    capture_output=True,text=True,timeout=60)
