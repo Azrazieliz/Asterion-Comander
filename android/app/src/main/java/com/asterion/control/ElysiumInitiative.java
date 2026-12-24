@@ -106,7 +106,9 @@ final class ElysiumInitiative {
             Boolean.FALSE.equals(result.opt("independentSourceEvaluationEstablished"))&&Boolean.FALSE.equals(result.opt("originalSnapshotModified"))&&
             Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&result.optJSONObject("candidate")!=null&&result.optJSONObject("detail")!=null){
             title="I constructed a candidate correction";
-            detail="The isolated source was re-linked and matched prospective objective cases, including dependent behavior. It still needs independent validation; no original files changed.";
+            detail=result.optJSONObject("entryDiscovery")!=null?
+                "The native engine located relevant original source and matched prospective objective cases after re-linkage. It still needs independent validation; no original files changed.":
+                "The isolated source was re-linked and matched prospective objective cases, including dependent behavior. It still needs independent validation; no original files changed.";
         }else if(ControlRepositoryAcquisition.PROBE_OPERATION.equals(operation)&&"source-probes-observed".equals(state)&&
             "asterion.control.original-source-behavior-probes/1".equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("complete"))&&
             Boolean.FALSE.equals(result.opt("observedOutputsEstablishIntendedCorrectness"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&

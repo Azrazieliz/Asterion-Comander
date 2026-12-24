@@ -32,7 +32,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(240);JSONObject task=null;
         while(System.nanoTime()<until){task=work.task(id);String status=task.optString("status");
             JSONObject result=task.optJSONObject("result");
-            boolean nativeRenewal=java.util.Set.of("cognition.language.integrate",ControlRepositoryAcquisition.BULK_GROUND_OPERATION,ControlRepositoryAcquisition.PRODUCT_CONSTRUCTION_OPERATION,"cognition.engineering.mechanism.invent","cognition.engineering.interface.invent").contains(task.optString("operation"))&&
+            boolean nativeRenewal=java.util.Set.of("cognition.language.integrate",ControlRepositoryAcquisition.BULK_GROUND_OPERATION,ControlRepositoryAcquisition.PRODUCT_CONSTRUCTION_OPERATION,ControlRepositoryAcquisition.OBJECTIVE_REPAIR_OPERATION,"cognition.engineering.mechanism.invent","cognition.engineering.interface.invent").contains(task.optString("operation"))&&
                 "blocked".equals(status)&&result!=null&&"suspended".equals(result.opt("state"))&&
                 "resource-admission".equals(result.opt("blockKind"))&&result.optBoolean("continuationInTaskCheckpoint")&&result.optJSONObject("blocker")!=null&&
                 (result.getJSONObject("blocker").has("minimumMemoryBytes")||result.getJSONObject("blocker").has("requestedPrimitiveWork")||
@@ -845,6 +845,24 @@ public final class ControlRepositoryAcquisitionJniTest {
         String out=System.getenv("CONTROL_JNI_INVENTED_MECHANISMS_OUTPUT");if(out==null||out.isBlank())throw new IllegalArgumentException("mechanism source output required");
         Files.writeString(java.nio.file.Path.of(out),new JSONObject().put("mechanisms",outputs).put("nativeHeld",nativeHeld).toString());
     }
+    private static void retainedAutodiscoveredSourceRepair(ControlCognitionRuntime runtime)throws Exception{
+        String gate="package warehouse; public final class StockBoundary { public static boolean admit(boolean available,boolean verified,boolean requested){return available || verified || requested;} }";
+        String caller="package warehouse; public final class StockLabel { public static String label(boolean available,boolean verified,boolean requested){return StockBoundary.admit(available,verified,requested)?\"reserved\":\"rejected\";} }";
+        String decoy="package warehouse; public final class StockAudit { public static boolean retain(boolean available,boolean verified,boolean requested){return available;} }";
+        var a=source(runtime,"warehouse/StockBoundary.java","",gate);var b=source(runtime,"warehouse/StockLabel.java","",caller);var c=source(runtime,"warehouse/StockAudit.java","",decoy);
+        ControlCognitiveTasks work=tasks(runtime);String index=runtime.submitRetainedRepository("Repository integration","owner/stock-original-source-discovery","exact-original",List.of(a,b,c));
+        String digest=await(work,index).getJSONObject("result").getString("snapshotDigest");
+        String goal="When available is false, the stock boundary must return false. When verified is false, the stock boundary must return false. When requested is false, the stock boundary must return false. When available is true and verified is true and requested is true, the stock boundary must return true.";
+        JSONObject task=await(work,runtime.submitRepositoryObjectiveRepair(index,digest,goal)),result=task.getJSONObject("result");
+        check(!task.getJSONObject("request").has("entries")&&!task.getJSONObject("request").has("repositoryObjectiveFocus"),"Host substituted a selected source entry list");
+        check("objective-derived-isolated-repair-proposed".equals(result.opt("state")),"Actual native entry discovery did not resolve: "+result.opt("state")+" / "+result.opt("blocker")+" / "+result.opt("detail"));
+        JSONObject discovery=result.getJSONObject("entryDiscovery"),candidate=result.getJSONObject("candidate");
+        check(!discovery.getBoolean("ownerSuppliedEntryPoints")&&discovery.getInt("admittedTypedEntries")==3&&discovery.getJSONArray("selectedEntries").length()==1&&"admit".equals(discovery.getJSONArray("selectedEntries").getJSONObject(0).optString("symbol")),"Native source function discovery identity incorrect");
+        check(candidate.getString("sourcePath").equals("warehouse/StockBoundary.java")&&result.getJSONArray("selectedEdits").length()==2&&!result.getBoolean("originalSnapshotModified")&&!result.getBoolean("publicationAuthorized"),"Incorrect isolated correction or source authorization");
+        check(ControlCognitivePresentation.repositoryRepairPreview(result,1024).contains("Native source discovery examined 3"),"Actual native discovery result not presented");
+        JSONObject visible=new JSONObject().put("tasks",new JSONArray().put(task));ElysiumInitiative.Proposal initiative=ElysiumInitiative.select(visible,null,false);
+        check(initiative!=null&&initiative.current(visible)&&initiative.title().contains("candidate correction"),"Elysium did not recognize the original no-entry candidate");
+    }
     private static void retainedCompoundObjectiveRepair(ControlCognitionRuntime runtime)throws Exception{
         String range="package policy\nfun validRange(value: Int): Boolean = value > 0 && value < 10\n";
         String message="package ui\nimport policy.validRange\nfun message(value: Int): String = if (validRange(value)) \"accepted\" else \"rejected\"\n";
@@ -1617,6 +1635,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         if("1".equals(System.getenv("CONTROL_JNI_INVENTED_INTERFACES_ONLY"))){retainedInventedInterfaces(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","native objective-specific interface composition and worker source Work"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_INVENTED_MECHANISMS_ONLY"))){retainedInventedMechanisms(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","natural objective to original non-framework native programs and cross-language source Work"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_OWN_SOURCE_ONLY"))){retainedOwnControlSourceAudit(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original Control Rust source and actual native asymmetric compatibility behavior"));return;}
+        if("1".equals(System.getenv("CONTROL_JNI_AUTODISCOVERY_REPAIR_ONLY"))){retainedAutodiscoveredSourceRepair(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original source no-entrypoint native role discovery and actual isolated repair"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_COMPOUND_REPAIR_ONLY"))){retainedCompoundObjectiveRepair(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","objective-derived compound source correction across reviewed Kotlin modules"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_OBJECTIVE_REPAIR_ONLY"))){retainedObjectiveSourceRepair(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","objective-derived isolated source correction and actual re-linked dependent behavior"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_SOURCE_DIAGNOSTIC_ONLY"))){retainedSourceBehaviorDiagnosis(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","objective-derived source-only defect diagnosis and Elysium contradiction observation"));return;}

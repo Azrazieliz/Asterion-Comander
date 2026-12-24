@@ -1042,7 +1042,7 @@ fn indexed_import(manifest:&[Value],row:&Value,unit:&Value,java:&crate::reasonin
 /// host may reuse its already-completed index without reparsing every source
 /// unit. All byte digests, paths, languages and modules are independently
 /// reproduced from the actual current snapshot.
-fn snapshot_index_identity<'a>(snapshot:&'a Value,cancel:&AtomicBool)->Result<(BTreeMap<String,&'a Value>,Vec<Value>,String),String>{
+pub(super) fn snapshot_index_identity<'a>(snapshot:&'a Value,cancel:&AtomicBool)->Result<(BTreeMap<String,&'a Value>,Vec<Value>,String),String>{
     let repository_id=nonempty(snapshot,"repositoryId")?;
     let revision=nonempty(snapshot,"revision")?;
     let files=snapshot["files"].as_array().filter(|v|!v.is_empty()).ok_or("E_SOURCE: supplied repository source units required")?;

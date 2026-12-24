@@ -207,7 +207,29 @@ final class ControlRepositoryAcquisition {
     }
     static JSONObject objectiveRepairRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,String objective)throws Exception{
         if(objective.isBlank())throw new IllegalArgumentException("Describe the original expected behavior before preparing a conditional source correction");
-        return probeRequest(tasks,store,indexId,digest,objective).put("operation",OBJECTIVE_REPAIR_OPERATION);
+        JSONObject parent=requireIndex(tasks,store,indexId,digest),prior=parent.getJSONObject("request");
+        JSONArray units=parent.getJSONObject("result").getJSONArray("units");
+        boolean jvmSource=false,explicitLegacyEntry=false;
+        for(int i=0;i<units.length();i++){
+            JSONObject unit=units.getJSONObject(i);String language=unit.optString("language");
+            if("java".equals(language)||"kotlin".equals(language))jvmSource=true;
+            else if("python".equals(language)||"rust".equals(language)){
+                JSONArray mapped=mappedEntriesForUnit(unit,false);
+                for(int j=0;j<mapped.length();j++){
+                    String symbol=mapped.getJSONObject(j).getString("symbol");
+                    if(java.util.regex.Pattern.compile("(?<![A-Za-z0-9_])"+java.util.regex.Pattern.quote(symbol)+"(?![A-Za-z0-9_])",java.util.regex.Pattern.CASE_INSENSITIVE).matcher(objective).find())explicitLegacyEntry=true;
+                }
+            }
+        }
+        // Keep the existing explicit legacy source route until its typed
+        // source frontends support native role discovery. For JVM source,
+        // let the native mechanism itself index and bind the original
+        // objective; do not constrain it with a host-selected entry list.
+        if(!jvmSource||explicitLegacyEntry)return probeRequest(tasks,store,indexId,digest,objective).put("operation",OBJECTIVE_REPAIR_OPERATION);
+        JSONObject request=new JSONObject();
+        for(String field:new String[]{"retainedRepository","ownerRepositoryPermission","project","repositoryId","repositoryRevision","repositoryReferences","repositoryBytes","largestRepositorySourceBytes","sourceDependencies"})request.put(field,prior.get(field));
+        copyDraftPins(prior,request);
+        return request.put("operation",OBJECTIVE_REPAIR_OPERATION).put("indexedFromTaskId",indexId).put("retainedIndexDigest",digest).put("probeObjective",objective);
     }
     static JSONObject compilerRepairRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,String objective,JSONObject observation,JSONArray signatures)throws Exception{
         if(objective==null||objective.isBlank()||observation==null||signatures==null||signatures.length()==0||

@@ -2158,7 +2158,7 @@ public final class ControlCognitionActivity extends Activity {
         }).show();
     }
     private void repositoryProbeTask(String indexId,JSONObject index){
-        LinearLayout form=form();form.addView(text("Control derives typed boundary and paired-input cases, then observes the original pure source. This does not establish intended correctness. No original files are changed.",14,DesignSystem.MUTED,false));
+        LinearLayout form=form();form.addView(text("Describe expected behavior to discover the relevant original Java or Kotlin source without supplying a function name. Control derives typed cases from exact source; independent validation remains separate. No original files change.",14,DesignSystem.MUTED,false));
         EditText objective=editor("Focus objective (optional)",true);form.addView(objective);
         new AlertDialog.Builder(this).setTitle("Explore original source behavior").setView(form).setNegativeButton("Cancel",null).setNeutralButton("Explore",(d,w)->{
             perform(()->new JSONObject().put("id",runtime.submitRepositoryProbe(indexId,index.getString("snapshotDigest"),objective.getText().toString().strip())),r->{select("Work");toast("Original source exploration queued");refresh();});
@@ -3132,7 +3132,7 @@ public final class ControlCognitionActivity extends Activity {
             String computed=ControlCognitivePresentation.repositoryExecutionPreview(result,limit);
             if(computed!=null)return computed;
         }
-        if(ControlRepositoryAcquisition.REPAIR_OPERATION.equals(operation)){
+        if(ControlRepositoryAcquisition.REPAIR_OPERATION.equals(operation)||ControlRepositoryAcquisition.OBJECTIVE_REPAIR_OPERATION.equals(operation)){
             String repair=ControlCognitivePresentation.repositoryRepairPreview(result,limit);
             if(repair!=null)return repair;
         }

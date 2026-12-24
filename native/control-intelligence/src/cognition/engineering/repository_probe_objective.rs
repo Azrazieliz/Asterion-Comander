@@ -62,9 +62,7 @@ fn parse_condition(words:&[Token],a:usize,b:usize,projection:&Value)->Option<Val
  }}
  if found.len()==1{found.pop()}else{None}
 }
-pub(super) fn derive(objective:&str,entry:&Value,projection:&Value)->Result<Vec<Value>,String>{
- let symbol=entry["symbol"].as_str().ok_or("E_SOURCE: original probe entry symbol")?.to_lowercase();let mut result=vec![];let mut ids=BTreeSet::new();
- // A period inside a named original field is not a sentence boundary.
+fn clause_spans(objective:&str)->Vec<(usize,usize)>{
  let mut spans=vec![];let mut start=0;let mut quote=None;let mut escaped=false;
  for(i,c)in objective.char_indices(){
   let end=i+c.len_utf8();
@@ -75,43 +73,66 @@ pub(super) fn derive(objective:&str,entry:&Value,projection:&Value)->Result<Vec<
   }
  }
  if start<objective.len(){spans.push((start,objective.len()));}
- for(a,b)in spans{if let Some(rule)=derive_one(&objective[a..b],a,&symbol,entry,projection,objective)?{
-  if ids.insert(rule["id"].as_str().unwrap().to_owned()){result.push(rule);}
- }}
- Ok(result)
+ spans
 }
-fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Value,original:&str)->Result<Option<Value>,String>{
- let mut w=tokens(clause);for t in &mut w{t.start+=offset;t.end+=offset;}
- let Some(condition_word)=w.iter().position(|t|matches!(t.word.as_str(),"when"|"if"))else{return Ok(None);};
+pub(super) fn derive(objective:&str,entry:&Value,projection:&Value)->Result<Vec<Value>,String>{
+ let symbol=entry["symbol"].as_str().ok_or("E_SOURCE: original probe entry symbol")?.to_lowercase();let mut result=vec![];let mut ids=BTreeSet::new();
+ for(a,b)in clause_spans(objective){if let Some(rule)=derive_one(&objective[a..b],a,&symbol,entry,projection,objective)?{
+  if ids.insert(rule["id"].as_str().unwrap().to_owned()){result.push(rule);}
+ }}Ok(result)
+}
+struct SourceScope{condition_start:usize,condition_end:usize,expected:Value,native_role:Option<Value>}
+fn source_scope(w:&[Token],symbol:&str,entry:&Value,original:&str)->Option<SourceScope>{
+ let Some(condition_word)=w.iter().position(|t|matches!(t.word.as_str(),"when"|"if"))else{return None;};
  let direct=w.iter().position(|t|t.word==symbol);
  let mut native_role=None;
  let (condition_start,condition_end,result_end,at)=if let Some(at)=direct{
   if condition_word==0&&at>=3{(1,if w.get(at-1).is_some_and(|t|t.word=="then"){at-1}else{at},w.len(),at+1)}
   else if condition_word>at&&(at==0||w[..at].iter().all(|t|matches!(t.word.as_str(),"the"|"function"|"method"))){(condition_word+1,w.len(),condition_word,at+1)}
-  else{return Ok(None);}
+  else{return None;}
  }else{
   // Entry-role candidates come from original indexed source declarations
   // and paths, never from a rewritten user function-level instruction.
-  let Some(role_tokens)=entry["discoveredSourceRoleTokens"].as_array()else{return Ok(None);};
-  let Some(j)=w.iter().position(|t|matches!(t.word.as_str(),"must"|"should"|"shall"))else{return Ok(None);};
+  let Some(role_tokens)=entry["discoveredSourceRoleTokens"].as_array()else{return None;};
+  let Some(j)=w.iter().position(|t|matches!(t.word.as_str(),"must"|"should"|"shall"))else{return None;};
   let (cs,ce,re,role)=if condition_word==0{
    let separator=w[..j].iter().position(|t|t.word=="then").map(|i|(i,i+1)).or_else(||{
     let span=original.get(w[condition_word].end..w[j].start)?;let comma=w[condition_word].end+span.rfind(',')?;
     let role_start=w[..j].iter().position(|t|t.start>comma)?;
     Some((role_start,role_start))
    });
-   let Some((end,start))=separator else{return Ok(None);};
+   let Some((end,start))=separator else{return None;};
    (1,end,w.len(),&w[start..j])
-  }else if condition_word>j{(condition_word+1,w.len(),condition_word,&w[..j])}else{return Ok(None);};
+  }else if condition_word>j{(condition_word+1,w.len(),condition_word,&w[..j])}else{return None;};
   let words=role.iter().map(|t|t.word.as_str()).filter(|t|!matches!(*t,"the"|"a"|"an"|"function"|"method"|"result"|"decision")).collect::<BTreeSet<_>>();
   let overlap=words.iter().filter(|w|role_tokens.iter().any(|source|source.as_str()==Some(**w))).count();
-  if words.is_empty()||overlap==0{return Ok(None);}
+  if words.is_empty()||overlap==0{return None;}
   native_role=Some(json!({"sourceRoleTokens":role_tokens,"objectiveRoleTokens":words,"matchedTokens":overlap,"roleTokenCount":words.len(),"confirmedMeaningEstablished":false}));
   (cs,ce,re,j)
  };
  let mut j=at;if w.get(j).is_some_and(|t|matches!(t.word.as_str(),"must"|"should"|"shall")){j+=1;}
- if !w.get(j).is_some_and(|t|matches!(t.word.as_str(),"return"|"returns"))||j+2!=result_end{return Ok(None);}
- let Some(expected)=literal(&w[j+1])else{return Ok(None);};
+ if !w.get(j).is_some_and(|t|matches!(t.word.as_str(),"return"|"returns"))||j+2!=result_end{return None;}
+ let expected=literal(&w[j+1])?;
+ Some(SourceScope{condition_start,condition_end,expected,native_role})
+}
+pub(super) fn role_score(role:&Value)->(u64,u64){
+ if role.is_null(){(1_000_001,0)}else{let matched=role["matchedTokens"].as_u64().unwrap_or(0);let total=role["roleTokenCount"].as_u64().unwrap_or(1).max(1);(matched.saturating_mul(1_000_000)/total,matched)}
+}
+/// An exact lexical upper bound for this source role, before a typed
+/// condition can refine or reject it. It cannot create a contract.
+pub(super) fn role_upper_bounds(objective:&str,entry:&Value)->Result<Vec<Value>,String>{
+ let symbol=entry["symbol"].as_str().ok_or("E_SOURCE: original probe entry symbol")?.to_lowercase();let mut out=vec![];
+ for(a,b)in clause_spans(objective){
+  let mut w=tokens(&objective[a..b]);for t in &mut w{t.start+=a;t.end+=a;}
+  if let Some(scope)=source_scope(&w,&symbol,entry,objective){
+   let span=json!([w[0].start,w.last().unwrap().end]);let score=role_score(&scope.native_role.unwrap_or(Value::Null));
+   out.push(json!({"sourceSpan":span,"score":[score.0,score.1]}));
+  }
+ }Ok(out)
+}
+fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Value,original:&str)->Result<Option<Value>,String>{
+ let mut w=tokens(clause);for t in &mut w{t.start+=offset;t.end+=offset;}
+ let Some(SourceScope{condition_start,condition_end,expected,native_role})=source_scope(&w,symbol,entry,original)else{return Ok(None);};
  let mut conditions=vec![];let mut begin=condition_start;
  for i in condition_start..condition_end{if w[i].word=="and"{let Some(c)=parse_condition(&w,begin,i,projection)else{return Ok(None);};conditions.push(c);begin=i+1;}}
  let Some(c)=parse_condition(&w,begin,condition_end,projection)else{return Ok(None);};conditions.push(c);

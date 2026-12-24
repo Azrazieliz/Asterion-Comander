@@ -6,6 +6,8 @@
   "finalRequirementsQualified": 0,
   "frontierParityClaimed": false,
   "generalIntelligenceQualified": false,
+  "latestCompactSourceAutodiscoveryTestedSourceCommit": "5509081fc70404e18dadd556f993bf861fddff21",
+  "latestCompactSourceAutodiscoveryTestedSourceTree": "da326cb91b9c10428e908f787d8b93b1ff2fa6bd",
   "latestCompilerContinuationTestedHostCommit": "62d2693f577fa896cb076786d8a9b0b98d711243",
   "latestCompilerContinuationTestedHostTree": "75e37fbed6fb669d782ddcc7dc972e0729b051aa",
   "latestCompilerContinuationTestedNativeCommit": "aaa91307a124ff6a6b9ac5a5a2efe41ade8d4919",
@@ -97,6 +99,7 @@
     {
       "finalProductQualified": false,
       "id": "CI-003",
+      "latestCompactSourceAutodiscoveryWorkReference": "docs/control-compact-source-autodiscovery-work-assessment-20261224.json",
       "latestControlledCompositionalEntailmentReference": "docs/control-controlled-compositional-entailment-chat-work-assessment-20261224.json",
       "latestInferredDependencyBoundReference": "docs/control-inferred-optimal-dependency-bound-assessment-20261224.json",
       "latestNativeFeatureLearningReference": "docs/control-native-feature-learning-assessment-20261224.json",
@@ -119,6 +122,7 @@
     {
       "finalProductQualified": false,
       "id": "CI-004",
+      "latestCompactSourceAutodiscoveryWorkReference": "docs/control-compact-source-autodiscovery-work-assessment-20261224.json",
       "latestControlledCompositionalEntailmentReference": "docs/control-controlled-compositional-entailment-chat-work-assessment-20261224.json",
       "latestInverseSubplanPriorityReference": "docs/control-inverse-subplan-priority-assessment-20261224.json",
       "latestObservedProtocolLearningReference": "docs/control-native-protocol-learning-transfer-assessment-20261224.json",
@@ -139,6 +143,7 @@
     {
       "finalProductQualified": false,
       "id": "CI-005",
+      "latestCompactSourceAutodiscoveryWorkReference": "docs/control-compact-source-autodiscovery-work-assessment-20261224.json",
       "latestControlledCompositionalEntailmentReference": "docs/control-controlled-compositional-entailment-chat-work-assessment-20261224.json",
       "latestOriginalSentencePairLearningReference": "docs/control-original-sentence-pair-learning-assessment-20261224.json",
       "latestOwnSchedulerLearningReference": "docs/control-own-scheduler-active-learning-assessment-20261224.json",

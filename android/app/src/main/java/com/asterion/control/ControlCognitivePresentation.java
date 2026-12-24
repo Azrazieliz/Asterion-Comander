@@ -102,7 +102,19 @@ public final class ControlCognitivePresentation {
         return limitText(text,budget);
     }
     static String repositoryRepairPreview(JSONObject result,int budget){
-        if(result==null||!"asterion.control.repository-repair-workflow/1".equals(result.opt("schema")))return null;
+        if(result==null)return null;
+        if(("asterion.control.objective-source-repair/1".equals(result.opt("schema"))||"asterion.control.source-autodiscovered-repair/1".equals(result.opt("schema")))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))){
+            JSONObject discovery=result.optJSONObject("entryDiscovery"),candidate=result.optJSONObject("candidate");
+            String state=result.optString("state"),lead;
+            if("objective-derived-isolated-repair-proposed".equals(state)&&candidate!=null&&Boolean.FALSE.equals(result.opt("originalSnapshotModified")))
+                lead="Proposed isolated source correction: "+candidate.optString("sourcePath","original source")+". The generated objective cases are not independent validation.";
+            else if("source-entry-discovery-unresolved".equals(state))lead="The original objective did not establish an unambiguous source function. No source was changed.";
+            else if("objective-repair-not-supported".equals(state))lead="No contradiction was observed in the covered explicit original conditions. Complete intended behavior has not been established.";
+            else lead="No independently established source repair is available yet.";
+            if(discovery!=null){JSONArray entries=discovery.optJSONArray("selectedEntries");lead+=" Native source discovery examined "+discovery.optInt("admittedTypedEntries")+" typed entries and selected "+(entries==null?0:entries.length())+" from the original objective.";}
+            return limitText(lead+" No original files were published.",budget);
+        }
+        if(!"asterion.control.repository-repair-workflow/1".equals(result.opt("schema")))return null;
         String state=result.optString("state"),lead;
         JSONObject detail=result.optJSONObject("detail"),proposal=result.optJSONObject("proposal"),patch=proposal==null?null:proposal.optJSONObject("patch");
         if("repository-revision-assessed".equals(state)&&detail!=null&&Boolean.TRUE.equals(detail.opt("declaredCasesPassed")))
