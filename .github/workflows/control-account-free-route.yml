@@ -55,8 +55,11 @@ jobs:
             adb install -r android/tor-egress/build/outputs/apk/debug/tor-egress-debug.apk
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
             adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-            adb shell am instrument -w com.asterion.control.test/com.asterion.control.AccountFreeRouteProbe | tee evidence/account-free-route/instrumentation.txt
-            adb shell run-as com.asterion.control cat files/account-free-route-result.json > evidence/account-free-route/result.json
+            adb logcat -c
+            adb shell am instrument -w com.asterion.control.test/com.asterion.control.AccountFreeRouteProbe | tee evidence/account-free-route/instrumentation.txt || true
+            adb logcat -d -v threadtime > evidence/account-free-route/logcat.txt || true
+            adb logcat -d -b crash -v threadtime | tee evidence/account-free-route/crash.txt || true
+            adb shell run-as com.asterion.control cat files/account-free-route-result.json > evidence/account-free-route/result.json || true
             cat evidence/account-free-route/result.json
             python -c 'import json; d=json.load(open("evidence/account-free-route/result.json")); assert d["status"]=="public_ip_replacement_verified",d'
       - uses: actions/upload-artifact@v4
