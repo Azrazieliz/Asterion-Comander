@@ -1,0 +1,419 @@
+{
+  "actualExistingOriginalProbeRegressionPassed": 1,
+  "actualFocusedNativeTestsPassed": 2,
+  "actualIndependentHostCompilerAndDriver": {
+    "nativeCandidate": {
+      "checks": 32,
+      "compiled": true,
+      "executed": true,
+      "failures": 0,
+      "sourcePins": {
+        "admission/ReservationBoundary.java": "30a3f0285d472b3dffe4098dcafbf424862542f569dbc5e50e7e7a392981f3f8",
+        "service/ReservationDispatch.java": "3f0d16346ed357671dfb609a1fff6d1640e1851e727eee51aa14bdfd2deeeae3",
+        "support/ReservationArchive.java": "fdf94055f41ca36fa70a528e9a99b090e41f80bb6db8b0c2d157f430cdc54c8a",
+        "support/ReservationAudit.java": "15ce68553f15c8744272635ee463086546c5d5901df78c0007e405865ca643f2",
+        "support/ReservationCache.java": "15d90db8c7aa659562b678678d579e94ac0ffb2a54b42efd21045353eb9e4935",
+        "support/ReservationDisplay.java": "ff4fd09fc662943ce28992cacac8249e478744fed308a599437a9836ffb6a378",
+        "support/ReservationExport.java": "1d70eb7437494440cbce1c35f9d6e579f2c4ee11fb3cdd5f9976383ec0fe5304",
+        "support/ReservationHistory.java": "1f6ea47b59910bf30ddf7983049f14c2415788562c0e73da27108281e63e2ba7",
+        "support/ReservationLabels.java": "4b33e71c0963542dd1efa00cb5671ebf89e08ba0bc5d48badebfd21127ab6db1",
+        "support/ReservationLocal.java": "be3c24ec6842008dc8ba1f1bdd513c6c2bfdd4b239de51e0782a756e12e6910a",
+        "support/ReservationPreview.java": "8c8d254ab3fdbe738640bb819856df3e296e6f744647394355b7c7085bb1253c",
+        "support/ReservationReport.java": "9fe4cf7657ef1ddde770fb92a6277d20aaf2eb53b5b75c29a717151fd4a58b6d",
+        "support/ReservationStatistics.java": "b1e092b336631e8b559c166129797374ff89ef04babea800bd65005a9b6b95eb",
+        "support/ReservationTrace.java": "3da8423bffe0b4d01a285b9a316218df3531bd488cf9701a595a66861a2f1ddd",
+        "ui/ReservationLabel.java": "4c74c404be52c792aaea2d6d0844e8bb0e9cadfd1730d8ef9985b4cabddcc9d9"
+      }
+    },
+    "original": {
+      "checks": 32,
+      "compiled": true,
+      "executed": true,
+      "failures": 18,
+      "sourcePins": {
+        "admission/ReservationBoundary.java": "e676e7d3c4ad067c879b32f8d4aeecfca5c249beb7dd40928c11f6531a29a8bd",
+        "service/ReservationDispatch.java": "3f0d16346ed357671dfb609a1fff6d1640e1851e727eee51aa14bdfd2deeeae3",
+        "support/ReservationArchive.java": "fdf94055f41ca36fa70a528e9a99b090e41f80bb6db8b0c2d157f430cdc54c8a",
+        "support/ReservationAudit.java": "15ce68553f15c8744272635ee463086546c5d5901df78c0007e405865ca643f2",
+        "support/ReservationCache.java": "15d90db8c7aa659562b678678d579e94ac0ffb2a54b42efd21045353eb9e4935",
+        "support/ReservationDisplay.java": "ff4fd09fc662943ce28992cacac8249e478744fed308a599437a9836ffb6a378",
+        "support/ReservationExport.java": "1d70eb7437494440cbce1c35f9d6e579f2c4ee11fb3cdd5f9976383ec0fe5304",
+        "support/ReservationHistory.java": "1f6ea47b59910bf30ddf7983049f14c2415788562c0e73da27108281e63e2ba7",
+        "support/ReservationLabels.java": "4b33e71c0963542dd1efa00cb5671ebf89e08ba0bc5d48badebfd21127ab6db1",
+        "support/ReservationLocal.java": "be3c24ec6842008dc8ba1f1bdd513c6c2bfdd4b239de51e0782a756e12e6910a",
+        "support/ReservationPreview.java": "8c8d254ab3fdbe738640bb819856df3e296e6f744647394355b7c7085bb1253c",
+        "support/ReservationReport.java": "9fe4cf7657ef1ddde770fb92a6277d20aaf2eb53b5b75c29a717151fd4a58b6d",
+        "support/ReservationStatistics.java": "b1e092b336631e8b559c166129797374ff89ef04babea800bd65005a9b6b95eb",
+        "support/ReservationTrace.java": "3da8423bffe0b4d01a285b9a316218df3531bd488cf9701a595a66861a2f1ddd",
+        "ui/ReservationLabel.java": "4c74c404be52c792aaea2d6d0844e8bb0e9cadfd1730d8ef9985b4cabddcc9d9"
+      }
+    }
+  },
+  "actualNativeCliJniSourceIdentityVerified": true,
+  "actualOriginalControlSourceSha256": "1b40a09c883d213a17f55b165812a9fc0b4f3848a5ada2b5c38a732fef14e02c",
+  "actualOriginalControlVoiceSourceReadOnly": {
+    "actualNativeOriginalObservations": 34,
+    "actualOriginalObjectiveContradictions": 0,
+    "actualOriginalObjectiveCoveredCases": 2,
+    "admittedTypedEntries": 8,
+    "ambiguousSourceSpans": [],
+    "candidate": null,
+    "entryStatuses": {
+      "no-explicit-typed-objective-binding": 4,
+      "original-linkage-unavailable": 3,
+      "source-role-candidate": 1
+    },
+    "independentSourceEvaluationEstablished": false,
+    "indexedSourceUnits": 1,
+    "ownerSuppliedEntryPoints": false,
+    "processQuanta": 13,
+    "reason": "no original source contradiction to a covered explicit condition",
+    "selectedEdits": null,
+    "selectedEntries": [
+      {
+        "discoveredSourceRoleTokens": [
+          "asterion",
+          "com",
+          "control",
+          "java",
+          "playing",
+          "policy",
+          "speaker",
+          "transport",
+          "voice"
+        ],
+        "language": "java",
+        "parameterTypes": [
+          "String",
+          "boolean",
+          "boolean"
+        ],
+        "path": "com/asterion/control/VoiceTransportPolicy.java",
+        "symbol": "speakerPlaying",
+        "type": "com.asterion.control.VoiceTransportPolicy"
+      }
+    ],
+    "sourceIndexDigest": "ec743a7d6ed0a75d05869365f0ddec6e19f233a5663e2da24272eaa3072c1fba",
+    "state": "objective-repair-not-supported",
+    "unadmittedFunctionDeclarations": 10
+  },
+  "ambiguity": {
+    "actualNativeOriginalObservations": null,
+    "actualOriginalObjectiveContradictions": null,
+    "actualOriginalObjectiveCoveredCases": null,
+    "admittedTypedEntries": 52,
+    "ambiguousSourceSpans": [
+      {
+        "candidateEntries": [
+          {
+            "discoveredSourceRoleTokens": [
+              "admission",
+              "admit",
+              "boundary",
+              "can",
+              "java",
+              "reservation"
+            ],
+            "language": "java",
+            "parameterTypes": [
+              "boolean",
+              "boolean",
+              "boolean"
+            ],
+            "path": "admission/ReservationBoundary.java",
+            "symbol": "canAdmit",
+            "type": "admission.ReservationBoundary"
+          },
+          {
+            "discoveredSourceRoleTokens": [
+              "admit",
+              "boundary",
+              "can",
+              "contract2",
+              "java",
+              "reservation"
+            ],
+            "language": "java",
+            "parameterTypes": [
+              "boolean",
+              "boolean",
+              "boolean"
+            ],
+            "path": "contract2/ReservationBoundary.java",
+            "symbol": "canAdmit",
+            "type": "contract2.ReservationBoundary"
+          }
+        ],
+        "reason": "indistinguishable source-role and typed condition binding",
+        "sourceSpan": "[0,62]"
+      },
+      {
+        "candidateEntries": [
+          {
+            "discoveredSourceRoleTokens": [
+              "admission",
+              "admit",
+              "boundary",
+              "can",
+              "java",
+              "reservation"
+            ],
+            "language": "java",
+            "parameterTypes": [
+              "boolean",
+              "boolean",
+              "boolean"
+            ],
+            "path": "admission/ReservationBoundary.java",
+            "symbol": "canAdmit",
+            "type": "admission.ReservationBoundary"
+          },
+          {
+            "discoveredSourceRoleTokens": [
+              "admit",
+              "boundary",
+              "can",
+              "contract2",
+              "java",
+              "reservation"
+            ],
+            "language": "java",
+            "parameterTypes": [
+              "boolean",
+              "boolean",
+              "boolean"
+            ],
+            "path": "contract2/ReservationBoundary.java",
+            "symbol": "canAdmit",
+            "type": "contract2.ReservationBoundary"
+          }
+        ],
+        "reason": "indistinguishable source-role and typed condition binding",
+        "sourceSpan": "[132,198]"
+      },
+      {
+        "candidateEntries": [
+          {
+            "discoveredSourceRoleTokens": [
+              "admission",
+              "admit",
+              "boundary",
+              "can",
+              "java",
+              "reservation"
+            ],
+            "language": "java",
+            "parameterTypes": [
+              "boolean",
+              "boolean",
+              "boolean"
+            ],
+            "path": "admission/ReservationBoundary.java",
+            "symbol": "canAdmit",
+            "type": "admission.ReservationBoundary"
+          },
+          {
+            "discoveredSourceRoleTokens": [
+              "admit",
+              "boundary",
+              "can",
+              "contract2",
+              "java",
+              "reservation"
+            ],
+            "language": "java",
+            "parameterTypes": [
+              "boolean",
+              "boolean",
+              "boolean"
+            ],
+            "path": "contract2/ReservationBoundary.java",
+            "symbol": "canAdmit",
+            "type": "contract2.ReservationBoundary"
+          }
+        ],
+        "reason": "indistinguishable source-role and typed condition binding",
+        "sourceSpan": "[200,302]"
+      },
+      {
+        "candidateEntries": [
+          {
+            "discoveredSourceRoleTokens": [
+              "admission",
+              "admit",
+              "boundary",
+              "can",
+              "java",
+              "reservation"
+            ],
+            "language": "java",
+            "parameterTypes": [
+              "boolean",
+              "boolean",
+              "boolean"
+            ],
+            "path": "admission/ReservationBoundary.java",
+            "symbol": "canAdmit",
+            "type": "admission.ReservationBoundary"
+          },
+          {
+            "discoveredSourceRoleTokens": [
+              "admit",
+              "boundary",
+              "can",
+              "contract2",
+              "java",
+              "reservation"
+            ],
+            "language": "java",
+            "parameterTypes": [
+              "boolean",
+              "boolean",
+              "boolean"
+            ],
+            "path": "contract2/ReservationBoundary.java",
+            "symbol": "canAdmit",
+            "type": "contract2.ReservationBoundary"
+          }
+        ],
+        "reason": "indistinguishable source-role and typed condition binding",
+        "sourceSpan": "[64,130]"
+      }
+    ],
+    "candidate": null,
+    "entryStatuses": {
+      "no-explicit-typed-objective-binding": 2,
+      "source-role-candidate": 50
+    },
+    "independentSourceEvaluationEstablished": false,
+    "indexedSourceUnits": 16,
+    "ownerSuppliedEntryPoints": false,
+    "processQuanta": 54,
+    "reason": "Multiple original source entries have equally supported objective role bindings.",
+    "selectedEdits": null,
+    "selectedEntries": [],
+    "sourceIndexDigest": "8dc92aa884d729716cee03be0397028bf755dd9f699571eb33834b649e74a5d1",
+    "state": "source-entry-discovery-unresolved",
+    "unadmittedFunctionDeclarations": 0
+  },
+  "androidDeviceExecuted": false,
+  "controlInferred": "Typed original source entry role and closure without supplied entry descriptors, source-original probes, two selected connected AST repairs and exact replacement source.",
+  "detailedOriginalAssessmentSha256": "a4d45e2532876c561ad8f955b063756dc5667f7566568c096b8b2c77ed5016e4",
+  "developmentImplemented": "Source role token extraction, index/link/projection ranking, ambiguity detection, original-objective grammar composition; the known-defect Java fixture and independent driver are development-authored.",
+  "evaluationScope": "Independent Java driver was not provided to native candidate construction. Finite Boolean domain overlaps generated native observations, and driver exercises actual callers. Original Control voice source was read-only; only two covered observations and no contradiction; not comprehensive conformance.",
+  "finalProductQualified": false,
+  "frozenIndependentObjectiveAndDriverCommit": "c21214fa46668b6b83ec8b98378c98b23e75c503",
+  "generalEngineeringQualified": false,
+  "independentDriverSha256": "9888e9b91228eeddf7937f37bf7242cfd2d2cdfd5d405ce982c3af5ef9a31e08",
+  "nativeFixture": {
+    "actualNativeOriginalObservations": 7,
+    "actualOriginalObjectiveContradictions": 9,
+    "actualOriginalObjectiveCoveredCases": 12,
+    "admittedTypedEntries": 51,
+    "ambiguousSourceSpans": [],
+    "candidate": {
+      "afterSha256": "30a3f0285d472b3dffe4098dcafbf424862542f569dbc5e50e7e7a392981f3f8",
+      "beforeSha256": "e676e7d3c4ad067c879b32f8d4aeecfca5c249beb7dd40928c11f6531a29a8bd",
+      "entry": "canAdmit",
+      "generalJavaEngineeringQualified": false,
+      "helperInsertion": null,
+      "importsAdded": false,
+      "language": "java",
+      "nativeAuthoredSource": true,
+      "patch": {
+        "after": "{\n      final boolean aaaaaaaaaasterionValue1 = open;\n      final boolean aaaaaaaaaasterionValue2 = verified;\n      final boolean aaaaaaaaaasterionValue3 = capacity;\n      return ((aaaaaaaaaasterionValue1 && aaaaaaaaaasterionValue2) && aaaaaaaaaasterionValue3);\n  }",
+        "before": "{\n    return open || verified || capacity;\n  }",
+        "endByte": 189,
+        "startByte": 143
+      },
+      "programDigest": "91cf8705ce20a77ebbc5074227c707613c18fa4deb2518c43c03a1c9734c8812",
+      "publicationAuthorized": false,
+      "replacementSource": "package admission;\npublic final class ReservationBoundary {\n  public static boolean canAdmit(boolean open, boolean verified, boolean capacity) {\n      final boolean aaaaaaaaaasterionValue1 = open;\n      final boolean aaaaaaaaaasterionValue2 = verified;\n      final boolean aaaaaaaaaasterionValue3 = capacity;\n      return ((aaaaaaaaaasterionValue1 && aaaaaaaaaasterionValue2) && aaaaaaaaaasterionValue3);\n  }\n}\n",
+      "retainedSignature": {
+        "parameters": [
+          {
+            "name": "open",
+            "type": "boolean"
+          },
+          {
+            "name": "verified",
+            "type": "boolean"
+          },
+          {
+            "name": "capacity",
+            "type": "boolean"
+          }
+        ],
+        "returnType": "boolean",
+        "symbol": "canAdmit",
+        "type": "admission.ReservationBoundary"
+      },
+      "sourcePath": "admission/ReservationBoundary.java",
+      "state": "source-proposed",
+      "verificationRequired": [
+        "relink exact revised source with the original Java pure value frontend",
+        "independent behavioral replay",
+        "original downstream source retention"
+      ],
+      "written": false
+    },
+    "entryStatuses": {
+      "no-explicit-typed-objective-binding": 2,
+      "source-role-candidate": 49
+    },
+    "independentSourceEvaluationEstablished": false,
+    "indexedSourceUnits": 15,
+    "ownerSuppliedEntryPoints": false,
+    "processQuanta": 101,
+    "reason": null,
+    "selectedEdits": [
+      {
+        "after": "and",
+        "before": "or",
+        "field": "op",
+        "path": "/functions/java_5903e9248f9c147660683e32b14610a69386ab2cbf0af451b18b4297fdef881c/body",
+        "resultType": "boolean",
+        "sourceNodeOperation": "or"
+      },
+      {
+        "after": "and",
+        "before": "or",
+        "field": "op",
+        "path": "/functions/java_5903e9248f9c147660683e32b14610a69386ab2cbf0af451b18b4297fdef881c/body/items/0",
+        "resultType": "boolean",
+        "sourceNodeOperation": "or"
+      }
+    ],
+    "selectedEntries": [
+      {
+        "discoveredSourceRoleTokens": [
+          "admission",
+          "admit",
+          "boundary",
+          "can",
+          "java",
+          "reservation"
+        ],
+        "language": "java",
+        "parameterTypes": [
+          "boolean",
+          "boolean",
+          "boolean"
+        ],
+        "path": "admission/ReservationBoundary.java",
+        "symbol": "canAdmit",
+        "type": "admission.ReservationBoundary"
+      }
+    ],
+    "sourceIndexDigest": "74c09e61fec6fa2921aa897d72aca08448c534e12db2b04312c95b1529acffbf",
+    "state": "objective-derived-isolated-repair-proposed",
+    "unadmittedFunctionDeclarations": 0
+  },
+  "originalFixtureDevelopmentAuthored": true,
+  "originalFixtureFiles": 15,
+  "originalFixtureFunctions": 51,
+  "remaining": "Pure source Java/Kotlin supported subset, lexical role overlap and explicit typed conditions only. General unfamiliar source diagnosis, external compiler feedback loops for arbitrary repositories, autonomous architecture invention and Android device execution not established.",
+  "schema": "asterion.control.source-autodiscovery-native-assessment/1",
+  "testedSourceCommit": "fa42d711fc6e3f71e3c620c0c93639d8268877fd",
+  "testedSourceTree": "c587af2146d1014e74ea7a7dc24d95ee969ee639"
+}

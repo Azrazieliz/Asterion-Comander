@@ -23,6 +23,7 @@ mod repository_contracts;
 mod repository_probes;
 mod repository_probe_objective;
 mod repository_objective_repair;
+mod repository_autodiscovery;
 mod mechanism_invention;
 mod lifecycle_invention;
 mod graph_recurrence_invention;
@@ -216,6 +217,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.repository.probe_behavior" => repository_probes::run(request,cancel),
         "cognition.engineering.repository.objective_repair" if request["priorCompilerCandidate"].is_object() => crate::reasoning::source::java_api_repair::continue_candidate(request,cancel),
         "cognition.engineering.repository.objective_repair" if request["compilerObservation"].is_object() => crate::reasoning::source::java_api_repair::propose(request,cancel),
+        "cognition.engineering.repository.objective_repair" if request.get("entries").is_none() => repository_autodiscovery::run(request,cancel),
         "cognition.engineering.repository.objective_repair" => repository_objective_repair::run(request,cancel),
         "cognition.engineering.mechanism.invent" | "cognition.engineering.mechanism.invent_from_source" => mechanism_invention::invent(request,cancel),
         "cognition.engineering.interface.invent" => interface_invention::invent(request,cancel),

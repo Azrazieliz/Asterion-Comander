@@ -83,13 +83,33 @@ pub(super) fn derive(objective:&str,entry:&Value,projection:&Value)->Result<Vec<
 fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Value,original:&str)->Result<Option<Value>,String>{
  let mut w=tokens(clause);for t in &mut w{t.start+=offset;t.end+=offset;}
  let Some(condition_word)=w.iter().position(|t|matches!(t.word.as_str(),"when"|"if"))else{return Ok(None);};
- let Some(at)=w.iter().position(|t|t.word==symbol)else{return Ok(None);};
- let (condition_start,condition_end,result_end)=if condition_word==0&&at>=3{
-  (1,if w.get(at-1).is_some_and(|t|t.word=="then"){at-1}else{at},w.len())
- }else if condition_word>at&&(at==0||w[..at].iter().all(|t|matches!(t.word.as_str(),"the"|"function"|"method"))){
-  (condition_word+1,w.len(),condition_word)
- }else{return Ok(None);};
- let mut j=at+1;if w.get(j).is_some_and(|t|matches!(t.word.as_str(),"must"|"should"|"shall")){j+=1;}
+ let direct=w.iter().position(|t|t.word==symbol);
+ let mut native_role=None;
+ let (condition_start,condition_end,result_end,at)=if let Some(at)=direct{
+  if condition_word==0&&at>=3{(1,if w.get(at-1).is_some_and(|t|t.word=="then"){at-1}else{at},w.len(),at+1)}
+  else if condition_word>at&&(at==0||w[..at].iter().all(|t|matches!(t.word.as_str(),"the"|"function"|"method"))){(condition_word+1,w.len(),condition_word,at+1)}
+  else{return Ok(None);}
+ }else{
+  // Entry-role candidates come from original indexed source declarations
+  // and paths, never from a rewritten user function-level instruction.
+  let Some(role_tokens)=entry["discoveredSourceRoleTokens"].as_array()else{return Ok(None);};
+  let Some(j)=w.iter().position(|t|matches!(t.word.as_str(),"must"|"should"|"shall"))else{return Ok(None);};
+  let (cs,ce,re,role)=if condition_word==0{
+   let separator=w[..j].iter().position(|t|t.word=="then").map(|i|(i,i+1)).or_else(||{
+    let span=original.get(w[condition_word].end..w[j].start)?;let comma=w[condition_word].end+span.rfind(',')?;
+    let role_start=w[..j].iter().position(|t|t.start>comma)?;
+    Some((role_start,role_start))
+   });
+   let Some((end,start))=separator else{return Ok(None);};
+   (1,end,w.len(),&w[start..j])
+  }else if condition_word>j{(condition_word+1,w.len(),condition_word,&w[..j])}else{return Ok(None);};
+  let words=role.iter().map(|t|t.word.as_str()).filter(|t|!matches!(*t,"the"|"a"|"an"|"function"|"method"|"result"|"decision")).collect::<BTreeSet<_>>();
+  let overlap=words.iter().filter(|w|role_tokens.iter().any(|source|source.as_str()==Some(**w))).count();
+  if words.is_empty()||overlap==0{return Ok(None);}
+  native_role=Some(json!({"sourceRoleTokens":role_tokens,"objectiveRoleTokens":words,"matchedTokens":overlap,"roleTokenCount":words.len(),"confirmedMeaningEstablished":false}));
+  (cs,ce,re,j)
+ };
+ let mut j=at;if w.get(j).is_some_and(|t|matches!(t.word.as_str(),"must"|"should"|"shall")){j+=1;}
  if !w.get(j).is_some_and(|t|matches!(t.word.as_str(),"return"|"returns"))||j+2!=result_end{return Ok(None);}
  let Some(expected)=literal(&w[j+1])else{return Ok(None);};
  let mut conditions=vec![];let mut begin=condition_start;
@@ -97,7 +117,8 @@ fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Valu
  let Some(c)=parse_condition(&w,begin,condition_end,projection)else{return Ok(None);};conditions.push(c);
  let a=w[0].start;let b=w.last().unwrap().end;let source=original.get(a..b).ok_or("E_SOURCE: conditional objective span")?;
  let root=asterion_store::persistence::hash(original.as_bytes());
- let body=json!({"sourceObjectiveSha256":root,"sourceSpan":[a,b],"originalRequirement":source,"entry":entry,"conditions":conditions,"expectedOutput":expected,"expectedOutputOrigin":"explicit original objective consequent","independentlyAuthoredTestCases":false});
+ let mut body=json!({"sourceObjectiveSha256":root,"sourceSpan":[a,b],"originalRequirement":source,"entry":entry,"conditions":conditions,"expectedOutput":expected,"expectedOutputOrigin":"explicit original objective consequent","independentlyAuthoredTestCases":false});
+ if let Some(role)=native_role{body["inferredSourceRole"]=role;}
  Ok(Some(json!({"id":digest("control.source.probe.objective.contract",&body)?,"contract":body})))
 }
 pub(super) fn covers(rule:&Value,input:&Value)->bool{
