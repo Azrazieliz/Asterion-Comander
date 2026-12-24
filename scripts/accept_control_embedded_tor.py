@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import time
+import re
+import ipaddress
 
 from accept_control_isolated_android_runtime import (
     EVIDENCE, adb, dump, find_by_scroll, launch_dashboard, locate,
@@ -42,6 +44,28 @@ def await_tor(seconds, evidence):
     raise TimeoutError("Embedded Tor did not verify an actual route within the acceptance window")
 
 
+TRACE="https://www.cloudflare.com/cdn-cgi/trace"
+def trace_on_screen(seconds=35):
+    deadline=time.monotonic()+seconds
+    while time.monotonic()<deadline:
+        values="\n".join(node.get("text","") for node in dump().iter("node"))
+        ip=re.search(r"(?:^|\n)ip=([a-fA-F0-9:.]+)(?:\s|$)",values)
+        country=re.search(r"(?:^|\n)loc=([A-Z]{2})(?:\s|$)",values)
+        if ip and country:
+            return {"ip":str(ipaddress.ip_address(ip[1])),"country":country[1]}
+        time.sleep(1)
+    raise RuntimeError("Independent public IP/country observation unavailable")
+
+def open_trace(label):
+    tap(label)
+    # Both address bars are newly opened. Use the actual native Go action.
+    adb("shell","input","text",TRACE)
+    if label=="HTTPS or v3 .onion address":
+        tap("Go")
+    else:
+        adb("shell","input","keyevent","66")
+    return trace_on_screen()
+
 def main():
     if adb("shell", "getprop", "ro.kernel.qemu").strip() != "1":
         raise RuntimeError("This Tor qualification is scoped to the disposable CI emulator")
@@ -53,13 +77,20 @@ def main():
         find_by_scroll("Asterion Browser")
         tap("Asterion Browser")
         wait_for_browser()
+        # Obtain direct baseline through Control's normal browser, then
+        # observe the same independent IP/country service through actual Tor.
+        evidence["direct_exit"]=open_trace("Address and search")
         tap("Browser menu")
-        find_by_scroll("Tor network")
-        tap("Tor network")
-        tap("Embedded Tor (restricted browsing)")
+        find_by_scroll("Hide IP · Tor")
+        tap("Hide IP · Tor")
+        tap("Private web through Tor (no setup, restricted browsing)")
         locate("HTTPS or v3 .onion address", attempts=12)
         await_tor(175, evidence)
         evidence["real_tor_route_verified"] = True
+        evidence["tor_exit"]=open_trace("HTTPS or v3 .onion address")
+        evidence["public_ip_replaced"]=evidence["direct_exit"]["ip"]!=evidence["tor_exit"]["ip"]
+        evidence["public_country_changed"]=evidence["direct_exit"]["country"]!=evidence["tor_exit"]["country"]
+        assert evidence["public_ip_replaced"], "Independent website did not observe a different IP"
         tap("Close Tor")
         wait_for_browser()
         locate("Address and search")
