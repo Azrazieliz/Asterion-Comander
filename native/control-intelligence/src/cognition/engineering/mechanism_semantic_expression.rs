@@ -89,7 +89,7 @@ pub(super) fn evaluate(expression:&Value,input:&Value)->Result<bool,String>{
  let semantic:Predicate=serde_json::from_value(expression.clone()).map_err(|e|format!("E_TYPE: original typed semantic expression: {e}"))?;semantic.holds(input)
 }
 pub(super) fn derive(original:&str,root:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
- let mut domain=None;let mut rules=vec![];let mut clauses=vec![];let mut start=0;
+ let mut domain=None;let mut rules=vec![];let mut cross=Vec::<Value>::new();let mut clauses=vec![];let mut start=0;
  let mut spans=original.char_indices().filter(|(_,c)|matches!(c,'.'|';'|'\n')).map(|(i,c)|(i,i+c.len_utf8())).collect::<Vec<_>>();spans.push((original.len(),original.len()));
  for (end,next) in spans{
   let text=&original[start..end];let begin=start;start=next;if text.trim().is_empty(){continue;}
@@ -99,6 +99,20 @@ pub(super) fn derive(original:&str,root:&str,memory:u64,cancel:&AtomicBool)->Res
    if domain.is_some(){return Ok(None);}
    let label=w[1..].iter().skip_while(|x|matches!(x.as_str(),"every"|"each"|"all"|"a"|"an"|"the")).take_while(|x|!matches!(x.as_str(),"a"|"an"|"allowed"|"from"|"to"|"with")).cloned().collect::<Vec<_>>().join(" ");
    if label.is_empty(){return Ok(None);}domain=Some(label);
+  }else if w.iter().any(|t|matches!(t.as_str(),"pair"|"pairs"|"conflicting"|"adjacent"|"connected"|"linked"))&&
+      w.iter().any(|t|t=="assigned")&&w.iter().any(|t|matches!(t.as_str(),"value"|"values")){
+   // Combine source-derived typed unary expressions with independently
+   // stated relationships between input members. No domain-specific
+   // application engine or special-case problem solver is inserted.
+   if w.iter().any(|t|matches!(t.as_str(),"when"|"if"|"unless"|"except"|"or")){return Ok(None);}
+   let relations=[("different","ne",w.iter().any(|t|matches!(t.as_str(),"different"|"distinct"))),
+                  ("same","eq",w.iter().any(|t|matches!(t.as_str(),"same"|"equal"))),
+                  ("before","lt",w.iter().any(|t|matches!(t.as_str(),"before"|"precedes"|"precede")))];
+   let offered=relations.into_iter().filter(|x|x.2).collect::<Vec<_>>();
+   let [(field,operator,_)]=offered.as_slice()else{return Ok(None);};
+   if cross.iter().any(|v|v["relationField"]==*field){return Ok(None);}
+   cross.push(json!({"quantifier":"all-input-relation-rows","relationField":field,"left":"left","right":"right",
+      "operator":operator,"sourceRequirement":requirement,"sourceRelationClause":source}));
   }else if matches!(w.first().map(String::as_str),Some("each"|"every"|"all")){
    let Some(at)=w.iter().position(|t|t=="when"||t=="if"||t=="satisfies")else{return Ok(None);};
    if !w[..at].iter().any(|t|matches!(t.as_str(),"valid"|"satisfy"|"satisfies"|"allowed"|"acceptable")){return Ok(None);}
@@ -128,9 +142,11 @@ pub(super) fn derive(original:&str,root:&str,memory:u64,cancel:&AtomicBool)->Res
  // on zero-background one-variable or pairwise perturbations.
  for i in 0..values.len()*names.len(){let row=names.iter().enumerate().map(|(j,n)|(n.clone(),json!(values[(i*(j+1)+j*j)%values.len()]))).collect();append(row)?;}
  let bytes=resident_bytes(&json!(samples))?.saturating_mul(2);if bytes>memory{return Err(format!("E_RESOURCE: inferred semantic expression inputs require {bytes} bytes"));}
- let requirement_ids=clauses.iter().filter(|r|{let w=tokens(r["source"]["text"].as_str().unwrap_or(""));w.first().is_some_and(|t|matches!(t.as_str(),"each"|"every"|"all"))}).map(|r|r["id"].clone()).collect::<Vec<_>>();
+ let requirement_ids=clauses.iter().filter(|r|{let w=tokens(r["source"]["text"].as_str().unwrap_or(""));w.first().is_some_and(|t|matches!(t.as_str(),"each"|"every"|"all"))&&w.iter().any(|t|matches!(t.as_str(),"when"|"if"|"satisfies"))}).map(|r|r["id"].clone()).collect::<Vec<_>>();
  let identity=json!({"sourceRoot":root,"sourceClauseIds":clauses.iter().map(|r|r["id"].clone()).collect::<Vec<_>>(),"expressionDigest":digest("control.mechanism.inferred-semantic-expression",&source_semantic)?,"entry":{"symbol":"native_inferred_expression","language":"original-objective"}});
- Ok(Some(json!({"schema":"asterion.control.constructive-relational-contract/1","complete":true,"fullOriginalObjectiveInterpreted":false,"scope":"integer relational mechanism inferred from original compound requirements; not a complete application","sourceClauses":clauses,"originalDomainLabel":domain,"domainMode":"explicit-domains",
- "mapping":{"variables":"variables","relationRows":bindings},"predicates":[{"quantifier":"owned-program-relation","relationField":field,"sourceRequirement":requirement_ids,"argumentBindings":bindings,"program":program,"inputProjection":projection,"sourceIdentity":identity,"assignedParameter":"assigned_value","originalSemanticExpression":source_semantic}],
+ let mut predicates=vec![json!({"quantifier":"owned-program-relation","relationField":field,"sourceRequirement":requirement_ids,"argumentBindings":bindings,"program":program,"inputProjection":projection,"sourceIdentity":identity,"assignedParameter":"assigned_value","originalSemanticExpression":source_semantic})];
+ predicates.extend(cross);
+ Ok(Some(json!({"schema":"asterion.control.constructive-relational-contract/1","complete":true,"fullOriginalObjectiveInterpreted":false,"scope":"composed integer expressions and member relationships derived from original requirements; not a complete application","sourceClauses":clauses,"originalDomainLabel":domain,"domainMode":"explicit-domains",
+ "mapping":{"variables":"variables","relationRows":bindings},"predicates":predicates,
  "assumptions":[{"proposal":"typed integer arithmetic and supplied row fields; one finite set of allowed assigned values per source member","originalRequirement":false}],"sourceInputSamples":samples,"originalAlgorithmProvidedByOwner":false,"sourcePredicateAcquiredNotInvented":false,"predicateDerivedFromOriginalObjective":true})))
 }

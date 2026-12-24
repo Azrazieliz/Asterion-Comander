@@ -58,7 +58,7 @@ fn derive(original:&str,root:&str)->Result<Value,String>{
     constraints.push(json!({"quantifier":"all-pairwise-distinct","sourceRequirement":row["id"]}));
    }used=true;
   }
-  if has(&w,"return")||has(&w,"report")||has(&w,"possible")||has(&w,"impossible")||has(&w,"valid")||has(&w,"none"){used=true;}
+  if w.first().is_some_and(|v|matches!(v.as_str(),"return"|"report")){used=true;}
   if !used{unresolved.push(row.clone());}
  }
  let Some(mode)=mode else{return Ok(json!({"complete":false,"sourceClauses":clauses,"reason":"no constructive finite domain was derived"}));};
@@ -249,6 +249,34 @@ fn source_result(state:&Value,memory:u64,held:u64)->Result<Value,String>{
   "originalSnapshotModified":false,"independentApplicationQualityEstablished":false,"generalEngineeringQualified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});
  let required=resident_bytes(&result)?.saturating_mul(2);if required>memory{return suspended(state,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(required)}));}Ok(result)
 }
+fn derive_original_contract(original:&str,root:&str,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
+ // Prefer complete typed semantics; the older finite-relation reader
+ // cannot silently discard a compound source predicate.
+ if let Some(contract)=super::mechanism_semantic_expression::derive(original,root,memory,cancel)?{return Ok(contract);}
+ let base=derive(original,root)?;
+ if original.split(|c:char|matches!(c,'.'|';'|'\n')).any(|clause|{
+  let t=words(clause);has(&t,"assigned")&&has(&t,"value")&&(has(&t,"when")||has(&t,"if"))
+ }){return Ok(json!({"complete":false,"reason":"original typed expression was not completely interpreted","sourceClauses":source_clauses(original,root)?}));}
+ Ok(base)
+}
+fn normalize_contract_samples(contract:&mut Value)->Result<(),String>{
+ if contract["sourcePredicateAcquiredNotInvented"]==true||contract["predicateDerivedFromOriginalObjective"]==true{
+  let samples=contract["sourceInputSamples"].take();
+  contract["sourceInputSamplesDigest"]=json!(digest("control.mechanism.source-input-samples",&samples)?);
+  contract["sourceInputSamplesCount"]=json!(samples.as_array().map_or(0,Vec::len));
+  contract.as_object_mut().unwrap().remove("sourceInputSamples");
+ }Ok(())
+}
+pub(super) fn conversational_contract(original:&str,root:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ let terms=words(original);
+ // Require an explicit constructive output, not merely a question about
+ // choosing a real-world item. The inferred mechanism has no host effects.
+ if !terms.first().is_some_and(|v|matches!(v.as_str(),"assign"|"allocate"|"arrange"|"order"|"schedule"|"choose"))||
+     !(has(&terms,"return")||has(&terms,"report")){return Ok(None);}
+ let mut contract=derive_original_contract(original,root,memory,cancel)?;
+ if contract["complete"]!=true{return Ok(None);}
+ normalize_contract_samples(&mut contract)?;Ok(Some(contract))
+}
 pub(super) fn invent(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  if q["operation"]=="cognition.engineering.mechanism.invent"&&super::replica_invention::recognizes(q)?{return super::replica_invention::invent(q,cancel);}
  if q["operation"]=="cognition.engineering.mechanism.invent"&&super::index_invention::recognizes(q)?{return super::index_invention::invent(q,cancel);}
@@ -259,13 +287,12 @@ pub(super) fn invent(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   let s=&cursor["state"];if cursor["digest"]!=digest("control.mechanism.invention.cursor",s)?||s["inputDigest"]!=identity{return Err("E_REVISION: original mechanism objective or cursor changed".into());}s.clone()
  }else{
   let mut contract=if q["operation"]=="cognition.engineering.mechanism.invent_from_source"{super::mechanism_owned_predicate::derive(q,memory,cancel)?}else{
-   let base=derive(&original,&source)?;
-   if base["complete"]==true{base}else{super::mechanism_semantic_expression::derive(&original,&source,memory,cancel)?.unwrap_or(base)}
+   derive_original_contract(&original,&source,memory,cancel)?
   };
   if contract["complete"]!=true{return Ok(json!({"schema":"asterion.control.mechanism-invention/1","state":"mechanism-contract-unresolved","contract":contract,"generalEngineeringQualified":false,"publicationAuthorized":false}));}
   let scenarios=if contract["sourcePredicateAcquiredNotInvented"]==true||contract["predicateDerivedFromOriginalObjective"]==true{
     let rows=super::mechanism_owned_predicate::prospective(&contract,cancel)?;
-    let samples=contract["sourceInputSamples"].take();contract["sourceInputSamplesDigest"]=json!(digest("control.mechanism.source-input-samples",&samples)?);contract["sourceInputSamplesCount"]=json!(samples.as_array().map_or(0,Vec::len));contract.as_object_mut().unwrap().remove("sourceInputSamples");rows
+    normalize_contract_samples(&mut contract)?;rows
   }else{prospective(&contract,cancel)?};
   let programs=json!([{"strategy":"constraint-propagating","propagation":true},{"strategy":"complete-enumerative","propagation":false}]);
   json!({"schema":"asterion.control.mechanism-invention-cursor/1","inputDigest":identity,"objective":original,"sourceRoot":source,"contract":contract,"scenarios":scenarios,"candidates":programs,

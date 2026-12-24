@@ -97,7 +97,20 @@ pub(super) fn prospective(contract:&Value,cancel:&AtomicBool)->Result<Vec<Value>
    variables.push(json!({"id":id,"domain":domain}));
   }
   if ordinal==6{rows[0]["id"]=json!("unbound-source-variable");}
-  let problem=json!({"variables":variables,(field):rows});
+  let mut problem=json!({"variables":variables,(field):rows});
+  // Generate interacting source-expression and cross-member scenarios.
+  // They deliberately include constrained/unconstrained, competing,
+  // cyclic, self-referential, and chain-shaped relationship observations.
+  for (j,p) in contract["predicates"].as_array().unwrap().iter().skip(1).enumerate(){
+   if p["quantifier"]!="all-input-relation-rows"{return Err("E_SOURCE: unsupported composed original relation".into());}
+   let other=p["relationField"].as_str().ok_or("E_SOURCE: composed relation field")?;
+   let ids=problem["variables"].as_array().unwrap().iter().map(|v|v["id"].clone()).collect::<Vec<_>>();
+   let edge=|a:usize,b:usize|json!({"left":ids[a],"right":ids[b]});
+   let relations=if ordinal==0{vec![]}else if ordinal==7{vec![edge(0,0)]}else if ordinal==4{vec![json!({"left":ids[0],"right":"unbound-source-variable"})]}
+       else if ordinal>=8{(0..count-1).filter(|i|(i+j+ordinal)%2==0||j==0).map(|i|if j%2==0{edge(i,i+1)}else{edge(i+1,i)}).collect()}
+       else if ordinal==2{vec![edge(0,1),edge(1,0)]}else{vec![edge(j%2,(j+1)%2)]};
+   problem[other]=json!(relations);
+  }
   let expected=super::mechanism_invention::oracle(contract,&problem,cancel)?;
   result.push(json!({"id":digest("control.mechanism.owned-predicate-case",&json!({"source":predicate["sourceIdentity"],"ordinal":ordinal,"problem":problem}))?,"input":problem,"expectedSatisfiable":expected,"partition":if matches!(ordinal,0|1|2|3){"fit"}else if matches!(ordinal,4|5|8){"candidate-selection"}else{"final-evaluation"},"origin":if predicate.get("originalSemanticExpression").is_some(){"automatically derived original typed expression input cases assessed by separate semantic evaluator; not independently authored original intent"}else{"automatically composed actual source-observed typed predicate inputs; not independently authored original intent"},"independentlyAuthored":false}));
  }

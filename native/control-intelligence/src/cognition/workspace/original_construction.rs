@@ -71,7 +71,7 @@ fn retarget(s:&mut Interaction,catalog:&Value,cancel:&AtomicBool)->Result<bool,S
  s.phase="done".into();s.blocker=Value::Null;s.pending=None;
  experience(s,"engineering.original-program-retarget",targets.len()as u64,Some(true),Value::Null);Ok(true)
 }
-pub(super) fn begin(s:&mut Interaction,cancel:&AtomicBool)->Result<bool,String>{
+pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
     if cancel.load(std::sync::atomic::Ordering::Acquire)||!s.objective_analysis_authorized||!s.meaning.is_null()||
         !s.source.strip_prefix("utterance:").or_else(||s.source.strip_prefix("transient:")).is_some_and(|id|id.len()==64&&id.bytes().all(|c|c.is_ascii_hexdigit())){return Ok(false);}
     let catalog=projects(s)?;
@@ -79,7 +79,7 @@ pub(super) fn begin(s:&mut Interaction,cancel:&AtomicBool)->Result<bool,String>{
     let record=&s.discourse[ACQUISITION];
     let grammar=if record.is_object()&&record["digest"]==digest("control.conversation.original-construction-acquisition",&record["body"])?{&record["body"]["grammar"]}else{&Value::Null};
     let conditional=if grammar.is_object()&&catalog.as_array().is_some_and(|v|v.len()>=2){crate::cognition::engineering::probe_conditional_project(&s.text,&s.source,&catalog,grammar)?}else{None};
-    let probe=if let Some(contract)=conditional{json!({"operation":"cognition.engineering.mechanism.conditional_project","contract":contract})}else{let Some(probe)=crate::cognition::engineering::probe_original_construction(&s.text,&s.source)?else{return Ok(false);};probe};
+    let probe=if let Some(contract)=conditional{json!({"operation":"cognition.engineering.mechanism.conditional_project","contract":contract})}else{let Some(probe)=crate::cognition::engineering::probe_original_construction(&s.text,&s.source,grant["memoryBytes"].as_u64().unwrap_or(64<<20),cancel)?else{return Ok(false);};probe};
     s.meaning=json!({"act":"construct-original-native-mechanism","utteranceSource":s.source,"originalObjectiveSha256":asterion_store::persistence::hash(s.text.as_bytes()),"contractDigest":digest("control.conversation.original-construction-contract",&probe["contract"])?});
     s.answers=json!({"status":"original-native-construction-admitted","contract":probe["contract"],"operation":probe["operation"],"publicationAuthorized":false,"externalEffectsAuthorized":false});
     s.responses.clear();s.response_meanings.clear();s.response_index=0;s.blocker=Value::Null;s.pending=None;
@@ -105,7 +105,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         crate::cognition::engineering::include_parent_memory(&mut s.blocker,held);return Ok(());
     }
     s.pending=None;s.blocker=Value::Null;
-    let known=matches!(result["state"].as_str(),Some("native-incremental-graph-source-proposed"|"native-lifecycle-source-proposed"|"native-indexed-catalog-source-proposed"|"native-replica-algebra-source-proposed"|"native-composite-mechanism-source-proposed"|"native-source-conditional-project-proposed"));
+    let known=matches!(result["state"].as_str(),Some("constraint-derived-mechanism-source-proposed"|"native-incremental-graph-source-proposed"|"native-lifecycle-source-proposed"|"native-indexed-catalog-source-proposed"|"native-replica-algebra-source-proposed"|"native-composite-mechanism-source-proposed"|"native-source-conditional-project-proposed"));
     let validated=known&&result["complete"]==true&&result["publicationAuthorized"]==false&&result["externalEffectsAuthorized"]==false&&
         result["originalObjective"]==s.text&&result["sourceRoot"]==s.source&&result["contract"]==s.answers["contract"]&&
         result["generatedFiles"].as_array().is_some_and(|rows|!rows.is_empty());

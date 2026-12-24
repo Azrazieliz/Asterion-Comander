@@ -1,0 +1,197 @@
+{
+  "schema": "asterion.control.mixed-source-constraint-invention-assessment/1",
+  "originalObjective": "Assign every laboratory instrument an allowed setting. Each assignment is valid when assigned value times gain plus offset is at most tolerance and assigned value is at least minimum. Each conflicting pair must have different assigned values. Each linked pair must have the same assigned value. Return a valid assignment or report that none exists.",
+  "actualOrdinaryNativeChat": true,
+  "originalSourceRoot": "utterance:d4f3872c39b7dc6e59e8015921623f6832c2b2beb2a280c4cc978caa22d3841e",
+  "mechanismDigest": "0e01947399c7db7bd681706e706d6839fd05168732283e3c1abd9092b5ebdc4a",
+  "derivedPredicateKinds": [
+    "owned-program-relation",
+    "all-input-relation-rows",
+    "all-input-relation-rows"
+  ],
+  "actualNativeFunctionsGenerated": 14,
+  "prospectiveCases": 10,
+  "selectedStrategy": {
+    "allCandidateCasesPassed": true,
+    "index": 0,
+    "observedCostDominance": false,
+    "programDigest": "6287c0c6440b1128c14244a3a6a3268306428cbd11c7b8446b13b02c894984a1",
+    "semanticFailureEstablished": false,
+    "strategy": "constraint-propagating",
+    "totalObservedSteps": 18523,
+    "worstObservedSteps": 8209
+  },
+  "acquiredGrammarProductions": 212,
+  "sourceArtifacts": [
+    {
+      "path": "mechanism.py",
+      "sha256": "5a7e72d3ea685b36de9bab7fb3231b271aa0456c8ec3a259b4c9fae7cabf5667",
+      "language": "python"
+    },
+    {
+      "path": "Mechanism0e01947399c7.java",
+      "sha256": "80917fb0989e729551ddda36fe73df408ba39e40b37641fd67eb332fd3a2ed92",
+      "language": "java"
+    }
+  ],
+  "actualIndependentHostCompilerAndExecution": {
+    "cases": [
+      {
+        "case": "mixed_12_members",
+        "variables": 12,
+        "differentRelations": 11,
+        "sameRelations": 3,
+        "originalOracleSatisfiable": true,
+        "actual": [
+          {
+            "language": "python",
+            "executed": true,
+            "validResult": true
+          },
+          {
+            "language": "java",
+            "executed": true,
+            "validResult": true
+          }
+        ]
+      },
+      {
+        "case": "mixed_24_members",
+        "variables": 24,
+        "differentRelations": 23,
+        "sameRelations": 18,
+        "originalOracleSatisfiable": true,
+        "actual": [
+          {
+            "language": "python",
+            "executed": true,
+            "validResult": true
+          },
+          {
+            "language": "java",
+            "executed": true,
+            "validResult": true
+          }
+        ]
+      },
+      {
+        "case": "contradictory_shared_identity",
+        "variables": 5,
+        "differentRelations": 1,
+        "sameRelations": 1,
+        "originalOracleSatisfiable": false,
+        "actual": [
+          {
+            "language": "python",
+            "executed": true,
+            "validResult": true
+          },
+          {
+            "language": "java",
+            "executed": true,
+            "validResult": true
+          }
+        ]
+      },
+      {
+        "case": "singleton_collision",
+        "variables": 5,
+        "differentRelations": 1,
+        "sameRelations": 0,
+        "originalOracleSatisfiable": false,
+        "actual": [
+          {
+            "language": "python",
+            "executed": true,
+            "validResult": true
+          },
+          {
+            "language": "java",
+            "executed": true,
+            "validResult": true
+          }
+        ]
+      },
+      {
+        "case": "unary_contradiction",
+        "variables": 4,
+        "differentRelations": 0,
+        "sameRelations": 0,
+        "originalOracleSatisfiable": false,
+        "actual": [
+          {
+            "language": "python",
+            "executed": true,
+            "validResult": true
+          },
+          {
+            "language": "java",
+            "executed": true,
+            "validResult": true
+          }
+        ]
+      },
+      {
+        "case": "negative_setting",
+        "variables": 4,
+        "differentRelations": 1,
+        "sameRelations": 1,
+        "originalOracleSatisfiable": true,
+        "actual": [
+          {
+            "language": "python",
+            "executed": true,
+            "validResult": true
+          },
+          {
+            "language": "java",
+            "executed": true,
+            "validResult": true
+          }
+        ]
+      },
+      {
+        "case": "invalid_reference",
+        "variables": 3,
+        "differentRelations": 1,
+        "sameRelations": 0,
+        "originalOracleSatisfiable": null,
+        "actual": [
+          {
+            "language": "python",
+            "executed": true,
+            "validResult": true
+          },
+          {
+            "language": "java",
+            "executed": true,
+            "validResult": true
+          }
+        ]
+      },
+      {
+        "case": "empty",
+        "variables": 0,
+        "differentRelations": 0,
+        "sameRelations": 0,
+        "originalOracleSatisfiable": true,
+        "actual": [
+          {
+            "language": "python",
+            "executed": true,
+            "validResult": true
+          },
+          {
+            "language": "java",
+            "executed": true,
+            "validResult": true
+          }
+        ]
+      }
+    ],
+    "actualHostExecutions": 16,
+    "sourceProgramGeneratedByNative": true,
+    "independentOracle": "separate direct declarative evaluation plus constrained assignment witness search"
+  },
+  "scope": "New mixed unary mathematical and cross-member relational constraints derive from one original objective and compose into a generic constraint-propagation/search mechanism selected by native prospective execution. Actual independent Java and Python checks on up to 24 participants and 41 constraints; invalid and contradictory cases verified. Reusable compiler implementation authored by development, original contract/program and prospective cases produced by Control. Not complete arbitrary application or device qualification."
+}

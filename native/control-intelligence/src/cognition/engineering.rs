@@ -110,7 +110,7 @@ pub(crate) fn program(body: Value, functions: &BTreeMap<String, Value>) -> Value
 pub(crate) fn source_target(language:&str)->Option<&'static str>{source_backends::canonical(language)}
 pub(crate) fn source_targets()->&'static [&'static str]{source_backends::TARGETS}
 pub(crate) fn probe_conditional_project(original:&str,root:&str,projects:&Value,grammar:&Value)->Result<Option<Value>,String>{conditional_project::probe(original,root,projects,grammar)}
-pub(crate) fn probe_original_construction(original:&str,root:&str)->Result<Option<Value>,String>{
+pub(crate) fn probe_original_construction(original:&str,root:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
  if let Some(contract)=mechanism_graph::probe(original,root)?{
   return Ok(Some(json!({"operation":"cognition.engineering.mechanism.compose","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));
  }
@@ -124,6 +124,9 @@ pub(crate) fn probe_original_construction(original:&str,root:&str)->Result<Optio
   return Ok(Some(json!({"operation":"cognition.engineering.mechanism.invent","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));
  }
  if let Some(contract)=lifecycle_invention::conversational_contract(original,root)?{
+  return Ok(Some(json!({"operation":"cognition.engineering.mechanism.invent","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));
+ }
+ if let Some(contract)=mechanism_invention::conversational_contract(original,root,memory,cancel)?{
   return Ok(Some(json!({"operation":"cognition.engineering.mechanism.invent","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));
  }
  Ok(None)
