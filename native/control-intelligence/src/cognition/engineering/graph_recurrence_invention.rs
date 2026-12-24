@@ -5,51 +5,57 @@
 use super::{digest,nonempty,resident_bytes};
 use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 fn words(s:&str)->Vec<String>{s.split(|c:char|!c.is_alphanumeric()&&c!='_'&&c!='-').filter(|s|!s.is_empty()).map(str::to_lowercase).collect()}
-fn scalar(s:&str)->Option<i64>{match s{"zero"=>Some(0),"one"=>Some(1),_=>s.parse().ok()}}
 fn clauses(s:&str,root:&str)->Result<Vec<Value>,String>{let mut out=vec![];let mut start=0;for(end,ch)in s.char_indices().chain(std::iter::once((s.len(),'\n'))){if matches!(ch,'.'|';'|'\n'){if start<end&&!s[start..end].trim().is_empty(){let evidence=json!({"sourceRoot":root,"span":[start,end],"text":&s[start..end]});out.push(json!({"id":digest("control.graph.recurrence.original-clause",&evidence)?,"source":evidence}));}start=end.saturating_add(ch.len_utf8());}}Ok(out)}
-fn derive(s:&str,root:&str)->Result<Value,String>{
- let rows=clauses(s,root)?;let mut entity=None;let mut local=None;let mut deps=None;let mut result=None;let mut math=None;let mut aggregate=None;let mut empty=None;let mut validate=false;let mut incremental=false;let mut durable=false;let mut unknown=vec![];
- for row in &rows{let w=words(row["source"]["text"].as_str().unwrap_or(""));let ww=w.iter().map(String::as_str).collect::<Vec<_>>();let mut used=false;
-  // Original typed record declaration: Each <entity> has <local> and <dependencies>.
-  if ww.len()==6&&ww[0]=="each"&&ww[2]=="has"&&ww[4]=="and"{
-   if entity.is_some(){return Ok(json!({"complete":false,"reason":"ambiguous original graph entity declaration"}));}
-   entity=Some(w[1].clone());local=Some(w[3].clone());deps=Some(w[5].clone());used=true;
-  }else if ww.len()==13&&ww[0]=="derive"&&ww[2]=="as"&&ww[6]=="of"&&ww[8]=="over"&&ww[10]=="with"&&ww[11]=="empty"{
-   // Derive <result> as <local> <operator> <aggregate> of <result> over <dependencies> with empty <integer>.
-   if result.is_some()||ww[1]!=ww[7]{return Ok(json!({"complete":false,"reason":"ambiguous or nonrecursive original result role"}));}
-   let op=match ww[4]{"plus"=>"add","minus"=>"sub","times"=>"mul",_=>""};
-   let agg=match ww[5]{"maximum"|"max"=>"maximum","minimum"|"min"=>"minimum","sum"=>"sum",_=>""};
-   if !op.is_empty()&&!agg.is_empty(){result=Some(w[1].clone());math=Some(op.to_owned());aggregate=Some(agg.to_owned());empty=scalar(ww[12]);used=true;}
-  }else if ww.first().is_some_and(|x|*x=="create"||*x=="construct"||*x=="build")&&ww.contains(&"dependency")&&ww.contains(&"graph"){used=true;}
-  else if ww.first()==Some(&"reject")&&ww.contains(&"unknown")&&ww.contains(&"cycles"){validate=true;used=true;}
-  else if ww.first()==Some(&"recompute")&&ww.contains(&"affected")&&ww.contains(&"updates"){incremental=true;used=true;}
-  else if ww.first()==Some(&"preserve")&&ww.contains(&"state")&&ww.contains(&"sessions"){durable=true;used=true;}
-  if !used{unknown.push(row.clone());}
- }
- let(Some(entity),Some(local),Some(deps),Some(result),Some(math),Some(aggregate),Some(empty))=(entity,local,deps,result,math,aggregate,empty)else{return Ok(json!({"complete":false,"reason":"original named dependency recurrence not established","sourceClauses":rows}));};
- // Bind recurrence field identities against their independent declaration,
- // not just matching the recurrence's operation vocabulary.
- let matching=rows.iter().any(|r|{let w=words(r["source"]["text"].as_str().unwrap_or(""));w.len()==13&&w[0]=="derive"&&w[3]==local&&w[9]==deps});
- if !matching||local==deps||result==local||result==deps||[&local,&deps,&result].iter().any(|v|v.as_str()=="id"){return Ok(json!({"complete":false,"reason":"original dependency and local value roles are inconsistent"}));}
- Ok(json!({"schema":"asterion.control.original-dependency-recurrence/1","complete":unknown.is_empty()&&validate&&incremental&&durable,"entity":entity,"localField":local,"dependencyField":deps,"resultField":result,"arithmetic":math,"aggregate":aggregate,"emptyAggregate":empty,"sourceClauses":rows,"unresolvedOriginalClauses":unknown,"originalGraphValidationRequested":validate,"incrementalRequested":incremental,"durableRequested":durable,"algorithmDerived":"topological dependency evaluation with reverse descendant invalidation","scopeAssumptions":["distinct string identities, exact signed integers, dependencies are a set","unknown references and cycles reject entire candidate transaction"],"fullOriginalObjectiveInterpreted":false}))
+fn graph_title(w:&[&str])->bool{
+ w.first().is_some_and(|x|matches!(*x,"create"|"construct"|"build"))&&w.ends_with(&["dependency","graph"])&&
+ w[1..w.len()-2].iter().all(|x|matches!(*x,"a"|"an"|"the"|"incremental"|"persistent"))
 }
-fn c(v:Value)->Value{json!({"op":"const","value":v})}fn v(name:&str)->Value{json!({"op":"var","name":name})}
-fn cmp(op:&str,a:Value,b:Value)->Value{json!({"op":"compare","operator":op,"args":[a,b]})}
-fn iff(a:Value,b:Value,d:Value)->Value{json!({"op":"if","condition":a,"then":b,"else":d})}
-fn integer(op:&str,a:Value,b:Value)->Value{json!({"op":"integer","operator":op,"args":[a,b]})}
+fn singular(word:&str)->String{if let Some(v)=word.strip_suffix("ies"){format!("{v}y")}else{word.strip_suffix('s').unwrap_or(word).to_owned()}}
+fn policy(w:&[&str],entity:&str,deps:&str)->Option<(bool,bool,bool)>{
+ let w=if w.first()==Some(&"only"){&w[1..]}else{w};
+ if w.len()==6&&w[0]=="reject"&&matches!(w[1],"unknown"|"missing")&&
+ (singular(w[2])==singular(deps)||w[2]=="dependency")&&w[3]=="references"&&w[4]=="and"&&w[5]=="cycles"{return Some((true,false,false));}
+ if matches!(w,["reject","unknown"|"missing","references","and","cycles"]|["reject","unknown"|"missing","references","and","cyclic","dependencies"]|["reject","unknown"|"missing","dependency","references","and","cyclic","dependencies"]){return Some((true,false,false));}
+ if w.len()==5&&matches!(w[0],"recompute"|"recalculate")&&w[1]=="affected"&&singular(w[2])==singular(entity)&&w[3]=="after"&&matches!(w[4],"updates"|"changes"){return Some((false,true,false));}
+ if w.len()==4&&matches!(w[0],"preserve"|"retain"|"persist")&&w[1]=="state"&&matches!(w[2],"between"|"across")&&matches!(w[3],"sessions"|"restarts"){return Some((false,false,true));}
+ None
+}
+fn policies(w:&[&str],entity:&str,deps:&str)->Option<(bool,bool,bool)>{
+ if let Some(p)=policy(w,entity,deps){return Some(p);}
+ for at in 1..w.len(){if w[at]=="and"{if let(Some(a),Some(b))=(policy(&w[..at],entity,deps),policy(&w[at+1..],entity,deps)){return Some((a.0||b.0,a.1||b.1,a.2||b.2));}}}None
+}
+fn derive(s:&str,root:&str)->Result<Value,String>{
+ let rows=clauses(s,root)?;let mut admitted=BTreeSet::new();let mut declaration=None;let mut empty=None;let mut recurrence=None;let mut validate=false;let mut incremental=false;let mut durable=false;
+ for (i,row) in rows.iter().enumerate(){if let Some(d)=super::graph_formula::declaration(row["source"]["text"].as_str().unwrap_or("")){
+  if declaration.replace(d).is_some(){return Ok(json!({"complete":false,"reason":"ambiguous original graph entity declaration","sourceClauses":rows}));}admitted.insert(i);
+ }}
+ let Some((entity,local,deps))=declaration else{return Ok(json!({"complete":false,"reason":"original named dependency declaration not established","sourceClauses":rows}));};
+ if local==deps||local=="id"||deps=="id"{return Ok(json!({"complete":false,"reason":"original graph roles are inconsistent","sourceClauses":rows}));}
+ for (i,row) in rows.iter().enumerate(){if admitted.contains(&i){continue;}if let Some(n)=super::graph_formula::separate_empty(row["source"]["text"].as_str().unwrap_or(""),&deps){
+  if empty.is_some_and(|v|v!=n){return Ok(json!({"complete":false,"reason":"conflicting original empty aggregates","sourceClauses":rows}));}empty=Some(n);admitted.insert(i);
+ }}
+ for (i,row) in rows.iter().enumerate(){if admitted.contains(&i){continue;}
+  let text=row["source"]["text"].as_str().unwrap_or("");let w=words(text);let ww=w.iter().map(String::as_str).collect::<Vec<_>>();
+  if let Some(r)=super::graph_formula::derive(text,&entity,&local,&deps,empty){
+   if recurrence.replace(r).is_some(){return Ok(json!({"complete":false,"reason":"ambiguous original recurrence expression","sourceClauses":rows}));}admitted.insert(i);
+  }else if graph_title(&ww){admitted.insert(i);}
+  else if let Some((v,n,d))=policies(&ww,&entity,&deps){validate|=v;incremental|=n;durable|=d;admitted.insert(i);}
+ }
+ let Some((result,formula,empty))=recurrence else{return Ok(json!({"complete":false,"reason":"original source-bound compositional recurrence not established","sourceClauses":rows}));};
+ let unknown=rows.iter().enumerate().filter(|(i,_)|!admitted.contains(i)).map(|(_,r)|r.clone()).collect::<Vec<_>>();
+ let aggregates=formula.aggregates();let aggregate=if aggregates.len()==1{aggregates.iter().next().unwrap().as_str()}else{"composed"};
+ Ok(json!({"schema":"asterion.control.original-dependency-recurrence/1","complete":unknown.is_empty()&&validate&&incremental&&durable,"entity":entity,"localField":local,"dependencyField":deps,"resultField":result,"arithmetic":formula.arithmetic(),"aggregate":aggregate,"aggregateKinds":aggregates,"recurrenceExpression":formula,"emptyAggregate":empty,"sourceClauses":rows,"unresolvedOriginalClauses":unknown,"originalGraphValidationRequested":validate,"incrementalRequested":incremental,"durableRequested":durable,"algorithmDerived":"topological dependency evaluation with reverse descendant invalidation and original compositional recurrence","scopeAssumptions":["distinct string identities, exact signed integers, dependencies are a set","unknown references and cycles reject entire candidate transaction"],"fullOriginalObjectiveInterpreted":false}))
+}
+fn formula(contract:&Value)->Result<super::graph_formula::Formula,String>{
+ if let Some(f)=contract.get("recurrenceExpression"){serde_json::from_value(f.clone()).map_err(|e|format!("E_TYPE: original recurrence expression: {e}"))}
+ else{Ok(super::graph_formula::Formula::legacy(contract["arithmetic"].as_str().ok_or("E_TYPE: original operator")?,contract["aggregate"].as_str().ok_or("E_TYPE: original aggregate")?))}
+}
 fn build(contract:&Value)->Result<Value,String>{
- let values=json!({"op":"input","path":"/problem/dependencyValues"});let local=json!({"op":"input","path":"/problem/local"});
- let op=contract["aggregate"].as_str().ok_or("E_TYPE: original reducer")?;
- let (init,body)=if op=="sum"{(c(json!(0)),integer("add",v("acc"),v("dependency")))}
- else{(c(Value::Null),iff(cmp("eq",v("acc"),c(Value::Null)),v("dependency"),iff(cmp(if op=="maximum"{"gt"}else{"lt"},v("dependency"),v("acc")),v("dependency"),v("acc"))))};
- let nonempty= json!({"op":"fold","value":values,"initial":init,"itemName":"dependency","indexName":"ordinal","accumulatorName":"acc","body":body});
- let aggregate=iff(cmp("eq",json!({"op":"length","value":values}),c(json!(0))),c(contract["emptyAggregate"].clone()),nonempty);
- let body=integer(contract["arithmetic"].as_str().unwrap(),local,aggregate);let program=json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":{},"body":body});super::analysis::pure_closed(&program)?;Ok(program)
+ let empty=contract["emptyAggregate"].as_i64().ok_or("E_TYPE: original empty aggregate")?;
+ let body=formula(contract)?.lower(empty);let program=json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":{},"body":body});super::analysis::pure_closed(&program)?;Ok(program)
 }
 fn oracle(contract:&Value,local:i64,values:&[i64])->Result<i64,String>{
- let a=if values.is_empty(){contract["emptyAggregate"].as_i64().ok_or("E_TYPE: empty aggregate")?}
- else{match contract["aggregate"].as_str().unwrap(){"sum"=>values.iter().try_fold(0i64,|acc,&v|acc.checked_add(v)).ok_or("E_NUMERIC: original sum overflow")?,"maximum"=>*values.iter().max().unwrap(),"minimum"=>*values.iter().min().unwrap(),_=>return Err("E_TYPE: original aggregate".into())}};
- match contract["arithmetic"].as_str().unwrap(){"add"=>local.checked_add(a),"sub"=>local.checked_sub(a),"mul"=>local.checked_mul(a),_=>None}.ok_or("E_NUMERIC: original recurrence overflow".into())
+ formula(contract)?.evaluate(local,values,contract["emptyAggregate"].as_i64().ok_or("E_TYPE: empty aggregate")?)
 }
 fn cases(contract:&Value)->Result<Vec<Value>,String>{
  let samples=vec![(0,vec![]),(-7,vec![]),(5,vec![2]),(-3,vec![-9,-2,-12]),(6,vec![4,1,7,4]),(0,vec![0,0]),(3,vec![10,-4,6]),(8,vec![1,5,2,9,3])];
@@ -75,7 +81,10 @@ fn graph_scenarios(contract:&Value)->Result<Vec<Value>,String>{
 }
 pub(super) fn recognizes(q:&Value)->Result<bool,String>{
  if q["checkpoint"]["state"]["schema"]=="asterion.control.graph-recurrence-cursor/1"{return Ok(true);}if q.get("checkpoint").is_some(){return Ok(false);}
- Ok(derive(&nonempty(q,"objective")?,&nonempty(q,"sourceRoot")?)?["complete"]==true)
+ let objective=nonempty(q,"objective")?;let root=nonempty(q,"sourceRoot")?;
+ let parsed=derive(&objective,&root)?;
+ let w=words(&objective);
+ Ok(parsed["complete"]==true||(w.windows(2).any(|p|p[0]=="dependency"&&p[1]=="graph")&&w.iter().any(|v|matches!(v.as_str(),"derive"|"equals"|"compute"|"calculate"))))
 }
 fn file(path:&str,source:String,kind:&str)->Value{json!({"path":path,"source":source,"sha256":asterion_store::persistence::hash(source.as_bytes()),"language":kind})}
 fn graph_interface(contract:&Value,program:&Value,fingerprint:&str)->Result<Value,String>{

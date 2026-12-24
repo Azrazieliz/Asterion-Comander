@@ -583,6 +583,10 @@ public final class ControlRepositoryAcquisitionJniTest {
             "Create an incremental dependency graph. Each task has duration and predecessors. Derive finish as duration plus maximum of finish over predecessors with empty zero. Reject unknown predecessor references and cycles. Recompute affected tasks after updates. Preserve state between sessions.",
             "Create an incremental dependency graph. Each assembly has expense and dependencies. Derive total as expense plus sum of total over dependencies with empty zero. Reject unknown dependency references and cycles. Recompute affected assemblies after updates. Preserve state between sessions."
         };
+        if("1".equals(System.getenv("CONTROL_JNI_GRAPH_COMPOSED")))objectives=new String[]{
+            "Create an incremental dependency graph. Each relay has input and parents. Derive output as (input times 3) plus maximum of output over parents minus (minimum of output over parents times 2) with empty zero. Reject unknown references and cycles. Recompute affected relays after updates. Preserve state between sessions.",
+            "Build a dependency graph. Every package has a price and inputs. A package's total equals its price plus (sum of total among its inputs times 2). If there are no inputs, use zero for the aggregate. Reject missing references and cyclic dependencies. Only recalculate affected packages after updates, and retain state across restarts."
+        };
         JSONArray generated=new JSONArray();java.util.Set<String> operations=new java.util.HashSet<>();
         for(String goal:objectives){JSONObject task=await(tasks(runtime),runtime.submitInventedMechanism(goal)),result=task.getJSONObject("result");
             check("native-incremental-graph-source-proposed".equals(result.opt("state")),"Actual original dependency recurrence did not construct new program: "+result.opt("contract")+" "+result.opt("failedCase"));

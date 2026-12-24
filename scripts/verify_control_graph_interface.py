@@ -65,9 +65,10 @@ def evaluate(browser,ui,group,screens):
             assert l["width"]==l["documentWidth"] and l["nodeLabelContrast"]>=4.5,l
             assert all(b["height"]>=44 and b["width"]>=44 for b in l["visibleButtons"]),l
         # Independently exercise exact values that the JS Number type cannot represent.
-        add("signed-boundary",-(1<<63),[]);assert values()["signed-boundary"]==-(1<<63)
-        node("signed-boundary").click();page.locator("#local").fill(str((1<<63)-1));page.locator("#save").click();wait_save();assert values()["signed-boundary"]==(1<<63)-1
-        snapshot=values();page.locator("#new").click();page.locator("#name").fill("derived-overflow");page.locator("#local").fill("1");page.get_by_label("signed-boundary",exact=True).check();page.locator("#save").click();page.wait_for_function("document.querySelector('#error').textContent.toLowerCase().includes('overflow')")
+        boundary=group.get("signedBoundary",{"localMin":-(1<<63),"valueMin":-(1<<63),"localMax":(1<<63)-1,"valueMax":(1<<63)-1,"derivedOverflowLocal":1})
+        add("signed-boundary",boundary["localMin"],[]);assert values()["signed-boundary"]==boundary["valueMin"]
+        node("signed-boundary").click();page.locator("#local").fill(str(boundary["localMax"]));page.locator("#save").click();wait_save();assert values()["signed-boundary"]==boundary["valueMax"]
+        snapshot=values();page.locator("#new").click();page.locator("#name").fill("derived-overflow");page.locator("#local").fill(str(boundary["derivedOverflowLocal"]));page.get_by_label("signed-boundary",exact=True).check();page.locator("#save").click();page.wait_for_function("document.querySelector('#error').textContent.toLowerCase().includes('overflow')")
         assert values()==snapshot and node("derived-overflow").count()==0
         assert not errors,errors
         context.close();server.shutdown();server.server_close()

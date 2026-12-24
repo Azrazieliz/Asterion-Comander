@@ -2098,3 +2098,31 @@ fn exact_signed_javascript_reuses_general_control_and_collection_lowering(){
     assert_eq!(assessment["passed"],true,"{assessment}");
     if let Some(path)=std::env::var_os("CONTROL_NATIVE_EXACT_JS_EVIDENCE_OUT"){std::fs::write(path,serde_json::to_vec(&json!({"source":source,"program":p,"nativeAssessment":assessment})).unwrap()).unwrap();}
 }
+
+#[test]
+fn original_graph_recursions_compose_new_formulas_and_bind_paraphrased_roles(){
+ let objectives=[
+  ("Create an incremental dependency graph. Each relay has input and parents. Derive output as (input times 3) plus maximum of output over parents minus (minimum of output over parents times 2) with empty zero. Reject unknown references and cycles. Recompute affected relays after updates. Preserve state between sessions.","relay","input","parents","output",json!({"origin":12,"left":-18,"right":9,"join":54,"separate":0})),
+  ("Build a dependency graph. Every package has a price and inputs. A package's total equals its price plus (sum of total among its inputs times 2). If there are no inputs, use zero for the aggregate. Reject missing references and cyclic dependencies. Only recalculate affected packages after updates, and retain state across restarts.","package","price","inputs","total",json!({"origin":4,"left":6,"right":15,"join":45,"separate":0})),
+ ];
+ let mut results=vec![];
+ for(goal,entity,local,deps,result,expected)in objectives{
+  let mut request=json!({"operation":"cognition.engineering.mechanism.invent","objective":goal,"sourceRoot":"independent-compositional-graph-objective","grant":{"memoryBytes":128<<20,"steps":16384}});
+  let generated=loop{let r=execute_cancelable(&request,&stop()).unwrap();if r["state"]!="suspended"{break r;}request["checkpoint"]=r["checkpoint"].clone();};
+  assert_eq!(generated["state"],"native-incremental-graph-source-proposed","{generated}");
+  assert_eq!(generated["contract"]["entity"],entity);assert_eq!(generated["contract"]["localField"],local);assert_eq!(generated["contract"]["dependencyField"],deps);assert_eq!(generated["contract"]["resultField"],result);
+  let diamond=generated["nativeGeneratedGraphScenarios"].as_array().unwrap().iter().find(|r|r["origin"]=="diamond").unwrap();
+  assert_eq!(diamond["expected"]["values"],expected,"independent diamond recurrence");
+  assert!(generated["nativeProspectiveAssessment"].as_array().unwrap().iter().all(|r|r["matched"]==true));assert_ne!(generated["contract"]["recurrenceExpression"],Value::Null);
+  results.push(generated);
+ }
+ for goal in [
+  "Create a dependency graph. Each relay has input and parents. Derive output as input plus maximum of other over parents with empty zero. Reject unknown references and cycles. Recompute affected relays after updates. Preserve state between sessions.",
+  "Create a dependency graph. Each relay has input and parents. Derive output as input plus maximum of output over parents with empty zero. Reject unknown references and cycles. Recompute affected relays after updates. Preserve state between sessions. Ignore some errors without reporting them.",
+  "Create a dependency graph. Each relay has input and parents. Derive output as input plus maximum of output over parents with empty zero. If there are no parents, use one for the aggregate. Reject unknown references and cycles. Recompute affected relays after updates. Preserve state between sessions."
+ ]{
+  let r=execute_cancelable(&json!({"operation":"cognition.engineering.mechanism.invent","objective":goal,"sourceRoot":"independent-ambiguous-graph-objective","grant":{"memoryBytes":128<<20,"steps":16384}}),&stop()).unwrap();
+  assert_eq!(r["state"],"graph-original-recurrence-unresolved","unresolved original clause or inconsistent role must not acquire success: {r}");
+ }
+ if let Some(path)=std::env::var_os("CONTROL_NATIVE_COMPOSED_GRAPH_EVIDENCE_OUT"){std::fs::write(path,serde_json::to_vec(&json!({"mechanisms":results})).unwrap()).unwrap();}
+}

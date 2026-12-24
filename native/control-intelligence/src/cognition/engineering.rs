@@ -26,6 +26,7 @@ mod repository_objective_repair;
 mod mechanism_invention;
 mod lifecycle_invention;
 mod graph_recurrence_invention;
+mod graph_formula;
 mod lifecycle_interface;
 mod resource_pipeline_sources;
 mod mechanism_linker;

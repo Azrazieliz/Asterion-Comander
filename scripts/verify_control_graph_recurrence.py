@@ -63,11 +63,11 @@ def main():
    assert all(r=={'rejected':True}for r in checks[2:])
    reopened=module.GraphSession(journal);assert reopened.snapshot()==checks[1]
    # 4096 real linked records, not independent arithmetic examples.
-   chain=[node(f'n{i:04}',1,[]if i==0 else [f'n{i-1:04}'])for i in range(4096)]
-   large=reopened.replace(chain);assert large['values']['n4095']==4096 and len(large['values'])==4096
-   chain[-1][local]=2;commands=[{'op':'snapshot'},{'op':'replace','nodes':chain}]
+   chain=[node(f'n{i:04}',expected.get('largeChainLocal',1),[]if i==0 else [f'n{i-1:04}'])for i in range(4096)]
+   large=reopened.replace(chain);assert large['values']['n4095']==expected.get('largeChainLast',4096) and len(large['values'])==4096
+   chain[-1][local]=expected.get('largeChainTailLocal',2);commands=[{'op':'snapshot'},{'op':'replace','nodes':chain}]
    r=subprocess.run([a.java,'-cp',str(root)+':'+a.json_jar,'GraphAssessment',files['java-graph'].stem,str(journal)],input=json.dumps(commands),capture_output=True,text=True,check=True)
-   restored,tail=json.loads(r.stdout);assert restored==large and tail['values']['n4095']==4097 and tail['recomputed']==['n4095']
+   restored,tail=json.loads(r.stdout);assert restored==large and tail['values']['n4095']==expected.get('largeChainTailValue',4097) and tail['recomputed']==['n4095']
    assert module.GraphSession(journal).snapshot()==tail
    reports.append({'originalObjective':mechanism['originalObjective'],'mechanismDigest':mechanism['mechanismDigest'],'actualGeneratedSourcePins':pins,'actualPythonAndJavaExecuted':True,'nativeGeneratedProspectiveGraphCasesExecuted':len(generated_cases),'exactIndependentBranchValues':True,'transitiveInvalidationOnly':True,'crossLanguageDurableRestart':True,'invalidTransactionPreservedGraphChecks':8,'largeGraphNodes':4096,'largeGraphTailRecomputationCount':1})
    sys.path.remove(str(root))

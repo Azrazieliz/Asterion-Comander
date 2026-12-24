@@ -1,0 +1,41 @@
+{
+  "schema": "asterion.control.independently-authored-incremental-graph-cases/1",
+  "groups": [
+    {
+      "objective": "Create an incremental dependency graph. Each relay has input and parents. Derive output as (input times 3) plus maximum of output over parents minus (minimum of output over parents times 2) with empty zero. Reject unknown references and cycles. Recompute affected relays after updates. Preserve state between sessions.",
+      "localField": "input",
+      "dependencyField": "parents",
+      "resultField": "output",
+      "initialLocals": [3, 5, 2, 4, 10],
+      "changedLocal": 6,
+      "initialValues": {"a": 9, "b": 6, "c": -3, "d": 24, "e": 30},
+      "updatedValues": {"a": 18, "b": -3, "c": -12, "d": 33, "e": 30},
+      "largeChainLocal": 0,
+      "largeChainLast": 0,
+      "largeChainTailLocal": 1,
+      "largeChainTailValue": 3,
+      "signedBoundary": {"localMin": -3074457345618258602, "valueMin": -9223372036854775806, "localMax": 3074457345618258602, "valueMax": 9223372036854775806, "derivedOverflowLocal": 1}
+    },
+    {
+      "objective": "Build a dependency graph. Every package has a price and inputs. A package's total equals its price plus (sum of total among its inputs times 2). If there are no inputs, use zero for the aggregate. Reject missing references and cyclic dependencies. Only recalculate affected packages after updates, and retain state across restarts.",
+      "localField": "price",
+      "dependencyField": "inputs",
+      "resultField": "total",
+      "initialLocals": [4, 2, -1, 8, 0],
+      "changedLocal": 7,
+      "initialValues": {"a": 4, "b": 10, "c": 7, "d": 42, "e": 0},
+      "updatedValues": {"a": 7, "b": 16, "c": 13, "d": 66, "e": 0},
+      "largeChainLocal": 0,
+      "largeChainLast": 0,
+      "largeChainTailLocal": 1,
+      "largeChainTailValue": 1
+    }
+  ],
+  "independentRequirements": [
+    "Use the original named fields and derive a compositional expression, rather than choosing a domain-specific implementation.",
+    "Apply normal precedence, original parentheses, multiple distinct reductions, and an explicitly stated empty aggregate.",
+    "Execute the identical original program in Java, Python and browser JavaScript; preserve committed state on invalid inputs and exact signed overflow.",
+    "Verify 4096 connected records per graph and only one recomputation on a tail mutation.",
+    "Reject unknown recursive result fields, contradictory empty-aggregate requirements and other unresolved clauses."
+  ]
+}
