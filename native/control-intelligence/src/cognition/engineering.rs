@@ -25,6 +25,7 @@ mod repository_probe_objective;
 mod repository_objective_repair;
 mod repository_autodiscovery;
 mod repository_behavioral_compiler;
+mod repository_exception_scope;
 mod source_role_learning;
 mod mechanism_invention;
 mod lifecycle_invention;
@@ -227,6 +228,8 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.repository.probe_behavior" => repository_probes::run(request,cancel),
         "cognition.engineering.repository.role_fit" | "cognition.engineering.repository.role_assess" => source_role_learning::execute(request,cancel),
         "cognition.engineering.repository.behavioral_compiler_assess" => repository_behavioral_compiler::assess(request,cancel),
+        "cognition.engineering.repository.exception_scope_assess" => repository_exception_scope::assess(request,cancel),
+        "cognition.engineering.repository.objective_repair" if repository_exception_scope::recognizes(request) => repository_exception_scope::propose(request,cancel),
         "cognition.engineering.repository.objective_repair" if request["priorCompilerCandidate"].is_object() => crate::reasoning::source::java_api_repair::continue_candidate(request,cancel),
         "cognition.engineering.repository.objective_repair" if request["compilerObservation"].is_object() => crate::reasoning::source::java_api_repair::propose(request,cancel),
         "cognition.engineering.repository.objective_repair" if request.get("entries").is_none() => repository_autodiscovery::run(request,cancel),

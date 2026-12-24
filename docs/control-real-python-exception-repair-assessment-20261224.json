@@ -1,0 +1,109 @@
+{
+  "actualCompiledCandidates": 4,
+  "actualExecutedCandidates": 4,
+  "generalEngineeringQualified": false,
+  "independentDriverWithheldFromNative": true,
+  "independentFinalExecution": {
+    "actualPackageSourceFiles": 3,
+    "candidate": {
+      "checks": 145,
+      "failures": 0
+    },
+    "candidateFullPackageCompiled": true,
+    "driverSha256": "aa5908a9a910b49c260f332791f1121ca7a9241377bd050130c542e93634a89d",
+    "original": {
+      "checks": 145,
+      "failures": 51
+    },
+    "originalFullPackageCompiled": true
+  },
+  "nativeCandidateCount": 4,
+  "nativeGeneratedProbes": 50,
+  "nativeIdentity": {
+    "kernelSha256": "ed33e71cfeb0ddc67e2eb5ed580d7ec828c22d4df8698005a8207bad144f8fec",
+    "nativeFocusedTests": 1,
+    "sourceCommit": "e3e9f1b103db1b0ea00251fc988386999d8ef23e",
+    "sourceTree": "bbbfd5f0427640643e2c8b948cda803eb1a8845a"
+  },
+  "nativePlanDigest": "2b3fb8a4d5c23775047be65db6e121cb189a153f86e0f20c97b97f5999ee793b",
+  "nativeSelection": {
+    "actualInterpreterObservations": [
+      {
+        "candidateId": "60bf74e6fbe82636df6652f4e4cab73915e29412e137c03fd8a76f2a936dbe5f",
+        "compiled": true,
+        "executed": true,
+        "matchedGeneratedProbes": 50,
+        "passed": true,
+        "totalGeneratedProbes": 50
+      },
+      {
+        "candidateId": "01887b0dc9775f9d052bb3178a12add9741c12147032ac1928367efe22f0703d",
+        "compiled": true,
+        "executed": true,
+        "matchedGeneratedProbes": 20,
+        "passed": false,
+        "totalGeneratedProbes": 50
+      },
+      {
+        "candidateId": "d44d608b5281277e77716fbf736d0640e1d75200bc9bebdffd377a60e3948627",
+        "compiled": true,
+        "executed": true,
+        "matchedGeneratedProbes": 42,
+        "passed": false,
+        "totalGeneratedProbes": 50
+      },
+      {
+        "candidateId": "985664d6488f8b7bab6b758811129387fb417955995a4bdba4e3780dbef05dcf",
+        "compiled": true,
+        "executed": true,
+        "matchedGeneratedProbes": 44,
+        "passed": false,
+        "totalGeneratedProbes": 50
+      }
+    ],
+    "complete": true,
+    "externalEffectsAuthorized": false,
+    "generatedProbeCount": 50,
+    "independentlyAuthoredEvaluationEstablished": false,
+    "objectiveComplete": false,
+    "originalSnapshotModified": false,
+    "planDigest": "2b3fb8a4d5c23775047be65db6e121cb189a153f86e0f20c97b97f5999ee793b",
+    "publicationAuthorized": false,
+    "schema": "asterion.control.original-exception-boundary-assessment/1",
+    "selectedCandidate": {
+      "candidateId": "60bf74e6fbe82636df6652f4e4cab73915e29412e137c03fd8a76f2a936dbe5f",
+      "edit": {
+        "afterSha256": "24ba44179f368390aeb5ab9acfbb2ab7cb60e0fa8fabd312cf0e83b44c61874a",
+        "before": "        try:\n            value = next(islice(iterator, advance, None))\n        except ValueError:\n            if advance != -1 or index < 0:\n                raise ValueError(f'Invalid index: {index}') from None\n        except StopIteration:\n            raise IndexError(index) from None\n        else:\n            num_read += advance + 1\n",
+        "beforeSha256": "660aa64c4c42429b8b6f6f042f6abfdbfdbbadd47195535d8c9b384f6d40f301",
+        "construction": "narrow-original-handler-to-inner-call",
+        "replacement": "        try:\n            __control_inner_argument = islice(iterator, advance, None)\n        except ValueError:\n            if advance != -1 or index < 0:\n                raise ValueError(f'Invalid index: {index}') from None\n        else:\n            try:\n                value = next(__control_inner_argument)\n            except StopIteration:\n                raise IndexError(index) from None\n            else:\n                num_read += advance + 1\n",
+        "sourceFunction": "_extract_monotonic",
+        "sourcePath": "more_itertools/more.py",
+        "span": [
+          167181,
+          167518
+        ]
+      }
+    },
+    "state": "objective-derived-exception-source-candidate-selected"
+  },
+  "originalEntrySupplied": false,
+  "originalRepositoryModified": false,
+  "originalSource": {
+    "archiveSha256": "da0afef9e9da94b6ac988772953d0e93b36008aea0bbafd4d069a3f26ef7f540",
+    "license": "MIT original package",
+    "originalCommit": "9ed3dbb0ae527230cd156d91d0af305478558fba",
+    "originalIssue": "https://github.com/more-itertools/more-itertools/issues/1273",
+    "originalSource": "https://codeload.github.com/more-itertools/more-itertools/zip/9ed3dbb0ae527230cd156d91d0af305478558fba",
+    "sourceBytes": 221324,
+    "sourceFiles": 3,
+    "sourceFilesSha256": {
+      "more_itertools/__init__.py": "19cb2d318e8d45eb7d56136a55f1452c9469d21597571c31d752aa8232a2c07b",
+      "more_itertools/more.py": "660aa64c4c42429b8b6f6f042f6abfdbfdbbadd47195535d8c9b384f6d40f301",
+      "more_itertools/recipes.py": "e73ba8f1d785f6e3c3b5222bf5ec499977c53555b85970f625cf986d5f4be4db"
+    }
+  },
+  "schema": "asterion.control.real-python-exception-repair-assessment/1",
+  "scope": "Genuine original historical Python exception mismatch. Native objective received only original public invocation and expected propagation, without reporter's inner function location or upstream fix. Actual full original package and candidates compiled and independently executed. No upstream change or product qualification."
+}
