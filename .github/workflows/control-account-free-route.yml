@@ -58,6 +58,7 @@ jobs:
             adb logcat -c
             adb shell am instrument -w com.asterion.control.test/com.asterion.control.AccountFreeRouteProbe | tee evidence/account-free-route/instrumentation.txt || true
             adb logcat -d -v threadtime > evidence/account-free-route/logcat.txt || true
+            grep -E "ControlTorRoute|TorService|VpnJni|TProxy" evidence/account-free-route/logcat.txt | tail -100 || true
             adb logcat -d -b crash -v threadtime | tee evidence/account-free-route/crash.txt || true
             adb shell run-as com.asterion.control cat files/account-free-route-result.json > evidence/account-free-route/result.json || true
             cat evidence/account-free-route/result.json

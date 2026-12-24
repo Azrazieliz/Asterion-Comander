@@ -10,6 +10,9 @@ import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
 import android.net.VpnService;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
@@ -123,15 +126,29 @@ public final class ControlTorRouteService extends VpnService {
         if(closing||tun==null)return;io.execute(()->{
             try{
                 if(!TProxyService.TProxyIsRunning())throw new IllegalStateException("native transport stopped");
-                JSONObject proof=torCheck(Proxy.NO_PROXY);String[] independent=trace(Proxy.NO_PROXY);String ip=proof.optString("IP","");
+                Network routed=awaitVpnNetwork();
+                JSONObject proof=new JSONObject(body(TorProofPolicy.CHECK_URL,Proxy.NO_PROXY,routed));String[] independent=VpnEvidencePolicy.traceObservation(body("https://www.cloudflare.com/cdn-cgi/trace",Proxy.NO_PROXY,routed));String ip=proof.optString("IP","");
+                android.util.Log.i("ControlTorRoute","VPN-bound proof: tor="+proof.optBoolean("IsTor",false)+"; torExit differs="+!directIp.equals(ip)+"; independent exit differs="+!directIp.equals(independent[0])+"; independent address observed="+!independent[0].isBlank());
                 if(!TorProofPolicy.isTor(proof.optBoolean("IsTor",false),ip)||ip.equals(directIp)||independent[0].isBlank()||independent[0].equals(directIp))throw new IllegalStateException("public exit not replaced");
                 boolean foreign=!directCountry.isBlank()&&!independent[1].isBlank()&&!directCountry.equals(independent[1]);
                 ui.post(()->{if(closing)return;rotating=false;String note=previous!=null&&previous.equals(ip)?"Tor circuit requested; a changed exit has not been verified. Public IP remains hidden.":foreign?"Public IP and foreign exit verified; full leakage qualification pending.":"Public IP replaced; a different country is not yet verified.";state("ip_verified",note,true,true,independent[1],ip,foreign);});
             }catch(Exception|LinkageError unavailable){android.util.Log.w("ControlTorRoute","Public exit verification unavailable",unavailable);ui.post(()->{if(!closing)fail("Public exit not verified. The route remains enabled without direct fallback; disable to return to the direct connection.");});}
         });
     }
-    private static String body(String address,Proxy proxy)throws Exception{
-        HttpURLConnection c=(HttpURLConnection)new URL(address).openConnection(proxy);c.setInstanceFollowRedirects(false);c.setConnectTimeout(20000);c.setReadTimeout(20000);c.setUseCaches(false);
+    private Network awaitVpnNetwork()throws Exception{
+        ConnectivityManager manager=getSystemService(ConnectivityManager.class);long end=android.os.SystemClock.elapsedRealtime()+15000;
+        while(!closing&&android.os.SystemClock.elapsedRealtime()<end){
+            Network network=manager.getActiveNetwork();NetworkCapabilities cap=network==null?null:manager.getNetworkCapabilities(network);
+            if(cap!=null&&cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN))return network;
+            Thread.sleep(250);
+        }
+        throw new IllegalStateException("Android did not select the protected network");
+    }
+    private static String body(String address,Proxy proxy)throws Exception{return body(address,proxy,null);}
+    private static String body(String address,Proxy proxy,Network network)throws Exception{
+        URL url=new URL(address);
+        HttpURLConnection c=(HttpURLConnection)(network==null?url.openConnection(proxy):network.openConnection(url,proxy));
+        c.setRequestProperty("Connection","close");c.setInstanceFollowRedirects(false);c.setConnectTimeout(20000);c.setReadTimeout(20000);c.setUseCaches(false);
         try{if(c.getResponseCode()!=200)throw new IllegalStateException("verification response unavailable");try(InputStream in=c.getInputStream()){ByteArrayOutputStream raw=new ByteArrayOutputStream();byte[] buffer=new byte[2048];for(int count;(count=in.read(buffer))!=-1;){if(raw.size()+count>8192)throw new IllegalStateException("verification response too large");raw.write(buffer,0,count);}return new String(raw.toByteArray(),StandardCharsets.UTF_8);}}finally{c.disconnect();}
     }
     private static JSONObject torCheck(Proxy proxy)throws Exception{return new JSONObject(body(TorProofPolicy.CHECK_URL,proxy));}

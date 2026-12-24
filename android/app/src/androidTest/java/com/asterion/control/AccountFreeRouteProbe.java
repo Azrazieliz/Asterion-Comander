@@ -26,7 +26,7 @@ public final class AccountFreeRouteProbe extends Instrumentation {
     private Activity activity;
     @Override public void onCreate(Bundle arguments){super.onCreate(arguments);start();}
     private static String body(String address)throws Exception{
-        HttpURLConnection c=(HttpURLConnection)new URL(address).openConnection(Proxy.NO_PROXY);c.setInstanceFollowRedirects(false);c.setConnectTimeout(25000);c.setReadTimeout(25000);c.setUseCaches(false);
+        HttpURLConnection c=(HttpURLConnection)new URL(address).openConnection(Proxy.NO_PROXY);c.setRequestProperty("Connection","close");c.setInstanceFollowRedirects(false);c.setConnectTimeout(25000);c.setReadTimeout(25000);c.setUseCaches(false);
         try{if(c.getResponseCode()!=200)throw new IllegalStateException("public endpoint response unavailable");try(InputStream in=c.getInputStream()){java.io.ByteArrayOutputStream raw=new java.io.ByteArrayOutputStream();byte[] buffer=new byte[2048];for(int count;(count=in.read(buffer))!=-1;){if(raw.size()+count>8192)throw new IllegalStateException("public response too large");raw.write(buffer,0,count);}return new String(raw.toByteArray(),StandardCharsets.UTF_8);}}
         finally{c.disconnect();}
     }
