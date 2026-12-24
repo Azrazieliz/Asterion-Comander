@@ -31,9 +31,21 @@ final class ControlVisualChartAnalysis {
         for(int i=1;i<values.size();i++){double d=values.get(i)-values.get(i-1);if(d>1.5){descending=false;changed=true;}else if(d< -1.5){ascending=false;changed=true;}}
         return !changed?"approximately_level":ascending?"increasing_visible_height":descending?"decreasing_visible_height":"mixed_visible_heights";
     }
-    private static Chart bars(int panel,ControlVisualLayoutModel.Box bounds,List<Mark> all,BooleanSupplier cancelled)throws InterruptedException{
-        var candidates=new ArrayList<Mark>();
-        for(Mark b:all)if(contains(bounds,b)&&b.width()>=4&&b.height()>=4&&b.width()<=bounds.width()/3&&b.height()<bounds.height()&&b.pixels*10L>=b.area()*7)candidates.add(b);
+    private static int dominantBorderColor(ControlVisualLayoutModel.Box p,int width,byte[] rgb,BooleanSupplier cancelled)throws InterruptedException{
+        int[] counts=new int[4096];int samples=0;
+        for(int x=p.left();x<p.right();x++){ControlVisualRaster.check(cancelled);counts[bin(rgb,p.top()*width+x)]++;counts[bin(rgb,(p.bottom()-1)*width+x)]++;samples+=2;}
+        for(int y=p.top()+1;y<p.bottom()-1;y++){ControlVisualRaster.check(cancelled);counts[bin(rgb,y*width+p.left())]++;counts[bin(rgb,y*width+p.right()-1)]++;samples+=2;}
+        int best=0;for(int i=1;i<counts.length;i++)if(counts[i]>counts[best])best=i;
+        return counts[best]*2L>samples?best:-1;
+    }
+    private static Chart bars(int panel,ControlVisualLayoutModel.Box bounds,List<Mark> all,int width,byte[] rgb,BooleanSupplier cancelled)throws InterruptedException{
+        var candidates=new ArrayList<Mark>();int background=dominantBorderColor(bounds,width,rgb,cancelled);
+        // An enclosed gap between bars and horizontal grid lines may look
+        // exactly like a filled rectangular mark geometrically. Exclude it
+        // only when the original panel border independently establishes its
+        // color as dominant background. Never assume a white chart.
+        for(Mark b:all)if(contains(bounds,b)&&b.width()>=4&&b.height()>=4&&b.width()<=bounds.width()/3&&b.height()<bounds.height()&&b.pixels*10L>=b.area()*7&&
+            (background<0||b.first()<0||bin(rgb,b.first())!=background))candidates.add(b);
         List<Mark> best=List.of();var identities=new HashSet<String>();int tolerance=Math.max(2,bounds.height()/35);
         for(Mark baseline:candidates){ControlVisualRaster.check(cancelled);
             var group=new ArrayList<Mark>();
@@ -123,7 +135,7 @@ final class ControlVisualChartAnalysis {
     static List<Chart> inspect(int w,int h,byte[] rgb,ControlImageMeasurements.Result image,List<ControlVisualLayoutModel.Candidate> panels,BooleanSupplier cancelled)throws InterruptedException{
         var rows=measured(image);var out=new ArrayList<Chart>();int i=0;for(var panel:panels){i++;ControlVisualRaster.check(cancelled);
             if("line_chart".equals(panel.label()))out.addAll(line(i,panel.bounds(),rows,w,h,rgb,cancelled));
-            else if("bar_chart".equals(panel.label())){Chart candidate=bars(i,panel.bounds(),rows,cancelled);if(candidate!=null)out.add(candidate);}
+            else if("bar_chart".equals(panel.label())){Chart candidate=bars(i,panel.bounds(),rows,w,rgb,cancelled);if(candidate!=null)out.add(candidate);}
         }return List.copyOf(out);
     }
 }

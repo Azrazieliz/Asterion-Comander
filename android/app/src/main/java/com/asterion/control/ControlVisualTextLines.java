@@ -171,4 +171,33 @@ final class ControlVisualTextLines {
         lines.sort(Comparator.comparingInt(Line::top).thenComparingInt(Line::left));return new Result(lines,calibration,revision,admitted,global==null?List.of():global.panels(),regions);
     }
 
+    /** Recover axis and category labels from original chart neighborhoods.
+     * A region is proposed from measured bar geometry, not from label content. */
+    static Result refineChartAxes(int w,int h,byte[] rgb,ControlVisualLayoutModel.Result layout,Result global,ModelProvider provider,BooleanSupplier cancelled)throws InterruptedException{
+        if(layout==null||layout.charts().isEmpty())return global;
+        if(w<1||h<1||(long)w*h*3!=rgb.length)throw new IllegalArgumentException("visual_chart_text_extent");
+        var lines=new ArrayList<Line>(global==null?List.of():global.lines());
+        var calibration=global==null?null:global.calibration();String revision=global==null?"":global.modelRevision();boolean admitted=global!=null&&global.resourceAdmitted();
+        for(var chart:layout.charts()){
+            check(cancelled);if(chart.marks().size()<3||chart.panelIndex()<1||chart.panelIndex()>layout.candidates().size())continue;
+            var panel=layout.candidates().get(chart.panelIndex()-1).bounds();
+            int first=chart.marks().stream().mapToInt(ControlVisualChartAnalysis.Mark::left).min().orElse(0),base=chart.marks().stream().mapToInt(ControlVisualChartAnalysis.Mark::bottom).max().orElse(0);
+            int top=chart.marks().stream().mapToInt(ControlVisualChartAnalysis.Mark::top).min().orElse(0),margin=Math.max(12,(base-top)/8);
+            // Right-aligned numeric ticks precede the plot; categories lie below the measured baseline.
+            var regions=new ArrayList<int[]>();regions.add(new int[]{panel.left(),Math.max(panel.top(),top-margin),first,Math.min(panel.bottom(),base+margin)});
+            for(var mark:chart.marks()){int pad=Math.max(6,mark.width()/3);regions.add(new int[]{Math.max(panel.left(),mark.left()-pad),base,Math.min(panel.right(),mark.right()+pad),Math.min(panel.bottom(),base+Math.max(margin*3,mark.width()))});}
+            for(int[] b:regions){check(cancelled);int l=b[0],t=b[1],r=b[2],d=b[3],cw=r-l,ch=d-t;
+                if(l<0||t<0||r>w||d>h||cw<5||ch<5)continue;
+                long required=(long)cw*ch*3,free=Runtime.getRuntime().maxMemory()-(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory());if(required>free/4)continue;
+                byte[] crop=new byte[cw*ch*3];try{for(int y=0;y<ch;y++){check(cancelled);System.arraycopy(rgb,((t+y)*w+l)*3,crop,y*cw*3,cw*3);}
+                    Result local=inspectInterior(cw,ch,crop,provider,cancelled);
+                    if(!revision.isEmpty()&&!local.modelRevision().isEmpty()&&!revision.equals(local.modelRevision()))throw new IllegalArgumentException("visual_ocr_revision_changed_during_frame");
+                    if(revision.isEmpty()&&!local.modelRevision().isEmpty()){revision=local.modelRevision();calibration=local.calibration();}admitted|=local.resourceAdmitted();
+                    for(Line line:local.lines())retain(lines,new Line(line.text(),line.tentative(),line.left()+l,line.top()+t,line.right()+l,line.bottom()+t,line.admitted(),line.total()));
+                }finally{Arrays.fill(crop,(byte)0);}
+            }
+        }
+        lines.sort(Comparator.comparingInt(Line::top).thenComparingInt(Line::left));return new Result(lines,calibration,revision,admitted,global==null?List.of():global.panels(),global==null?List.of():global.interiorRegions());
+    }
+
 }

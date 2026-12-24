@@ -408,7 +408,7 @@ public final class ControlCognitivePresentation {
                 message+=" Progress is saved in Native work.";
             if(established!=null)message+="\n"+established;
         }else if(INTERACTION.equals(result.opt("schema"))&&"answered".equals(result.opt("state"))&&"done".equals(result.opt("phase"))&&
-                answers!=null&&java.util.Set.of("source-social-act-answered","visual-topology-hypothesis").contains(status)){
+                answers!=null&&java.util.Set.of("source-social-act-answered","visual-topology-hypothesis","source-chart-estimate").contains(status)){
             JSONObject meaning=result.optJSONObject("meaning"),grounding=result.optJSONObject("grounding");
             boolean noEffects=meaning!=null&&grounding!=null&&Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"));
             boolean verified=false;
@@ -425,6 +425,15 @@ public final class ControlCognitivePresentation {
                     meaning.optString("imageSource").equals(graph.optString("sourceRoot"))&&meaning.optString("operation").equals(graph.optString("operation"))&&
                     graph.optJSONArray("witnesses")!=null&&Boolean.TRUE.equals(graph.opt("hypothetical"))&&
                     Boolean.FALSE.equals(graph.opt("visualSceneTruthEstablished"))&&Boolean.FALSE.equals(graph.opt("externalEffectsAuthorized"));
+            }else if(noEffects&&"source-chart-estimate".equals(status)){
+                JSONArray operands=meaning.optJSONArray("operandSources"),marks=answers.optJSONArray("marks");JSONObject axis=answers.optJSONObject("axisCalibration");
+                String source=answers.optString("sourceRoot");boolean sourceMatched=false;
+                if(operands!=null)for(int i=0;i<operands.length();i++)sourceMatched|=source.equals(operands.optString(i));
+                verified="visual-chart-query".equals(meaning.opt("act"))&&"original-image-chart-interpretation/1".equals(meaning.opt("composition"))&&
+                    source.startsWith("reviewed-image:")&&sourceMatched&&answers.optString("panel").startsWith(source+":")&&answers.optString("series").startsWith(source+":")&&
+                    marks!=null&&marks.length()>=3&&Boolean.FALSE.equals(answers.opt("worldTruthEstablished"));
+                if(axis!=null){JSONArray ticks=axis.optJSONArray("sourceTickWitnesses");verified&=ticks!=null&&ticks.length()>=3&&axis.optDouble("estimatedValueUncertainty",-1)>=0;
+                    if(ticks!=null)for(int i=0;i<ticks.length();i++){JSONObject tick=ticks.optJSONObject(i);verified&=tick!=null&&tick.optString("sourceOcrLine").startsWith(source+":");}}
             }
             if(verified&&result.opt("answer") instanceof String reply&&!reply.isBlank())return new Reply(inertAnswer(reply),"completed");
             message="I couldn't match the source evidence for this response.";
