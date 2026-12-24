@@ -34,9 +34,30 @@ fn derive(s:&str,root:&str)->Result<Value,String>{
  for (i,row) in rows.iter().enumerate(){if admitted.contains(&i){continue;}if let Some(n)=super::graph_formula::separate_empty(row["source"]["text"].as_str().unwrap_or(""),&deps){
   if empty.is_some_and(|v|v!=n){return Ok(json!({"complete":false,"reason":"conflicting original empty aggregates","sourceClauses":rows}));}empty=Some(n);admitted.insert(i);
  }}
+ let mut inequality=BTreeMap::new();let mut optimization=BTreeMap::new();
+ for (i,row) in rows.iter().enumerate(){if admitted.contains(&i){continue;}let text=row["source"]["text"].as_str().unwrap_or("");
+  if let Some((symbol,result,kind))=super::graph_formula::inequality(text,&deps){
+   if symbol==local||symbol==deps||symbol==result||symbol=="id"||inequality.insert(symbol,(result,kind,i)).is_some(){return Ok(json!({"complete":false,"reason":"ambiguous original bound constraint","sourceClauses":rows}));}
+  }else if let Some((symbol,optimum))=super::graph_formula::optimization(text){
+   if optimization.insert(symbol,(optimum,i)).is_some(){return Ok(json!({"complete":false,"reason":"ambiguous original optimization constraint","sourceClauses":rows}));}
+  }
+ }
+ let mut bounds=BTreeMap::new();
+ for (symbol,(result,kind,relation_at)) in inequality{
+  let Some((optimum,optimization_at))=optimization.remove(&symbol)else{return Ok(json!({"complete":false,"reason":"original dependency bound has no stated extremum","sourceClauses":rows}));};
+  let mut default:Option<(i64,usize)>=None;
+  for (i,row) in rows.iter().enumerate(){if admitted.contains(&i){continue;}if let Some(value)=super::graph_formula::empty_for(row["source"]["text"].as_str().unwrap_or(""),&deps,&symbol){
+   if default.replace((value,i)).is_some(){return Ok(json!({"complete":false,"reason":"ambiguous empty original bound","sourceClauses":rows}));}
+  }}
+  let Some((default,default_at))=default else{return Ok(json!({"complete":false,"reason":"original extremal variable lacks the empty dependency behavior","sourceClauses":rows}));};
+  let source_ids=[relation_at,optimization_at,default_at].iter().map(|i|rows[*i]["id"].as_str().unwrap_or("").to_owned()).collect();
+  let Some(bound)=super::graph_formula::InferredBound::construct(symbol.clone(),result,deps.clone(),kind,optimum,default,source_ids)else{return Ok(json!({"complete":false,"reason":"the original inequalities do not establish the requested finite optimal dependency bound","sourceClauses":rows}));};
+  admitted.extend([relation_at,optimization_at,default_at]);bounds.insert(symbol,bound);
+ }
+ if !optimization.is_empty(){return Ok(json!({"complete":false,"reason":"original extremum has no dependency bound","sourceClauses":rows}));}
  for (i,row) in rows.iter().enumerate(){if admitted.contains(&i){continue;}
   let text=row["source"]["text"].as_str().unwrap_or("");let w=words(text);let ww=w.iter().map(String::as_str).collect::<Vec<_>>();
-  if let Some(r)=super::graph_formula::derive(text,&entity,&local,&deps,empty){
+  if let Some(r)=super::graph_formula::derive(text,&entity,&local,&deps,empty,&bounds){
    if recurrence.replace(r).is_some(){return Ok(json!({"complete":false,"reason":"ambiguous original recurrence expression","sourceClauses":rows}));}admitted.insert(i);
   }else if graph_title(&ww){admitted.insert(i);}
   else if let Some((v,n,d))=policies(&ww,&entity,&deps){validate|=v;incremental|=n;durable|=d;admitted.insert(i);}
@@ -44,7 +65,7 @@ fn derive(s:&str,root:&str)->Result<Value,String>{
  let Some((result,formula,empty))=recurrence else{return Ok(json!({"complete":false,"reason":"original source-bound compositional recurrence not established","sourceClauses":rows}));};
  let unknown=rows.iter().enumerate().filter(|(i,_)|!admitted.contains(i)).map(|(_,r)|r.clone()).collect::<Vec<_>>();
  let aggregates=formula.aggregates();let aggregate=if aggregates.len()==1{aggregates.iter().next().unwrap().as_str()}else{"composed"};
- Ok(json!({"schema":"asterion.control.original-dependency-recurrence/1","complete":unknown.is_empty()&&validate&&incremental&&durable,"entity":entity,"localField":local,"dependencyField":deps,"resultField":result,"arithmetic":formula.arithmetic(),"aggregate":aggregate,"aggregateKinds":aggregates,"recurrenceExpression":formula,"emptyAggregate":empty,"sourceClauses":rows,"unresolvedOriginalClauses":unknown,"originalGraphValidationRequested":validate,"incrementalRequested":incremental,"durableRequested":durable,"algorithmDerived":"topological dependency evaluation with reverse descendant invalidation and original compositional recurrence","scopeAssumptions":["distinct string identities, exact signed integers, dependencies are a set","unknown references and cycles reject entire candidate transaction"],"fullOriginalObjectiveInterpreted":false}))
+ Ok(json!({"schema":"asterion.control.original-dependency-recurrence/1","complete":unknown.is_empty()&&validate&&incremental&&durable,"entity":entity,"localField":local,"dependencyField":deps,"resultField":result,"arithmetic":formula.arithmetic(),"aggregate":aggregate,"aggregateKinds":aggregates,"recurrenceExpression":formula,"inferredOptimalDependencyBounds":bounds,"emptyAggregate":empty,"sourceClauses":rows,"unresolvedOriginalClauses":unknown,"originalGraphValidationRequested":validate,"incrementalRequested":incremental,"durableRequested":durable,"algorithmDerived":"topological dependency evaluation with reverse descendant invalidation and original compositional recurrence","scopeAssumptions":["distinct string identities, exact signed integers, dependencies are a set","unknown references and cycles reject entire candidate transaction"],"fullOriginalObjectiveInterpreted":false}))
 }
 fn formula(contract:&Value)->Result<super::graph_formula::Formula,String>{
  if let Some(f)=contract.get("recurrenceExpression"){serde_json::from_value(f.clone()).map_err(|e|format!("E_TYPE: original recurrence expression: {e}"))}
@@ -59,7 +80,12 @@ fn oracle(contract:&Value,local:i64,values:&[i64])->Result<i64,String>{
 }
 fn cases(contract:&Value)->Result<Vec<Value>,String>{
  let samples=vec![(0,vec![]),(-7,vec![]),(5,vec![2]),(-3,vec![-9,-2,-12]),(6,vec![4,1,7,4]),(0,vec![0,0]),(3,vec![10,-4,6]),(8,vec![1,5,2,9,3])];
- samples.into_iter().enumerate().map(|(i,(l,d))|{let expected=oracle(contract,l,&d)?;let input=json!({"local":l,"dependencyValues":d});Ok(json!({"id":digest("control.graph.recurrence.prospective",&input)?,"input":input,"expected":expected,"partition":if i%3==0{"fit"}else if i%3==1{"candidate-selection"}else{"final-evaluation"},"independentlyAuthored":false}))}).collect()
+ samples.into_iter().enumerate().map(|(i,(l,d))|{let expected=oracle(contract,l,&d)?;let input=json!({"local":l,"dependencyValues":d});
+ let proofs=contract["inferredOptimalDependencyBounds"].as_object().into_iter().flat_map(|m|m.values()).map(|b|{
+  let bound:super::graph_formula::InferredBound=serde_json::from_value(b.clone()).map_err(|e|e.to_string())?;
+  bound.prospective_proof(&d)
+ }).collect::<Result<Vec<_>,String>>()?;
+ Ok(json!({"id":digest("control.graph.recurrence.prospective",&input)?,"input":input,"expected":expected,"originalBoundFeasibilityProofs":proofs,"partition":if i%3==0{"fit"}else if i%3==1{"candidate-selection"}else{"final-evaluation"},"independentlyAuthored":false}))}).collect()
 }
 fn graph_oracle(contract:&Value,nodes:&[Value])->Result<Value,String>{
  let field=contract["localField"].as_str().ok_or("E_TYPE: original local field")?;let dep=contract["dependencyField"].as_str().ok_or("E_TYPE: original dependency field")?;

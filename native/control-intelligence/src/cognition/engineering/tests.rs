@@ -2126,3 +2126,24 @@ fn original_graph_recursions_compose_new_formulas_and_bind_paraphrased_roles(){
  }
  if let Some(path)=std::env::var_os("CONTROL_NATIVE_COMPOSED_GRAPH_EVIDENCE_OUT"){std::fs::write(path,serde_json::to_vec(&json!({"mechanisms":results})).unwrap()).unwrap();}
 }
+
+#[test]
+fn derives_original_dependency_optimization_from_inequalities_without_supplied_aggregate(){
+ let objectives=[
+  ("Create an incremental dependency graph. Each work has duration and prerequisites. The start must be at least every finish among prerequisites. Choose the smallest valid start. If there are no prerequisites use zero for the start. The finish equals start plus duration. Reject missing references and cyclic dependencies. Recompute affected work after changes. Retain state across restarts.",json!({"origin":4,"left":2,"right":11,"join":14,"separate":0}),1),
+  ("Build a dependency graph. Every node has base and links. The ceiling must be at least every value among links. Choose the smallest valid ceiling. If there are no links use zero for the ceiling. The floor must be at most every value among links. Choose the largest valid floor. If there are no links use one for the floor. The value equals base plus ceiling minus (floor times 2). Reject missing references and cyclic dependencies. Recompute affected nodes after updates. Retain state across restarts.",json!({"origin":2,"left":-4,"right":5,"join":16,"separate":-2}),2),
+ ];
+ let inconsistent=objectives[0].0.replace("smallest valid start","largest valid start");
+ for(goal,expected,count)in objectives{
+  let mut request=json!({"operation":"cognition.engineering.mechanism.invent","objective":goal,"sourceRoot":"independent-original-extremal-dependency-design","grant":{"memoryBytes":128<<20,"steps":16384}});
+  let generated=loop{let r=execute_cancelable(&request,&stop()).unwrap();if r["state"]!="suspended"{break r;}request["checkpoint"]=r["checkpoint"].clone();};
+  assert_eq!(generated["state"],"native-incremental-graph-source-proposed","{generated}");
+  assert_eq!(generated["contract"]["inferredOptimalDependencyBounds"].as_object().unwrap().len(),count);
+  assert!(generated["prospectiveEvaluation"].as_array().unwrap().iter().all(|c|c["originalBoundFeasibilityProofs"].as_array().is_some_and(|p|p.len()==count&&p.iter().all(|v|v["proved"]==true))));
+  let diamond=generated["nativeGeneratedGraphScenarios"].as_array().unwrap().iter().find(|r|r["origin"]=="diamond").unwrap();
+  assert_eq!(diamond["expected"]["values"],expected);
+  assert!(generated["nativeProspectiveAssessment"].as_array().unwrap().iter().all(|v|v["matched"]==true));
+ }
+ let result=execute_cancelable(&json!({"operation":"cognition.engineering.mechanism.invent","objective":inconsistent,"sourceRoot":"unestablished-original-optimal-bound","grant":{"memoryBytes":128<<20,"steps":16384}}),&stop()).unwrap();
+ assert_eq!(result["state"],"graph-original-recurrence-unresolved");assert!(result["contract"]["reason"].as_str().unwrap().contains("optimal"));
+}

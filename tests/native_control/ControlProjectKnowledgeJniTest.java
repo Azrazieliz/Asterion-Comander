@@ -329,13 +329,15 @@ public final class ControlProjectKnowledgeJniTest{
     }
     private static void verifyOriginalChatConstruction(ControlCognitionRuntime runtime,String project)throws Exception{
         String conversation="ordinary-idea-to-source",objective="Create a dependency graph. Every route has a weight and inputs. A route's score equals its weight plus (maximum of score among its inputs times 2) minus sum of score among its inputs. If there are no inputs, use zero for the aggregate. Reject missing references and cyclic dependencies. Only recalculate affected routes after updates, and retain state across restarts.";
+        boolean implicit="1".equals(System.getenv("CONTROL_JNI_CHAT_BOUND"));
+        if(implicit)objective="Create an incremental dependency graph. Each work has duration and prerequisites. The start must be at least every finish among prerequisites. Choose the smallest valid start. If there are no prerequisites use zero for the start. The finish equals start plus duration. Reject missing references and cyclic dependencies. Recompute affected work after changes. Retain state across restarts.";
         String id="direct-original-chat-construction";
         JSONObject request=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project).put("language","en").put("objectiveId",id).put("requestId",id).put("conversation_id",conversation).put("text",objective);
         JSONObject result=runtime.converse(request,()->false);
         JSONObject answers=result.getJSONObject("answers");check("original-native-source-constructed".equals(answers.opt("status")),"Original ordinary chat objective did not enter actual native construction: "+answers.opt("status")+" / "+result.opt("blocker"));
         JSONObject candidate=answers.getJSONObject("candidate");
         check("native-incremental-graph-source-proposed".equals(candidate.opt("state"))&&objective.equals(candidate.opt("originalObjective"))&&candidate.optString("sourceRoot").startsWith("utterance:")&&candidate.getJSONArray("generatedFiles").length()==4&&candidate.getJSONObject("interfaceCandidate").getJSONObject("androidCandidate").getJSONArray("generatedFiles").length()==7,"Ordinary chat lost exact original candidate source");
-        check("route".equals(candidate.getJSONObject("contract").opt("entity"))&&candidate.getJSONObject("contract").getJSONArray("aggregateKinds").length()==2&&!result.getBoolean("objectiveComplete")&&!candidate.getBoolean("publicationAuthorized")&&!candidate.getBoolean("externalEffectsAuthorized"),"Source candidate was overqualified or formula binding lost");
+        check((implicit?"work":"route").equals(candidate.getJSONObject("contract").opt("entity"))&&candidate.getJSONObject("contract").getJSONArray("aggregateKinds").length()==(implicit?1:2)&&!result.getBoolean("objectiveComplete")&&!candidate.getBoolean("publicationAuthorized")&&!candidate.getBoolean("externalEffectsAuthorized"),"Source candidate was overqualified or formula binding lost");
         check(ControlCognitivePresentation.interaction(result).text().contains("isolated source files"),"Actual Chat source-construction result was not presented");
         JSONObject task=tasks(runtime).task(id);
         check(ControlNativeCognition.OPERATION.equals(task.getJSONObject("request").opt("operation")),"A different special Work mode was substituted for ordinary Chat");
@@ -344,6 +346,7 @@ public final class ControlProjectKnowledgeJniTest{
         String invalid="Create a dependency graph. Each route has weight and inputs. Derive score as weight plus maximum of missing over inputs with empty zero. Reject missing references and cyclic dependencies. Recompute affected routes after updates. Retain state across restarts.";
         JSONObject rejected=runtime.converse(new JSONObject(request.toString()).put("objectiveId","direct-original-chat-unresolved").put("requestId","direct-original-chat-unresolved").put("text",invalid),()->false);
         check("original-native-construction-unresolved".equals(rejected.getJSONObject("answers").opt("status"))&&!rejected.getJSONObject("answers").has("candidate"),"Unresolved original requirement generated an unsupported source candidate");
+        if(implicit)check(candidate.getJSONObject("contract").getJSONObject("inferredOptimalDependencyBounds").length()==1,"Original Chat did not derive the missing optimal dependency operator");
         String output=System.getenv("CONTROL_JNI_ORIGINAL_CHAT_CONSTRUCTION_OUTPUT");if(output!=null)Files.writeString(java.nio.file.Path.of(output),new JSONObject().put("mechanisms",new JSONArray().put(candidate)).toString());
     }
     public static void main(String[] args)throws Exception{

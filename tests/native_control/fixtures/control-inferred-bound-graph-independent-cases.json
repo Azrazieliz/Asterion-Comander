@@ -1,0 +1,27 @@
+{
+  "schema": "asterion.control.independently-authored-incremental-graph-cases/1",
+  "groups": [
+    {
+      "objective": "Create an incremental dependency graph. Each work has duration and prerequisites. The start must be at least every finish among prerequisites. Choose the smallest valid start. If there are no prerequisites use zero for the start. The finish equals start plus duration. Reject missing references and cyclic dependencies. Recompute affected work after changes. Retain state across restarts.",
+      "localField": "duration", "dependencyField": "prerequisites", "resultField": "finish",
+      "initialLocals": [3,5,2,4,10], "changedLocal": 6,
+      "initialValues": {"a":3,"b":8,"c":5,"d":12,"e":10},
+      "updatedValues": {"a":6,"b":11,"c":8,"d":15,"e":10}
+    },
+    {
+      "objective": "Build a dependency graph. Every node has base and links. The ceiling must be at least every value among links. Choose the smallest valid ceiling. If there are no links use zero for the ceiling. The floor must be at most every value among links. Choose the largest valid floor. If there are no links use one for the floor. The value equals base plus ceiling minus (floor times 2). Reject missing references and cyclic dependencies. Recompute affected nodes after updates. Retain state across restarts.",
+      "localField": "base", "dependencyField": "links", "resultField": "value",
+      "initialLocals": [3,5,2,4,10], "changedLocal": 6,
+      "initialValues": {"a":1,"b":4,"c":1,"d":6,"e":8},
+      "updatedValues": {"a":4,"b":1,"c":-2,"d":9,"e":8},
+      "largeChainLocal": 0, "largeChainLast": 2, "largeChainTailLocal": 1, "largeChainTailValue": 3,
+      "signedBoundary": {"localMin": -9223372036854775806, "valueMin": -9223372036854775808, "localMax": 9223372036854775807, "valueMax": 9223372036854775805, "derivedOverflowLocal": 3}
+    }
+  ],
+  "independentRequirements": [
+    "No aggregate operator supplied in either original objective: infer the underlying optimum from inequalities and stated optimization direction.",
+    "Compositional behavior must eliminate one or multiple original intermediate variables, including distinct empty-case defaults.",
+    "Independently verify expected connected graph values, exact signed semantics, durability, rejected invalid candidates and tail-only recomputation.",
+    "The first original objective must also be constructible from ordinary retained Chat."
+  ]
+}
