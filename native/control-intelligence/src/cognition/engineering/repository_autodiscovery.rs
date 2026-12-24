@@ -216,12 +216,39 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
    }
   }
   Some("repair")=>{
-   let mut child=json!({"snapshot":q["snapshot"],"entries":s["selected"],"probeObjective":objective,"grant":grant});
-   if !s["child"].is_null(){child["checkpoint"]=s["child"].clone();}
-   let mut result=repository_objective_repair::run(&child,c)?;
-   if result["complete"]!=true{s["child"]=result["checkpoint"].clone();let mut b=result["blocker"].clone();super::include_parent_memory(&mut b,held);return suspended(&s,b);}
-   result["entryDiscovery"]=discovery(&s);result["ownerSuppliedEntryPoints"]=json!(false);result["sourceRoleBindingIsHypothesis"]=json!(true);return Ok(result)
+   // Batch pure retained candidate observations within this physical work
+   // quantum. Keep expensive source linkage/frontier expansion separate.
+   // Split actual VM step and primitive grants among the possible child
+   // transitions; neither per-task lifetime nor total search is bounded.
+   let steps=grant["steps"].as_u64().unwrap_or(4096);
+   let primitive=grant["primitiveWork"].as_u64().unwrap_or(1_000_000);
+   let transitions=grant["work"].as_u64().unwrap_or(32).min(steps).min(primitive);
+   if transitions==0{return Err("E_RESOURCE: positive renewable original repair grants required".into());}
+   let mut local_grant=grant.clone();local_grant["steps"]=json!(steps/transitions);local_grant["primitiveWork"]=json!(primitive/transitions);local_grant["work"]=json!(1);
+   for _ in 0..transitions{
+    if c.load(Ordering::Acquire){return suspended(&s,json!({"kind":"interrupted"}));}
+    let held=resident_bytes(q)?.saturating_mul(2).saturating_add(resident_bytes(&s)?.saturating_mul(2));
+    let Some(available)=memory.checked_sub(held).filter(|v|*v>0)else{return suspended(&s,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)}));};
+    local_grant["memoryBytes"]=json!(available);
+    let st=&s["child"]["state"];
+    let expensive=s["child"].is_null()||matches!(st["phase"].as_str(),Some("rank-target"|"link"|"candidate"|"expand-frontier"))||
+        st["phase"]=="probe"&&(st["child"].is_null()||st["child"]["state"]["phase"]=="link")||
+        matches!(st["phase"].as_str(),Some("fit"|"selection"|"final"))&&st["candidateProgram"].is_null();
+    let mut child=json!({"snapshot":q["snapshot"],"entries":s["selected"],"probeObjective":objective,"grant":local_grant});
+    if !s["child"].is_null(){child["checkpoint"]=s["child"].clone();}
+    let mut result=repository_objective_repair::run(&child,c)?;
+    if result["complete"]==true{
+     result["entryDiscovery"]=discovery(&s);result["ownerSuppliedEntryPoints"]=json!(false);result["sourceRoleBindingIsHypothesis"]=json!(true);
+     result["retainedRepairTransitionBatching"]=json!(true);return Ok(result)
+    }
+    let unchanged=result["checkpoint"]==s["child"];
+    s["child"]=result["checkpoint"].clone();
+    let mut b=result["blocker"].clone();super::include_parent_memory(&mut b,held);
+    if expensive||unchanged||!b.is_null(){return suspended(&s,b);}
+   }
+   return suspended(&s,Value::Null)
   }
+
   _=>Err("E_REVISION: source autodiscovery phase".into())
  }
 }

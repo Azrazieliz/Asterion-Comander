@@ -29,12 +29,13 @@ fn paths(shape:&Value,prefix:&mut Vec<String>,out:&mut Vec<(Vec<String>,Value)>)
  else{out.push((prefix.clone(),shape.clone()));}
 }
 fn match_field(words:&[Token],start:usize,end:usize,projection:&Value)->Option<(Vec<String>,Value)>{
+ let raw=words[start..end].iter().map(|t|t.word.as_str()).collect::<Vec<_>>().join(" ");
  let input=words[start..end].iter().filter(|t|!matches!(t.word.as_str(),"the"|"a"|"an"|"field"|"parameter")).map(|t|t.word.as_str()).collect::<Vec<_>>().join(" ");
- if input.is_empty(){return None;}
+ if raw.is_empty(){return None;}
  let mut candidates=vec![];paths(&projection["shape"],&mut vec![],&mut candidates);
  let mut best=vec![];for(path,shape)in candidates{
   let full=path.join(".").to_lowercase();let spaced=path.join(" ").to_lowercase();let tail=path.last()?.to_lowercase();
-  let score=if input==full||input==spaced{2}else if input==tail{1}else{0};
+  let score=if raw==full||raw==spaced{4}else if raw==tail{3}else if !input.is_empty()&&(input==full||input==spaced){2}else if !input.is_empty()&&input==tail{1}else{0};
   if score>0{best.push((score,path,shape));}
  }
  let max=best.iter().map(|v|v.0).max()?;let mut selected=best.into_iter().filter(|v|v.0==max);
@@ -43,7 +44,7 @@ fn match_field(words:&[Token],start:usize,end:usize,projection:&Value)->Option<(
 fn at_path<'a>(input:&'a Value,path:&Value)->Option<&'a Value>{
  let mut value=input;for key in path.as_array()?{value=value.get(key.as_str()?)?;}Some(value)
 }
-fn condition(actual:&Value,operator:&str,wanted:&Value)->bool{
+pub(super) fn condition(actual:&Value,operator:&str,wanted:&Value)->bool{
  match operator{"eq"=>actual==wanted,"ne"=>actual!=wanted,"gt"|"ge"|"lt"|"le"=>{
   let Some((a,b))=actual.as_i64().zip(wanted.as_i64())else{return false;};
   match operator{"gt"=>a>b,"ge"=>a>=b,"lt"=>a<b,"le"=>a<=b,_=>false}
@@ -77,16 +78,18 @@ fn clause_spans(objective:&str)->Vec<(usize,usize)>{
 }
 pub(super) fn derive(objective:&str,entry:&Value,projection:&Value)->Result<Vec<Value>,String>{
  let symbol=entry["symbol"].as_str().ok_or("E_SOURCE: original probe entry symbol")?.to_lowercase();let mut result=vec![];let mut ids=BTreeSet::new();
- for(a,b)in clause_spans(objective){if let Some(rule)=derive_one(&objective[a..b],a,&symbol,entry,projection,objective)?{
+ for(a,b)in clause_spans(objective){for rule in derive_one(&objective[a..b],a,&symbol,entry,projection,objective)?{
   if ids.insert(rule["id"].as_str().unwrap().to_owned()){result.push(rule);}
  }}Ok(result)
 }
-struct SourceScope{condition_start:usize,condition_end:usize,expected:Value,native_role:Option<Value>}
+#[derive(Clone,Copy,PartialEq,Eq)]
+enum LogicalScope{Positive,Necessary,Equivalent,Unless}
+struct SourceScope{condition_start:usize,condition_end:usize,expected:Value,native_role:Option<Value>,logical_scope:LogicalScope}
 fn source_scope(w:&[Token],symbol:&str,entry:&Value,original:&str)->Option<SourceScope>{
- let Some(condition_word)=w.iter().position(|t|matches!(t.word.as_str(),"when"|"if"))else{return None;};
+ let Some(condition_word)=w.iter().position(|t|matches!(t.word.as_str(),"when"|"if"|"unless"))else{return None;};
  let direct=w.iter().position(|t|t.word==symbol);
  let mut native_role=None;
- let (condition_start,condition_end,result_end,at)=if let Some(at)=direct{
+ let (mut condition_start,condition_end,mut result_end,at)=if let Some(at)=direct{
   if condition_word==0&&at>=3{(1,if w.get(at-1).is_some_and(|t|t.word=="then"){at-1}else{at},w.len(),at+1)}
   else if condition_word>at&&(at==0||w[..at].iter().all(|t|matches!(t.word.as_str(),"the"|"function"|"method"))){(condition_word+1,w.len(),condition_word,at+1)}
   else{return None;}
@@ -110,10 +113,20 @@ fn source_scope(w:&[Token],symbol:&str,entry:&Value,original:&str)->Option<Sourc
   native_role=Some(json!({"sourceRoleTokens":role_tokens,"objectiveRoleTokens":words,"matchedTokens":overlap,"roleTokenCount":words.len(),"confirmedMeaningEstablished":false}));
   (cs,ce,re,j)
  };
+ let mut logical_scope=if w[condition_word].word=="unless"{LogicalScope::Unless}else{LogicalScope::Positive};
+ if condition_word>at{
+  if condition_word>0&&w[condition_word-1].word=="only"&&matches!(w[condition_word].word.as_str(),"if"|"when"){
+   logical_scope=LogicalScope::Necessary;result_end=result_end.checked_sub(1)?;
+  }else if condition_word>0&&w[condition_word-1].word=="exactly"&&w[condition_word].word=="when"{
+   logical_scope=LogicalScope::Equivalent;result_end=result_end.checked_sub(1)?;
+  }else if w[condition_word].word=="if"&&w.get(condition_word+1..condition_word+4).is_some_and(|ts|ts.iter().map(|t|t.word.as_str()).eq(["and","only","if"])){
+   logical_scope=LogicalScope::Equivalent;condition_start=condition_word+4;
+  }
+ }
  let mut j=at;if w.get(j).is_some_and(|t|matches!(t.word.as_str(),"must"|"should"|"shall")){j+=1;}
  if !w.get(j).is_some_and(|t|matches!(t.word.as_str(),"return"|"returns"))||j+2!=result_end{return None;}
  let expected=literal(&w[j+1])?;
- Some(SourceScope{condition_start,condition_end,expected,native_role})
+ Some(SourceScope{condition_start,condition_end,expected,native_role,logical_scope})
 }
 pub(super) fn role_score(role:&Value)->(u64,u64){
  if role.is_null(){(1_000_001,0)}else{let matched=role["matchedTokens"].as_u64().unwrap_or(0);let total=role["roleTokenCount"].as_u64().unwrap_or(1).max(1);(matched.saturating_mul(1_000_000)/total,matched)}
@@ -130,17 +143,47 @@ pub(super) fn role_upper_bounds(objective:&str,entry:&Value)->Result<Vec<Value>,
   }
  }Ok(out)
 }
-fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Value,original:&str)->Result<Option<Value>,String>{
+fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Value,original:&str)->Result<Vec<Value>,String>{
  let mut w=tokens(clause);for t in &mut w{t.start+=offset;t.end+=offset;}
- let Some(SourceScope{condition_start,condition_end,expected,native_role})=source_scope(&w,symbol,entry,original)else{return Ok(None);};
+ let Some(SourceScope{condition_start,condition_end,expected,native_role,logical_scope})=source_scope(&w,symbol,entry,original)else{return Ok(vec![]);};
  let mut conditions=vec![];let mut begin=condition_start;
- for i in condition_start..condition_end{if w[i].word=="and"{let Some(c)=parse_condition(&w,begin,i,projection)else{return Ok(None);};conditions.push(c);begin=i+1;}}
- let Some(c)=parse_condition(&w,begin,condition_end,projection)else{return Ok(None);};conditions.push(c);
+ for i in condition_start..condition_end{if w[i].word=="and"{let Some(c)=parse_condition(&w,begin,i,projection)else{return Ok(vec![]);};conditions.push(c);begin=i+1;}}
+ let Some(c)=parse_condition(&w,begin,condition_end,projection)else{return Ok(vec![]);};conditions.push(c);
  let a=w[0].start;let b=w.last().unwrap().end;let source=original.get(a..b).ok_or("E_SOURCE: conditional objective span")?;
  let root=asterion_store::persistence::hash(original.as_bytes());
- let mut body=json!({"sourceObjectiveSha256":root,"sourceSpan":[a,b],"originalRequirement":source,"entry":entry,"conditions":conditions,"expectedOutput":expected,"expectedOutputOrigin":"explicit original objective consequent","independentlyAuthoredTestCases":false});
- if let Some(role)=native_role{body["inferredSourceRole"]=role;}
- Ok(Some(json!({"id":digest("control.source.probe.objective.contract",&body)?,"contract":body})))
+ let mut forms=vec![];
+ // The source contract language represents conjunctions. De Morgan's
+ // complement is represented by separate one-condition contracts: an
+ // independently observed input matching any complement must obey that
+ // consequence. Necessary conditions are never confused with sufficient
+ // conditions, and an unspecified alternative string is not invented.
+ let positive=|| (conditions.clone(),expected.clone(),"explicit original objective consequent");
+ if logical_scope==LogicalScope::Positive||logical_scope==LogicalScope::Equivalent{forms.push(positive());}
+ let contrary=match logical_scope{
+  LogicalScope::Necessary|LogicalScope::Equivalent=>expected.as_bool().map(|b|json!(!b)),
+  LogicalScope::Unless=>Some(expected.clone()),
+  LogicalScope::Positive=>None
+ };
+ if let Some(value)=contrary{
+  for condition in &conditions{
+   let mut negated=condition.clone();
+   let op=match condition["operator"].as_str(){Some("eq")=>"ne",Some("ne")=>"eq",Some("gt")=>"le",Some("ge")=>"lt",Some("lt")=>"ge",Some("le")=>"gt",_=>return Err("E_INVARIANT: original typed condition has no exact logical complement".into())};
+   negated["operator"]=json!(op);negated["derivedLogicalPolarity"]=json!(true);
+   forms.push((vec![negated],value.clone(),"logical consequence of original condition scope"));
+  }
+ }
+ let mut rules=vec![];
+ for (conditions,expected,origin) in forms{
+  let mut body=json!({"sourceObjectiveSha256":root,"sourceSpan":[a,b],"originalRequirement":source,"entry":entry,"conditions":conditions,"expectedOutput":expected,"expectedOutputOrigin":origin,"independentlyAuthoredTestCases":false});
+  if let Some(role)=&native_role{body["inferredSourceRole"]=role.clone();}
+  if logical_scope!=LogicalScope::Positive{
+   body["logicalScope"]=json!(match logical_scope{LogicalScope::Necessary=>"necessary-not-sufficient",LogicalScope::Equivalent=>"biconditional",LogicalScope::Unless=>"unless-negated-condition",LogicalScope::Positive=>"sufficient"});
+   body["oppositeOutputDerivable"]=json!(logical_scope==LogicalScope::Unless||expected.is_boolean());
+   body["objectiveConditionsComposedNatively"]=json!(true);
+  }
+  rules.push(json!({"id":digest("control.source.probe.objective.contract",&body)?,"contract":body}));
+ }
+ Ok(rules)
 }
 pub(super) fn covers(rule:&Value,input:&Value)->bool{
  rule["contract"]["conditions"].as_array().is_some_and(|conditions|conditions.iter().all(|p|at_path(input,&p["path"]).is_some_and(|v|condition(v,p["operator"].as_str().unwrap_or(""),&p["value"]))))
@@ -154,4 +197,20 @@ pub(super) fn assess(rules:&[Value],probe:&Value)->Vec<Value>{
   }
  }
  observed
+}
+
+#[cfg(test)]mod logical_scope_tests{
+ use super::*;
+ fn projection()->Value{json!({"schema":"asterion.control.source-input-projection/1","sourceLanguage":"java","shape":{"kind":"record","fields":{"a":{"kind":"boolean"},"b":{"kind":"boolean"}},"additional":false}})}
+ fn entry()->Value{json!({"symbol":"gate","discoveredSourceRoleTokens":["signal","boundary"]})}
+ #[test]fn iff_derives_complement_but_only_if_does_not_invent_sufficiency(){
+  let p=projection();let e=entry();
+  let iff=derive("The signal boundary must return true if and only if a is true and b is true.",&e,&p).unwrap();assert_eq!(iff.len(),3);
+  assert_eq!(iff.iter().filter(|r|r["contract"]["expectedOutput"]==true).count(),1);
+  let only=derive("The signal boundary must return true only if a is true and b is true.",&e,&p).unwrap();assert_eq!(only.len(),2);
+  assert!(only.iter().all(|r|r["contract"]["expectedOutput"]==false));
+  assert!(only.iter().all(|r|!covers(r,&json!({"a":true,"b":true}))));
+  let unless=derive("The signal boundary must return false unless a is true and b is true.",&e,&p).unwrap();assert_eq!(unless.len(),2);
+  assert!(unless.iter().any(|r|covers(r,&json!({"a":false,"b":true})))&&unless.iter().all(|r|!covers(r,&json!({"a":true,"b":true}))));
+ }
 }

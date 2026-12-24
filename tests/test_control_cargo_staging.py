@@ -37,6 +37,25 @@ class CargoStagingTest(unittest.TestCase):
                     for key in ("CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"):
                         self.assertEqual(child[key], target)
 
+    def test_low_memory_release_is_process_local_and_staged(self):
+        settings = {"CARGO_BUILD_JOBS": "6", "CARGO_PROFILE_RELEASE_LTO": "thin",
+                    "TEMP": "original-temp", "TMP": "original-tmp", "TMPDIR": "original-tmpdir"}
+        original = settings.copy()
+        stage = PureWindowsPath("D:/native build")
+        aar, control = native.cargo_stage_environments(settings, stage, low_memory=True)
+        for child in (aar, control):
+            self.assertEqual({k: child[k] for k in native.LOW_MEMORY_RELEASE}, native.LOW_MEMORY_RELEASE)
+            for key in ("TEMP", "TMP", "TMPDIR"):
+                self.assertEqual(child[key], (stage / "compiler-temp").as_posix())
+            self.assertIn("--release", self.command(child))
+        self.assertEqual(settings, original)
+        default, _ = native.cargo_stage_environments(settings, stage)
+        self.assertEqual(default["CARGO_BUILD_JOBS"], "6")
+        self.assertEqual(default["TEMP"], "original-temp")
+        with patch.object(native, "build", return_value={}) as build, patch("builtins.print"):
+            native.main(["out", "--low-memory"])
+        build.assert_called_once_with(Path("out"), ["arm64-v8a"], offline=False, low_memory=True)
+
     def test_explicit_and_inherited_offline_modes_apply_to_both_builds(self):
         for requested, phone, prior in ((True, False, "false"), (False, True, "false"),
                                         (False, False, "true")):

@@ -79,6 +79,82 @@ fn probes(shape:&Value,identity:&Value,literals:&[Value],memory:u64,c:&AtomicBoo
   json!({"id":id,"input":input,"partition":part,"independentlyAuthored":false,"observedOriginalSource":true})
  }).collect::<Vec<_>>();check_mem(&json!(result),memory)?;Ok(result)
 }
+// Construct satisfying conjunctions and exact in-condition boundary witnesses
+// from the declared objective before observing any source output. Pairwise
+// generic sampling alone cannot guarantee either property.
+fn field_shape<'a>(shape:&'a Value,path:&[Value])->Option<&'a Value>{
+ let mut node=shape;for key in path{node=node["fields"].get(key.as_str()?)?;}Some(node)
+}
+fn assign_field(input:&mut Value,path:&[Value],value:Value)->Option<()>{
+ let mut node=input;for key in path{node=node.get_mut(key.as_str()?)?;}*node=value;Some(())
+}
+fn condition_value_matches(condition:&Value,value:&Value)->bool{
+ super::repository_probe_objective::condition(value,condition["operator"].as_str().unwrap_or(""),&condition["value"])
+}
+fn boundary_values(condition:&Value)->Vec<Value>{
+ let value=&condition["value"];
+ match condition["operator"].as_str(){
+  Some("eq"|"ge"|"le")=>vec![value.clone()],
+  Some("gt")=>value.as_i64().and_then(|n|n.checked_add(1)).map(|n|json!(n)).into_iter().collect(),
+  Some("lt")=>value.as_i64().and_then(|n|n.checked_sub(1)).map(|n|json!(n)).into_iter().collect(),
+  Some("ne")=>if let Some(n)=value.as_i64(){[n.checked_sub(1),n.checked_add(1)].into_iter().flatten().map(|n|json!(n)).collect()}
+   else if let Some(b)=value.as_bool(){vec![json!(!b)]}else if let Some(s)=value.as_str(){vec![json!(format!("{s}_"))]}else{vec![]},
+  _=>vec![]
+ }
+}
+fn allocate_witness(rows:&mut Vec<Value>,identity:&Value,input:Value,contract:&Value,condition:Option<&Value>)->Result<(),String>{
+ let id=digest("control.repository.probe.original-input",&json!({"identity":identity,"input":input}))?;
+ let allocation=json!({"origin":if condition.is_some(){"original declared condition boundary witness before source execution"}else{"original declared condition witness before source execution"},"contractId":contract["id"],"condition":condition,"independentlyAuthored":false});
+ let index=match rows.iter().position(|row|row["id"]==id){
+  Some(i)=>i,None=>{rows.push(json!({"id":id,"input":input,"partition":"fit","originalProspectivePartition":"objective-witness","independentlyAuthored":false,"observedOriginalSource":true}));rows.len()-1}
+ };
+ let row=&mut rows[index];
+ if !matches!(row["partition"].as_str(),Some("fit"|"finite-domain-probe")){
+  row["originalProspectivePartition"]=row["partition"].clone();row["partition"]=json!("fit");
+ }
+ if row["coverageAllocation"].is_null(){row["coverageAllocation"]=allocation;}else{
+  if row["additionalCoverageAllocations"].is_null(){row["additionalCoverageAllocations"]=json!([]);}
+  row["additionalCoverageAllocations"].as_array_mut().ok_or("E_INVARIANT: objective witness allocation")?.push(allocation);
+ }
+ Ok(())
+}
+fn objective_witnesses(rows:&mut Vec<Value>,projection:&Value,identity:&Value,contracts:&[Value],literals:&[Value],memory:u64,c:&AtomicBool)->Result<(),String>{
+ let Some(default)=rows.first().map(|r|r["input"].clone())else{return Ok(());};
+ for contract in contracts{
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: objective boundary allocation".into());}
+  let Some(conditions)=contract["contract"]["conditions"].as_array()else{continue;};
+  let covers=|input:&Value|super::repository_probe_objective::covers(contract,input);
+  let mut by_field:BTreeMap<Vec<String>,Vec<&Value>>=BTreeMap::new();
+  for condition in conditions{
+   let path=condition["path"].as_array().ok_or("E_INVARIANT: objective field path")?;
+   by_field.entry(path.iter().map(|v|v.as_str().unwrap_or("").to_owned()).collect()).or_default().push(condition);
+  }
+  let mut baseline=default.clone();let mut feasible=true;
+  for (key,group) in &by_field{
+   let path=key.iter().cloned().map(Value::String).collect::<Vec<_>>();
+   let Some(shape)=field_shape(&projection["shape"],&path)else{feasible=false;break;};
+   let available=samples(shape,literals,memory,0,c)?;
+   let Some(value)=available.into_iter().find(|value|group.iter().all(|cond|condition_value_matches(cond,value)))else{feasible=false;break;};
+   if assign_field(&mut baseline,&path,value).is_none(){feasible=false;break;}
+  }
+  if !feasible||!covers(&baseline)||!super::source_projection::matches(projection,&baseline)?{continue;}
+  if !rows.iter().any(|row|covers(&row["input"])&&matches!(row["partition"].as_str(),Some("fit"|"finite-domain-probe"))){
+   let input=rows.iter().find(|row|covers(&row["input"])).map(|row|row["input"].clone()).unwrap_or_else(||baseline.clone());
+   allocate_witness(rows,identity,input,contract,None)?;
+  }
+  for condition in conditions{
+   let path=condition["path"].as_array().ok_or("E_INVARIANT: objective boundary path")?;
+   for value in boundary_values(condition){
+    let mut input=baseline.clone();
+    if assign_field(&mut input,path,value).is_some()&&covers(&input)&&super::source_projection::matches(projection,&input)?{
+     allocate_witness(rows,identity,input,contract,Some(condition))?;
+    }
+   }
+  }
+  check_mem(&json!(rows),memory)?;
+ }
+ Ok(())
+}
 fn source_identity(linked:&Value,entry:&Value)->Value{json!({"entry":entry,"snapshotDigest":linked["snapshotDigest"],"closureDigest":linked["closureDigest"],"programDigest":linked["programDigest"],"sourceClosure":linked["sourceClosure"]})}
 fn finish_entry(state:&mut Value,status:&str)->Result<(),String>{
  let current=state["current"].take();let mut assessments=vec![];
@@ -87,7 +163,7 @@ fn finish_entry(state:&mut Value,status:&str)->Result<(),String>{
   for row in current["results"].as_array().into_iter().flatten(){for eval in row["objectiveAssessment"].as_array().into_iter().flatten(){if eval["contractId"]==*id{covered+=1;if eval["matched"]==false{violations+=1;}}}}
   assessments.push(json!({"contract":contract,"coveredCases":covered,"observedContradictions":violations,"allCoveredCasesMatched":covered>0&&violations==0,"fullIntendedCorrectnessEstablished":false}));
  }}
- let report=json!({"objectiveAssessments":assessments,"entry":current["identity"]["entry"],"identity":current["identity"],"inputProjection":current["projection"],"status":status,"cases":current["results"],"probeFailure":current["probeFailure"],"sourceScalarLiterals":current["sourceScalarLiterals"],"caseOrigin":"typed original input domain and linked source scalar boundary probes executed against exact source, not expected original requirements","independentlyAuthored":false});
+ let report=json!({"objectiveAssessments":assessments,"entry":current["identity"]["entry"],"identity":current["identity"],"inputProjection":current["projection"],"status":status,"cases":current["results"],"probeFailure":current["probeFailure"],"sourceScalarLiterals":current["sourceScalarLiterals"],"objectiveScalarBoundaries":current["objectiveScalarBoundaries"],"caseOrigin":"typed original input domain and linked source scalar boundary probes executed against exact source, not expected original requirements","independentlyAuthored":false});
  state["reports"].as_array_mut().ok_or("E_CHECKPOINT: source probe reports")?.push(report);
  let index=state["index"].as_u64().unwrap_or(0);state["index"]=json!(index+1);state["at"]=json!(0);state["phase"]=json!("link");Ok(())
 }
@@ -141,24 +217,17 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   if projection["schema"]!="asterion.control.source-input-projection/1"{state["current"]=json!({"identity":source_identity(&linked,entry),"projection":projection,"results":[]});finish_entry(&mut state,"original-typed-projection-unavailable")?;return suspended(&state,Value::Null);}
   let ident=source_identity(&linked,entry);
   let literals=original_literals(&linked["program"],c)?;
-  let mut rows=match probes(&projection["shape"],&ident,&literals,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{state["current"]=json!({"identity":ident,"projection":projection,"results":[],"probeFailure":error});finish_entry(&mut state,"typed-probe-domain-unavailable")?;return suspended(&state,Value::Null);}};
   let contracts=super::repository_probe_objective::derive(q["probeObjective"].as_str().unwrap_or(""),entry,projection)?;
-  // The original explicit requirement is known before source execution.
-  // Reserve at least one witness to each covered declared condition for
-  // fitting. A unique exact boundary cannot be hidden in the prospective
-  // final partition as though it were independently authored information.
-  // Partition assignment uses only input shapes and original requirements,
-  // never prior candidate outcomes or held independent test results.
-  for contract in &contracts{
-   let covers=|row:&Value|super::repository_probe_objective::covers(contract,&row["input"]);
-   if !rows.iter().any(|r|covers(r)&&matches!(r["partition"].as_str(),Some("fit"|"finite-domain-probe"))){
-    if let Some(row)=rows.iter_mut().find(|r|covers(r)){
-     row["originalProspectivePartition"]=row["partition"].clone();row["partition"]=json!("fit");
-     row["coverageAllocation"]=json!({"origin":"original declared condition witness before source execution","contractId":contract["id"],"independentlyAuthored":false});
-    }
-   }
+  let mut boundaries=vec![];let mut seen=BTreeSet::new();
+  for rule in &contracts{for cond in rule["contract"]["conditions"].as_array().into_iter().flatten(){distinct(&mut boundaries,&mut seen,cond["value"].clone());}}
+  let mut sampling_literals=literals.clone();sampling_literals.extend(boundaries.iter().cloned());
+  let mut rows=match probes(&projection["shape"],&ident,&sampling_literals,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{state["current"]=json!({"identity":ident,"projection":projection,"results":[],"probeFailure":error});finish_entry(&mut state,"typed-probe-domain-unavailable")?;return suspended(&state,Value::Null);}};
+  if let Err(error)=objective_witnesses(&mut rows,projection,&ident,&contracts,&sampling_literals,available,c){
+   if error.starts_with("E_RESOURCE"){return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error}));}
+   if error.starts_with("E_CANCELLED"){return suspended(&state,json!({"kind":"interrupted"}));}
+   return Err(error);
   }
-  state["current"]=json!({"identity":ident,"projection":projection,"program":linked["program"],"probes":rows,"objectiveContracts":contracts,"sourceScalarLiterals":literals,"returnProjection":linked["originalEntryBinding"]["returnProjection"],"results":[],"vm":null});state["phase"]=json!("execute");return suspended(&state,Value::Null);
+  state["current"]=json!({"identity":ident,"projection":projection,"program":linked["program"],"probes":rows,"objectiveContracts":contracts,"sourceScalarLiterals":literals,"objectiveScalarBoundaries":boundaries,"returnProjection":linked["originalEntryBinding"]["returnProjection"],"results":[],"vm":null});state["phase"]=json!("execute");return suspended(&state,Value::Null);
  }
  // Process multiple original cases per native grant, retaining exactly
  // one cursor per interrupted or exhausted quantum instead of rewriting
@@ -194,4 +263,23 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   if primitive==0{return suspended(&state,Value::Null);}
  }
  suspended(&state,Value::Null)
+}
+
+#[cfg(test)]mod objective_witness_tests{
+ use super::*;
+ #[test]fn complete_conjunction_boundaries_allocated_before_source_execution(){
+  let c=AtomicBool::new(false);let projection=json!({"schema":"asterion.control.source-input-projection/1","sourceLanguage":"java","shape":{"kind":"record","fields":{"amount":{"kind":"integer","minimum":-100,"maximum":100},"a":{"kind":"boolean"},"b":{"kind":"boolean"},"c":{"kind":"boolean"}},"additional":false}});
+  let entry=json!({"symbol":"gate"});
+  let contracts=super::super::repository_probe_objective::derive("gate must return true if and only if amount is at least 3 and amount is at most 10 and a is true and b is true and c is true.",&entry,&projection).unwrap();
+  assert_eq!(contracts.len(),6);
+  let ident=json!({"test":"objective boundary witness"});let literals=vec![json!(3),json!(10)];let memory=32<<20;
+  let mut rows=probes(&projection["shape"],&ident,&literals,memory,&c).unwrap();
+  assert!(!rows.iter().any(|r|r["input"]["a"]==true&&r["input"]["b"]==true&&r["input"]["c"]==true));
+  objective_witnesses(&mut rows,&projection,&ident,&contracts,&literals,memory,&c).unwrap();
+  for amount in [3,10]{
+   assert!(rows.iter().any(|r|r["input"]==json!({"amount":amount,"a":true,"b":true,"c":true})&&r["partition"]=="fit"&&r["coverageAllocation"].is_object()));
+  }
+  assert!(rows.iter().any(|r|r["partition"]=="final-evaluation"));
+  assert_eq!(rows.iter().map(|r|r["id"].as_str().unwrap()).collect::<BTreeSet<_>>().len(),rows.len());
+ }
 }

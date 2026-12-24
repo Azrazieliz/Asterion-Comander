@@ -1,0 +1,29 @@
+{
+  "allOriginalDeclarations": 4806,
+  "catalogSha256": "bb20e86fdea90158ed45a8d591bdbcdd2f413838c251da70fb4aec1ddcde6bdf",
+  "externalModel": false,
+  "originalFileGroupsDisjoint": true,
+  "originalFiles": 237,
+  "originalSourceEvidenceSha256": "bb5e8b558470dbaf822cf6dfaea50bdeaec0936acb1144aabeaf5b68bb1d1bbf",
+  "originalSourceManifestSha256": "8d2bf1a701bfc99e4b0f04459ba3f3a6350f196f55977145396f4b76589a82a7",
+  "originalSourceRevision": "fa42d711fc6e3f71e3c620c0c93639d8268877fd",
+  "partitions": {
+    "fit": {
+      "rows": 245,
+      "sha256": "b2974b907502bbc3b3558a5aaf95b5917ed61c111cf64e0e0bdaff9ee46ec5c8",
+      "sourceGroups": 70
+    },
+    "held": {
+      "rows": 44,
+      "sha256": "cfa59337ee61faa8268910019a0d6d78e6bd1144fb19a0368f012b60f9acf944",
+      "sourceGroups": 14
+    },
+    "selection": {
+      "rows": 36,
+      "sha256": "94bfe71fd3560e029bffc8432ec1f44afee18f39c22696ded69f07b092fe23c7",
+      "sourceGroups": 11
+    }
+  },
+  "schema": "asterion.control.original-source-role-file-split/1",
+  "sourceAttestedDescriptionPairs": 325
+}

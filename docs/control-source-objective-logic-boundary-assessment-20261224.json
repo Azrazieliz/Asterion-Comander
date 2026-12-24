@@ -1,0 +1,246 @@
+{
+  "schema": "asterion.control.source-objective-logic-and-boundary-actual-assessment/1",
+  "sourceRevision": "49f6172bacfce5f1204f4067d278578995efbf0b",
+  "sourceTree": "c581de22f84b2d2b607665c1010e2fc1c02b3c82",
+  "actualNativeIdentity": true,
+  "actualKernelSha256": "3a9723e84ce663823c49a80d68ae67dd7aeb66f1a95b9fa813f0fd6b635a155f",
+  "actualJniLibrarySha256": "c2833e0065323c3dbec15af7138e168150df39f0b0e6207bfdadeeab067a5fcf",
+  "actualIdentityEvidenceSha256": "0705385024807b7875d8160f99e9b81028733d0498ca75adf96bf9b26f4d65f9",
+  "actualLogicalScopeEvidenceSha256": "ad53ffa5895cc52c4e97f7a0f64882ad3d3d6f47d9f6634d2245fc883198dac3",
+  "priorFailedEvidenceSha256": "047f429aa1988149357f1e72b51ec44488f52d3921c0d5021fdfffdb966a2ad4",
+  "previousBiconditionalIndependentExecution": {
+    "original": {
+      "compiled": true,
+      "executed": true,
+      "checks": 777,
+      "failures": 6,
+      "sourcePins": {
+        "allocation/AllocationBoundary.java": "7f10dbc22b0fbd86eb7dafc82f101baa9684b5bc8eb44f945fe15cd9a863a251",
+        "ui/AllocationStatus.java": "00bd776bb550c84815d269b49f62cd6ea36172cf3d6d982399f3d378939f2b32",
+        "service/AllocationDispatch.java": "713037d2e06015b5478c1fd5eea173673e3803fb394c8bcb0df0e8bd86c2aa56"
+      }
+    },
+    "nativeCandidate": {
+      "compiled": true,
+      "executed": true,
+      "checks": 777,
+      "failures": 3,
+      "sourcePins": {
+        "allocation/AllocationBoundary.java": "9cd6972851e03e5634c69066c71396bbc851af1bfec58cf8e0c7d80db058c289",
+        "ui/AllocationStatus.java": "00bd776bb550c84815d269b49f62cd6ea36172cf3d6d982399f3d378939f2b32",
+        "service/AllocationDispatch.java": "713037d2e06015b5478c1fd5eea173673e3803fb394c8bcb0df0e8bd86c2aa56"
+      }
+    }
+  },
+  "actualBiconditional": {
+    "nativeState": "objective-derived-isolated-repair-proposed",
+    "nativeQuanta": 115,
+    "originalObjective": "The allocation boundary must return true exactly when amount is at least 0 and amount is at most 10.",
+    "ownerSuppliedEntryPoints": false,
+    "selectedEntries": [
+      {
+        "discoveredSourceRoleTokens": [
+          "allocation",
+          "boundary",
+          "java",
+          "permitted"
+        ],
+        "language": "java",
+        "parameterTypes": [
+          "int"
+        ],
+        "path": "allocation/AllocationBoundary.java",
+        "symbol": "permitted",
+        "type": "allocation.AllocationBoundary"
+      }
+    ],
+    "nativeGeneratedEdits": [
+      {
+        "after": "ge",
+        "before": "gt",
+        "field": "operator",
+        "path": "/functions/java_222b429c0cff9f7e9720ec983966eb3b9f4ccbcde72576178a0e162dfbe19dcb/body/items/0",
+        "resultType": "boolean",
+        "sourceNodeOperation": "compare"
+      },
+      {
+        "after": "le",
+        "before": "lt",
+        "field": "operator",
+        "path": "/functions/java_222b429c0cff9f7e9720ec983966eb3b9f4ccbcde72576178a0e162dfbe19dcb/body/items/1",
+        "resultType": "boolean",
+        "sourceNodeOperation": "compare"
+      }
+    ],
+    "nativeGeneratedSource": "package allocation;\npublic final class AllocationBoundary {\n public static boolean permitted(int amount) {\n     final int aaaaaaaasterionValue1 = amount;\n     return ((aaaaaaaasterionValue1 >= 0) && (aaaaaaaasterionValue1 <= 10));\n }\n}\n",
+    "nativeGeneratedSourceSha256": "0930947c68f2130e9182e6cb9ff40ad7a92d42411ff73bd8d76097b5095c9e28",
+    "actualIndependentExecution": {
+      "original": {
+        "compiled": true,
+        "executed": true,
+        "checks": 777,
+        "failures": 6,
+        "sourcePins": {
+          "allocation/AllocationBoundary.java": "7f10dbc22b0fbd86eb7dafc82f101baa9684b5bc8eb44f945fe15cd9a863a251",
+          "ui/AllocationStatus.java": "00bd776bb550c84815d269b49f62cd6ea36172cf3d6d982399f3d378939f2b32",
+          "service/AllocationDispatch.java": "713037d2e06015b5478c1fd5eea173673e3803fb394c8bcb0df0e8bd86c2aa56"
+        }
+      },
+      "nativeCandidate": {
+        "compiled": true,
+        "executed": true,
+        "checks": 777,
+        "failures": 0,
+        "sourcePins": {
+          "allocation/AllocationBoundary.java": "0930947c68f2130e9182e6cb9ff40ad7a92d42411ff73bd8d76097b5095c9e28",
+          "ui/AllocationStatus.java": "00bd776bb550c84815d269b49f62cd6ea36172cf3d6d982399f3d378939f2b32",
+          "service/AllocationDispatch.java": "713037d2e06015b5478c1fd5eea173673e3803fb394c8bcb0df0e8bd86c2aa56"
+        }
+      }
+    },
+    "nativeObjectiveContractCount": 3,
+    "nativeObjectiveCoveredCases": 17,
+    "nativeObjectiveContradictions": 2,
+    "nativeCandidateFrozenBeforeFinalReplay": true,
+    "nativeProspectiveFailures": 0
+  },
+  "actualUnless": {
+    "nativeState": "objective-derived-isolated-repair-proposed",
+    "nativeQuanta": 16,
+    "originalObjective": "The telemetry state must return false unless live is true and connected is true.",
+    "ownerSuppliedEntryPoints": false,
+    "selectedEntries": [
+      {
+        "discoveredSourceRoleTokens": [
+          "available",
+          "java",
+          "state",
+          "telemetry"
+        ],
+        "language": "java",
+        "parameterTypes": [
+          "boolean",
+          "boolean"
+        ],
+        "path": "telemetry/TelemetryState.java",
+        "symbol": "available",
+        "type": "telemetry.TelemetryState"
+      }
+    ],
+    "nativeGeneratedEdits": [
+      {
+        "after": "and",
+        "before": "or",
+        "field": "op",
+        "path": "/functions/java_6f14a2ac563ef08eb3da4b629142dffadad2291f00e118b420e62bac18d8bfbd/body",
+        "resultType": "boolean",
+        "sourceNodeOperation": "or"
+      }
+    ],
+    "nativeGeneratedSource": "package telemetry; public final class TelemetryState { public static boolean available(boolean live,boolean connected){\n    final boolean aaaaaaaaaaasterionValue1 = live;\n    final boolean aaaaaaaaaaasterionValue2 = connected;\n    return (aaaaaaaaaaasterionValue1 && aaaaaaaaaaasterionValue2);\n} }",
+    "nativeGeneratedSourceSha256": "dfdb02fb5943d3bc2261da22247c1003ebd61bc7bc40315cb3144cc5ce2fefa1",
+    "actualIndependentExecution": {
+      "original": {
+        "compiled": true,
+        "executed": true,
+        "checks": 4,
+        "failures": 2,
+        "sourcePins": {
+          "telemetry/TelemetryState.java": "f3199779124fa87ff70271ba349cf5eb29fdcaac52149689f28e7d2c9468a19c"
+        }
+      },
+      "nativeCandidate": {
+        "compiled": true,
+        "executed": true,
+        "checks": 4,
+        "failures": 0,
+        "sourcePins": {
+          "telemetry/TelemetryState.java": "dfdb02fb5943d3bc2261da22247c1003ebd61bc7bc40315cb3144cc5ce2fefa1"
+        }
+      }
+    },
+    "nativeObjectiveContractCount": 2,
+    "nativeObjectiveCoveredCases": 4,
+    "nativeObjectiveContradictions": 2,
+    "nativeCandidateFrozenBeforeFinalReplay": true,
+    "nativeProspectiveFailures": 0
+  },
+  "necessaryOnly": {
+    "originalObjective": "The display signal must return true only if ready is true.",
+    "nativeState": "objective-repair-not-supported",
+    "detail": {
+      "reason": "no original source contradiction to a covered explicit condition"
+    }
+  },
+  "explicitNumericRegression": {
+    "actualIndependentExecution": {
+      "original": {
+        "compiled": true,
+        "executed": true,
+        "checks": 777,
+        "failures": 6,
+        "sourcePins": {
+          "allocation/AllocationBoundary.java": "7f10dbc22b0fbd86eb7dafc82f101baa9684b5bc8eb44f945fe15cd9a863a251",
+          "ui/AllocationStatus.java": "00bd776bb550c84815d269b49f62cd6ea36172cf3d6d982399f3d378939f2b32",
+          "service/AllocationDispatch.java": "713037d2e06015b5478c1fd5eea173673e3803fb394c8bcb0df0e8bd86c2aa56"
+        }
+      },
+      "nativeCandidate": {
+        "compiled": true,
+        "executed": true,
+        "checks": 777,
+        "failures": 0,
+        "sourcePins": {
+          "allocation/AllocationBoundary.java": "0930947c68f2130e9182e6cb9ff40ad7a92d42411ff73bd8d76097b5095c9e28",
+          "ui/AllocationStatus.java": "00bd776bb550c84815d269b49f62cd6ea36172cf3d6d982399f3d378939f2b32",
+          "service/AllocationDispatch.java": "713037d2e06015b5478c1fd5eea173673e3803fb394c8bcb0df0e8bd86c2aa56"
+        }
+      }
+    },
+    "nativeQuanta": 115,
+    "candidateSha256": "0930947c68f2130e9182e6cb9ff40ad7a92d42411ff73bd8d76097b5095c9e28",
+    "actualEvidenceSha256": "1c8628cc8424c8b82eca28b7d810a0fe5703714ba5584059c5c7722f1a57f065"
+  },
+  "developmentAuthored": [
+    "Generic logical scope translation",
+    "Exact typed requirement boundary and conjunction witness construction before source execution",
+    "Renewable transition batching",
+    "Original objective fixtures and independent compiler drivers"
+  ],
+  "controlGenerated": [
+    "Original source entry selection",
+    "Typed contracts including logical complements",
+    "Requirement-derived fitting witnesses",
+    "Two numeric comparison edits and one telemetry connective edit",
+    "Native candidate sources"
+  ],
+  "independentDriverNotProvidedToNative": true,
+  "noFinalEvaluationOutcomesUsedToAllocateWitnesses": true,
+  "originalFixturesDevelopmentAuthored": true,
+  "notYetEstablished": [
+    "Unrestricted natural-language interpretation",
+    "Unfamiliar real repository repair",
+    "General software engineering",
+    "Native Android release/device execution"
+  ],
+  "generalLanguageQualified": false,
+  "generalEngineeringQualified": false,
+  "androidDeviceExecuted": false,
+  "lowMemoryReleaseProfile": {
+    "sourceRevision": "d2e2ca73",
+    "actualHostTestsPassed": 27,
+    "actualHostSubtestsPassed": 10,
+    "actualWindowsReleaseBuilt": false,
+    "pcFailure": "Rust LLVM out of memory",
+    "pcAvailableRAMAfterFailureBytes": 4153368576,
+    "pcSystemVolumeFreeAfterFailureBytes": 592814080,
+    "systemVolumeReserveBytes": 1073741824,
+    "processLocalOverrides": {
+      "CARGO_BUILD_JOBS": "1",
+      "CARGO_PROFILE_RELEASE_LTO": "false",
+      "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "32",
+      "CARGO_PROFILE_RELEASE_DEBUG": "0"
+    },
+    "devicePerformanceQualified": false
+  }
+}

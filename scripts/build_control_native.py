@@ -47,9 +47,22 @@ def bind_windows_rust_host_linker(env, machine):
     if "*" not in excluded and key not in excluded:
         env["MSYS2_ENV_CONV_EXCL"] = ";".join([*excluded, key])
 
-def cargo_stage_environments(env, stage, *, phone=False, offline=False):
+LOW_MEMORY_RELEASE = {
+    "CARGO_BUILD_JOBS": "1",
+    "CARGO_PROFILE_RELEASE_LTO": "false",
+    "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "32",
+    "CARGO_PROFILE_RELEASE_DEBUG": "0",
+}
+
+def cargo_stage_environments(env, stage, *, phone=False, offline=False, low_memory=False):
     """Share the caller's registry cache, not intermediate or output trees."""
     base = dict(env)
+    if low_memory:
+        # Process-local compiler settings, not system-wide changes. Keep
+        # release optimization enabled; reduce simultaneous LLVM work.
+        base.update(LOW_MEMORY_RELEASE)
+        local_temp = (stage / "compiler-temp").as_posix()
+        base.update(TEMP=local_temp, TMP=local_temp, TMPDIR=local_temp)
     # WP09's phone profile is already offline. Apply that restriction, or
     # the caller's explicit request, to the second Cargo root and rustup too.
     if phone or offline or env.get("CARGO_NET_OFFLINE", "").strip().lower() in ("true", "1"):
@@ -98,7 +111,7 @@ def require_windows_build_space(output, env):
                              f"{free // (1024 ** 2)} MiB free, at least 1024 MiB reserved")
 
 
-def build(output,abis,*,offline=False,cellular_endpoint=None):
+def build(output,abis,*,offline=False,cellular_endpoint=None,low_memory=False):
     owner_endpoint = read_cellular_asset(cellular_endpoint) if cellular_endpoint is not None else None
     if output.exists():raise ValueError("Build output must be a new directory")
     output=output.resolve()
@@ -136,7 +149,9 @@ def build(output,abis,*,offline=False,cellular_endpoint=None):
         # The standalone root-pin check does not describe an embedded subtree
         # with explicit corrections. This wrapper binds the complete exact
         # baseline+patch identity above and below instead of weakening it.
-        shared_env,control_env=cargo_stage_environments(env,stage,phone=phone,offline=offline)
+        if low_memory:
+            (stage / "compiler-temp").mkdir()
+        shared_env,control_env=cargo_stage_environments(env,stage,phone=phone,offline=offline,low_memory=low_memory)
         dependency=stage/"wp09";dependency_builder=ROOT/"shared/asterion-files/native/android/build.sh"
         run(["bash",dependency_builder.as_posix(),dependency.as_posix(),*abis],shared_env)
         if windows:require_windows_build_space(output,env)
@@ -176,7 +191,7 @@ def build(output,abis,*,offline=False,cellular_endpoint=None):
             target.write_text(source.read_text().replace('System.loadLibrary("asterion_store")','System.loadLibrary("control_intelligence")'))
         if verify_foundation()!=foundation or source_inventory()!=sources:raise ValueError("Source changed during native build; rebuild the exact revision")
         rustc=subprocess.check_output(["rustc","--version","--verbose"],env=control_env,text=True)
-        manifest={"schema":"asterion.control.native-delivery/1","foundation":foundation,"sources":sources,"abis":abis,"generalIntelligenceQualified":False,"deviceQualified":False,"sourceBuilt":True,"files":[],"build":{"rustc":rustc,"host":"phone" if phone else "ndk","api":int(api),"profile":"release","locked":True,"rustflags":env.get("RUSTFLAGS",""),"controlCargoLockSha256":sha(ROOT/"native/control-intelligence/Cargo.lock")}}
+        manifest={"schema":"asterion.control.native-delivery/1","foundation":foundation,"sources":sources,"abis":abis,"generalIntelligenceQualified":False,"deviceQualified":False,"sourceBuilt":True,"files":[],"build":{"rustc":rustc,"host":"phone" if phone else "ndk","api":int(api),"profile":"release","locked":True,"lowMemoryReleaseRequested":low_memory,"cargoReleaseEnvironmentOverrides":{k:control_env[k] for k in LOW_MEMORY_RELEASE if k in control_env},"rustflags":env.get("RUSTFLAGS",""),"controlCargoLockSha256":sha(ROOT/"native/control-intelligence/Cargo.lock")}}
         for path in sorted(p for p in delivery.rglob("*") if p.is_file()):manifest["files"].append({"path":path.relative_to(delivery).as_posix(),"bytes":path.stat().st_size,"sha256":sha(path)})
         (delivery/"native-delivery.json").write_text(json.dumps(manifest,indent=2)+"\n");report=verify_stage(delivery,readelf);delivery.rename(output)
     return report
@@ -184,9 +199,12 @@ def build(output,abis,*,offline=False,cellular_endpoint=None):
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument("output",type=pathlib.Path);parser.add_argument("--abis",nargs="+",choices=("arm64-v8a","x86_64"),default=["arm64-v8a"])
     parser.add_argument("--offline",action="store_true",help="Require both Cargo roots to use the installed toolchain and local dependency cache")
+    parser.add_argument("--low-memory",action="store_true",help="Use isolated temporary files and one Cargo job with no release LTO and more codegen units; device performance still requires evaluation")
     parser.add_argument("--cellular-endpoint",type=pathlib.Path,help="Existing owner-provisioned Android asset; required by final private APK verification")
     args=parser.parse_args(argv)
     options = {"offline": args.offline}
+    if args.low_memory:
+        options["low_memory"] = True
     if args.cellular_endpoint is not None:
         options["cellular_endpoint"] = args.cellular_endpoint
     print(json.dumps(build(args.output, args.abis, **options), sort_keys=True))
