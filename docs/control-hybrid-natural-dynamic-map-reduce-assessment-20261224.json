@@ -1,0 +1,571 @@
+{
+  "originalOwnerObjective": "Discover reusable skills then for each returned item in items use native skill portable-chain with all dependency values set to [2,3] and all local set to zero using item version as step1 stage1 local for up to 16 items then use native skill portable-chain with all dependency values set to [2,3] and all local set to zero using all item results step2 stage3 as step1 stage1 dependencyValues",
+  "userSuppliedGraph": false,
+  "actualNativeObjectivePlan": {
+    "bindingWitnesses": [
+      {
+        "inputPath": "/step1/problem/stage1/dependencyValues",
+        "node": "map",
+        "originalAssignment": "dependency values set to [2,3]",
+        "value": [
+          2,
+          3
+        ]
+      },
+      {
+        "inputPath": "/step1/problem/stage2/dependencyValues",
+        "node": "map",
+        "originalAssignment": "dependency values set to [2,3]",
+        "value": [
+          2,
+          3
+        ]
+      },
+      {
+        "inputPath": "/step1/problem/stage3/dependencyValues",
+        "node": "map",
+        "originalAssignment": "dependency values set to [2,3]",
+        "value": [
+          2,
+          3
+        ]
+      },
+      {
+        "inputPath": "/step2/problem/stage1/dependencyValues",
+        "node": "map",
+        "originalAssignment": "dependency values set to [2,3]",
+        "value": [
+          2,
+          3
+        ]
+      },
+      {
+        "inputPath": "/step2/problem/stage2/dependencyValues",
+        "node": "map",
+        "originalAssignment": "dependency values set to [2,3]",
+        "value": [
+          2,
+          3
+        ]
+      },
+      {
+        "inputPath": "/step2/problem/stage3/dependencyValues",
+        "node": "map",
+        "originalAssignment": "dependency values set to [2,3]",
+        "value": [
+          2,
+          3
+        ]
+      },
+      {
+        "inputPath": "/step1/problem/stage1/local",
+        "node": "map",
+        "originalAssignment": "local set to zero",
+        "value": 0
+      },
+      {
+        "inputPath": "/step1/problem/stage2/local",
+        "node": "map",
+        "originalAssignment": "local set to zero",
+        "value": 0
+      },
+      {
+        "inputPath": "/step1/problem/stage3/local",
+        "node": "map",
+        "originalAssignment": "local set to zero",
+        "value": 0
+      },
+      {
+        "inputPath": "/step2/problem/stage2/local",
+        "node": "map",
+        "originalAssignment": "local set to zero",
+        "value": 0
+      },
+      {
+        "inputPath": "/step2/problem/stage3/local",
+        "node": "map",
+        "originalAssignment": "local set to zero",
+        "value": 0
+      },
+      {
+        "inputPath": "/step1/problem/stage1/dependencyValues",
+        "node": "reduce",
+        "originalAssignment": "dependency values set to [2,3]",
+        "value": [
+          2,
+          3
+        ]
+      },
+      {
+        "inputPath": "/step1/problem/stage2/dependencyValues",
+        "node": "reduce",
+        "originalAssignment": "dependency values set to [2,3]",
+        "value": [
+          2,
+          3
+        ]
+      },
+      {
+        "inputPath": "/step1/problem/stage3/dependencyValues",
+        "node": "reduce",
+        "originalAssignment": "dependency values set to [2,3]",
+        "value": [
+          2,
+          3
+        ]
+      },
+      {
+        "inputPath": "/step2/problem/stage1/dependencyValues",
+        "node": "reduce",
+        "originalAssignment": "dependency values set to [2,3]",
+        "value": [
+          2,
+          3
+        ]
+      },
+      {
+        "inputPath": "/step2/problem/stage2/dependencyValues",
+        "node": "reduce",
+        "originalAssignment": "dependency values set to [2,3]",
+        "value": [
+          2,
+          3
+        ]
+      },
+      {
+        "inputPath": "/step2/problem/stage3/dependencyValues",
+        "node": "reduce",
+        "originalAssignment": "dependency values set to [2,3]",
+        "value": [
+          2,
+          3
+        ]
+      },
+      {
+        "inputPath": "/step1/problem/stage1/local",
+        "node": "reduce",
+        "originalAssignment": "local set to zero",
+        "value": 0
+      },
+      {
+        "inputPath": "/step1/problem/stage2/local",
+        "node": "reduce",
+        "originalAssignment": "local set to zero",
+        "value": 0
+      },
+      {
+        "inputPath": "/step1/problem/stage3/local",
+        "node": "reduce",
+        "originalAssignment": "local set to zero",
+        "value": 0
+      },
+      {
+        "inputPath": "/step2/problem/stage2/local",
+        "node": "reduce",
+        "originalAssignment": "local set to zero",
+        "value": 0
+      },
+      {
+        "inputPath": "/step2/problem/stage3/local",
+        "node": "reduce",
+        "originalAssignment": "local set to zero",
+        "value": 0
+      },
+      {
+        "originalReduceBinding": "all item results step2 stage3 as step1 stage1 dependencyValues",
+        "reducerName": "portable-chain",
+        "reducerSelection": "exact-retained-skill-name",
+        "sourceProjection": "/step2/stage3",
+        "typedArrayTarget": "/step1/problem/stage1/dependencyValues"
+      }
+    ],
+    "goalDecomposition": "actual output collection drives independent source computation for every admitted item",
+    "graphLinkCount": 1,
+    "graphNodeCount": 3,
+    "noValuesInvented": true,
+    "originalObjective": "Discover reusable skills then for each returned item in items use native skill portable-chain with all dependency values set to [2,3] and all local set to zero using item version as step1 stage1 local for up to 16 items then use native skill portable-chain with all dependency values set to [2,3] and all local set to zero using all item results step2 stage3 as step1 stage1 dependencyValues",
+    "selectionWitnesses": [
+      {
+        "access": "local-read",
+        "action": null,
+        "authorityRequired": "existing-host-authorization",
+        "authorityRevision": null,
+        "capability": "skills.catalog",
+        "catalogSpecificity": {
+          "distinctOriginalCatalogTerms": [
+            "discover",
+            "reusable",
+            "skill",
+            "skills"
+          ],
+          "score": 1.0
+        },
+        "evidence": [
+          {
+            "clause": 3,
+            "directiveMorphology": false,
+            "evidence": [
+              {
+                "basis": "exact-original-form",
+                "contextualConceptEvidence": {
+                  "commonConcepts": [
+                    "n.TIME"
+                  ],
+                  "descriptorDecisionMargin": 637,
+                  "objectiveDecisionMargin": 637
+                },
+                "descriptorTerm": "skills",
+                "objectiveSpan": [
+                  18,
+                  24
+                ],
+                "role": "predicate",
+                "score": 1.0
+              },
+              {
+                "basis": "exact-original-form",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "amod",
+                "descriptorTerm": "reusable",
+                "objectiveRole": "amod",
+                "objectiveSpan": [
+                  9,
+                  17
+                ],
+                "score": 1.0
+              }
+            ],
+            "matchScore": 0.7899999999999999,
+            "negativeDirectiveConstraint": false,
+            "parent": 0,
+            "predicate": "skills",
+            "predicateConceptHypothesis": {
+              "alternative": "n.COGNITION",
+              "decisionMargin": 637,
+              "labels": [
+                "n.TIME"
+              ]
+            },
+            "primary": true,
+            "relation": "root",
+            "semanticScopeHypothesis": {
+              "construction": [],
+              "sourceRelations": []
+            },
+            "sentence": 0,
+            "sourceSpans": [
+              [
+                0,
+                8
+              ],
+              [
+                9,
+                17
+              ],
+              [
+                18,
+                24
+              ]
+            ]
+          }
+        ],
+        "externalEffectsAuthorized": false,
+        "inputs": {},
+        "missingInputs": [],
+        "partner": null,
+        "provider": "paired-windows-worker",
+        "readyForOwnerReview": true,
+        "revision": "148e6643e5c9b4911a65d9080d563197ed937fd430594c33605b47a6f08a1ba3",
+        "score": 2.79,
+        "semanticScore": 0.7899999999999999,
+        "title": "Discover reusable skills"
+      },
+      {
+        "collectionPath": "/items",
+        "itemPort": "/version",
+        "maximumItems": 16,
+        "nativePort": "/step1/problem/stage1/local",
+        "originalQuantifier": "for each returned item in items use native skill portable-chain with all dependency values set to [2,3] and all local set to zero using item version as step1 stage1 local for up to 16 items",
+        "selection": "exact-retained-skill-name",
+        "skillName": "portable-chain"
+      }
+    ],
+    "userSuppliedGraph": false
+  },
+  "sameIndependentDefinitionAcrossDifferentCardinalities": true,
+  "runs": [
+    {
+      "actualReducerResult": {
+        "step1": {
+          "stage1": 53,
+          "stage2": 56,
+          "stage3": 51
+        },
+        "step2": {
+          "stage1": 54,
+          "stage2": 59,
+          "stage3": 64
+        }
+      },
+      "independentReducerExpected": {
+        "step1": {
+          "stage1": 53,
+          "stage2": 56,
+          "stage3": 51
+        },
+        "step2": {
+          "stage1": 54,
+          "stage2": 59,
+          "stage3": 64
+        }
+      },
+      "actualItemCount": 3,
+      "actualSourceReceipt": "819277eedeb4f894f919fe6a4f21d91dfb0b1e857644f0742e88f8afc74afaa4",
+      "actualCollectionDigest": "4cdf1645e3f9f77cf5b129b90fa76c58efa91fe3195854a88930e067181556db",
+      "actualExecutionRecords": [
+        {
+          "index": 0,
+          "itemDigest": "4e6e6bcf86397cbfdd912743e0663aba974f6d058c1512a0cefec0a9de4b5017",
+          "inputDigest": "1884a6db652b01f8d52a8cceedececbcf05dba59283fe7a35227080394b99887",
+          "results": {
+            "step1": {
+              "stage1": 7,
+              "stage2": 10,
+              "stage3": 5
+            },
+            "step2": {
+              "stage1": 8,
+              "stage2": 13,
+              "stage3": 18
+            }
+          },
+          "executionEstablished": true,
+          "requestId": "foreach-380feaebf03b3aa6ab29d8c12091f0926c26bbaf",
+          "skillDigest": "9a533019cda937d24c82712e9eee1ec655976e37ee88e87356c769fa1bcc11d1"
+        },
+        {
+          "index": 1,
+          "itemDigest": "8540e4ea3fc594c6dea45995e8aa98f82fee708d95f9aaa454825e9efa16be1d",
+          "inputDigest": "dba5858b74786731ef36ad77ab58a620b4cca3c2a5cbfebc0690729888ef09ee",
+          "results": {
+            "step1": {
+              "stage1": 6,
+              "stage2": 9,
+              "stage3": 4
+            },
+            "step2": {
+              "stage1": 7,
+              "stage2": 12,
+              "stage3": 17
+            }
+          },
+          "executionEstablished": true,
+          "requestId": "foreach-0a6ab9dab212624080e602e5888f25e85d63bff0",
+          "skillDigest": "9a533019cda937d24c82712e9eee1ec655976e37ee88e87356c769fa1bcc11d1"
+        },
+        {
+          "index": 2,
+          "itemDigest": "1d8315c5b8712d36866630801323eb741431c64f92be9373f696cca75fb630ee",
+          "inputDigest": "1884a6db652b01f8d52a8cceedececbcf05dba59283fe7a35227080394b99887",
+          "results": {
+            "step1": {
+              "stage1": 7,
+              "stage2": 10,
+              "stage3": 5
+            },
+            "step2": {
+              "stage1": 8,
+              "stage2": 13,
+              "stage3": 18
+            }
+          },
+          "executionEstablished": true,
+          "requestId": "foreach-815c77a8d9b05ece7455f5d9ea8900b4ac12914f",
+          "skillDigest": "9a533019cda937d24c82712e9eee1ec655976e37ee88e87356c769fa1bcc11d1"
+        }
+      ],
+      "freshNativeProcessResumed": true,
+      "oneSourceRead": true,
+      "actualNativeWork": 1020
+    },
+    {
+      "actualReducerResult": {
+        "step1": {
+          "stage1": 125,
+          "stage2": 128,
+          "stage3": 123
+        },
+        "step2": {
+          "stage1": 126,
+          "stage2": 131,
+          "stage3": 136
+        }
+      },
+      "independentReducerExpected": {
+        "step1": {
+          "stage1": 125,
+          "stage2": 128,
+          "stage3": 123
+        },
+        "step2": {
+          "stage1": 126,
+          "stage2": 131,
+          "stage3": 136
+        }
+      },
+      "actualItemCount": 7,
+      "actualSourceReceipt": "0f7ed7c37a72cde9cddcb072574ad745dcf6842a7442812513a3905551da5bc6",
+      "actualCollectionDigest": "1d9af558ec643cb1a1384aba836768075762847252542560b82242a6e0e290e6",
+      "actualExecutionRecords": [
+        {
+          "index": 0,
+          "itemDigest": "088e0f70f546fdac744d797d7ea6ec6905885dd15e67d1fa684caff086635270",
+          "inputDigest": "1884a6db652b01f8d52a8cceedececbcf05dba59283fe7a35227080394b99887",
+          "results": {
+            "step1": {
+              "stage1": 7,
+              "stage2": 10,
+              "stage3": 5
+            },
+            "step2": {
+              "stage1": 8,
+              "stage2": 13,
+              "stage3": 18
+            }
+          },
+          "executionEstablished": true,
+          "requestId": "foreach-231d9a83d2df176fc73c5c3b2b746912ca002a69",
+          "skillDigest": "9a533019cda937d24c82712e9eee1ec655976e37ee88e87356c769fa1bcc11d1"
+        },
+        {
+          "index": 1,
+          "itemDigest": "81ceebfe5b2269e9e5c1631809b6f2b609e970b27bc59372c17965e3b34eda77",
+          "inputDigest": "dba5858b74786731ef36ad77ab58a620b4cca3c2a5cbfebc0690729888ef09ee",
+          "results": {
+            "step1": {
+              "stage1": 6,
+              "stage2": 9,
+              "stage3": 4
+            },
+            "step2": {
+              "stage1": 7,
+              "stage2": 12,
+              "stage3": 17
+            }
+          },
+          "executionEstablished": true,
+          "requestId": "foreach-c16978c47b0f77f288e186426e3df4aaaa8b4106",
+          "skillDigest": "9a533019cda937d24c82712e9eee1ec655976e37ee88e87356c769fa1bcc11d1"
+        },
+        {
+          "index": 2,
+          "itemDigest": "528e9da7a5bfb2a48399dddfa34eb11ee02ac1e17f21ec9ccc44372aaf1146dc",
+          "inputDigest": "1884a6db652b01f8d52a8cceedececbcf05dba59283fe7a35227080394b99887",
+          "results": {
+            "step1": {
+              "stage1": 7,
+              "stage2": 10,
+              "stage3": 5
+            },
+            "step2": {
+              "stage1": 8,
+              "stage2": 13,
+              "stage3": 18
+            }
+          },
+          "executionEstablished": true,
+          "requestId": "foreach-55684dba1284f66ab38d7fdbce08fe3b8e11f4f2",
+          "skillDigest": "9a533019cda937d24c82712e9eee1ec655976e37ee88e87356c769fa1bcc11d1"
+        },
+        {
+          "index": 3,
+          "itemDigest": "e2dd7f3ea17a6f7e99cbec3c602a91b8442086021bab28aa8f33f4953a7c288e",
+          "inputDigest": "dba5858b74786731ef36ad77ab58a620b4cca3c2a5cbfebc0690729888ef09ee",
+          "results": {
+            "step1": {
+              "stage1": 6,
+              "stage2": 9,
+              "stage3": 4
+            },
+            "step2": {
+              "stage1": 7,
+              "stage2": 12,
+              "stage3": 17
+            }
+          },
+          "executionEstablished": true,
+          "requestId": "foreach-e3fa1997792e1071e761b85b9b076d55bef51eb6",
+          "skillDigest": "9a533019cda937d24c82712e9eee1ec655976e37ee88e87356c769fa1bcc11d1"
+        },
+        {
+          "index": 4,
+          "itemDigest": "5eaf6d7949e4a14cc2a31555bb30580019864847632039b37217ac397f56eeab",
+          "inputDigest": "0f7083e8972ada027a22ff493622217026487a20b0d2c3a4de1a91121e7d0396",
+          "results": {
+            "step1": {
+              "stage1": 8,
+              "stage2": 11,
+              "stage3": 6
+            },
+            "step2": {
+              "stage1": 9,
+              "stage2": 14,
+              "stage3": 19
+            }
+          },
+          "executionEstablished": true,
+          "requestId": "foreach-440bbf5d01c3b36e0c0d6734c9c0d0e3fd725eda",
+          "skillDigest": "9a533019cda937d24c82712e9eee1ec655976e37ee88e87356c769fa1bcc11d1"
+        },
+        {
+          "index": 5,
+          "itemDigest": "d9284cd65fd920b18d474be0eb1b767093f57df54c17d54d81dd40aed27999dc",
+          "inputDigest": "0f7083e8972ada027a22ff493622217026487a20b0d2c3a4de1a91121e7d0396",
+          "results": {
+            "step1": {
+              "stage1": 8,
+              "stage2": 11,
+              "stage3": 6
+            },
+            "step2": {
+              "stage1": 9,
+              "stage2": 14,
+              "stage3": 19
+            }
+          },
+          "executionEstablished": true,
+          "requestId": "foreach-3b4ce7e3bcd516227176bd979ee89084afb9abef",
+          "skillDigest": "9a533019cda937d24c82712e9eee1ec655976e37ee88e87356c769fa1bcc11d1"
+        },
+        {
+          "index": 6,
+          "itemDigest": "8540e4ea3fc594c6dea45995e8aa98f82fee708d95f9aaa454825e9efa16be1d",
+          "inputDigest": "dba5858b74786731ef36ad77ab58a620b4cca3c2a5cbfebc0690729888ef09ee",
+          "results": {
+            "step1": {
+              "stage1": 6,
+              "stage2": 9,
+              "stage3": 4
+            },
+            "step2": {
+              "stage1": 7,
+              "stage2": 12,
+              "stage3": 17
+            }
+          },
+          "executionEstablished": true,
+          "requestId": "foreach-190ef56392015ffebb9d8e38a22982672222711b",
+          "skillDigest": "9a533019cda937d24c82712e9eee1ec655976e37ee88e87356c769fa1bcc11d1"
+        }
+      ],
+      "freshNativeProcessResumed": true,
+      "oneSourceRead": true,
+      "actualNativeWork": 2380
+    }
+  ],
+  "physicalAndroidExecution": false,
+  "externalEffectsAuthorized": false,
+  "hostPresentationOfActualThreeItemResultVerified": true,
+  "alteredItemExecutionReceiptDeniedByPresentation": true,
+  "limitations": "Original qualified field spelled dependencyValues to avoid observed suffix bug in build15. Generic full spaced qualified field fix is candidate build16. Physical Android execution not qualified."
+}

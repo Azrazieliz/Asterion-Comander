@@ -1114,3 +1114,8 @@ mod foreign_roles;
 pub(super) fn foreign_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{foreign_roles::begin(s,grant,cancel)}
 pub(super) fn foreign_reply(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{foreign_roles::reply(s,grant,cancel)}
 pub(super) fn role_equivalence_reply(s:&Interaction)->Option<String>{role_equivalence_learning::reply(s)}
+
+mod taxonomy_learning;
+pub(super) fn taxonomy_prepare(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{taxonomy_learning::prepare(s,grant,cancel)}
+
+mod pattern_refinement;

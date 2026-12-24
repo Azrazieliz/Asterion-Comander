@@ -21,31 +21,45 @@ class Workspace:
         self.path=str(path);self.check=check
         if service_contract['programDigest']!=CONTRACT['programDigest']:
             raise ValueError('workspace contract is bound to another source program')
-        self.shape=service_contract['inputShape'];self.collections=CONTRACT['collections']
+        self.shape=service_contract['inputShape'];self.collections=CONTRACT['collections'];self.incremental=None
+        if 'incrementalPlanDigest' in CONTRACT:
+            source=Path(__file__).with_name('incremental-plan.json')
+            if hashlib.sha256(source.read_bytes()).hexdigest()!=CONTRACT['incrementalPlanSha256']:raise ValueError('exact incremental plan bytes changed')
+            from incremental_runtime import PLAN,evaluate
+            if PLAN['planDigest']!=CONTRACT['incrementalPlanDigest']or PLAN['fusedProgramDigest']!=CONTRACT['programDigest']:raise ValueError('incremental plan belongs to another original program')
+            self.incremental=evaluate
         with self.db() as db:
-            db.execute('CREATE TABLE IF NOT EXISTS product_workspace (singleton INTEGER PRIMARY KEY CHECK(singleton=1), contract TEXT NOT NULL, revision INTEGER NOT NULL, input TEXT NOT NULL, result TEXT NOT NULL)')
+            db.execute("CREATE TABLE IF NOT EXISTS product_workspace (singleton INTEGER PRIMARY KEY CHECK(singleton=1), contract TEXT NOT NULL, revision INTEGER NOT NULL, input TEXT NOT NULL, result TEXT NOT NULL, cache TEXT NOT NULL DEFAULT '{}', execution TEXT NOT NULL DEFAULT '[]')")
+            columns={r['name']for r in db.execute('PRAGMA table_info(product_workspace)')}
+            if 'cache'not in columns:db.execute("ALTER TABLE product_workspace ADD COLUMN cache TEXT NOT NULL DEFAULT '{}'")
+            if 'execution'not in columns:db.execute("ALTER TABLE product_workspace ADD COLUMN execution TEXT NOT NULL DEFAULT '[]'")
             db.execute('CREATE TABLE IF NOT EXISTS product_workspace_edits (id TEXT PRIMARY KEY, digest TEXT NOT NULL, receipt TEXT NOT NULL)')
             db.execute('BEGIN IMMEDIATE')
             original=db.execute('SELECT contract FROM product_workspace WHERE singleton=1').fetchone()
             if original is None:
                 if db.execute('SELECT COUNT(*) FROM product_workspace_edits').fetchone()[0]:raise ValueError('workspace receipts have no source-bound state')
                 initial=CONTRACT['emptyOriginalInput'];self.check(initial,self.shape)
-                result=self.evaluation(initial)
-                db.execute('INSERT INTO product_workspace VALUES (1,?,?,?,?)',(CONTRACT['workspaceSchemaDigest'],0,canonical(initial),canonical(result)))
+                result,cache,execution=self.evaluation(initial,{})
+                db.execute('INSERT INTO product_workspace(singleton,contract,revision,input,result,cache,execution) VALUES (1,?,?,?,?,?,?)',(CONTRACT['workspaceSchemaDigest'],0,canonical(initial),canonical(result),canonical(cache),canonical(execution)))
             elif original['contract']!=CONTRACT['workspaceSchemaDigest']:
                 raise ValueError('workspace database belongs to a different source contract')
     def db(self):
         db=sqlite3.connect(self.path,timeout=15);db.row_factory=sqlite3.Row;return db
-    def evaluation(self,data):
+    def evaluation(self,data,prior_cache):
         encoded=canonical(data)
         if len(encoded.encode('utf-8'))>LIMIT:raise ValueError('workspace input exceeds service limit')
-        result=solve(data)
+        if self.incremental is None:
+            result=solve(data);cache={};execution=[{'component':'fused','executed':True}]
+        else:result,cache,execution=self.incremental(data,prior_cache)
         if len(canonical(result).encode('utf-8'))>LIMIT:raise ValueError('workspace result exceeds service limit')
-        return result
+        return result,cache,execution
     def state(self):
         with self.db() as db:
-            row=db.execute('SELECT revision,input,result FROM product_workspace WHERE singleton=1').fetchone()
-            return {'programDigest':CONTRACT['programDigest'],'workspaceSchemaDigest':CONTRACT['workspaceSchemaDigest'],'revision':row['revision'],'input':json.loads(row['input']),'result':json.loads(row['result'])}
+            row=db.execute('SELECT revision,input,result,execution FROM product_workspace WHERE singleton=1').fetchone()
+            return {'programDigest':CONTRACT['programDigest'],'workspaceSchemaDigest':CONTRACT['workspaceSchemaDigest'],'revision':row['revision'],'input':json.loads(row['input']),'result':json.loads(row['result']),'execution':json.loads(row['execution'])}
+    def verify(self):
+        state=self.state();expected=solve(state['input'])
+        return {'programDigest':CONTRACT['programDigest'],'workspaceSchemaDigest':CONTRACT['workspaceSchemaDigest'],'revision':state['revision'],'fusedMatchesStoredResult':canonical(expected)==canonical(state['result'])}
     @staticmethod
     def key(value,kind):
         if kind=='string' and type(value) is str and value and len(value)<=512:return value
@@ -102,13 +116,13 @@ class Workspace:
             if prior is not None:
                 if prior['digest']!=digest:raise Conflict('request identity already bound to different edits')
                 return False,json.loads(prior['receipt'])
-            state=db.execute('SELECT revision,input FROM product_workspace WHERE singleton=1').fetchone()
+            state=db.execute('SELECT revision,input,cache FROM product_workspace WHERE singleton=1').fetchone()
             if state['revision']!=revision:raise Conflict(f'workspace revision conflict: current {state["revision"]}, expected {revision}')
-            data=json.loads(state['input']);self.apply(data,edits);result=self.evaluation(data)
-            successor=revision+1;receipt={'requestId':identity,'programDigest':CONTRACT['programDigest'],'workspaceSchemaDigest':CONTRACT['workspaceSchemaDigest'],'revision':successor,'input':data,'result':result}
+            data=json.loads(state['input']);self.apply(data,edits);result,cache,execution=self.evaluation(data,json.loads(state['cache']))
+            successor=revision+1;receipt={'requestId':identity,'programDigest':CONTRACT['programDigest'],'workspaceSchemaDigest':CONTRACT['workspaceSchemaDigest'],'revision':successor,'input':data,'result':result,'execution':execution}
             encoded=canonical(receipt)
             if len(encoded.encode())>LIMIT:raise ValueError('workspace receipt exceeds service limit')
-            db.execute('UPDATE product_workspace SET revision=?,input=?,result=? WHERE singleton=1',(successor,canonical(data),canonical(result)))
+            db.execute('UPDATE product_workspace SET revision=?,input=?,result=?,cache=?,execution=? WHERE singleton=1',(successor,canonical(data),canonical(result),canonical(cache),canonical(execution)))
             db.execute('INSERT INTO product_workspace_edits VALUES (?,?,?)',(identity,digest,encoded))
             db.commit();return True,receipt
 

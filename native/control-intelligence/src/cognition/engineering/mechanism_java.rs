@@ -4,6 +4,9 @@ use super::{analysis,required};use serde_json::Value;use std::collections::BTree
 const RUNTIME:&str=r#"
     @FunctionalInterface interface Step {Object apply(Object item,long index,Object accumulator);}
     @FunctionalInterface interface Item {Object apply(Object item,long index);}
+    @FunctionalInterface interface Iteration {Object apply(Object state,long index);}
+    static Object iterate(Object state,Object maximum,Iteration condition,Iteration body){long max=integer(maximum);if(max<0)throw new IllegalArgumentException("native iterate maximum");long index=0;while(true){active();boolean running=truth(condition.apply(state,index));if(!running||index==max)return rec("state",state,"iterations",index,"complete",!running);active();state=body.apply(state,index);index++;}}
+
     static LinkedHashMap<String,Object> rec(Object... values){LinkedHashMap<String,Object> result=new LinkedHashMap<>();for(int i=0;i<values.length;i+=2)result.put((String)values[i],values[i+1]);return result;}
     static ArrayList<Object> arr(Object... values){return new ArrayList<>(Arrays.asList(values));}
     static List<?> list(Object value){if(!(value instanceof List<?> rows))throw new IllegalArgumentException("native collection");return rows;}
@@ -56,6 +59,10 @@ impl Emitter{
    "not"=>format!("(!truth({}))",self.expression(&node["value"],env,d)?),
    "let"=>{let mut local=env.clone();let mut body=String::new();for row in node["bindings"].as_array().ok_or("E_TYPE: Java lexical block")?{let value=self.expression(&row["value"],&local,d)?;let name=self.fresh();body.push_str(&format!("final Object {name}={value};"));local.insert(row["name"].as_str().ok_or("E_TYPE: Java lexical symbol")?.into(),name);}
     let value=self.expression(&node["body"],&local,d)?;format!("block(()->{{{body}return {value};}})")},
+   "iterate"=>{let initial=self.expression(&node["initial"],env,d)?;let maximum=self.expression(&node["maximum"],env,d)?;
+    let state=node["stateName"].as_str().unwrap_or("state");let index=node["indexName"].as_str().unwrap_or("iteration");if state.is_empty()||index.is_empty()||state==index{return Err("E_TYPE: distinct iterate state/index bindings".into());}
+    let mut local=env.clone();let s=self.fresh();let i=self.fresh();local.insert(state.into(),s.clone());local.insert(index.into(),i.clone());let condition=self.expression(&node["condition"],&local,d)?;let body=self.expression(&node["body"],&local,d)?;
+    format!("iterate({initial},{maximum},({s},{i})->({condition}),({s},{i})->({body}))")},
    "fold"|"map"|"filter"|"sort"|"unique"=>{
     let values=self.expression(&node["value"],env,d)?;let initial=if op=="fold"{Some(self.expression(&node["initial"],env,d)?)}else{None};
     let mut local=env.clone();let item=self.fresh();let i=self.fresh();local.insert(node["itemName"].as_str().unwrap_or("item").into(),item.clone());local.insert(node["indexName"].as_str().unwrap_or("index").into(),i.clone());

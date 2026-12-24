@@ -1,0 +1,107 @@
+{
+  "schema": "asterion.control.native-rust-source-authored-original-workflow-evidence/1",
+  "originalRepositoryFileCount": 17,
+  "objective": "Investigate the retry dispatch decision behavior.",
+  "noOwnerInputOrExpectedOutputs": true,
+  "fixtureAuthorship": "development-authored original fixture test source, not third-party independent authorship",
+  "nativeAutonomousSourceRole": {
+    "diagnosticExceptionalContracts": true,
+    "discoveredSourceRoleTokens": [
+      "dispatch",
+      "retry",
+      "rs",
+      "src"
+    ],
+    "language": "rust",
+    "path": "src/dispatch.rs",
+    "symbol": "retry_dispatch"
+  },
+  "nativeAuthoredEvidenceCases": [
+    {
+      "testSymbol": "valid_transient_dispatch",
+      "input": {
+        "attempts": 0,
+        "limit": 3,
+        "paused": false,
+        "transient": true
+      },
+      "expected": {
+        "kind": "return-literal",
+        "operator": "RustExact",
+        "value": true
+      },
+      "nativeMatched": true,
+      "actualOriginalCompiledTestPassed": true
+    },
+    {
+      "testSymbol": "paused_dispatch_rejected",
+      "input": {
+        "attempts": 0,
+        "limit": 3,
+        "paused": true,
+        "transient": true
+      },
+      "expected": {
+        "kind": "return-literal",
+        "operator": "RustExact",
+        "value": false
+      },
+      "nativeMatched": false,
+      "actualOriginalCompiledTestPassed": false
+    },
+    {
+      "testSymbol": "permanent_failure_rejected",
+      "input": {
+        "attempts": 0,
+        "limit": 3,
+        "paused": false,
+        "transient": false
+      },
+      "expected": {
+        "kind": "return-literal",
+        "operator": "RustExact",
+        "value": false
+      },
+      "nativeMatched": false,
+      "actualOriginalCompiledTestPassed": false
+    },
+    {
+      "testSymbol": "exhausted_budget_rejected",
+      "input": {
+        "attempts": 3,
+        "limit": 3,
+        "paused": false,
+        "transient": true
+      },
+      "expected": {
+        "kind": "return-literal",
+        "operator": "RustExact",
+        "value": false
+      },
+      "nativeMatched": false,
+      "actualOriginalCompiledTestPassed": false
+    },
+    {
+      "testSymbol": "over_budget_rejected",
+      "input": {
+        "attempts": 4,
+        "limit": 3,
+        "paused": false,
+        "transient": true
+      },
+      "expected": {
+        "kind": "return-literal",
+        "operator": "RustExact",
+        "value": false
+      },
+      "nativeMatched": true,
+      "actualOriginalCompiledTestPassed": true
+    }
+  ],
+  "nativeMatched": 2,
+  "nativeContradictions": 3,
+  "actualOriginalRustcTestExecution": true,
+  "noActualHostTestExecutedByNativeInference": true,
+  "originalSnapshotModified": false,
+  "completeRepairProposed": false
+}

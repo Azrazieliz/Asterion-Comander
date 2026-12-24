@@ -84,7 +84,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     if let Some(cp)=q.get("checkpoint"){
         if cp["digest"]!=digest("control.interaction.checkpoint",&cp["value"])?{return Err("E_INTEGRITY: interaction checkpoint".into());}
         let s:Interaction=decode(&cp["value"],"interaction checkpoint")?;
-        if s.schema!=SCHEMA||!compound::valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"conversation-sequence"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||!compound::valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized"]{
@@ -887,6 +887,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         "native-computation-skill-execution"=>native_skill_dialogue::advance(s,grant,cancel)?,
         "conversation-sequence"=>dialogue::sequence_advance(s,grant,cancel)?,
         "research-claim-comparison"=>research_compare::advance(s,grant,cancel)?,
+        "integration-document-report"=>{integration_dialogue::report(s,grant,cancel)?;},
         "original-native-acquisition"=>original_construction::advance_acquisition(s,grant,cancel)?,
         "joint-context-adapt"=>joint_meaning::advance_learning(s,grant,cancel)?,
         "joint-source-adapt"=>joint_meaning::advance_source_learning(s,grant,cancel)?,
@@ -1428,6 +1429,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             }
         },
         "reason"=>{
+            if !dialogue::taxonomy_prepare(s,grant,cancel)?{return Ok(());}
             if matches!(s.meaning["act"].as_str(),Some("goal"|"query"|"count-query"|"alternative-query")){
                 let requested=atoms(&s.meaning)?;
                 if !evidence::project_image_relations(s,&requested,grant,cancel)?{return Ok(());}
@@ -2101,7 +2103,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if let Some(candidate)=s.discourse.get("originalConstructionAcquisition"){body.entry("originalConstructionAcquisition").or_insert_with(||candidate.clone());}
         // Ordinary conversation must never erase the owned project or its
         // separately acquired source history when the immediate focus changes.
-        for field in ["originalConstructionProjectCatalog","lastOriginalSourceProgram","lastIntegrationObservation","pendingIntegrationIntent","lastIntegrationSkillRun","lastEvidenceObservationKind","nativeComputationSkillCatalog","registeredNativeSkillContinuations","hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","lastHypothetical","lastDiscoveredPatterns","roleEquivalenceLearning"]{if let Some(candidate)=s.discourse.get(field){body.entry(field).or_insert_with(||candidate.clone());}}
+        for field in ["originalConstructionProjectCatalog","lastOriginalSourceProgram","lastIntegrationObservation","pendingIntegrationIntent","lastIntegrationSkillRun","lastEvidenceObservationKind","nativeComputationSkillCatalog","registeredNativeSkillContinuations","hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","lastHypothetical","lastDiscoveredPatterns","roleEquivalenceLearning","nativeClassTaxonomy"]{if let Some(candidate)=s.discourse.get(field){body.entry(field).or_insert_with(||candidate.clone());}}
         if let Some(confirmed)=s.discourse.get("confirmedContextualReferences"){
             body.entry("confirmedContextualReferences").or_insert_with(||confirmed.clone());
         }

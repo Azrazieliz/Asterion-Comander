@@ -25,6 +25,7 @@ mod repository_probes;
 mod repository_input_structure;
 mod repository_probe_objective;
 mod repository_authored_evidence;
+mod repository_rust_authored_evidence;
 mod repository_objective_repair;
 mod repository_autodiscovery;
 mod repository_investigation;
@@ -74,6 +75,10 @@ mod product_workspace;
 mod active_automaton_invention;
 mod symbolic_transducer_invention;
 mod declarative_transition_invention;
+mod relational_fixed_point_invention;
+mod declarative_interval_optimizer;
+mod incremental_product;
+mod transfer_authored_evidence;
 mod transfer_repertoire;
 mod transfer_callable;
 mod output_visual_plan;
@@ -145,6 +150,7 @@ pub(crate) fn probe_event_project(original:&str,root:&str,projects:&Value)->Resu
 pub(crate) fn probe_project_dataflow(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{project_dataflow::probe(original,root,projects)}
 pub(crate) fn probe_conditional_project(original:&str,root:&str,projects:&Value,grammar:&Value)->Result<Option<Value>,String>{conditional_project::probe(original,root,projects,grammar)}
 pub(crate) fn probe_original_construction(original:&str,root:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ if let Some(contract)=relational_fixed_point_invention::probe(original,root)?{return Ok(Some(json!({"operation":"cognition.engineering.project.relational-fixed-point","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
  if let Some(contract)=declarative_transition_invention::probe(original,root)?{return Ok(Some(json!({"operation":"cognition.engineering.project.declarative-transition","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
  if let Some(contract)=integrated_product::probe(original,root,memory,cancel)?{return Ok(Some(json!({"operation":"cognition.engineering.project.integrated-product","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
  if let Some(contract)=constrained_scheduler::probe(original,root)?{return Ok(Some(json!({"operation":"cognition.engineering.project.constrained-scheduler","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
@@ -318,6 +324,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.transfer.learn_repository_repairs" => transfer_repair_learning::learn(request,cancel),
         "cognition.engineering.project.event-workspace" => event_workspace::construct(request,cancel),
         "cognition.engineering.project.network-application" => network_application::construct(request,cancel),
+        "cognition.engineering.project.relational-fixed-point" => relational_fixed_point_invention::construct(request,cancel),
         "cognition.engineering.project.declarative-transition" => declarative_transition_invention::construct(request,cancel),
         "cognition.engineering.project.integrated-product" => integrated_product::construct(request,cancel),
         "cognition.engineering.source.lexical_equivalence" => source_alias_proof::run(request,cancel),
@@ -325,6 +332,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.transfer.compose" => transfer_composition::propose(request,cancel),
         "cognition.engineering.mechanism.symbolic-transducer" => symbolic_transducer_invention::construct(request,cancel),
         "cognition.engineering.mechanism.active-automaton" => active_automaton_invention::construct(request,cancel),
+        "cognition.engineering.transfer.authored_reference" => transfer_authored_evidence::derive(request,cancel),
         "cognition.engineering.transfer.repertoire.observe" => transfer_repertoire::observe(request,cancel),
         "cognition.engineering.transfer.repertoire.solve" => transfer_repertoire::solve(request,cancel),
         "cognition.engineering.transfer.repertoire.inspect" => transfer_repertoire::inspect(request,cancel),

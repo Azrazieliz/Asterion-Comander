@@ -114,7 +114,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.language.solve_grounded_goal" => goal_search::solve(request,cancel),
         "cognition.language.reuse_grounded_goal" => goal_search::reuse(request,cancel),
         "cognition.language.learn" => learning::learn(request,cancel),
-        "cognition.language.general_structure_status"=>Ok(json!({"schema":"asterion.control.general-structure-status/1","modelRevision":control_language_structure::embedded::MODEL_REVISION,"residentBytes":control_language_structure::embedded::RESIDENT_BYTES,"minimumLoadMemoryBytes":control_language_structure::embedded::required_memory(),"loaded":control_language_structure::embedded::loaded(),"contextualSemanticRevision":control_language_structure::embedded_semantic::MODEL_REVISION,"contextualSemanticResidentBytes":control_language_structure::embedded_semantic::RESIDENT_BYTES,"contextualSemanticMinimumLoadMemoryBytes":control_language_structure::embedded_semantic::required_memory(),"contextualSemanticLoaded":control_language_structure::embedded_semantic::loaded(),"discourseBoundaryRevision":control_language_structure::embedded_boundary::MODEL_REVISION,"discourseBoundaryResidentBytes":control_language_structure::embedded_boundary::RESIDENT_BYTES,"externalModelUsed":false,"generalIntelligenceQualified":false})),
+        "cognition.language.general_structure_status"=>Ok(json!({"nativeMultilingualPacks":control_language_structure::multilingual_pack::status()?,"schema":"asterion.control.general-structure-status/1","modelRevision":control_language_structure::embedded::MODEL_REVISION,"residentBytes":control_language_structure::embedded::RESIDENT_BYTES,"minimumLoadMemoryBytes":control_language_structure::embedded::required_memory(),"loaded":control_language_structure::embedded::loaded(),"contextualSemanticRevision":control_language_structure::embedded_semantic::MODEL_REVISION,"contextualSemanticResidentBytes":control_language_structure::embedded_semantic::RESIDENT_BYTES,"contextualSemanticMinimumLoadMemoryBytes":control_language_structure::embedded_semantic::required_memory(),"contextualSemanticLoaded":control_language_structure::embedded_semantic::loaded(),"discourseBoundaryRevision":control_language_structure::embedded_boundary::MODEL_REVISION,"discourseBoundaryResidentBytes":control_language_structure::embedded_boundary::RESIDENT_BYTES,"externalModelUsed":false,"generalIntelligenceQualified":false})),
         "cognition.language.fit_structural_meaning"=>{
             let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
             let structure=control_language_structure::embedded::model(memory)?;
@@ -141,6 +141,13 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         },
         "cognition.language.joint_structure"=>{
             let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
+            let language=request["language"].as_str().unwrap_or("en").split(['-','_']).next().unwrap_or("en");
+            if language!="en"{
+                let was_loaded=control_language_structure::multilingual_pack::loaded(language);let pack=control_language_structure::multilingual_pack::get(language,memory)?.ok_or("E_LANGUAGE: no acquired native structure pack for requested language")?;
+                let available=if was_loaded{memory}else{memory.saturating_sub(control_language_structure::resident_bytes(&pack.model))};
+                let width=request["grant"]["beamWidth"].as_u64().unwrap_or(8)as usize;let graphs=request["grant"]["maximumGraphs"].as_u64().unwrap_or(16)as usize;
+                return control_language_structure::joint_structure::analyze_hypotheses(&pack.model,text(request,"text")?,width,graphs,available,cancel);
+            }
             let newly_loaded=if control_language_structure::embedded::loaded(){0}else{control_language_structure::embedded::RESIDENT_BYTES};
             let model=control_language_structure::embedded::model(memory)?;
             let width=request["grant"]["beamWidth"].as_u64().unwrap_or(8) as usize;
@@ -149,6 +156,13 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         },
         "cognition.language.general_structure"|"cognition.language.formulate_objective"=>{
             let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
+            let language=request["language"].as_str().unwrap_or("en").split(['-','_']).next().unwrap_or("en");
+            if language!="en"&&request["operation"]=="cognition.language.general_structure"&&request["catalog"].is_null(){
+                let was_loaded=control_language_structure::multilingual_pack::loaded(language);let pack=control_language_structure::multilingual_pack::get(language,memory)?.ok_or("E_LANGUAGE: no acquired native structure pack for requested language")?;
+                let available=if was_loaded{memory}else{memory.saturating_sub(control_language_structure::resident_bytes(&pack.model))};
+                let mut graph=control_language_structure::analyze(&pack.model,text(request,"text")?,available,cancel)?;
+                graph["nativeMultilingualSource"]=json!({"sourceStructureRevision":pack.manifest["revision"],"runtimeStructureRevision":pack.model.revision,"sourceFitSha256":pack.manifest["fitSha256"],"sourceSegmentationReceipt":pack.model.training["sourceSegmentationReceipt"],"originalTokenSpans":true,"externalModel":false,"generalLanguageQualified":false});return Ok(graph);
+            }
             use control_language_structure::{embedded,embedded_semantic,embedded_boundary,discourse};
             let newly_loaded=if embedded::loaded(){0}else{embedded::RESIDENT_BYTES};
             let model=embedded::model(memory)?;let original=text(request,"text")?;

@@ -1,0 +1,11 @@
+{
+  "originalOwnerObjective": "Create a report about the observed sources",
+  "exactRetainedObjectiveDigest": "9627a83b930be8a0da267839e3d795bf8bb683db784013f46aaadf9e89302ed6",
+  "originalReceiptSha256": "d76c2a22515b95748a61d8271b6dd99fb677ef06fdf7e2aa80c2c1f87db6cf96",
+  "actualSuspensionWithoutArtifact": true,
+  "requestedPrimitiveWork": 267050,
+  "explicitGrantAfterFreshProcess": true,
+  "actualReopenedDocxSha256": "3fde760f8e102bd9a1c4f15511d2a56fb20c287c39cbe98bcc45a81e3aba2715",
+  "externalEffectsAuthorized": false,
+  "physicalAndroidExecution": false
+}

@@ -60,7 +60,7 @@ fn parse_for(model:&StructureModel,tokens:&[Token],tags:&[usize],width:usize,c:&
  finished.sort_by(|a,b|b.score.total_cmp(&a.score));finished.truncate(width);Ok(finished)
 }
 pub fn analyze_hypotheses(model:&StructureModel,text:&str,width:usize,maximum_graphs:usize,memory:u64,c:&AtomicBool)->Result<Value>{
- let tokens=tokenize(text,model);if tokens.is_empty()||width==0||maximum_graphs==0{return Err("E_STRUCTURE: original tokens and positive search grant required".into());}
+ let tokens=tokenize(text,model,memory,c)?;if tokens.is_empty()||width==0||maximum_graphs==0{return Err("E_STRUCTURE: original tokens and positive search grant required".into());}
  let per_state=(tokens.len()as u64).saturating_mul(192).saturating_add(4096);
  let minimum=per_state.saturating_mul(width as u64).saturating_mul(width as u64).saturating_add((tokens.len()as u64).saturating_mul(width as u64).saturating_mul(maximum_graphs as u64).saturating_mul(1024)).saturating_add(1<<20);
  if minimum>memory{return Err(format!("E_RESOURCE: joint syntax hypothesis workspace requires {minimum} bytes"));}

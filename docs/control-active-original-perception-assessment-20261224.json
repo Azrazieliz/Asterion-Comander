@@ -1,0 +1,346 @@
+{
+  "actualSourcePhotos": 40,
+  "actualOriginalClasses": 40,
+  "actualReobservations": 1920,
+  "initialRecallAt1_5_10": [
+    0.1,
+    0.25,
+    0.275
+  ],
+  "activeRecallAt1_5_10": [
+    0.125,
+    0.225,
+    0.225
+  ],
+  "initialMeanBestIoU": 0.3349315197700548,
+  "activeMeanBestIoU": 0.2564849502773586,
+  "annotationSuppliedToNative": false,
+  "candidateActivated": false,
+  "externalModel": false,
+  "qualifiedScope": "Enrolled concept conditioned original region hypothesis ranking. Fixed predefined policy assessed against original annotation offline. Original images previously available to proposal research but disjoint from recorded prior concept-grounding fit/selection/held and relationship candidate groups.",
+  "fixedPolicyNoHeldTuning": true,
+  "sourceSelectionSha256": "5c3c8b7ed941669130e4c1cfbff8180a7b57c4e8127fe2bd77160971c20908f9",
+  "sourceGroups": [
+    {
+      "sourceGroup": "8118d561ed14fedd",
+      "classId": "/m/014y4n",
+      "sourceSha256": "691e26b77a1f42b3541b46f62008754f0f035ae4ddff54a7284521e882c7a180",
+      "author": "Yovany Camacho",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/cubanrefugee/3842108680"
+    },
+    {
+      "sourceGroup": "deb4d11e1ecbab40",
+      "classId": "/m/017ftj",
+      "sourceSha256": "2e40adb8555fdc1557f822d8ddae648158aba5d0eb81a23baac8cdaff3d14839",
+      "author": "Clara S.",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/pictureclara/7197060800"
+    },
+    {
+      "sourceGroup": "d63be9a6f0ace964",
+      "classId": "/m/0199g",
+      "sourceSha256": "4cb32862f829b9625ca8fff5a93926602d2cc28cbbbc00dc37f74b0d43e3c03f",
+      "author": "Daniel Spils",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/danielspils/2429594475"
+    },
+    {
+      "sourceGroup": "1fd44c302ceb5f8d",
+      "classId": "/m/01b638",
+      "sourceSha256": "8cc1fcad40377959b82e0b73641a62277f0d7a1e2c9617c0aa4ab5f56082c240",
+      "author": "charming meiler",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/charming_meiler/8988379456"
+    },
+    {
+      "sourceGroup": "37c72202188f2430",
+      "classId": "/m/01bl7v",
+      "sourceSha256": "1342ec3e4065d14d523f47295f7c8d4dc36859635c370f09ca252b9c2f559dae",
+      "author": "Chris",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/chrisfp/14342696003"
+    },
+    {
+      "sourceGroup": "dd070ad82028e7a6",
+      "classId": "/m/01mzpv",
+      "sourceSha256": "e548f1f6a2f64ed2627613fa090b8fd9a8bfad16918e757c7f06f5690bbe54c3",
+      "author": "BrewingColors",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/geniusbychance/5868602395"
+    },
+    {
+      "sourceGroup": "99378bead0b00ad5",
+      "classId": "/m/01y9k5",
+      "sourceSha256": "e7eb57aea4d69ec4480c10a8451b8709a7e516b1e48307df2ea4f98c7ebdad88",
+      "author": "pcamp",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/pcamp/2795361259"
+    },
+    {
+      "sourceGroup": "711127c3c5d8b181",
+      "classId": "/m/025rp__",
+      "sourceSha256": "13fb49710a2e5d9e8db531841e410a3399d75b82d522d1399f14f2df063d0b72",
+      "author": "Mark Guim",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/mackarus/5825815040"
+    },
+    {
+      "sourceGroup": "80a84590fb0f11a2",
+      "classId": "/m/026t6",
+      "sourceSha256": "50d6c652d21d5aab480beeedec49385b3b312f9b40cabd0a1b64381e23153b9f",
+      "author": "Michael Hicks",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/mulad/6081470794"
+    },
+    {
+      "sourceGroup": "e97d84324a9e9e37",
+      "classId": "/m/02_n6y",
+      "sourceSha256": "28c5644061486ffd3e8272411b47b9ce125a65996f2054120c25145048de7c0c",
+      "author": "James",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/jametiks/899532488"
+    },
+    {
+      "sourceGroup": "4fe7154ed5b339e3",
+      "classId": "/m/02fq_6",
+      "sourceSha256": "3a2cede99e7cd10f17eedda37dcdadccf61d45f842745c97471be36d7b87b720",
+      "author": "Jonas Lamis",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/jonaslamis/3759878885"
+    },
+    {
+      "sourceGroup": "6b16f19c8b6b1b1c",
+      "classId": "/m/02p3w7d",
+      "sourceSha256": "4d4d8194a9544a757de2cfa20200560e9179473ccf3d483ecc0d819daceea3fb",
+      "author": "xxcrystal85xx",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/48365323@N06/5492008153"
+    },
+    {
+      "sourceGroup": "5e2292ff3a13dcef",
+      "classId": "/m/02p5f1q",
+      "sourceSha256": "fe72b9db406792afd14aa76f099eb56e0d613335795c30bf6581a9f863def291",
+      "author": "fhwrdh",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/fhwrdh/2210724549/"
+    },
+    {
+      "sourceGroup": "bff9755f64d92ed6",
+      "classId": "/m/02vqfm",
+      "sourceSha256": "e9d6c3129cfe2d3751370689bf18f8f93ba035b7c8abde8f178c4c9c4b95ecb1",
+      "author": "oatsy40",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/oatsy40/8539125517"
+    },
+    {
+      "sourceGroup": "c16ccebaa8fb1f2e",
+      "classId": "/m/02wbtzl",
+      "sourceSha256": "3b11b0c7f3a820414b16d7e35a8b7519217402c46801c301f17afc9ebb27ffbb",
+      "author": "Jitze Couperus",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/jitze1942/1998688518/"
+    },
+    {
+      "sourceGroup": "098055c5133befa9",
+      "classId": "/m/0342h",
+      "sourceSha256": "c093567da8521e08d2d82040eed1afe62267864d9708d776654d7557e4dac127",
+      "author": "AdamKR",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/adamkr/3732179246/"
+    },
+    {
+      "sourceGroup": "71a80fa87eb3e89d",
+      "classId": "/m/03bt1vf",
+      "sourceSha256": "4b93e4bbbb4a7935feecbbd8100289f2950690a8f475d862328c234c4d71138a",
+      "author": "David Krieger",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/aghrivaine/5080647"
+    },
+    {
+      "sourceGroup": "02500399435a284f",
+      "classId": "/m/03fp41",
+      "sourceSha256": "ac35fdcf88c6a12eca4ffc00125f2d516a28c1a060ce9da911eda0a20a6070b0",
+      "author": "Jeremy Levine",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/jeremylevinedesign/3640920470"
+    },
+    {
+      "sourceGroup": "6585d36df14dcdb2",
+      "classId": "/m/03m3pdh",
+      "sourceSha256": "85572bc53ad75e6acf6098b108c979dbc75aa5279ebd23e41bd678bece816f46",
+      "author": "Jason Sussberg",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/jasonsussberg/3563690626"
+    },
+    {
+      "sourceGroup": "823f88529b8bc525",
+      "classId": "/m/03nfch",
+      "sourceSha256": "1f82825731eacbeb016dff77c6b4bfbcaa70ebf4f1bd1bd01a499e27a4e84ce3",
+      "author": "DieselDemon",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/28096801@N05/2910830878"
+    },
+    {
+      "sourceGroup": "3f4b8c74f2dbea6e",
+      "classId": "/m/03p3bw",
+      "sourceSha256": "62b6c3499247c8835e0558b94d7e827fb43fc48fd99be36130e649af16681fc5",
+      "author": "Lorena Cupcake",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/julietbanana/5115039271"
+    },
+    {
+      "sourceGroup": "6b20bb6fbb507314",
+      "classId": "/m/03ssj5",
+      "sourceSha256": "e016a7fe20024d1f51ce453a665f93f0c8d7d4d06271aa20f8843d506b83090a",
+      "author": "anna carol",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/annacarol/2108549853"
+    },
+    {
+      "sourceGroup": "5a6ba94604bb2cd0",
+      "classId": "/m/04bcr3",
+      "sourceSha256": "dd6f2f8f87351f7825e9497d321424281ba4e057f98e2c26b90d7ebfebef7b9a",
+      "author": "P.O. Arn\u00e4s",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/dr_po/8958641373/"
+    },
+    {
+      "sourceGroup": "b00478eb3c722013",
+      "classId": "/m/04dr76w",
+      "sourceSha256": "55bda8bd3857c694425237def2e71c8a2f507da0d1e216c2997b3a96d8bdbf21",
+      "author": "anyjazz65",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/49024304@N00/4203057725"
+    },
+    {
+      "sourceGroup": "470974a20748253f",
+      "classId": "/m/04yx4",
+      "sourceSha256": "188df307627c8ad081a3d446b838da6dee2e20fef2e20a9cc85e2e3a09b664d5",
+      "author": "James Bond",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/cheshyre/10566841633"
+    },
+    {
+      "sourceGroup": "4922c5f9f4ac1446",
+      "classId": "/m/05r5c",
+      "sourceSha256": "14567dddbb9d1c7447bed62b7ed7d3b8b95c2f1370bf78e4a6a9e0de6a1cdec6",
+      "author": "choking sun",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/chokingsun/6818015024"
+    },
+    {
+      "sourceGroup": "3c6b5f9c6fed722d",
+      "classId": "/m/05r655",
+      "sourceSha256": "342b4032d230d242b47404ae5bf0a5c855c6b3c7993d321d2c67a1c531811f7c",
+      "author": "dargie lynch",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/130569780@N04/15617930314"
+    },
+    {
+      "sourceGroup": "1d3a7223137069c2",
+      "classId": "/m/06k2mb",
+      "sourceSha256": "b300745ae1b496a3ce6a36e6c4d972fc786fd96fc9c0aa04561c9bfa40eab081",
+      "author": "Maegan Tintari",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/lovemaegan/6449807225"
+    },
+    {
+      "sourceGroup": "28bc53610d6988c7",
+      "classId": "/m/078n6m",
+      "sourceSha256": "e595524e3a3fce9e6d8ec7fc4c336dc2c6f6e0a9c1924da4bb16a88dbc7197fc",
+      "author": "Lucy Kalantari",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/32552299@N04/7775359748"
+    },
+    {
+      "sourceGroup": "8e104967e9a053b1",
+      "classId": "/m/07clx",
+      "sourceSha256": "c09039f7c1ab58d975f44192c9b33ea53e73cd2fde7e86c8351f35118f8f9cda",
+      "author": "Foodista",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/foodista/16109952867"
+    },
+    {
+      "sourceGroup": "74fa04727e8c723f",
+      "classId": "/m/07fbm7",
+      "sourceSha256": "4feda3d6d33dee4af9c4fb0f4d4766419541345c483fb0f379ac424b083d09b0",
+      "author": "Shaozhi",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/shaozhionthenet/11469737466"
+    },
+    {
+      "sourceGroup": "db6c68000a83c1d3",
+      "classId": "/m/07gql",
+      "sourceSha256": "74b872e2c044a27839f2b0ab3d548f3b1c93c266c064653f75cc5a58e79f16ee",
+      "author": "Sadie Hernandez",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/sadiediane/4246458022"
+    },
+    {
+      "sourceGroup": "753db503f5cadbb8",
+      "classId": "/m/07y_7",
+      "sourceSha256": "2dbf31026dbfacb155ecd336b42e2fd30c7055af8ed4c817a4aea56249edf763",
+      "author": "Robin Zebrowski",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/firepile/2365346278"
+    },
+    {
+      "sourceGroup": "d234c9910bfeab1b",
+      "classId": "/m/080hkjn",
+      "sourceSha256": "36e14cc118ce5d7b99426d5a07caa3c370af25a0f24bf4f6f63a1146275cc527",
+      "author": "Claudia Loreto",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/claudialoreto-acessorios/3562955209/"
+    },
+    {
+      "sourceGroup": "104d071056b77660",
+      "classId": "/m/09tvcd",
+      "sourceSha256": "3f9893eb3ef4c6216a96ec448e452bb3050b7541304c00700a723f3d33a127a0",
+      "author": "bm.iphone",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/bmiphone/15492760053"
+    },
+    {
+      "sourceGroup": "4cff953ad1460fbc",
+      "classId": "/m/0bt9lr",
+      "sourceSha256": "8305d747b45be238b2bf5d8c99be51cc6008ad452f43e30c06455536065da8f3",
+      "author": "Tom Purves",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/thomaspurves/4281843985"
+    },
+    {
+      "sourceGroup": "4eadfebb2e0ab5de",
+      "classId": "/m/0fm3zh",
+      "sourceSha256": "d4064828b9bae278f477a2c74838f09be4901d8556cb79830a447222a7dc849c",
+      "author": "dierk schaefer",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/dierkschaefer/2554514820"
+    },
+    {
+      "sourceGroup": "e717cf5bf8bd5ba8",
+      "classId": "/m/0jyfg",
+      "sourceSha256": "4c4f4fe6dbdbecb68e2a28ef1cdf03d86068468b034f543aef5756206f13c239",
+      "author": "Ben Salter",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/ben_salter/19862714490"
+    },
+    {
+      "sourceGroup": "78c5d008323747ef",
+      "classId": "/m/0k4j",
+      "sourceSha256": "0f82bbd459e7c88a4dd54a73a3d2ce9e64f841609e77511a422aec740c8ac480",
+      "author": "Hugh",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/69173104@N08/6934802220"
+    },
+    {
+      "sourceGroup": "d74d443359eddf80",
+      "classId": "/m/0qmmr",
+      "sourceSha256": "3bfc2546251ef5ffbe7b54da94af4ec7f6f7675ab386c42eac86fe4086d5bf5c",
+      "author": "Army Medicine",
+      "license": "https://creativecommons.org/licenses/by/2.0/",
+      "originalLandingURL": "https://www.flickr.com/photos/armymedicine/8741431962"
+    }
+  ],
+  "activationDecision": "Do not activate automatically: initial top-1 improved by one of forty, but top-5/top-10 and mean best original-annotation IoU declined under the fixed active policy. No further tuning on this cohort."
+}

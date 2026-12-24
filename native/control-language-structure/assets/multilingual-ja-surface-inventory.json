@@ -1,0 +1,215 @@
+{
+  "caseForms": {
+    "か": 52,
+    "から": 287,
+    "が": 1170,
+    "くらい": 5,
+    "こそ": 3,
+    "さえ": 4,
+    "しか": 15,
+    "しも": 4,
+    "すら": 4,
+    "ずつ": 4,
+    "だけ": 29,
+    "って": 4,
+    "で": 764,
+    "と": 1091,
+    "など": 136,
+    "に": 1782,
+    "にて": 9,
+    "の": 2555,
+    "のみ": 15,
+    "は": 1532,
+    "ばかり": 2,
+    "へ": 54,
+    "ほど": 11,
+    "まで": 84,
+    "も": 496,
+    "や": 174,
+    "やら": 3,
+    "より": 33,
+    "を": 1509,
+    "之": 1,
+    "程": 2,
+    "迄": 1
+  },
+  "dominantRoleOrder": null,
+  "externalModelUsed": false,
+  "finiteTransitiveRoleObservations": 0,
+  "finiteVerbForms": {},
+  "fitSentences": 2401,
+  "fitSha256": "05932cb88557e51f101be850ecec13dc92070d785b11a1362d711879de71ccad",
+  "fitTokens": 56064,
+  "generalGenerationQualified": false,
+  "heldoutParametersUpdated": false,
+  "interrogativeForms": {},
+  "language": "ja",
+  "negativeForms": {
+    "ざる": 3,
+    "ず": 49,
+    "ない": 115,
+    "なかっ": 33,
+    "なく": 15,
+    "なけれ": 2,
+    "なし": 1,
+    "ぬ": 1,
+    "ん": 36,
+    "不": 17,
+    "反": 3,
+    "未": 1,
+    "無": 7,
+    "異": 1,
+    "非": 9
+  },
+  "pronounProfiles": {
+    "you": {
+      "_:_": 2
+    },
+    "あちこち": {
+      "_:_": 2
+    },
+    "あちら": {
+      "_:_": 1
+    },
+    "あなた": {
+      "_:_": 5
+    },
+    "あれ": {
+      "_:_": 1
+    },
+    "いずこ": {
+      "_:_": 1
+    },
+    "いずれ": {
+      "_:_": 4
+    },
+    "いつ": {
+      "_:_": 6
+    },
+    "おめー": {
+      "_:_": 1
+    },
+    "かれ": {
+      "_:_": 1
+    },
+    "ここ": {
+      "_:_": 30
+    },
+    "こちら": {
+      "_:_": 11
+    },
+    "こっち": {
+      "_:_": 2
+    },
+    "これ": {
+      "_:_": 79
+    },
+    "こんな": {
+      "_:_": 2
+    },
+    "そこ": {
+      "_:_": 11
+    },
+    "そらあ": {
+      "_:_": 1
+    },
+    "それ": {
+      "_:_": 33
+    },
+    "そんな": {
+      "_:_": 8
+    },
+    "どこ": {
+      "_:_": 3
+    },
+    "どちら": {
+      "_:_": 4
+    },
+    "どれ": {
+      "_:_": 5
+    },
+    "どんな": {
+      "_:_": 4
+    },
+    "なに": {
+      "_:_": 1
+    },
+    "なん": {
+      "_:_": 4
+    },
+    "ほんの": {
+      "_:_": 1
+    },
+    "ぼく": {
+      "_:_": 2
+    },
+    "わたし": {
+      "_:_": 2
+    },
+    "オタク": {
+      "_:_": 1
+    },
+    "ヲタク": {
+      "_:_": 1
+    },
+    "何": {
+      "_:_": 14
+    },
+    "何時": {
+      "_:_": 1
+    },
+    "僕": {
+      "_:_": 1
+    },
+    "己": {
+      "_:_": 1
+    },
+    "彼": {
+      "_:_": 31
+    },
+    "彼女": {
+      "_:_": 9
+    },
+    "彼方": {
+      "_:_": 1
+    },
+    "我々": {
+      "_:_": 2
+    },
+    "私": {
+      "_:_": 22
+    },
+    "誰": {
+      "_:_": 6
+    }
+  },
+  "revision": "c470e25dc64e099f5b95292b3f3000aafb57a761ef73a27404ed2bbbc5bee34d",
+  "roleOrderCounts": {},
+  "schema": "asterion.control.multilingual-surface-inventory/1",
+  "source": {
+    "developmentSentencesFrozenBeforeTraining": 600,
+    "fitSentencesFrozenBeforeTraining": 2400,
+    "heldoutSentencesFrozenBeforeTraining": 200,
+    "license": "CC-BY-SA-4.0",
+    "originalFitSource": {
+      "completeBytes": 40583344,
+      "completeSha256": "99f67fd88257e7cfe81d81c4b8ee98aff85fc22bb525d907475a2856c8cfa9f3",
+      "sentenceOrdinalRange": [
+        0,
+        3000
+      ],
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_Japanese-GSD/c662dc96ed5ee5ac0fc8b5e44261557e431f50e6/ja_gsd-ud-train.conllu"
+    },
+    "originalIndependentSource": {
+      "completeBytes": 3111982,
+      "completeSha256": "5f50ee6ed45c7ebda3787e593eaf5e9a225f25e53f6b4b32df778031862c843f",
+      "sentenceOrdinalRange": [
+        0,
+        200
+      ],
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_Japanese-GSD/c662dc96ed5ee5ac0fc8b5e44261557e431f50e6/ja_gsd-ud-test.conllu"
+    },
+    "source": "Original Universal Dependencies Japanese GSD pinned annotated source",
+    "sourceCommit": "c662dc96ed5ee5ac0fc8b5e44261557e431f50e6"
+  }
+}

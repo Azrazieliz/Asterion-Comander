@@ -134,6 +134,7 @@ pub(super) fn finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
   let rank=|r:&Value|match r["status"].as_str(){Some("source-disjoint-validated-hypothesis")=>2,Some("refuted")=>0,_=>1};
   rank(b).cmp(&rank(a)).then(b["heldoutExamples"].as_array().map(Vec::len).cmp(&a["heldoutExamples"].as_array().map(Vec::len))).then(b["fitDistinctRoots"].as_array().map(Vec::len).cmp(&a["fitDistinctRoots"].as_array().map(Vec::len)))
  });
+ let refinements=super::pattern_refinement::refine(s,&rows);
  let mut response=String::new();
  if rows.is_empty(){response.push_str("I couldn't find a repeating relational composition with distinct source examples yet.");}
  else{
@@ -142,9 +143,16 @@ pub(super) fn finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
    response.push_str(&format!("\n{} Fit: {fit} distinct roots; independent held-out matches: {held}; explicit contrary observations: {contrary}.",row["naturalHypothesis"].as_str().unwrap_or("Relational pattern")));
   }
  }
+ for refinement in refinements.iter().take(3){
+  let guard=&refinement["discoveredGuard"]["arguments"];let role=guard[0]["var"].as_str().unwrap_or("entity");let label=guard[1].as_str().unwrap_or("class");
+  response.push_str(&format!("\nA possible revised hypothesis restricts {role} to {label}."));
+  let held=refinement["heldoutGuardEvidence"].as_array().map(Vec::len).unwrap_or(0);let excluded=refinement["explicitlyExcludedCounterexamples"].as_array().map(Vec::len).unwrap_or(0);
+  response.push_str(&format!(" Independent guarded matches: {held}; explicitly excluded counterexamples: {excluded}."));
+  for goal in refinement["proposedObservationCases"].as_array().into_iter().flatten().take(3){if let (Some(entity),Some(class))=(goal["arguments"][0].as_str(),goal["arguments"][1].as_str()){response.push_str(&format!(" We would need to establish whether {entity} is {class}."));}}
+ }
  if c.omitted_facts+c.omitted_paths+c.omitted_candidates>0{response.push_str("\nThe search was bounded; more patterns may exist.");}
  let retained=rows.iter().take(12).map(|row|json!({"rule":row["rule"],"status":row["status"],"fitSources":row["fitSources"],"heldoutSources":row["heldoutSources"],"explicitContraryEvidence":row["explicitContraryEvidence"],"proposedObservationCases":row["proposedObservationCases"],"epistemic":"hypothesis","ruleActivated":false})).collect::<Vec<_>>();
- s.discourse["lastDiscoveredPatterns"]=json!({"schema":SCHEMA,"source":s.source,"hypotheses":retained,"retainedPatternCount":retained.len(),"fullCandidateCount":rows.len(),"factualContextUnmodified":true});
- s.answers=json!({"status":"pattern-discovery-complete","closureComplete":true,"hypotheses":rows,"coverage":{"eligibleFacts":c.facts.len(),"candidatePaths":c.paths.len(),"candidatePatterns":c.candidates.len(),"evaluatedPatterns":c.ordered.len(),"heldoutEntityRoots":c.held,"omittedFacts":c.omitted_facts,"omittedPaths":c.omitted_paths,"omittedCandidateRows":c.omitted_candidates,"work":c.work},"sourceDisjointValidation":true,"absenceIsFalse":false,"factualContextUnmodified":true,"ruleActivated":false,"externalEffectsAuthorized":false});
+ s.discourse["lastDiscoveredPatterns"]=json!({"schema":SCHEMA,"source":s.source,"hypotheses":retained,"refinedHypotheses":refinements.iter().take(8).collect::<Vec<_>>(),"retainedPatternCount":retained.len(),"fullCandidateCount":rows.len(),"factualContextUnmodified":true});
+ s.answers=json!({"status":"pattern-discovery-complete","closureComplete":true,"hypotheses":rows,"refinements":refinements,"coverage":{"eligibleFacts":c.facts.len(),"candidatePaths":c.paths.len(),"candidatePatterns":c.candidates.len(),"evaluatedPatterns":c.ordered.len(),"heldoutEntityRoots":c.held,"omittedFacts":c.omitted_facts,"omittedPaths":c.omitted_paths,"omittedCandidateRows":c.omitted_candidates,"work":c.work},"sourceDisjointValidation":true,"absenceIsFalse":false,"factualContextUnmodified":true,"ruleActivated":false,"externalEffectsAuthorized":false});
  s.responses.push(json!({"text":response}));s.pending=None;s.phase="done".into();s.blocker=Value::Null;experience(s,"semantic.relational-pattern-discovery",used,Some(true),Value::Null);Ok(())
 }

@@ -1,0 +1,76 @@
+{
+  "schema": "asterion.control.source-spelling-segmentation-acquisition/1",
+  "source": {
+    "source": "Original Universal Dependencies Japanese GSD pinned annotated source",
+    "sourceCommit": "c662dc96ed5ee5ac0fc8b5e44261557e431f50e6",
+    "license": "CC-BY-SA-4.0",
+    "originalFitSource": {
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_Japanese-GSD/c662dc96ed5ee5ac0fc8b5e44261557e431f50e6/ja_gsd-ud-train.conllu",
+      "completeSha256": "99f67fd88257e7cfe81d81c4b8ee98aff85fc22bb525d907475a2856c8cfa9f3",
+      "completeBytes": 40583344,
+      "sentenceOrdinalRange": [
+        0,
+        3000
+      ]
+    },
+    "originalIndependentSource": {
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_Japanese-GSD/c662dc96ed5ee5ac0fc8b5e44261557e431f50e6/ja_gsd-ud-test.conllu",
+      "completeSha256": "5f50ee6ed45c7ebda3787e593eaf5e9a225f25e53f6b4b32df778031862c843f",
+      "completeBytes": 3111982,
+      "sentenceOrdinalRange": [
+        0,
+        200
+      ]
+    },
+    "fitSentencesFrozenBeforeTraining": 2400,
+    "developmentSentencesFrozenBeforeTraining": 600,
+    "heldoutSentencesFrozenBeforeTraining": 200
+  },
+  "fitSha256": "3bbdc2afd28df243062510e0785966fcac8821ecd0cc593c7937092c5f85da6a",
+  "developmentSha256": "49bb954b7ed789e00bc096fd05afa1ffa7910de2c50a5841effdec5ff6888046",
+  "heldoutSha256": "3a6465cf0cddd68150218c8c89315f08add2bd6432d4c3505ebca0923d6c979e",
+  "fitSentences": 2400,
+  "developmentMetrics": {
+    "correctSpans": 12668,
+    "evaluatedRawSentences": 600,
+    "exactSentences": 179,
+    "externalModel": false,
+    "f1": 0.895708124160362,
+    "goldSpans": 14306,
+    "originalHeldoutSentences": 600,
+    "precision": 0.9061516452074392,
+    "predictedSpans": 13980,
+    "recall": 0.8855025863274151,
+    "unknownSpans": 1768
+  },
+  "heldoutMetrics": {
+    "correctSpans": 4003,
+    "evaluatedRawSentences": 200,
+    "exactSentences": 55,
+    "externalModel": false,
+    "f1": 0.8981377608256675,
+    "goldSpans": 4431,
+    "originalHeldoutSentences": 200,
+    "precision": 0.8929288422931073,
+    "predictedSpans": 4483,
+    "recall": 0.9034078086210787,
+    "unknownSpans": 486
+  },
+  "rawDependencyPipelineMetrics": {
+    "evaluatedRawSentences": 200,
+    "exactRootRecall": 0.685,
+    "goldSpans": 4431,
+    "goldTokenBoundariesProvided": false,
+    "labeledAttachmentRecall": 0.6206273978785827,
+    "matchedSpans": 4003,
+    "originalSpanProjection": true,
+    "posRecall": 0.8691040397201535,
+    "predictedSpans": 4483,
+    "unlabeledAttachmentRecall": 0.6655382532159784
+  },
+  "profileSha256": "2ae77ab6b9d6ae48ecebcd3ee43d7c567be04a9da6fb7f4ee170f0a6dfb3f7ea",
+  "residentBytes": 48031343,
+  "heldoutParametersUpdated": false,
+  "goldBoundariesProvidedAtInference": false,
+  "externalModel": false
+}

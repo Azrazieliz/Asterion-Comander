@@ -12,6 +12,7 @@ pub mod objective;
 pub mod embedded;
 pub mod multilingual_pack;
 pub mod multilingual_surface;
+pub mod source_segmentation;
 pub mod semantic_graph;
 pub mod embedded_semantic;
 pub mod source_retrieval;
@@ -272,7 +273,11 @@ pub fn train(fit:&Corpus,dev:&Corpus,language:&str,tag_epochs:usize,parse_epochs
     model.parser=best_parser.ok_or("E_STRUCTURE: parser fitting")?;model.training["fitSentences"]=json!(fit.sentences.len());model.training["selectionSentences"]=json!(dev.sentences.len());model.training["fitMalformed"]=json!(fit.malformed);model.training["selection"]=evaluate(&model,dev,c)?.summary();model.training["epochs"]=json!(history);model.training["selectionParametersUpdated"]=json!(false);model.training["rawUserMeaningQualified"]=json!(false);
     model.revision=model_identity(&model)?;Ok(model)
 }
-fn tokenize(text:&str,model:&StructureModel)->Vec<Token>{
+fn tokenize(text:&str,model:&StructureModel,memory:u64,cancel:&AtomicBool)->Result<Vec<Token>>{
+    if let Some(profile)=model.training.get("sourceSegmentation"){
+        let paths=source_segmentation::segment_with_grant(profile,text,1,memory,cancel)?;
+        return Ok(paths.first().map(|spans|spans.iter().map(|p|Token::new(&text[p.start..p.end],p.start,p.end,model.affix)).collect()).unwrap_or_default());
+    }
     let mut raw=Vec::new();let mut iter=text.char_indices().peekable();
     while let Some((start,ch))=iter.next(){if ch.is_whitespace(){continue;}let mut end=start+ch.len_utf8();
         if ch.is_alphanumeric()||ch=='_'{
@@ -284,7 +289,7 @@ fn tokenize(text:&str,model:&StructureModel)->Vec<Token>{
             if valid&&pos==end&&offsets.len()>1{for(a,b)in offsets{raw.push(Token::new(&text[a..b],a,b,model.affix));}continue;}
         }
         raw.push(Token::new(form,start,end,model.affix));
-    }raw
+    }Ok(raw)
 }
 fn clause_relation(label:&str)->bool{matches!(label.split(':').next().unwrap_or(label),"root"|"conj"|"ccomp"|"xcomp"|"advcl"|"acl"|"parataxis")}
 fn subtree(root:usize,children:&[Vec<usize>])->Vec<usize>{let mut out=vec![];let mut stack=vec![root];while let Some(n)=stack.pop(){out.push(n);stack.extend(children[n].iter().copied());}out.sort_unstable();out}
@@ -293,7 +298,7 @@ fn subtree(root:usize,children:&[Vec<usize>])->Vec<usize>{let mut out=vec![];let
 /// authority to execute an inferred intent.
 pub fn analyze(model:&StructureModel,text:&str,memory:u64,c:&AtomicBool)->Result<Value>{
     if text.trim().is_empty(){return Err("E_STRUCTURE: original nonempty utterance required".into());}
-    let tokens=tokenize(text,model);if tokens.is_empty(){return Err("E_STRUCTURE: no original token spans".into());}
+    let tokens=tokenize(text,model,memory,c)?;if tokens.is_empty(){return Err("E_STRUCTURE: no original token spans".into());}
     let structural=(text.len()as u64).saturating_mul(8).saturating_add((tokens.len()as u64).saturating_mul(2048)).saturating_add((model.parser.classes as u64).saturating_mul(16));
     if structural>memory{return Err(format!("E_RESOURCE: native dependency workspace needs {structural} bytes"));}
     let(tags,state,margins)=parse_tokens(model,&tokens,c)?;
@@ -330,7 +335,7 @@ pub fn validate(model:&StructureModel)->Result<()> {
 pub fn compact(model:&mut StructureModel)->Result<()> {validate(model)?;model.training["unpackedPredecessorRevision"]=json!(model.revision);model.tagger.pack();model.parser.pack();model.tagger.narrow();model.parser.narrow();model.tagger.shrink();model.parser.shrink();model.training["exactPackedWeights"]=json!(true);model.revision=model_identity(model)?;Ok(())}
 pub fn resident_bytes(model:&StructureModel)->u64{
     let lexical=model.semantic.as_ref().map_or(0,|m|m.lexemes.iter().map(|(key,v)|key.capacity()as u64+64+v.capacity()as u64*2).sum::<u64>()+m.subwords.values().map(|v|64+v.capacity()as u64*2).sum::<u64>()+m.forms.iter().map(|(key,rows)|key.capacity()as u64+64+rows.iter().map(|(word,_)|word.capacity()as u64+32).sum::<u64>()).sum::<u64>());
-    model.tagger.resident().saturating_add(model.parser.resident()).saturating_add(lexical).saturating_add((model.tags.len()+model.relations.len())as u64*128).saturating_add(model.splits.len()as u64*128).saturating_add(65536)
+    model.tagger.resident().saturating_add(model.parser.resident()).saturating_add(lexical).saturating_add(model.training.get("sourceSegmentation").map(source_segmentation::resident_bytes).unwrap_or(0)).saturating_add((model.tags.len()+model.relations.len())as u64*128).saturating_add(model.splits.len()as u64*128).saturating_add(65536)
 }
 pub fn write_gzip(model:&StructureModel,mut out:impl Write)->Result<()> {validate(model)?;let mut encoder=flate2::write::GzEncoder::new(&mut out,flate2::Compression::best());serde_json::to_writer(&mut encoder,model).map_err(|e|e.to_string())?;encoder.finish().map_err(|e|e.to_string())?;Ok(())}
 // Source-trained JSON is large. serde_json's streaming reader requests
@@ -341,3 +346,7 @@ pub fn read_gzip(input:impl Read,maximum:u64)->Result<StructureModel>{let decode
 /// Adds only a separately learned representation from the same original fit
 /// corpus. The already measured structural parser parameters are unchanged.
 pub fn attach_semantic_space(model:&mut StructureModel,space:semantic::SemanticSpace)->Result<()> {validate(model)?;model.training["structuralPredecessorRevision"]=json!(model.revision);model.semantic=Some(space);model.revision=model_identity(model)?;Ok(())}
+
+/// Adds a separately source-trained spelling segmenter while retaining the
+/// original parser parameters and their previous exact revision.
+pub fn attach_source_segmentation(model:&mut StructureModel,profile:Value,receipt:Value)->Result<()> {validate(model)?;if profile["schema"]!="asterion.control.source-spelling-segmentation/1"||profile["forms"].as_object().is_none(){return Err("E_MODEL: source segmentation shape".into());}model.training["segmentationPredecessorRevision"]=json!(model.revision);model.training["sourceSegmentation"]=profile;model.training["sourceSegmentationReceipt"]=receipt;model.revision=model_identity(model)?;Ok(())}

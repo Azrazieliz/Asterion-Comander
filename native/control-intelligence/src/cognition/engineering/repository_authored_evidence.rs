@@ -84,6 +84,7 @@ fn source_case(file:&Value,function:&Value,statement:&Value,entry:&Value,input:V
  Ok(json!({"id":digest("control.source.repository.authored-evidence",&body)?,"evidence":body}))
 }
 pub(super) fn discover(snapshot:&Value,entry:&Value,binding:&Value,memory:u64,c:&AtomicBool)->Result<(Vec<Value>,Value),String>{
+ if entry["language"]=="rust"{return super::repository_rust_authored_evidence::discover(snapshot,entry,binding,memory,c);}
  if entry["language"]!="python"{return Ok((vec![],json!({"state":"source-authored-profile-not-supported-for-language"})));}
  let Some(module)=entry["module"].as_str()else{return Ok((vec![],json!({"state":"original-target-module-unavailable"})));};let Some(symbol)=entry["symbol"].as_str()else{return Ok((vec![],json!({"state":"original-target-symbol-unavailable"})));};
  let mut results=vec![];let signature=&binding["signature"];let mut source_files=0usize;let mut parsed_files=0usize;let mut tests_seen=0usize;let mut admitted_tests=0usize;
@@ -140,7 +141,7 @@ pub(super) fn discover(snapshot:&Value,entry:&Value,binding:&Value,memory:u64,c:
  Ok((results,report))
 }
 fn represented_equal(actual:&Value,expected:&Value,op:&str)->Option<bool>{
- if op=="Is"{return Some(actual==expected);}
+ if op=="Is"||op=="RustExact"{return Some(actual==expected);}
  if actual==expected{return Some(true);}
  // Python numeric equality is broader than JSON lexical equality. Rather
  // than treating a type/rounding difference as a failed authored test,

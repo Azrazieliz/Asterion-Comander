@@ -36,7 +36,7 @@ def presentation_sources(directory):
             }""",
     }
     sources = task_sources() + [SRC / f"{name}.java" for name in (
-        "AssistantStructured","AssistantResearchPlan", "AssistantCapabilities", "ControlCognitiveResult", "ControlCognitivePresentation", "ControlReviewedContinuation",
+        "AssistantStructured","AssistantResearchPlan", "AssistantCapabilities", "ControlCognitiveResult", "ControlCognitivePresentation", "ControlHybridFindings", "ControlReviewedContinuation",
     )]
     for name, body in stubs.items():
         path = directory / "host-input" / name

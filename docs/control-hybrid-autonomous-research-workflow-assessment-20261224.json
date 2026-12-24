@@ -1,0 +1,397 @@
+{
+  "originalOwnerObjective": "Research and compare claims in the public sources https://example.org/report-a, https://example.net/report-b, https://example.com/report-c, https://example.edu/missing and create a report on agreements and contradictions",
+  "userSuppliedGraphOrSequence": false,
+  "actualDerivedFrontiers": [
+    [
+      "sources"
+    ],
+    [
+      "analysis"
+    ],
+    [
+      "report"
+    ]
+  ],
+  "actualCrawlerObservationCount": 1,
+  "actualResearchAnalysis": {
+    "actualSourceWork": 6,
+    "additionalFetchAuthorized": false,
+    "agreements": [
+      {
+        "atom": {
+          "arguments": [
+            "orion",
+            "memory"
+          ],
+          "negative": false,
+          "predicate": "use"
+        },
+        "witnesses": [
+          {
+            "atom": {
+              "arguments": [
+                "orion",
+                "memory"
+              ],
+              "negative": false,
+              "predicate": "use"
+            },
+            "citation": "S3",
+            "factId": "9a067b4396c3706844d8be5fe02fd3c1736c40ffbf78fcbec31f70bfbe319b03:fact:0",
+            "originalSpan": "Orion uses memory.",
+            "sourceReceiptSha256": "e52ef6e83b4153c1529caf3be8651854ff2182dc72e019f0e242aa5b2b8b6c8a",
+            "sourceRoot": "crawler-source:c4bf08132e6d71dcef7f2d7deca0811902091c3a9354ce2cff9a283b8879b9ec",
+            "sourceSpan": [
+              0,
+              18
+            ],
+            "sourceTextSha256": "25c66666aca18622e3d0beb7520bd105f8220079c0e6358a728976f1ee1144a4",
+            "url": "https://example.com/report-c"
+          },
+          {
+            "atom": {
+              "arguments": [
+                "orion",
+                "memory"
+              ],
+              "negative": false,
+              "predicate": "use"
+            },
+            "citation": "S2",
+            "factId": "bfaa259f92d237881f6638f7cde28baf31c97e761afd93e505c320bb081fa068:fact:0",
+            "originalSpan": "Orion uses memory.",
+            "sourceReceiptSha256": "e52ef6e83b4153c1529caf3be8651854ff2182dc72e019f0e242aa5b2b8b6c8a",
+            "sourceRoot": "crawler-source:c6efadd06a9ce7504546491fe0dadaee5b90d5fd885d855ca333897780b66d87",
+            "sourceSpan": [
+              0,
+              18
+            ],
+            "sourceTextSha256": "c0f2422df240f96e20d4e0ab7f649bc915c91710521206ad4ebd2a2343714fcf",
+            "url": "https://example.net/report-b"
+          },
+          {
+            "atom": {
+              "arguments": [
+                "orion",
+                "memory"
+              ],
+              "negative": false,
+              "predicate": "use"
+            },
+            "citation": "S1",
+            "factId": "fdf824aa5e51c409cf8e2dc94769e54c210eb2d315ca9b30360000eb938e33d6:fact:0",
+            "originalSpan": "Orion uses memory.",
+            "sourceReceiptSha256": "e52ef6e83b4153c1529caf3be8651854ff2182dc72e019f0e242aa5b2b8b6c8a",
+            "sourceRoot": "crawler-source:af03de33218c4ecb81c3be3a8b591536453b03e2f354ce293dea28a57023d805",
+            "sourceSpan": [
+              0,
+              18
+            ],
+            "sourceTextSha256": "042b7bae9d101eb4fff2be532ee0bca229166799418b3c3284dccf114e982a90",
+            "url": "https://example.org/report-a"
+          }
+        ]
+      }
+    ],
+    "claims": [
+      {
+        "atom": {
+          "arguments": [
+            "orion",
+            "memory"
+          ],
+          "negative": false,
+          "predicate": "use"
+        },
+        "citation": "S3",
+        "factId": "9a067b4396c3706844d8be5fe02fd3c1736c40ffbf78fcbec31f70bfbe319b03:fact:0",
+        "originalSpan": "Orion uses memory.",
+        "sourceReceiptSha256": "e52ef6e83b4153c1529caf3be8651854ff2182dc72e019f0e242aa5b2b8b6c8a",
+        "sourceRoot": "crawler-source:c4bf08132e6d71dcef7f2d7deca0811902091c3a9354ce2cff9a283b8879b9ec",
+        "sourceSpan": [
+          0,
+          18
+        ],
+        "sourceTextSha256": "25c66666aca18622e3d0beb7520bd105f8220079c0e6358a728976f1ee1144a4",
+        "url": "https://example.com/report-c"
+      },
+      {
+        "atom": {
+          "arguments": [
+            "ada",
+            "a parcel"
+          ],
+          "negative": false,
+          "predicate": "own"
+        },
+        "citation": "S3",
+        "factId": "894f5b02cc91325dfbbc43fc60e59b844567cecf404268e6f0b45124aeef81e3:fact:0",
+        "originalSpan": "Ada owns a parcel.",
+        "sourceReceiptSha256": "e52ef6e83b4153c1529caf3be8651854ff2182dc72e019f0e242aa5b2b8b6c8a",
+        "sourceRoot": "crawler-source:c4bf08132e6d71dcef7f2d7deca0811902091c3a9354ce2cff9a283b8879b9ec",
+        "sourceSpan": [
+          19,
+          37
+        ],
+        "sourceTextSha256": "25c66666aca18622e3d0beb7520bd105f8220079c0e6358a728976f1ee1144a4",
+        "url": "https://example.com/report-c"
+      },
+      {
+        "atom": {
+          "arguments": [
+            "orion",
+            "memory"
+          ],
+          "negative": false,
+          "predicate": "use"
+        },
+        "citation": "S2",
+        "factId": "bfaa259f92d237881f6638f7cde28baf31c97e761afd93e505c320bb081fa068:fact:0",
+        "originalSpan": "Orion uses memory.",
+        "sourceReceiptSha256": "e52ef6e83b4153c1529caf3be8651854ff2182dc72e019f0e242aa5b2b8b6c8a",
+        "sourceRoot": "crawler-source:c6efadd06a9ce7504546491fe0dadaee5b90d5fd885d855ca333897780b66d87",
+        "sourceSpan": [
+          0,
+          18
+        ],
+        "sourceTextSha256": "c0f2422df240f96e20d4e0ab7f649bc915c91710521206ad4ebd2a2343714fcf",
+        "url": "https://example.net/report-b"
+      },
+      {
+        "atom": {
+          "arguments": [
+            "mira",
+            "a radio"
+          ],
+          "negative": true,
+          "predicate": "own"
+        },
+        "citation": "S2",
+        "factId": "82d7b13e39339181816ba0d44df691b6e609f64c05eca9a01778c4436a6e8bae:fact:0",
+        "originalSpan": "Mira does not own a radio.",
+        "sourceReceiptSha256": "e52ef6e83b4153c1529caf3be8651854ff2182dc72e019f0e242aa5b2b8b6c8a",
+        "sourceRoot": "crawler-source:c6efadd06a9ce7504546491fe0dadaee5b90d5fd885d855ca333897780b66d87",
+        "sourceSpan": [
+          19,
+          45
+        ],
+        "sourceTextSha256": "c0f2422df240f96e20d4e0ab7f649bc915c91710521206ad4ebd2a2343714fcf",
+        "url": "https://example.net/report-b"
+      },
+      {
+        "atom": {
+          "arguments": [
+            "orion",
+            "memory"
+          ],
+          "negative": false,
+          "predicate": "use"
+        },
+        "citation": "S1",
+        "factId": "fdf824aa5e51c409cf8e2dc94769e54c210eb2d315ca9b30360000eb938e33d6:fact:0",
+        "originalSpan": "Orion uses memory.",
+        "sourceReceiptSha256": "e52ef6e83b4153c1529caf3be8651854ff2182dc72e019f0e242aa5b2b8b6c8a",
+        "sourceRoot": "crawler-source:af03de33218c4ecb81c3be3a8b591536453b03e2f354ce293dea28a57023d805",
+        "sourceSpan": [
+          0,
+          18
+        ],
+        "sourceTextSha256": "042b7bae9d101eb4fff2be532ee0bca229166799418b3c3284dccf114e982a90",
+        "url": "https://example.org/report-a"
+      },
+      {
+        "atom": {
+          "arguments": [
+            "mira",
+            "a radio"
+          ],
+          "negative": false,
+          "predicate": "own"
+        },
+        "citation": "S1",
+        "factId": "bcc3b53ea0e17559fbf3c1c9daf979d208a47002fd90f8daa24be37b2fa4e57a:fact:0",
+        "originalSpan": "Mira owns a radio.",
+        "sourceReceiptSha256": "e52ef6e83b4153c1529caf3be8651854ff2182dc72e019f0e242aa5b2b8b6c8a",
+        "sourceRoot": "crawler-source:af03de33218c4ecb81c3be3a8b591536453b03e2f354ce293dea28a57023d805",
+        "sourceSpan": [
+          19,
+          37
+        ],
+        "sourceTextSha256": "042b7bae9d101eb4fff2be532ee0bca229166799418b3c3284dccf114e982a90",
+        "url": "https://example.org/report-a"
+      }
+    ],
+    "coverage": [
+      {
+        "admittedClaims": 2,
+        "segments": 2,
+        "sourceRoot": "crawler-source:c4bf08132e6d71dcef7f2d7deca0811902091c3a9354ce2cff9a283b8879b9ec",
+        "unresolved": 0,
+        "url": "https://example.com/report-c"
+      },
+      {
+        "admittedClaims": 2,
+        "segments": 2,
+        "sourceRoot": "crawler-source:c6efadd06a9ce7504546491fe0dadaee5b90d5fd885d855ca333897780b66d87",
+        "unresolved": 0,
+        "url": "https://example.net/report-b"
+      },
+      {
+        "admittedClaims": 2,
+        "segments": 2,
+        "sourceRoot": "crawler-source:af03de33218c4ecb81c3be3a8b591536453b03e2f354ce293dea28a57023d805",
+        "unresolved": 0,
+        "url": "https://example.org/report-a"
+      }
+    ],
+    "externalEffectsAuthorized": false,
+    "failures": [
+      {
+        "reason": "Remote HTTP status 404; not classified as geographic blocking",
+        "sourceReceipt": "e52ef6e83b4153c1529caf3be8651854ff2182dc72e019f0e242aa5b2b8b6c8a",
+        "url": "https://example.edu/missing"
+      }
+    ],
+    "oppositions": [
+      {
+        "affirmedBy": [
+          {
+            "atom": {
+              "arguments": [
+                "mira",
+                "a radio"
+              ],
+              "negative": false,
+              "predicate": "own"
+            },
+            "citation": "S1",
+            "factId": "bcc3b53ea0e17559fbf3c1c9daf979d208a47002fd90f8daa24be37b2fa4e57a:fact:0",
+            "originalSpan": "Mira owns a radio.",
+            "sourceReceiptSha256": "e52ef6e83b4153c1529caf3be8651854ff2182dc72e019f0e242aa5b2b8b6c8a",
+            "sourceRoot": "crawler-source:af03de33218c4ecb81c3be3a8b591536453b03e2f354ce293dea28a57023d805",
+            "sourceSpan": [
+              19,
+              37
+            ],
+            "sourceTextSha256": "042b7bae9d101eb4fff2be532ee0bca229166799418b3c3284dccf114e982a90",
+            "url": "https://example.org/report-a"
+          }
+        ],
+        "atom": {
+          "arguments": [
+            "mira",
+            "a radio"
+          ],
+          "negative": false,
+          "predicate": "own"
+        },
+        "deniedBy": [
+          {
+            "atom": {
+              "arguments": [
+                "mira",
+                "a radio"
+              ],
+              "negative": true,
+              "predicate": "own"
+            },
+            "citation": "S2",
+            "factId": "82d7b13e39339181816ba0d44df691b6e609f64c05eca9a01778c4436a6e8bae:fact:0",
+            "originalSpan": "Mira does not own a radio.",
+            "sourceReceiptSha256": "e52ef6e83b4153c1529caf3be8651854ff2182dc72e019f0e242aa5b2b8b6c8a",
+            "sourceRoot": "crawler-source:c6efadd06a9ce7504546491fe0dadaee5b90d5fd885d855ca333897780b66d87",
+            "sourceSpan": [
+              19,
+              45
+            ],
+            "sourceTextSha256": "c0f2422df240f96e20d4e0ab7f649bc915c91710521206ad4ebd2a2343714fcf",
+            "url": "https://example.net/report-b"
+          }
+        ]
+      }
+    ],
+    "sameNativeDocumentInterpreter": true,
+    "schema": "asterion.control.hybrid-research-comparison/1",
+    "sourceReceiptDigests": [
+      "e52ef6e83b4153c1529caf3be8651854ff2182dc72e019f0e242aa5b2b8b6c8a"
+    ],
+    "sourceRows": [
+      {
+        "citation": "S3",
+        "receiptSha256": "e52ef6e83b4153c1529caf3be8651854ff2182dc72e019f0e242aa5b2b8b6c8a",
+        "sourceRevision": "7638d50f2bd18002339b3aa4fd3f5d365f14253777fa29b43f14a04bf6ff6821",
+        "sourceRoot": "crawler-source:c4bf08132e6d71dcef7f2d7deca0811902091c3a9354ce2cff9a283b8879b9ec",
+        "sourceSha256": "25c66666aca18622e3d0beb7520bd105f8220079c0e6358a728976f1ee1144a4",
+        "url": "https://example.com/report-c"
+      },
+      {
+        "citation": "S2",
+        "receiptSha256": "e52ef6e83b4153c1529caf3be8651854ff2182dc72e019f0e242aa5b2b8b6c8a",
+        "sourceRevision": "a43d1229cedbe6af6089f425e04a20ab60b22ed25fd1975f32f8ea1ab88f4101",
+        "sourceRoot": "crawler-source:c6efadd06a9ce7504546491fe0dadaee5b90d5fd885d855ca333897780b66d87",
+        "sourceSha256": "c0f2422df240f96e20d4e0ab7f649bc915c91710521206ad4ebd2a2343714fcf",
+        "url": "https://example.net/report-b"
+      },
+      {
+        "citation": "S1",
+        "receiptSha256": "e52ef6e83b4153c1529caf3be8651854ff2182dc72e019f0e242aa5b2b8b6c8a",
+        "sourceRevision": "38037c7ff0360b5ad3ca832d0fb429085d2ad32c240e53e66157fec08f1f243d",
+        "sourceRoot": "crawler-source:af03de33218c4ecb81c3be3a8b591536453b03e2f354ce293dea28a57023d805",
+        "sourceSha256": "042b7bae9d101eb4fff2be532ee0bca229166799418b3c3284dccf114e982a90",
+        "url": "https://example.org/report-a"
+      }
+    ],
+    "sourceTruthIndependentlyEstablished": false,
+    "state": "completed",
+    "workThisGrant": 2
+  },
+  "actualReportReceipt": {
+    "inputDigest": "19a99b235d574a2c8831f58d03e8a6000b486a0eceddcea1538f86bdf3bf9e15",
+    "kind": "report",
+    "node": "report",
+    "outputDigest": "5caf3e86a65d2e679085fd0593303d67638568de7d38387491499f637f4c84b2",
+    "receipt": {
+      "actualArtifactPins": [
+        {
+          "filename": "evidence-report.docx",
+          "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "sha256": "b3d55a28d529fb16fbab48ab41b0efc7d08e4cac61df1a3393ec24c5b3975b03"
+        },
+        {
+          "filename": "evidence-report.md",
+          "mime": "text/markdown",
+          "sha256": "34767ef7996ab42a6beb6d22bb89726915b3141a5baf472f0963e7a3cd98d6d0"
+        },
+        {
+          "filename": "evidence-map.svg",
+          "mime": "image/svg+xml",
+          "sha256": "7c602c732094f178bfe451535f6fe9a0ba5691468062fd6bd5e6db1e6dae25ab"
+        }
+      ],
+      "actualConventionalDocumentEncoded": true,
+      "externalEffectsAuthorized": false,
+      "publicationAuthorized": false,
+      "reportDigest": "0de20d4fab7db5bf687ae1723837287ff2bec2df875244c3d9880ab0461ac85f",
+      "researchAnalysisDigests": [
+        "8abe6e18db3fb55b0ee227f99d077715f2b06be4f274142ce08c22be8141c127"
+      ],
+      "sourceNodes": [
+        "sources"
+      ],
+      "sourceReceiptDigests": [
+        "e52ef6e83b4153c1529caf3be8651854ff2182dc72e019f0e242aa5b2b8b6c8a"
+      ],
+      "state": "native-document-created"
+    },
+    "resultBindings": []
+  },
+  "actualGeneratedArtifactHashes": {
+    "evidence-report.docx": "b3d55a28d529fb16fbab48ab41b0efc7d08e4cac61df1a3393ec24c5b3975b03",
+    "evidence-report.md": "34767ef7996ab42a6beb6d22bb89726915b3141a5baf472f0963e7a3cd98d6d0",
+    "evidence-map.svg": "7c602c732094f178bfe451535f6fe9a0ba5691468062fd6bd5e6db1e6dae25ab"
+  },
+  "explicitPrimitiveGrantRenewed": true,
+  "actualDocxPackageReopened": true,
+  "controlledFixtureNetworkOnly": true,
+  "physicalAndroidExecution": false
+}

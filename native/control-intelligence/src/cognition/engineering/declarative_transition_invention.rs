@@ -81,8 +81,10 @@ fn cmp(op:&str,a:Value,b:Value)->Value{json!({"op":"compare","operator":op,"args
 fn rec(m:Vec<(&str,Value)>)->Value{json!({"op":"record","fields":m.into_iter().collect::<BTreeMap<_,_>>()})}
 fn fold(collection:Value,initial:Value,item:&str,acc:&str,body:Value)->Value{json!({"op":"fold","value":collection,"initial":initial,"itemName":item,"indexName":format!("decision_index_{item}"),"accumulatorName":acc,"body":body})}
 fn letv(name:&str,value:Value,body:Value)->Value{json!({"op":"let","bindings":[{"name":name,"value":value}],"body":body})}
-fn build(spec:&Spec)->Result<Value,String>{
+fn build(spec:&Spec)->Result<Value,String>{Ok(build_strategy(spec,false)?.0)}
+fn build_strategy(spec:&Spec,optimized:bool)->Result<(Value,Option<Value>),String>{
  let mut base=BTreeMap::new();for k in &spec.state{base.insert(k.clone(),g(v("prior"),k));}for k in &spec.event{base.insert(k.clone(),g(v("event"),k));}
+ let optimization=if optimized{super::declarative_interval_optimizer::derive(&json!(spec),&base)?}else{None};
  let mut scope=base.clone();for(i,d)in spec.decisions.iter().enumerate(){scope.insert(d.name.clone(),v(&format!("decision_{i}")));}
  let choice=json!({"op":"record","fields":spec.decisions.iter().map(|d|(d.name.clone(),scope[&d.name].clone())).collect::<BTreeMap<_,_>>()});
  let scores=json!({"op":"record","fields":spec.objectives.iter().enumerate().map(|(i,g)|Ok((format!("goal_{i}"),g.expression.lower(&scope)?))).collect::<Result<BTreeMap<_,_>,String>>()?});
@@ -91,13 +93,23 @@ fn build(spec:&Spec)->Result<Value,String>{
  for(i,goal)in spec.objectives.iter().enumerate().rev(){let key=format!("goal_{i}");let now=g(v("scores"),&key);let old=g(g(v(&leaf_acc),"scores"),&key);better=iff(cmp("eq",now.clone(),old.clone()),better,cmp(if goal.direction=="max"{"gt"}else{"lt"},now,old));}
  let choose=letv("scores",scores,iff(g(v(&leaf_acc),"found"),iff(better,proposal.clone(),v(&leaf_acc)),proposal));
  let checks=spec.constraints.iter().map(|p|p.lower(&scope)).collect::<Result<Vec<_>,_>>()?;
- let mut search=iff(json!({"op":"and","items":checks}),choose,v(&leaf_acc));
+ let leaf=iff(json!({"op":"and","items":checks}),choose,v(&leaf_acc));let mut search=leaf.clone();
  for(i,d)in spec.decisions.iter().enumerate().rev(){let initial=if i==0{c(json!({"found":false,"choice":null,"scores":null}))}else{v(&format!("best_{}",i-1))};let domain=json!({"op":"range","start":c(json!(d.min)),"end":c(json!(d.max+1))});search=fold(domain,initial,&format!("decision_{i}"),&format!("best_{i}"),search);}
+ let evidence=if let Some(optimization)=optimization{
+  let mut pruned=leaf;for(i,_)in spec.decisions.iter().enumerate().rev(){
+   let initial=if i==0{c(json!({"found":false,"choice":null,"scores":null}))}else{v(&format!("best_{}",i-1))};
+   let interval=format!("interval_{i}");let lo=g(v(&interval),"lo");let hi=g(v(&interval),"hi");let possible=json!({"op":"and","items":[g(v(&interval),"possible"),cmp("le",lo.clone(),hi.clone())]});
+   let body=if i==0&&spec.decisions.len()==1&&optimization.endpoint.is_some(){letv("best_0",initial.clone(),letv("decision_0",optimization.endpoint.clone().unwrap(),pruned))}
+   else{let domain=json!({"op":"range","start":lo,"end":{"op":"integer","operator":"add","args":[hi,c(json!(1))]}});fold(domain,initial.clone(),&format!("decision_{i}"),&format!("best_{i}"),pruned)};
+   pruned=letv(&interval,optimization.intervals[i].clone(),iff(possible,body,initial));
+  }
+  search=iff(optimization.safe_guard,pruned,search);Some(optimization.evidence)
+ }else{None};
  let mut output_scope=base;for d in &spec.decisions{output_scope.insert(d.name.clone(),g(g(v("selected"),"choice"),&d.name));}
  let updated=json!({"op":"record","fields":spec.updates.iter().map(|(k,n)|Ok((k.clone(),n.lower(&output_scope)?))).collect::<Result<BTreeMap<_,_>,String>>()?});
  let step=letv("prior",g(v("acc"),"state"),letv("selected",search,letv("next",iff(g(v("selected"),"found"),updated,v("prior")),rec(vec![("state",v("next")),("trace",json!({"op":"concat","args":[g(v("acc"),"trace"),{"op":"array","items":[v("next")]}]}))]))));
  let body=g(fold(json!({"op":"input","path":"/problem/events"}),rec(vec![("state",json!({"op":"input","path":"/problem/initial"})),("trace",c(json!([])))]),"event","acc",step),"trace");
- let p=program(body,&BTreeMap::new());analysis::pure_closed(&p)?;Ok(p)
+ let p=program(body,&BTreeMap::new());analysis::pure_closed(&p)?;Ok((p,evidence))
 }
 fn oracle(spec:&Spec,input:&Value,cancel:&AtomicBool)->Result<(Value,usize),String>{
  let mut state=input["initial"].clone();let mut trace=vec![];let mut feasible=0;
@@ -125,10 +137,19 @@ fn cases(spec:&Spec,cancel:&AtomicBool)->Result<Vec<Value>,String>{
 pub(super) fn construct(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let objective=q["objective"].as_str().ok_or("E_TYPE: original declarative transition objective")?;let root=q["sourceRoot"].as_str().ok_or("E_TYPE: original declarative source")?;
  let Some(contract)=probe(objective,root)?else{return Ok(json!({"state":"native-declarative-transition-unresolved","complete":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}));};
- let spec:Spec=serde_json::from_value(contract["semantics"].clone()).map_err(|e|e.to_string())?;let p=build(&spec)?;let mut grant=q["grant"].clone();let memory=grant["memoryBytes"].as_u64().unwrap_or(128<<20).checked_sub(resident_bytes(q)?.saturating_mul(2)).ok_or("E_RESOURCE: original transition retention")?;grant["memoryBytes"]=json!(memory);
- let mut evaluations=cases(&spec,cancel)?;for row in &mut evaluations{let run=crate::cognition::continuation::run(&p,&row["input"],&grant,cancel)?;if run["state"]!="completed"||run["result"]!=row["expected"]{return Ok(json!({"state":"native-declarative-transition-verification-unresolved","complete":false,"contract":contract,"witness":row,"native":run,"publicationAuthorized":false,"externalEffectsAuthorized":false}));}row["actual"]=run["result"].clone();row["matched"]=json!(true);}
+ let spec:Spec=serde_json::from_value(contract["semantics"].clone()).map_err(|e|e.to_string())?;let baseline=build(&spec)?;let (optimized,optimization)=build_strategy(&spec,true)?;let mut p=baseline.clone();let mut grant=q["grant"].clone();let memory=grant["memoryBytes"].as_u64().unwrap_or(128<<20).checked_sub(resident_bytes(q)?.saturating_mul(2)).ok_or("E_RESOURCE: original transition retention")?;grant["memoryBytes"]=json!(memory);
+ let mut evaluations=cases(&spec,cancel)?;if optimization.is_some(){
+  let mut outside=evaluations[0]["input"]["problem"].clone();outside["initial"][&spec.state[0]]=json!(10017);let(expected,feasible)=oracle(&spec,&outside,cancel)?;
+  evaluations.push(json!({"input":{"problem":outside},"expected":expected,"originalIndependentOracleFeasibleEvents":feasible,"origin":"outside signed optimization envelope; original exhaustive fallback","independentlyAuthored":false}));
+ }
+ let mut baseline_steps=0u64;for row in &mut evaluations{let run=crate::cognition::continuation::run(&baseline,&row["input"],&grant,cancel)?;if run["state"]!="completed"||run["result"]!=row["expected"]{return Ok(json!({"state":"native-declarative-transition-verification-unresolved","complete":false,"contract":contract,"witness":row,"native":run,"publicationAuthorized":false,"externalEffectsAuthorized":false}));}let steps=run["receipt"]["totalSteps"].as_u64().unwrap_or(0);baseline_steps=baseline_steps.saturating_add(steps);row["baselineNativeSteps"]=json!(steps);row["actual"]=run["result"].clone();row["matched"]=json!(true);}
+ let mut optimized_steps=0u64;let mut witness=Value::Null;let mut selected=false;
+ if optimization.is_some(){for row in &mut evaluations{let run=crate::cognition::continuation::run(&optimized,&row["input"],&grant,cancel)?;if run["state"]!="completed"||run["result"]!=row["expected"]{witness=json!({"input":row["input"],"expected":row["expected"],"state":run["state"],"actual":run["result"]});break;}let steps=run["receipt"]["totalSteps"].as_u64().unwrap_or(0);optimized_steps=optimized_steps.saturating_add(steps);row["affineNativeSteps"]=json!(steps);row["affineMatched"]=json!(true);}
+  if witness.is_null()&&optimized_steps>0&&optimized_steps<baseline_steps{p=optimized;selected=true;}
+ }
+ let algorithm_selection=json!({"selected":if selected{"affine-derived"}else{"exhaustive"},"sourceDerivedOptimization":optimization,"baselineProspectiveNativeSteps":baseline_steps,"affineProspectiveNativeSteps":optimized_steps,"actualMatchedAllIndependentProspectives":optimization.is_some()&&witness.is_null(),"optimizationCounterexample":witness,"actualMeasuredImprovement":selected});
  let pin=digest("control.target-source-program",&p)?;let mut files=vec![];for language in ["python","java","javascript"]{let emitted=super::source_backends::emit(&json!({"program":p,"language":language}))?;files.extend(emitted["generatedFiles"].as_array().unwrap().iter().cloned().map(|mut f|{f["language"]=json!(language);f}));}
  let source=serde_json::to_string_pretty(&contract).map_err(|e|e.to_string())?;files.push(json!({"path":"transition-contract.json","source":source,"sha256":asterion_store::persistence::hash(source.as_bytes()),"language":"json"}));
- let result=json!({"schema":"asterion.control.native-declarative-transition/1","state":"native-declarative-transition-source-proposed","originalObjective":objective,"sourceRoot":root,"contract":contract,"mechanismDigest":pin,"program":p,"generatedFiles":files,"prospectiveEvaluation":evaluations,"complete":true,"objectiveComplete":false,"originalAlgorithmInferredFromConstraints":true,"domainSpecificGeneratorUsed":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});
+ let result=json!({"schema":"asterion.control.native-declarative-transition/1","state":"native-declarative-transition-source-proposed","originalObjective":objective,"sourceRoot":root,"contract":contract,"mechanismDigest":pin,"program":p,"generatedFiles":files,"prospectiveEvaluation":evaluations,"complete":true,"objectiveComplete":false,"originalAlgorithmInferredFromConstraints":true,"algorithmSelection":algorithm_selection,"domainSpecificGeneratorUsed":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});
  if resident_bytes(&result)?.saturating_mul(2)>memory{return Err("E_RESOURCE: declarative transition result retention".into());}Ok(result)
 }

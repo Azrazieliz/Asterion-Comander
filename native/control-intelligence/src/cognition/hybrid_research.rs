@@ -1,0 +1,84 @@
+//! Resumable source-claim acquisition for mixed research goals. Reuses
+//! Control's native document-language interpreter and the same exact
+//! attributed claim identities as ordinary conversation research comparison.
+//! All source bytes come from existing actual crawler observations; no fetch,
+//! external model, mutation or independent source-truth claim.
+use serde_json::{json,Value};
+use std::collections::{BTreeMap,BTreeSet};
+use std::sync::atomic::{AtomicBool,Ordering};
+use super::{field,pin};
+use super::super::{engineering,language,semantic::{Fact,Epistemic}};
+fn stop(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native research source acquisition".into())}else{Ok(())}}
+fn seal(v:Value)->Result<Value,String>{Ok(json!({"body":v,"digest":pin("control.hybrid-research.cursor",&v)?}))}
+fn source_rows(receipts:&[Value])->Result<(Vec<Value>,Vec<Value>),String>{
+ let mut sources=BTreeMap::new();let mut failures=Vec::new();
+ for wrapper in receipts{let r=wrapper.get("observation").unwrap_or(wrapper);let raw=field(r,"payloadJson")?;
+  if r["schema"]!="asterion.control.integration-observation/1"||r["observedOnly"]!=true||r["externalEffectsAuthorized"]!=false||r["generalTruthEstablished"]!=false||!matches!(r["capability"].as_str(),Some("crawler.research"|"crawler.capture"))||r["payloadSha256"]!=asterion_store::persistence::hash(raw.as_bytes()){
+   return Err("E_EVIDENCE: exact actual crawler observation required".into());
+  }
+  let payload:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: captured source payload")?;if payload!=r["payload"]{return Err("E_INTEGRITY: original crawler payload changed".into());}
+  let captures=if r["capability"]=="crawler.capture"{vec![payload]}else{payload["sources"].as_array().cloned().ok_or("E_TYPE: actual crawler source list")?};
+  for c in captures{if c["ok"]!=true{failures.push(json!({"url":c["original_url"],"sourceReceipt":r["payloadSha256"],"reason":c["reason"]}));continue;}
+   let url=c["source_url"].as_str().or_else(||c["original_url"].as_str()).ok_or("E_EVIDENCE: original captured URL")?;
+   let content=field(&c,"content_sha256")?;let text=field(&c,"text")?;
+   if !url.starts_with("https://")||content.len()!=64||!content.bytes().all(|v|v.is_ascii_hexdigit())||text.trim().is_empty(){return Err("E_EVIDENCE: invalid original captured source identity".into());}
+   let sha=asterion_store::persistence::hash(text.as_bytes());let source=format!("crawler-source:{}",pin("control.original-captured-source",&json!({"url":url,"content":content,"text":sha}))?);
+   let row=json!({"url":url,"sourceRoot":source,"sourceRevision":content,"sourceSha256":sha,"sourceText":text,"receiptSha256":r["payloadSha256"],"citation":c["citation_id"]});
+   if let Some(old)=sources.insert(url.to_owned(),row.clone()){if old!=row{return Err("E_EVIDENCE: multiple different captures of one URL require explicit selection".into());}}
+  }
+ }
+ if sources.is_empty()||sources.len()>16{return Err("E_SCOPE: native research source extent".into());}
+ Ok((sources.into_values().collect(),failures))
+}
+fn valid_source(row:&Value)->Result<(),String>{let text=field(row,"sourceText")?;let url=field(row,"url")?;let content=field(row,"sourceRevision")?;let sha=asterion_store::persistence::hash(text.as_bytes());if row["sourceSha256"]!=sha||row["sourceRoot"]!=format!("crawler-source:{}",pin("control.original-captured-source",&json!({"url":url,"content":content,"text":sha}))?){return Err("E_INTEGRITY: retained original research source changed".into());}Ok(())}
+fn finish(v:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ let claims=v["claims"].as_array().ok_or("E_TYPE: actual source claims")?;let mut pairs=BTreeMap::<String,Vec<Value>>::new();
+ for claim in claims{stop(cancel)?;let atom=&claim["atom"];let key=pin("control.research.claim-identity",&json!({"predicate":atom["predicate"],"arguments":atom["arguments"]}))?;pairs.entry(key).or_default().push(claim.clone());}
+ let mut agreements=Vec::new();let mut conflicts=Vec::new();for rows in pairs.into_values(){
+  let positive=rows.iter().filter(|r|r["atom"]["negative"]==false).cloned().collect::<Vec<_>>();let negative=rows.iter().filter(|r|r["atom"]["negative"]==true).cloned().collect::<Vec<_>>();
+  for group in [&positive,&negative]{if group.iter().filter_map(|r|r["sourceRoot"].as_str()).collect::<BTreeSet<_>>().len()>=2{agreements.push(json!({"atom":group[0]["atom"],"witnesses":group}));}}
+  if positive.iter().any(|a|negative.iter().any(|b|a["sourceRoot"]!=b["sourceRoot"])){conflicts.push(json!({"atom":positive[0]["atom"],"affirmedBy":positive,"deniedBy":negative}));}
+ }
+ let mut sources=v["sources"].as_array().unwrap().clone();for source in &mut sources{source.as_object_mut().unwrap().remove("sourceText");}
+ Ok(json!({"schema":"asterion.control.hybrid-research-comparison/1","state":"completed","sourceRows":sources,"sourceReceiptDigests":v["receiptDigests"],"claims":claims,"coverage":v["coverage"],"failures":v["failures"],"agreements":agreements,"oppositions":conflicts,"actualSourceWork":v["totalWork"],"sameNativeDocumentInterpreter":true,"sourceTruthIndependentlyEstablished":false,"additionalFetchAuthorized":false,"externalEffectsAuthorized":false}))
+}
+pub(super) fn start(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ stop(cancel)?;let receipts=q["observations"].as_array().ok_or("E_TYPE: original crawler observation list")?;let (sources,failures)=source_rows(receipts)?;
+ let receipt_digests=receipts.iter().map(|r|r.get("observation").unwrap_or(r)["payloadSha256"].clone()).collect::<Vec<_>>();
+ let cursor=json!({"sources":sources,"failures":failures,"receiptDigests":receipt_digests,"nextSource":0,"claims":[],"coverage":[],"child":null,"totalWork":0,"language":q.get("language").cloned().unwrap_or(json!("en")),"model":q["model"]});
+ Ok(json!({"state":"suspended","checkpoint":seal(cursor)?,"externalEffectsAuthorized":false}))
+}
+pub(super) fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ stop(cancel)?;let cp=&q["checkpoint"];if cp["digest"]!=pin("control.hybrid-research.cursor",&cp["body"])?{return Err("E_INTEGRITY: native research cursor changed".into());}let mut v=cp["body"].clone();
+ let index=v["nextSource"].as_u64().ok_or("E_TYPE: source acquisition position")?as usize;let sources=v["sources"].as_array().cloned().ok_or("E_TYPE: original sources")?;
+ if index>sources.len()||v["coverage"].as_array().is_none_or(|a|a.len()!=index){return Err("E_INTEGRITY: source acquisition cursor mismatch".into());}for row in &sources{valid_source(row)?;}
+ for claim in v["claims"].as_array().into_iter().flatten(){let source=sources[..index].iter().find(|r|r["sourceRoot"]==claim["sourceRoot"]).ok_or("E_EVIDENCE: claim not from previously acquired source")?;
+  let span=claim["sourceSpan"].as_array().filter(|v|v.len()==2).ok_or("E_TYPE: original claim span")?;let (a,b)=(span[0].as_u64().ok_or("E_TYPE: claim span start")?as usize,span[1].as_u64().ok_or("E_TYPE: claim span end")?as usize);
+  if source["sourceText"].as_str().and_then(|t|t.get(a..b))!=claim["originalSpan"].as_str()||claim["sourceReceiptSha256"]!=source["receiptSha256"]{return Err("E_INTEGRITY: retained original claim witness changed".into());}}
+ if index==sources.len(){return finish(&v,cancel);}
+ let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let held=engineering::resident_bytes(&v)?.saturating_mul(2);let Some(available)=memory.checked_sub(held).filter(|v|*v>0)else{return Ok(json!({"state":"suspended","checkpoint":seal(v)?,"blocker":{"kind":"memory","minimumMemoryBytes":held.saturating_add(1)},"workThisGrant":0,"externalEffectsAuthorized":false}));};
+ let work=q["grant"]["work"].as_u64().or_else(||q["grant"]["steps"].as_u64()).unwrap_or(10000);let source=&sources[index];
+ let mut request=if v["child"].is_null(){json!({"operation":"cognition.language.document.acquire","sourceRoot":source["sourceRoot"],"sourceRevision":source["sourceRevision"],"sourceSha256":source["sourceSha256"],"sourceText":source["sourceText"],"language":v["language"],"grant":{"memoryBytes":available,"work":work}})}
+ else{json!({"operation":"cognition.language.document.acquire","checkpoint":v["child"],"grant":{"memoryBytes":available,"work":work}})};
+ if v["child"].is_null()&&!v["model"].is_null(){request["model"]=v["model"].clone();}
+ let result=language::execute_cancelable(&request,cancel)?;let used=result["progress"]["workThisGrant"].as_u64().ok_or("E_EVIDENCE: native document acquisition work receipt")?;if used>work{return Err("E_RESOURCE: native research acquisition exceeded grant".into());}v["totalWork"]=json!(v["totalWork"].as_u64().unwrap_or(0).saturating_add(used));
+ if result["complete"]!=true{v["child"]=result["checkpoint"].clone();return Ok(json!({"state":"suspended","checkpoint":seal(v)?,"blocker":result["blocker"],"workThisGrant":used,"externalEffectsAuthorized":false}));}
+ let original=field(source,"sourceText")?;let mut claims=Vec::new();
+ for fact in result["facts"].as_array().into_iter().flatten(){let Ok(f)=serde_json::from_value::<Fact>(fact.clone())else{continue;};if f.epistemic!=Epistemic::Hypothesis||!f.sources.iter().any(|p|source["sourceRoot"]==p.as_str()){continue;}
+ let Some(record)=result["records"].as_array().into_iter().flatten().find(|r|r["factIds"].as_array().is_some_and(|ids|ids.iter().any(|id|id==f.id.as_str())))else{continue;};
+ let(Some(a),Some(b))=(record["byteStart"].as_u64(),record["byteEnd"].as_u64())else{continue;};let Some(span)=original.get(a as usize..b as usize)else{continue;};
+ claims.push(json!({"atom":f.atom,"factId":f.id,"sourceRoot":source["sourceRoot"],"url":source["url"],"citation":source["citation"],"sourceTextSha256":source["sourceSha256"],"sourceSpan":[a,b],"originalSpan":span,"sourceReceiptSha256":source["receiptSha256"]}));
+ }
+ let coverage=json!({"sourceRoot":source["sourceRoot"],"url":source["url"],"segments":result["progress"]["segmentsTotal"],"unresolved":result["progress"]["unresolvedSegments"],"admittedClaims":claims.len()});
+ v["claims"].as_array_mut().ok_or("E_TYPE: native research claims")?.extend(claims);v["coverage"].as_array_mut().ok_or("E_TYPE: native research coverage")?.push(coverage);v["nextSource"]=json!(index+1);v["child"]=Value::Null;
+ if index+1==sources.len(){let mut completed=finish(&v,cancel)?;completed["workThisGrant"]=json!(used);return Ok(completed);}
+ Ok(json!({"state":"suspended","checkpoint":seal(v)?,"workThisGrant":used,"externalEffectsAuthorized":false}))
+}
+pub(crate) fn validate_result(result:&Value,receipts:&[Value])->Result<(),String>{
+ let(sources,failures)=source_rows(receipts)?;let digests=receipts.iter().map(|r|r.get("observation").unwrap_or(r)["payloadSha256"].clone()).collect::<Vec<_>>();
+ if result["schema"]!="asterion.control.hybrid-research-comparison/1"||result["state"]!="completed"||result["sourceReceiptDigests"]!=json!(digests)||result["failures"]!=json!(failures)||result["sourceTruthIndependentlyEstablished"]!=false||result["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: actual research result source lineage".into());}
+ for claim in result["claims"].as_array().ok_or("E_TYPE: source claims")?{let source=sources.iter().find(|r|r["sourceRoot"]==claim["sourceRoot"]).ok_or("E_EVIDENCE: research claim source unavailable")?;let span=claim["sourceSpan"].as_array().filter(|r|r.len()==2).ok_or("E_TYPE: claim span")?;let a=span[0].as_u64().ok_or("E_TYPE: claim start")?as usize;let b=span[1].as_u64().ok_or("E_TYPE: claim end")?as usize;
+ if source["sourceText"].as_str().and_then(|v|v.get(a..b))!=claim["originalSpan"].as_str()||claim["sourceReceiptSha256"]!=source["receiptSha256"]||claim["sourceTextSha256"]!=source["sourceSha256"]{return Err("E_INTEGRITY: original research witness changed".into());}}
+ let expected=finish(&json!({"sources":sources,"failures":failures,"receiptDigests":digests,"claims":result["claims"],"coverage":result["coverage"],"totalWork":result["actualSourceWork"]}),&AtomicBool::new(false))?;
+ for field in ["agreements","oppositions","sourceRows"]{if expected[field]!=result[field]{return Err("E_INTEGRITY: research findings changed".into());}}Ok(())
+}

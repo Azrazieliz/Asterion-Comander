@@ -10,6 +10,19 @@ pub(super) const RUNTIME: &str = r#"def @P@fold(values, initial, step):
         initial = step(element, ordinal, initial)
     return initial
 
+def @P@iterate(state, maximum, condition, body):
+    if type(maximum) is not int or maximum < 0 or maximum > (1 << 64) - 1:
+        raise ValueError("native iterate maximum")
+    index = 0
+    while True:
+        active = condition(state, index)
+        if type(active) is not bool:
+            raise TypeError("native iterate condition")
+        if not active or index == maximum:
+            return {"state": state, "iterations": index, "complete": not active}
+        state = body(state, index)
+        index += 1
+
 def @P@map(values, step):
     if type(values) is not list:
         raise TypeError("native collection")
@@ -317,6 +330,17 @@ impl Backend {
                     "{}fold({value}, {initial}, lambda {item}, {index}, {acc}: {body})",
                     self.prefix
                 )
+            }
+            "iterate" => {
+                let initial=self.expr(&node["initial"],scope,depth+1)?;
+                let maximum=self.expr(&node["maximum"],scope,depth+1)?;
+                let state=node["stateName"].as_str().unwrap_or("state");
+                let index=node["indexName"].as_str().unwrap_or("iteration");
+                if state.is_empty()||index.is_empty()||state==index{return Err("E_TYPE: distinct iterate state/index bindings".into());}
+                let state_name=self.fresh();let index_name=self.fresh();let mut local=scope.clone();
+                local.insert(state.into(),state_name.clone());local.insert(index.into(),index_name.clone());
+                let condition=self.expr(&node["condition"],&local,depth+1)?;let body=self.expr(&node["body"],&local,depth+1)?;
+                format!("{}iterate({initial},{maximum},lambda {state_name},{index_name}: {condition},lambda {state_name},{index_name}: {body})",self.prefix)
             }
             "map" | "filter" => {
                 let value=self.expr(&node["value"],scope,depth+1)?;

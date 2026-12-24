@@ -1,0 +1,296 @@
+{
+  "actualCanonicalIterateStateIndexCompleteParity": true,
+  "actualLazyUnexecutedBodyAtZeroAndFalseCondition": true,
+  "actualNegativeMaximumRejected": true,
+  "actualPythonJavaJavaScriptExecution": true,
+  "typescriptSourceEmitted": true,
+  "actualIndependentCases": [
+    {
+      "input": {
+        "initial": 0,
+        "maximum": 0,
+        "enabled": true,
+        "limit": 0,
+        "danger": true
+      },
+      "expected": {
+        "state": 0,
+        "iterations": 0,
+        "complete": true
+      },
+      "native": {
+        "complete": true,
+        "iterations": 0,
+        "state": 0
+      },
+      "python": {
+        "state": 0,
+        "iterations": 0,
+        "complete": true
+      },
+      "java": {
+        "state": 0,
+        "complete": true,
+        "iterations": 0
+      },
+      "javascript": {
+        "state": 0,
+        "iterations": 0,
+        "complete": true
+      }
+    },
+    {
+      "input": {
+        "initial": 0,
+        "maximum": 0,
+        "enabled": true,
+        "limit": 1,
+        "danger": true
+      },
+      "expected": {
+        "state": 0,
+        "iterations": 0,
+        "complete": false
+      },
+      "native": {
+        "complete": false,
+        "iterations": 0,
+        "state": 0
+      },
+      "python": {
+        "state": 0,
+        "iterations": 0,
+        "complete": false
+      },
+      "java": {
+        "state": 0,
+        "complete": false,
+        "iterations": 0
+      },
+      "javascript": {
+        "state": 0,
+        "iterations": 0,
+        "complete": false
+      }
+    },
+    {
+      "input": {
+        "initial": 0,
+        "maximum": 1,
+        "enabled": true,
+        "limit": 1,
+        "danger": false
+      },
+      "expected": {
+        "state": 1,
+        "iterations": 1,
+        "complete": true
+      },
+      "native": {
+        "complete": true,
+        "iterations": 1,
+        "state": 1
+      },
+      "python": {
+        "state": 1,
+        "iterations": 1,
+        "complete": true
+      },
+      "java": {
+        "state": 1,
+        "complete": true,
+        "iterations": 1
+      },
+      "javascript": {
+        "state": 1,
+        "iterations": 1,
+        "complete": true
+      }
+    },
+    {
+      "input": {
+        "initial": 0,
+        "maximum": 2,
+        "enabled": true,
+        "limit": 100,
+        "danger": false
+      },
+      "expected": {
+        "state": 3,
+        "iterations": 2,
+        "complete": false
+      },
+      "native": {
+        "complete": false,
+        "iterations": 2,
+        "state": 3
+      },
+      "python": {
+        "state": 3,
+        "iterations": 2,
+        "complete": false
+      },
+      "java": {
+        "state": 3,
+        "complete": false,
+        "iterations": 2
+      },
+      "javascript": {
+        "state": 3,
+        "iterations": 2,
+        "complete": false
+      }
+    },
+    {
+      "input": {
+        "initial": -5,
+        "maximum": 10,
+        "enabled": true,
+        "limit": 4,
+        "danger": false
+      },
+      "expected": {
+        "state": 5,
+        "iterations": 4,
+        "complete": true
+      },
+      "native": {
+        "complete": true,
+        "iterations": 4,
+        "state": 5
+      },
+      "python": {
+        "state": 5,
+        "iterations": 4,
+        "complete": true
+      },
+      "java": {
+        "state": 5,
+        "complete": true,
+        "iterations": 4
+      },
+      "javascript": {
+        "state": 5,
+        "iterations": 4,
+        "complete": true
+      }
+    },
+    {
+      "input": {
+        "initial": 2,
+        "maximum": 5,
+        "enabled": false,
+        "limit": 100,
+        "danger": true
+      },
+      "expected": {
+        "state": 2,
+        "iterations": 0,
+        "complete": true
+      },
+      "native": {
+        "complete": true,
+        "iterations": 0,
+        "state": 2
+      },
+      "python": {
+        "state": 2,
+        "iterations": 0,
+        "complete": true
+      },
+      "java": {
+        "state": 2,
+        "complete": true,
+        "iterations": 0
+      },
+      "javascript": {
+        "state": 2,
+        "iterations": 0,
+        "complete": true
+      }
+    },
+    {
+      "input": {
+        "initial": 0,
+        "maximum": 1,
+        "enabled": true,
+        "limit": 100,
+        "danger": true
+      },
+      "expected": {
+        "error": true
+      },
+      "native": {
+        "error": true
+      },
+      "python": {
+        "error": true
+      },
+      "java": {
+        "error": true
+      },
+      "javascript": {
+        "error": true
+      }
+    },
+    {
+      "input": {
+        "initial": 0,
+        "maximum": -1,
+        "enabled": false,
+        "limit": 0,
+        "danger": true
+      },
+      "expected": {
+        "error": true
+      },
+      "native": {
+        "error": true
+      },
+      "python": {
+        "error": true
+      },
+      "java": {
+        "error": true
+      },
+      "javascript": {
+        "error": true
+      }
+    },
+    {
+      "input": {
+        "initial": 0,
+        "maximum": 20,
+        "enabled": true,
+        "limit": 55,
+        "danger": false
+      },
+      "expected": {
+        "state": 55,
+        "iterations": 10,
+        "complete": true
+      },
+      "native": {
+        "complete": true,
+        "iterations": 10,
+        "state": 55
+      },
+      "python": {
+        "state": 55,
+        "iterations": 10,
+        "complete": true
+      },
+      "java": {
+        "state": 55,
+        "complete": true,
+        "iterations": 10
+      },
+      "javascript": {
+        "state": 55,
+        "iterations": 10,
+        "complete": true
+      }
+    }
+  ],
+  "externalEffectsAuthorized": false
+}

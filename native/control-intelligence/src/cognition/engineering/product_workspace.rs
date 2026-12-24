@@ -35,6 +35,12 @@ fn derive(product:&Value,app:&Value)->Result<Value,String>{
  }
  if collections.is_empty(){return Err("E_EVIDENCE: no persistent source collections".into());}
  let mut body=json!({"schema":"asterion.control.native-product-workspace-contract/1","originalProgramSource":product["sourceRoot"],"programDigest":product["mechanismDigest"],"collections":collections,"emptyOriginalInput":{"problem":empty},"persistence":"one source-bound durable workspace revision; atomic typed record changes, explicit collection ordering, exact request identities and original computational recomputation","endpoints":[{"method":"GET","path":"/workspace"},{"method":"POST","path":"/workspace/changes"}],"initialData":"empty source-declared collections, no synthetic observations imported as user records","remoteExposureAuthorized":false});
+ if product["incrementalPlan"].is_object(){
+  let plan=product["incrementalPlan"]["planDigest"].as_str().ok_or("E_EVIDENCE: incremental product plan digest")?;
+  let plan_sha=product["generatedFiles"].as_array().into_iter().flatten().find(|f|f["path"]=="incremental/incremental-plan.json").and_then(|f|f["sha256"].as_str()).ok_or("E_EVIDENCE: exact incremental plan source")?;
+  body["incrementalPlanDigest"]=json!(plan);body["incrementalPlanSha256"]=json!(plan_sha);body["incrementalExecution"]=json!("source-bound stage input digest and output hash cache, atomically retained with each workspace revision");
+  body["endpoints"].as_array_mut().unwrap().push(json!({"method":"GET","path":"/workspace/verify","purpose":"explicit recomputation of exact fused source for comparison"}));
+ }
  body["workspaceSchemaDigest"]=json!(digest("control.native-product-workspace",&body)?);Ok(body)
 }
 fn add(files:&mut Vec<Value>,path:&str,source:String){files.push(json!({"path":path,"sha256":asterion_store::persistence::hash(source.as_bytes()),"source":source}));}
@@ -50,7 +56,7 @@ pub(super) fn augment(product:&Value,app:&mut Value,grant:&Value,cancel:&AtomicB
   if path=="server/service.py"{
    found.insert("server");
    source=replace(&source,"from source_program import solve","from source_program import solve\nfrom workspace_runtime import Workspace,serve_changes")?;
-   source=replace(&source,"        if path == '/health':","        if path == '/workspace':\n            return self.reply(200,self.server.workspace.state())\n        if path == '/health':")?;
+   source=replace(&source,"        if path == '/health':","        if path == '/workspace':\n            return self.reply(200,self.server.workspace.state())\n        if path == '/workspace/verify':\n            return self.reply(200,self.server.workspace.verify())\n        if path == '/health':")?;
    source=replace(&source,"        if urlsplit(self.path).path != '/jobs':","        if urlsplit(self.path).path == '/workspace/changes':\n            return serve_changes(self)\n        if urlsplit(self.path).path != '/jobs':")?;
    source=replace(&source,"    jobs=Jobs(args.database)","    jobs=Jobs(args.database)\n    workspace=Workspace(args.database,check,CONTRACT)")?;
    source=replace(&source,"            server.jobs=jobs","            server.jobs=jobs\n            server.workspace=workspace")?;

@@ -1,0 +1,65 @@
+{
+  "candidateBytes": 13151303,
+  "candidateSha256": "6920dd1193d6228149d26c783ddac8b5939aa7431374670e80ff740548a0d336",
+  "developmentSentences": 599,
+  "externalModelUsed": false,
+  "fitSentences": 2401,
+  "generalLanguageQualified": false,
+  "heldoutMetrics": {
+    "exactSentenceFraction": 0.11,
+    "incomplete": 0,
+    "las": 0.7941773865944483,
+    "rootAccuracy": 0.875,
+    "sentences": 200,
+    "tagAccuracy": 0.9537350485217784,
+    "uas": 0.8596253667343715,
+    "words": 4431
+  },
+  "heldoutParametersUpdated": false,
+  "heldoutSentences": 200,
+  "heldoutSha256": "3a6465cf0cddd68150218c8c89315f08add2bd6432d4c3505ebca0923d6c979e",
+  "language": "ja",
+  "nativeModelRevision": "781d464f4de3f2107cb8818456ef5d2eaf8e237a93a669e6091e2ab486bf3e3c",
+  "residentModelBytes": 24415341,
+  "schema": "asterion.control.multilingual-structural-acquisition/1",
+  "source": {
+    "developmentSentencesFrozenBeforeTraining": 600,
+    "developmentSha256": "54f9693f8750398084f9c6aeab9e30b532459431c5785e06feb5882aed0cff94",
+    "externalModelUsed": false,
+    "fitSentencesFrozenBeforeTraining": 2400,
+    "fitSha256": "05932cb88557e51f101be850ecec13dc92070d785b11a1362d711879de71ccad",
+    "heldoutSentencesFrozenBeforeTraining": 200,
+    "license": "CC-BY-SA-4.0",
+    "method": "native sparse contextual structure learner and source-conditioned distributional lexeme representation",
+    "originalDevelopmentByteRange": [
+      13520566,
+      16956011
+    ],
+    "originalFitByteRange": [
+      0,
+      13520566
+    ],
+    "originalFitSource": {
+      "completeBytes": 40583344,
+      "completeSha256": "99f67fd88257e7cfe81d81c4b8ee98aff85fc22bb525d907475a2856c8cfa9f3",
+      "sentenceOrdinalRange": [
+        0,
+        3000
+      ],
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_Japanese-GSD/c662dc96ed5ee5ac0fc8b5e44261557e431f50e6/ja_gsd-ud-train.conllu"
+    },
+    "originalIndependentSource": {
+      "completeBytes": 3111982,
+      "completeSha256": "5f50ee6ed45c7ebda3787e593eaf5e9a225f25e53f6b4b32df778031862c843f",
+      "sentenceOrdinalRange": [
+        0,
+        200
+      ],
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_Japanese-GSD/c662dc96ed5ee5ac0fc8b5e44261557e431f50e6/ja_gsd-ud-test.conllu"
+    },
+    "originalSourceSha256": "38015fabaddf20d3e24e295806fad4deec9e60d8c0ee6a6d2d1612afbc5b284c",
+    "source": "Original Universal Dependencies Japanese GSD pinned annotated source",
+    "sourceCommit": "c662dc96ed5ee5ac0fc8b5e44261557e431f50e6",
+    "sourceLanguage": "ja"
+  }
+}

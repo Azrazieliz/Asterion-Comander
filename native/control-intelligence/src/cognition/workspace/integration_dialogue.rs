@@ -123,7 +123,11 @@ pub(super) fn report(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
  let receipts=if s.discourse["lastEvidenceObservationKind"]=="skill"{s.discourse["lastIntegrationSkillRun"]["run"]["observations"].as_array().cloned().unwrap_or_default()}
   else{s.discourse["lastIntegrationObservation"].get("receipt").cloned().map(|r|vec![r]).unwrap_or_default()};
  if receipts.is_empty(){return Ok(false);}
- let mut report=super::super::integration_report::create(&json!({"objective":s.text,"observations":receipts,"grant":{"memoryBytes":grant["memoryBytes"],"work":grant["work"].as_u64().unwrap_or(20000)}}),cancel)?;
+ let original=json!({"objective":s.text,"observations":receipts,"sourceRoot":s.source});let identity=digest("control.integration.direct-document-objective",&original)?;
+ if s.phase=="integration-document-report"&&s.answers["documentObjectiveDigest"]!=identity{return Err("E_INTEGRITY: retained report objective or actual source receipt changed".into());}
+ let mut report=super::super::integration_report::create(&json!({"objective":s.text,"observations":receipts,"hybridRetainedCursor":true,"grant":{"memoryBytes":grant["memoryBytes"],"work":grant["primitiveWork"].as_u64().or_else(||grant["work"].as_u64()).unwrap_or(20000)}}),cancel)?;
+ if report["state"]=="suspended"{s.answers=json!({"status":"original-native-document-resource-suspended","documentObjectiveDigest":identity,"externalEffectsAuthorized":false,"publicationAuthorized":false});s.blocker=report["blocker"].clone();s.phase="integration-document-report".into();return Ok(true);}
+ if report["state"]!="native-document-created"||report["actualConventionalDocumentEncoded"]!=true{return Err("E_EVIDENCE: actual native document encoding did not complete".into());}
  report["sourceRoot"]=json!(s.source);
  s.meaning=json!({"act":"construct-original-native-document","composition":"source-evidence-document/1","utteranceSource":s.source,"operandSources":roots(s).collect::<Vec<_>>(),"externalEffectsAuthorized":false});
  s.answers=json!({"status":"original-native-document-created","candidate":report,"externalEffectsAuthorized":false,"publicationAuthorized":false});

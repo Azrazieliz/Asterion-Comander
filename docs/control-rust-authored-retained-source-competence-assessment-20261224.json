@@ -1,0 +1,218 @@
+{
+  "capability": "Learn jointly necessary source mechanisms from actual own native Rust repairs and original repository authored literal test source, then source-repair unfamiliar Rust repository solely from original static assertions and retained competence",
+  "verification": "Actual build13 prior native multi-source repairs and separately compiled original/repaired rustc test binaries; actual build14 authored-only repertoire acquisition, exact learned frozen Rust token witness, source re-link, real rustc target test execution",
+  "actualPriorOwnRustRepairAndAuthoredEvidence": [
+    {
+      "repository": "receipt",
+      "actualPriorNativeRepairHostTests": {
+        "baseline": {
+          "returncode": 101,
+          "stdout": "\nrunning 24 tests\ntest dispatch::tests::original_behavior_0 ... ok\ntest dispatch::tests::original_behavior_1 ... ok\ntest dispatch::tests::original_behavior_10 ... ok\ntest dispatch::tests::original_behavior_11 ... ok\ntest dispatch::tests::original_behavior_2 ... FAILED\ntest dispatch::tests::original_behavior_3 ... FAILED\ntest dispatch::tests::original_behavior_4 ... FAILED\ntest dispatch::tests::original_behavior_5 ... FAILED\ntest dispatch::tests::original_behavior_6 ... ok\ntest dispatch::tests::original_behavior_7 ... ok\ntest dispatch::tests::original_behavior_8 ... FAILED\ntest dispatch::tests::original_behavior_9 ... FAILED\ntest queue::tests::original_behavior_0 ... ok\ntest queue::tests::original_behavior_1 ... ok\ntest queue::tests::original_behavior_10 ... ok\ntest queue::tests::original_behavior_11 ... ok\ntest queue::tests::original_behavior_2 ... FAILED\ntest queue::tests::original_behavior_3 ... FAILED\ntest queue::tests::original_behavior_4 ... FAILED\ntest queue::tests::original_behavior_5 ... FAILED\ntest queue::tests::original_behavior_6 ... ok\ntest queue::tests::original_behavior_7 ... ok\ntest queue::tests::original_behavior_8 ... FAILED\ntest queue::tests::original_behavior_9 ... FAILED\n\nfailures:\n\n---- dispatch::tests::original_behavior_2 stdout ----\n\nthread 'dispatch::tests::original_behavior_2' (38) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/receipt/baseline/src/dispatch.rs:12:40:\nassertion `left == right` failed\n  left: true\n right: false\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n---- dispatch::tests::original_behavior_3 stdout ----\n\nthread 'dispatch::tests::original_behavior_3' (39) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/receipt/baseline/src/dispatch.rs:13:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- dispatch::tests::original_behavior_4 stdout ----\n\nthread 'dispatch::tests::original_behavior_4' (40) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/receipt/baseline/src/dispatch.rs:14:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- dispatch::tests::original_behavior_5 stdout ----\n\nthread 'dispatch::tests::original_behavior_5' (41) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/receipt/baseline/src/dispatch.rs:15:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- dispatch::tests::original_behavior_8 stdout ----\n\nthread 'dispatch::tests::original_behavior_8' (44) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/receipt/baseline/src/dispatch.rs:18:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- dispatch::tests::original_behavior_9 stdout ----\n\nthread 'dispatch::tests::original_behavior_9' (45) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/receipt/baseline/src/dispatch.rs:19:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- queue::tests::original_behavior_2 stdout ----\n\nthread 'queue::tests::original_behavior_2' (50) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/receipt/baseline/src/queue.rs:12:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- queue::tests::original_behavior_3 stdout ----\n\nthread 'queue::tests::original_behavior_3' (51) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/receipt/baseline/src/queue.rs:13:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- queue::tests::original_behavior_4 stdout ----\n\nthread 'queue::tests::original_behavior_4' (52) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/receipt/baseline/src/queue.rs:14:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- queue::tests::original_behavior_5 stdout ----\n\nthread 'queue::tests::original_behavior_5' (53) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/receipt/baseline/src/queue.rs:15:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- queue::tests::original_behavior_8 stdout ----\n\nthread 'queue::tests::original_behavior_8' (56) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/receipt/baseline/src/queue.rs:18:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- queue::tests::original_behavior_9 stdout ----\n\nthread 'queue::tests::original_behavior_9' (57) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/receipt/baseline/src/queue.rs:19:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n\nfailures:\n    dispatch::tests::original_behavior_2\n    dispatch::tests::original_behavior_3\n    dispatch::tests::original_behavior_4\n    dispatch::tests::original_behavior_5\n    dispatch::tests::original_behavior_8\n    dispatch::tests::original_behavior_9\n    queue::tests::original_behavior_2\n    queue::tests::original_behavior_3\n    queue::tests::original_behavior_4\n    queue::tests::original_behavior_5\n    queue::tests::original_behavior_8\n    queue::tests::original_behavior_9\n\ntest result: FAILED. 12 passed; 12 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
+          "stderr": ""
+        },
+        "repaired": {
+          "returncode": 0,
+          "stdout": "\nrunning 24 tests\ntest dispatch::tests::original_behavior_0 ... ok\ntest dispatch::tests::original_behavior_1 ... ok\ntest dispatch::tests::original_behavior_10 ... ok\ntest dispatch::tests::original_behavior_11 ... ok\ntest dispatch::tests::original_behavior_2 ... ok\ntest dispatch::tests::original_behavior_3 ... ok\ntest dispatch::tests::original_behavior_4 ... ok\ntest dispatch::tests::original_behavior_5 ... ok\ntest dispatch::tests::original_behavior_6 ... ok\ntest dispatch::tests::original_behavior_7 ... ok\ntest dispatch::tests::original_behavior_8 ... ok\ntest dispatch::tests::original_behavior_9 ... ok\ntest queue::tests::original_behavior_0 ... ok\ntest queue::tests::original_behavior_1 ... ok\ntest queue::tests::original_behavior_10 ... ok\ntest queue::tests::original_behavior_11 ... ok\ntest queue::tests::original_behavior_2 ... ok\ntest queue::tests::original_behavior_3 ... ok\ntest queue::tests::original_behavior_4 ... ok\ntest queue::tests::original_behavior_5 ... ok\ntest queue::tests::original_behavior_6 ... ok\ntest queue::tests::original_behavior_7 ... ok\ntest queue::tests::original_behavior_8 ... ok\ntest queue::tests::original_behavior_9 ... ok\n\ntest result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
+          "stderr": ""
+        }
+      },
+      "authoredEvidenceState": "native-original-authored-source-evidence",
+      "authoredAssertionExtraction": {
+        "actualOriginalHostTestExecuted": false,
+        "originalTestFunctionsSeen": 12,
+        "qualifiedAssertionCases": 12,
+        "qualifiedTestFunctions": 12,
+        "sameOriginalFileAndExactTargetDeclaration": true,
+        "state": "original-rust-static-authored-evidence-extracted",
+        "unqualifiedTestFunctions": 0
+      },
+      "actualSelectionCases": 6,
+      "actualHeldoutCases": 6,
+      "actualAcquisitionAttempts": []
+    },
+    {
+      "repository": "archive",
+      "actualPriorNativeRepairHostTests": {
+        "baseline": {
+          "returncode": 101,
+          "stdout": "\nrunning 24 tests\ntest dispatch::tests::original_behavior_0 ... ok\ntest dispatch::tests::original_behavior_1 ... ok\ntest dispatch::tests::original_behavior_10 ... ok\ntest dispatch::tests::original_behavior_11 ... ok\ntest dispatch::tests::original_behavior_2 ... FAILED\ntest dispatch::tests::original_behavior_3 ... FAILED\ntest dispatch::tests::original_behavior_4 ... FAILED\ntest dispatch::tests::original_behavior_5 ... FAILED\ntest dispatch::tests::original_behavior_6 ... ok\ntest dispatch::tests::original_behavior_7 ... ok\ntest dispatch::tests::original_behavior_8 ... FAILED\ntest dispatch::tests::original_behavior_9 ... FAILED\ntest queue::tests::original_behavior_0 ... ok\ntest queue::tests::original_behavior_1 ... ok\ntest queue::tests::original_behavior_10 ... ok\ntest queue::tests::original_behavior_11 ... ok\ntest queue::tests::original_behavior_2 ... FAILED\ntest queue::tests::original_behavior_3 ... FAILED\ntest queue::tests::original_behavior_4 ... FAILED\ntest queue::tests::original_behavior_5 ... FAILED\ntest queue::tests::original_behavior_6 ... ok\ntest queue::tests::original_behavior_7 ... ok\ntest queue::tests::original_behavior_8 ... FAILED\ntest queue::tests::original_behavior_9 ... FAILED\n\nfailures:\n\n---- dispatch::tests::original_behavior_2 stdout ----\n\nthread 'dispatch::tests::original_behavior_2' (140) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/archive/baseline/src/dispatch.rs:12:40:\nassertion `left == right` failed\n  left: true\n right: false\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n---- dispatch::tests::original_behavior_3 stdout ----\n\nthread 'dispatch::tests::original_behavior_3' (141) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/archive/baseline/src/dispatch.rs:13:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- dispatch::tests::original_behavior_4 stdout ----\n\nthread 'dispatch::tests::original_behavior_4' (142) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/archive/baseline/src/dispatch.rs:14:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- dispatch::tests::original_behavior_5 stdout ----\n\nthread 'dispatch::tests::original_behavior_5' (143) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/archive/baseline/src/dispatch.rs:15:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- dispatch::tests::original_behavior_8 stdout ----\n\nthread 'dispatch::tests::original_behavior_8' (146) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/archive/baseline/src/dispatch.rs:18:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- dispatch::tests::original_behavior_9 stdout ----\n\nthread 'dispatch::tests::original_behavior_9' (147) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/archive/baseline/src/dispatch.rs:19:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- queue::tests::original_behavior_2 stdout ----\n\nthread 'queue::tests::original_behavior_2' (152) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/archive/baseline/src/queue.rs:12:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- queue::tests::original_behavior_3 stdout ----\n\nthread 'queue::tests::original_behavior_3' (153) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/archive/baseline/src/queue.rs:13:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- queue::tests::original_behavior_4 stdout ----\n\nthread 'queue::tests::original_behavior_4' (154) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/archive/baseline/src/queue.rs:14:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- queue::tests::original_behavior_5 stdout ----\n\nthread 'queue::tests::original_behavior_5' (155) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/archive/baseline/src/queue.rs:15:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- queue::tests::original_behavior_8 stdout ----\n\nthread 'queue::tests::original_behavior_8' (158) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/archive/baseline/src/queue.rs:18:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- queue::tests::original_behavior_9 stdout ----\n\nthread 'queue::tests::original_behavior_9' (159) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/archive/baseline/src/queue.rs:19:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n\nfailures:\n    dispatch::tests::original_behavior_2\n    dispatch::tests::original_behavior_3\n    dispatch::tests::original_behavior_4\n    dispatch::tests::original_behavior_5\n    dispatch::tests::original_behavior_8\n    dispatch::tests::original_behavior_9\n    queue::tests::original_behavior_2\n    queue::tests::original_behavior_3\n    queue::tests::original_behavior_4\n    queue::tests::original_behavior_5\n    queue::tests::original_behavior_8\n    queue::tests::original_behavior_9\n\ntest result: FAILED. 12 passed; 12 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n\n",
+          "stderr": ""
+        },
+        "repaired": {
+          "returncode": 0,
+          "stdout": "\nrunning 24 tests\ntest dispatch::tests::original_behavior_0 ... ok\ntest dispatch::tests::original_behavior_1 ... ok\ntest dispatch::tests::original_behavior_10 ... ok\ntest dispatch::tests::original_behavior_11 ... ok\ntest dispatch::tests::original_behavior_2 ... ok\ntest dispatch::tests::original_behavior_3 ... ok\ntest dispatch::tests::original_behavior_4 ... ok\ntest dispatch::tests::original_behavior_5 ... ok\ntest dispatch::tests::original_behavior_6 ... ok\ntest dispatch::tests::original_behavior_7 ... ok\ntest dispatch::tests::original_behavior_8 ... ok\ntest dispatch::tests::original_behavior_9 ... ok\ntest queue::tests::original_behavior_0 ... ok\ntest queue::tests::original_behavior_1 ... ok\ntest queue::tests::original_behavior_10 ... ok\ntest queue::tests::original_behavior_11 ... ok\ntest queue::tests::original_behavior_2 ... ok\ntest queue::tests::original_behavior_3 ... ok\ntest queue::tests::original_behavior_4 ... ok\ntest queue::tests::original_behavior_5 ... ok\ntest queue::tests::original_behavior_6 ... ok\ntest queue::tests::original_behavior_7 ... ok\ntest queue::tests::original_behavior_8 ... ok\ntest queue::tests::original_behavior_9 ... ok\n\ntest result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n\n",
+          "stderr": ""
+        }
+      },
+      "authoredEvidenceState": "native-original-authored-source-evidence",
+      "authoredAssertionExtraction": {
+        "actualOriginalHostTestExecuted": false,
+        "originalTestFunctionsSeen": 12,
+        "qualifiedAssertionCases": 12,
+        "qualifiedTestFunctions": 12,
+        "sameOriginalFileAndExactTargetDeclaration": true,
+        "state": "original-rust-static-authored-evidence-extracted",
+        "unqualifiedTestFunctions": 0
+      },
+      "actualSelectionCases": 6,
+      "actualHeldoutCases": 6,
+      "actualAcquisitionAttempts": [
+        {
+          "actualState": "candidate-joint-source-mechanism-acquired",
+          "automaticAcquisitionKind": "joint",
+          "coherentEnclosingExpressionObserved": false,
+          "id": "be9a4aeb952ac274fce4ef0ebeb81afa43d2d766f824e9f57b68c0def3c13cd4",
+          "observations": [
+            "0fbe865c84896c96c477fc265422bcbc13614458acd9c3e034a979eeca56a139",
+            "eb255251baf4df2efa23662584b3127647c2d12438d281319ce8e5eca427648f"
+          ],
+          "priorAcquisitionAttempts": [
+            {
+              "actualInteractionCount": 6,
+              "receipt": {
+                "candidateExecutionAuthority": "pure owned native program; no ambient effects",
+                "nativePrimitiveWork": 7470,
+                "nativeSteps": 3096
+              },
+              "state": "causal-acquisition-interaction-unresolved",
+              "strategy": "causal-decomposition"
+            }
+          ],
+          "qualified": true,
+          "receipt": {
+            "candidateExecutionAuthority": "pure owned native program; no ambient effects",
+            "nativePrimitiveWork": 7470,
+            "nativeSteps": 3096
+          },
+          "sourceChangeCohort": "99dbc28f2038bb088fed4effda86fdc7396d13be3fb05d82e179e965224c6a86"
+        }
+      ]
+    }
+  ],
+  "actualTargetNativeState": "retained-source-competence-proposed",
+  "actualRetainedMechanismSelection": [
+    "c896336f1c42e36ac89e6fec958bbe7364306b57cf8c7b1a87a05ec70b458279"
+  ],
+  "actualCandidateCount": 1,
+  "actualTargetAuthoredSourceExtraction": {
+    "actualOriginalHostTestExecuted": false,
+    "originalTestFunctionsSeen": 12,
+    "qualifiedAssertionCases": 12,
+    "qualifiedTestFunctions": 12,
+    "sameOriginalFileAndExactTargetDeclaration": true,
+    "state": "original-rust-static-authored-evidence-extracted",
+    "unqualifiedTestFunctions": 0
+  },
+  "actualTargetAuthoredSelectionCount": 6,
+  "actualTargetAuthoredHeldoutCount": 6,
+  "actualTargetSourcePatch": {
+    "actualCallerIdentityRelocations": 0,
+    "actualCallerRelinkAlphaEquivalent": true,
+    "actualCallerRelinkExactProgramDigest": true,
+    "actualCallerRelinkLexicalAliasEquivalent": false,
+    "actualCallerRelinkedProgramDigest": "29fae0f72aa178ae3281c11dda5b5af5841562aa1b2b2af47d5dea76ed0b1c52",
+    "callerSourceReconstructionUsed": false,
+    "externalEffectsAuthorized": false,
+    "hostCompilerQualificationPending": true,
+    "interproceduralExactHelperEdit": true,
+    "language": "rust",
+    "minimalSourceTokenEdits": true,
+    "nativeAuthoredSource": true,
+    "originalPublicEntry": {
+      "language": "rust",
+      "path": "src/dispatch.rs",
+      "symbol": "newdispatch_dispatch"
+    },
+    "originalSnapshotModified": false,
+    "publicationAuthorized": false,
+    "schema": "asterion.control.interprocedural-source-set/1",
+    "sourceClosureDerivedCandidate": true,
+    "sourceEdits": [
+      {
+        "afterSha256": "ee32dd50eada2ac9e31c4da0352fd2ebf153789f5afb4ebf1ee6269115702f88",
+        "beforeSha256": "dc39b0cf5dff6bdf90e5e1974befedbd27ab68b0ca306f4fa93d8bb4e62cc354",
+        "path": "src/gate.rs",
+        "replacementSource": "// Original gate boundary: preserve owner-authored source comment.\npub fn authorized(permitted: bool, blocked: bool) -> bool {\n    permitted && !blocked\n}\n",
+        "sourceTokenEdits": [
+          {
+            "after": "&&",
+            "before": "||",
+            "endByte": 143,
+            "originalSourceSha256": "dc39b0cf5dff6bdf90e5e1974befedbd27ab68b0ca306f4fa93d8bb4e62cc354",
+            "sourcePath": "src/gate.rs",
+            "sourceSymbol": "authorized",
+            "startByte": 141
+          }
+        ]
+      },
+      {
+        "afterSha256": "7ed559982c23da683b37f0816ae25058f666977a2234468cf41007dd987d77e5",
+        "beforeSha256": "d6eabf743e370a0efeb41436109dc337f6aa57eb340b1dc82ab03d461cd5e7c2",
+        "path": "src/quota.rs",
+        "replacementSource": "// Original quota boundary: preserve this source comment.\npub fn within(attempts: i64, maximum: i64) -> bool {\n    attempts < maximum\n}\n",
+        "sourceTokenEdits": [
+          {
+            "after": "<",
+            "before": "<=",
+            "endByte": 126,
+            "originalSourceSha256": "d6eabf743e370a0efeb41436109dc337f6aa57eb340b1dc82ab03d461cd5e7c2",
+            "sourcePath": "src/quota.rs",
+            "sourceSymbol": "within",
+            "startByte": 124
+          }
+        ]
+      }
+    ],
+    "sourceTokenWitnessSet": {
+      "ambientRustExecutedByInference": false,
+      "candidateNativeProgramDigest": "29fae0f72aa178ae3281c11dda5b5af5841562aa1b2b2af47d5dea76ed0b1c52",
+      "entireOriginalRustRepositoryClosureRelinked": true,
+      "originalEntry": {
+        "language": "rust",
+        "path": "src/dispatch.rs",
+        "symbol": "newdispatch_dispatch"
+      },
+      "originalProgramDigest": "5158bdcdfb92dfff4860b53b0c956c002d181fc86463ddf255a9ba413a2551c9",
+      "sourceTokenEdits": [
+        {
+          "after": "&&",
+          "before": "||",
+          "endByte": 143,
+          "originalSourceSha256": "dc39b0cf5dff6bdf90e5e1974befedbd27ab68b0ca306f4fa93d8bb4e62cc354",
+          "sourcePath": "src/gate.rs",
+          "sourceSymbol": "authorized",
+          "startByte": 141
+        },
+        {
+          "after": "<",
+          "before": "<=",
+          "endByte": 126,
+          "originalSourceSha256": "d6eabf743e370a0efeb41436109dc337f6aa57eb340b1dc82ab03d461cd5e7c2",
+          "sourcePath": "src/quota.rs",
+          "sourceSymbol": "within",
+          "startByte": 124
+        }
+      ]
+    },
+    "state": "source-proposed"
+  },
+  "actualSourceReproductionPassed": true,
+  "actualTargetRustcTestExecution": {
+    "baseline": {
+      "returncode": 101,
+      "stdout": "\nrunning 24 tests\ntest dispatch::tests::original_behavior_0 ... ok\ntest dispatch::tests::original_behavior_1 ... ok\ntest dispatch::tests::original_behavior_10 ... ok\ntest dispatch::tests::original_behavior_11 ... ok\ntest dispatch::tests::original_behavior_2 ... FAILED\ntest dispatch::tests::original_behavior_3 ... FAILED\ntest dispatch::tests::original_behavior_4 ... FAILED\ntest dispatch::tests::original_behavior_5 ... FAILED\ntest dispatch::tests::original_behavior_6 ... ok\ntest dispatch::tests::original_behavior_7 ... ok\ntest dispatch::tests::original_behavior_8 ... FAILED\ntest dispatch::tests::original_behavior_9 ... FAILED\ntest queue::tests::original_behavior_0 ... ok\ntest queue::tests::original_behavior_1 ... ok\ntest queue::tests::original_behavior_10 ... ok\ntest queue::tests::original_behavior_11 ... ok\ntest queue::tests::original_behavior_2 ... FAILED\ntest queue::tests::original_behavior_3 ... FAILED\ntest queue::tests::original_behavior_4 ... FAILED\ntest queue::tests::original_behavior_5 ... FAILED\ntest queue::tests::original_behavior_6 ... ok\ntest queue::tests::original_behavior_7 ... ok\ntest queue::tests::original_behavior_8 ... FAILED\ntest queue::tests::original_behavior_9 ... FAILED\n\nfailures:\n\n---- dispatch::tests::original_behavior_2 stdout ----\n\nthread 'dispatch::tests::original_behavior_2' (40) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/newdispatch/baseline/src/dispatch.rs:12:40:\nassertion `left == right` failed\n  left: true\n right: false\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n---- dispatch::tests::original_behavior_3 stdout ----\n\nthread 'dispatch::tests::original_behavior_3' (41) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/newdispatch/baseline/src/dispatch.rs:13:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- dispatch::tests::original_behavior_4 stdout ----\n\nthread 'dispatch::tests::original_behavior_4' (42) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/newdispatch/baseline/src/dispatch.rs:14:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- dispatch::tests::original_behavior_5 stdout ----\n\nthread 'dispatch::tests::original_behavior_5' (43) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/newdispatch/baseline/src/dispatch.rs:15:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- dispatch::tests::original_behavior_8 stdout ----\n\nthread 'dispatch::tests::original_behavior_8' (46) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/newdispatch/baseline/src/dispatch.rs:18:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- dispatch::tests::original_behavior_9 stdout ----\n\nthread 'dispatch::tests::original_behavior_9' (47) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/newdispatch/baseline/src/dispatch.rs:19:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- queue::tests::original_behavior_2 stdout ----\n\nthread 'queue::tests::original_behavior_2' (52) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/newdispatch/baseline/src/queue.rs:12:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- queue::tests::original_behavior_3 stdout ----\n\nthread 'queue::tests::original_behavior_3' (53) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/newdispatch/baseline/src/queue.rs:13:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- queue::tests::original_behavior_4 stdout ----\n\nthread 'queue::tests::original_behavior_4' (54) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/newdispatch/baseline/src/queue.rs:14:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- queue::tests::original_behavior_5 stdout ----\n\nthread 'queue::tests::original_behavior_5' (55) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/newdispatch/baseline/src/queue.rs:15:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- queue::tests::original_behavior_8 stdout ----\n\nthread 'queue::tests::original_behavior_8' (58) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/newdispatch/baseline/src/queue.rs:18:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n---- queue::tests::original_behavior_9 stdout ----\n\nthread 'queue::tests::original_behavior_9' (59) panicked at /workspace/scratch/aa1c93faf53d/control-rust-authored-repertoire-actual/newdispatch/baseline/src/queue.rs:19:40:\nassertion `left == right` failed\n  left: true\n right: false\n\n\nfailures:\n    dispatch::tests::original_behavior_2\n    dispatch::tests::original_behavior_3\n    dispatch::tests::original_behavior_4\n    dispatch::tests::original_behavior_5\n    dispatch::tests::original_behavior_8\n    dispatch::tests::original_behavior_9\n    queue::tests::original_behavior_2\n    queue::tests::original_behavior_3\n    queue::tests::original_behavior_4\n    queue::tests::original_behavior_5\n    queue::tests::original_behavior_8\n    queue::tests::original_behavior_9\n\ntest result: FAILED. 12 passed; 12 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n\n",
+      "stderr": ""
+    },
+    "repaired": {
+      "returncode": 0,
+      "stdout": "\nrunning 24 tests\ntest dispatch::tests::original_behavior_0 ... ok\ntest dispatch::tests::original_behavior_1 ... ok\ntest dispatch::tests::original_behavior_10 ... ok\ntest dispatch::tests::original_behavior_11 ... ok\ntest dispatch::tests::original_behavior_2 ... ok\ntest dispatch::tests::original_behavior_3 ... ok\ntest dispatch::tests::original_behavior_4 ... ok\ntest dispatch::tests::original_behavior_5 ... ok\ntest dispatch::tests::original_behavior_6 ... ok\ntest dispatch::tests::original_behavior_7 ... ok\ntest dispatch::tests::original_behavior_8 ... ok\ntest dispatch::tests::original_behavior_9 ... ok\ntest queue::tests::original_behavior_0 ... ok\ntest queue::tests::original_behavior_1 ... ok\ntest queue::tests::original_behavior_10 ... ok\ntest queue::tests::original_behavior_11 ... ok\ntest queue::tests::original_behavior_2 ... ok\ntest queue::tests::original_behavior_3 ... ok\ntest queue::tests::original_behavior_4 ... ok\ntest queue::tests::original_behavior_5 ... ok\ntest queue::tests::original_behavior_6 ... ok\ntest queue::tests::original_behavior_7 ... ok\ntest queue::tests::original_behavior_8 ... ok\ntest queue::tests::original_behavior_9 ... ok\n\ntest result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n\n",
+      "stderr": ""
+    }
+  },
+  "sourceAuthorship": "development-authored original static test fixtures, independent of current native generation; not upstream or owner authorship",
+  "externalComparatorProgramSupplied": false,
+  "targetExpectedCasesSuppliedToNative": false,
+  "activationAuthorized": false,
+  "publicationAuthorized": false,
+  "limitations": "Supported exact Rust original source static return-literal assertion profile; development-authored fixture tests, no author identity confirmation, exceptions/unqualified assertions not treated as ordinary values. Native retained interacting source mechanism and exact Rust token witnesses demonstrated, not arbitrary Rust repository engineering or frontier general intelligence."
+}

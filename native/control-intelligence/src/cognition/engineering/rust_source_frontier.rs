@@ -155,3 +155,18 @@ pub(super) fn materialize(snapshot:&Value,original:&Value,program:&Value,edits:&
  proposal["originalSnapshotModified"]=json!(false);proposal["publicationAuthorized"]=json!(false);proposal["externalEffectsAuthorized"]=json!(false);proposal["hostCompilerQualificationPending"]=json!(true);
  Ok(Some((revised,proposal)))
 }
+/// Invert a separately frozen native candidate through the exact original
+/// Rust token frontier. No guessed source edit is accepted: the candidate
+/// must have been produced by a fresh native source closure re-link with
+/// the same immutable program digest, then the full token witness is checked.
+pub(super) fn materialize_frozen_candidate(snapshot:&Value,original:&Value,program:&Value,memory:u64,c:&AtomicBool)->Result<Option<(Value,Value)>,String>{
+ if original["entry"]["language"]!="rust"{return Ok(None);}
+ let wanted=digest("control.engineering.source",program)?;
+ for chain in frontier(snapshot,original,memory,c)?{
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: transferred exact Rust source candidate".into());}
+  if chain.first().is_some_and(|row|row["rustSourceTokenWitnessSet"]["candidateNativeProgramDigest"].as_str()==Some(wanted.as_str())){
+   return materialize(snapshot,original,program,&json!(chain),memory,c);
+  }
+ }
+ Ok(None)
+}

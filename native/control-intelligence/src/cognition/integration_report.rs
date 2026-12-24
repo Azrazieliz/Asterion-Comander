@@ -36,7 +36,7 @@ fn passages(row:&Value,objective:&BTreeSet<String>)->Vec<String>{
 pub(crate) fn create(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let objective=q["objective"].as_str().filter(|s|!s.trim().is_empty()).ok_or("E_TYPE: original document objective")?;
  let receipts=q["observations"].as_array().filter(|v|!v.is_empty()).ok_or("E_EVIDENCE: observed source inputs required")?;
- let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let work=q["grant"]["work"].as_u64().unwrap_or(10000000);
+ let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let work=q["grant"]["primitiveWork"].as_u64().or_else(||q["grant"]["work"].as_u64()).unwrap_or(10000000);
  let mut budget=asterion_store::owned_inference::Budget::new(memory,work);
  let mut blocks=vec![];let mut nodes=vec![];let mut cited=0usize;let mut missing=0usize;let mut hashes=vec![];
  let terms=words(objective);heading(&mut blocks,1,"Evidence and findings");paragraph(&mut blocks,format!("Original objective: {objective}"));paragraph(&mut blocks,"This document distinguishes observed service records and source passages from established world facts. Missing observations remain explicit.");
@@ -63,11 +63,23 @@ pub(crate) fn create(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   }else{for(k,v)in visible_fields(&payload){paragraph(&mut blocks,format!("{k}: {v}"));count+=1;}}
   nodes.push(json!({"label":capability,"observedRecords":count,"sourceDigest":receipt["payloadSha256"]}));
  }
+ for analysis in q["researchAnalyses"].as_array().into_iter().flatten(){
+  let expected=analysis["sourceReceiptDigests"].as_array().ok_or("E_TYPE: original research analysis evidence")?;let mut subset=Vec::new();for digest in expected{let original=receipts.iter().find(|r|r.get("observation").unwrap_or(r)["payloadSha256"]==*digest).ok_or("E_EVIDENCE: research analysis not from report sources")?;subset.push(original.clone());}
+  super::hybrid_workflow::hybrid_research::validate_result(analysis,&subset)?;
+  heading(&mut blocks,2,"Attributed cross-source reasoning");paragraph(&mut blocks,"The following agreements and oppositions are meanings acquired by the native interpreter from original source spans, not independent proof of source truth.");
+  for (kind,key) in [("Agreement","agreements"),("Opposition","oppositions")]{for finding in analysis[key].as_array().into_iter().flatten(){heading(&mut blocks,3,format!("{kind} across independent sources"));for group in ["witnesses","affirmedBy","deniedBy"]{for claim in finding[group].as_array().into_iter().flatten(){quote(&mut blocks,format!("{} — {}",claim["url"].as_str().unwrap_or("Unknown source"),claim["originalSpan"].as_str().unwrap_or("")));paragraph(&mut blocks,format!("Original source text SHA-256: {} · Receipt SHA-256: {}",claim["sourceTextSha256"].as_str().unwrap_or(""),claim["sourceReceiptSha256"].as_str().unwrap_or("")));}}}}
+  for coverage in analysis["coverage"].as_array().into_iter().flatten(){paragraph(&mut blocks,format!("{}: {} admitted claims; {} unresolved source segments.",coverage["url"].as_str().unwrap_or(""),coverage["admittedClaims"],coverage["unresolved"]));}
+ }
  heading(&mut blocks,2,"Evidence coverage and unresolved questions");
  paragraph(&mut blocks,format!("{} service observations; {} captured source passages with provenance; {} explicitly missing or failed observations.",receipts.len(),cited,missing));
  paragraph(&mut blocks,"The source objective and evidence are retained separately. The report does not authorize actions or certify an external claim.");
  let document=json!({"schema":"asterion.document/1","blocks":blocks});
  let program=json!({"schema":"asterion.codec/1","format":"docx","input":"document","maximumTextBytes":1<<20,"maximumParagraphs":8192,"maximumOutputBytes":4<<20});
+ let text_bytes=blocks.iter().map(|b|b["text"].as_str().unwrap_or("").len()as u64).sum::<u64>();
+ let xml_extent=blocks.iter().map(|b|160u64+b["text"].as_str().unwrap_or("").chars().map(|ch|match ch{'&'=>5,'<'|'>'=>4,'\r'=>5,'\t'=>44,'\n'=>43,_=>ch.len_utf8()as u64}).sum::<u64>()).sum::<u64>().saturating_add(16384);
+ let required=2u64.saturating_mul(text_bytes).saturating_add(blocks.len()as u64).saturating_add(12u64.saturating_mul(xml_extent));
+ if xml_extent>4<<20{return Err("E_RESOURCE: document exceeds existing owned output profile".into());}
+ if work<required&&q["hybridRetainedCursor"]==true{return Ok(json!({"state":"suspended","blocker":{"kind":"primitive-grant","requestedPrimitiveWork":required,"requestedWorkspaceWork":required,"actualGrant":work,"basis":"source-derived conservative owned DOCX codec work extent"},"externalEffectsAuthorized":false,"publicationAuthorized":false}));}
  let encoded=asterion_store::owned_codec::encode(&program,&json!({"document":document}),&mut budget,cancel).map_err(|e|e.to_string())?;
  let mut md=String::new();for block in &blocks{let text=block["text"].as_str().unwrap_or("");match block["kind"].as_str(){Some("heading")=>{md.push_str(&"#".repeat(block["level"].as_u64().unwrap_or(1)as usize));md.push(' ');},Some("quote")=>md.push_str("> "),_=>{}}md.push_str(text);md.push_str("\n\n");}
  // The visual is derived from the observed source graph, not a fictional

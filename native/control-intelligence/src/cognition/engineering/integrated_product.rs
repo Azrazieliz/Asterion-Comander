@@ -129,12 +129,22 @@ pub(super) fn construct(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let mut files=vec![];for language in ["python","java","javascript"]{let emitted=super::source_backends::emit(&json!({"program":p,"language":language}))?;files.extend(emitted["generatedFiles"].as_array().unwrap().iter().cloned().map(|mut f|{f["language"]=json!(language);f}));}
  file(&mut files,"product-architecture.json",serde_json::to_string_pretty(&architecture).map_err(|e|e.to_string())?);
  let mut result=json!({"schema":"asterion.control.native-integrated-product/1","state":"native-integrated-product-source-proposed","originalObjective":original,"sourceRoot":root,"complete":true,"objectiveComplete":false,"contract":contract,"architecture":architecture,"program":p,"mechanismDigest":pin,"prospectiveEvaluation":eval,"generatedFiles":files,"actualNativeCompositionMatched":true,"independentComponentsConstructedFromOneObjective":true,"inferredSourcePortConnections":true,"publicationAuthorized":false,"externalEffectsAuthorized":false});
+ let incremental=match super::incremental_product::emit(&children,&result["architecture"],&pin,available,cancel){Ok(source)=>{
+  result["incrementalPlan"]=source["plan"].clone();
+  for f in source["generatedFiles"].as_array().unwrap(){let mut f=f.clone();f["path"]=json!(format!("incremental/{}",f["path"].as_str().unwrap()));result["generatedFiles"].as_array_mut().unwrap().push(f);}
+  Some(source)
+ },Err(reason)=>{result["incrementalCandidateUnresolved"]=json!(reason);None}};
  if contract["networkedAndroidRequested"]==true{
   let transfer=json!({"objective":"Turn the integrated project into a networked Android application.","sourceRoot":root,"projects":[{"label":"integrated project","candidate":result}],"grant":grant});
   let mut app=super::network_application::construct(&transfer,cancel)?;if app["complete"]!=true{return Err("E_SOURCE: product network application unresolved".into());}
+  if let Some(source)=&incremental{
+   for f in source["generatedFiles"].as_array().unwrap(){let mut f=f.clone();f["path"]=json!(format!("server/{}",f["path"].as_str().unwrap()));app["generatedFiles"].as_array_mut().unwrap().push(f);}
+   app["incrementalPlan"]=source["plan"].clone();
+  }
   if contract["durableWorkspaceRequested"]==true{super::product_workspace::augment(&result,&mut app,&grant,cancel)?;}
   result["networkApplication"]=json!({"applicationId":app["applicationId"],"interfacePlan":app["interfacePlan"],"serviceContract":app["serviceContract"],"mechanismDigest":app["mechanismDigest"]});
   if contract["durableWorkspaceRequested"]==true{result["networkApplication"]["workspaceContract"]=app["workspaceContract"].clone();result["durableTypedWorkspaceGenerated"]=json!(true);}
+  if let Some(source)=&incremental{result["networkApplication"]["incrementalPlan"]=source["plan"].clone();}
   for f in app["generatedFiles"].as_array().unwrap(){let mut f=f.clone();f["path"]=json!(format!("product-app/{}",f["path"].as_str().unwrap()));result["generatedFiles"].as_array_mut().unwrap().push(f);}
  }
  if resident_bytes(&result)?.saturating_mul(2)>available{return Err("E_RESOURCE: integrated product source retention".into());}Ok(result)

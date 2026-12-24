@@ -34,7 +34,7 @@ fn run(program:&Value,input:&Value,steps:&mut u64,primitive:&mut u64,memory:u64,
  *primitive=primitive.checked_sub(receipt["nativeWorkThisGrant"].as_u64().ok_or("E_EVIDENCE: differential primitive execution receipt")?).ok_or("E_RESOURCE: differential evaluation exceeded primitive work")?;
  match result["state"].as_str(){Some("completed")=>Ok(Some(json!({"output":result["result"],"receipt":receipt}))),Some("suspended")=>Err("E_RESOURCE: differential source evaluation needs a larger renewable grant".into()),_=>Ok(None)}
 }
-fn strata(rows:Vec<Value>,out_a:&mut Vec<Value>,out_b:&mut Vec<Value>)->Result<Vec<Value>,String>{
+pub(super) fn strata(rows:Vec<Value>,out_a:&mut Vec<Value>,out_b:&mut Vec<Value>)->Result<Vec<Value>,String>{
  // Group observed original/reference output pairs, not just a single
  // mismatch bit. Distinct defect classes must not all land in one
  // partition merely because their input hashes happen to sort together.

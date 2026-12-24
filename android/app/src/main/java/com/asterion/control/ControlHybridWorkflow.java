@@ -32,7 +32,7 @@ final class ControlHybridWorkflow {
         for(int quantum=0;quantum<8;quantum++){
             if(Thread.currentThread().isInterrupted())throw new InterruptedException("hybrid_workflow_cancelled");
             String status=state.optString("state");
-            if("completed".equals(status)||"blocked".equals(status))break;
+            if("completed".equals(status)||"blocked".equals(status)||"primitive-grant".equals(state.optJSONObject("blocker")==null?"":state.getJSONObject("blocker").optString("kind")))break;
             JSONObject checkpoint=state.getJSONObject("checkpoint");
             // Retain the last exact native checkpoint before asking the host
             // for anything. A failed or offline read does not erase prior work.
@@ -64,11 +64,12 @@ final class ControlHybridWorkflow {
             if(report!=null){
                 JSONObject candidate=new JSONObject(report.toString()).put("sourceRoot",plan.getString("originalSource"));answers.put("candidate",candidate).put("publicationAuthorized",false);
                 display="Created an editable Word document, Markdown report and visual evidence map from "+report.getJSONArray("sourceReceiptDigests").length()+" actual source observations. The exact artifacts are retained for review/export; nothing was published.";
-            }else{display=outputs.toString();if(display.length()>12000)display=display.substring(0,12000)+" … (complete receipt retained)";}
+            }else{display=ControlHybridFindings.render(outputs);if(display==null)display=outputs.toString();if(display.length()>12000)display=display.substring(0,12000)+" … (complete receipt retained)";}
             return result.put("state","answered").put("phase","done").put("blocked",false).put("blockKind",JSONObject.NULL).put("blocker",JSONObject.NULL).put("objectiveComplete",true)
                 .put("answers",answers).put("answer","Executed hybrid workflow "+name+" through "+receipts.length()+(report==null?" actual read/native nodes. Results: ":" actual read/document nodes. Results: ")+display);
         }
         String detail=suspended?"The workflow retained its exact cursor. Resume hybrid workflow "+name+" to continue.":"The workflow stopped before completion; actual partial receipts are retained.";
+        if(suspended&&state.optJSONObject("blocker")!=null&&"primitive-grant".equals(state.getJSONObject("blocker").optString("kind")))detail="The exact source reads are retained. The next document or computation stage requires a larger admitted work grant; use the Work task to continue with resource admission.";
         return result.put("state","unresolved").put("phase","blocked").put("blocked",true).put("objectiveComplete",false).put("blockKind","hybrid-workflow-execution").put("blocker",new JSONObject().put("kind","hybrid-workflow-execution").put("detail",detail)).put("answers",answers).put("answer",detail);
     }
 }

@@ -1,0 +1,77 @@
+{
+  "schema": "asterion.control.multilingual-embedded-pack/1",
+  "language": "ja",
+  "revision": "781d464f4de3f2107cb8818456ef5d2eaf8e237a93a669e6091e2ab486bf3e3c",
+  "gzipSha256": "6920dd1193d6228149d26c783ddac8b5939aa7431374670e80ff740548a0d336",
+  "gzipBytes": 13151303,
+  "decodedBytes": 37285339,
+  "residentBytes": 72446684,
+  "structureResidentBytes": 24415341,
+  "fitSha256": "05932cb88557e51f101be850ecec13dc92070d785b11a1362d711879de71ccad",
+  "surfaceRevision": "c470e25dc64e099f5b95292b3f3000aafb57a761ef73a27404ed2bbbc5bee34d",
+  "segmentationSha256": "2ae77ab6b9d6ae48ecebcd3ee43d7c567be04a9da6fb7f4ee170f0a6dfb3f7ea",
+  "segmentationBytes": 3026574,
+  "segmentationReceiptSha256": "46c9b1be2dc0e441f317bf56bfd80dff7b2804cbb2939290a3f37118d07a68df",
+  "segmentationResidentBytes": 48031343,
+  "parts": [
+    {
+      "name": "multilingual-ja-structure-000.gzpart",
+      "sha256": "af04c6e8ec84f67f4e7e8af6618add027e862df2c143ab22b887b433e5dcd874",
+      "bytes": 2097152
+    },
+    {
+      "name": "multilingual-ja-structure-001.gzpart",
+      "sha256": "89cd0d0080cde21c1af896b3028b845764dbea81b87e730dd2537b9c031e04b1",
+      "bytes": 2097152
+    },
+    {
+      "name": "multilingual-ja-structure-002.gzpart",
+      "sha256": "a91245ec55f306e9e7ba78e1cd502d2fc303aeff462b86641dcd50c2de9f167c",
+      "bytes": 2097152
+    },
+    {
+      "name": "multilingual-ja-structure-003.gzpart",
+      "sha256": "e63dec76fd48fbb57debc86ed93e1daff8f6c49a8daeb9224dabbe8991ec72f4",
+      "bytes": 2097152
+    },
+    {
+      "name": "multilingual-ja-structure-004.gzpart",
+      "sha256": "5607c3358a3dd5bf31f36440829e59468ae50da9900295e89e3d5e393c906b13",
+      "bytes": 2097152
+    },
+    {
+      "name": "multilingual-ja-structure-005.gzpart",
+      "sha256": "b6c8c51ba188cb8d5ca15c5f56e5ca6872aebb08b2151fbdc80c15a648c7ad51",
+      "bytes": 2097152
+    },
+    {
+      "name": "multilingual-ja-structure-006.gzpart",
+      "sha256": "900097b7320e2ddabfcf65f94dfaef16a5b457367e0e7e35fc93da5583b3f0a0",
+      "bytes": 568391
+    }
+  ],
+  "heldoutMetrics": {
+    "exactSentenceFraction": 0.11,
+    "incomplete": 0,
+    "las": 0.7941773865944483,
+    "rootAccuracy": 0.875,
+    "sentences": 200,
+    "tagAccuracy": 0.9537350485217784,
+    "uas": 0.8596253667343715,
+    "words": 4431
+  },
+  "rawDependencyPipelineMetrics": {
+    "evaluatedRawSentences": 200,
+    "exactRootRecall": 0.685,
+    "goldSpans": 4431,
+    "goldTokenBoundariesProvided": false,
+    "labeledAttachmentRecall": 0.6206273978785827,
+    "matchedSpans": 4003,
+    "originalSpanProjection": true,
+    "posRecall": 0.8691040397201535,
+    "predictedSpans": 4483,
+    "unlabeledAttachmentRecall": 0.6655382532159784
+  },
+  "generalLanguageQualified": false,
+  "externalModelUsed": false
+}

@@ -17,6 +17,7 @@ const M={
  cmp(op,a,b){if(op==='eq')return M.equal(a,b);if(op==='ne')return !M.equal(a,b);if(op==='in')return M.list(b).some(v=>M.equal(v,a));let x=M.integer(a),y=M.integer(b);if(op==='lt')return x<y;if(op==='le')return x<=y;if(op==='gt')return x>y;if(op==='ge')return x>=y;throw new TypeError('native comparison');},
  integerOp(op,a,b){let x=M.integer(a),y=M.integer(b);if(op==='div'||op==='rem'){if(y===0)throw new RangeError('native integer zero divisor');const A=BigInt(x),B=BigInt(y);let r=op==='div'?A/B:A%B;if(op==='rem'&&r<0n)r=B<0n?r-B:r+B;return M.integer(Number(r));}return M.integer(op==='add'?x+y:op==='sub'?x-y:op==='mul'?x*y:NaN);},
  fold(v,a,f){M.list(v).forEach((item,index)=>{a=f(item,index,a)});return a;},
+ iterate(state,maximum,condition,body){maximum=M.integer(maximum);if(maximum<0)throw new RangeError('native iterate maximum');for(let index=0;;index++){const active=M.truth(condition(state,index));if(!active||index===maximum)return M.rec('state',state,'iterations',index,'complete',!active);state=body(state,index);}},
  map:(v,f)=>M.list(v).map(f),filter:(v,f)=>M.list(v).filter((x,i)=>M.truth(f(x,i))),
  range(a,b){a=M.integer(a);b=M.integer(b);if(a>b)throw new TypeError('native range');return Array.from({length:b-a},(_,i)=>a+i);},
  concat(...v){if(v.every(x=>typeof x==='string'))return v.join('');return v.flatMap(x=>M.list(x));},
@@ -42,6 +43,7 @@ const M={
  cmp(op,a,b){if(op==='eq')return M.equal(a,b);if(op==='ne')return !M.equal(a,b);if(op==='in')return M.list(b).some(v=>M.equal(v,a));let x=M.integer(a),y=M.integer(b);if(op==='lt')return x<y;if(op==='le')return x<=y;if(op==='gt')return x>y;if(op==='ge')return x>=y;throw new TypeError('native comparison');},
  integerOp(op,a,b){let x=M.integer(a),y=M.integer(b);if(op==='add')return M.integer(x+y);if(op==='sub')return M.integer(x-y);if(op==='mul')return M.integer(x*y);if(op==='div'||op==='rem'){if(y===0n||(op==='div'&&x===-(1n<<63n)&&y===-1n))throw new RangeError('native integer divisor');let r=op==='div'?x/y:x%y;if(op==='rem'&&r<0n)r=y<0n?r-y:r+y;return M.integer(r);}throw new TypeError('native integer operator');},
  fold(v,a,f){M.list(v).forEach((item,index)=>{a=f(item,BigInt(index),a)});return a;},
+ iterate(state,maximum,condition,body){maximum=M.integer(maximum);if(maximum<0n)throw new RangeError('native iterate maximum');for(let index=0n;;index++){const active=M.truth(condition(state,index));if(!active||index===maximum)return M.rec('state',state,'iterations',index,'complete',!active);state=body(state,index);}},
  map:(v,f)=>M.list(v).map((x,i)=>f(x,BigInt(i))),filter:(v,f)=>M.list(v).filter((x,i)=>M.truth(f(x,BigInt(i)))),
  range(a,b){a=M.integer(a);b=M.integer(b);if(a>b)throw new TypeError('native range');const r=[];for(let i=a;i<b;i++)r.push(i);return r;},
  concat(...v){if(v.every(x=>typeof x==='string'))return v.join('');return v.flatMap(x=>M.list(x));},
@@ -68,6 +70,7 @@ const M={
  cmp(op:string,a:V,b:V):V{if(op==='eq')return M.equal(a,b);if(op==='ne')return !M.equal(a,b);if(op==='in')return list(b).some(v=>M.equal(v,a));const x=integer(a),y=integer(b);if(op==='lt')return x<y;if(op==='le')return x<=y;if(op==='gt')return x>y;if(op==='ge')return x>=y;throw new TypeError('native comparison')},
  integerOp(op:string,a:V,b:V):V{const x=integer(a),y=integer(b);if(op==='add')return integer(x+y);if(op==='sub')return integer(x-y);if(op==='mul')return integer(x*y);if(op==='div'||op==='rem'){if(y===0n||(op==='div'&&x===-(1n<<63n)&&y===-1n))throw new RangeError('native integer divisor');let r=op==='div'?x/y:x%y;if(op==='rem'&&r<0n)r=y<0n?r-y:r+y;return integer(r)}throw new TypeError('native integer operator')},
  fold(v:V,a:V,f:(item:V,index:bigint,acc:V)=>V):V{list(v).forEach((item,index)=>{a=f(item,BigInt(index),a)});return a},
+ iterate(state:V,maximum:V,condition:(s:V,i:bigint)=>V,body:(s:V,i:bigint)=>V):V{const max=integer(maximum);if(max<0n)throw new RangeError('native iterate maximum');for(let index=0n;;index++){const active=truth(condition(state,index));if(!active||index===max)return M.rec('state',state,'iterations',index,'complete',!active);state=body(state,index)}},
  map:(v:V,f:Fn):V=>list(v).map((x,i)=>f(x,BigInt(i))),
  filter:(v:V,f:Fn):V=>list(v).filter((x,i)=>truth(f(x,BigInt(i)))),
  range(a:V,b:V):V{const lo=integer(a),hi=integer(b);if(lo>hi)throw new TypeError('native range');const r:V[]=[];for(let i=lo;i<hi;i++)r.push(i);return r},
@@ -106,6 +109,10 @@ impl Emitter{
    "not"=>format!("(!M.truth({}))",self.expression(&node["value"],env,d)?),
    "let"=>{let mut local=env.clone();let mut body=String::new();for row in node["bindings"].as_array().ok_or("E_TYPE: JavaScript lexical block")?{let value=self.expression(&row["value"],&local,d)?;let name=self.fresh();body.push_str(&format!("const {name}={value};"));local.insert(row["name"].as_str().ok_or("E_TYPE: lexical symbol")?.into(),name);}
     let value=self.expression(&node["body"],&local,d)?;format!("(()=>{{{body}return {value};}})()")},
+   "iterate"=>{let initial=self.expression(&node["initial"],env,d)?;let maximum=self.expression(&node["maximum"],env,d)?;
+    let state=node["stateName"].as_str().unwrap_or("state");let index=node["indexName"].as_str().unwrap_or("iteration");if state.is_empty()||index.is_empty()||state==index{return Err("E_TYPE: distinct iterate state/index bindings".into());}
+    let mut local=env.clone();let s=self.fresh();let i=self.fresh();local.insert(state.into(),s.clone());local.insert(index.into(),i.clone());let condition=self.expression(&node["condition"],&local,d)?;let body=self.expression(&node["body"],&local,d)?;
+    format!("M.iterate({initial},{maximum},({s},{i})=>({condition}),({s},{i})=>({body}))")},
    "fold"|"map"|"filter"|"sort"|"unique"=>{
     let values=self.expression(&node["value"],env,d)?;let initial=if op=="fold"{Some(self.expression(&node["initial"],env,d)?)}else{None};
     let mut local=env.clone();let item=self.fresh();let i=self.fresh();local.insert(node["itemName"].as_str().unwrap_or("item").into(),item.clone());local.insert(node["indexName"].as_str().unwrap_or("index").into(),i.clone());
