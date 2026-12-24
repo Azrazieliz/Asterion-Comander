@@ -106,10 +106,10 @@ fn learned_relations<'a>(query:&BTreeSet<String>,documents:u64,query_counts:&BTr
   if candidates.is_empty(){None}else{Some(candidates)}
  }).collect()
 }
-fn scores(query:&str,cat:&Catalog,bank:&Bank,c:&AtomicBool)->Result<Vec<(usize,f64,f64,f64,f64)>,String>{
+fn scores(query:&str,cat:&Catalog,bank:&Bank,needed:(bool,bool,bool),c:&AtomicBool)->Result<Vec<(usize,f64,f64,f64,f64)>,String>{
  let query=words(query);
- let learned=learned_relations(&query,bank.documents,&bank.query_counts,&bank.target_counts,&bank.associations,&cat.idf);
- let context_learned=learned_relations(&query,bank.documents,&bank.query_counts,&bank.body_counts,&bank.body_associations,&cat.body_idf);
+ let learned=if needed.0{learned_relations(&query,bank.documents,&bank.query_counts,&bank.target_counts,&bank.associations,&cat.idf)}else{vec![]};
+ let context_learned=if needed.2{learned_relations(&query,bank.documents,&bank.query_counts,&bank.body_counts,&bank.body_associations,&cat.body_idf)}else{vec![]};
  let mut out=Vec::with_capacity(cat.rows.len());
  for (i,row)in cat.rows.iter().enumerate(){if i%64==0{check(c)?}
   let exact=query.iter().filter_map(|t|row.weighted.get(t).map(|w|*w as f64*cat.idf.get(t).copied().unwrap_or(0.0))).sum::<f64>();
@@ -118,7 +118,7 @@ fn scores(query:&str,cat:&Catalog,bank:&Bank,c:&AtomicBool)->Result<Vec<(usize,f
   // Length normalization prevents large unrelated bodies winning merely
   // because they contain many distinct words.
   let normalizer=(1.+row.body.len()as f64/24.).sqrt();
-  let context_exact=query.iter().filter(|t|row.body.contains(*t)).map(|t|cat.body_idf.get(t).copied().unwrap_or(0.0)).sum::<f64>()/normalizer;
+  let context_exact=if needed.1{query.iter().filter(|t|row.body.contains(*t)).map(|t|cat.body_idf.get(t).copied().unwrap_or(0.0)).sum::<f64>()/normalizer}else{0.};
   let context_related=context_learned.iter().map(|rel|{
    if row.body.len()<rel.len(){row.body.iter().filter_map(|t|rel.get(t.as_str()).copied()).fold(0.0,f64::max)}
    else{rel.iter().filter_map(|(t,v)|if row.body.contains(*t){Some(*v)}else{None}).fold(0.0,f64::max)}
@@ -145,8 +145,11 @@ fn assess(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let rows=observations(&q["observations"],&cat,partition)?;
  if rows.iter().any(|r|bank.fit_groups.contains(&r.source_group)){return Err("E_SCOPE: original fit and assessment source files overlap".into())}
  let profiles=profiles(q)?;
+ // Exact feature-family elision: a family with zero coefficient in every
+ // requested profile cannot affect any score or full candidate ordering.
+ let needed=(profiles.iter().any(|p|p.weight>0.),profiles.iter().any(|p|p.context>0.),profiles.iter().any(|p|p.context_learned>0.));
  let mut metrics=profiles.iter().map(|_|Metric::default()).collect::<Vec<_>>();
- for row in &rows{check(c)?;let scored=scores(&row.text,&cat,&bank,c)?;
+ for row in &rows{check(c)?;let scored=scores(&row.text,&cat,&bank,needed,c)?;
   for (profile,metric) in profiles.iter().zip(metrics.iter_mut()){
    let mut ranked=scored.iter().map(|&(i,e,l,ctx,related)|(i,e+profile.weight*l+profile.context*ctx+profile.context_learned*related)).collect::<Vec<_>>();
    ranked.sort_by(|(ai,a),(bi,b)|b.total_cmp(a).then_with(||cat.rows[*ai].id.cmp(&cat.rows[*bi].id)));
@@ -158,7 +161,7 @@ fn assess(q:&Value,c:&AtomicBool)->Result<Value,String>{
   }
  }
  let report=profiles.into_iter().zip(metrics).map(|(p,m)|json!({"weight":p.weight,"contextWeight":p.context,"contextLearnedWeight":p.context_learned,"rows":m.n,"top1":m.top1,"top5":m.top5,"top10":m.top10,"top50":m.top50,"meanReciprocalRank":m.mrr/m.n as f64,"actualRanks":m.rows})).collect::<Vec<_>>();
- Ok(json!({"schema":"asterion.control.original-source-role-held-assessment/1","state":"assessed","partition":partition,"modelDigest":q["modelDigest"],"actualNativeRankAssessment":true,"allSourceDeclarationsScored":cat.rows.len(),"candidateCodeBodiesScored":cat.rows.iter().filter(|r|!r.body.is_empty()).count(),"actualOriginalQueries":rows.len(),"sourceGroupsDisjoint":true,"evaluationLabelsNotUsedInScoring":true,"sourceModelUpdated":false,"candidateActivated":false,"profiles":report,"generalLanguageQualified":false,"externalModel":false}))
+ Ok(json!({"schema":"asterion.control.original-source-role-held-assessment/1","state":"assessed","partition":partition,"modelDigest":q["modelDigest"],"actualNativeRankAssessment":true,"allSourceDeclarationsScored":cat.rows.len(),"candidateCodeBodiesScored":cat.rows.iter().filter(|r|!r.body.is_empty()).count(),"actualOriginalQueries":rows.len(),"sourceGroupsDisjoint":true,"evaluationLabelsNotUsedInScoring":true,"sourceModelUpdated":false,"scoredFeatureFamilies":{"exactMetadata":true,"learnedMetadata":needed.0,"exactCodeContext":needed.1,"learnedCodeContext":needed.2},"candidateActivated":false,"profiles":report,"generalLanguageQualified":false,"externalModel":false}))
 }
 pub(super) fn execute(q:&Value,c:&AtomicBool)->Result<Value,String>{match q["operation"].as_str(){Some("cognition.engineering.repository.role_fit")=>fit(q,c),Some("cognition.engineering.repository.role_assess")=>assess(q,c),_=>Err("E_UNSUPPORTED: original source role research operation".into())}}
 

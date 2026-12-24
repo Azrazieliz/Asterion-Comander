@@ -1,0 +1,15 @@
+{
+  "schema": "asterion.control.source-context-score-performance-parity/1",
+  "actualNativeExactRankParity": true,
+  "actualOriginalHeldQueries": 10,
+  "originalSourceDeclarations": 5856,
+  "frozenModelDigest": "d9808b687def126daa5f2b28d891fb29432173924de03f54896ba2f64037ab2a",
+  "actualBaselineSeconds": 47.53181111899903,
+  "actualOptimizedSeconds": 22.72047670000029,
+  "actualSpeedup": 2.0920252575069616,
+  "actualEvidenceSha256": "12be4991ffceca2d1376a39580fa02bc974a998a4e2811e67bad821999db15aa",
+  "testedOptimizedSourceRevision": "9a098f08159f1f27e17c03ed760d1282a01340c8",
+  "modelParametersUpdated": false,
+  "candidateSpacePruned": false,
+  "generalLanguageQualified": false
+}

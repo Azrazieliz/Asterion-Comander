@@ -1,0 +1,428 @@
+{
+  "schema": "asterion.control.source-objective-composition-actual-assessment/1",
+  "testedSourceRevision": "9a098f08159f1f27e17c03ed760d1282a01340c8",
+  "testedSourceTree": "65c51bb66f452e75a08a1025c56bbfb11fb6e2c6",
+  "actualNativeIdentity": true,
+  "actualKernelSha256": "4d119781a5d6f06a79192fd6cec432c26ea575cf0469fa0d8c1c15fa4ebb46f4",
+  "actualJniLibrarySha256": "6628d4213cdc380e6e316fb535e1f585d63d0e5a42ffb1ee96cf3dcde0b44f3c",
+  "actualIdentityEvidenceSha256": "85f29f1dc6f186f7406ae7975981b53525470eb431df880aa03f6311a63145f9",
+  "actualNativeFullTestsPassed": 236,
+  "actualNativeFullTestsIgnored": 4,
+  "priorNativeEvidenceSha256": "b11f5ed941e079e1f82e3fb42d1bbca50c4ab2d9cd338c5f05cb2484c6a9a484",
+  "actualNativeEvidenceSha256": "598c1b616e04f22514ba7e6a913e5a4c96cc8daebd14270e9d9c1b90f807ea33",
+  "actualCases": {
+    "path": {
+      "originalObjective": "The path display must return directory followed by \"/\" followed by filename.",
+      "priorNativeState": "source-entry-discovery-unresolved",
+      "actualNativeState": "objective-derived-isolated-repair-proposed",
+      "nativeQuanta": 18,
+      "selectedEntries": [
+        {
+          "discoveredSourceRoleTokens": [
+            "display",
+            "java",
+            "navigation",
+            "path",
+            "text"
+          ],
+          "language": "java",
+          "parameterTypes": [
+            "String",
+            "String"
+          ],
+          "path": "navigation/PathDisplay.java",
+          "symbol": "text",
+          "type": "navigation.PathDisplay"
+        }
+      ],
+      "nativeGeneratedEdits": [
+        {
+          "after": {
+            "args": [
+              {
+                "args": [
+                  {
+                    "name": "arg0",
+                    "op": "var"
+                  },
+                  {
+                    "op": "const",
+                    "value": "/"
+                  }
+                ],
+                "op": "concat"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "concat"
+          },
+          "before": {
+            "name": "arg1",
+            "op": "var"
+          },
+          "existingOperationSubstitutionOnly": false,
+          "field": "$expression",
+          "originalOutputExpression": {
+            "op": "concat",
+            "parts": [
+              {
+                "op": "input-field",
+                "path": [
+                  "directory"
+                ],
+                "shape": {
+                  "kind": "string"
+                },
+                "sourceSpan": [
+                  29,
+                  38
+                ]
+              },
+              {
+                "op": "literal",
+                "shape": {
+                  "kind": "string"
+                },
+                "sourceSpan": [
+                  51,
+                  54
+                ],
+                "value": "/"
+              },
+              {
+                "op": "input-field",
+                "path": [
+                  "filename"
+                ],
+                "shape": {
+                  "kind": "string"
+                },
+                "sourceSpan": [
+                  67,
+                  75
+                ]
+              }
+            ],
+            "shape": {
+              "kind": "string"
+            },
+            "sourceSpan": [
+              29,
+              75
+            ]
+          },
+          "path": "/functions/java_dec7fb5ac85a1d780e73a61a16ce047a69bbbc44444f9a04ba76dba32dccd001/body",
+          "resultType": "string",
+          "sourceContractId": "208fc5d1aadef472c71a8d038097233a0b64b35dc0c6f7826ca67a8802a4e501",
+          "sourceNodeOperation": "original-objective-expression-construction"
+        }
+      ],
+      "nativeGeneratedSource": "package navigation;\npublic final class PathDisplay {\n public static String text(String directory,String filename) {\n     final String aaaaaaaaaaasterionValue1 = directory;\n     final String aaaaaaaaaaasterionValue2 = filename;\n     return ((aaaaaaaaaaasterionValue1 + \"/\") + aaaaaaaaaaasterionValue2);\n }\n}\n",
+      "nativeGeneratedSourceSha256": "7b25c3fcb0985ff267bfbfe9f9ade08b3ba41c19d2b3f00d8b88f21c820f70f1",
+      "nativeProspectiveFailures": 0,
+      "actualIndependentExecution": {
+        "original": {
+          "compiled": true,
+          "executed": true,
+          "checks": 675,
+          "failures": 675,
+          "sourcePins": {
+            "navigation/PathDisplay.java": "d243534575f371965d4e0ae01bed47048fd038d327cc32e5f4b82c838e4239dd",
+            "navigation/PathViewer.java": "c3f618445e72546dcf584640014df1d63f9ef7950dc955cdab37a1c72d2c77ec",
+            "navigation/PathHistory.java": "f91db4d41b565ee3c23f6edf8e032040fa587d5f230fd50a9a4528ba451a9ef5"
+          }
+        },
+        "nativeCandidate": {
+          "compiled": true,
+          "executed": true,
+          "checks": 675,
+          "failures": 0,
+          "sourcePins": {
+            "navigation/PathDisplay.java": "7b25c3fcb0985ff267bfbfe9f9ade08b3ba41c19d2b3f00d8b88f21c820f70f1",
+            "navigation/PathViewer.java": "c3f618445e72546dcf584640014df1d63f9ef7950dc955cdab37a1c72d2c77ec",
+            "navigation/PathHistory.java": "f91db4d41b565ee3c23f6edf8e032040fa587d5f230fd50a9a4528ba451a9ef5"
+          }
+        }
+      },
+      "independentDriverSha256": "50d4b2caf41692d8eea8e23b9332c46acab2d1bd4ebc2ae4e669c99e365718f4"
+    },
+    "badge": {
+      "originalObjective": "The name badge must return \"[\" followed by code followed by \"] \" followed by first followed by \" \" followed by last.",
+      "priorNativeState": "source-entry-discovery-unresolved",
+      "actualNativeState": "objective-derived-isolated-repair-proposed",
+      "nativeQuanta": 237,
+      "selectedEntries": [
+        {
+          "discoveredSourceRoleTokens": [
+            "badge",
+            "java",
+            "label",
+            "name"
+          ],
+          "language": "java",
+          "parameterTypes": [
+            "String",
+            "String",
+            "String"
+          ],
+          "path": "badge/NameBadge.java",
+          "symbol": "label",
+          "type": "badge.NameBadge"
+        }
+      ],
+      "nativeGeneratedEdits": [
+        {
+          "after": {
+            "args": [
+              {
+                "args": [
+                  {
+                    "args": [
+                      {
+                        "args": [
+                          {
+                            "args": [
+                              {
+                                "op": "const",
+                                "value": "["
+                              },
+                              {
+                                "name": "arg2",
+                                "op": "var"
+                              }
+                            ],
+                            "op": "concat"
+                          },
+                          {
+                            "op": "const",
+                            "value": "] "
+                          }
+                        ],
+                        "op": "concat"
+                      },
+                      {
+                        "name": "arg0",
+                        "op": "var"
+                      }
+                    ],
+                    "op": "concat"
+                  },
+                  {
+                    "op": "const",
+                    "value": " "
+                  }
+                ],
+                "op": "concat"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "concat"
+          },
+          "before": {
+            "name": "arg0",
+            "op": "var"
+          },
+          "existingOperationSubstitutionOnly": false,
+          "field": "$expression",
+          "originalOutputExpression": {
+            "op": "concat",
+            "parts": [
+              {
+                "op": "literal",
+                "shape": {
+                  "kind": "string"
+                },
+                "sourceSpan": [
+                  27,
+                  30
+                ],
+                "value": "["
+              },
+              {
+                "op": "input-field",
+                "path": [
+                  "code"
+                ],
+                "shape": {
+                  "kind": "string"
+                },
+                "sourceSpan": [
+                  43,
+                  47
+                ]
+              },
+              {
+                "op": "literal",
+                "shape": {
+                  "kind": "string"
+                },
+                "sourceSpan": [
+                  60,
+                  64
+                ],
+                "value": "] "
+              },
+              {
+                "op": "input-field",
+                "path": [
+                  "first"
+                ],
+                "shape": {
+                  "kind": "string"
+                },
+                "sourceSpan": [
+                  77,
+                  82
+                ]
+              },
+              {
+                "op": "literal",
+                "shape": {
+                  "kind": "string"
+                },
+                "sourceSpan": [
+                  95,
+                  98
+                ],
+                "value": " "
+              },
+              {
+                "op": "input-field",
+                "path": [
+                  "last"
+                ],
+                "shape": {
+                  "kind": "string"
+                },
+                "sourceSpan": [
+                  111,
+                  115
+                ]
+              }
+            ],
+            "shape": {
+              "kind": "string"
+            },
+            "sourceSpan": [
+              27,
+              115
+            ]
+          },
+          "path": "/functions/java_306822ca63b2eb02aa68b5706a7cbb3435898ebdcc07bf00c7794b0bea0ec905/body",
+          "resultType": "string",
+          "sourceContractId": "e01f84038baf2fcfca43de01c6d9b29e98bc151781c7136616aba1d54b8b7161",
+          "sourceNodeOperation": "original-objective-expression-construction"
+        }
+      ],
+      "nativeGeneratedSource": "package badge;\npublic final class NameBadge {\n public static String label(String first,String last,String code) {\n     final String aaaaaaasterionValue1 = first;\n     final String aaaaaaasterionValue2 = last;\n     final String aaaaaaasterionValue3 = code;\n     return (((((\"[\" + aaaaaaasterionValue3) + \"] \") + aaaaaaasterionValue1) + \" \") + aaaaaaasterionValue2);\n }\n}\n",
+      "nativeGeneratedSourceSha256": "edbda57ca1e4dfd42c5400a4e52239e8e6d26de873f774bec944bafd51336942",
+      "nativeProspectiveFailures": 0,
+      "actualIndependentExecution": {
+        "original": {
+          "compiled": true,
+          "executed": true,
+          "checks": 6750,
+          "failures": 6750,
+          "sourcePins": {
+            "badge/NameBadge.java": "14d53b187cad5aa8a48504ebc7b634e02b1dffacda1f07289edeb81e42e32d36",
+            "badge/BadgePrinter.java": "fb6a2ddea702b1efdfa8bd249d7a8fa93b4477d557aa030b563caa60bd2d5ced"
+          }
+        },
+        "nativeCandidate": {
+          "compiled": true,
+          "executed": true,
+          "checks": 6750,
+          "failures": 0,
+          "sourcePins": {
+            "badge/NameBadge.java": "edbda57ca1e4dfd42c5400a4e52239e8e6d26de873f774bec944bafd51336942",
+            "badge/BadgePrinter.java": "fb6a2ddea702b1efdfa8bd249d7a8fa93b4477d557aa030b563caa60bd2d5ced"
+          }
+        }
+      },
+      "independentDriverSha256": "dc8cc761747e677ede408205885e43a31e3177763b35930f8b0eacc86cec3e2e"
+    }
+  },
+  "actualIndependentChecks": 7425,
+  "actualOriginalFailures": 7425,
+  "actualCandidateFailures": 0,
+  "actualRetainedWork": {
+    "actualNativeKernel": true,
+    "androidDeviceExecuted": false,
+    "sourceFilesUnchanged": true,
+    "checks": 7,
+    "actualEvidenceSha256": "15fbee1714128eb9aca507dcc6c5c78fc855fd0a3d118f4aa554853d83c78d2d"
+  },
+  "actualLogicalRegression": {
+    "biconditional": {
+      "original": {
+        "compiled": true,
+        "executed": true,
+        "checks": 777,
+        "failures": 6,
+        "sourcePins": {
+          "allocation/AllocationBoundary.java": "7f10dbc22b0fbd86eb7dafc82f101baa9684b5bc8eb44f945fe15cd9a863a251",
+          "ui/AllocationStatus.java": "00bd776bb550c84815d269b49f62cd6ea36172cf3d6d982399f3d378939f2b32",
+          "service/AllocationDispatch.java": "713037d2e06015b5478c1fd5eea173673e3803fb394c8bcb0df0e8bd86c2aa56"
+        }
+      },
+      "nativeCandidate": {
+        "compiled": true,
+        "executed": true,
+        "checks": 777,
+        "failures": 0,
+        "sourcePins": {
+          "allocation/AllocationBoundary.java": "959236c8a9a05d1fa918805c126f5d5349032d9f7f01846f3f729732adac80a8",
+          "ui/AllocationStatus.java": "00bd776bb550c84815d269b49f62cd6ea36172cf3d6d982399f3d378939f2b32",
+          "service/AllocationDispatch.java": "713037d2e06015b5478c1fd5eea173673e3803fb394c8bcb0df0e8bd86c2aa56"
+        }
+      }
+    },
+    "unless": {
+      "original": {
+        "compiled": true,
+        "executed": true,
+        "checks": 4,
+        "failures": 2,
+        "sourcePins": {
+          "telemetry/TelemetryState.java": "f3199779124fa87ff70271ba349cf5eb29fdcaac52149689f28e7d2c9468a19c"
+        }
+      },
+      "nativeCandidate": {
+        "compiled": true,
+        "executed": true,
+        "checks": 4,
+        "failures": 0,
+        "sourcePins": {
+          "telemetry/TelemetryState.java": "13143cd25f46e001673216d2235d60c34c40860d20b523300efbcdcda375b0f0"
+        }
+      }
+    },
+    "necessaryOnly": "objective-repair-not-supported"
+  },
+  "actualLogicalRegressionEvidenceSha256": "362838f9f3eae2f003a77927b4d42ec483e668fc58c33069e1d169bc61e96fb8",
+  "developmentAuthored": [
+    "Generic typed output composition grammar and evaluator",
+    "Native expression compiler binding original source fields to lexical parameters",
+    "Independent linked source fixtures and compiler drivers"
+  ],
+  "controlDerived": [
+    "Original source target identity",
+    "Explicit original output composition expressions and source cases",
+    "New typed computation absent from original function, independently selected in isolated source candidate"
+  ],
+  "independentDriversNotProvidedToNative": true,
+  "originalFixturesDevelopmentAuthored": true,
+  "generalEngineeringQualified": false,
+  "androidDeviceExecuted": false,
+  "limits": [
+    "Supported original typed string composition fragment only",
+    "Not arbitrary original algorithm synthesis, complete applications, or unfamiliar real repository qualification",
+    "Source candidate preserves signature but may emit a more verbose method body"
+  ]
+}

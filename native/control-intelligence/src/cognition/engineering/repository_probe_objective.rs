@@ -157,17 +157,35 @@ pub(super) fn role_upper_bounds(objective:&str,entry:&Value)->Result<Vec<Value>,
   }
  }Ok(out)
 }
+fn output_atom(w:&[Token],mut start:usize,end:usize,projection:&Value)->Option<Value>{
+ if start>=end{return None;}
+ let span=json!([w[start].start,w[end-1].end]);
+ if start+1==end{if let Some(value)=literal(&w[start]){return Some(json!({"op":"literal","value":value,"shape":{"kind":super::analysis::scalar_type(&value)},"sourceSpan":span}));}}
+ for prefix in [&["the","value","of"][..],&["the","same","value","as"][..],&["value","of"][..]]{
+  if w.get(start..start+prefix.len()).is_some_and(|ts|ts.iter().map(|t|t.word.as_str()).eq(prefix.iter().copied())){start+=prefix.len();break;}
+ }
+ let (path,shape)=match_field(w,start,end,projection)?;
+ Some(json!({"op":"input-field","path":path,"shape":shape,"sourceSpan":span}))
+}
+fn output_expression(w:&[Token],start:usize,end:usize,projection:&Value)->Option<Value>{
+ if start>=end{return None;}
+ let mut parts=vec![];let mut begin=start;let mut i=start;
+ while i+1<end{
+  if w[i].word=="followed"&&w[i+1].word=="by"{
+   let part=output_atom(w,begin,i,projection)?;if part["shape"]["kind"]!="string"{return None;}
+   parts.push(part);begin=i+2;i+=2;
+  }else{i+=1;}
+ }
+ if parts.is_empty(){return output_atom(w,start,end,projection);}
+ let last=output_atom(w,begin,end,projection)?;if last["shape"]["kind"]!="string"{return None;}parts.push(last);
+ Some(json!({"op":"concat","parts":parts,"shape":{"kind":"string"},"sourceSpan":[w[start].start,w[end-1].end]}))
+}
 fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Value,original:&str)->Result<Vec<Value>,String>{
  let mut w=tokens(clause);for t in &mut w{t.start+=offset;t.end+=offset;}
  let Some(SourceScope{condition_start,condition_end,expected_start,expected_end,native_role,logical_scope})=source_scope(&w,symbol,entry,original)else{return Ok(vec![]);};
  let literal_result=if expected_end==expected_start+1{literal(&w[expected_start])}else{None};
  let relation=if literal_result.is_none(){
-  let mut start=expected_start;
-  for prefix in [&["the","value","of"][..],&["the","same","value","as"][..],&["value","of"][..]]{
-   if w.get(start..start+prefix.len()).is_some_and(|ts|ts.iter().map(|t|t.word.as_str()).eq(prefix.iter().copied())){start+=prefix.len();break;}
-  }
-  let Some((path,shape))=match_field(&w,start,expected_end,projection)else{return Ok(vec![]);};
-  Some(json!({"op":"input-field","path":path,"shape":shape,"sourceSpan":[w[expected_start].start,w[expected_end-1].end]}))
+  let Some(expression)=output_expression(&w,expected_start,expected_end,projection)else{return Ok(vec![]);};Some(expression)
  }else{None};
  let expected=literal_result.unwrap_or(Value::Null);
  if condition_start==condition_end&&condition_end!=w.len(){return Ok(vec![]);}
@@ -200,7 +218,7 @@ fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Valu
  let mut rules=vec![];
  for (conditions,expected,origin) in forms{
   let mut body=json!({"sourceObjectiveSha256":root,"sourceSpan":[a,b],"originalRequirement":source,"entry":entry,"conditions":conditions,"expectedOutput":expected,"expectedOutputOrigin":origin,"independentlyAuthoredTestCases":false});
-  if let Some(expression)=&relation{body.as_object_mut().unwrap().remove("expectedOutput");body["expectedOutputExpression"]=expression.clone();body["expectedOutputOrigin"]=json!("explicit original input field relation");}
+  if let Some(expression)=&relation{body.as_object_mut().unwrap().remove("expectedOutput");body["expectedOutputExpression"]=expression.clone();body["expectedOutputOrigin"]=json!(if expression["op"]=="concat"{"explicit original typed output composition"}else{"explicit original input field relation"});}
   if let Some(role)=&native_role{body["inferredSourceRole"]=role.clone();}
   if logical_scope!=LogicalScope::Positive{
    body["logicalScope"]=json!(match logical_scope{LogicalScope::Necessary=>"necessary-not-sufficient",LogicalScope::Equivalent=>"biconditional",LogicalScope::Unless=>"unless-negated-condition",LogicalScope::Positive=>"sufficient"});
@@ -214,14 +232,26 @@ fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Valu
 pub(super) fn expected_matches_shape(rule:&Value,shape:&Value)->bool{
  let body=&rule["contract"];
  if let Some(expression)=body.get("expectedOutputExpression"){
-  expression["op"]=="input-field"&&expression["shape"]==*shape
+  matches!(expression["op"].as_str(),Some("input-field"|"concat"|"literal"))&&expression["shape"]==*shape
  }else{source_projection::matches_value_shape(shape,&body["expectedOutput"]).unwrap_or(false)}
+}
+fn evaluate_output(expression:&Value,input:&Value)->Option<Value>{
+ match expression["op"].as_str()?{
+  "input-field"=>at_path(input,&expression["path"]).cloned(),
+  "literal"=>expression.get("value").cloned(),
+  "concat"=>{
+   let mut output=String::new();for part in expression["parts"].as_array()?{
+    let value=evaluate_output(part,input)?;let text=value.as_str()?;output.try_reserve(text.len()).ok()?;output.push_str(text);
+   }
+   Some(json!(output))
+  },
+  _=>None
+ }
 }
 fn expected_for_input(rule:&Value,input:&Value)->Option<Value>{
  let body=&rule["contract"];
  if let Some(expression)=body.get("expectedOutputExpression"){
-  if expression["op"]!="input-field"{return None;}
-  at_path(input,&expression["path"]).cloned()
+  evaluate_output(expression,input)
  }else{body.get("expectedOutput").cloned()}
 }
 pub(super) fn covers(rule:&Value,input:&Value)->bool{
@@ -271,5 +301,18 @@ pub(super) fn assess(rules:&[Value],probe:&Value)->Vec<Value>{
   let row=json!({"input":{"requested":"new","fallback":"old","enabled":false},"output":"old","state":"observed-completion"});
   let values=assess(&single,&row);assert_eq!(values[0]["expected"],"new");assert_eq!(values[0]["matched"],false);
   assert!(derive("The workspace destination must return requested when",&e,&p).unwrap().is_empty());
+ }
+}
+
+#[cfg(test)]mod output_composition_tests{
+ use super::*;
+ #[test]fn original_quoted_literals_and_typed_data_fields_compose_expected_values(){
+  let p=json!({"schema":"asterion.control.source-input-projection/1","sourceLanguage":"java","shape":{"kind":"record","fields":{"prefix":{"kind":"string"},"content":{"kind":"string"}},"additional":false}});
+  let e=json!({"symbol":"render","discoveredSourceRoleTokens":["document","caption"]});
+  let r=derive("The document caption must return prefix followed by \": \" followed by content.",&e,&p).unwrap();assert_eq!(r.len(),1);
+  let exp=&r[0]["contract"]["expectedOutputExpression"];assert_eq!(exp["op"],"concat");assert_eq!(exp["parts"].as_array().unwrap().len(),3);
+  assert_eq!(evaluate_output(exp,&json!({"prefix":"a","content":"b"})),Some(json!("a: b")));
+  assert!(expected_matches_shape(&r[0],&json!({"kind":"string"})));
+  assert!(derive("The document caption must return prefix followed by nonexistent.",&e,&p).unwrap().is_empty());
  }
 }

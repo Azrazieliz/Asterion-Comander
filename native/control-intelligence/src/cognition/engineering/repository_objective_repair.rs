@@ -102,9 +102,41 @@ fn materialize(original:&Value,edits:&Value)->Result<Value,String>{
  for mutation in edits.as_array().ok_or("E_CHECKPOINT: edit sequence")?{apply(&mut program,mutation)?;}
  analysis::pure_closed(&program)?;Ok(program)
 }
-fn seed_frontier(program:&Value,binding:&Value,c:&AtomicBool)->Result<(Vec<Value>,Vec<String>),String>{
+// The original declarative objective can require computation absent from
+// all original source nodes. Compile a fully specified typed output relation
+// into an isolated native construction, rather than only substituting nodes.
+fn composed_output_mutation(program:&Value,binding:&Value,report:&Value)->Option<Value>{
+ if binding["returnType"]!="String"||program["body"]["op"]!="call"{return None;}
+ let root=program["body"]["name"].as_str()?;let function=&program["functions"][root];
+ let parameters=function["parameters"].as_array()?;let declared=binding["parameters"].as_array()?.as_slice();
+ if parameters.len()!=declared.len(){return None;}
+ let mut fields=std::collections::BTreeMap::new();
+ for (parameter,source)in parameters.iter().zip(declared){
+  fields.insert(source["name"].as_str()?,(parameter.as_str()?,source["type"].as_str()?));
+ }
+ let rules=report["objectiveAssessments"].as_array()?.iter().filter_map(|row|{
+  let rule=&row["contract"];let body=&rule["contract"];
+  if body["conditions"].as_array().is_some_and(Vec::is_empty)&&body["expectedOutputExpression"]["op"]=="concat"{Some(rule)}else{None}
+ }).collect::<Vec<_>>();
+ let rule=*rules.first()?;if rules.iter().any(|r|r["contract"]["expectedOutputExpression"]!=rule["contract"]["expectedOutputExpression"]){return None;}
+ let expression=&rule["contract"]["expectedOutputExpression"];
+ fn lower(node:&Value,fields:&std::collections::BTreeMap<&str,(&str,&str)>)->Option<Value>{
+  if node["shape"]["kind"]!="string"{return None;}
+  match node["op"].as_str()?{
+   "input-field"=>{let path=node["path"].as_array()?;if path.len()!=1{return None;}let (name,ty)=fields.get(path[0].as_str()?)?;if *ty!="String"{return None;}Some(json!({"op":"var","name":name}))},
+   "literal"=>Some(json!({"op":"const","value":node["value"].as_str()?})),
+   "concat"=>{let mut items=node["parts"].as_array()?.iter();let mut result=lower(items.next()?,fields)?;
+    for item in items{result=json!({"op":"concat","args":[result,lower(item,fields)?]});}Some(result)},
+   _=>None
+  }
+ }
+ let after=lower(expression,&fields)?;let before=&function["body"];if *before==after{return None;}
+ Some(json!({"path":format!("/functions/{}/body",escape(root)),"field":"$expression","before":before,"after":after,"sourceNodeOperation":"original-objective-expression-construction","resultType":"string","sourceContractId":rule["id"],"originalOutputExpression":expression,"existingOperationSubstitutionOnly":false}))
+}
+fn seed_frontier(program:&Value,binding:&Value,report:&Value,c:&AtomicBool)->Result<(Vec<Value>,Vec<String>),String>{
  let mut seen=vec![digest("control.objective.repair.program",program)?];let mut candidates=vec![];
- for mutation in variants(program,binding,c)?{
+ let mut alternatives=variants(program,binding,c)?;if let Some(construction)=composed_output_mutation(program,binding,report){alternatives.push(construction);}
+ for mutation in alternatives{
   let chain=json!([mutation]);let changed=materialize(program,&chain)?;let id=digest("control.objective.repair.program",&changed)?;
   if !seen.contains(&id){seen.push(id.clone());candidates.push(json!({"edits":chain,"programDigest":id}));}
  }
@@ -271,7 +303,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let target=state["target"].as_u64().unwrap_or(0)as usize;let entry=&state["report"]["sourceEntries"][target]["entry"];
   let original=match link(&q["snapshot"],entry,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>return finish(&state,"objective-repair-not-supported",json!({"reason":"original target cannot be re-linked","detail":error}))};
   if original["programDigest"]!=state["report"]["sourceEntries"][target]["identity"]["programDigest"]{return Err("E_REVISION: original probed program identity changed".into());}
-  let (frontier,seen)=seed_frontier(&original["program"],&original["originalEntryBinding"],c)?;state["frontier"]=json!(frontier);state["seen"]=json!(seen);state["depth"]=json!(1);state["original"]=original;state["phase"]=json!("candidate");return suspended(&state,Value::Null);
+  let (frontier,seen)=seed_frontier(&original["program"],&original["originalEntryBinding"],&state["report"]["sourceEntries"][target],c)?;state["frontier"]=json!(frontier);state["seen"]=json!(seen);state["depth"]=json!(1);state["original"]=original;state["phase"]=json!("candidate");return suspended(&state,Value::Null);
  },
  "expand-frontier"=>{
   let at=state["expandAt"].as_u64().unwrap_or(0)as usize;
@@ -350,5 +382,18 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let mut linked=json!({"resolvedSymbols":[{"path":"Gate.java","type":"Gate","symbol":"main","parameterTypes":["String"],"returnType":"String","qualifiedSymbol":"new_main"},{"path":"Gate.java","type":"Gate","symbol":"helper","parameterTypes":["String"],"returnType":"String","qualifiedSymbol":"new_helper"}],"program":{"body":{"op":"call","name":"new_main","args":[]},"functions":{"new_main":{"parameters":["arg0"],"body":{"op":"call","name":"new_helper","args":[{"op":"var","name":"arg0"}]}},"new_helper":{"parameters":["arg0"],"body":{"op":"var","name":"arg0"}}}}});
   let (canonical,count)=alpha_relinked_program(&original,&linked).unwrap().unwrap();assert_eq!(count,2);assert_eq!(canonical["body"]["name"],"old_main");assert_eq!(canonical["functions"]["old_main"]["body"]["name"],"old_helper");
   linked["resolvedSymbols"][1]["returnType"]=json!("boolean");assert!(alpha_relinked_program(&original,&linked).unwrap().is_none());
+ }
+}
+
+#[cfg(test)]mod objective_construction_tests{
+ use super::*;
+ #[test]fn source_objective_derives_a_composite_typed_program_not_present_in_original(){
+  let program=json!({"body":{"op":"call","name":"root","args":[]},"functions":{"root":{"parameters":["arg0","arg1"],"body":{"op":"var","name":"arg1"}}}});
+  let binding=json!({"returnType":"String","parameters":[{"name":"prefix","type":"String"},{"name":"suffix","type":"String"}]});
+  let expression=json!({"op":"concat","shape":{"kind":"string"},"parts":[{"op":"input-field","path":["prefix"],"shape":{"kind":"string"}},{"op":"literal","value":"/","shape":{"kind":"string"}},{"op":"input-field","path":["suffix"],"shape":{"kind":"string"}}]});
+  let report=json!({"objectiveAssessments":[{"contract":{"id":"original","contract":{"conditions":[],"expectedOutputExpression":expression}}}]});
+  let candidate=composed_output_mutation(&program,&binding,&report).unwrap();
+  assert_eq!(candidate["sourceNodeOperation"],"original-objective-expression-construction");
+  assert_eq!(candidate["after"],json!({"op":"concat","args":[{"op":"concat","args":[{"op":"var","name":"arg0"},{"op":"const","value":"/"}]},{"op":"var","name":"arg1"}]}));
  }
 }

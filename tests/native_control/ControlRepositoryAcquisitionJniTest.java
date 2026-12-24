@@ -845,6 +845,23 @@ public final class ControlRepositoryAcquisitionJniTest {
         String out=System.getenv("CONTROL_JNI_INVENTED_MECHANISMS_OUTPUT");if(out==null||out.isBlank())throw new IllegalArgumentException("mechanism source output required");
         Files.writeString(java.nio.file.Path.of(out),new JSONObject().put("mechanisms",outputs).put("nativeHeld",nativeHeld).toString());
     }
+    private static void retainedOriginalOutputComposition(ControlCognitionRuntime runtime)throws Exception{
+        String title="package documents; public final class DocumentTitle { public static String display(String prefix,String name){return name;} }";
+        String caller="package documents; public final class DocumentCard { public static String label(String prefix,String name){return DocumentTitle.display(prefix,name);} }";
+        var a=source(runtime,"documents/DocumentTitle.java","",title);var b=source(runtime,"documents/DocumentCard.java","",caller);
+        ControlCognitiveTasks work=tasks(runtime);String index=runtime.submitRetainedRepository("Repository integration","owner/original-document-title-composition","source-only",List.of(a,b));
+        String digest=await(work,index).getJSONObject("result").getString("snapshotDigest");
+        String goal="The document title must return prefix followed by \": \" followed by name.";
+        JSONObject task=await(work,runtime.submitRepositoryObjectiveRepair(index,digest,goal)),result=task.getJSONObject("result");
+        check(!task.getJSONObject("request").has("entries")&&"objective-derived-isolated-repair-proposed".equals(result.opt("state")),"Actual original composite output objective did not settle: "+result.opt("state")+" / "+result.opt("blocker"));
+        JSONObject candidate=result.getJSONObject("candidate");JSONArray edits=result.getJSONArray("selectedEdits");
+        check("documents/DocumentTitle.java".equals(candidate.optString("sourcePath"))&&edits.length()==1&&"original-objective-expression-construction".equals(edits.getJSONObject(0).optString("sourceNodeOperation")),"Native source output computation was not constructed: "+edits);
+        check(!result.getBoolean("originalSnapshotModified")&&!result.getBoolean("publicationAuthorized"),"Original document source candidate over-authorized");
+        check(candidate.optString("replacementSource").contains("prefix")&&candidate.optString("replacementSource").contains("name")&&candidate.optString("replacementSource").contains(":"),"Candidate lost original output composition identities");
+        check(ControlCognitivePresentation.repositoryRepairPreview(result,1024).contains("Native source discovery examined 2"),"Actual composed source repair not presented");
+        JSONObject visible=new JSONObject().put("tasks",new JSONArray().put(task));ElysiumInitiative.Proposal initiative=ElysiumInitiative.select(visible,null,false);
+        check(initiative!=null&&initiative.current(visible)&&initiative.title().contains("candidate correction"),"Elysium did not recognize the newly constructed source mechanism");
+    }
     private static void retainedInputDependentSourceCorrection(ControlCognitionRuntime runtime)throws Exception{
         String router="package documents; public final class DocumentDestination { public static String select(String requested,String previous,boolean available){return available ? previous : previous;} }";
         String caller="package documents; public final class DocumentReader { public static String open(String requested,String previous,boolean available){return DocumentDestination.select(requested,previous,available);} }";
@@ -1703,6 +1720,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         if("1".equals(System.getenv("CONTROL_JNI_INVENTED_INTERFACES_ONLY"))){retainedInventedInterfaces(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","native objective-specific interface composition and worker source Work"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_INVENTED_MECHANISMS_ONLY"))){retainedInventedMechanisms(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","natural objective to original non-framework native programs and cross-language source Work"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_OWN_SOURCE_ONLY"))){retainedOwnControlSourceAudit(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original Control Rust source and actual native asymmetric compatibility behavior"));return;}
+        if("1".equals(System.getenv("CONTROL_JNI_SOURCE_COMPOSITION_REPAIR_ONLY"))){retainedOriginalOutputComposition(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original document objective and native construction of missing typed output composition"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_SOURCE_DATAFLOW_REPAIR_ONLY"))){retainedInputDependentSourceCorrection(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original document dataflow objective and native typed lexical reference correction"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_JAVA_INTEGER_REPAIR_ONLY"))){retainedJavaIntegerSourceCorrection(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original Java integer computation and no-entrypoint native numeric source repair"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_PARTIAL_INDEX_REPAIR_ONLY"))){retainedBlockedIndexCompactCorrection(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","original source manifest preserved across actual blocked structural index and compact source repair"));return;}
