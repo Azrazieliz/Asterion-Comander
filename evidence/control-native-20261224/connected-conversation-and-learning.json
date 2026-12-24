@@ -1,0 +1,144 @@
+{
+  "schema": "asterion.control.native-milestone/1",
+  "originalOwnerObjectivePreserved": true,
+  "nativeHostRuntimeExecuted": true,
+  "ownerHandsetQualified": false,
+  "originalFrameworkAmbitionsReduced": false,
+  "nativeSourceProvenance": "exact integrated native sources mirrored into one build checkout; actual native CLI and library built",
+  "connectedComposition": {
+    "nativeState": "native-composite-mechanism-source-proposed",
+    "inferredEdges": [
+      {
+        "basis": "exact matching source-observed port name and compatible value shape",
+        "from": "stage1",
+        "inputField": "local",
+        "outputPath": "",
+        "sourceSemanticInputPort": "price",
+        "to": "stage2"
+      },
+      {
+        "basis": "exact matching source-observed port name and compatible value shape",
+        "from": "stage2",
+        "inputField": "local",
+        "outputPath": "",
+        "sourceSemanticInputPort": "total",
+        "to": "stage3"
+      }
+    ],
+    "nativeProspectiveCases": 8,
+    "pythonIndependentPassing": 5,
+    "javaCompileExit": 0,
+    "javaIndependentExit": 0,
+    "javaStdout": "5 independent Java cases passed\n",
+    "javaStderr": "",
+    "durableProjectIndependentHostResult": {
+      "exit": 0,
+      "result": {
+        "actualDurableRevision": 3,
+        "restartReuse": [
+          "stage1",
+          "stage2",
+          "stage3"
+        ],
+        "downstreamRecomputed": [
+          "stage3"
+        ],
+        "failedRevisionPreservedPriorBytes": true
+      },
+      "stderr": ""
+    },
+    "fullApplicationQualified": false
+  },
+  "ordinaryChatConstruction": {
+    "state": "answered",
+    "candidateState": "native-composite-mechanism-source-proposed",
+    "generatedFiles": 6,
+    "acquiredGrammar": {
+      "activationAuthorized": false,
+      "closedCompositeSubplansAcquired": 9,
+      "grammarDigest": "2916f866c0b2ec669eee77501bef2c56761d70cef6aad1c855b5f8c21f5c7ff5",
+      "independentQualification": false,
+      "retainedProductionCount": 56,
+      "sourceDependencies": [
+        "utterance:6eb1383c7a3bdc834f834100931eefbe5425db35243b344f24a3804b9348adde"
+      ],
+      "state": "acquired"
+    },
+    "receiptSha256": "7ea36bcff26c4c6efd1aa8c10e793281d82a42bfe58379bb0fd093a23d7ed1ab"
+  },
+  "ordinaryConversation": {
+    "originalUnfamiliarPredicate": "restore",
+    "actualConfirmedAssertion": "Understood. Mira restores vintage radios.",
+    "actualObjectAnswer": "Vintage radios.",
+    "actualSubjectAnswer": "Mira.",
+    "actualCorrectionAnswer": "Antique clocks.",
+    "actualCorrectionBaseCount": 1,
+    "numericOwnerChoiceVerified": "supported",
+    "generalUnrestrictedDialogueQualified": false,
+    "receiptSha256": "60d42c882a363160811fb561140d1779539d20fa4ada0f6e0a94baf69de0dbee"
+  },
+  "learningTransfer": {
+    "state": "native-target-joined-fit-candidate",
+    "targetProgramSupplied": false,
+    "sourceRoots": [
+      "native-generated-original-package",
+      "native-generated-original-relay",
+      "original-invented-package-for-acquisition",
+      "original-invented-relay-for-acquisition"
+    ],
+    "actualVectorLookups": 4624,
+    "structuralCost": 5,
+    "actualFitReplayCount": 8,
+    "actualIndependentHeldPassed": 8,
+    "actualIndependentHeldCount": 8,
+    "candidateActivated": false,
+    "receiptSha256": "794dc06059d3029c319e539cdf48f9e30d0b89be3491dd9b12061d6dfb738e7f"
+  },
+  "repositorySourceImpact": {
+    "nativeState": "source-impact-graph-derived",
+    "originalSourceUnits": 38,
+    "structuralLinks": 1698,
+    "impactedSourceFiles": 38,
+    "uniqueCrossFileSourceCandidates": 106,
+    "directSourceAnchors": 33,
+    "topPaths": [
+      "org/apache/commons/validator/ValidatorResult.java",
+      "org/apache/commons/validator/Field.java",
+      "org/apache/commons/validator/ValidatorResults.java",
+      "org/apache/commons/validator/DateValidator.java",
+      "org/apache/commons/validator/routines/DateValidator.java",
+      "org/apache/commons/validator/util/Flags.java",
+      "org/apache/commons/validator/ValidatorAction.java",
+      "org/apache/commons/validator/Arg.java",
+      "org/apache/commons/validator/ValidatorResources.java",
+      "org/apache/commons/validator/Var.java",
+      "org/apache/commons/validator/util/ValidatorUtils.java",
+      "org/apache/commons/validator/routines/AbstractCalendarValidator.java"
+    ],
+    "defectEstablished": false
+  },
+  "rawVisualCandidate": {
+    "actualHeld": {
+      "rows": 791,
+      "top1": 131,
+      "top5": 408
+    },
+    "previousSupervisedCandidateHeldTop1": 257,
+    "candidateActivated": false,
+    "nativeInferenceParity": {
+      "actualNativeOriginalRegions": 24,
+      "actualScoreComparisons": 960,
+      "maxAbsoluteLogitDifference": 5.7220458984375e-06,
+      "top1Parity": 24,
+      "top5Parity": 24,
+      "candidateActivated": false
+    },
+    "sceneMeaningEstablished": false
+  },
+  "sourceQualificationLimitations": [
+    "No frontier or unrestricted general language qualification.",
+    "No complete independent application product, Android rendering, or full device execution qualification from these native proofs.",
+    "Raw visual model is weaker on the prior independent source holdout; no activation.",
+    "Native structural source impact is not an independently proven new defect."
+  ]
+}

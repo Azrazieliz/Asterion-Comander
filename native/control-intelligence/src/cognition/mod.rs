@@ -21,6 +21,7 @@ pub mod vision_narrative;
 mod vision_proposals;
 mod vision_hierarchy;
 mod vision_spatial_context;
+mod vision_raw_encoder;
 pub mod vision_metric;
 pub mod context_reference;
 pub mod context_copy_edit;
@@ -48,6 +49,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.vision.metric_descriptor"{return vision_metric::descriptor(request,cancel);}
     if op=="cognition.vision.metric_fit"{return vision_metric::fit(request,cancel);}
     if op=="cognition.vision.metric_assess"{return vision_metric::assess(request,cancel);}
+    if op=="cognition.vision.raw_region_candidate"{return vision_raw_encoder::rank(request,cancel);}
     if op=="cognition.vision.dense_spatial_fit"{return vision_spatial_context::fit(request,cancel);}
     if op=="cognition.vision.dense_spatial_assess"{return vision_spatial_context::assess(request,cancel);}
     if op=="cognition.vision.dense_spatial_context"{return vision_spatial_context::query(request,cancel);}

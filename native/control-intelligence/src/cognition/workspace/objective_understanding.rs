@@ -222,6 +222,11 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     let old=s.objective_analysis.clone();
     if old["acquiredCompoundReceipt"].is_object(){result["priorAcquiredCompoundEvidence"]=old["acquiredCompoundReceipt"].clone();}
     s.objective_analysis=result.clone();experience(s,"language.general-objective-analysis",1,None,Value::Null);
+    if old["openCorrectionOnly"]==true{
+        let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,analyzer_memory/4,cancel)?;
+        if open_dialogue::recover(s,model,&result["structure"],&lattice,analyzer_memory,cancel)?{return Ok(());}
+        reject(s,"open-correction-unresolved",json!({"priorFactPreserved":true,"originalCorrectionNotUnderstood":true}));return Ok(());
+    }
     let early_question=catalog.is_some()&&likely_read_only_question(&result);
     if early_question{
         match try_source_meaning(s,model,&result,analyzer_memory,reconsideration.as_ref(),cancel){

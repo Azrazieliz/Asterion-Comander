@@ -861,6 +861,12 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&objective_understanding::choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&semantic_choice::choose(s,grant)?{return Ok(());}
             if s.pending.is_none()&&open_dialogue::choose(s)?{return Ok(());}
+            // A source-derived open predicate must not enter the older
+            // ellipsis correction grammar, which can misread a whole new
+            // clause as a replacement object and retract a valid fact.
+            if s.pending.is_none()&&open_dialogue::correction_requested(s)&&objective_understanding::begin(s,false){
+                s.objective_analysis["openCorrectionOnly"]=json!(true);return Ok(());
+            }
             if s.pending.is_none()&&joint_meaning::choose(s,grant)?{return Ok(());}
             if s.pending.is_none()&&product_dialogue::choose(s)?{return Ok(()); }
             if s.pending.is_none()&&product_dialogue::example(s)?{return Ok(());}

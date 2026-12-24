@@ -91,7 +91,9 @@ fn term(s:&Interaction,words:&[&str],slot:usize,site:Mention)->Result<Value,Valu
 /// continue to bind by their own discourse rules, not by an alias lookup.
 pub(super) fn open_frame_term(s:&Interaction,phrase:&str,slot:usize,ask:bool)->Result<Value,Value>{
     let lower=phrase.to_lowercase();let words=lower.split_whitespace().collect::<Vec<_>>();
-    let site=Mention{alternative:0,clause:0};if ask{query_term(s,&words,slot,site)}else{term(s,&words,slot,site)}
+    let site=Mention{alternative:0,clause:0};
+    if matches!(words.as_slice(),["he"|"she"|"him"|"her"]){return pronoun(s,slot,site);}
+    if ask{query_term(s,&words,slot,site)}else{term(s,&words,slot,site)}
 }
 fn query_term(s:&Interaction,words:&[&str],slot:usize,site:Mention)->Result<Value,Value>{
     let literal=term(s,words,slot,site)?;

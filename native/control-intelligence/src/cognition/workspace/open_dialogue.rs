@@ -6,6 +6,9 @@
 use super::*;
 const PENDING:&str="pendingOpenDialogueFrame";
 const SCHEMA:&str="asterion.control.open-dialogue-frame/1";
+pub(super) fn correction_requested(s:&Interaction)->bool{
+    s.discourse["meaning"]["composition"]==SCHEMA&&s.text.trim_start().split_whitespace().next().is_some_and(|word|matches!(word.trim_end_matches([',',':','!']).to_ascii_lowercase().as_str(),"actually"|"rather"|"correction"|"no"))
+}
 pub(super) fn clear(s:&mut Interaction){if let Some(row)=s.discourse.as_object_mut(){row.remove(PENDING);}}
 pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{s.discourse[PENDING]["body"]["source"].as_str().into_iter()}
 fn accepted_subtree(nodes:&[Value],root:u64,words:&mut BTreeSet<u64>)->bool{
@@ -47,7 +50,7 @@ fn derive(s:&Interaction,model:&control_language_structure::StructureModel,graph
  let Some(nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};let Some(root)=graph["root"].as_u64().or_else(||nodes.iter().find(|n|n["head"]==0).and_then(|n|n["id"].as_u64()))else{return Ok(vec![]);};
  let Some(verb)=nodes.iter().find(|n|n["id"].as_u64()==Some(root)&&n["partOfSpeech"]=="VERB"&&n["head"]==0)else{return Ok(vec![]);};
  let tag=verb["tag"].as_str().unwrap_or("");if tag.contains("Mood=Imp")||tag.contains("VerbForm=Ger")||tag.contains("VerbForm=Part"){return Ok(vec![]);}
- let ask=s.text.trim_end().ends_with('?');let mut subj=None;let mut obj=None;let mut negative=false;let mut covered=BTreeSet::from([root]);
+ let ask=s.text.trim_end().ends_with('?');let mut subj=None;let mut obj=None;let mut negative=false;let mut correction=false;let mut covered=BTreeSet::from([root]);
  for child in nodes.iter().filter(|n|n["head"].as_u64()==Some(root)){
   let Some(id)=child["id"].as_u64()else{return Ok(vec![]);};let relation=child["relation"].as_str().unwrap_or("");let word=child["surface"].as_str().unwrap_or("").to_lowercase();
   match relation{
@@ -55,6 +58,9 @@ fn derive(s:&Interaction,model:&control_language_structure::StructureModel,graph
    "punct"=>{covered.insert(id);},
    "aux" if matches!(word.as_str(),"do"|"does"|"did")=>{covered.insert(id);},
    "advmod"|"neg" if matches!(word.as_str(),"not"|"n't")&&!negative=>{negative=true;covered.insert(id);},
+   "advmod"|"discourse" if !ask&&!correction&&matches!(word.as_str(),"actually"|"rather"|"no"|"correction")&&child["byteSpan"][0].as_u64().and_then(|v|s.text.get(..v as usize)).is_some_and(|v|v.trim().is_empty())=>{
+    correction=true;covered.insert(id);for n in nodes.iter().filter(|n|n["head"].as_u64()==Some(id)){if n["relation"]!="punct"{return Ok(vec![]);}if let Some(token)=n["id"].as_u64(){covered.insert(token);}}
+   },
    _=>return Ok(vec![]),
   }
  }
@@ -71,9 +77,16 @@ fn derive(s:&Interaction,model:&control_language_structure::StructureModel,graph
  let lexical=lexical_verbs(model,surface,memory,cancel)?;let mut out=vec![];
  for evidence in lexical{let predicate=evidence["lemma"].as_str().unwrap_or("");
   let atom=Atom{predicate:predicate.into(),arguments:vec![a_term.clone(),b_term.clone()],negative};if atom.validate(!ask).is_err(){continue;}
-  let meaning=json!({"act":if ask{"query"}else{"assert"},"atoms":[atom],"composition":SCHEMA});
+  let mut meaning=json!({"act":if ask{"query"}else{"assert"},"atoms":[atom],"composition":SCHEMA});
+  if correction{
+   // Explicit correction must target one actual prior focused owner fact.
+   // It cannot silently replace multiple statements sharing a predicate.
+   let focused=s.discourse["focus"].as_array().into_iter().flatten().filter_map(|row|decode::<Atom>(row,"prior correction focus").ok()).collect::<Vec<_>>();
+   let matches=s.knowledge.bases.iter().filter(|fact|fact.atom.predicate==predicate&&fact.atom.arguments.first()==atom.arguments.first()&&fact.atom!=atom&&fact.valid.contains(s.time)&&focused.contains(&fact.atom)).collect::<Vec<_>>();
+   let [prior]=matches.as_slice()else{continue;};meaning["supersedesFact"]=json!(prior.id);meaning["openCorrectionPrior"]=json!(prior.atom);
+  }
   let known=s.knowledge.bases.iter().any(|fact|fact.atom.predicate==predicate&&fact.atom.arguments.len()==2&&fact.valid.contains(s.time));
-  out.push(json!({"meaning":meaning,"sourceRoles":{"subjectSpan":ap,"predicateSpan":verb["byteSpan"],"objectSpan":bp,"originalPredicate":surface,"negative":negative},"lexicalEvidence":evidence,"structureRank":rank,"sourceTokensCovered":covered,"knownPredicateInConversation":known,"completeSourceCoverage":true}));
+  out.push(json!({"meaning":meaning,"sourceRoles":{"subjectSpan":ap,"predicateSpan":verb["byteSpan"],"objectSpan":bp,"originalPredicate":surface,"negative":negative,"explicitCorrection":correction},"lexicalEvidence":evidence,"structureRank":rank,"sourceTokensCovered":covered,"knownPredicateInConversation":known,"completeSourceCoverage":true}));
  }Ok(out)
 }
 pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::StructureModel,baseline:&Value,lattice:&Value,memory:u64,cancel:&AtomicBool)->Result<bool,String>{
@@ -82,13 +95,14 @@ pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::Stru
  for (i,row) in lattice["hypotheses"].as_array().into_iter().flatten().enumerate(){if cancel.load(std::sync::atomic::Ordering::Acquire){return Err("E_CANCELLED: open predicate recovery".into());}proposals.extend(derive(s,model,&row["graph"],i+1,memory,cancel)?);}
  // The same complete proposition may be reached by several structural
  // alternatives; retain its strongest (earliest) source interpretation.
+ if correction_requested(s){proposals.retain(|p|p["meaning"]["supersedesFact"].is_string());}
  proposals.sort_by_key(|r|r["structureRank"].as_u64().unwrap_or(u64::MAX));let mut seen=BTreeSet::new();proposals.retain(|p|seen.insert(p["meaning"].to_string()));
  if proposals.is_empty(){return Ok(false);}
  let known=proposals.iter().filter(|p|p["knownPredicateInConversation"]==true&&p["structureRank"]==0).cloned().collect::<Vec<_>>();
  if known.len()==1&&proposals.iter().filter(|p|p["knownPredicateInConversation"]==true).count()==1&&known[0]["meaning"]["act"]=="query"{
   s.meaning=known[0]["meaning"].clone();s.interpretations=json!([{"meaning":s.meaning,"sourceOpenFrame":known[0],"ownerReviewedPriorPredicate":true,"externalEffectsAuthorized":false}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;return Ok(true);
  }
- let rows=proposals.iter().map(|p|{let a=&p["meaning"]["atoms"][0];let arg=|v:&Value|if v.is_object(){"?".to_owned()}else{v.as_str().unwrap_or("").to_owned()};json!({"label":format!("{} — {}{} — {}",arg(&a["arguments"][0]),if a["negative"]==true{"not "}else{""},a["predicate"].as_str().unwrap_or(""),arg(&a["arguments"][1])),"candidate":p})}).collect::<Vec<_>>();
+ let rows=proposals.iter().map(|p|{let a=&p["meaning"]["atoms"][0];let arg=|v:&Value|if v.is_object(){"?".to_owned()}else{v.as_str().unwrap_or("").to_owned()};let show=|a:&Value|format!("{} — {}{} — {}",arg(&a["arguments"][0]),if a["negative"]==true{"not "}else{""},a["predicate"].as_str().unwrap_or(""),arg(&a["arguments"][1]));let label=if p["meaning"]["openCorrectionPrior"].is_object(){format!("Replace {} with {}",show(&p["meaning"]["openCorrectionPrior"]),show(a))}else{show(a)};json!({"label":label,"candidate":p})}).collect::<Vec<_>>();
  let body=json!({"schema":SCHEMA,"source":s.source,"text":s.text,"textSha256":asterion_store::persistence::hash(s.text.as_bytes()),"modelRevision":model.revision,"choices":rows});let pin=digest("control.open-dialogue-pending",&body)?;
  if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[PENDING]=json!({"body":body,"digest":pin});
  let mut response=String::from("Did I understand the relationship correctly?");for (i,row) in rows.iter().enumerate(){response.push_str(&format!("\n{}. {}",i+1,row["label"].as_str().unwrap_or("")));}
@@ -99,7 +113,9 @@ pub(super) fn choose(s:&mut Interaction)->Result<bool,String>{
  let rows=body["choices"].as_array().ok_or("E_EVIDENCE: original open dialogue alternatives")?;let labels=rows.iter().map(|p|p["label"].clone()).collect::<Vec<_>>();
  let yes=rows.len()==1&&s.text.trim().trim_end_matches(['.','!']).eq_ignore_ascii_case("yes");let Some(i)=(if yes{Some(0)}else{dialogue::select_option(&s.text,&labels)})else{clear(s);return Ok(false);};
  if record["digest"]!=digest("control.open-dialogue-pending",body)?||body["schema"]!=SCHEMA||body["modelRevision"]!=control_language_structure::embedded::MODEL_REVISION||body["textSha256"]!=asterion_store::persistence::hash(body["text"].as_str().unwrap_or("").as_bytes())||!body["source"].as_str().is_some_and(registered_utterance){return Err("E_EVIDENCE: open dialogue source changed".into());}
- let row=&rows[i]["candidate"];s.meaning=row["meaning"].clone();s.meaning["openOriginalText"]=body["text"].clone();s.meaning["clarifiedBy"]=json!({"source":body["source"],"referenceSources":[body["source"],s.source],"originalTextSha256":body["textSha256"],"schema":SCHEMA});
+ let row=&rows[i]["candidate"];
+ if let Some(prior)=row["meaning"]["supersedesFact"].as_str(){if !s.knowledge.bases.iter().any(|f|f.id==prior&&json!(f.atom)==row["meaning"]["openCorrectionPrior"]){clear(s);reject(s,"open-correction-source-changed",json!({"originalKept":true}));return Ok(true);}}
+ s.meaning=row["meaning"].clone();s.meaning["openOriginalText"]=body["text"].clone();s.meaning["clarifiedBy"]=json!({"source":body["source"],"referenceSources":[body["source"],s.source],"originalTextSha256":body["textSha256"],"schema":SCHEMA});
  s.interpretations=json!([{"meaning":s.meaning,"sourceOpenFrame":row,"ownerConfirmed":true}]);s.pending=None;s.phase="interpret".into();s.answers=Value::Null;s.blocker=Value::Null;clear(s);Ok(true)
 }
 pub(super) fn reply(s:&Interaction)->Option<String>{
