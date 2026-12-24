@@ -2056,3 +2056,15 @@ fn original_resource_effect_objective_derives_stream_pipeline_and_concurrent_wor
     assert!(view["generatedFiles"].as_array().unwrap().iter().any(|f|f["path"].as_str().unwrap().ends_with("/ResourceService.java")));
 
 }
+#[test]
+fn original_dependency_recurrence_constructs_new_expression_and_incremental_graph_source(){
+ let objective="Create an incremental dependency graph. Each task has duration and predecessors. Derive finish as duration plus maximum of finish over predecessors with empty zero. Reject unknown predecessor references and cycles. Recompute affected tasks after updates. Preserve state between sessions.";
+ let mut request=json!({"operation":"cognition.engineering.mechanism.invent","objective":objective,"sourceRoot":"original-incremental-dependency-objective","grant":{"memoryBytes":128<<20,"steps":16384}});
+ let generated=loop{let r=execute_cancelable(&request,&stop()).unwrap();if r["state"]!="suspended"{break r;}request["checkpoint"]=r["checkpoint"].clone();};
+ assert_eq!(generated["state"],"native-incremental-graph-source-proposed","{generated}");
+ assert_eq!(generated["contract"]["localField"],"duration");assert_eq!(generated["contract"]["dependencyField"],"predecessors");assert_eq!(generated["contract"]["aggregate"],"maximum");
+ assert_eq!(generated["nativeProspectiveAssessment"].as_array().unwrap().len(),8);
+ assert_eq!(generated["nativeGeneratedGraphScenarios"].as_array().unwrap().len(),6);
+ assert_eq!(generated["generatedFiles"].as_array().unwrap().len(),4);
+ assert!(generated["nativeProspectiveAssessment"].as_array().unwrap().iter().all(|r|r["matched"]==true));assert_eq!(generated["publicationAuthorized"],false);
+}

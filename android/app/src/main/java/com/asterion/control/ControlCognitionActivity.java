@@ -2890,6 +2890,11 @@ public final class ControlCognitionActivity extends Activity {
         dialog.show();
     }
     private static JSONArray generatedSystemFiles(JSONObject result){
+        if("asterion.control.graph-recurrence-invention/1".equals(result.opt("schema"))&&"native-incremental-graph-source-proposed".equals(result.opt("state"))&&
+            Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("originalSnapshotModified"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))){
+            JSONArray files=result.optJSONArray("generatedFiles");return files==null||files.length()==0?null:files;
+        }
+
         if("asterion.control.compiler-feedback-continuation/1".equals(result.opt("schema"))&&
             java.util.Set.of("compiler-guided-source-candidate","compiler-guided-source-candidate-compiled").contains(result.optString("state"))&&
             Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("originalSnapshotModified"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))){

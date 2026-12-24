@@ -1,0 +1,69 @@
+{
+  "schema": "asterion.control.independently-authored-incremental-graph-cases/1",
+  "groups": [
+    {
+      "objective": "Create an incremental dependency graph. Each task has duration and predecessors. Derive finish as duration plus maximum of finish over predecessors with empty zero. Reject unknown predecessor references and cycles. Recompute affected tasks after updates. Preserve state between sessions.",
+      "localField": "duration",
+      "dependencyField": "predecessors",
+      "resultField": "finish",
+      "initialValues": {
+        "a": 3,
+        "b": 8,
+        "c": 5,
+        "d": 12,
+        "e": 10
+      },
+      "updatedValues": {
+        "a": 6,
+        "b": 11,
+        "c": 8,
+        "d": 15,
+        "e": 10
+      },
+      "initialLocals": [
+        3,
+        5,
+        2,
+        4,
+        10
+      ],
+      "changedLocal": 6
+    },
+    {
+      "objective": "Create an incremental dependency graph. Each assembly has expense and dependencies. Derive total as expense plus sum of total over dependencies with empty zero. Reject unknown dependency references and cycles. Recompute affected assemblies after updates. Preserve state between sessions.",
+      "localField": "expense",
+      "dependencyField": "dependencies",
+      "resultField": "total",
+      "initialValues": {
+        "a": 4,
+        "b": 6,
+        "c": 3,
+        "d": 17,
+        "e": 0
+      },
+      "updatedValues": {
+        "a": 7,
+        "b": 9,
+        "c": 6,
+        "d": 23,
+        "e": 0
+      },
+      "initialLocals": [
+        4,
+        2,
+        -1,
+        8,
+        0
+      ],
+      "changedLocal": 7
+    }
+  ],
+  "independentRequirements": [
+    "Original graph field identities, dependency recurrence and branch/diamond paths preserved.",
+    "Update a source node and recompute precisely its transitive descendants; unrelated branch values remain unchanged.",
+    "Persist and reopen the same graph across both actual Python and Java executors.",
+    "Reject unknown dependency, duplicate dependency and cyclic candidate atomically without damaging previous committed state.",
+    "Evaluate a 4096-node chain without using a fixed depth or task limit; a tail update recomputes exactly the single affected node.",
+    "An exact signed integer recurrence overflow rejects its candidate transaction, and preserves committed source state in both languages."
+  ]
+}

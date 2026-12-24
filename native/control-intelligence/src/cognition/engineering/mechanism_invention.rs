@@ -250,6 +250,7 @@ fn source_result(state:&Value,memory:u64,held:u64)->Result<Value,String>{
  let required=resident_bytes(&result)?.saturating_mul(2);if required>memory{return suspended(state,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(required)}));}Ok(result)
 }
 pub(super) fn invent(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ if q["operation"]=="cognition.engineering.mechanism.invent"&&super::graph_recurrence_invention::recognizes(q)?{return super::graph_recurrence_invention::invent(q,cancel);}
  if q["operation"]=="cognition.engineering.mechanism.invent"&&super::lifecycle_invention::recognizes(q)?{return super::lifecycle_invention::invent(q,cancel);}
  let original=nonempty(q,"objective")?;let source=nonempty(q,"sourceRoot")?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let identity=invention_pin(q)?;
  let mut state=if let Some(cursor)=q.get("checkpoint"){

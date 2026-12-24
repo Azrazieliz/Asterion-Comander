@@ -578,6 +578,20 @@ public final class ControlRepositoryAcquisitionJniTest {
         }
         String out=System.getenv("CONTROL_JNI_INTERFACE_REVISION_OUTPUT");if(out==null||out.isBlank())throw new IllegalArgumentException("interface revision source output required");Files.writeString(java.nio.file.Path.of(out),outputs.toString());
     }
+    private static void retainedGraphRecurrence(ControlCognitionRuntime runtime)throws Exception{
+        String[] objectives={
+            "Create an incremental dependency graph. Each task has duration and predecessors. Derive finish as duration plus maximum of finish over predecessors with empty zero. Reject unknown predecessor references and cycles. Recompute affected tasks after updates. Preserve state between sessions.",
+            "Create an incremental dependency graph. Each assembly has expense and dependencies. Derive total as expense plus sum of total over dependencies with empty zero. Reject unknown dependency references and cycles. Recompute affected assemblies after updates. Preserve state between sessions."
+        };
+        JSONArray generated=new JSONArray();java.util.Set<String> operations=new java.util.HashSet<>();
+        for(String goal:objectives){JSONObject task=await(tasks(runtime),runtime.submitInventedMechanism(goal)),result=task.getJSONObject("result");
+            check("native-incremental-graph-source-proposed".equals(result.opt("state")),"Actual original dependency recurrence did not construct new program: "+result.opt("contract")+" "+result.opt("failedCase"));
+            check(operations.add(result.getJSONObject("contract").getString("aggregate"))&&result.getJSONArray("nativeGeneratedGraphScenarios").length()==6&&result.getJSONArray("generatedFiles").length()==4,"Distinct original operator and prospective graph scenarios not established");
+            check(!result.getBoolean("publicationAuthorized")&&!result.getBoolean("externalEffectsAuthorized"),"Graph source scope changed");generated.put(result);
+        }
+        String out=System.getenv("CONTROL_JNI_GRAPH_RECURRENCE_OUTPUT");if(out==null||out.isBlank())throw new IllegalArgumentException("original graph output required");
+        Files.writeString(java.nio.file.Path.of(out),new JSONObject().put("mechanisms",generated).toString());
+    }
     private static JSONObject featureFixture(String partition)throws Exception{
         JSONArray rows=new JSONArray();int[] v={-2,-1,1,2};
         for(int i=0;i<v.length;i++)for(int j=0;j<v.length;j++)rows.put(new JSONObject().put("groupId",partition+"-"+i+"-"+j)
@@ -1586,6 +1600,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         if("1".equals(System.getenv("CONTROL_JNI_SYSTEM_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_WORKFLOW_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_INFERRED_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_ANALYTICS_ONLY"))){completeSystemSourceWorkshop(runtime,"1".equals(System.getenv("CONTROL_JNI_SYSTEM_WORKFLOW_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_ANALYTICS_ONLY")),"1".equals(System.getenv("CONTROL_JNI_SYSTEM_INFERRED_SOURCE_ONLY")));System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","natural-language interconnected system contract and isolated Android source construction"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_OWNED_MECHANISM_ONLY"))){retainedOwnedMechanism(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","objective-driven acquisition and composition of original Control source mechanism"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_INTERFACE_REVISION_ONLY"))){reviseActualRenderedInterfaces();System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","native source revision from actual measured browser render evidence"));return;}
+        if("1".equals(System.getenv("CONTROL_JNI_GRAPH_RECURRENCE_ONLY"))){retainedGraphRecurrence(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","native original dependency-recursion synthesis and isolated graph source"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_NATIVE_FEATURE_LEARNING_ONLY"))){retainedNativeFeatureLearning(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original native typed feature learning and independent candidate assessment"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_COMPILER_FEEDBACK_ONLY"))){retainedCompilerFeedback(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original compiler-feedback-driven source adaptation"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_RESOURCE_PIPELINE_ONLY"))){retainedResourceEffectPipeline(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","native inferred concurrent resource effect pipeline source"));return;}

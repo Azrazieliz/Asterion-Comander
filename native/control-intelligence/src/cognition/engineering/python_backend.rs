@@ -156,7 +156,8 @@ struct Backend {
 fn input_key(path: &str) -> Result<String, String> {
     Ok(path
         .strip_prefix('/')
-        .filter(|v| !v.contains('/'))
+        .and_then(|v| v.split('/').next())
+        .filter(|v| !v.is_empty())
         .ok_or("E_SCOPE: constructor input parameter")?
         .replace("~1", "/")
         .replace("~0", "~"))
@@ -186,11 +187,12 @@ impl Backend {
         Ok(match op.as_str() {
             "const" => literal(&node["value"])?,
             "input" => {
-                let key = input_key(node["path"].as_str().unwrap_or(""))?;
-                self.inputs
-                    .get(&key)
-                    .cloned()
-                    .ok_or("E_SCOPE: original constructor signature does not provide an input")?
+                let path=node["path"].as_str().unwrap_or("");
+                let key = input_key(path)?;
+                let root=self.inputs.get(&key).cloned().ok_or("E_SCOPE: original constructor signature does not provide an input")?;
+                if let Some((_,tail))=path.strip_prefix('/').and_then(|v|v.split_once('/')){
+                    format!("{}get({root}, {}, None)",self.prefix,literal(&json!(format!("/{tail}")))?)
+                }else{root}
             }
             "var" => scope
                 .get(&identifier(node, "name")?)
