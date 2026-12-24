@@ -2,9 +2,9 @@
 //! New backends are separate platform lowerings, never domain-specific
 //! generators or external code models.
 use super::{analysis,digest,nonempty,required};use serde_json::{json,Value};
-pub(super) const TARGETS:&[&str]=&["rust","go","cpp","kotlin","java","python","typescript","javascript"];
+pub(super) const TARGETS:&[&str]=&["rust","go","c","cpp","kotlin","java","python","typescript","javascript"];
 pub(super) fn canonical(language:&str)->Option<&'static str>{match language.trim().to_ascii_lowercase().as_str(){
- "rust"|"rs"=>Some("rust"),"go"|"golang"=>Some("go"),"cpp"|"c++"|"cxx"=>Some("cpp"),"kotlin"|"kt"=>Some("kotlin"),
+ "c"=>Some("c"),"rust"|"rs"=>Some("rust"),"go"|"golang"=>Some("go"),"cpp"|"c++"|"cxx"=>Some("cpp"),"kotlin"|"kt"=>Some("kotlin"),
  "java"=>Some("java"),"python"|"py"=>Some("python"),"typescript"|"ts"=>Some("typescript"),"javascript"|"js"=>Some("javascript"),_=>None
 }}
 pub(super) fn emit(request:&Value)->Result<Value,String>{
@@ -15,6 +15,7 @@ pub(super) fn emit(request:&Value)->Result<Value,String>{
  let(path,source)=match language.as_str(){
   "rust"|"rs"=>("source_program.rs".into(),super::mechanism_rust::compile(p)?),
   "go"|"golang"=>("source_program.go".into(),super::mechanism_go::compile(p)?),
+  "c"=>("source_program.c".into(),super::mechanism_c::compile(p)?),
   "cpp"|"c++"|"cxx"=>("source_program.cpp".into(),super::mechanism_cpp::compile(p)?),
   "kotlin"|"kt"=>(format!("{class}.kt"),super::mechanism_kotlin::compile(p,&class)?),
   "java"=>(format!("{class}.java"),super::mechanism_java::compile(p,&class)?),

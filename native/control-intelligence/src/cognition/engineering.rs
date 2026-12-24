@@ -46,6 +46,7 @@ mod mechanism_semantic_expression;
 mod mechanism_java;
 mod mechanism_go;
 mod mechanism_cpp;
+mod mechanism_c;
 mod mechanism_kotlin;
 mod mechanism_rust;
 mod source_backends;

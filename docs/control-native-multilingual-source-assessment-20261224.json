@@ -1,10 +1,10 @@
 {
   "schema": "asterion.control.native-multilingual-assessment/1",
   "originalProgramArtifactSha256": "1f6900cb1347d33a1abc0b1d47287763fc1a5e20a8c521c958031eced4bb3756",
-  "scope": "Same native whole-project conditional synthesized from ordinary natural language, lowered through five newly implemented generic backends; compiled and executed against eight independently authored three-stage project cases per language. Runtime lowerings manually implemented. This is not arbitrary language or application qualification.",
+  "scope": "Same native whole-project conditional synthesized from ordinary natural language, lowered through six newly implemented generic backends; compiled and executed against eight independently authored three-stage project cases per language. Runtime lowerings manually implemented. This is not arbitrary language or application qualification.",
   "casesPerLanguage": 8,
-  "actualCompiledTargets": 5,
-  "actualIndependentExecutions": 40,
+  "actualCompiledTargets": 6,
+  "actualIndependentExecutions": 48,
   "results": [
     {
       "language": "go",
@@ -41,6 +41,14 @@
       "strictTypeChecking": true,
       "actualIndependentExecuted": 8,
       "independentHarnessSha256": "48e59a3ff5a4dfb0ba44591e7276869086c3a3ae7406b108b58a8e6fc3e4bd0e"
+    },
+    {
+      "language": "c",
+      "sourceSha256": "ea9c8e3d7a8572ec4fe39c06b928c318a891933cb09a8cf969ad9e3b19bd79f6",
+      "actualCompiled": true,
+      "actualIndependentExecuted": 8,
+      "compilerMode": "ISO C11 -pedantic-errors",
+      "independentHarnessSha256": "49fd70e52ae5e8a6b3f845f266409a6504572bca04dc99b123f9f9d8ec29656d"
     }
   ]
 }
