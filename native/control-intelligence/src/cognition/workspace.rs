@@ -881,6 +881,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&joint_meaning::choose(s,grant)?{return Ok(());}
             if s.pending.is_none()&&product_dialogue::choose(s)?{return Ok(()); }
             if s.pending.is_none()&&product_dialogue::example(s)?{return Ok(());}
+            if s.pending.is_none()&&integration_dialogue::report(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&integration_dialogue::run_skill(s)?{return Ok(());}
             if s.pending.is_none()&&integration_dialogue::create_skill(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&original_construction::begin(s,grant,cancel)?{return Ok(());}
@@ -2024,7 +2025,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if let Some(candidate)=s.discourse.get("originalConstructionAcquisition"){body.entry("originalConstructionAcquisition").or_insert_with(||candidate.clone());}
         // Ordinary conversation must never erase the owned project or its
         // separately acquired source history when the immediate focus changes.
-        for field in ["originalConstructionProjectCatalog","lastOriginalSourceProgram","lastIntegrationObservation","pendingIntegrationIntent"]{if let Some(candidate)=s.discourse.get(field){body.entry(field).or_insert_with(||candidate.clone());}}
+        for field in ["originalConstructionProjectCatalog","lastOriginalSourceProgram","lastIntegrationObservation","pendingIntegrationIntent","lastIntegrationSkillRun","lastEvidenceObservationKind"]{if let Some(candidate)=s.discourse.get(field){body.entry(field).or_insert_with(||candidate.clone());}}
         if let Some(confirmed)=s.discourse.get("confirmedContextualReferences"){
             body.entry("confirmedContextualReferences").or_insert_with(||confirmed.clone());
         }

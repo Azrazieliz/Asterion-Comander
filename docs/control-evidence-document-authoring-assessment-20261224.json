@@ -1,0 +1,63 @@
+{
+  "actualDocxBytes": 9819,
+  "actualDocxSha256": "b2a9571186daf620f011859a1c0083324fd0db709aebc0f5875e9733a9951db4",
+  "actualIndependentOfficeXmlValidated": true,
+  "actualNativeDocxReadback": {
+    "documentSource": {
+      "coverage": {
+        "documentCoverage": {
+          "bodyParagraphs": 36,
+          "claimsCanonicalTruth": false,
+          "omittedBodyNodes": 0,
+          "originalPackageFullyInterpreted": false,
+          "projectedPart": "word/document.xml",
+          "projectedPartSha256": "a0caefa8d4b88fd091ea1eac3bbefc2bdf381cebdd685cce7fa1d51190824457",
+          "relationshipPartsFollowed": false,
+          "scope": "main-body-supported-literal-text",
+          "selectedProjectionFullyObserved": true
+        },
+        "sourceFormat": "docx"
+      },
+      "kind": "original-document-projection",
+      "sourceRevision": "b2a9571186daf620f011859a1c0083324fd0db709aebc0f5875e9733a9951db4",
+      "sourceRoot": "acquired:b2a9571186daf620f011859a1c0083324fd0db709aebc0f5875e9733a9951db4",
+      "sourceSha256": "46614dd9be1004d397e987f8ae01527063cbbadc437ffecfba8fea0b05834dde",
+      "sourceText": "Evidence and findings\nOriginal objective: Create an evidence report comparing the observed research sources and laboratory inventory.\nThis document distinguishes observed service records and source passages from established world facts. Missing observations remain explicit.\n1 \u00b7 crawler research\nObserved request skill-fa9478e89a288ec9add7ab3cd0b5585e \u00b7 service revision 854758294d26f48d51432fad717472dc7d06db7a7772019686d33533f1ae1e10 \u00b7 payload SHA-256 bfb093a3516333076bc35376bcfccf3476ebc2ad88432d391a268002197dd016\n[S1-1] https://example.org/a\nSource: https://example.org/a\nOriginal content SHA-256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n[S1-1] Original isolated source about https://example.\n[S1-1] org/a\n[S1-2] https://example.org/b\nSource: https://example.org/b\nOriginal content SHA-256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n[S1-2] Original isolated source about https://example.\n[S1-2] org/b\n2 \u00b7 laboratory inventory\nObserved request skill-96139aab36128e0d507b065d103a9f6d \u00b7 service revision 747500ac54d84fcffab26db4c57ba1d7db532792ef5c14bb67ece8dcf4c631df \u00b7 payload SHA-256 835b4facb254f5ce8a44dc6b91d3662b6616788959131b459435c93421981071\n1 records returned.\nexample/research-candidate\napp: test-context\nauto replacement: false\nchecked at ms: 0\nerror code: \ngated: 0\ninstalled sha: \nlicense: unknown\nrepo: example/research-candidate\nupdate candidate: false\nupstream sha: \nupstream updated: \n3 \u00b7 laboratory experiments\nObserved request skill-311817000b618b26f2acc302de8befee \u00b7 service revision 0ae828650f4b53a06ecd935812dbdee41e9da3549679187f472e486bd066df03 \u00b7 payload SHA-256 9c5ead58a5ca82bac3a9ef861cce29a7b190e9c6765916bb4851a6b071de92ba\n0 records returned.\nEvidence coverage and unresolved questions\n3 service observations; 2 captured source passages with provenance; 0 explicitly missing or failed observations.\nThe source objective and evidence are retained separately. The report does not authorize actions or certify an external claim."
+    },
+    "externalEffectsAuthorized": false,
+    "originalArtifactSha256": "b2a9571186daf620f011859a1c0083324fd0db709aebc0f5875e9733a9951db4",
+    "originalPackageFullyInterpreted": false,
+    "originalSource": "acquired:b2a9571186daf620f011859a1c0083324fd0db709aebc0f5875e9733a9951db4",
+    "schema": "asterion.control.native-document-projection/1",
+    "state": "observed",
+    "worldTruthEstablished": false
+  },
+  "actualSvgXmlValidated": true,
+  "sourceReceiptDigests": [
+    "bfb093a3516333076bc35376bcfccf3476ebc2ad88432d391a268002197dd016",
+    "835b4facb254f5ce8a44dc6b91d3662b6616788959131b459435c93421981071",
+    "9c5ead58a5ca82bac3a9ef861cce29a7b190e9c6765916bb4851a6b071de92ba"
+  ],
+  "actualArtifactFiles": [
+    {
+      "filename": "evidence-report.docx",
+      "sha256": "b2a9571186daf620f011859a1c0083324fd0db709aebc0f5875e9733a9951db4"
+    },
+    {
+      "filename": "evidence-report.md",
+      "sha256": "5b5d18c5bfe89b090f67e578736f4709a49dea9bfb1aede52f2759d2f7fa64ae"
+    },
+    {
+      "filename": "evidence-map.svg",
+      "sha256": "9ba52c80679e79358f08acd9c723b3b0ab1bdc716d8e67e21c6b4a3c754ff117"
+    }
+  ],
+  "externalPublicationAuthorized": false,
+  "actualAndroidDeviceExecuted": false,
+  "scope": "Actual native authoring from three real typed service observations returned by the isolated approved research/laboratory skills; research source transport fixture. Native Asterion Files WordprocessingML encode and decode, independent package/XML validation, actual SVG graph.",
+  "limits": [
+    "Not arbitrary open-domain professional document or art creation qualification.",
+    "DOCX decoder projects supported main-body text; original archive styles, drawings and embedded parts are not fully interpreted.",
+    "No signed APK or physical Android execution."
+  ]
+}

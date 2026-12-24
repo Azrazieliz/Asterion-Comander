@@ -2911,12 +2911,21 @@ public final class ControlCognitionActivity extends Activity {
         JSONArray protocol=ControlCognitivePresentation.protocolProjectFiles(result);if(protocol!=null)return protocol;
         if("asterion.control.interaction-result/1".equals(result.opt("schema"))&&"answered".equals(result.opt("state"))){
             JSONObject answers=result.optJSONObject("answers"),meaning=result.optJSONObject("meaning");
-            if(answers==null||meaning==null||!"original-native-source-constructed".equals(answers.opt("status"))||
-                !"construct-original-native-mechanism".equals(meaning.opt("act"))||!Boolean.FALSE.equals(answers.opt("publicationAuthorized"))||
+            if(answers==null||meaning==null||!java.util.Set.of("original-native-source-constructed","original-native-document-created").contains(answers.optString("status"))||
+                !java.util.Set.of("construct-original-native-mechanism","construct-original-native-document").contains(meaning.optString("act"))||!Boolean.FALSE.equals(answers.opt("publicationAuthorized"))||
                 !Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized")))return null;
             JSONObject candidate=answers.optJSONObject("candidate");
             if(candidate==null||!meaning.optString("utteranceSource").equals(candidate.optString("sourceRoot")))return null;
             return generatedSystemFiles(candidate);
+        }
+        if("asterion.control.native-program-application/1".equals(result.opt("schema"))&&"native-program-android-source-proposed".equals(result.opt("state"))||
+            "asterion.control.native-project-dataflow/1".equals(result.opt("schema"))&&"native-source-project-dataflow-proposed".equals(result.opt("state"))){
+            if(!Boolean.TRUE.equals(result.opt("complete"))||!Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))return null;
+            return result.optJSONArray("generatedFiles");
+        }
+        if("asterion.control.source-evidence-document/1".equals(result.opt("schema"))&&"native-document-created".equals(result.opt("state"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))){
+            JSONArray artifacts=result.optJSONArray("generatedArtifacts"),files=new JSONArray();if(artifacts==null)return null;
+            try{for(int j=0;j<artifacts.length();j++){JSONObject a=new JSONObject(artifacts.getJSONObject(j).toString());a.put("path",a.getString("filename"));files.put(a);}return files;}catch(Exception invalid){return null;}
         }
         if("asterion.control.native-target-project/1".equals(result.opt("schema"))&&
             "native-target-project-source-proposed".equals(result.opt("state"))&&Boolean.TRUE.equals(result.opt("complete"))&&
@@ -3008,7 +3017,10 @@ public final class ControlCognitionActivity extends Activity {
                     JSONObject file=files.getJSONObject(i);String path=file.getString("path");
                     if(path.startsWith("/")||path.contains("\\")||!seen.add(path))throw new SecurityException("Noncanonical generated source path");
                     for(String part:path.split("/",-1))if(part.isEmpty()||part.equals(".")||part.equals("..")||!part.matches("[A-Za-z0-9_.-]+"))throw new SecurityException("Noncanonical generated source path");
-                    byte[] bytes=file.getString("source").getBytes(StandardCharsets.UTF_8);StringBuilder digest=new StringBuilder(64);
+                    byte[] bytes;if(file.opt("source") instanceof String source)bytes=source.getBytes(StandardCharsets.UTF_8);else{
+                        JSONArray binary=file.getJSONArray("bytes");if(binary.length()>4*1024*1024)throw new SecurityException("Generated artifact too large");
+                        bytes=new byte[binary.length()];for(int b=0;b<binary.length();b++){int value=binary.getInt(b);if(value<0||value>255)throw new SecurityException("Invalid generated document byte");bytes[b]=(byte)value;}}
+StringBuilder digest=new StringBuilder(64);
                     for(byte b:java.security.MessageDigest.getInstance("SHA-256").digest(bytes))digest.append(String.format(Locale.ROOT,"%02x",b&255));
                     if(!digest.toString().equals(file.getString("sha256")))throw new SecurityException("Generated source bytes changed");
                     java.util.zip.ZipEntry entry=new java.util.zip.ZipEntry(path);entry.setTime(0L);zip.putNextEntry(entry);zip.write(bytes);zip.closeEntry();

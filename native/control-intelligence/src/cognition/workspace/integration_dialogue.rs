@@ -4,9 +4,9 @@ use super::*;
 const PENDING:&str="pendingIntegrationIntent";
 pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
  s.discourse[PENDING]["body"]["sourceRoot"].as_str().into_iter()
-  .chain(s.discourse["lastIntegrationObservation"]["sourceRoot"].as_str()).chain(s.discourse["lastIntegrationObservation"]["originalSource"].as_str())
+  .chain(s.discourse["lastIntegrationObservation"]["sourceRoot"].as_str()).chain(s.discourse["lastIntegrationObservation"]["originalSource"].as_str()).chain(s.discourse["lastIntegrationSkillRun"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str))
 }
-pub(super) fn clear(s:&mut Interaction){if let Some(row)=s.discourse.as_object_mut(){row.remove(PENDING);row.remove("lastIntegrationObservation");}}
+pub(super) fn clear(s:&mut Interaction){if let Some(row)=s.discourse.as_object_mut(){row.remove(PENDING);row.remove("lastIntegrationObservation");row.remove("lastIntegrationSkillRun");row.remove("lastEvidenceObservationKind");}}
 fn catalog_ready(s:&Interaction)->bool{s.integration_catalog["schema"]=="asterion.control.integration-catalog/1"&&s.integration_catalog["externalEffectsAuthorized"]==false}
 pub(super) fn choose(s:&mut Interaction)->Result<bool,String>{
  let text=s.text.trim().trim_end_matches(['.','!']).to_ascii_lowercase();
@@ -114,4 +114,19 @@ pub(super) fn run_skill(s:&mut Interaction)->Result<bool,String>{
  s.meaning=json!({"act":"invoke","arguments":plan,"composition":"source-typed-skill-invocation/1","utteranceSource":s.source,"hostAuthorityGranted":false});
  s.plan=plan;s.phase="awaiting-action".into();s.blocker=Value::Null;s.answers=json!({"status":"integration-skill-run-requested","externalEffectsAuthorized":false});
  Ok(true)
+}
+
+pub(super) fn report(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ let lower=s.text.trim_start().to_ascii_lowercase();
+ if !["create a report","write a report","generate a report","make a report","create a document","generate a document","visualize the evidence"].iter().any(|prefix|lower.starts_with(prefix)){return Ok(false);}
+ let receipts=if s.discourse["lastEvidenceObservationKind"]=="skill"{s.discourse["lastIntegrationSkillRun"]["run"]["observations"].as_array().cloned().unwrap_or_default()}
+  else{s.discourse["lastIntegrationObservation"].get("receipt").cloned().map(|r|vec![r]).unwrap_or_default()};
+ if receipts.is_empty(){return Ok(false);}
+ let mut report=super::super::integration_report::create(&json!({"objective":s.text,"observations":receipts,"grant":{"memoryBytes":grant["memoryBytes"],"work":grant["work"].as_u64().unwrap_or(20000)}}),cancel)?;
+ report["sourceRoot"]=json!(s.source);
+ s.meaning=json!({"act":"construct-original-native-document","composition":"source-evidence-document/1","utteranceSource":s.source,"operandSources":roots(s).collect::<Vec<_>>(),"externalEffectsAuthorized":false});
+ s.answers=json!({"status":"original-native-document-created","candidate":report,"externalEffectsAuthorized":false,"publicationAuthorized":false});
+ s.responses.push(json!({"text":"I created an editable Word document, Markdown report and visual evidence map from the actual retained source observations. The document preserves provenance, missing evidence and source attribution. No publication was authorized."}));
+ s.phase="done".into();s.blocker=Value::Null;s.pending=None;
+ experience(s,"integration.source-evidence-document",1,Some(true),Value::Null);Ok(true)
 }

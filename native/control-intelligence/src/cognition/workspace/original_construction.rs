@@ -92,8 +92,9 @@ fn application(s:&mut Interaction,catalog:&Value,grant:&Value,cancel:&AtomicBool
  };
  if prior["complete"]!=true||!prior["program"].is_object(){return Ok(false);}
  if !prior["prospectiveEvaluation"].is_array(){return Ok(false);}
- let result=crate::cognition::engineering::execute_cancelable(&json!({"operation":"cognition.engineering.program.application","candidate":prior,
+ let mut result=crate::cognition::engineering::execute_cancelable(&json!({"operation":"cognition.engineering.program.application","candidate":prior,
     "programDigest":digest("control.target-source-program",&prior["program"])?,"grant":grant}),cancel)?;
+ result["sourceRoot"]=json!(s.source);
  s.meaning=json!({"act":"construct-original-native-mechanism","composition":"compile-original-native-program-application","utteranceSource":s.source,"originalProgramSource":prior["sourceRoot"]});
  let source_ready=result["state"]=="native-program-android-source-proposed"&&result["complete"]==true;
  s.answers=json!({"status":if source_ready{"original-native-source-constructed"}else{"original-native-construction-unresolved"},"candidate":result,"publicationAuthorized":false,"externalEffectsAuthorized":false,"objectiveComplete":false});

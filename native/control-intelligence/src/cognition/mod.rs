@@ -30,6 +30,7 @@ use serde_json::{json, Value};
 use std::sync::atomic::AtomicBool;
 
 pub(crate) mod integration;
+mod integration_report;
 pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let op=request["operation"].as_str().ok_or("E_TYPE: cognitive operation")?;
     if op=="cognition.inspect"{
@@ -85,6 +86,8 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.integration.plan"{return integration::execute(request,cancel);}
     if op=="cognition.integration.observe"{return integration::observe(request,cancel);}
     if op=="cognition.integration.catalog.compose"{return integration::compose_catalog(request);}
+    if op=="cognition.integration.report"{return integration_report::create(request,cancel);}
+    if op=="cognition.integration.document.read"{return integration_report::read_document(request,cancel);}
     if op=="cognition.integration.skill.create"{return integration::create_skill(request,cancel);}
     if op=="cognition.interact"{return workspace::execute_cancelable(request,cancel);}
     Err(format!("E_UNSUPPORTED: native cognitive operation {op}"))

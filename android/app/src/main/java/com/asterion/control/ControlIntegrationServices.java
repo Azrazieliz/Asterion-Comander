@@ -166,7 +166,7 @@ final class ControlIntegrationServices {
             .put("objectiveComplete",false).put("answers",new JSONObject().put("status","integration-skill-draft-created").put("actualSkillStudioDraft",draft).put("externalEffectsAuthorized",false))
             .put("answer","Created a reusable workflow draft in Skill Studio: "+draft.getString("id")+". It has "+plan.getJSONObject("workflow").getJSONArray("steps").length()+" executable source-bound steps. The exact version must be approved before running.");
     }
-    static JSONObject runSkill(Context app,JSONObject owner,JSONObject result)throws Exception{
+    static JSONObject runSkill(Context app,ControlCognitiveStore store,JSONObject owner,JSONObject result,ControlNativeCognition.Kernel invoke)throws Exception{
         JSONObject plan=result.getJSONObject("plan");
         String text=owner.optString("text","").toLowerCase(Locale.ROOT).trim();
         if(!(text.startsWith("run integration skill ")||text.startsWith("execute integration skill "))||!"integration-skill-run".equals(plan.opt("kind")))throw new SecurityException("explicit_integration_skill_execution_required");
@@ -180,19 +180,22 @@ final class ControlIntegrationServices {
             .put("approval_ms",current.getLong("approved_ms")).put("request_id",plan.getString("request_id")).put("inputs",plan.getJSONObject("inputs")));
         if(!"asterion.control.integration-skill-run/1".equals(executed.opt("schema"))||!id.equals(executed.opt("skillId"))||!current.getString("sha256").equals(executed.opt("revision"))||!plan.getString("request_id").equals(executed.opt("requestId")))throw new SecurityException("exact_integration_skill_run_receipt_required");
         JSONArray observations=executed.getJSONArray("observations");StringBuilder answer=new StringBuilder("Skill ").append(id).append(": ").append(executed.optString("state")).append(". Actual observations: ").append(observations.length());
-        for(int i=0;i<observations.length();i++)answer.append("\n").append(describe(observations.getJSONObject(i).getJSONObject("observation")));
+        JSONArray sourceDependencies=new JSONArray();JSONObject definition=current.getJSONObject("definition").getJSONObject("workflow");
+        JSONArray steps=definition.getJSONArray("steps");
+        for(int i=0;i<observations.length();i++){JSONObject wrapped=observations.getJSONObject(i),receipt=wrapped.getJSONObject("observation"),step=null;
+            for(int j=0;j<steps.length();j++)if(steps.getJSONObject(j).getString("id").equals(wrapped.opt("step")))step=steps.getJSONObject(j);
+            if(step==null||!step.getString("capability").equals(receipt.opt("capability"))||!step.getString("revision").equals(receipt.opt("revision"))||!ControlReviewedEvidence.sha(receipt.getString("payloadJson")).equals(receipt.opt("payloadSha256")))
+                throw new SecurityException("skill_step_observation_identity_changed");
+            JSONObject binding=new JSONObject().put("capability",receipt.getString("capability")).put("revision",receipt.getString("revision")).put("access",receipt.getString("access"))
+                .put("request_id",receipt.getString("requestId")).put("originalSource",plan.getString("originalSource")).put("originalObjective",owner.getString("text"));
+            JSONObject admitted=admit(app,store,owner,result,invoke,binding,receipt);if(admitted.has("sourceRoot"))sourceDependencies.put(admitted.getString("sourceRoot"));
+            answer.append("\n").append(describe(receipt));}
+        JSONObject context=result.optJSONObject("context");if(context!=null){JSONObject discourse=context.optJSONObject("discourse");if(discourse==null)context.put("discourse",discourse=new JSONObject());
+            discourse.put("lastEvidenceObservationKind","skill").put("lastIntegrationSkillRun",new JSONObject().put("sourceDependencies",sourceDependencies).put("run",executed));}
         return result.put("state","answered").put("phase","done").put("blocker",JSONObject.NULL).put("blocked",false).put("objectiveComplete",false)
             .put("answers",new JSONObject().put("status","integration-skill-run-observed").put("actualSkillRun",executed).put("externalEffectsAuthorized",false)).put("answer",answer.toString());
     }
-    static JSONObject finish(Context app,ControlCognitiveStore store,JSONObject owner,JSONObject result,ControlNativeCognition.Kernel invoke)throws Exception{
-        JSONObject plan=result.getJSONObject("plan");
-        String user=owner.optString("text","").trim().toLowerCase(Locale.ROOT).replaceAll("[.!]$","");
-        if(!user.equals("confirm integration")&&!user.matches("integration [1-9][0-9]*"))throw new SecurityException("explicit_integration_selection_required");
-        if(!"integration-read".equals(plan.opt("kind"))||!plan.optString("originalSource").matches("(utterance|transient):[0-9a-f]{64}"))
-            throw new SecurityException("source_bound_integration_plan_required");
-        JSONObject current=catalog(app,true);
-        if(!current.getString("catalogRevision").equals(plan.optString("catalogRevision")))throw new SecurityException("live_integration_catalog_changed");
-        JSONObject receipt=read(app,current,plan);
+    private static JSONObject admit(Context app,ControlCognitiveStore store,JSONObject owner,JSONObject result,ControlNativeCognition.Kernel invoke,JSONObject plan,JSONObject receipt)throws Exception{
         JSONObject context=result.optJSONObject("context");
         JSONObject admitted=new JSONObject().put("state","source-context-unavailable");
         if(context!=null){
@@ -209,10 +212,22 @@ final class ControlIntegrationServices {
                 boolean found=false;for(int i=0;i<dependencies.length();i++)if(sourceRoot.equals(dependencies.optString(i)))found=true;if(!found)dependencies.put(sourceRoot);
             }
             JSONObject discourse=context.optJSONObject("discourse");if(discourse==null)context.put("discourse",discourse=new JSONObject());
-            discourse.remove("pendingIntegrationIntent");discourse.put("lastIntegrationObservation",new JSONObject()
+            discourse.remove("pendingIntegrationIntent");discourse.put("lastEvidenceObservationKind","single");discourse.put("lastIntegrationObservation",new JSONObject()
                 .put("sourceRoot",sourceRoot).put("originalSource",plan.getString("originalSource")).put("sourceObjective",plan.getString("originalObjective")).put("receipt",receipt)
                 .put("conversation",conversation).put("project",project));
         }
+        return admitted;
+    }
+    static JSONObject finish(Context app,ControlCognitiveStore store,JSONObject owner,JSONObject result,ControlNativeCognition.Kernel invoke)throws Exception{
+        JSONObject plan=result.getJSONObject("plan");
+        String user=owner.optString("text","").trim().toLowerCase(Locale.ROOT).replaceAll("[.!]$","");
+        if(!user.equals("confirm integration")&&!user.matches("integration [1-9][0-9]*"))throw new SecurityException("explicit_integration_selection_required");
+        if(!"integration-read".equals(plan.opt("kind"))||!plan.optString("originalSource").matches("(utterance|transient):[0-9a-f]{64}"))
+            throw new SecurityException("source_bound_integration_plan_required");
+        JSONObject current=catalog(app,true);
+        if(!current.getString("catalogRevision").equals(plan.optString("catalogRevision")))throw new SecurityException("live_integration_catalog_changed");
+        JSONObject receipt=read(app,current,plan);
+        JSONObject admitted=admit(app,store,owner,result,invoke,plan,receipt);
         return result.put("state","answered").put("phase","done").put("blocked",false).put("blockKind",JSONObject.NULL).put("blocker",JSONObject.NULL)
             .put("objectiveComplete",false).put("answers",new JSONObject().put("status","integration-observation").put("observed",receipt).put("nativeObservationAdmission",new JSONObject().put("state",admitted.optString("state")).put("addedSourceAttributedFacts",admitted.optInt("addedSourceAttributedFacts")))
                 .put("externalEffectsAuthorized",false)).put("answer",describe(receipt));
