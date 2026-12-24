@@ -217,6 +217,9 @@ pub(crate) fn observations(value: &Value, fit_only: bool) -> Result<Vec<Observat
     Ok(rows)
 }
 
+/// The native conversational runner may invoke only closed, pure owned programs.
+pub(crate) fn validate_owned_execution(program:&Value)->Result<(),String>{analysis::pure_closed(program)}
+
 pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     let operation = request["operation"].as_str().unwrap_or("");
     match operation {

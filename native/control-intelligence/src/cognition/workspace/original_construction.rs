@@ -102,10 +102,49 @@ fn application(s:&mut Interaction,catalog:&Value,grant:&Value,cancel:&AtomicBool
  s.phase="done".into();s.blocker=Value::Null;s.pending=None;
  experience(s,"engineering.original-program-application",1,Some(source_ready),Value::Null);Ok(true)
 }
+/// Execute the exact previously constructed project with new user-supplied
+/// typed input. This is native resumable computation, not a shell launch,
+/// publication, external action or replay of a prospective example.
+fn run_owned(s:&mut Interaction,catalog:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ let original=s.text.trim();let lower=original.to_ascii_lowercase();let Some(rest)=lower.strip_prefix("run ").or_else(||lower.strip_prefix("execute ")).or_else(||lower.strip_prefix("calculate using "))else{return Ok(false);};
+ let Some(at)=rest.find(" with ")else{return Ok(false);};let reference=rest[..at].trim().strip_prefix("the ").unwrap_or(rest[..at].trim());
+ let raw=&original[lower.len()-rest.len()+at+6..];let input:Value=match serde_json::from_str(raw.trim()){Ok(v)=>v,Err(_)=>return Ok(false)};
+ let prior=if matches!(reference,"last project"|"latest project"|"current project"|"this project"|"it"){
+  let Some(record)=s.discourse.get(LAST_PROGRAM)else{return Ok(false);};if record["digest"]!=digest("control.conversation.last-source-program",&record["body"])?{return Err("E_EVIDENCE: last source program changed".into());}&record["body"]
+ }else{let rows=catalog.as_array().into_iter().flatten().filter(|r|r["label"]==reference||r["aliases"].as_array().is_some_and(|a|a.iter().any(|v|v==reference))).collect::<Vec<_>>();let [row]=rows.as_slice()else{return Ok(false);}; &row["candidate"]};
+ if cancel.load(std::sync::atomic::Ordering::Acquire){return Err("E_CANCELLED: native project execution".into());}
+ if prior["complete"]!=true||!prior["program"].is_object()||!prior["prospectiveEvaluation"].is_array(){return Ok(false);}
+ crate::cognition::engineering::validate_owned_execution(&prior["program"])?;
+ let source=prior["sourceRoot"].clone();let program=prior["program"].clone();let pd=digest("control.target-source-program",&program)?;let input_pin=digest("control.conversation.execution-input",&input)?;
+ let checkpoint=crate::cognition::continuation::start(&program,&input)?;
+ s.meaning=json!({"act":"run-owned-native-program","composition":"exact-retained-program-execution/1","utteranceSource":s.source,"originalProgramSource":source,"programDigest":pd,"inputDigest":input_pin});
+ s.answers=json!({"status":"owned-program-running","schema":"asterion.control.owned-program-execution/1","programSource":source,"programDigest":pd,"inputDigest":input_pin,"newOriginalInput":input,"sourceProjectReference":reference,"externalEffectsAuthorized":false,"publicationAuthorized":false});
+ s.pending=Some(checkpoint);s.blocker=Value::Null;s.phase="original-native-program-execution".into();s.responses.clear();s.response_meanings.clear();s.response_index=0;Ok(true)
+}
+pub(super) fn advance_run(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
+ let held=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+ let Some(available)=memory.checked_sub(held).filter(|v|*v>0)else{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(());};
+ let cp=s.pending.as_ref().ok_or("E_CONTINUATION: owned program execution checkpoint absent")?;
+ let work=grant["work"].as_u64().unwrap_or(10000);let child=crate::cognition::continuation::resume(cp,&json!({"steps":work.max(1),"memoryBytes":available}),cancel)?;
+ let used=child["receipt"]["stepsThisGrant"].as_u64().ok_or("E_EVIDENCE: owned program execution work receipt")?;if used>work.max(1){return Err("E_RESOURCE: native execution exceeded grant".into());}
+ experience(s,"engineering.owned-project-actual-execution",used,match child["state"].as_str(){Some("completed")=>Some(true),Some("blocked")=>Some(false),_=>None},child["blocker"].clone());
+ match child["state"].as_str(){
+  Some("suspended")=>{s.pending=Some(child["checkpoint"].clone());s.blocker=child["blocker"].clone();crate::cognition::engineering::include_parent_memory(&mut s.blocker,held);},
+  Some("completed")=>{
+   s.answers["status"]=json!("owned-program-executed");s.answers["actualResult"]=child["result"].clone();s.answers["nativeExecutionReceipt"]=child["receipt"].clone();s.answers["actualExecutionEstablished"]=json!(true);
+   let result=serde_json::to_string(&child["result"]).map_err(|e|e.to_string())?;let display=if result.chars().count()>12000{let shortened=result.chars().take(12000).collect::<String>();format!("{shortened}… (Full native result retained in the execution receipt.)")}else{result};
+   s.responses.push(json!({"text":format!("I ran the exact retained project on your new input. Result: {display}")}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;
+  },
+  Some("blocked")=>{s.answers["status"]=json!("owned-program-execution-unresolved");s.answers["nativeExecutionReceipt"]=child["receipt"].clone();s.answers["executionBlocker"]=child["blocker"].clone();s.answers["actualExecutionEstablished"]=json!(false);s.responses.push(json!({"text":"The exact retained program could not complete on that input. Its execution blocker is retained; no result was invented."}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;},
+  _=>return Err("E_INVARIANT: owned program computation state".into())
+ }Ok(())
+}
+
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
     if cancel.load(std::sync::atomic::Ordering::Acquire)||!s.objective_analysis_authorized||!s.meaning.is_null()||
         !s.source.strip_prefix("utterance:").or_else(||s.source.strip_prefix("transient:")).is_some_and(|id|id.len()==64&&id.bytes().all(|c|c.is_ascii_hexdigit())){return Ok(false);}
     let catalog=projects(s)?;
+    if run_owned(s,&catalog,cancel)?{return Ok(true);}
     if application(s,&catalog,grant,cancel)?{return Ok(true);}
     if retarget(s,&catalog,cancel)?{return Ok(true);}
     let record=&s.discourse[ACQUISITION];

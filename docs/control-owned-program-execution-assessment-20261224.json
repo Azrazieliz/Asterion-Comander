@@ -1,0 +1,178 @@
+{
+  "schema": "asterion.control.owned-program-conversational-execution-assessment/1",
+  "scope": "Actual earlier native independently constructed and interconnected programs retained from normal conversation. Four new independently calculated inputs and desired outputs, native continuation under constrained grants, and actual production Chat presentation. No replay of prospective examples.",
+  "cases": [
+    {
+      "query": "Run the third project with {\"problem\": {\"source\": {\"problem\": {\"stage1\": {\"local\": 38, \"dependencyValues\": [29, 4]}, \"stage2\": {\"local\": 0, \"dependencyValues\": [37, -1]}, \"stage3\": {\"local\": 0, \"dependencyValues\": [1, 28]}}}, \"target\": {\"problem\": {\"stage1\": {\"local\": 8888, \"dependencyValues\": [62, -31]}, \"stage2\": {\"local\": 0, \"dependencyValues\": [4, -2]}, \"stage3\": {\"local\": 0, \"dependencyValues\": [31, 5]}}}}}",
+      "state": "answered",
+      "answer": "I ran the exact retained project on your new input. Result: {\"downstream\":{\"stage1\":141,\"stage2\":143,\"stage3\":179},\"upstream\":{\"stage1\":71,\"stage2\":108,\"stage3\":79}}",
+      "status": "owned-program-executed",
+      "continuations": 9,
+      "expected": {
+        "upstream": {
+          "stage1": 71,
+          "stage2": 108,
+          "stage3": 79
+        },
+        "downstream": {
+          "stage1": 141,
+          "stage2": 143,
+          "stage3": 179
+        }
+      },
+      "actual": {
+        "downstream": {
+          "stage1": 141,
+          "stage2": 143,
+          "stage3": 179
+        },
+        "upstream": {
+          "stage1": 71,
+          "stage2": 108,
+          "stage3": 79
+        }
+      },
+      "receipt": {
+        "independentProof": false,
+        "inputDigest": "54d492432440dac53e2e28d9cfcd94ade603a15cea9ca6eff7d96e21fb29e915",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 1276,
+        "remainingFrames": 0,
+        "revision": 9,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "d820e5c81e149d459cca9026c3c478c584ea72629ab1a8c279f9e0743af211b2",
+        "stepsThisGrant": 35,
+        "totalNativeWork": 15265,
+        "totalSteps": 411,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "actualProductionJavaPresentation": true,
+      "receiptSha256": "3a5edaa86b7cf9ba7d06f6fa85843036c24ad914b60c938f6eb8538adbfaa6a4"
+    },
+    {
+      "query": "Execute the first project with {\"problem\": {\"stage1\": {\"local\": 38, \"dependencyValues\": [29, 4]}, \"stage2\": {\"local\": 0, \"dependencyValues\": [37, -1]}, \"stage3\": {\"local\": 0, \"dependencyValues\": [1, 28]}}}",
+      "state": "answered",
+      "answer": "I ran the exact retained project on your new input. Result: {\"stage1\":71,\"stage2\":108,\"stage3\":79}",
+      "status": "owned-program-executed",
+      "continuations": 4,
+      "expected": {
+        "stage1": 71,
+        "stage2": 108,
+        "stage3": 79
+      },
+      "actual": {
+        "stage1": 71,
+        "stage2": 108,
+        "stage3": 79
+      },
+      "receipt": {
+        "independentProof": false,
+        "inputDigest": "9a8e94f80fa424243eea8d497f70d526c0a50cf0dcbf01f8226adf235ed2b528",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 460,
+        "remainingFrames": 0,
+        "revision": 4,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "a79e58b6f9e1f256fd5bb38be687fb99695d05a8224277b079a5010f35661471",
+        "stepsThisGrant": 29,
+        "totalNativeWork": 4019,
+        "totalSteps": 170,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "actualProductionJavaPresentation": true,
+      "receiptSha256": "295203ed2e98f2b6ab3d9ec8ab5716ad203a0fcc9b9fa75ba3b3f575e3abd374"
+    },
+    {
+      "query": "Run the third project with {\"problem\": {\"source\": {\"problem\": {\"stage1\": {\"local\": -10, \"dependencyValues\": [-19, 4]}, \"stage2\": {\"local\": 0, \"dependencyValues\": [-11, -1]}, \"stage3\": {\"local\": 0, \"dependencyValues\": [1, -20]}}}, \"target\": {\"problem\": {\"stage1\": {\"local\": 8888, \"dependencyValues\": [-34, 17]}, \"stage2\": {\"local\": 0, \"dependencyValues\": [4, -2]}, \"stage3\": {\"local\": 0, \"dependencyValues\": [-17, 5]}}}}}",
+      "state": "answered",
+      "answer": "I ran the exact retained project on your new input. Result: {\"downstream\":{\"stage1\":10,\"stage2\":12,\"stage3\":0},\"upstream\":{\"stage1\":-25,\"stage2\":-26,\"stage3\":-7}}",
+      "status": "owned-program-executed",
+      "continuations": 9,
+      "expected": {
+        "upstream": {
+          "stage1": -25,
+          "stage2": -26,
+          "stage3": -7
+        },
+        "downstream": {
+          "stage1": 10,
+          "stage2": 12,
+          "stage3": 0
+        }
+      },
+      "actual": {
+        "downstream": {
+          "stage1": 10,
+          "stage2": 12,
+          "stage3": 0
+        },
+        "upstream": {
+          "stage1": -25,
+          "stage2": -26,
+          "stage3": -7
+        }
+      },
+      "receipt": {
+        "independentProof": false,
+        "inputDigest": "884b4c9423ccc0baaf2b7ea2b9bb25d5bd070fc0d5ffbfdf0691e19b8de4309b",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 1276,
+        "remainingFrames": 0,
+        "revision": 9,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "d820e5c81e149d459cca9026c3c478c584ea72629ab1a8c279f9e0743af211b2",
+        "stepsThisGrant": 35,
+        "totalNativeWork": 15265,
+        "totalSteps": 411,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "actualProductionJavaPresentation": true,
+      "receiptSha256": "ac136d26320698740be25e5b34e80a59784a6b4611a77b7b1a8500e43ebe1aec"
+    },
+    {
+      "query": "Execute the first project with {\"problem\": {\"stage1\": {\"local\": -10, \"dependencyValues\": [-19, 4]}, \"stage2\": {\"local\": 0, \"dependencyValues\": [-11, -1]}, \"stage3\": {\"local\": 0, \"dependencyValues\": [1, -20]}}}",
+      "state": "answered",
+      "answer": "I ran the exact retained project on your new input. Result: {\"stage1\":-25,\"stage2\":-26,\"stage3\":-7}",
+      "status": "owned-program-executed",
+      "continuations": 4,
+      "expected": {
+        "stage1": -25,
+        "stage2": -26,
+        "stage3": -7
+      },
+      "actual": {
+        "stage1": -25,
+        "stage2": -26,
+        "stage3": -7
+      },
+      "receipt": {
+        "independentProof": false,
+        "inputDigest": "8651b8e0f415c119f6dda56bc265218a8f2812936d2c804909d522c4a59ab804",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 460,
+        "remainingFrames": 0,
+        "revision": 4,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "a79e58b6f9e1f256fd5bb38be687fb99695d05a8224277b079a5010f35661471",
+        "stepsThisGrant": 29,
+        "totalNativeWork": 4020,
+        "totalSteps": 170,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "actualProductionJavaPresentation": true,
+      "receiptSha256": "b744f6cf754c8679eb14cd6206a5a35e4b9758723452a1edf2f3c2e172e7f3bd"
+    }
+  ],
+  "androidJavaSourcesCompiled": 240,
+  "limitations": [
+    "Explicit typed JSON inputs rather than arbitrary prose input inference.",
+    "Closed native programs only, no ambient external effects, shell execution, or deployment.",
+    "Prior programs independently synthesized within current native production vocabulary, not unrestricted software invention.",
+    "No physical handset execution."
+  ],
+  "externalEffectsAuthorized": false
+}

@@ -503,6 +503,15 @@ public final class ControlCognitivePresentation {
             String proposal=reviewableProposal(result,answers);
             if(proposal!=null)return new Reply(proposal,"completed");
             message="I couldn’t match the proposed details to the signed action. Nothing was submitted. Ask for the action again.";
+        }else if("owned-program-executed".equals(status)||"owned-program-execution-unresolved".equals(status)){
+            JSONObject meaning=result.optJSONObject("meaning"),receipt=answers==null?null:answers.optJSONObject("nativeExecutionReceipt"),grounding=result.optJSONObject("grounding");
+            boolean complete="owned-program-executed".equals(status);
+            if(meaning!=null&&receipt!=null&&grounding!=null&&"run-owned-native-program".equals(meaning.opt("act"))&&"exact-retained-program-execution/1".equals(meaning.opt("composition"))&&
+                "asterion.control.owned-program-execution/1".equals(answers.opt("schema"))&&meaning.optString("originalProgramSource").equals(answers.optString("programSource"))&&
+                meaning.optString("programDigest").equals(answers.optString("programDigest"))&&meaning.optString("inputDigest").equals(answers.optString("inputDigest"))&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))&&
+                Boolean.FALSE.equals(answers.opt("publicationAuthorized"))&&Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))&&Boolean.valueOf(complete).equals(answers.opt("actualExecutionEstablished"))&&
+                "answered".equals(result.opt("state"))&&(!complete||answers.has("actualResult"))&&result.opt("answer") instanceof String text&&!text.isBlank())return new Reply(inertAnswer(text),"completed");
+            message="The exact native project execution receipt could not be verified.";
         }else if("original-native-source-constructed".equals(status)||"original-native-construction-unresolved".equals(status)){
             JSONObject meaning=result.optJSONObject("meaning"),candidate=answers==null?null:answers.optJSONObject("candidate");
             if(meaning!=null&&"construct-original-native-mechanism".equals(meaning.opt("act"))&&
