@@ -16,6 +16,7 @@ pub mod planning;
 pub mod workspace;
 pub mod vision;
 pub mod vision_narrative;
+mod vision_proposals;
 pub mod context_reference;
 pub mod context_copy_edit;
 
@@ -38,6 +39,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.vision.source_analogues"{return vision_narrative::analogue_query(request,cancel);}
     if op=="cognition.vision.concept_hypotheses"{return vision_narrative::concept_query(request,cancel);}
     if op=="cognition.vision.region_hypotheses"{return vision_narrative::region_query(request,cancel);}
+    if op=="cognition.vision.propose_regions"{return vision_proposals::query(request,cancel);}
     if op.starts_with("cognition.vision."){return vision::execute_cancelable(request,cancel);}
     if op=="cognition.language.context_reference"{return context_reference::execute_cancelable(request,cancel);}
     if op=="cognition.language.context_copy_edit"{return context_copy_edit::execute_cancelable(request,cancel);}

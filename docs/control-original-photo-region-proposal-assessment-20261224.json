@@ -1,0 +1,284 @@
+{
+  "actualHeldEvidenceSha256": "ab0060c1c4d5396db120dad54a5f28f22d8dc39014638a9b37d9b94983a760da",
+  "actualHeldProfiles": [
+    {
+      "budgets": [
+        {
+          "budget": 32,
+          "meanBestIou": 0.3184184798139998,
+          "recall30": 216,
+          "recall50": 84,
+          "recall70": 17,
+          "targets": 422
+        },
+        {
+          "budget": 64,
+          "meanBestIou": 0.36572167114767,
+          "recall30": 274,
+          "recall50": 92,
+          "recall70": 19,
+          "targets": 422
+        },
+        {
+          "budget": 128,
+          "meanBestIou": 0.4202911617840263,
+          "recall30": 324,
+          "recall50": 136,
+          "recall70": 23,
+          "targets": 422
+        }
+      ],
+      "weight": 0.0
+    },
+    {
+      "budgets": [
+        {
+          "budget": 32,
+          "meanBestIou": 0.33991734538630736,
+          "recall30": 229,
+          "recall50": 95,
+          "recall70": 33,
+          "targets": 422
+        },
+        {
+          "budget": 64,
+          "meanBestIou": 0.4025345448097049,
+          "recall30": 289,
+          "recall50": 136,
+          "recall70": 45,
+          "targets": 422
+        },
+        {
+          "budget": 128,
+          "meanBestIou": 0.46584469612727475,
+          "recall30": 328,
+          "recall50": 194,
+          "recall70": 64,
+          "targets": 422
+        }
+      ],
+      "weight": 0.75
+    }
+  ],
+  "androidDeviceExecuted": false,
+  "annotationBoxesNotProvidedToNative": true,
+  "externalModel": false,
+  "generalVisualQualified": false,
+  "manifest": {
+    "externalModel": false,
+    "originalAnnotationSha256": {
+      "test-annotations-vrd.csv": "418a1e22a6da1fd2fdcffb53cb92fdc796cc41d7ca0c3311cfd298f1639c9ef6",
+      "test-images-with-rotation.csv": "de55c6b8cbda32a79f4a20f28572d54e9c49d527a4006725675764074a51a36d"
+    },
+    "originalAttributionSha256": "5d96d51fd0e208ee0d5dabd82dd3a6620bc3c002acb6064a288ed0d302195c94",
+    "originalImagesDisjoint": true,
+    "partitions": {
+      "held": {
+        "images": 102,
+        "sha256": "fb1b99937cee54b7568aa1bbddd672f8734aae4c8cc0a68896b6ee6c12bc3908",
+        "uniqueBoxes": 422
+      },
+      "selection": {
+        "images": 124,
+        "sha256": "591b4e4a30a0e3db1f18008733640c7f2902dc0bd677963e6f73834947f052be",
+        "uniqueBoxes": 566
+      }
+    },
+    "presentationBudgets": [
+      32,
+      64,
+      128
+    ],
+    "previouslyUsedPhotoLabelsForDifferentRankingTask": true,
+    "priorOriginalPhotoReceiptSha256": "aa1b21da00b0bdffe074218b97cb043e11706c0e29dbcf230bea3ddb442905fe",
+    "profileGrid": [
+      0.0,
+      0.25,
+      0.5,
+      0.75,
+      1.0
+    ],
+    "proposalAlgorithmNeverTunedOnHeldBoxes": true,
+    "schema": "asterion.control.original-photo-region-proposal-split/1",
+    "sourceImageCount": 226,
+    "sourceRasterDecode": "PIL RGB bilinear resize 96x96",
+    "uniqueAnnotatedBoxes": 988
+  },
+  "objectClassRecognitionEvaluated": false,
+  "schema": "asterion.control.original-photo-region-proposal-assessment/1",
+  "selectionFrozen": {
+    "heldParametersUpdated": false,
+    "selectedWeight": 0.75,
+    "selectionAssessmentSha256": "929033223e5c89fe779f455c11deea7b52f9bde0b7124ad072485dbd29787b26",
+    "selectionCriteria": "sum of box recall counts at IoU .50 and .70 across fixed presentation budgets; mean best IoU tie; smaller visual weight final tie"
+  },
+  "actualNativeIdentity": true,
+  "testedSourceRevision": "3c3503b8dd08c82c1dd7b227f460c93883aca2a5",
+  "testedSourceTree": "bcd0f3a1adf8df9941fec08be9ab5398cd890f7f",
+  "actualKernelSha256": "ab4287b637dce5c4bffb0f167b4e5f8b1f3473e426687df671ca2c2d7b6b04b8",
+  "actualJniLibrarySha256": "79cfe6413856fd2297f72014f8190e1f5b6abb9468758406941d05c94231a70d",
+  "actualIdentityEvidenceSha256": "7d94e2d93ef6ee4f38c3228b67069aaeef2b3384d152accdd10bf4484fb96c58",
+  "actualNativeFocusedTestsPassed": 1,
+  "actualSelectionProfiles": [
+    {
+      "budgets": [
+        {
+          "budget": 32,
+          "meanBestIou": 0.2945399692384475,
+          "recall30": 250,
+          "recall50": 103,
+          "recall70": 32,
+          "targets": 566
+        },
+        {
+          "budget": 64,
+          "meanBestIou": 0.3480575140225973,
+          "recall30": 333,
+          "recall50": 116,
+          "recall70": 32,
+          "targets": 566
+        },
+        {
+          "budget": 128,
+          "meanBestIou": 0.4033616728310853,
+          "recall30": 411,
+          "recall50": 174,
+          "recall70": 35,
+          "targets": 566
+        }
+      ],
+      "weight": 0.0
+    },
+    {
+      "budgets": [
+        {
+          "budget": 32,
+          "meanBestIou": 0.3233769046027771,
+          "recall30": 287,
+          "recall50": 123,
+          "recall70": 43,
+          "targets": 566
+        },
+        {
+          "budget": 64,
+          "meanBestIou": 0.38572062691847825,
+          "recall30": 376,
+          "recall50": 165,
+          "recall70": 46,
+          "targets": 566
+        },
+        {
+          "budget": 128,
+          "meanBestIou": 0.43069056717821436,
+          "recall30": 427,
+          "recall50": 211,
+          "recall70": 54,
+          "targets": 566
+        }
+      ],
+      "weight": 0.25
+    },
+    {
+      "budgets": [
+        {
+          "budget": 32,
+          "meanBestIou": 0.3259759253933791,
+          "recall30": 287,
+          "recall50": 128,
+          "recall70": 41,
+          "targets": 566
+        },
+        {
+          "budget": 64,
+          "meanBestIou": 0.38501246692878704,
+          "recall30": 366,
+          "recall50": 166,
+          "recall70": 49,
+          "targets": 566
+        },
+        {
+          "budget": 128,
+          "meanBestIou": 0.43401918079026547,
+          "recall30": 418,
+          "recall50": 229,
+          "recall70": 61,
+          "targets": 566
+        }
+      ],
+      "weight": 0.5
+    },
+    {
+      "budgets": [
+        {
+          "budget": 32,
+          "meanBestIou": 0.32012893594969266,
+          "recall30": 283,
+          "recall50": 122,
+          "recall70": 42,
+          "targets": 566
+        },
+        {
+          "budget": 64,
+          "meanBestIou": 0.3783314017525331,
+          "recall30": 360,
+          "recall50": 165,
+          "recall70": 53,
+          "targets": 566
+        },
+        {
+          "budget": 128,
+          "meanBestIou": 0.4376284328480272,
+          "recall30": 415,
+          "recall50": 233,
+          "recall70": 75,
+          "targets": 566
+        }
+      ],
+      "weight": 0.75
+    },
+    {
+      "budgets": [
+        {
+          "budget": 32,
+          "meanBestIou": 0.3109545625790949,
+          "recall30": 275,
+          "recall50": 114,
+          "recall70": 44,
+          "targets": 566
+        },
+        {
+          "budget": 64,
+          "meanBestIou": 0.3722524994180154,
+          "recall30": 353,
+          "recall50": 157,
+          "recall70": 53,
+          "targets": 566
+        },
+        {
+          "budget": 128,
+          "meanBestIou": 0.4248429864565558,
+          "recall30": 404,
+          "recall50": 219,
+          "recall70": 70,
+          "targets": 566
+        }
+      ],
+      "weight": 1.0
+    }
+  ],
+  "priorOriginalVisualProposalResearchPreserved": "Earlier source-trained proposal and localization research was performed in Python on a different original corpus and remained inactive; this is a native pixel-derived region proposal evaluation, not a direct superiority claim over that prior learned model.",
+  "developmentAuthored": [
+    "Generic multiscale grid, original-pixel segmentation and edge/contrast source features",
+    "Frozen image-disjoint proposal profile selection and independent box overlap evaluator"
+  ],
+  "controlDerived": [
+    "Actual pixel-derived connected component and multi-scale region hypotheses from full original raster",
+    "Ranked proposals without supplied object labels or annotation boxes"
+  ],
+  "limitations": [
+    "Held IoU50 recall at 128 proposals only 194/422; many original annotated regions remain missed.",
+    "No class labels or relation/meaning established by this evaluation.",
+    "Original photos previously used in a separate supplied-crop ranking task; proposal selection did not use held boxes.",
+    "No Android device execution or complete visual qualification."
+  ]
+}

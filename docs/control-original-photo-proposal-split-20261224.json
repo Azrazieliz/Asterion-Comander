@@ -1,0 +1,40 @@
+{
+  "externalModel": false,
+  "originalAnnotationSha256": {
+    "test-annotations-vrd.csv": "418a1e22a6da1fd2fdcffb53cb92fdc796cc41d7ca0c3311cfd298f1639c9ef6",
+    "test-images-with-rotation.csv": "de55c6b8cbda32a79f4a20f28572d54e9c49d527a4006725675764074a51a36d"
+  },
+  "originalAttributionSha256": "5d96d51fd0e208ee0d5dabd82dd3a6620bc3c002acb6064a288ed0d302195c94",
+  "originalImagesDisjoint": true,
+  "partitions": {
+    "held": {
+      "images": 102,
+      "sha256": "fb1b99937cee54b7568aa1bbddd672f8734aae4c8cc0a68896b6ee6c12bc3908",
+      "uniqueBoxes": 422
+    },
+    "selection": {
+      "images": 124,
+      "sha256": "591b4e4a30a0e3db1f18008733640c7f2902dc0bd677963e6f73834947f052be",
+      "uniqueBoxes": 566
+    }
+  },
+  "presentationBudgets": [
+    32,
+    64,
+    128
+  ],
+  "previouslyUsedPhotoLabelsForDifferentRankingTask": true,
+  "priorOriginalPhotoReceiptSha256": "aa1b21da00b0bdffe074218b97cb043e11706c0e29dbcf230bea3ddb442905fe",
+  "profileGrid": [
+    0.0,
+    0.25,
+    0.5,
+    0.75,
+    1.0
+  ],
+  "proposalAlgorithmNeverTunedOnHeldBoxes": true,
+  "schema": "asterion.control.original-photo-region-proposal-split/1",
+  "sourceImageCount": 226,
+  "sourceRasterDecode": "PIL RGB bilinear resize 96x96",
+  "uniqueAnnotatedBoxes": 988
+}
