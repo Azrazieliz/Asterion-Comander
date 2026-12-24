@@ -1284,7 +1284,7 @@ final class AssistantSession {
                 else if(pdf&&"pdf_text_budget".equals(reason))outcome="Selected text exceeds the PDF range budget. Choose a smaller page range.";
                 else if(failure instanceof ProjectSourceText.ResourceLimit)outcome="The device does not currently have enough available memory to admit this exact source. The original has not changed.";
                 else outcome=pdf?"PDF not imported. Check document size, encryption, page range and local storage.":
-                    "Source not imported. Check UTF-8 encoding, size and local storage.";
+                    "Source not imported. Check original encoding, supported DOCX contents, memory and local storage.";
             }
             String report=outcome,id=sourceId,name=sourceName;
             main.post(()->{
@@ -1313,8 +1313,30 @@ final class AssistantSession {
             if(in==null)throw new java.io.IOException("no_source_stream");
             raw=ProjectSourceText.read(in);
         }
-        try{return new ProjectSourceText(name,raw);}
-        finally{java.util.Arrays.fill(raw,(byte)0);}
+        try{
+            String mime=provider.getType(uri);
+            if("application/vnd.openxmlformats-officedocument.wordprocessingml.document".equals(mime)||name.toLowerCase(java.util.Locale.ROOT).endsWith(".docx")){
+                long available=ProjectSourceText.availableHeap(),grant=available/3;
+                long required=Math.multiplyExact((long)raw.length,32L);
+                if(grant<required)throw new ProjectSourceText.ResourceLimit("source_memory_budget: original DOCX projection requires "+required+" bytes");
+                StringBuilder original=new StringBuilder();for(byte b:java.security.MessageDigest.getInstance("SHA-256").digest(raw))original.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+                String digest=original.toString();org.json.JSONArray bytes=new org.json.JSONArray();for(byte value:raw)bytes.put(value&255);
+                JSONObject decoded=NativeControlKernel.call(new JSONObject().put("operation","cognition.integration.document.read")
+                    .put("mime","application/vnd.openxmlformats-officedocument.wordprocessingml.document").put("bytes",bytes)
+                    .put("sourceRoot","document:"+digest).put("sha256",digest).put("grant",new JSONObject().put("memoryBytes",grant)
+                    .put("work",Math.max(10000000L,Math.multiplyExact((long)raw.length,1024L)))));
+                if(!"observed".equals(decoded.opt("state"))||!digest.equals(decoded.opt("originalArtifactSha256"))||
+                   !Boolean.FALSE.equals(decoded.opt("externalEffectsAuthorized")))throw new SecurityException("original_docx_source_identity_changed");
+                JSONObject projection=decoded.getJSONObject("documentSource");String text=projection.getString("sourceText");
+                if(!ControlReviewedEvidence.sha(text).equals(projection.opt("sourceSha256")))throw new SecurityException("docx_projection_identity_changed");
+                // The encrypted source label records the original archive
+                // digest separately; the searchable text hash remains that
+                // of the exact native main-body projection.
+                String shortName=name.length()>54?name.substring(0,54):name;
+                return new ProjectSourceText(shortName+" [DOCX main body, original SHA-256 "+digest+"]",text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            return new ProjectSourceText(name,raw);
+        }finally{java.util.Arrays.fill(raw,(byte)0);}
     }
     void importModel(Context context,java.util.List<android.net.Uri> documents,boolean adapter){importModel(context,documents,adapter,false,0);}
     void importModel(Context context,java.util.List<android.net.Uri> documents,boolean adapter,int tierIndex){importModel(context,documents,adapter,false,tierIndex);}

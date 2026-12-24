@@ -462,6 +462,27 @@ fn can_admit_bootstrap_surface(model:&Value,raw:&str)->bool{
 fn registered_utterance(source:&str)->bool{
     source.strip_prefix("utterance:").is_some_and(|id|id.len()==64&&id.bytes().all(|c|c.is_ascii_hexdigit()))
 }
+/// Reuse the same source-role interpreter for original document spans
+/// and document questions. The temporary interaction is purely a parser:
+/// no interpretation is executed, no tool is invoked, no owner statement
+/// is admitted, and the caller assigns the document's conditional sources.
+pub(crate) fn document_open_reading(text:&str,source:&str,model:&Value,knowledge:Option<&Value>,want_query:bool,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ if text.trim().is_empty(){return Ok(None);}
+ let structure=control_language_structure::embedded::model(memory)?;
+ let graph=control_language_structure::analyze(structure,text,memory,cancel)?;
+ if graph["tokens"].as_array().is_none_or(|tokens|!tokens.iter().any(|t|t["head"]==0&&t["partOfSpeech"]=="VERB")){return Ok(None);}
+ let lattice=control_language_structure::joint_structure::analyze_hypotheses(structure,text,6,8,memory/4,cancel)?;
+ let mut q=json!({"text":text,"sourceId":format!("utterance:{}",digest("control.document-parser-scope",&json!({"actualSource":source,"text":text}))?),"language":"en","model":model});
+ if let Some(known)=knowledge{q["knowledge"]=known.clone();}
+ let mut temporary=open(&q,cancel)?;
+ let recovered=open_dialogue::recover(&mut temporary,structure,&graph,&lattice,memory,cancel)?;
+ if !recovered||temporary.phase!="interpret"||temporary.meaning["openSourceAdmission"]["uniqueInterpretableProposition"]!=true||temporary.meaning["act"]!=if want_query{"query"}else{"assert"}{return Ok(None);}
+ let atoms=temporary.meaning["atoms"].as_array().ok_or("E_DOCUMENT: recovered source atoms")?;
+ if atoms.is_empty(){return Ok(None);}
+ for row in atoms{let atom:Atom=decode(row,"conditional document claim")?;atom.validate(!want_query)?;}
+ Ok(Some(json!({"meaning":{"act":if want_query{"query"}else{"assert"},"atoms":atoms},"sourceRoleEvidence":temporary.interpretations,"actualSource":source,"sharedStructuralInterpreter":true,"externalEffectsAuthorized":false,"sourceTruthIndependentlyEstablished":false})))
+}
+
 fn context_command(text:&str)->Option<&'static str>{
     // These are explicit consent/undo controls, never patterns for ordinary questions.
     match text.trim().trim_end_matches(['.','!']).trim_end().to_ascii_lowercase().as_str(){

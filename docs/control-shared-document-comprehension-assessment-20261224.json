@@ -1,0 +1,121 @@
+{
+  "scope": "Independent DOCX authored with python-docx, containing paragraphs, headings, table and Unicode; original native DOCX projection and shared structural comprehension recover a source-conditional answer for a previously unsupported name.",
+  "originalDocxSha256": "c8c49c69cd30a4a693d9415101ee9a198adfe91238bc38030d24dd465b88df4f",
+  "originalDocxBytes": 36872,
+  "nativeDocumentProjection": {
+    "documentSource": {
+      "coverage": {
+        "documentCoverage": {
+          "bodyParagraphs": 9,
+          "claimsCanonicalTruth": false,
+          "omittedBodyNodes": 0,
+          "originalPackageFullyInterpreted": false,
+          "projectedPart": "word/document.xml",
+          "projectedPartSha256": "947356ddcebe732e45aad62fa45cb4d83d0b162113eab5c3343d67d18a103525",
+          "relationshipPartsFollowed": false,
+          "scope": "main-body-supported-literal-text",
+          "selectedProjectionFullyObserved": true
+        },
+        "sourceFormat": "docx"
+      },
+      "kind": "original-document-projection",
+      "sourceRevision": "c8c49c69cd30a4a693d9415101ee9a198adfe91238bc38030d24dd465b88df4f",
+      "sourceRoot": "document:c8c49c69cd30a4a693d9415101ee9a198adfe91238bc38030d24dd465b88df4f",
+      "sourceSha256": "c4e7c3c4b180e589fbea2293d9e7367ddd91750cf10766f4619bafbbaac5806e",
+      "sourceText": "Independent systems notes\nOrion uses memory.\nThe source has a second observation.\nSource inventory\nComponent\nObservation\nAtlas\nStorage\nCalibration occurred in Z\u00fcrich."
+    },
+    "externalEffectsAuthorized": false,
+    "originalArtifactSha256": "c8c49c69cd30a4a693d9415101ee9a198adfe91238bc38030d24dd465b88df4f",
+    "originalPackageFullyInterpreted": false,
+    "originalSource": "document:c8c49c69cd30a4a693d9415101ee9a198adfe91238bc38030d24dd465b88df4f",
+    "schema": "asterion.control.native-document-projection/1",
+    "state": "observed",
+    "worldTruthEstablished": false
+  },
+  "actualQuestion": "Does Orion use memory?",
+  "actualAnswer": {
+    "absenceIsFalse": false,
+    "aggregate": null,
+    "closureComplete": true,
+    "conditionalSolutions": [
+      {
+        "bindings": {},
+        "contraryEvidence": [],
+        "evidence": [
+          {
+            "atom": {
+              "arguments": [
+                "orion",
+                "memory"
+              ],
+              "negative": false,
+              "predicate": "use"
+            },
+            "belief": "514e4728c165b2c7e1656bb4af828b97b461ef6f8fefdaebf388bf749117e1ee:fact:0",
+            "bindings": {},
+            "epistemic": "hypothesis",
+            "sources": [
+              "document:c8c49c69cd30a4a693d9415101ee9a198adfe91238bc38030d24dd465b88df4f"
+            ],
+            "supportsRequestedPolarity": true,
+            "valid": {
+              "from": null,
+              "until": null
+            }
+          }
+        ],
+        "sourceTruthIndependentlyEstablished": false
+      }
+    ],
+    "conflicts": [],
+    "conjuncts": [
+      {
+        "conditional": [
+          {
+            "atom": {
+              "arguments": [
+                "orion",
+                "memory"
+              ],
+              "negative": false,
+              "predicate": "use"
+            },
+            "belief": "514e4728c165b2c7e1656bb4af828b97b461ef6f8fefdaebf388bf749117e1ee:fact:0",
+            "bindings": {},
+            "epistemic": "hypothesis",
+            "sources": [
+              "document:c8c49c69cd30a4a693d9415101ee9a198adfe91238bc38030d24dd465b88df4f"
+            ],
+            "supportsRequestedPolarity": true,
+            "valid": {
+              "from": null,
+              "until": null
+            }
+          }
+        ],
+        "negative": [],
+        "positive": [],
+        "query": {
+          "arguments": [
+            "orion",
+            "memory"
+          ],
+          "negative": false,
+          "predicate": "use"
+        },
+        "status": "conditional"
+      }
+    ],
+    "solutions": [],
+    "sourceTruthIndependentlyEstablished": false,
+    "status": "conditional"
+  },
+  "actualSourceTruthIndependentlyEstablished": false,
+  "originalParseBeforeSharedFallback": "blocked unresolved-or-nonquery-meaning",
+  "androidSourceCompiled": true,
+  "actualDeviceExecuted": false,
+  "limits": [
+    "Source-specific conditional proof, not general document comprehension qualification.",
+    "Original DOCX main-body text projection is not full package/graphics interpretation."
+  ]
+}

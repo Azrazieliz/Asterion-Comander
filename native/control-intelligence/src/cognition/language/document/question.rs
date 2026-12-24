@@ -58,7 +58,16 @@ fn step(s:&mut Value,work:u64,memory:u64,cancel:&AtomicBool)->Result<u64,String>
                 for a in &atoms{a.validate(false)?;}
                 if atoms.is_empty(){block(s,"empty-query",&out);}
                 else{s["meaning"]=interpretation["meaning"].clone();s["pending"]=Value::Null;s["phase"]=json!("reason");s["blocker"]=Value::Null;}
-            }else{block(s,"unresolved-or-nonquery-meaning",&out);}
+            }else{
+                let question=s["question"].as_str().ok_or("E_DOCUMENT: original question")?;
+                let source=s["questionSource"].as_str().ok_or("E_DOCUMENT: original question source")?;
+                match workspace::document_open_reading(question,source,&s["document"]["model"],Some(&s["knowledge"]),true,memory,cancel){
+                    Ok(Some(reading))=>{s["meaning"]=reading["meaning"].clone();s["interpretations"]=json!([reading]);s["pending"]=Value::Null;s["phase"]=json!("reason");s["blocker"]=Value::Null;},
+                    Ok(None)=>block(s,"unresolved-or-nonquery-meaning",&out),
+                    Err(error)if error.starts_with("E_RESOURCE")=>block(s,"source-structural-memory",&json!(error)),
+                    Err(error)=>return Err(error),
+                }
+            }
             (out,"/progress/grantWork")
         },
         "reason"=>{

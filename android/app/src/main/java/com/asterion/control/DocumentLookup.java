@@ -113,8 +113,24 @@ final class DocumentLookup {
                 !hash.equals(row.opt("sourceSha256")))continue;
             JSONArray interpretations=row.optJSONArray("interpretations");
             JSONObject proof=interpretations==null||interpretations.length()!=1?null:interpretations.optJSONObject(0);
-            if(proof==null||!Boolean.TRUE.equals(proof.opt("surfaceReplayed")))continue;
-            JSONObject meaning=proof.optJSONObject("meaning");JSONArray atoms=meaning==null?null:meaning.optJSONArray("atoms");
+            JSONObject meaning=null;
+            if(proof!=null&&Boolean.TRUE.equals(proof.opt("surfaceReplayed")))meaning=proof.optJSONObject("meaning");
+            else{
+                // Shared native open-role recovery has a different evidence
+                // contract from exact acquired grammar replay. Do not mark
+                // it as replayed; require its exact original-source witness.
+                JSONObject shared=row.optJSONObject("sharedStructuralReading");
+                if(shared==null||!Boolean.TRUE.equals(shared.opt("sharedStructuralInterpreter"))||
+                   !Boolean.FALSE.equals(shared.opt("sourceTruthIndependentlyEstablished"))||
+                   !Boolean.FALSE.equals(shared.opt("externalEffectsAuthorized"))||!id.equals(shared.opt("actualSource")))continue;
+                JSONArray roles=shared.optJSONArray("sourceRoleEvidence");
+                JSONObject reading=roles==null||roles.length()!=1?null:roles.optJSONObject(0);
+                JSONObject candidate=reading==null?null:reading.optJSONObject("sourceOpenFrame");
+                if(candidate==null||!Boolean.TRUE.equals(candidate.opt("completeSourceCoverage"))||
+                   !Boolean.FALSE.equals(reading.opt("externalEffectsAuthorized")))continue;
+                meaning=shared.optJSONObject("meaning");
+            }
+            JSONArray atoms=meaning==null?null:meaning.optJSONArray("atoms");
             boolean supports=false,opposes=false;
             for(int j=0;atoms!=null&&j<atoms.length();j++)for(ConditionalClaim claim:claims)
                 if(sameAtom(atoms.optJSONObject(j),claim.atom())){if(claim.matching())supports=true;else opposes=true;}
