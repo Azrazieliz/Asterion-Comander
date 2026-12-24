@@ -1,0 +1,16 @@
+{
+  "groups": [
+    {
+      "objective": "Build a download manager application that fetches files from multiple HTTP URLs and saves them to local files. Run transfers concurrently in the background. Preserve a persistent job queue and event history across restart. Let me retry failed jobs and cancel waiting or in-progress jobs.",
+      "successState": "completed",
+      "failureState": "failed",
+      "cancellationState": "cancelled"
+    },
+    {
+      "objective": "Create a document cache application that retrieves document bytes from HTTP addresses and writes local files. Handle multiple resources concurrently in the background. Keep durable resource records and history across restart. Allow retry after error and cancellation before or during a transfer.",
+      "successState": "completed",
+      "failureState": "failed",
+      "cancellationState": "cancelled"
+    }
+  ]
+}

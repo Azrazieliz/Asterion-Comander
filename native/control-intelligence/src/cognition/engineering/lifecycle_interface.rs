@@ -42,7 +42,7 @@ pub(super) fn plan(mechanism:&Value,memory:u64,cancel:&AtomicBool)->Result<Value
  }
  state_views.sort_by(|a,b|(&a.0,&a.1).cmp(&(&b.0,&b.1)));
  let state_views=state_views.into_iter().map(|(_,_,v)|v).collect::<Vec<_>>();
- let title=format!("{} workspace",label(entity));
+ let title=contract["productIntentTitle"].as_str().filter(|v|!v.is_empty()).map(label).unwrap_or_else(||format!("{} workspace",label(entity)));
  let accent=if mechanism["originalObjective"].as_str().unwrap_or("").to_lowercase().contains("calm"){"#176358"}else{"#25467A"};
  let create_event=text(contract,"createEvent")?;
  let plan=json!({"schema":"asterion.control.original-lifecycle-interface-plan/1","originalMechanismDigest":fingerprint,"title":title,"entity":entity,
@@ -81,7 +81,7 @@ pub(super) fn plan(mechanism:&Value,memory:u64,cancel:&AtomicBool)->Result<Value
  let source_digest=digest("control.lifecycle.android.source",&json!(files))?;
  let result=json!({"schema":"asterion.control.lifecycle-interface-source/1","state":"native-lifecycle-interface-source-proposed","complete":true,"objectiveComplete":false,"namespace":namespace,
  "designDigest":design_digest,"sourceDigest":source_digest,"interfacePlan":plan,"generatedFiles":files,"originalMechanismDigest":fingerprint,"originalObjective":mechanism["originalObjective"],
- "provenance":{"reusableAndroidViewAndServiceLoweringManuallyImplemented":true,"originalGraphBoundStateViewsActionsAndTypedControlsGenerated":true,"originalMechanismSourcePreservedWithPackageProjection":true,"predefinedCrudApplicationFrameworkUsed":false,"actualAndroidRenderingObserved":false},
+ "provenance":{"reusableAndroidViewAndServiceLoweringManuallyImplemented":true,"originalGraphBoundStateViewsActionsAndTypedControlsGenerated":true,"lifecycleGraphInferredFromHighLevelGoal":contract["graphDerivation"]=="inferred-typed-effect-lifecycle","originalMechanismSourcePreservedWithPackageProjection":true,"predefinedCrudApplicationFrameworkUsed":false,"actualAndroidRenderingObserved":false},
  "publicationAuthorized":false,"externalEffectsAuthorized":false,"originalSnapshotModified":false,"androidDeviceExecuted":false,"hostExecutionObserved":false,"generalEngineeringQualified":false});
  let need=resident_bytes(&result)?.saturating_mul(2);if need>memory{return Ok(json!({"state":"suspended","complete":false,"blocker":{"kind":"memory","minimumMemoryBytes":need}}));}Ok(result)
 }

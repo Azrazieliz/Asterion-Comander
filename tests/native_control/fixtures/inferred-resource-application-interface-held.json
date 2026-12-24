@@ -1,0 +1,54 @@
+{
+  "cases": [
+    {
+      "entity": "job",
+      "createEvent": "enqueue",
+      "activeState": "running",
+      "stateOrder": [
+        "running",
+        "pending",
+        "failed",
+        "cancelled",
+        "completed"
+      ],
+      "actions": {
+        "running": [
+          "cancel"
+        ],
+        "pending": [
+          "cancel"
+        ],
+        "failed": [
+          "retry"
+        ],
+        "cancelled": [],
+        "completed": []
+      }
+    },
+    {
+      "entity": "resource",
+      "createEvent": "enqueue",
+      "activeState": "running",
+      "stateOrder": [
+        "running",
+        "pending",
+        "failed",
+        "cancelled",
+        "completed"
+      ],
+      "actions": {
+        "running": [
+          "cancel"
+        ],
+        "pending": [
+          "cancel"
+        ],
+        "failed": [
+          "retry"
+        ],
+        "cancelled": [],
+        "completed": []
+      }
+    }
+  ]
+}

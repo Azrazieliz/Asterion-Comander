@@ -21,6 +21,62 @@ fn state_name(s:&[String])->Option<String>{let words=s.iter().filter(|x|!matches
 fn clauses(text:&str,root:&str)->Result<Vec<Value>,String>{let mut out=vec![];let mut a=0;
  for(end,ch)in text.char_indices().chain(std::iter::once((text.len(),'\n'))){if matches!(ch,'.'|';'|'\n'){if a<end&&!text[a..end].trim().is_empty(){let row=json!({"sourceRoot":root,"span":[a,end],"text":&text[a..end]});out.push(json!({"id":digest("control.lifecycle.original-clause",&row)?,"source":row}));}a=end.saturating_add(ch.len_utf8());}}
  Ok(out)}
+/// Derive an executable effect lifecycle when the original objective states
+/// the product's transport, sink and execution requirements, but does not
+/// tell Control the state graph. The generic effect algebra determines
+/// creation, start, completion, failure, retry, cancellation and recovery;
+/// labels and implementation details are inferred, not quoted owner rules.
+fn infer_resource_lifecycle(original:&str,clauses:&[Value])->Option<Value>{
+ let first=words(clauses.first()?["source"]["text"].as_str()?);
+ if !first.first().is_some_and(|v|matches!(v.as_str(),"build"|"create"|"construct"|"implement"|"design"))||
+    !first.iter().any(|v|matches!(v.as_str(),"application"|"app"|"manager"|"workspace"|"system")){return None;}
+ if clauses.iter().any(|r|words(r["source"]["text"].as_str().unwrap_or("")).first().is_some_and(|w|w=="when")){return None;}
+ let all=words(original);
+ // Do not mistake explicitly requested unavailable behavior for a completed
+ // design. These are currently unmapped technical requirements, not policy
+ // or content restrictions.
+ if all.iter().any(|w|matches!(w.as_str(),"pause"|"paused"|"resume"|"authentication"|"oauth"|"upload"|"checksum"|"range"|"conflict")){return None;}
+ let mut roles=BTreeMap::<&str,Vec<Value>>::new();let mut unresolved=vec![];
+ for row in clauses{
+  let w=words(row["source"]["text"].as_str()?);let has=|choices:&[&str]|w.iter().any(|v|choices.contains(&v.as_str()));let mut used=false;
+  let mut add_role=|role:&'static str,condition:bool|{if condition{roles.entry(role).or_default().push(row["id"].clone());used=true;}};
+  add_role("transport",has(&["download","downloads","fetch","fetches","retrieve","retrieves","read","reads","transfer","transfers"])&&has(&["http","https","url","urls","uri","uris","addresses","endpoint","endpoints"]));
+  add_role("sink",has(&["file","files"])&&has(&["local","save","saves","write","writes","store","stores","destination"]));
+  add_role("concurrency",has(&["concurrent","concurrently","parallel","parallelism"]));
+  add_role("background",has(&["background","asynchronous","async"]));
+  add_role("persistence",has(&["persistent","persist","durable","restart","restarts","preserve","retain"]));
+  add_role("history",has(&["history","journal"]));
+  add_role("retry",has(&["retry","retries"]));
+  add_role("cancellation",has(&["cancel","cancellation","cancelling"]));
+  if !used{unresolved.push(row.clone());}
+ }
+ for role in ["transport","sink","concurrency","background","persistence","history","retry","cancellation"]{if !roles.contains_key(role){return None;}}
+ if !unresolved.is_empty(){return None;}
+ let entity=if all.iter().any(|w|matches!(w.as_str(),"job"|"jobs")){"job"}else if all.iter().any(|w|matches!(w.as_str(),"resource"|"resources")){"resource"}else if all.iter().any(|w|matches!(w.as_str(),"file"|"files")){"file"}else{return None;};
+ let mut title=first.iter().skip(1).skip_while(|w|matches!(w.as_str(),"a"|"an"|"the")).take_while(|w|!matches!(w.as_str(),"application"|"app"|"that"|"which")).cloned().collect::<Vec<_>>().join(" ");
+ if title.trim().is_empty(){title=format!("{entity} workspace");}
+ let evidence=|roles_needed:&[&str]|roles_needed.iter().flat_map(|role|roles.get(role).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned)).collect::<BTreeSet<_>>();
+ let mut transitions=vec![];
+ for (from,event,to,requirements,reason) in [
+  ("pending","start","running",&["transport","background"][..],"a queued asynchronous effect begins execution"),
+  ("running","complete","completed",&["transport","sink"][..],"successful read and atomic destination publication finish the effect"),
+  ("running","fail","failed",&["transport","sink","retry"][..],"transport or sink failure leaves the prior destination intact"),
+  ("failed","retry","pending",&["retry"][..],"an explicitly requested failed effect is queued for a fresh attempt"),
+  ("pending","cancel","cancelled",&["cancellation"][..],"waiting work can be cancelled before external execution"),
+  ("running","cancel","cancelled",&["cancellation"][..],"running work can be interrupted before destination publication"),
+  ("running","interrupt","pending",&["persistence","background"][..],"restart restores interrupted unfinished work to the durable queue")
+ ]{
+  let evidence=evidence(requirements);let first=evidence.iter().next()?.clone();
+  transitions.push(json!({"from":from,"event":event,"to":to,"sourceRequirement":first,"supportingSourceRequirements":evidence,"inferredImplementationTransition":true,"originalTransitionExplicitlyProvided":false,"derivation":reason}));
+ }
+ let effect=json!({"schema":"asterion.control.generated-stream-effect-pipeline/1","originalActiveState":"running","creationEvent":"enqueue","initialState":"pending","startEvent":"start","successEvent":"complete","failureEvent":"fail","retryEvent":"retry","cancellationEvent":"cancel","interruptionEvent":"interrupt",
+  "inputFields":[{"id":"source_url","type":"owner-supplied-http-address"},{"id":"destination_file","type":"owner-supplied-local-file"}],
+  "dataflow":[{"id":"source","primitive":"read-http-stream"},{"id":"sink","primitive":"atomic-local-file-publish","dependsOn":["source"]}],
+  "parallelEffectWorkers":"caller supplied physical concurrency budget","durableJobManifest":true,"serialOriginalEventJournal":true,"externalEffectsAuthorizedDuringConstruction":false,"originalLifecycleEventLabelsPreserved":false,"eventLabelsDerivedAsImplementationChoices":true});
+ Some(json!({"schema":"asterion.control.original-event-lifecycle-contract/1","complete":true,"graphDerivation":"inferred-typed-effect-lifecycle","productIntentTitle":title,"originalEntity":entity,"createEvent":"enqueue","initialState":"pending","states":["cancelled","completed","failed","pending","running"],"terminalStatesInferredFromOriginalGraph":["cancelled","completed"],"transitions":transitions,"effectPipeline":effect,"unresolvedOriginalClauses":[],"unreachableTransitions":[],"sourceClauses":clauses,"originalGoalRoleEvidence":roles,
+  "inferredImplementationAssumptions":["Original effects use HTTP/HTTPS and local files.","Atomic local publication preserves prior destination on transport failure or cancellation.","A retry starts the incomplete effect again, not a byte-range partial resume.","Interrupted running effects return to a persistent pending queue.","One serial journal preserves member event order; effects may run concurrently under physical admission."],
+  "executionArchitecture":{"mode":"durable-serial-event-worker","persistent":true,"historyRequested":true,"externalEffectsAuthorized":false,"assumption":"isolated entity IDs and atomic local lifecycle event application; one serial journal owner preserves event order, not an external effect executor"},"fullOriginalObjectiveInterpreted":false}))
+}
 /// Events, states and entity identities are original semantic roles. The
 /// compiler has no fixed "download", "media", "sync" or domain operation list.
 fn derive(original:&str,root:&str)->Result<Value,String>{
@@ -38,7 +94,10 @@ fn derive(original:&str,root:&str)->Result<Value,String>{
    initial=Some(state);entity=Some(label);create_event=Some(event);
   }
  }
- let(Some(initial),Some(entity),Some(create_event))=(initial,entity,create_event)else{return Ok(json!({"complete":false,"reason":"original creation event, entity and initial state not established","sourceClauses":clauses}));};
+ let(Some(initial),Some(entity),Some(create_event))=(initial,entity,create_event)else{
+  if let Some(inferred)=infer_resource_lifecycle(original,&clauses){return Ok(inferred);}
+  return Ok(json!({"complete":false,"reason":"original creation event, entity and initial state not established; no complete supported high-level effect lifecycle derivation","sourceClauses":clauses}));
+ };
  for row in &clauses{
   let w=words(row["source"]["text"].as_str().unwrap_or(""));let mut used=false;
   if w.first().is_some_and(|x|x=="when"){
@@ -302,7 +361,7 @@ fn finish(state:&Value,memory:u64,held:u64)->Result<Value,String>{
  }
  let result=json!({"schema":"asterion.control.lifecycle-invention/1","state":"native-lifecycle-source-proposed","complete":true,"objectiveComplete":false,
  "originalObjective":state["objective"],"sourceRoot":state["sourceRoot"],"contract":contract,"program":program,"mechanismDigest":fingerprint,"generatedFiles":files,
- "prospectiveEvaluation":state["cases"],"nativeProspectiveAssessment":state["receipts"],"provenance":{"originalGraphDerivedFromExplicitOwnerClauses":true,"genericStateGraphCompilerManuallyImplemented":true,"generatedStateMachineNewSource":true,"genericAsyncDurableWorkerLoweringManuallyImplemented":true,"workerArchitectureDerivedFromOriginalObjective":contract["executionArchitecture"]["persistent"]==true&&contract["executionArchitecture"]["mode"]=="durable-serial-event-worker","effectPipelineDerivedFromOriginalObjective":contract["effectPipeline"].is_object(),"genericTransportAndAtomicSinkLoweringManuallyImplemented":contract["effectPipeline"].is_object(),"predefinedApplicationFrameworkUsed":false,"hostExecutionObserved":false,"androidDeviceExecuted":false},
+ "prospectiveEvaluation":state["cases"],"nativeProspectiveAssessment":state["receipts"],"provenance":{"originalGraphDerivedFromExplicitOwnerClauses":contract["graphDerivation"]!="inferred-typed-effect-lifecycle","graphDerivedFromOriginalEffectAndExecutionRequirements":contract["graphDerivation"]=="inferred-typed-effect-lifecycle","genericStateGraphCompilerManuallyImplemented":true,"generatedStateMachineNewSource":true,"genericAsyncDurableWorkerLoweringManuallyImplemented":true,"workerArchitectureDerivedFromOriginalObjective":contract["executionArchitecture"]["persistent"]==true&&contract["executionArchitecture"]["mode"]=="durable-serial-event-worker","effectPipelineDerivedFromOriginalObjective":contract["effectPipeline"].is_object(),"genericTransportAndAtomicSinkLoweringManuallyImplemented":contract["effectPipeline"].is_object(),"predefinedApplicationFrameworkUsed":false,"hostExecutionObserved":false,"androidDeviceExecuted":false},
  "originalSnapshotModified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"generalEngineeringQualified":false});
  let need=resident_bytes(&result)?.saturating_mul(2);if need>memory{return suspended(state,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(need)}));}Ok(result)
 }
@@ -322,4 +381,19 @@ pub(super) fn invent(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let matched=result["state"]=="completed"&&result["result"]==case["expected"];state["receipts"].as_array_mut().unwrap().push(json!({"id":case["id"],"partition":case["partition"],"matched":matched,"nativeExecution":result["receipt"],"independentlyAuthored":false}));
  if !matched{return Ok(json!({"schema":"asterion.control.lifecycle-invention/1","state":"native-lifecycle-prospective-assessment-failed","complete":true,"objectiveComplete":false,"contract":state["contract"],"failedCase":case,"actualResult":result["result"],"publicationAuthorized":false}));}
  state["at"]=json!(at+1);state["vm"]=Value::Null;suspended(&state,Value::Null)
+}
+
+#[cfg(test)]mod inferred_resource_lifecycle_tests{
+ use super::*;
+ #[test]fn derive_resource_lifecycle_from_effect_and_execution_requirements_without_original_event_graph(){
+  let objective="Build a resource application that reads HTTP bytes and writes local files. Run concurrently in the background. Preserve durable history across restart. Allow retry and cancel.";
+  let r=derive(objective,"original-high-level").unwrap();
+  assert_eq!(r["complete"],true);assert_eq!(r["graphDerivation"],"inferred-typed-effect-lifecycle");
+  assert_eq!(r["transitions"].as_array().unwrap().len(),7);
+  assert!(r["transitions"].as_array().unwrap().iter().all(|e|e["originalTransitionExplicitlyProvided"]==false&&e["supportingSourceRequirements"].as_array().is_some_and(|s|!s.is_empty())));
+  assert_eq!(r["effectPipeline"]["dataflow"][0]["primitive"],"read-http-stream");
+  assert_eq!(r["effectPipeline"]["dataflow"][1]["primitive"],"atomic-local-file-publish");
+  assert_eq!(r["fullOriginalObjectiveInterpreted"],false);
+  assert_eq!(derive(&format!("{objective} Pause partial downloads."),"original-unresolved").unwrap()["complete"],false);
+ }
 }

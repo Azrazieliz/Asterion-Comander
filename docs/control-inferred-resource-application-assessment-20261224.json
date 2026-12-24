@@ -1,0 +1,1393 @@
+{
+  "schema": "asterion.control.inferred-high-level-resource-application-actual-assessment/1",
+  "testedSourceRevision": "1901c0e4ff4c147748565eda3ff93b0005a22d20",
+  "testedSourceTree": "f92d464605d6de1714b39925eb28bb0ce53075f7",
+  "actualNativeIdentity": true,
+  "actualKernelSha256": "d49c4b5af82bf87b451e25a1542f8923e21f4a33912532d60910b65152ca50f6",
+  "actualJniLibrarySha256": "1175eaca92b573d1d16aa0e239c6c4dac9e893402be01832f65150a8c6cacab0",
+  "actualIdentityEvidenceSha256": "908e9c7321d7d1a5cd3d45bd54fe406736dec8fdff2f4d6ae98e9c98f7c453fe",
+  "priorNativeCases": [
+    {
+      "objective": "Build a download manager application that fetches files from multiple HTTP URLs and saves them to local files. Run transfers concurrently in the background. Preserve a persistent job queue and event history across restart. Let me retry failed jobs and cancel waiting or in-progress jobs.",
+      "state": "mechanism-contract-unresolved"
+    },
+    {
+      "objective": "Create a document cache application that retrieves document bytes from HTTP addresses and writes local files. Handle multiple resources concurrently in the background. Keep durable resource records and history across restart. Allow retry after error and cancellation before or during a transfer.",
+      "state": "mechanism-contract-unresolved"
+    }
+  ],
+  "originalHighLevelObjectivesDevelopmentAuthored": true,
+  "eventGraphNotSupplied": true,
+  "nativeMechanismsAndInterfaces": [
+    {
+      "originalObjective": "Build a download manager application that fetches files from multiple HTTP URLs and saves them to local files. Run transfers concurrently in the background. Preserve a persistent job queue and event history across restart. Let me retry failed jobs and cancel waiting or in-progress jobs.",
+      "actualNativeMechanismQuanta": 21,
+      "actualNativeInterfaceQuanta": 1,
+      "originalContract": {
+        "complete": true,
+        "createEvent": "enqueue",
+        "effectPipeline": {
+          "cancellationEvent": "cancel",
+          "creationEvent": "enqueue",
+          "dataflow": [
+            {
+              "id": "source",
+              "primitive": "read-http-stream"
+            },
+            {
+              "dependsOn": [
+                "source"
+              ],
+              "id": "sink",
+              "primitive": "atomic-local-file-publish"
+            }
+          ],
+          "durableJobManifest": true,
+          "eventLabelsDerivedAsImplementationChoices": true,
+          "externalEffectsAuthorizedDuringConstruction": false,
+          "failureEvent": "fail",
+          "initialState": "pending",
+          "inputFields": [
+            {
+              "id": "source_url",
+              "type": "owner-supplied-http-address"
+            },
+            {
+              "id": "destination_file",
+              "type": "owner-supplied-local-file"
+            }
+          ],
+          "interruptionEvent": "interrupt",
+          "originalActiveState": "running",
+          "originalLifecycleEventLabelsPreserved": false,
+          "parallelEffectWorkers": "caller supplied physical concurrency budget",
+          "retryEvent": "retry",
+          "schema": "asterion.control.generated-stream-effect-pipeline/1",
+          "serialOriginalEventJournal": true,
+          "startEvent": "start",
+          "successEvent": "complete"
+        },
+        "executionArchitecture": {
+          "assumption": "isolated entity IDs and atomic local lifecycle event application; one serial journal owner preserves event order, not an external effect executor",
+          "externalEffectsAuthorized": false,
+          "historyRequested": true,
+          "mode": "durable-serial-event-worker",
+          "persistent": true
+        },
+        "fullOriginalObjectiveInterpreted": false,
+        "graphDerivation": "inferred-typed-effect-lifecycle",
+        "inferredImplementationAssumptions": [
+          "Original effects use HTTP/HTTPS and local files.",
+          "Atomic local publication preserves prior destination on transport failure or cancellation.",
+          "A retry starts the incomplete effect again, not a byte-range partial resume.",
+          "Interrupted running effects return to a persistent pending queue.",
+          "One serial journal preserves member event order; effects may run concurrently under physical admission."
+        ],
+        "initialState": "pending",
+        "originalEntity": "job",
+        "originalGoalRoleEvidence": {
+          "background": [
+            "72d4788abb20d888a408c76e13e7ff28f114e58df23945552b1439934b084651"
+          ],
+          "cancellation": [
+            "b215e6ffceaedfb13f1ba2ed0277b3bb192423cb91290b6e5bbf072670a08fee"
+          ],
+          "concurrency": [
+            "72d4788abb20d888a408c76e13e7ff28f114e58df23945552b1439934b084651"
+          ],
+          "history": [
+            "217bbfabc4db597d25600b2e42d7f5c763feb3a06b86e1cdb99098c71ef0617c"
+          ],
+          "persistence": [
+            "217bbfabc4db597d25600b2e42d7f5c763feb3a06b86e1cdb99098c71ef0617c"
+          ],
+          "retry": [
+            "b215e6ffceaedfb13f1ba2ed0277b3bb192423cb91290b6e5bbf072670a08fee"
+          ],
+          "sink": [
+            "8c1d330f98a78cbeec99f753b9844007918802569321fe29e5f5d4aca0bb7b9c"
+          ],
+          "transport": [
+            "8c1d330f98a78cbeec99f753b9844007918802569321fe29e5f5d4aca0bb7b9c"
+          ]
+        },
+        "productIntentTitle": "download manager",
+        "schema": "asterion.control.original-event-lifecycle-contract/1",
+        "sourceClauses": [
+          {
+            "id": "8c1d330f98a78cbeec99f753b9844007918802569321fe29e5f5d4aca0bb7b9c",
+            "source": {
+              "sourceRoot": "original-high-level-resource-job",
+              "span": [
+                0,
+                109
+              ],
+              "text": "Build a download manager application that fetches files from multiple HTTP URLs and saves them to local files"
+            }
+          },
+          {
+            "id": "72d4788abb20d888a408c76e13e7ff28f114e58df23945552b1439934b084651",
+            "source": {
+              "sourceRoot": "original-high-level-resource-job",
+              "span": [
+                110,
+                155
+              ],
+              "text": " Run transfers concurrently in the background"
+            }
+          },
+          {
+            "id": "217bbfabc4db597d25600b2e42d7f5c763feb3a06b86e1cdb99098c71ef0617c",
+            "source": {
+              "sourceRoot": "original-high-level-resource-job",
+              "span": [
+                156,
+                221
+              ],
+              "text": " Preserve a persistent job queue and event history across restart"
+            }
+          },
+          {
+            "id": "b215e6ffceaedfb13f1ba2ed0277b3bb192423cb91290b6e5bbf072670a08fee",
+            "source": {
+              "sourceRoot": "original-high-level-resource-job",
+              "span": [
+                222,
+                286
+              ],
+              "text": " Let me retry failed jobs and cancel waiting or in-progress jobs"
+            }
+          }
+        ],
+        "states": [
+          "cancelled",
+          "completed",
+          "failed",
+          "pending",
+          "running"
+        ],
+        "terminalStatesInferredFromOriginalGraph": [
+          "cancelled",
+          "completed"
+        ],
+        "transitions": [
+          {
+            "derivation": "a queued asynchronous effect begins execution",
+            "event": "start",
+            "from": "pending",
+            "inferredImplementationTransition": true,
+            "originalTransitionExplicitlyProvided": false,
+            "sourceRequirement": "72d4788abb20d888a408c76e13e7ff28f114e58df23945552b1439934b084651",
+            "supportingSourceRequirements": [
+              "72d4788abb20d888a408c76e13e7ff28f114e58df23945552b1439934b084651",
+              "8c1d330f98a78cbeec99f753b9844007918802569321fe29e5f5d4aca0bb7b9c"
+            ],
+            "to": "running"
+          },
+          {
+            "derivation": "successful read and atomic destination publication finish the effect",
+            "event": "complete",
+            "from": "running",
+            "inferredImplementationTransition": true,
+            "originalTransitionExplicitlyProvided": false,
+            "sourceRequirement": "8c1d330f98a78cbeec99f753b9844007918802569321fe29e5f5d4aca0bb7b9c",
+            "supportingSourceRequirements": [
+              "8c1d330f98a78cbeec99f753b9844007918802569321fe29e5f5d4aca0bb7b9c"
+            ],
+            "to": "completed"
+          },
+          {
+            "derivation": "transport or sink failure leaves the prior destination intact",
+            "event": "fail",
+            "from": "running",
+            "inferredImplementationTransition": true,
+            "originalTransitionExplicitlyProvided": false,
+            "sourceRequirement": "8c1d330f98a78cbeec99f753b9844007918802569321fe29e5f5d4aca0bb7b9c",
+            "supportingSourceRequirements": [
+              "8c1d330f98a78cbeec99f753b9844007918802569321fe29e5f5d4aca0bb7b9c",
+              "b215e6ffceaedfb13f1ba2ed0277b3bb192423cb91290b6e5bbf072670a08fee"
+            ],
+            "to": "failed"
+          },
+          {
+            "derivation": "an explicitly requested failed effect is queued for a fresh attempt",
+            "event": "retry",
+            "from": "failed",
+            "inferredImplementationTransition": true,
+            "originalTransitionExplicitlyProvided": false,
+            "sourceRequirement": "b215e6ffceaedfb13f1ba2ed0277b3bb192423cb91290b6e5bbf072670a08fee",
+            "supportingSourceRequirements": [
+              "b215e6ffceaedfb13f1ba2ed0277b3bb192423cb91290b6e5bbf072670a08fee"
+            ],
+            "to": "pending"
+          },
+          {
+            "derivation": "waiting work can be cancelled before external execution",
+            "event": "cancel",
+            "from": "pending",
+            "inferredImplementationTransition": true,
+            "originalTransitionExplicitlyProvided": false,
+            "sourceRequirement": "b215e6ffceaedfb13f1ba2ed0277b3bb192423cb91290b6e5bbf072670a08fee",
+            "supportingSourceRequirements": [
+              "b215e6ffceaedfb13f1ba2ed0277b3bb192423cb91290b6e5bbf072670a08fee"
+            ],
+            "to": "cancelled"
+          },
+          {
+            "derivation": "running work can be interrupted before destination publication",
+            "event": "cancel",
+            "from": "running",
+            "inferredImplementationTransition": true,
+            "originalTransitionExplicitlyProvided": false,
+            "sourceRequirement": "b215e6ffceaedfb13f1ba2ed0277b3bb192423cb91290b6e5bbf072670a08fee",
+            "supportingSourceRequirements": [
+              "b215e6ffceaedfb13f1ba2ed0277b3bb192423cb91290b6e5bbf072670a08fee"
+            ],
+            "to": "cancelled"
+          },
+          {
+            "derivation": "restart restores interrupted unfinished work to the durable queue",
+            "event": "interrupt",
+            "from": "running",
+            "inferredImplementationTransition": true,
+            "originalTransitionExplicitlyProvided": false,
+            "sourceRequirement": "217bbfabc4db597d25600b2e42d7f5c763feb3a06b86e1cdb99098c71ef0617c",
+            "supportingSourceRequirements": [
+              "217bbfabc4db597d25600b2e42d7f5c763feb3a06b86e1cdb99098c71ef0617c",
+              "72d4788abb20d888a408c76e13e7ff28f114e58df23945552b1439934b084651"
+            ],
+            "to": "pending"
+          }
+        ],
+        "unreachableTransitions": [],
+        "unresolvedOriginalClauses": []
+      },
+      "originalMechanismDigest": "035edce8c40fe2ce597eac1ad1ad8fbab91ab0dc0d890115408527ec9f81f1a8",
+      "actualNativeProspectiveCases": 10,
+      "actualGeneratedFiles": [
+        {
+          "path": "lifecycle.py",
+          "sha256": "037eff3266cbc270939852d0439171a93f9ea05959ac569a192982110dd7c180",
+          "language": "python"
+        },
+        {
+          "path": "Lifecycle035edce8c40f.java",
+          "sha256": "61b7556a5e1b9d4b442cda9501fc05202bf4fc5693c993d8777cecbd1863f630",
+          "language": "java"
+        },
+        {
+          "path": "LifecycleWorker035edce8c40f.java",
+          "sha256": "fdb7152fe650d520ed2efc3098e472efdc059e2a96fcb097d759f2eecd6b894b",
+          "language": "java-worker"
+        },
+        {
+          "path": "resource_pipeline.py",
+          "sha256": "437f74fdf1ed937088ff6d060a61cd43d214547badf409b1c4c820deb3fccc44",
+          "language": "python-effects"
+        },
+        {
+          "path": "ResourcePipeline035edce8c40f.java",
+          "sha256": "cb20c37ccfdf97969a6ccb477ef8ec5cef9eeae625aec99071d67112520596eb",
+          "language": "java-effects"
+        }
+      ],
+      "actualGeneratedAndroidFiles": [
+        {
+          "path": "app/src/main/java/com/asterion/generated/lifecycle035edce8c40f/Lifecycle035edce8c40f.java",
+          "sha256": "d5f9608339d7524606e92d84a86d05826e4e32b0bcb0336ea99677693a847d42",
+          "language": "java"
+        },
+        {
+          "path": "app/src/main/java/com/asterion/generated/lifecycle035edce8c40f/LifecycleWorker035edce8c40f.java",
+          "sha256": "8feacf71b1ccbc8c830d0edd6b57d6aced1884bb35f9e90ee15c7aa6e506a07c",
+          "language": "java"
+        },
+        {
+          "path": "app/src/main/java/com/asterion/generated/lifecycle035edce8c40f/ResourcePipeline035edce8c40f.java",
+          "sha256": "0a8df045de5f44dae648b8b8d2c5a5d5cd332c4b1fc305b65153f8c6880d3457",
+          "language": "java"
+        },
+        {
+          "path": "app/src/main/java/com/asterion/generated/lifecycle035edce8c40f/MainActivity.java",
+          "sha256": "e695d828ffcdd8246cd3d50b0130c50b2a53f642156b2f33a81fc721fcce5d82",
+          "language": "java"
+        },
+        {
+          "path": "app/src/main/java/com/asterion/generated/lifecycle035edce8c40f/ResourceService.java",
+          "sha256": "de41e47df075d9ee96a8dc9250781751b8d467d758cde717ef63efc0e8e46e71",
+          "language": "java"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "sha256": "bc52532c2e9c2600aa492b93c2ac74447c5d26e1ce0cddc90ea424754f1f1ec8",
+          "language": "xml"
+        },
+        {
+          "path": "app/build.gradle",
+          "sha256": "c481c612deed471e0507a9612d0323d98e5bb26f2d266d80b9189b6e7e177191",
+          "language": "gradle"
+        },
+        {
+          "path": "build.gradle",
+          "sha256": "8ebf0602839be8fd4c06f07a93e45da6b4a04444fa1b38df8b9def9c1b5c8032",
+          "language": "gradle"
+        },
+        {
+          "path": "settings.gradle",
+          "sha256": "97b836dcb733c1d90609f0103d2b2fd7a0bfcaa3b466a921ff3b615b053cb25f",
+          "language": "gradle"
+        }
+      ],
+      "actualInterfacePlan": {
+        "background": {
+          "mode": "foreground-data-sync-service",
+          "networkStartsOnlyAfterExplicitAction": true,
+          "recoverExplicit": true
+        },
+        "createAction": {
+          "binding": "enqueue",
+          "event": "enqueue",
+          "label": "New job"
+        },
+        "entity": "job",
+        "historyRequested": true,
+        "informationStructure": "concurrent-resource-state-board",
+        "inputControls": [
+          {
+            "hint": "https://example.org/resource",
+            "id": "source_url",
+            "kind": "http-address",
+            "label": "Source url",
+            "ownerSupplied": true,
+            "required": true
+          },
+          {
+            "hint": "File name in app storage",
+            "id": "destination_file",
+            "kind": "local-filename",
+            "label": "Destination file",
+            "ownerSupplied": true,
+            "required": true
+          }
+        ],
+        "navigation": [
+          {
+            "id": "board",
+            "label": "Workspace"
+          },
+          {
+            "id": "history",
+            "label": "Event history"
+          }
+        ],
+        "originalMechanismDigest": "035edce8c40fe2ce597eac1ad1ad8fbab91ab0dc0d890115408527ec9f81f1a8",
+        "platformAssumptions": [
+          "App-private destination filename, no broad storage permission",
+          "Physical worker count from available processors",
+          "Finite transport idle timeout; no overall procedure lifetime cap",
+          "Network execution begins only after explicit user action",
+          "Android API 34 or later"
+        ],
+        "schema": "asterion.control.original-lifecycle-interface-plan/1",
+        "stateViews": [
+          {
+            "actions": [
+              {
+                "binding": "cancel",
+                "event": "cancel",
+                "label": "Cancel"
+              }
+            ],
+            "group": "active",
+            "label": "Running",
+            "progress": "observed-indeterminate",
+            "state": "running",
+            "terminal": false
+          },
+          {
+            "actions": [
+              {
+                "binding": "cancel",
+                "event": "cancel",
+                "label": "Cancel"
+              }
+            ],
+            "group": "pending",
+            "label": "Pending",
+            "progress": "none",
+            "state": "pending",
+            "terminal": false
+          },
+          {
+            "actions": [
+              {
+                "binding": "retry",
+                "event": "retry",
+                "label": "Retry"
+              }
+            ],
+            "group": "attention",
+            "label": "Failed",
+            "progress": "none",
+            "state": "failed",
+            "terminal": false
+          },
+          {
+            "actions": [],
+            "group": "finished",
+            "label": "Cancelled",
+            "progress": "none",
+            "state": "cancelled",
+            "terminal": true
+          },
+          {
+            "actions": [],
+            "group": "finished",
+            "label": "Completed",
+            "progress": "none",
+            "state": "completed",
+            "terminal": true
+          }
+        ],
+        "title": "Download manager",
+        "userFacingQualityEstablished": false,
+        "visual": {
+          "accent": "#25467A",
+          "contentHierarchy": [
+            "active work",
+            "pending work",
+            "attention",
+            "finished work"
+          ],
+          "minimumTouchTargetDp": 48,
+          "progressUsesObservedStateOnly": true
+        }
+      },
+      "nativeProvenance": {
+        "androidDeviceExecuted": false,
+        "effectPipelineDerivedFromOriginalObjective": true,
+        "generatedStateMachineNewSource": true,
+        "genericAsyncDurableWorkerLoweringManuallyImplemented": true,
+        "genericStateGraphCompilerManuallyImplemented": true,
+        "genericTransportAndAtomicSinkLoweringManuallyImplemented": true,
+        "graphDerivedFromOriginalEffectAndExecutionRequirements": true,
+        "hostExecutionObserved": false,
+        "originalGraphDerivedFromExplicitOwnerClauses": false,
+        "predefinedApplicationFrameworkUsed": false,
+        "workerArchitectureDerivedFromOriginalObjective": true
+      },
+      "interfaceProvenance": {
+        "actualAndroidRenderingObserved": false,
+        "lifecycleGraphInferredFromHighLevelGoal": true,
+        "originalGraphBoundStateViewsActionsAndTypedControlsGenerated": true,
+        "originalMechanismSourcePreservedWithPackageProjection": true,
+        "predefinedCrudApplicationFrameworkUsed": false,
+        "reusableAndroidViewAndServiceLoweringManuallyImplemented": true
+      }
+    },
+    {
+      "originalObjective": "Create a document cache application that retrieves document bytes from HTTP addresses and writes local files. Handle multiple resources concurrently in the background. Keep durable resource records and history across restart. Allow retry after error and cancellation before or during a transfer.",
+      "actualNativeMechanismQuanta": 21,
+      "actualNativeInterfaceQuanta": 1,
+      "originalContract": {
+        "complete": true,
+        "createEvent": "enqueue",
+        "effectPipeline": {
+          "cancellationEvent": "cancel",
+          "creationEvent": "enqueue",
+          "dataflow": [
+            {
+              "id": "source",
+              "primitive": "read-http-stream"
+            },
+            {
+              "dependsOn": [
+                "source"
+              ],
+              "id": "sink",
+              "primitive": "atomic-local-file-publish"
+            }
+          ],
+          "durableJobManifest": true,
+          "eventLabelsDerivedAsImplementationChoices": true,
+          "externalEffectsAuthorizedDuringConstruction": false,
+          "failureEvent": "fail",
+          "initialState": "pending",
+          "inputFields": [
+            {
+              "id": "source_url",
+              "type": "owner-supplied-http-address"
+            },
+            {
+              "id": "destination_file",
+              "type": "owner-supplied-local-file"
+            }
+          ],
+          "interruptionEvent": "interrupt",
+          "originalActiveState": "running",
+          "originalLifecycleEventLabelsPreserved": false,
+          "parallelEffectWorkers": "caller supplied physical concurrency budget",
+          "retryEvent": "retry",
+          "schema": "asterion.control.generated-stream-effect-pipeline/1",
+          "serialOriginalEventJournal": true,
+          "startEvent": "start",
+          "successEvent": "complete"
+        },
+        "executionArchitecture": {
+          "assumption": "isolated entity IDs and atomic local lifecycle event application; one serial journal owner preserves event order, not an external effect executor",
+          "externalEffectsAuthorized": false,
+          "historyRequested": true,
+          "mode": "durable-serial-event-worker",
+          "persistent": true
+        },
+        "fullOriginalObjectiveInterpreted": false,
+        "graphDerivation": "inferred-typed-effect-lifecycle",
+        "inferredImplementationAssumptions": [
+          "Original effects use HTTP/HTTPS and local files.",
+          "Atomic local publication preserves prior destination on transport failure or cancellation.",
+          "A retry starts the incomplete effect again, not a byte-range partial resume.",
+          "Interrupted running effects return to a persistent pending queue.",
+          "One serial journal preserves member event order; effects may run concurrently under physical admission."
+        ],
+        "initialState": "pending",
+        "originalEntity": "resource",
+        "originalGoalRoleEvidence": {
+          "background": [
+            "ab17439bc8d0300b4e1368304e49ac5e8f24a553f816e34ebf5d6003cd5b80a0"
+          ],
+          "cancellation": [
+            "116e54c00339b0ff533d82875e980c4ab99c19173adaa9bf94bca0dce1bed378"
+          ],
+          "concurrency": [
+            "ab17439bc8d0300b4e1368304e49ac5e8f24a553f816e34ebf5d6003cd5b80a0"
+          ],
+          "history": [
+            "deba2672e7b129a08d5e897182eab87aa1d9a4358185fb8c406c681118ca870c"
+          ],
+          "persistence": [
+            "deba2672e7b129a08d5e897182eab87aa1d9a4358185fb8c406c681118ca870c"
+          ],
+          "retry": [
+            "116e54c00339b0ff533d82875e980c4ab99c19173adaa9bf94bca0dce1bed378"
+          ],
+          "sink": [
+            "ad9a900f4df2bc5356dcd3d01b75f4160066ba5e21733c9e7c6777e891ae1a75"
+          ],
+          "transport": [
+            "ad9a900f4df2bc5356dcd3d01b75f4160066ba5e21733c9e7c6777e891ae1a75"
+          ]
+        },
+        "productIntentTitle": "document cache",
+        "schema": "asterion.control.original-event-lifecycle-contract/1",
+        "sourceClauses": [
+          {
+            "id": "ad9a900f4df2bc5356dcd3d01b75f4160066ba5e21733c9e7c6777e891ae1a75",
+            "source": {
+              "sourceRoot": "original-high-level-resource-resource",
+              "span": [
+                0,
+                108
+              ],
+              "text": "Create a document cache application that retrieves document bytes from HTTP addresses and writes local files"
+            }
+          },
+          {
+            "id": "ab17439bc8d0300b4e1368304e49ac5e8f24a553f816e34ebf5d6003cd5b80a0",
+            "source": {
+              "sourceRoot": "original-high-level-resource-resource",
+              "span": [
+                109,
+                166
+              ],
+              "text": " Handle multiple resources concurrently in the background"
+            }
+          },
+          {
+            "id": "deba2672e7b129a08d5e897182eab87aa1d9a4358185fb8c406c681118ca870c",
+            "source": {
+              "sourceRoot": "original-high-level-resource-resource",
+              "span": [
+                167,
+                224
+              ],
+              "text": " Keep durable resource records and history across restart"
+            }
+          },
+          {
+            "id": "116e54c00339b0ff533d82875e980c4ab99c19173adaa9bf94bca0dce1bed378",
+            "source": {
+              "sourceRoot": "original-high-level-resource-resource",
+              "span": [
+                225,
+                294
+              ],
+              "text": " Allow retry after error and cancellation before or during a transfer"
+            }
+          }
+        ],
+        "states": [
+          "cancelled",
+          "completed",
+          "failed",
+          "pending",
+          "running"
+        ],
+        "terminalStatesInferredFromOriginalGraph": [
+          "cancelled",
+          "completed"
+        ],
+        "transitions": [
+          {
+            "derivation": "a queued asynchronous effect begins execution",
+            "event": "start",
+            "from": "pending",
+            "inferredImplementationTransition": true,
+            "originalTransitionExplicitlyProvided": false,
+            "sourceRequirement": "ab17439bc8d0300b4e1368304e49ac5e8f24a553f816e34ebf5d6003cd5b80a0",
+            "supportingSourceRequirements": [
+              "ab17439bc8d0300b4e1368304e49ac5e8f24a553f816e34ebf5d6003cd5b80a0",
+              "ad9a900f4df2bc5356dcd3d01b75f4160066ba5e21733c9e7c6777e891ae1a75"
+            ],
+            "to": "running"
+          },
+          {
+            "derivation": "successful read and atomic destination publication finish the effect",
+            "event": "complete",
+            "from": "running",
+            "inferredImplementationTransition": true,
+            "originalTransitionExplicitlyProvided": false,
+            "sourceRequirement": "ad9a900f4df2bc5356dcd3d01b75f4160066ba5e21733c9e7c6777e891ae1a75",
+            "supportingSourceRequirements": [
+              "ad9a900f4df2bc5356dcd3d01b75f4160066ba5e21733c9e7c6777e891ae1a75"
+            ],
+            "to": "completed"
+          },
+          {
+            "derivation": "transport or sink failure leaves the prior destination intact",
+            "event": "fail",
+            "from": "running",
+            "inferredImplementationTransition": true,
+            "originalTransitionExplicitlyProvided": false,
+            "sourceRequirement": "116e54c00339b0ff533d82875e980c4ab99c19173adaa9bf94bca0dce1bed378",
+            "supportingSourceRequirements": [
+              "116e54c00339b0ff533d82875e980c4ab99c19173adaa9bf94bca0dce1bed378",
+              "ad9a900f4df2bc5356dcd3d01b75f4160066ba5e21733c9e7c6777e891ae1a75"
+            ],
+            "to": "failed"
+          },
+          {
+            "derivation": "an explicitly requested failed effect is queued for a fresh attempt",
+            "event": "retry",
+            "from": "failed",
+            "inferredImplementationTransition": true,
+            "originalTransitionExplicitlyProvided": false,
+            "sourceRequirement": "116e54c00339b0ff533d82875e980c4ab99c19173adaa9bf94bca0dce1bed378",
+            "supportingSourceRequirements": [
+              "116e54c00339b0ff533d82875e980c4ab99c19173adaa9bf94bca0dce1bed378"
+            ],
+            "to": "pending"
+          },
+          {
+            "derivation": "waiting work can be cancelled before external execution",
+            "event": "cancel",
+            "from": "pending",
+            "inferredImplementationTransition": true,
+            "originalTransitionExplicitlyProvided": false,
+            "sourceRequirement": "116e54c00339b0ff533d82875e980c4ab99c19173adaa9bf94bca0dce1bed378",
+            "supportingSourceRequirements": [
+              "116e54c00339b0ff533d82875e980c4ab99c19173adaa9bf94bca0dce1bed378"
+            ],
+            "to": "cancelled"
+          },
+          {
+            "derivation": "running work can be interrupted before destination publication",
+            "event": "cancel",
+            "from": "running",
+            "inferredImplementationTransition": true,
+            "originalTransitionExplicitlyProvided": false,
+            "sourceRequirement": "116e54c00339b0ff533d82875e980c4ab99c19173adaa9bf94bca0dce1bed378",
+            "supportingSourceRequirements": [
+              "116e54c00339b0ff533d82875e980c4ab99c19173adaa9bf94bca0dce1bed378"
+            ],
+            "to": "cancelled"
+          },
+          {
+            "derivation": "restart restores interrupted unfinished work to the durable queue",
+            "event": "interrupt",
+            "from": "running",
+            "inferredImplementationTransition": true,
+            "originalTransitionExplicitlyProvided": false,
+            "sourceRequirement": "ab17439bc8d0300b4e1368304e49ac5e8f24a553f816e34ebf5d6003cd5b80a0",
+            "supportingSourceRequirements": [
+              "ab17439bc8d0300b4e1368304e49ac5e8f24a553f816e34ebf5d6003cd5b80a0",
+              "deba2672e7b129a08d5e897182eab87aa1d9a4358185fb8c406c681118ca870c"
+            ],
+            "to": "pending"
+          }
+        ],
+        "unreachableTransitions": [],
+        "unresolvedOriginalClauses": []
+      },
+      "originalMechanismDigest": "33b471facaa2f361b3a5edc46410e865fb5a8b3f8153d0c205bd55cd0e866621",
+      "actualNativeProspectiveCases": 10,
+      "actualGeneratedFiles": [
+        {
+          "path": "lifecycle.py",
+          "sha256": "b2611fc1f515b63d46b9e52c4c2eaf14ae89f1acaf60889bbe707c715ba688b0",
+          "language": "python"
+        },
+        {
+          "path": "Lifecycle33b471facaa2.java",
+          "sha256": "eee2e4eaa927e0b7c7d4cf268f73e797646d603e686f21edae1c9fd58cf00e27",
+          "language": "java"
+        },
+        {
+          "path": "LifecycleWorker33b471facaa2.java",
+          "sha256": "c046f4e57d900e7a8a4e44cd2bff09b3a6e62c2c0038b9a4c10c231d34d42df4",
+          "language": "java-worker"
+        },
+        {
+          "path": "resource_pipeline.py",
+          "sha256": "437f74fdf1ed937088ff6d060a61cd43d214547badf409b1c4c820deb3fccc44",
+          "language": "python-effects"
+        },
+        {
+          "path": "ResourcePipeline33b471facaa2.java",
+          "sha256": "804d8285bd88e918383869b5a7c9129238b407946d0af07cbf799379746c8b5d",
+          "language": "java-effects"
+        }
+      ],
+      "actualGeneratedAndroidFiles": [
+        {
+          "path": "app/src/main/java/com/asterion/generated/lifecycle33b471facaa2/Lifecycle33b471facaa2.java",
+          "sha256": "68b8edcc282f9e4f10b5e207b76e46eb385a74e936d15d2ad2a216c199b24fe2",
+          "language": "java"
+        },
+        {
+          "path": "app/src/main/java/com/asterion/generated/lifecycle33b471facaa2/LifecycleWorker33b471facaa2.java",
+          "sha256": "1e39685bcc1ac26cc02e7bbb4fa57f45fa238f698b8100e14deb7c31d77bde0d",
+          "language": "java"
+        },
+        {
+          "path": "app/src/main/java/com/asterion/generated/lifecycle33b471facaa2/ResourcePipeline33b471facaa2.java",
+          "sha256": "434eb306d831cd77ec426bbec7cfb60be192f3331b2486556b96b7947a403b7b",
+          "language": "java"
+        },
+        {
+          "path": "app/src/main/java/com/asterion/generated/lifecycle33b471facaa2/MainActivity.java",
+          "sha256": "fca211f3e79da7f82b8fdaed6ba2ae0426cebbc83d52efe3c10c19e610288009",
+          "language": "java"
+        },
+        {
+          "path": "app/src/main/java/com/asterion/generated/lifecycle33b471facaa2/ResourceService.java",
+          "sha256": "37dab494a85d6831626870af152d6991ce6ca296df982ff1c5a1f19345ee2d78",
+          "language": "java"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "sha256": "dee4a169ce4c18acbbd9696604e1bf8308cd224fa834c098d989458d596e8116",
+          "language": "xml"
+        },
+        {
+          "path": "app/build.gradle",
+          "sha256": "d834bedd3f1c3b432af90257453a766a5509f553f3c5940b15b931e4c265a292",
+          "language": "gradle"
+        },
+        {
+          "path": "build.gradle",
+          "sha256": "8ebf0602839be8fd4c06f07a93e45da6b4a04444fa1b38df8b9def9c1b5c8032",
+          "language": "gradle"
+        },
+        {
+          "path": "settings.gradle",
+          "sha256": "97b836dcb733c1d90609f0103d2b2fd7a0bfcaa3b466a921ff3b615b053cb25f",
+          "language": "gradle"
+        }
+      ],
+      "actualInterfacePlan": {
+        "background": {
+          "mode": "foreground-data-sync-service",
+          "networkStartsOnlyAfterExplicitAction": true,
+          "recoverExplicit": true
+        },
+        "createAction": {
+          "binding": "enqueue",
+          "event": "enqueue",
+          "label": "New resource"
+        },
+        "entity": "resource",
+        "historyRequested": true,
+        "informationStructure": "concurrent-resource-state-board",
+        "inputControls": [
+          {
+            "hint": "https://example.org/resource",
+            "id": "source_url",
+            "kind": "http-address",
+            "label": "Source url",
+            "ownerSupplied": true,
+            "required": true
+          },
+          {
+            "hint": "File name in app storage",
+            "id": "destination_file",
+            "kind": "local-filename",
+            "label": "Destination file",
+            "ownerSupplied": true,
+            "required": true
+          }
+        ],
+        "navigation": [
+          {
+            "id": "board",
+            "label": "Workspace"
+          },
+          {
+            "id": "history",
+            "label": "Event history"
+          }
+        ],
+        "originalMechanismDigest": "33b471facaa2f361b3a5edc46410e865fb5a8b3f8153d0c205bd55cd0e866621",
+        "platformAssumptions": [
+          "App-private destination filename, no broad storage permission",
+          "Physical worker count from available processors",
+          "Finite transport idle timeout; no overall procedure lifetime cap",
+          "Network execution begins only after explicit user action",
+          "Android API 34 or later"
+        ],
+        "schema": "asterion.control.original-lifecycle-interface-plan/1",
+        "stateViews": [
+          {
+            "actions": [
+              {
+                "binding": "cancel",
+                "event": "cancel",
+                "label": "Cancel"
+              }
+            ],
+            "group": "active",
+            "label": "Running",
+            "progress": "observed-indeterminate",
+            "state": "running",
+            "terminal": false
+          },
+          {
+            "actions": [
+              {
+                "binding": "cancel",
+                "event": "cancel",
+                "label": "Cancel"
+              }
+            ],
+            "group": "pending",
+            "label": "Pending",
+            "progress": "none",
+            "state": "pending",
+            "terminal": false
+          },
+          {
+            "actions": [
+              {
+                "binding": "retry",
+                "event": "retry",
+                "label": "Retry"
+              }
+            ],
+            "group": "attention",
+            "label": "Failed",
+            "progress": "none",
+            "state": "failed",
+            "terminal": false
+          },
+          {
+            "actions": [],
+            "group": "finished",
+            "label": "Cancelled",
+            "progress": "none",
+            "state": "cancelled",
+            "terminal": true
+          },
+          {
+            "actions": [],
+            "group": "finished",
+            "label": "Completed",
+            "progress": "none",
+            "state": "completed",
+            "terminal": true
+          }
+        ],
+        "title": "Document cache",
+        "userFacingQualityEstablished": false,
+        "visual": {
+          "accent": "#25467A",
+          "contentHierarchy": [
+            "active work",
+            "pending work",
+            "attention",
+            "finished work"
+          ],
+          "minimumTouchTargetDp": 48,
+          "progressUsesObservedStateOnly": true
+        }
+      },
+      "nativeProvenance": {
+        "androidDeviceExecuted": false,
+        "effectPipelineDerivedFromOriginalObjective": true,
+        "generatedStateMachineNewSource": true,
+        "genericAsyncDurableWorkerLoweringManuallyImplemented": true,
+        "genericStateGraphCompilerManuallyImplemented": true,
+        "genericTransportAndAtomicSinkLoweringManuallyImplemented": true,
+        "graphDerivedFromOriginalEffectAndExecutionRequirements": true,
+        "hostExecutionObserved": false,
+        "originalGraphDerivedFromExplicitOwnerClauses": false,
+        "predefinedApplicationFrameworkUsed": false,
+        "workerArchitectureDerivedFromOriginalObjective": true
+      },
+      "interfaceProvenance": {
+        "actualAndroidRenderingObserved": false,
+        "lifecycleGraphInferredFromHighLevelGoal": true,
+        "originalGraphBoundStateViewsActionsAndTypedControlsGenerated": true,
+        "originalMechanismSourcePreservedWithPackageProjection": true,
+        "predefinedCrudApplicationFrameworkUsed": false,
+        "reusableAndroidViewAndServiceLoweringManuallyImplemented": true
+      }
+    }
+  ],
+  "actualHostExecution": {
+    "actualConcurrentHttpEffects": true,
+    "actualHostExecution": true,
+    "androidDeviceExecuted": false,
+    "externalServiceContacted": false,
+    "generalEngineeringQualified": false,
+    "independentlyAuthoredHostRequirementsSha256": "646c9cc73fed0c9ddb429e1606e68780db09520b435bda732ba366635e7e27e6",
+    "loopbackOnly": true,
+    "originalWorkSha256": "09f839d671a9fad8a989d515ac931a854c2f78fd4087113209dd98a8769e5e68",
+    "reports": [
+      {
+        "actualCancellationPreservedDestination": 2,
+        "actualCrossLanguageRetryAndRestart": true,
+        "actualFailurePreservedDestination": true,
+        "compiledJava": true,
+        "exactResourceBytesVerified": 5,
+        "executedPython": true,
+        "javaPeakConcurrentHttpRequests": 2,
+        "liveRecoveryPreservedActiveWork": true,
+        "localHttpRequests": {
+          "/one?j-one": 1,
+          "/one?p-one": 1,
+          "/retry?retry": 2,
+          "/slow?j-slow": 1,
+          "/slow?p-slow": 1,
+          "/two?j-two": 1,
+          "/two?p-two": 1
+        },
+        "mechanismDigest": "035edce8c40fe2ce597eac1ad1ad8fbab91ab0dc0d890115408527ec9f81f1a8",
+        "originalObjective": "Build a download manager application that fetches files from multiple HTTP URLs and saves them to local files. Run transfers concurrently in the background. Preserve a persistent job queue and event history across restart. Let me retry failed jobs and cancel waiting or in-progress jobs.",
+        "pythonPeakConcurrentHttpRequests": 2,
+        "sourcePins": {
+          "Lifecycle035edce8c40f.java": "61b7556a5e1b9d4b442cda9501fc05202bf4fc5693c993d8777cecbd1863f630",
+          "LifecycleWorker035edce8c40f.java": "fdb7152fe650d520ed2efc3098e472efdc059e2a96fcb097d759f2eecd6b894b",
+          "ResourcePipeline035edce8c40f.java": "cb20c37ccfdf97969a6ccb477ef8ec5cef9eeae625aec99071d67112520596eb",
+          "lifecycle.py": "037eff3266cbc270939852d0439171a93f9ea05959ac569a192982110dd7c180",
+          "resource_pipeline.py": "437f74fdf1ed937088ff6d060a61cd43d214547badf409b1c4c820deb3fccc44"
+        },
+        "terminalRecoverDidNotDuplicateRequests": true
+      },
+      {
+        "actualCancellationPreservedDestination": 2,
+        "actualCrossLanguageRetryAndRestart": true,
+        "actualFailurePreservedDestination": true,
+        "compiledJava": true,
+        "exactResourceBytesVerified": 5,
+        "executedPython": true,
+        "javaPeakConcurrentHttpRequests": 2,
+        "liveRecoveryPreservedActiveWork": true,
+        "localHttpRequests": {
+          "/one?j-one": 1,
+          "/one?p-one": 1,
+          "/retry?retry": 2,
+          "/slow?j-slow": 1,
+          "/slow?p-slow": 1,
+          "/two?j-two": 1,
+          "/two?p-two": 1
+        },
+        "mechanismDigest": "33b471facaa2f361b3a5edc46410e865fb5a8b3f8153d0c205bd55cd0e866621",
+        "originalObjective": "Create a document cache application that retrieves document bytes from HTTP addresses and writes local files. Handle multiple resources concurrently in the background. Keep durable resource records and history across restart. Allow retry after error and cancellation before or during a transfer.",
+        "pythonPeakConcurrentHttpRequests": 2,
+        "sourcePins": {
+          "Lifecycle33b471facaa2.java": "eee2e4eaa927e0b7c7d4cf268f73e797646d603e686f21edae1c9fd58cf00e27",
+          "LifecycleWorker33b471facaa2.java": "c046f4e57d900e7a8a4e44cd2bff09b3a6e62c2c0038b9a4c10c231d34d42df4",
+          "ResourcePipeline33b471facaa2.java": "804d8285bd88e918383869b5a7c9129238b407946d0af07cbf799379746c8b5d",
+          "lifecycle.py": "b2611fc1f515b63d46b9e52c4c2eaf14ae89f1acaf60889bbe707c715ba688b0",
+          "resource_pipeline.py": "437f74fdf1ed937088ff6d060a61cd43d214547badf409b1c4c820deb3fccc44"
+        },
+        "terminalRecoverDidNotDuplicateRequests": true
+      }
+    ],
+    "schema": "asterion.control.generated-resource-pipeline-host-assessment/1"
+  },
+  "actualUnsignedAndroidApkAssembly": {
+    "actualAndroidApkAssembly": true,
+    "actualDeviceExecution": false,
+    "actualRenderObserved": false,
+    "generalEngineeringQualified": false,
+    "independentInterfaceFixtureSha256": "cc39398a50dd0f70704b023d6a1fa1c563049ac29a0152db0a3eb5624ad7c935",
+    "originalNativeWorkSha256": "09f839d671a9fad8a989d515ac931a854c2f78fd4087113209dd98a8769e5e68",
+    "reports": [
+      {
+        "actualInterfacePlan": {
+          "background": {
+            "mode": "foreground-data-sync-service",
+            "networkStartsOnlyAfterExplicitAction": true,
+            "recoverExplicit": true
+          },
+          "createAction": {
+            "binding": "enqueue",
+            "event": "enqueue",
+            "label": "New job"
+          },
+          "entity": "job",
+          "historyRequested": true,
+          "informationStructure": "concurrent-resource-state-board",
+          "inputControls": [
+            {
+              "hint": "https://example.org/resource",
+              "id": "source_url",
+              "kind": "http-address",
+              "label": "Source url",
+              "ownerSupplied": true,
+              "required": true
+            },
+            {
+              "hint": "File name in app storage",
+              "id": "destination_file",
+              "kind": "local-filename",
+              "label": "Destination file",
+              "ownerSupplied": true,
+              "required": true
+            }
+          ],
+          "navigation": [
+            {
+              "id": "board",
+              "label": "Workspace"
+            },
+            {
+              "id": "history",
+              "label": "Event history"
+            }
+          ],
+          "originalMechanismDigest": "035edce8c40fe2ce597eac1ad1ad8fbab91ab0dc0d890115408527ec9f81f1a8",
+          "platformAssumptions": [
+            "App-private destination filename, no broad storage permission",
+            "Physical worker count from available processors",
+            "Finite transport idle timeout; no overall procedure lifetime cap",
+            "Network execution begins only after explicit user action",
+            "Android API 34 or later"
+          ],
+          "schema": "asterion.control.original-lifecycle-interface-plan/1",
+          "stateViews": [
+            {
+              "actions": [
+                {
+                  "binding": "cancel",
+                  "event": "cancel",
+                  "label": "Cancel"
+                }
+              ],
+              "group": "active",
+              "label": "Running",
+              "progress": "observed-indeterminate",
+              "state": "running",
+              "terminal": false
+            },
+            {
+              "actions": [
+                {
+                  "binding": "cancel",
+                  "event": "cancel",
+                  "label": "Cancel"
+                }
+              ],
+              "group": "pending",
+              "label": "Pending",
+              "progress": "none",
+              "state": "pending",
+              "terminal": false
+            },
+            {
+              "actions": [
+                {
+                  "binding": "retry",
+                  "event": "retry",
+                  "label": "Retry"
+                }
+              ],
+              "group": "attention",
+              "label": "Failed",
+              "progress": "none",
+              "state": "failed",
+              "terminal": false
+            },
+            {
+              "actions": [],
+              "group": "finished",
+              "label": "Cancelled",
+              "progress": "none",
+              "state": "cancelled",
+              "terminal": true
+            },
+            {
+              "actions": [],
+              "group": "finished",
+              "label": "Completed",
+              "progress": "none",
+              "state": "completed",
+              "terminal": true
+            }
+          ],
+          "title": "Download manager",
+          "userFacingQualityEstablished": false,
+          "visual": {
+            "accent": "#25467A",
+            "contentHierarchy": [
+              "active work",
+              "pending work",
+              "attention",
+              "finished work"
+            ],
+            "minimumTouchTargetDp": 48,
+            "progressUsesObservedStateOnly": true
+          }
+        },
+        "apkAssessment": {
+          "androidApkAssembled": true,
+          "androidBytecodeCompiled": true,
+          "androidDeviceExecuted": false,
+          "apkBytes": 27321,
+          "apkSha256": "b35e927c9ca122c69fc8fd0caa3e75b9ff1fbd9cf25762801f7462eb991c3ae3",
+          "badging": "package: name='com.asterion.generated.lifecycle035edce8c40f' versionCode='1' versionName='1.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'\nuses-permission: name='android.permission.INTERNET'\nuses-permission: name='android.permission.FOREGROUND_SERVICE'\nuses-permission: name='android.permission.FOREGROUND_SERVICE_DATA_SYNC'\napplication: label='Download manager' icon=''\nlaunchable-activity: name='com.asterion.generated.lifecycle035edce8c40f.MainActivity'  label='' icon=''\nminSdkVersion:'34'\ntargetSdkVersion:'35'\nfeature-group: label=''\n  uses-feature: name='android.hardware.faketouch'\n  uses-implied-feature: name='android.hardware.faketouch' reason='default feature for all apps'\nmain\nother-services\nsupports-screens: 'small' 'normal' 'large' 'xlarge'\nsupports-any-density: 'true'\nlocales:\ndensities:\n",
+          "designDigest": "e9367750276d7d96775637702d6779f8b0a619008b055294e7e60568a63a65bf",
+          "dexFiles": 1,
+          "generatedFiles": 9,
+          "package": "com.asterion.generated.lifecycle035edce8c40f",
+          "permissions": "package: com.asterion.generated.lifecycle035edce8c40f\nuses-permission: name='android.permission.INTERNET'\nuses-permission: name='android.permission.FOREGROUND_SERVICE'\nuses-permission: name='android.permission.FOREGROUND_SERVICE_DATA_SYNC'\n",
+          "publicationAuthorized": false,
+          "schema": "asterion.control.generated-system-unsigned-apk-assessment/1",
+          "sourceDigest": "ef23b6f2245477617d22b28e53d851edee45cce007397ed87ce74b91e5f304cd",
+          "sourcePins": {
+            "app/build.gradle": "c481c612deed471e0507a9612d0323d98e5bb26f2d266d80b9189b6e7e177191",
+            "app/src/main/AndroidManifest.xml": "bc52532c2e9c2600aa492b93c2ac74447c5d26e1ce0cddc90ea424754f1f1ec8",
+            "app/src/main/java/com/asterion/generated/lifecycle035edce8c40f/Lifecycle035edce8c40f.java": "d5f9608339d7524606e92d84a86d05826e4e32b0bcb0336ea99677693a847d42",
+            "app/src/main/java/com/asterion/generated/lifecycle035edce8c40f/LifecycleWorker035edce8c40f.java": "8feacf71b1ccbc8c830d0edd6b57d6aced1884bb35f9e90ee15c7aa6e506a07c",
+            "app/src/main/java/com/asterion/generated/lifecycle035edce8c40f/MainActivity.java": "e695d828ffcdd8246cd3d50b0130c50b2a53f642156b2f33a81fc721fcce5d82",
+            "app/src/main/java/com/asterion/generated/lifecycle035edce8c40f/ResourcePipeline035edce8c40f.java": "0a8df045de5f44dae648b8b8d2c5a5d5cd332c4b1fc305b65153f8c6880d3457",
+            "app/src/main/java/com/asterion/generated/lifecycle035edce8c40f/ResourceService.java": "de41e47df075d9ee96a8dc9250781751b8d467d758cde717ef63efc0e8e46e71",
+            "build.gradle": "8ebf0602839be8fd4c06f07a93e45da6b4a04444fa1b38df8b9def9c1b5c8032",
+            "settings.gradle": "97b836dcb733c1d90609f0103d2b2fd7a0bfcaa3b466a921ff3b615b053cb25f"
+          },
+          "sourceUnchangedDuringVerification": true,
+          "toolSha256": {
+            "aapt2": "7f0587c898f8401986b9c32385fb25d1ecea1e9007907376215f30f99c4894a9",
+            "android.jar": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+            "r8.jar": "8a66c15e50565c853fb5e975aba7e1ed4158ea7cfcdbffb99e7011bf2026c7b8"
+          },
+          "unsigned": true
+        },
+        "entity": "job",
+        "exactOriginalJavaMechanismPackageProjection": true,
+        "independentGraphAndInteractionChecksPassed": true,
+        "originalMechanismDigest": "035edce8c40fe2ce597eac1ad1ad8fbab91ab0dc0d890115408527ec9f81f1a8",
+        "originalObjective": "Build a download manager application that fetches files from multiple HTTP URLs and saves them to local files. Run transfers concurrently in the background. Preserve a persistent job queue and event history across restart. Let me retry failed jobs and cancel waiting or in-progress jobs."
+      },
+      {
+        "actualInterfacePlan": {
+          "background": {
+            "mode": "foreground-data-sync-service",
+            "networkStartsOnlyAfterExplicitAction": true,
+            "recoverExplicit": true
+          },
+          "createAction": {
+            "binding": "enqueue",
+            "event": "enqueue",
+            "label": "New resource"
+          },
+          "entity": "resource",
+          "historyRequested": true,
+          "informationStructure": "concurrent-resource-state-board",
+          "inputControls": [
+            {
+              "hint": "https://example.org/resource",
+              "id": "source_url",
+              "kind": "http-address",
+              "label": "Source url",
+              "ownerSupplied": true,
+              "required": true
+            },
+            {
+              "hint": "File name in app storage",
+              "id": "destination_file",
+              "kind": "local-filename",
+              "label": "Destination file",
+              "ownerSupplied": true,
+              "required": true
+            }
+          ],
+          "navigation": [
+            {
+              "id": "board",
+              "label": "Workspace"
+            },
+            {
+              "id": "history",
+              "label": "Event history"
+            }
+          ],
+          "originalMechanismDigest": "33b471facaa2f361b3a5edc46410e865fb5a8b3f8153d0c205bd55cd0e866621",
+          "platformAssumptions": [
+            "App-private destination filename, no broad storage permission",
+            "Physical worker count from available processors",
+            "Finite transport idle timeout; no overall procedure lifetime cap",
+            "Network execution begins only after explicit user action",
+            "Android API 34 or later"
+          ],
+          "schema": "asterion.control.original-lifecycle-interface-plan/1",
+          "stateViews": [
+            {
+              "actions": [
+                {
+                  "binding": "cancel",
+                  "event": "cancel",
+                  "label": "Cancel"
+                }
+              ],
+              "group": "active",
+              "label": "Running",
+              "progress": "observed-indeterminate",
+              "state": "running",
+              "terminal": false
+            },
+            {
+              "actions": [
+                {
+                  "binding": "cancel",
+                  "event": "cancel",
+                  "label": "Cancel"
+                }
+              ],
+              "group": "pending",
+              "label": "Pending",
+              "progress": "none",
+              "state": "pending",
+              "terminal": false
+            },
+            {
+              "actions": [
+                {
+                  "binding": "retry",
+                  "event": "retry",
+                  "label": "Retry"
+                }
+              ],
+              "group": "attention",
+              "label": "Failed",
+              "progress": "none",
+              "state": "failed",
+              "terminal": false
+            },
+            {
+              "actions": [],
+              "group": "finished",
+              "label": "Cancelled",
+              "progress": "none",
+              "state": "cancelled",
+              "terminal": true
+            },
+            {
+              "actions": [],
+              "group": "finished",
+              "label": "Completed",
+              "progress": "none",
+              "state": "completed",
+              "terminal": true
+            }
+          ],
+          "title": "Document cache",
+          "userFacingQualityEstablished": false,
+          "visual": {
+            "accent": "#25467A",
+            "contentHierarchy": [
+              "active work",
+              "pending work",
+              "attention",
+              "finished work"
+            ],
+            "minimumTouchTargetDp": 48,
+            "progressUsesObservedStateOnly": true
+          }
+        },
+        "apkAssessment": {
+          "androidApkAssembled": true,
+          "androidBytecodeCompiled": true,
+          "androidDeviceExecuted": false,
+          "apkBytes": 27310,
+          "apkSha256": "20338efc03b779a6198ab0525528d519f6032f24c890045f93dc3e438a90dce1",
+          "badging": "package: name='com.asterion.generated.lifecycle33b471facaa2' versionCode='1' versionName='1.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'\nuses-permission: name='android.permission.INTERNET'\nuses-permission: name='android.permission.FOREGROUND_SERVICE'\nuses-permission: name='android.permission.FOREGROUND_SERVICE_DATA_SYNC'\napplication: label='Document cache' icon=''\nlaunchable-activity: name='com.asterion.generated.lifecycle33b471facaa2.MainActivity'  label='' icon=''\nminSdkVersion:'34'\ntargetSdkVersion:'35'\nfeature-group: label=''\n  uses-feature: name='android.hardware.faketouch'\n  uses-implied-feature: name='android.hardware.faketouch' reason='default feature for all apps'\nmain\nother-services\nsupports-screens: 'small' 'normal' 'large' 'xlarge'\nsupports-any-density: 'true'\nlocales:\ndensities:\n",
+          "designDigest": "ac56f81f24f7637f4f4d61fad5bf8fc0d73aa79dc5a7c07a48d148c0ec81da46",
+          "dexFiles": 1,
+          "generatedFiles": 9,
+          "package": "com.asterion.generated.lifecycle33b471facaa2",
+          "permissions": "package: com.asterion.generated.lifecycle33b471facaa2\nuses-permission: name='android.permission.INTERNET'\nuses-permission: name='android.permission.FOREGROUND_SERVICE'\nuses-permission: name='android.permission.FOREGROUND_SERVICE_DATA_SYNC'\n",
+          "publicationAuthorized": false,
+          "schema": "asterion.control.generated-system-unsigned-apk-assessment/1",
+          "sourceDigest": "1848ae183e13453d2ba58e61dff019d1ded10fcad6028059505b5015912023bd",
+          "sourcePins": {
+            "app/build.gradle": "d834bedd3f1c3b432af90257453a766a5509f553f3c5940b15b931e4c265a292",
+            "app/src/main/AndroidManifest.xml": "dee4a169ce4c18acbbd9696604e1bf8308cd224fa834c098d989458d596e8116",
+            "app/src/main/java/com/asterion/generated/lifecycle33b471facaa2/Lifecycle33b471facaa2.java": "68b8edcc282f9e4f10b5e207b76e46eb385a74e936d15d2ad2a216c199b24fe2",
+            "app/src/main/java/com/asterion/generated/lifecycle33b471facaa2/LifecycleWorker33b471facaa2.java": "1e39685bcc1ac26cc02e7bbb4fa57f45fa238f698b8100e14deb7c31d77bde0d",
+            "app/src/main/java/com/asterion/generated/lifecycle33b471facaa2/MainActivity.java": "fca211f3e79da7f82b8fdaed6ba2ae0426cebbc83d52efe3c10c19e610288009",
+            "app/src/main/java/com/asterion/generated/lifecycle33b471facaa2/ResourcePipeline33b471facaa2.java": "434eb306d831cd77ec426bbec7cfb60be192f3331b2486556b96b7947a403b7b",
+            "app/src/main/java/com/asterion/generated/lifecycle33b471facaa2/ResourceService.java": "37dab494a85d6831626870af152d6991ce6ca296df982ff1c5a1f19345ee2d78",
+            "build.gradle": "8ebf0602839be8fd4c06f07a93e45da6b4a04444fa1b38df8b9def9c1b5c8032",
+            "settings.gradle": "97b836dcb733c1d90609f0103d2b2fd7a0bfcaa3b466a921ff3b615b053cb25f"
+          },
+          "sourceUnchangedDuringVerification": true,
+          "toolSha256": {
+            "aapt2": "7f0587c898f8401986b9c32385fb25d1ecea1e9007907376215f30f99c4894a9",
+            "android.jar": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+            "r8.jar": "8a66c15e50565c853fb5e975aba7e1ed4158ea7cfcdbffb99e7011bf2026c7b8"
+          },
+          "unsigned": true
+        },
+        "entity": "resource",
+        "exactOriginalJavaMechanismPackageProjection": true,
+        "independentGraphAndInteractionChecksPassed": true,
+        "originalMechanismDigest": "33b471facaa2f361b3a5edc46410e865fb5a8b3f8153d0c205bd55cd0e866621",
+        "originalObjective": "Create a document cache application that retrieves document bytes from HTTP addresses and writes local files. Handle multiple resources concurrently in the background. Keep durable resource records and history across restart. Allow retry after error and cancellation before or during a transfer."
+      }
+    ],
+    "schema": "asterion.control.original-lifecycle-android-interface-assessment/1",
+    "userFacingQualityEstablished": false
+  },
+  "actualWorkEvidenceSha256": "09f839d671a9fad8a989d515ac931a854c2f78fd4087113209dd98a8769e5e68",
+  "actualHostEvidenceSha256": "56f5190e20dcb889265ba557b288c4754834a35c764d53e70194ce3d4e2dafc9",
+  "actualAndroidAssemblyEvidenceSha256": "7e034c517646f346da70012fe1487ea4afe6fb926fb477ff068cab5cfb2551e0",
+  "developmentAuthored": [
+    "Generic effect constraint recognition and lifecycle derivation from original source, sink, concurrency, error, cancellation and persistence requirements",
+    "Reusable async durable event worker, HTTP transport and atomic sink lowering and Android resource workspace compiler"
+  ],
+  "controlDerived": [
+    "Original product intent titles and typed effect/dataflow bindings",
+    "Seven lifecycle transitions and state labels as inferred implementation decisions",
+    "Prospective behavior examples and independently generated isolated Java/Python/Android source"
+  ],
+  "independentLoopbackDriverAndGraphExpectationsNotProvidedToNative": true,
+  "externalServiceContacted": false,
+  "androidDeviceExecuted": false,
+  "generalEngineeringQualified": false,
+  "limits": [
+    "Supported durable concurrent HTTP-to-local-file resource application family only.",
+    "App-specific screen visual composition, real Android device execution, broad networking, partial-byte resume and unrestricted product invention not qualified.",
+    "Generic resource workspace and transport machinery is reused, not independently invented from scratch for each task."
+  ]
+}
