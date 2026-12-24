@@ -106,6 +106,8 @@ pub(crate) fn program(body: Value, functions: &BTreeMap<String, Value>) -> Value
 /// invention pipeline from ordinary language, without forcing a repository
 /// selection or a special UI mode. A typed source-derived contract is the
 /// admission evidence; no external effects or publication are requested.
+pub(crate) fn source_target(language:&str)->Option<&'static str>{source_backends::canonical(language)}
+pub(crate) fn source_targets()->&'static [&'static str]{source_backends::TARGETS}
 pub(crate) fn probe_conditional_project(original:&str,root:&str,projects:&Value,grammar:&Value)->Result<Option<Value>,String>{conditional_project::probe(original,root,projects,grammar)}
 pub(crate) fn probe_original_construction(original:&str,root:&str)->Result<Option<Value>,String>{
  if let Some(contract)=mechanism_graph::probe(original,root)?{

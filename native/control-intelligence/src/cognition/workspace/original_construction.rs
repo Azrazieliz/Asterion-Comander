@@ -20,12 +20,64 @@ fn retain_project(s:&mut Interaction)->Result<(),String>{
  if rows.iter().any(|r|r["body"]["sourceRoot"]==body["sourceRoot"]){return Ok(());}
  if rows.len()>=8{return Ok(());}rows.push(json!({"body":body,"digest":pin}));Ok(())
 }
+const LAST_PROGRAM:&str="lastOriginalSourceProgram";
+/// Resolve explicit source-target requests against the exact retained project,
+/// not a language-specific task generator. Every target shares the same
+/// native program and original behavior evidence; no code is executed here.
+fn retarget(s:&mut Interaction,catalog:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ let text=s.text.trim().trim_end_matches(['.','!']).to_ascii_lowercase();
+ let text=text.strip_prefix("please ").unwrap_or(&text);
+ let Some((verb,rest))=text.split_once(' ')else{return Ok(false);};
+ if !matches!(verb,"convert"|"port"|"emit"|"generate"|"rewrite"|"implement"|"code"|"write"){return Ok(false);}
+ let Some((reference,suffix))=rest.rsplit_once(" to ").or_else(||rest.rsplit_once(" in ")).or_else(||rest.rsplit_once(" using "))else{return Ok(false);};
+ let reference=reference.strip_prefix("the ").unwrap_or(reference).trim();
+ let targets=if matches!(suffix,"all supported languages"|"all available languages"){crate::cognition::engineering::source_targets().to_vec()}
+    else{let normalized=suffix.replace(", and ",",").replace(" and ",",");let mut out=vec![];
+        for name in normalized.split(','){let Some(target)=crate::cognition::engineering::source_target(name)else{return Ok(false);};if !out.contains(&target){out.push(target);}}
+        out};
+ if targets.is_empty(){return Ok(false);}
+ let last=s.discourse.get(LAST_PROGRAM).filter(|r|r.is_object());
+ let prior=if matches!(reference,"last project"|"latest project"|"this project"|"it"|"current project"){
+    if let Some(record)=last{
+        if record["digest"]!=digest("control.conversation.last-source-program",&record["body"])?{return Err("E_EVIDENCE: last source program changed".into());}
+        &record["body"]
+    }else{
+        let root=&s.discourse["lastOriginalConstruction"]["sourceRoot"];
+        let Some(row)=catalog.as_array().into_iter().flatten().find(|r|r["candidate"]["sourceRoot"]==*root)else{return Ok(false);};&row["candidate"]
+    }
+ }else{
+    let Some(row)=catalog.as_array().into_iter().flatten().find(|r|r["label"]==reference)else{return Ok(false);};&row["candidate"]
+ };
+ if prior["complete"]!=true||prior["publicationAuthorized"]!=false||prior["externalEffectsAuthorized"]!=false||!prior["program"].is_object(){return Ok(false);}
+ let original_root=prior["sourceRoot"].clone();let original_mechanism=prior["mechanismDigest"].clone();let program=prior["program"].clone();
+ let mut files=vec![];
+ for target in &targets{
+    if cancel.load(std::sync::atomic::Ordering::Acquire){return Err("E_CANCELLED: native source target emission".into());}
+    let result=crate::cognition::engineering::execute_cancelable(&json!({"operation":"cognition.engineering.mechanism.emit","program":program,"language":target}),cancel)?;
+    if result["nativeSourceLowered"]!=true||result["actualCompilationEstablished"]!=false||result["externalEffectsAuthorized"]!=false||result["publicationAuthorized"]!=false||result["programDigest"]!=digest("control.target-source-program",&program)?{return Err("E_EVIDENCE: native target emission mismatched original program".into());}
+    for f in result["generatedFiles"].as_array().ok_or("E_ENGINEERING: native target output absent")?{
+        let mut f=f.clone();let path=f["path"].as_str().ok_or("E_ENGINEERING: target path")?;
+        if f["sha256"]!=asterion_store::persistence::hash(f["source"].as_str().ok_or("E_ENGINEERING: target source")?.as_bytes()){return Err("E_EVIDENCE: target source bytes changed".into());}
+        f["path"]=json!(format!("{target}/{path}"));f["language"]=json!(target);files.push(f);
+    }
+ }
+ let candidate=json!({"schema":"asterion.control.native-target-project/1","state":"native-target-project-source-proposed","complete":true,
+    "originalObjective":s.text,"sourceRoot":s.source,"originalProgramSource":original_root,"originalMechanismDigest":original_mechanism,
+    "mechanismDigest":digest("control.target-source-program",&program)?,"program":program,"targets":targets,"generatedFiles":files,
+    "actualCompilationEstablished":false,"actualExecutionEstablished":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});
+ s.meaning=json!({"act":"construct-original-native-mechanism","composition":"retarget-exact-owned-program","utteranceSource":s.source,"originalProgramSource":original_root});
+ s.answers=json!({"status":"original-native-source-constructed","candidate":candidate,"publicationAuthorized":false,"externalEffectsAuthorized":false,"objectiveComplete":false});
+ s.responses.push(json!({"text":format!("I generated {} source files in {} from the exact retained project. Its original computational behavior is preserved in the source program; these new target files still require independent compilation and execution.",files.len(),targets.join(", "))}));
+ s.phase="done".into();s.blocker=Value::Null;s.pending=None;
+ experience(s,"engineering.original-program-retarget",targets.len()as u64,Some(true),Value::Null);Ok(true)
+}
 pub(super) fn begin(s:&mut Interaction,cancel:&AtomicBool)->Result<bool,String>{
     if cancel.load(std::sync::atomic::Ordering::Acquire)||!s.objective_analysis_authorized||!s.meaning.is_null()||
         !s.source.strip_prefix("utterance:").or_else(||s.source.strip_prefix("transient:")).is_some_and(|id|id.len()==64&&id.bytes().all(|c|c.is_ascii_hexdigit())){return Ok(false);}
+    let catalog=projects(s)?;
+    if retarget(s,&catalog,cancel)?{return Ok(true);}
     let record=&s.discourse[ACQUISITION];
     let grammar=if record.is_object()&&record["digest"]==digest("control.conversation.original-construction-acquisition",&record["body"])?{&record["body"]["grammar"]}else{&Value::Null};
-    let catalog=projects(s)?;
     let conditional=if grammar.is_object()&&catalog.as_array().is_some_and(|v|v.len()>=2){crate::cognition::engineering::probe_conditional_project(&s.text,&s.source,&catalog,grammar)?}else{None};
     let probe=if let Some(contract)=conditional{json!({"operation":"cognition.engineering.mechanism.conditional_project","contract":contract})}else{let Some(probe)=crate::cognition::engineering::probe_original_construction(&s.text,&s.source)?else{return Ok(false);};probe};
     s.meaning=json!({"act":"construct-original-native-mechanism","utteranceSource":s.source,"originalObjectiveSha256":asterion_store::persistence::hash(s.text.as_bytes()),"contractDigest":digest("control.conversation.original-construction-contract",&probe["contract"])?});
@@ -70,6 +122,12 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     s.responses.push(json!({"text":format!("I derived the original executable mechanism and constructed {count} isolated source files{} after prospective native behavior evaluation. The source candidate is retained in this Work result. Independent compilation, actual application execution and final product qualification remain separate.",if interface==0{String::new()}else{format!(" plus {interface} Android workspace source files")})}));
     s.discourse["lastOriginalConstruction"]=json!({"sourceRoot":s.source,"taskId":s.id,"mechanismDigest":s.answers["candidate"]["mechanismDigest"],"candidateDigest":digest("control.conversation.original-construction-candidate",&s.answers["candidate"])?,"publicationAuthorized":false});
     retain_project(s)?;
+    if s.answers["candidate"]["program"].is_object(){
+        let c=&s.answers["candidate"];
+        let body=json!({"schema":c["schema"],"complete":c["complete"],"sourceRoot":c["sourceRoot"],"mechanismDigest":c["mechanismDigest"],
+            "program":c["program"],"publicationAuthorized":false,"externalEffectsAuthorized":false});
+        s.discourse[LAST_PROGRAM]=json!({"digest":digest("control.conversation.last-source-program",&body)?,"body":body});
+    }
     if index_candidate||replica_candidate{
         // This backend-level mechanism has no closed WP09 program yet.
         // Retain the actually observed strategy evidence with its source
@@ -85,10 +143,11 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
 }
 const ACQUISITION:&str="originalConstructionAcquisition";
 pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
-    s.discourse[ACQUISITION]["body"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).chain(s.discourse[PROJECT_CATALOG].as_array().into_iter().flatten().filter_map(|row|row["body"]["sourceRoot"].as_str()))
+    s.discourse[ACQUISITION]["body"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).chain(s.discourse[PROJECT_CATALOG].as_array().into_iter().flatten().filter_map(|row|row["body"]["sourceRoot"].as_str())).chain(s.discourse[LAST_PROGRAM]["body"]["sourceRoot"].as_str())
 }
 pub(super) fn retract(s:&mut Interaction,removed:&BTreeSet<String>){
     if roots(s).any(|root|removed.contains(root)){if let Some(row)=s.discourse.as_object_mut(){row.remove(ACQUISITION);}}
+    if s.discourse[LAST_PROGRAM]["body"]["sourceRoot"].as_str().is_some_and(|root|removed.contains(root)){if let Some(row)=s.discourse.as_object_mut(){row.remove(LAST_PROGRAM);}}
     if let Some(rows)=s.discourse[PROJECT_CATALOG].as_array_mut(){rows.retain(|row|row["body"]["sourceRoot"].as_str().is_some_and(|root|!removed.contains(root)));}
 }
 fn learning_unresolved(s:&mut Interaction,detail:Value){

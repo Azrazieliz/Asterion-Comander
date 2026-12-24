@@ -2918,6 +2918,12 @@ public final class ControlCognitionActivity extends Activity {
             if(candidate==null||!meaning.optString("utteranceSource").equals(candidate.optString("sourceRoot")))return null;
             return generatedSystemFiles(candidate);
         }
+        if("asterion.control.native-target-project/1".equals(result.opt("schema"))&&
+            "native-target-project-source-proposed".equals(result.opt("state"))&&Boolean.TRUE.equals(result.opt("complete"))&&
+            Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))){
+            JSONArray files=result.optJSONArray("generatedFiles");
+            return files==null||files.length()==0?null:files;
+        }
         boolean indexCandidate="asterion.control.index-mechanism-invention/1".equals(result.opt("schema"))&&java.util.Set.of("native-indexed-catalog-source-proposed","native-index-interface-revision-proposed","native-index-interface-render-assessed").contains(result.optString("state"));
         boolean replicaCandidate="asterion.control.replica-algebra-invention/1".equals(result.opt("schema"))&&java.util.Set.of("native-replica-algebra-source-proposed","native-replica-interface-revision-proposed").contains(result.optString("state"));
         if((indexCandidate||replicaCandidate)&&

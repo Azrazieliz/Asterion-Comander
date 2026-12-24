@@ -2,6 +2,11 @@
 //! New backends are separate platform lowerings, never domain-specific
 //! generators or external code models.
 use super::{analysis,digest,nonempty,required};use serde_json::{json,Value};
+pub(super) const TARGETS:&[&str]=&["rust","go","cpp","kotlin","java","python","typescript","javascript"];
+pub(super) fn canonical(language:&str)->Option<&'static str>{match language.trim().to_ascii_lowercase().as_str(){
+ "rust"|"rs"=>Some("rust"),"go"|"golang"=>Some("go"),"cpp"|"c++"|"cxx"=>Some("cpp"),"kotlin"|"kt"=>Some("kotlin"),
+ "java"=>Some("java"),"python"|"py"=>Some("python"),"typescript"|"ts"=>Some("typescript"),"javascript"|"js"=>Some("javascript"),_=>None
+}}
 pub(super) fn emit(request:&Value)->Result<Value,String>{
  let p=required(request,"program")?;analysis::pure_closed(p)?;
  let language=nonempty(request,"language")?.to_lowercase();

@@ -1,0 +1,81 @@
+{
+  "schema": "asterion.control.ordinary-chat-language-target-assessment/1",
+  "originalRequests": [
+    {
+      "originalObjective": "Port the first project to Rust and TypeScript",
+      "originalProgramSource": "utterance:f34cdb0a23df13d3c52f876454ea57beb86bbda7a2b099a4730490091380b5da",
+      "originalMechanismDigest": "1dde4842a8e71f885b93a51a674447501db07da11bc330f2b4f376adcaf32a05",
+      "targets": [
+        "rust",
+        "typescript"
+      ],
+      "generatedFiles": [
+        {
+          "path": "rust/source_program.rs",
+          "sha256": "8214461f77c1d763940af3ed9707f284e30ff5525751b4601d35b48f1cea24bc"
+        },
+        {
+          "path": "typescript/source_program.ts",
+          "sha256": "a3ee9b44e74d2f27102b39e616ac153e1458748a0483f91ce94dd599674f7dfd"
+        }
+      ],
+      "actualOrdinaryNativeChat": true,
+      "exactRetainedOwnedProgram": true,
+      "receiptSha256": "e1f2a1114626f8c6918b416f421854a0834728b54267b20182b03e2f5df94532"
+    },
+    {
+      "originalObjective": "Generate the second project in Kotlin and C++",
+      "originalProgramSource": "utterance:84ce4c83f45d7e0f2394f08982fbc18d8492df41f128a276223997f260e708eb",
+      "originalMechanismDigest": "a3abe50a8e3ce7b5eb58922525dbb395d74a118734ad8114e2805c0e665155b9",
+      "targets": [
+        "kotlin",
+        "cpp"
+      ],
+      "generatedFiles": [
+        {
+          "path": "kotlin/SourceProgram2ba8f6eb7d0e.kt",
+          "sha256": "f9ab8a5649982636ee1eea3d78c93688fad8b7d492ebcad09a5c5c35c41868b0"
+        },
+        {
+          "path": "cpp/source_program.cpp",
+          "sha256": "a527129de4d4de53f60ec9097edb8a2092e2e3b0f1c24b9e0f62ddc1f8302a16"
+        }
+      ],
+      "actualOrdinaryNativeChat": true,
+      "exactRetainedOwnedProgram": true,
+      "receiptSha256": "adda975b1e7b3db08de69d9d4950d441e9b09fc5d1c325913af37e10998c2818"
+    }
+  ],
+  "actualIndependentHostCompilerExecutions": 32,
+  "compilerResults": [
+    {
+      "language": "rust",
+      "sourceSha256": "8214461f77c1d763940af3ed9707f284e30ff5525751b4601d35b48f1cea24bc",
+      "actualCompiled": true,
+      "actualIndependentExecuted": 8,
+      "harnessSha256": "b2ae3e982d7889049b67c0f260fed1b7c511241a88a75dc0e9c492a272c3e410"
+    },
+    {
+      "language": "typescript",
+      "sourceSha256": "a3ee9b44e74d2f27102b39e616ac153e1458748a0483f91ce94dd599674f7dfd",
+      "actualCompiled": true,
+      "actualIndependentExecuted": 8,
+      "harnessSha256": "d5018d375b24231fe6dfcfd4dc2917a6433c6982a68e48b19d7ce9c5bd2fafcf"
+    },
+    {
+      "language": "cpp",
+      "sourceSha256": "a527129de4d4de53f60ec9097edb8a2092e2e3b0f1c24b9e0f62ddc1f8302a16",
+      "actualCompiled": true,
+      "actualIndependentExecuted": 8,
+      "harnessSha256": "6ecb8a6e156442a86c81efdb02e013ba9af467d2eedccbcb5b029b01eb388dd6"
+    },
+    {
+      "language": "kotlin",
+      "sourceSha256": "f9ab8a5649982636ee1eea3d78c93688fad8b7d492ebcad09a5c5c35c41868b0",
+      "actualCompiled": true,
+      "actualIndependentExecuted": 8,
+      "harnessSha256": "11932af4e080ded9e97b61e1dbb0262845f4be0a8dabcbe51a2eb987a4ec1b88"
+    }
+  ],
+  "scope": "Actual ordinary natural-language requests selected two separate originally synthesized interconnected projects and produced four target files without manually supplying the IR. The generic target compiler and source reference resolver are development-authored. Independent host execution passed; no original project mutation, external effects, arbitrary language or Android device qualification."
+}
