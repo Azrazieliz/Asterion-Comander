@@ -1,0 +1,189 @@
+{
+  "schema": "asterion.control.source-backed-social-acts-assessment/1",
+  "originalOwnerDefect": "Ordinary Chat on installed 0.9.44 responded to Hello with an unresolved interpretation.",
+  "scope": "Original lexical graph speech-act recovery; general role-based realization, not prewritten phrase-to-answer lookup. Five independent complete host turns verified on final native binary. Earlier native build also answered Hi and Howdy and preserved unresolved non-social objectives. Native target device delivery and general language qualification remain outstanding.",
+  "finalNativeCases": [
+    {
+      "originalUtterance": "Hello",
+      "state": "answered",
+      "answer": "Hello! What can I help you with?",
+      "speechAct": "greeting",
+      "sourceEvidence": {
+        "allOriginalSensesCovered": true,
+        "contextRankedSenseCovered": true,
+        "externalModel": false,
+        "meaningEstablished": false,
+        "originalCoveredSenseCount": 1,
+        "originalPaths": [
+          [
+            "06645018-n",
+            "06642524-n"
+          ]
+        ],
+        "originalSourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+        "originalSourceSenseCount": 1,
+        "originalTargetSenseCount": 1
+      },
+      "actualHostExecution": true,
+      "exactReceiptSha256": "68bada737f4b50ae8dba73000151888afdedc6f7f9c99ba78c0491b947a5a91a"
+    },
+    {
+      "originalUtterance": "Good morning",
+      "state": "answered",
+      "answer": "Good morning!",
+      "speechAct": "salutation",
+      "sourceEvidence": {
+        "compatibleRoles": [
+          [
+            "greeting",
+            {
+              "allOriginalSensesCovered": true,
+              "contextRankedSenseCovered": true,
+              "externalModel": false,
+              "meaningEstablished": false,
+              "originalCoveredSenseCount": 1,
+              "originalPaths": [
+                [
+                  "06645178-n",
+                  "06642524-n"
+                ]
+              ],
+              "originalSourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+              "originalSourceSenseCount": 1,
+              "originalTargetSenseCount": 1
+            }
+          ],
+          [
+            "farewell",
+            {
+              "allOriginalSensesCovered": true,
+              "contextRankedSenseCovered": true,
+              "externalModel": false,
+              "meaningEstablished": false,
+              "originalCoveredSenseCount": 1,
+              "originalPaths": [
+                [
+                  "06645178-n",
+                  "06641899-n"
+                ]
+              ],
+              "originalSourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+              "originalSourceSenseCount": 1,
+              "originalTargetSenseCount": 2
+            }
+          ]
+        ]
+      },
+      "actualHostExecution": true,
+      "exactReceiptSha256": "253543b84cb03e1acb067b81ec607fa233647d79d1be872e2507c8b676d6b28b"
+    },
+    {
+      "originalUtterance": "Thanks",
+      "state": "answered",
+      "answer": "You're welcome.",
+      "speechAct": "gratitude",
+      "sourceEvidence": {
+        "basis": "original expression-of-appreciation definition",
+        "originalLexicalSense": {
+          "contextScore": 0,
+          "definitionMatches": [],
+          "lexicalSense": {
+            "lemma": "thanks",
+            "originalSenseOrdinal": 0,
+            "pos": "n",
+            "sense": "thanks%1:10:00::",
+            "sourceFile": "src/yaml/entries-t.json",
+            "synset": "07243631-n"
+          },
+          "memberMatches": [],
+          "originalLexicalFileSha256": "281220dfd30b867785ba4dd5f6c1d821a609bd2c18bc082ecea0d5f03523acac",
+          "originalSynset": {
+            "definition": [
+              "an acknowledgment of appreciation"
+            ],
+            "hypernym": [
+              "06641368-n"
+            ],
+            "ili": "i74652",
+            "members": [
+              "thanks"
+            ],
+            "partOfSpeech": "n",
+            "sourceFile": "src/yaml/noun.communication.json"
+          },
+          "originalSynsetFileSha256": "bbd95396c30e64bac36362d61ee409affba734e232a514b0aba4f084e66833e2",
+          "semanticMeaningEstablished": false,
+          "sourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597"
+        }
+      },
+      "actualHostExecution": true,
+      "exactReceiptSha256": "e2f7b2e669251a225545d89b50bfc861476362fe78ce439abf0fcd8cdde51edf"
+    },
+    {
+      "originalUtterance": "Thank you",
+      "state": "answered",
+      "answer": "You're welcome.",
+      "speechAct": "gratitude",
+      "sourceEvidence": {
+        "basis": "original expression-of-appreciation definition",
+        "originalLexicalSense": {
+          "contextScore": 0,
+          "definitionMatches": [],
+          "lexicalSense": {
+            "lemma": "thank you",
+            "originalSenseOrdinal": 0,
+            "pos": "n",
+            "sense": "thank_you%1:10:00::",
+            "sourceFile": "src/yaml/entries-t.json",
+            "synset": "07243905-n"
+          },
+          "memberMatches": [],
+          "originalLexicalFileSha256": "281220dfd30b867785ba4dd5f6c1d821a609bd2c18bc082ecea0d5f03523acac",
+          "originalSynset": {
+            "definition": [
+              "a conversational expression of gratitude"
+            ],
+            "hypernym": [
+              "07243631-n"
+            ],
+            "ili": "i74654",
+            "members": [
+              "thank you"
+            ],
+            "partOfSpeech": "n",
+            "sourceFile": "src/yaml/noun.communication.json"
+          },
+          "originalSynsetFileSha256": "bbd95396c30e64bac36362d61ee409affba734e232a514b0aba4f084e66833e2",
+          "semanticMeaningEstablished": false,
+          "sourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597"
+        }
+      },
+      "actualHostExecution": true,
+      "exactReceiptSha256": "068af851e707fa3e9f5a376b49245fdb5e655d94e7591f999abafddb4f67bb38"
+    },
+    {
+      "originalUtterance": "Goodbye",
+      "state": "answered",
+      "answer": "Goodbye. Talk to you later.",
+      "speechAct": "farewell",
+      "sourceEvidence": {
+        "allOriginalSensesCovered": true,
+        "contextRankedSenseCovered": true,
+        "externalModel": false,
+        "meaningEstablished": false,
+        "originalCoveredSenseCount": 1,
+        "originalPaths": [
+          [
+            "06642117-n",
+            "06641899-n"
+          ]
+        ],
+        "originalSourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+        "originalSourceSenseCount": 1,
+        "originalTargetSenseCount": 2
+      },
+      "actualHostExecution": true,
+      "exactReceiptSha256": "ccdcab54239bb1d488739251fef127191d072fe9d6eec9033909c204c1962f69"
+    }
+  ]
+}

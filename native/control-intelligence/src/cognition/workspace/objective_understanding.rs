@@ -160,7 +160,9 @@ fn try_joint_source_meaning(s:&mut Interaction,model:&control_language_structure
     if joint_meaning::offer_review_only(s,&hypotheses)?{s.objective_analysis["jointStructureRecovery"]["ownerReviewOffered"]=json!(true);return Ok(true);}open_dialogue::recover(s,model,&result["structure"],&lattice,memory,cancel)
 }
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
-    let required=memory(s)?;let available=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+    let available=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+    if s.objective_analysis.get("reconsideration").is_none()&&social_act::recover(s,available.saturating_div(4),cancel)?{return Ok(());}
+    let required=memory(s)?;
     if required>available{s.blocker=json!({"kind":"memory","minimumMemoryBytes":required,"requestBasis":"measured resident native structure component and original objective workspace"});return Ok(());}
     use control_language_structure::{embedded,embedded_semantic,embedded_boundary,discourse};
     let model_resident=if embedded::loaded(){0}else{embedded::RESIDENT_BYTES};

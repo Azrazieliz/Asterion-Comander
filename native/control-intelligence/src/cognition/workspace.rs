@@ -10,6 +10,7 @@ use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 pub(super) mod query;
 mod dialogue;
 mod open_dialogue;
+mod social_act;
 mod adaptation;
 mod context_model;
 mod calls;
