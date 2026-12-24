@@ -86,6 +86,19 @@ pub(crate) fn program(body: Value, functions: &BTreeMap<String, Value>) -> Value
 /// the child's remaining memory to the enclosing computation's total grant.
 /// Keeping the distinction avoids declaring a child-relative number already
 /// satisfied by the parent's larger reservation.
+/// A direct original software objective may enter the same pure native
+/// invention pipeline from ordinary language, without forcing a repository
+/// selection or a special UI mode. A typed source-derived contract is the
+/// admission evidence; no external effects or publication are requested.
+pub(crate) fn probe_original_construction(original:&str,root:&str)->Result<Option<Value>,String>{
+ if let Some(contract)=graph_recurrence_invention::conversational_contract(original,root)?{
+  return Ok(Some(json!({"operation":"cognition.engineering.mechanism.invent","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));
+ }
+ if let Some(contract)=lifecycle_invention::conversational_contract(original,root)?{
+  return Ok(Some(json!({"operation":"cognition.engineering.mechanism.invent","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));
+ }
+ Ok(None)
+}
 pub(crate) fn include_parent_memory(blocker:&mut Value,reserved:u64){
     for field in ["minimumMemoryBytes","requestedMemoryBytes"]{
         if let Some(needed)=blocker[field].as_u64(){blocker[field]=json!(needed.saturating_add(reserved));}

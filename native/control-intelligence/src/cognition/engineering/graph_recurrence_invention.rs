@@ -79,6 +79,15 @@ fn graph_scenarios(contract:&Value)->Result<Vec<Value>,String>{
  let cases=vec![("empty",vec![]),("independent",vec![node("a",-4,&[]),node("b",1,&[])]),("diamond",diamond.clone()),("unknown",vec![node("a",1,&["absent"])]),("cycle",vec![node("a",1,&["b"]),node("b",2,&["a"])]),("duplicate",vec![node("a",1,&[]),node("b",1,&["a","a"])])];
  cases.into_iter().map(|(origin,nodes)|{let evaluated=graph_oracle(contract,&nodes);let expect=match evaluated{Ok(v)=>json!({"accepted":true,"values":v}),Err(v)=>json!({"accepted":false,"reason":v})};Ok(json!({"id":digest("control.graph.recurrence.prospective-graph",&json!({"nodes":nodes,"origin":origin}))?,"origin":origin,"nodes":nodes,"expected":expect,"independentlyAuthored":false,"oracle":"separate original recurrence depth-first evaluation, not host topological implementation"}))}).collect()
 }
+pub(super) fn conversational_contract(original:&str,root:&str)->Result<Option<Value>,String>{
+ let source=clauses(original,root)?;
+ // A direct creation target must actually be stated, not inferred merely
+ // because an ordinary question mentions a dependency graph.
+ if !source.iter().any(|r|{let w=words(r["source"]["text"].as_str().unwrap_or(""));let ww=w.iter().map(String::as_str).collect::<Vec<_>>();graph_title(&ww)}){return Ok(None);}
+ let request=json!({"objective":original,"sourceRoot":root});
+ if !recognizes(&request)?{return Ok(None);}
+ Ok(Some(derive(original,root)?))
+}
 pub(super) fn recognizes(q:&Value)->Result<bool,String>{
  if q["checkpoint"]["state"]["schema"]=="asterion.control.graph-recurrence-cursor/1"{return Ok(true);}if q.get("checkpoint").is_some(){return Ok(false);}
  let objective=nonempty(q,"objective")?;let root=nonempty(q,"sourceRoot")?;

@@ -413,6 +413,15 @@ public final class ControlCognitivePresentation {
             String proposal=reviewableProposal(result,answers);
             if(proposal!=null)return new Reply(proposal,"completed");
             message="I couldn’t match the proposed details to the signed action. Nothing was submitted. Ask for the action again.";
+        }else if("original-native-source-constructed".equals(status)||"original-native-construction-unresolved".equals(status)){
+            JSONObject meaning=result.optJSONObject("meaning"),candidate=answers==null?null:answers.optJSONObject("candidate");
+            if(meaning!=null&&"construct-original-native-mechanism".equals(meaning.opt("act"))&&
+                Boolean.FALSE.equals(answers.opt("publicationAuthorized"))&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))&&
+                "answered".equals(result.opt("state"))&&("original-native-construction-unresolved".equals(status)||
+                    candidate!=null&&Boolean.TRUE.equals(candidate.opt("complete"))&&meaning.optString("utteranceSource").equals(candidate.optString("sourceRoot"))&&
+                    Boolean.FALSE.equals(candidate.opt("publicationAuthorized"))&&Boolean.FALSE.equals(candidate.opt("externalEffectsAuthorized")))&&
+                result.opt("answer") instanceof String text&&!text.isBlank())return new Reply(text,"completed");
+            message="The original source construction receipt could not be verified.";
         }else if("reviewed-local-work-results".equals(status)){
             String reviewed=reviewedLocalWorkResults(result,answers);
             if(reviewed!=null)return new Reply(reviewed,"completed");

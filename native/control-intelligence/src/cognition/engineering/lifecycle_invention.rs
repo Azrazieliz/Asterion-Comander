@@ -261,6 +261,15 @@ public final class __WORKER__ implements AutoCloseable {
     public void close()throws InterruptedException{queue.shutdown();while(!queue.awaitTermination(1,TimeUnit.DAYS)){}}
 }
 "#;
+pub(super) fn conversational_contract(original:&str,root:&str)->Result<Option<Value>,String>{
+ let contract=derive(original,root)?;
+ if contract["complete"]!=true{return Ok(None);}
+ let explicit=contract["sourceClauses"].as_array().into_iter().flatten().any(|r|{
+  let w=words(r["source"]["text"].as_str().unwrap_or(""));
+  w.first().is_some_and(|x|matches!(x.as_str(),"create"|"construct"|"build"|"implement"))&&w.iter().any(|x|matches!(x.as_str(),"lifecycle"|"application"|"system"))
+ });
+ Ok(explicit.then_some(contract))
+}
 pub(super) fn recognizes(q:&Value)->Result<bool,String>{
  if q["checkpoint"]["state"]["schema"]=="asterion.control.lifecycle-invention-cursor/1"{return Ok(true);}
  if q.get("checkpoint").is_some(){return Ok(false);}

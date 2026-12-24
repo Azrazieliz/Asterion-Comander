@@ -2890,6 +2890,15 @@ public final class ControlCognitionActivity extends Activity {
         dialog.show();
     }
     private static JSONArray generatedSystemFiles(JSONObject result){
+        if("asterion.control.interaction-result/1".equals(result.opt("schema"))&&"answered".equals(result.opt("state"))){
+            JSONObject answers=result.optJSONObject("answers"),meaning=result.optJSONObject("meaning");
+            if(answers==null||meaning==null||!"original-native-source-constructed".equals(answers.opt("status"))||
+                !"construct-original-native-mechanism".equals(meaning.opt("act"))||!Boolean.FALSE.equals(answers.opt("publicationAuthorized"))||
+                !Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized")))return null;
+            JSONObject candidate=answers.optJSONObject("candidate");
+            if(candidate==null||!meaning.optString("utteranceSource").equals(candidate.optString("sourceRoot")))return null;
+            return generatedSystemFiles(candidate);
+        }
         if("asterion.control.graph-recurrence-invention/1".equals(result.opt("schema"))&&"native-incremental-graph-source-proposed".equals(result.opt("state"))&&
             Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("originalSnapshotModified"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))){
             JSONArray files=result.optJSONArray("generatedFiles");
