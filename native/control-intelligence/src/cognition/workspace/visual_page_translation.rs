@@ -3,6 +3,7 @@
 //! Exact original pixel-source lineage and geometry survive every suspended
 //! language quantum. Uncertain OCR is never reconstructed or silently read.
 use super::*;
+use crate::cognition::engineering;
 fn target(question:&str)->Option<&'static str>{let lower=question.to_lowercase();for(name,code)in [("english","en"),("french","fr"),("german","de"),("japanese","ja"),("spanish","es"),("italian","it"),("portuguese","pt"),("chinese","zh"),("korean","ko")]{if lower.contains(&format!("to {name}"))||lower.contains(&format!("into {name}"))||lower.contains(&format!("in {name}"))||lower.contains(&format!("to {code}")){return Some(code);}}None}
 fn lines(s:&Interaction)->Vec<Value>{let mut images=Vec::new();for(root,facts)in s.evidence.original_image_facts(){let mut bounds=BTreeMap::<String,Value>::new();let mut texts=BTreeMap::<String,Value>::new();let mut support=BTreeMap::<String,Value>::new();
  for f in facts{if f.epistemic!=Epistemic::Observed||f.atom.negative||!f.valid.contains(s.time)||f.sources.len()!=1||f.sources[0]!=root{continue;}let a=&f.atom.arguments;let Some(id)=a.first().and_then(Value::as_str)else{continue;};if !id.starts_with(root){continue;}

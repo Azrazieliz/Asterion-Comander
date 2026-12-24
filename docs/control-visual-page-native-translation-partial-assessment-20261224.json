@@ -1,0 +1,101 @@
+{
+  "schema": "asterion.control.visual-page-translation-partial-assessment/1",
+  "actualBrowserRenderedRaster": true,
+  "actualProductionVisualOCRViaAwtPlatformFixture": true,
+  "actualNativePageTranslationRouteReached": true,
+  "actualNativeAnswers": {
+    "schema": "asterion.control.visual-page-translation/1",
+    "externalEffectsAuthorized": false,
+    "sourceRoot": "reviewed-image:1b5f35cc99ec5ff9e03778c05eb4c89aeba9e8bddf4c084e93ef5ada124dbb92",
+    "sourceAssertionsEstablished": false,
+    "targetLanguage": "fr",
+    "nextLine": 2,
+    "fullPageTranslationEstablished": false,
+    "originalLines": [
+      {
+        "originalText": "Ne\ufffdus uses mem\ufffd\ufffd",
+        "sourceLine": "reviewed-image:1b5f35cc99ec5ff9e03778c05eb4c89aeba9e8bddf4c084e93ef5ada124dbb92:ocr-line:1",
+        "sourceRoot": "reviewed-image:1b5f35cc99ec5ff9e03778c05eb4c89aeba9e8bddf4c084e93ef5ada124dbb92",
+        "fullyAdmitted": false,
+        "bounds": [
+          48,
+          52,
+          378,
+          86
+        ],
+        "sourceFactIds": [
+          "reviewed-image:1b5f35cc99ec5ff9e03778c05eb4c89aeba9e8bddf4c084e93ef5ada124dbb92:local_ocr_candidate_text:978145b69debf1e54076b3720668c2cb6614bfd671dc5ff57be91d33018d9866",
+          "reviewed-image:1b5f35cc99ec5ff9e03778c05eb4c89aeba9e8bddf4c084e93ef5ada124dbb92:local_ocr_candidate_bounds:0875abcd8b18fc59ebafdb622f38323a13eefb5694e5e67ddd504e90d6fab317",
+          "reviewed-image:1b5f35cc99ec5ff9e03778c05eb4c89aeba9e8bddf4c084e93ef5ada124dbb92:local_ocr_candidate_support:869c34d601565a1f3777a3aaa5cd50e51780d972180e5b944f6cd07f13d55754"
+        ]
+      },
+      {
+        "originalText": "Ne\ufffduS \ufffdeadS \ufffd\ufffd\ufffd\ufffd\u00a1\ufffd\ufffd",
+        "sourceLine": "reviewed-image:1b5f35cc99ec5ff9e03778c05eb4c89aeba9e8bddf4c084e93ef5ada124dbb92:ocr-line:2",
+        "sourceRoot": "reviewed-image:1b5f35cc99ec5ff9e03778c05eb4c89aeba9e8bddf4c084e93ef5ada124dbb92",
+        "fullyAdmitted": false,
+        "bounds": [
+          48,
+          129,
+          368,
+          156
+        ],
+        "sourceFactIds": [
+          "reviewed-image:1b5f35cc99ec5ff9e03778c05eb4c89aeba9e8bddf4c084e93ef5ada124dbb92:local_ocr_candidate_text:35e31c6b933bca056e7781338a7c890d0d6ff583060bc5699b11bf5976e3810e",
+          "reviewed-image:1b5f35cc99ec5ff9e03778c05eb4c89aeba9e8bddf4c084e93ef5ada124dbb92:local_ocr_candidate_bounds:fd987f9cdeeea12d7e1a2e16323bee66971b5296e65ca6116eb2e73d12939c7a",
+          "reviewed-image:1b5f35cc99ec5ff9e03778c05eb4c89aeba9e8bddf4c084e93ef5ada124dbb92:local_ocr_candidate_support:da82c483f8a839805c67cd6dba2e00de931e1a49c67dca7fbf24f9aaefcf3e92"
+        ]
+      }
+    ],
+    "lineResults": [
+      {
+        "semanticTransfer": false,
+        "source": {
+          "originalText": "Ne\ufffdus uses mem\ufffd\ufffd",
+          "sourceLine": "reviewed-image:1b5f35cc99ec5ff9e03778c05eb4c89aeba9e8bddf4c084e93ef5ada124dbb92:ocr-line:1",
+          "sourceRoot": "reviewed-image:1b5f35cc99ec5ff9e03778c05eb4c89aeba9e8bddf4c084e93ef5ada124dbb92",
+          "fullyAdmitted": false,
+          "bounds": [
+            48,
+            52,
+            378,
+            86
+          ],
+          "sourceFactIds": [
+            "reviewed-image:1b5f35cc99ec5ff9e03778c05eb4c89aeba9e8bddf4c084e93ef5ada124dbb92:local_ocr_candidate_text:978145b69debf1e54076b3720668c2cb6614bfd671dc5ff57be91d33018d9866",
+            "reviewed-image:1b5f35cc99ec5ff9e03778c05eb4c89aeba9e8bddf4c084e93ef5ada124dbb92:local_ocr_candidate_bounds:0875abcd8b18fc59ebafdb622f38323a13eefb5694e5e67ddd504e90d6fab317",
+            "reviewed-image:1b5f35cc99ec5ff9e03778c05eb4c89aeba9e8bddf4c084e93ef5ada124dbb92:local_ocr_candidate_support:869c34d601565a1f3777a3aaa5cd50e51780d972180e5b944f6cd07f13d55754"
+          ]
+        },
+        "status": "unresolved-ocr"
+      },
+      {
+        "semanticTransfer": false,
+        "source": {
+          "originalText": "Ne\ufffduS \ufffdeadS \ufffd\ufffd\ufffd\ufffd\u00a1\ufffd\ufffd",
+          "sourceLine": "reviewed-image:1b5f35cc99ec5ff9e03778c05eb4c89aeba9e8bddf4c084e93ef5ada124dbb92:ocr-line:2",
+          "sourceRoot": "reviewed-image:1b5f35cc99ec5ff9e03778c05eb4c89aeba9e8bddf4c084e93ef5ada124dbb92",
+          "fullyAdmitted": false,
+          "bounds": [
+            48,
+            129,
+            368,
+            156
+          ],
+          "sourceFactIds": [
+            "reviewed-image:1b5f35cc99ec5ff9e03778c05eb4c89aeba9e8bddf4c084e93ef5ada124dbb92:local_ocr_candidate_text:35e31c6b933bca056e7781338a7c890d0d6ff583060bc5699b11bf5976e3810e",
+            "reviewed-image:1b5f35cc99ec5ff9e03778c05eb4c89aeba9e8bddf4c084e93ef5ada124dbb92:local_ocr_candidate_bounds:fd987f9cdeeea12d7e1a2e16323bee66971b5296e65ca6116eb2e73d12939c7a",
+            "reviewed-image:1b5f35cc99ec5ff9e03778c05eb4c89aeba9e8bddf4c084e93ef5ada124dbb92:local_ocr_candidate_support:da82c483f8a839805c67cd6dba2e00de931e1a49c67dca7fbf24f9aaefcf3e92"
+          ]
+        },
+        "status": "unresolved-ocr"
+      }
+    ],
+    "status": "visual-page-translation-completed-pass"
+  },
+  "fullPageTranslationEstablished": false,
+  "actualTranslatedLines": 0,
+  "physicalAndroidExecution": false,
+  "qualificationLimit": "Actual OCR did not fully admit any original line. Native line translation properly abstained. Strict visual translation qualification remains unresolved; no labels or source characters fabricated.",
+  "harness": "tests/elysium_screen_actual/verify_page_translation.py"
+}

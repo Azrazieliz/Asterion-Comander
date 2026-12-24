@@ -143,7 +143,7 @@ pub fn load(dir:&Path,manifest_pin:&str)->Result<(Trainer,Manifest),String>{
 mod tests{
     use super::*;
     #[test]fn inference_optimizer_separate_and_tamper_refused(){
-        let spec=Spec{language:"fr".into(),vocabulary:vec!["".into(),"é".into(),"a".into()],hidden:16,seed:1,beam_width:8,maximum_tokens:64,minimum_sequence_margin:1.0,encoder_profile:temporal::EncoderProfile::StaticLeakV1,audio_profile:super::super::source_profile::Profile::Original16k,confidence_gate:None};
+        let spec=Spec{language:"fr".into(),vocabulary:vec!["".into(),"é".into(),"a".into()],hidden:16,seed:1,beam_width:8,maximum_tokens:64,minimum_sequence_margin:1.0,encoder_profile:temporal::EncoderProfile::StaticLeakV1,audio_profile:super::super::source_profile::Profile::Original16k,confidence_gate:None,lexical_prior:std::collections::BTreeMap::new()};
         let mut conditioned=spec.clone();conditioned.encoder_profile=temporal::EncoderProfile::InputConditionedLeakV1;
         let candidate=Model::new(conditioned).unwrap();
         let blob=inference_bytes(&candidate).unwrap();let restored=decode_model(&blob,&sha256(&blob)).unwrap();

@@ -1,0 +1,10 @@
+{
+  "source": "Original English EWT annotated train corpus, finite morphology and source-attested inflection inventory",
+  "sourceCommit": "491be069d36e378f67c29f183699eea88308ea42",
+  "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-train.conllu",
+  "completeSha256": "fa6b2c9fc048273ee52f9609bcdc5880df366b6b72847e01a353259ea78c2a37",
+  "completeBytes": 15040965,
+  "license": "CC-BY-SA-4.0",
+  "attribution": "Universal Dependencies English-EWT contributors; original train data",
+  "independentGenerationQualified": false
+}

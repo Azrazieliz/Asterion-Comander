@@ -5,6 +5,8 @@
 use serde_json::{json,Value};use std::{collections::{BTreeSet,VecDeque},sync::atomic::{AtomicBool,Ordering}};
 use super::engineering::resident_bytes;
 #[path="vision_temporal_sequence.rs"] mod sequence;
+#[path="vision_recording_stream.rs"] mod compact;
+pub(super) fn stream_compact(q:&Value,c:&AtomicBool)->Result<Value,String>{compact::analyze(q,c)}
 fn check(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native temporal visual reasoning".into())}else{Ok(())}}
 struct Frame{hash:String,w:usize,h:usize,rgb:Vec<[f64;3]>,lum:Vec<f64>,grad:Vec<[f64;2]>}
 fn read(v:&Value,c:&AtomicBool)->Result<Frame,String>{
@@ -48,10 +50,34 @@ fn components(a:&Frame,b:&Frame,dx:i32,dy:i32,c:&AtomicBool)->Result<(Vec<Value>
  }
  comps.sort_by_key(|x|std::cmp::Reverse(x["changedGridCells"].as_u64().unwrap_or(0)));Ok((comps,changed,overlap,omitted,threshold,mid))
 }
+/// Re-observe changed source regions at denser spatial support after the
+/// independent coarse global alignment. Small moving regions can otherwise
+/// fall between sparse patch anchors. No target identity, expected direction,
+/// target position or learned motion labels are supplied.
+fn refine_local_patches(a:&Frame,b:&Frame,components:&[Value],coarse:&[Patch],global:(i32,i32),radius:i32,work:&mut u64,max:u64,c:&AtomicBool)->Result<(Vec<Patch>,bool),String>{
+ let mut centers=BTreeSet::new();let extent=(a.w as f64,a.h as f64);
+ for region in components{let v=region["beforeAlignedBounds"].as_array().ok_or("E_EVIDENCE: residual bounds")?;
+  let Some(l)=v[0].as_f64()else{continue};let Some(t)=v[1].as_f64()else{continue};let Some(r)=v[2].as_f64()else{continue};let Some(bot)=v[3].as_f64()else{continue};
+  let l=((l*extent.0).floor()as i32-2).max(5);let t=((t*extent.1).floor()as i32-2).max(5);
+  let r=((r*extent.0).ceil()as i32+2).min(a.w as i32-5);let bot=((bot*extent.1).ceil()as i32+2).min(a.h as i32-5);
+  for y in (t..bot).step_by(3){for x in (l..r).step_by(3){if !coarse.iter().any(|p|(p.x-x).abs()+(p.y-y).abs()<=2){centers.insert((x,y));}}}
+ }
+ let mut out=vec![];
+ for(x,y)in centers{check(c)?;let mut texture=0.;for oy in -4..=4{for ox in -4..=4{let g=a.grad[idx(a,x+ox,y+oy)];texture+=g[0].abs()+g[1].abs();}}texture/=81.;if texture<4.5{continue;}
+  let gx=x+global.0;let gy=y+global.1;if gx<5||gy<5||gx>=b.w as i32-5||gy>=b.h as i32-5{continue;}
+  if *work>=max{return Ok((out,true));}*work+=1;let baseline=patch_cost(a,b,x,y,global.0,global.1);
+  let mut ranks=vec![];for dy in -radius..=radius{let sy=y+dy;if sy<5||sy>=b.h as i32-5{continue;}for dx in -radius..=radius{let sx=x+dx;if sx<5||sx>=b.w as i32-5{continue;}if *work>=max{return Ok((out,true));}*work+=1;ranks.push((patch_cost(a,b,x,y,dx,dy),dx,dy));}}
+  ranks.sort_by(|a,b|a.0.total_cmp(&b.0).then((a.1.abs()+a.2.abs()).cmp(&(b.1.abs()+b.2.abs()))));
+  let Some(&(cost,dx,dy))=ranks.first()else{continue;};let next=ranks.iter().find(|(_,xx,yy)|(xx-dx).abs()+(yy-dy).abs()>=3).map(|p|p.0).unwrap_or(cost);
+  let margin=next-cost;if margin<1.6||cost>32.||baseline-cost<2.5||(dx-global.0).abs()+(dy-global.1).abs()<3{continue;}
+  out.push(Patch{x,y,dx,dy,cost,margin,texture});
+ }
+ Ok((out,false))
+}
 fn local_tracks(a:&Frame,b:&Frame,matches:&[Patch],global:(i32,i32),c:&AtomicBool)->Result<Vec<Value>,String>{let mut used=BTreeSet::new();let mut out=vec![];
  for(i,p)in matches.iter().enumerate(){check(c)?;if used.contains(&i)||(p.dx-global.0).abs()+(p.dy-global.1).abs()<3{continue;}let mut q=VecDeque::from([i]);let mut group=vec![];used.insert(i);
  while let Some(k)=q.pop_front(){let v=matches[k];group.push(v);for(j,u)in matches.iter().enumerate(){if used.contains(&j)||((u.x-v.x).abs()+(u.y-v.y).abs())>20||(u.dx-v.dx).abs()>1||(u.dy-v.dy).abs()>1{continue;}used.insert(j);q.push_back(j);}}
- if group.len()<2{continue;}let dx=median(group.iter().map(|p|p.dx as f64).collect()).round()as i32;let dy=median(group.iter().map(|p|p.dy as f64).collect()).round()as i32;let l=group.iter().map(|p|p.x-4).min().unwrap();let t=group.iter().map(|p|p.y-4).min().unwrap();let r=group.iter().map(|p|p.x+5).max().unwrap();let bot=group.iter().map(|p|p.y+5).max().unwrap();
+ if group.len()<2||!group.iter().any(|p|group.iter().any(|q|(p.x-q.x).abs()+(p.y-q.y).abs()>=5)){continue;}let dx=median(group.iter().map(|p|p.dx as f64).collect()).round()as i32;let dy=median(group.iter().map(|p|p.dy as f64).collect()).round()as i32;let l=group.iter().map(|p|p.x-4).min().unwrap();let t=group.iter().map(|p|p.y-4).min().unwrap();let r=group.iter().map(|p|p.x+5).max().unwrap();let bot=group.iter().map(|p|p.y+5).max().unwrap();
  out.push(json!({"beforeCandidateBounds":norm_box(l,t,r,bot,a.w,a.h),"afterCandidateBounds":norm_box(l+dx,t+dy,r+dx,bot+dy,b.w,b.h),"normalizedResidualMovement":[(dx-global.0)as f64/a.w as f64,(dy-global.1)as f64/a.h as f64],"actualDistinctivePatchCount":group.len(),"actualPatchEvidence":group.iter().map(|p|json!({"beforeCenter":[p.x,p.y],"afterCenter":[p.x+p.dx,p.y+p.dy],"observedAppearanceDifference":p.cost,"runnerUpMargin":p.margin,"sourceTexture":p.texture})).collect::<Vec<_>>(),"physicalObjectIdentityEstablished":false}));
  }
  Ok(out)
@@ -60,8 +86,8 @@ pub(super) fn query(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);if resident_bytes(q)?.saturating_mul(2)>memory{return Err("E_RESOURCE: original temporal raster extent".into());}
  let rows=q["frames"].as_array().filter(|v|v.len()>=2&&v.len()<=8).ok_or("E_VISUAL_INPUT: two to eight explicitly ordered original frames")?;let radius=q["grant"]["patchSearchRadius"].as_u64().unwrap_or(12).clamp(3,18)as i32;let max=q["grant"]["patchComparisons"].as_u64().unwrap_or(600000).clamp(1000,3_000_000);let mut work=0u64;
  let frames=rows.iter().map(|v|read(v,c)).collect::<Result<Vec<_>,_>>()?;if frames.windows(2).any(|p|p[0].w!=p[1].w||p[0].h!=p[1].h){return Err("E_VISUAL_INPUT: common normalized frame extent required".into());}
- let mut results=vec![];let mut complete=true;for(i,p)in frames.windows(2).enumerate(){check(c)?;let(a,b)=(&p[0],&p[1]);let(matches,ambiguous,exhausted)=match_patches(a,b,radius,&mut work,max,c)?;let global=patch_global(&matches);let(dx,dy,n)=global.unwrap_or((0,0,0));let(comps,changed,overlap,omitted,threshold,median_difference)=components(a,b,dx,dy,c)?;let tracks=if global.is_some(){local_tracks(a,b,&matches,(dx,dy),c)?}else{vec![]};
- results.push(json!({"firstOrdinal":i,"secondOrdinal":i+1,"firstRasterSha256":a.hash,"secondRasterSha256":b.hash,"normalizedGridExtent":[a.w,a.h],"globalAlignmentEstablished":global.is_some(),"globalRasterTranslationGrid":[dx,dy],"translationSupportPatches":n,"distinctiveMatchedPatchCount":matches.len(),"ambiguousMatchedPatchCount":ambiguous,"alignmentConditionalOnObservedRasterTexture":true,"changedGridCells":changed,"alignedComparableGridCells":overlap,"uncomparedBorderGridCells":a.w*a.h-overlap as usize,"changeThreshold":threshold,"medianOriginalRgbDifference":median_difference,"globalUniformColorChangeCandidate":median_difference>=18.,"smallChangedGridCellsOmitted":omitted,"localizedChangeComponents":comps,"localMotionHypotheses":tracks,"cameraMovementEstablished":false,"actualTimeOrSpeedEstablished":false,"physicalObjectIdentityEstablished":false,"searchExhausted":exhausted}));if exhausted{complete=false;break;}}
+ let mut results=vec![];let mut complete=true;for(i,p)in frames.windows(2).enumerate(){check(c)?;let(a,b)=(&p[0],&p[1]);let(matches,ambiguous,exhausted)=match_patches(a,b,radius,&mut work,max,c)?;let global=patch_global(&matches);let(dx,dy,n)=global.unwrap_or((0,0,0));let(comps,changed,overlap,omitted,threshold,median_difference)=components(a,b,dx,dy,c)?;let coarse_work=work;let (extra,refine_exhausted)=if global.is_some()&&!exhausted{refine_local_patches(a,b,&comps,&matches,(dx,dy),radius,&mut work,max,c)?}else{(vec![],false)};let extra_count=extra.len();let refined_work=work-coarse_work;let mut local=matches.clone();local.extend(extra);let tracks=if global.is_some(){local_tracks(a,b,&local,(dx,dy),c)?}else{vec![]};let exhausted=exhausted||refine_exhausted;
+ results.push(json!({"firstOrdinal":i,"secondOrdinal":i+1,"firstRasterSha256":a.hash,"secondRasterSha256":b.hash,"normalizedGridExtent":[a.w,a.h],"globalAlignmentEstablished":global.is_some(),"globalRasterTranslationGrid":[dx,dy],"translationSupportPatches":n,"distinctiveMatchedPatchCount":matches.len(),"ambiguousMatchedPatchCount":ambiguous,"regionRefinementDistinctiveMatches":extra_count,"actualRegionRefinementComparisons":refined_work,"alignmentConditionalOnObservedRasterTexture":true,"changedGridCells":changed,"alignedComparableGridCells":overlap,"uncomparedBorderGridCells":a.w*a.h-overlap as usize,"changeThreshold":threshold,"medianOriginalRgbDifference":median_difference,"globalUniformColorChangeCandidate":median_difference>=18.,"smallChangedGridCellsOmitted":omitted,"localizedChangeComponents":comps,"localMotionHypotheses":tracks,"cameraMovementEstablished":false,"actualTimeOrSpeedEstablished":false,"physicalObjectIdentityEstablished":false,"searchExhausted":exhausted}));if exhausted{complete=false;break;}}
  let continuity=sequence::graph(&results,c)?;
  let mut answer=format!("I compared {} original preview frames in their supplied order.",frames.len());
  for row in &results{let pair=row["firstOrdinal"].as_u64().unwrap_or(0)+1;let next=row["secondOrdinal"].as_u64().unwrap_or(0)+1;answer.push_str(&format!("\n• Frames {pair} → {next}: {} of {} comparable raster cells changed above the measured threshold; {} localized change regions. ",row["changedGridCells"],row["alignedComparableGridCells"],row["localizedChangeComponents"].as_array().map(Vec::len).unwrap_or(0)));
@@ -80,7 +106,7 @@ pub(super) fn query(q:&Value,c:&AtomicBool)->Result<Value,String>{
 /// and provenance of a submitted recording remain the host's responsibility.
 pub(super) fn stream(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let root=q["recordingSourceRoot"].as_str().filter(|v|!v.is_empty()&&v.len()<=1024).ok_or("E_VISUAL_INPUT: recording source identity")?;
- let declared=q["declaredOriginalFrameCount"].as_u64().filter(|x|*x>=2).ok_or("E_VISUAL_INPUT: declared original frame extent")?;
+ let declared=q["declaredOriginalFrameCount"].as_u64();if declared.is_some_and(|x|x<2){return Err("E_VISUAL_INPUT: declared original frame extent".into())}let final_segment=q["endOfDecodedRecording"]==true;
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);
  if resident_bytes(q)?.saturating_mul(2)>memory{return Err("E_RESOURCE: renewable recording evidence requires additional memory".into())}
  let start=q["firstOrdinal"].as_u64().ok_or("E_VISUAL_INPUT: original frame ordinal")?;
@@ -88,7 +114,7 @@ pub(super) fn stream(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let prior=&q["checkpoint"];
  if !prior.is_null(){
   let body=&prior["body"];let pin=asterion_store::persistence::hash(&serde_json::to_vec(body).map_err(|e|e.to_string())?);
-  if prior["digest"]!=pin||body["schema"]!="asterion.control.temporal-recording-checkpoint/1"||body["recordingSourceRoot"]!=root||body["declaredOriginalFrameCount"]!=declared||body["complete"]==true{return Err("E_EVIDENCE: recording checkpoint identity changed or completed".into())}
+  if prior["digest"]!=pin||body["schema"]!="asterion.control.temporal-recording-checkpoint/1"||body["recordingSourceRoot"]!=root||body["declaredOriginalFrameCount"]!=json!(declared)||body["complete"]==true{return Err("E_EVIDENCE: recording checkpoint identity changed or completed".into())}
   prior_pairs=body["pairs"].as_array().ok_or("E_EVIDENCE: checkpoint pair evidence")?.clone();
   hashes=body["originalFrameHashes"].as_array().ok_or("E_EVIDENCE: checkpoint source hashes")?.clone();
   if hashes.len()!=prior_pairs.len()+1||start.checked_add(1)!=Some(hashes.len()as u64){return Err("E_EVIDENCE: recording ordinal continuity changed".into())}
@@ -99,15 +125,15 @@ pub(super) fn stream(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let actual=result["sourceFrameHashes"].as_array().ok_or("E_EVIDENCE: original raster hash extent")?;
  if !hashes.is_empty()&&hashes.last()!=actual.first(){return Err("E_EVIDENCE: original recording overlap raster changed".into())}
  let new_last=start.checked_add(actual.len()as u64-1).ok_or("E_RESOURCE: recording ordinal overflow")?;
- if new_last>=declared{return Err("E_VISUAL_INPUT: supplied frame extends beyond declared recording".into())}
+ if declared.is_some_and(|n|new_last>=n){return Err("E_VISUAL_INPUT: supplied frame extends beyond declared recording".into())}
  if hashes.is_empty(){hashes.extend(actual.iter().cloned());}else{hashes.extend(actual.iter().skip(1).cloned());}
  for mut row in result["pairComparisons"].as_array().ok_or("E_EVIDENCE: original recording pair evidence")?.clone(){
   row["firstOrdinal"]=json!(start+row["firstOrdinal"].as_u64().ok_or("E_EVIDENCE: pair ordinal")?);row["secondOrdinal"]=json!(start+row["secondOrdinal"].as_u64().ok_or("E_EVIDENCE: pair ordinal")?);prior_pairs.push(row);
  }
- let all=new_last+1==declared;
+ let all=declared.is_some_and(|n|new_last+1==n)||final_segment;if final_segment&&q["actualDecodedFrameCount"].as_u64()!=new_last.checked_add(1){return Err("E_EVIDENCE: decoded end frame count differs from compared extent".into())}if final_segment&&declared.is_some_and(|n|new_last+1!=n){return Err("E_EVIDENCE: decoded end differs from declared extent".into())}
  let continuity=sequence::graph(&prior_pairs,c)?;
  let body=json!({"schema":"asterion.control.temporal-recording-checkpoint/1","recordingSourceRoot":root,"declaredOriginalFrameCount":declared,"originalFrameHashes":hashes,"pairs":prior_pairs,"complete":all});
  if resident_bytes(&body)?.saturating_mul(3)>memory{return Err("E_RESOURCE: recording checkpoint requires additional memory".into())}
  let digest=asterion_store::persistence::hash(&serde_json::to_vec(&body).map_err(|e|e.to_string())?);
- Ok(json!({"schema":"asterion.control.temporal-recording-analysis/1","state":if all{"compared-declared-recording"}else{"awaiting-next-original-segment"},"recordingSourceRoot":root,"declaredOriginalFrameCount":declared,"comparedOriginalFrameCount":new_last+1,"nextFirstOrdinal":if all{Value::Null}else{json!(new_last)},"allDeclaredFramesCompared":all,"allDecodedOriginalRecordingFramesIndependentlyEstablished":false,"temporalContinuity":continuity,"currentSegmentPatchWork":result["actualPatchComparisonWork"],"checkpoint":{"body":body,"digest":digest},"externalModel":false,"externalEffectsAuthorized":false}))
+ Ok(json!({"schema":"asterion.control.temporal-recording-analysis/1","state":if all{"compared-declared-recording"}else{"awaiting-next-original-segment"},"recordingSourceRoot":root,"declaredOriginalFrameCount":declared,"comparedOriginalFrameCount":new_last+1,"nextFirstOrdinal":if all{Value::Null}else{json!(new_last)},"allDeclaredFramesCompared":all,"endOfDecodedRecordingReported":final_segment,"allDecodedOriginalRecordingFramesIndependentlyEstablished":false,"temporalContinuity":continuity,"currentSegmentPatchWork":result["actualPatchComparisonWork"],"checkpoint":{"body":body,"digest":digest},"externalModel":false,"externalEffectsAuthorized":false}))
 }

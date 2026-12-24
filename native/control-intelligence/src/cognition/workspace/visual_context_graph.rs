@@ -14,8 +14,8 @@ struct Link{from:String,to:String,relation:String,witnesses:Vec<String>,kind:Str
 struct Graph{nodes:BTreeMap<String,Node>,links:Vec<Link>,source_roots:BTreeSet<String>,fact_count:usize}
 fn stop(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: visual evidence graph".into())}else{Ok(())}}
 fn token(s:&str)->Vec<String>{s.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|x|!x.is_empty()).map(str::to_owned).collect()}
-fn meaningful(p:&str)->bool{(p.starts_with("image_")||p.starts_with("local_ocr_")||p.starts_with("local_visual_"))&&!["model_revision","synthetic_evaluation","resource_admitted","proposal_profile","network_score","source_sha","source_extent","calibration"].iter().any(|v|p.contains(v))}
-fn category(id:&str,root:&str)->String{if id==root{return "image".into();}id.strip_prefix(root).unwrap_or(id).trim_start_matches(':').split(':').filter(|v|v.parse::<usize>().is_err()).last().unwrap_or("region").into()}
+fn meaningful(p:&str)->bool{(p.starts_with("image_")||p.starts_with("local_ocr_")||p.starts_with("local_visual_")||p.starts_with("recording_"))&&!["model_revision","synthetic_evaluation","resource_admitted","proposal_profile","network_score","source_sha","source_extent","calibration"].iter().any(|v|p.contains(v))}
+fn category(id:&str,root:&str)->String{if id==root{return if root.starts_with("reviewed-recording:"){"recording".into()}else{"image".into()};}id.strip_prefix(root).unwrap_or(id).trim_start_matches(':').split(':').filter(|v|v.parse::<usize>().is_err()).last().unwrap_or("region").into()}
 impl Graph {
  fn node(&mut self,root:&str,id:&str,witness:&str){self.nodes.entry(id.into()).or_insert_with(||Node{id:id.into(),source:root.into(),kind:category(id,root),labels:vec![],witnesses:BTreeSet::new()}).witnesses.insert(witness.into());}
  fn label(&mut self,id:&str,value:&str,witness:&str,kind:&str){if let Some(n)=self.nodes.get_mut(id){if !value.trim().is_empty()&&value.len()<=256&&!n.labels.iter().any(|x|x.value==value&&x.witness==witness){n.labels.push(Label{value:value.into(),witness:witness.into(),kind:kind.into(),lexical_evidence:None});}}}
@@ -37,8 +37,9 @@ fn read_cells(root:&str,facts:&[&semantic::Fact])->Vec<Cell>{
 }
 fn build(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Graph>,String>{
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(10000);let mut g=Graph{nodes:BTreeMap::new(),links:vec![],source_roots:BTreeSet::new(),fact_count:0};let mut correspondences:BTreeMap<String,Vec<(String,String,Vec<String>)>>=BTreeMap::new();let mut lexical_bank=None;let mut lexical_processed=0u64;
- for(root,raw)in s.evidence.original_image_facts(){let facts=raw.iter().filter(|f|!f.atom.negative&&f.valid.contains(s.time)&&f.sources.len()==1&&f.sources[0]==root&&matches!(f.epistemic,Epistemic::Observed|Epistemic::Hypothesis)).collect::<Vec<_>>();
+ for(root,raw)in s.evidence.original_visual_facts(){let facts=raw.iter().filter(|f|!f.atom.negative&&f.valid.contains(s.time)&&f.sources.len()==1&&f.sources[0]==root&&matches!(f.epistemic,Epistemic::Observed|Epistemic::Hypothesis)).collect::<Vec<_>>();
   if (facts.len()as u64).saturating_mul(2048)>memory||g.fact_count.saturating_add(facts.len())as u64>work/2{return Ok(None);}g.source_roots.insert(root.to_owned());
+  let mut temporal_intervals=Vec::<(String,u64,u64,String)>::new();
   for f in &facts{stop(c)?;let p=f.atom.predicate.as_str();if !meaningful(p){continue;}g.fact_count+=1;let args=&f.atom.arguments;let ids=args.iter().filter_map(|v|exact_region(v,root)).collect::<Vec<_>>();for id in &ids{g.node(root,id,&f.id);}
    let kind=if f.epistemic==Epistemic::Hypothesis{"image-derived-hypothesis"}else{"observed-candidate-receipt"};
    if ids.len()>=2{for b in ids.iter().skip(1){g.link(&ids[0],b,p,vec![f.id.clone()],kind);}}
@@ -47,9 +48,26 @@ fn build(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Graph>,String
      for v in args.iter().filter(|v|exact_region(v,root).is_none()){if let Some(t)=v.as_str(){g.label(id,t,&f.id,kind);}else if let Some(t)=number_label(v){if p.contains("text"){g.label(id,&t,&f.id,kind);}}}
     }
    }
+   if p=="recording_visual_trajectory_hypothesis"&&root.starts_with("reviewed-recording:")&&f.epistemic==Epistemic::Hypothesis{
+    if let(Some(id),Some(first),Some(last),Some(pairs),Some(reversals),Some(dx),Some(dy))=(args.get(1).and_then(|v|exact_region(v,root)),args.get(2).and_then(Value::as_u64),args.get(3).and_then(Value::as_u64),args.get(4).and_then(Value::as_u64),args.get(5).and_then(Value::as_u64),args.get(6).and_then(Value::as_f64),args.get(7).and_then(Value::as_f64)){
+     if first<last&&last<u64::MAX&&pairs==last-first&&dx.is_finite()&&dy.is_finite(){
+      let horizontal=if dx>0.01{"rightward"}else if dx< -0.01{"leftward"}else{"little net horizontal displacement"};
+      let vertical=if dy>0.01{"downward"}else if dy< -0.01{"upward"}else{"little net vertical displacement"};
+      g.label(&id,&format!("Visual movement trajectory, frames {} to {}, {} and {}; {} direction reversals",first+1,last+1,horizontal,vertical,reversals),&f.id,kind);
+      temporal_intervals.push((id,first,last,f.id.clone()));
+     }
+    }
+   }
+   if root.starts_with("reviewed-recording:")&&f.epistemic==Epistemic::Observed{
+    if let Some(n)=args.get(1).and_then(Value::as_u64){if p=="recording_decoded_frame_count"{g.label(root,&format!("{n} decoded original recording frames"),&f.id,kind);}else if p=="recording_supported_continuity_count"{g.label(root,&format!("{n} visually supported multi-frame movement trajectories"),&f.id,kind);}}
+   }
    if p=="image_consistent_scene_graph_hypothesis"{if let Some(scene)=args.get(1){let mut ids=BTreeMap::new();for n in scene["nodes"].as_array().into_iter().flatten(){let key=n["regionId"].to_string();if n["regionId"].as_u64().is_none(){continue;}let id=format!("{root}:scene-region:{key}");g.node(root,&id,&f.id);if let Some(v)=n["label"].as_str(){g.label(&id,v,&f.id,"image-derived-hypothesis");}ids.insert(key,id);}
      for e in scene["edges"].as_array().into_iter().flatten(){if let(Some(a),Some(b),Some(rel))=(ids.get(&e["subjectRegion"].to_string()),ids.get(&e["objectRegion"].to_string()),e["relation"].as_str()){g.link(a,b,rel,vec![f.id.clone()],"image-derived-hypothesis");}}
    }}
+  }
+  temporal_intervals.sort_by_key(|r|(r.1,r.2));
+  if (temporal_intervals.len() as u64).saturating_mul(temporal_intervals.len()as u64)<=work/2 {
+   for(i,(id,first,last,witness))in temporal_intervals.iter().enumerate(){for(other,start,end,proof)in temporal_intervals.iter().skip(i+1){stop(c)?;if start>=last{break;}if first.max(start)<last.min(end){g.link(id,other,"overlapping_source_frame_intervals_not_causation",vec![witness.clone(),proof.clone()],"temporal-context-hypothesis");}}}
   }
   let cells=read_cells(root,&facts);
   // Lexical evidence interprets actual glyph alternatives, without rewriting
@@ -82,7 +100,8 @@ pub(super) fn answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool
  let q=token(&s.text);let has=|v:&str|q.iter().any(|a|a==v);
  // Higher-order questions delegate to unified evidence; existing numerical
  // and directional computations retain their dedicated exact proof paths.
- if !["relevant","context","related","across","relationship","relationships","connected","evidence","meaning","compare"].iter().any(|x|has(x))||!["image","images","visual","picture","pictures","diagram","chart","document","table","screenshot","screenshots"].iter().any(|x|has(x)){return Ok(false);}
+ let recording_question=["recording","recordings","video","videos"].iter().any(|x|has(x))&&["analyze","analyse","movement","movements","trajectory","trajectories","changes","throughout"].iter().any(|x|has(x));
+ if (!recording_question&&!["relevant","context","related","across","relationship","relationships","connected","evidence","meaning","compare"].iter().any(|x|has(x)))||!["image","images","visual","picture","pictures","diagram","chart","document","table","screenshot","screenshots","recording","recordings","video","videos","trajectory","trajectories"].iter().any(|x|has(x)){return Ok(false);}
  let Some(g)=build(s,grant,c)?else{return Ok(false);};let terms=terms(&s.text);if terms.is_empty(){return Ok(false);}
  let mut direct=g.nodes.values().filter_map(|n|{let v=score(n,&terms);(v>0).then_some((v,n.id.clone()))}).collect::<Vec<_>>();direct.sort_by(|a,b|b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
  if direct.is_empty(){return Ok(false);}let mut adjacency:BTreeMap<&str,Vec<usize>>=BTreeMap::new();
@@ -97,8 +116,8 @@ pub(super) fn answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool
  let mut ranked=relevance.into_iter().collect::<Vec<_>>();ranked.sort_by(|a,b|b.1.0.cmp(&a.1.0).then(a.0.cmp(&b.0)));let mut witnesses=BTreeSet::new();let mut roots=BTreeSet::new();let mut cards=vec![];
  for(id,(value,path,origin))in ranked.into_iter().take(12){let n=&g.nodes[&id];roots.insert(n.source.clone());witnesses.extend(n.witnesses.iter().cloned());let edges=path.iter().map(|&i|{let l=&g.links[i];witnesses.extend(l.witnesses.iter().cloned());roots.insert(g.nodes[&l.from].source.clone());roots.insert(g.nodes[&l.to].source.clone());l.clone()}).collect::<Vec<_>>();cards.push(json!({"node":n,"relevanceScore":value,"directMatchedNode":origin,"evidencePath":edges,"candidateMeaningNotWorldTruth":true}));}
  let source_correspondences=g.links.iter().filter(|l|l.kind=="cross-image-text-correspondence-not-identity"&&score(&g.nodes[&l.from],&terms)>0&&score(&g.nodes[&l.to],&terms)>0).take(16).cloned().collect::<Vec<_>>();
- let mut message=format!("I found relevant source evidence in {} reviewed image{}.",roots.len(),if roots.len()==1{""}else{"s"});let mut shown=BTreeSet::new();
- for row in cards.iter().take(8){let id=row["node"]["id"].as_str().unwrap_or("");let Some(n)=g.nodes.get(id)else{continue;};let label=display(n);let source=roots.iter().position(|v|v==&n.source).map(|n|n+1).unwrap_or(1);let mut line=format!("Image {source}: {label}");if let Some(last)=row["evidencePath"].as_array().and_then(|a|a.last()){let rel=last["relation"].as_str().unwrap_or("");line.push_str(&format!(" — {}",rel.trim_start_matches("image_").replace('_'," ")));}if shown.insert(line.clone()){message.push_str(&format!("\n• {line}"));}}
+ let mut message=format!("I found relevant source evidence in {} reviewed visual source{}.",roots.len(),if roots.len()==1{""}else{"s"});let mut shown=BTreeSet::new();
+ for row in cards.iter().take(8){let id=row["node"]["id"].as_str().unwrap_or("");let Some(n)=g.nodes.get(id)else{continue;};let label=display(n);let source=roots.iter().position(|v|v==&n.source).map(|n|n+1).unwrap_or(1);let mut line=format!("{} {source}: {label}",if n.source.starts_with("reviewed-recording:"){"Recording"}else{"Image"});if let Some(last)=row["evidencePath"].as_array().and_then(|a|a.last()){let rel=last["relation"].as_str().unwrap_or("");line.push_str(&format!(" — {}",rel.trim_start_matches("image_").replace('_'," ")));}if shown.insert(line.clone()){message.push_str(&format!("\n• {line}"));}}
  if !source_correspondences.is_empty(){message.push_str(&format!("\n{} exact OCR-text correspondence candidate(s) connect different reviewed images; this does not establish that the things depicted are the same.",source_correspondences.len()));}
  message.push_str("\nThese are attributed visual readings, structural inferences and hypotheses, not confirmed real-world meaning.");
  s.meaning=json!({"act":"visual-context-evidence-query","composition":"unified-source-visual-evidence-graph/1","utteranceSource":s.source,"operandSources":roots,"objectiveTerms":terms});

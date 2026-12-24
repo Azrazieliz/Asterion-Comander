@@ -1,0 +1,56 @@
+{
+  "schema": "asterion.control.native-source-successor-assessment/1",
+  "actualNativeBuild": "build19",
+  "actualCorrectedEncryptedHostStore": true,
+  "actualSourceRustcCasesPerCandidate": 40,
+  "actualSeparateJVMProcesses": 11,
+  "actualIndependentlyRetainedPriorEvidence": true,
+  "actualRollbackRequalificationAndInvocation": true,
+  "actualAutonomouslyDiagnosedControlComponentQualifiedAndInvoked": true,
+  "actualRevokedActiveSourceCannotReactivateHistoricalExecutable": true,
+  "actualIntermediateSourceDeletionPreservesOneExplicitRollbackHead": true,
+  "productionKernelActivated": false,
+  "authorizationScope": "explicit isolated native source-derived callable component, project-scoped encrypted host publication; no device production release",
+  "actualQualificationCounts": {
+    "qualify-one": {
+      "state": "source-component-successor-independently-qualified",
+      "freshIndependentCases": 52,
+      "priorRetentionCases": 0,
+      "improvedIndependentCases": 1
+    },
+    "qualify-two": {
+      "state": "source-component-successor-independently-qualified",
+      "freshIndependentCases": 61,
+      "priorRetentionCases": 52,
+      "improvedIndependentCases": 1
+    },
+    "reject": {
+      "state": "source-component-successor-rejected",
+      "freshIndependentCases": 61,
+      "priorRetentionCases": 113,
+      "improvedIndependentCases": 1
+    },
+    "qualify-own": {
+      "state": "source-component-successor-independently-qualified",
+      "freshIndependentCases": 225,
+      "priorRetentionCases": 0,
+      "improvedIndependentCases": 1
+    }
+  },
+  "actualOwnSourceIsolationInvocationCount": 4,
+  "actualHostRevocationProof": {
+    "crossProjectDenied": true,
+    "rawRecallAbsent": true,
+    "sourceDeletionRevokedAll": true,
+    "rollbackIndependentOfDiscardedReference": true,
+    "injectionDenied": true,
+    "encryptedStorage": true
+  },
+  "actualForkedActiveRevocationProof": {
+    "activeSourceRevocationDeniedOldFallback": true,
+    "originalStoreUnchanged": true
+  },
+  "actualUnderlyingAutonomouslyDiagnosedControlSourceProof": "docs/control-native-autonomous-own-source-diagnosis-assessment-20261224.json",
+  "actualAssessmentSha256": "514d4b7e66210a92a84f436a61a499465c0fac2fa1e14136c9bf40546265f382",
+  "verificationHarness": "tests/transfer_learning_actual/source_successor_host.py"
+}

@@ -1,0 +1,67 @@
+{
+  "qualificationRoute": "exact pinned integrated Build19 host-continuation native kernel",
+  "kernelSha256": "f464d01e06a5418cb489cbc5855a0c2a235ee7890f525da2741821441c40f02b",
+  "static": {
+    "actualIndependentSyntheticScientificDomains": 2,
+    "actualOriginalModelFormulasAndExperimentCandidatesNotProvided": true,
+    "actualNativeModelSourceExecuted": true,
+    "actualIndependentOriginalConstructionSourceSeparation": true,
+    "actualModelParameterUncertaintyAndUnitsDerived": true,
+    "actualDiscriminatingExperimentProposedThenIndependentlySimulated": true,
+    "actualIndependentEvidenceUpdatedNativePosterior": true,
+    "actualIndependentHeldoutPredictionCases": 24,
+    "actualConstructionAssessmentOverlapRejected": true,
+    "physicalExperimentExecuted": false,
+    "causalClaim": false,
+    "generalScientificCompetenceQualified": false,
+    "externalEffectsAuthorized": false,
+    "domains": [
+      {
+        "objective": "Discover an executable radiometric response model from the original observations and propose a discriminating measurement.",
+        "independentHeldoutCount": 12,
+        "freshIndependentPredictionRmse": 0.007487217012943567,
+        "measurementSigma": 0.04
+      },
+      {
+        "objective": "Discover an executable interacting process-response law from the original independently observed numerical evidence and derive the next informative experimental condition.",
+        "independentHeldoutCount": 12,
+        "freshIndependentPredictionRmse": 0.005117980201081006,
+        "measurementSigma": 0.06
+      }
+    ]
+  },
+  "dynamic": {
+    "actualIntegratedOriginalOscillatorDomainPassed": true,
+    "actualNativeDerivedModelStructures": 5236,
+    "actualFreshExternalPredictionRmse": 0.0006226882065433633,
+    "actualSecondMassExchangeDomainPassed": false,
+    "actualSecondWorstIndependentTrajectoryRmse": 0.034324987089493504,
+    "requiredMaximumRmse": 0.025,
+    "correctionInNextBuild": "Generic full pair-screen plus joint feature ranking corrected same unchanged original objective and independent test in focused working-source preflight; Build20 integration not yet claimed."
+  },
+  "exactAlgebra": {
+    "actualIndependentExactSymbolicCases": 6,
+    "actualArbitraryPrecisionMultivariateRationalGradient": true,
+    "actualExactCrossPolynomialIdentityAndDisproof": true,
+    "actualPolynomialAndLaurentAntiderivativeIdentityProved": true,
+    "actualOriginalExcludedDomainPreservedAndCrossingRejected": true,
+    "actualExactSymbolicLogarithmDefiniteIntegral": true,
+    "actualResourceGrantEnforced": true,
+    "independentOracle": "SymPy, external exact symbolic comparison only; never supplied to native algorithm",
+    "externalEffectsAuthorized": false
+  },
+  "symbolicDerivative": {
+    "actualOwnedNativeSourceCalculusModels": 3,
+    "actualSourceCallableAndRecordDerivative": true,
+    "actualChainProductQuotientAndVariablePowerRules": true,
+    "actualDifferentialDomainRejection": true,
+    "actualVariableDependentBranchRejected": true,
+    "actualFreshIndependentAnalyticGradientCases": 24,
+    "actualSymbolicDerivativeOfDiscoveredDynamicVectorField": true,
+    "globalMathematicalProofClaimed": false,
+    "externalEffectsAuthorized": false
+  },
+  "physicalExperimentExecuted": false,
+  "globalScientificCompetenceQualified": false,
+  "externalEffectsAuthorized": false
+}

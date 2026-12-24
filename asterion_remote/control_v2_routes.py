@@ -161,11 +161,34 @@ def inspect_external_artifact(body:ArtifactInspectionRequest):
     except OSError as exc:
         raise HTTPException(422,type(exc).__name__) from exc
 
+class ArtifactCompatibilityRequest(BaseModel):
+    left:ArtifactInspectionRequest
+    right:ArtifactInspectionRequest
+
+@router.post("/laboratory/artifacts/compatibility")
+def compare_external_artifact_interfaces(body:ArtifactCompatibilityRequest):
+    try:
+        return artifact_inspection.compatibility(_authorized_path(body.left.path),body.left.expected_sha256,
+            _authorized_path(body.right.path),body.right.expected_sha256)
+    except ValueError as exc:raise HTTPException(422,str(exc)[:120]) from exc
+    except OSError as exc:raise HTTPException(422,type(exc).__name__) from exc
+
 class ArtifactDisassemblyRequest(ArtifactInspectionRequest):
     section:StrictInt=Field(ge=0,lt=96)
     offset:StrictInt=Field(ge=0,le=64*1024*1024)
     length:StrictInt=Field(ge=1,le=16384)
 
+
+class ArtifactControlFlowRequest(ArtifactDisassemblyRequest):
+    entry_addresses:list[StrictInt]|None=Field(default=None,min_length=1,max_length=64)
+
+@router.post("/laboratory/artifacts/control-flow")
+def recover_external_artifact_control_flow(body:ArtifactControlFlowRequest):
+    try:
+        return artifact_inspection.control_flow(_authorized_path(body.path),body.expected_sha256,
+            body.section,body.offset,body.length,body.entry_addresses)
+    except ValueError as exc:raise HTTPException(422,str(exc)[:120]) from exc
+    except OSError as exc:raise HTTPException(422,type(exc).__name__) from exc
 
 @router.post("/laboratory/artifacts/disassemble")
 def disassemble_external_artifact(body:ArtifactDisassemblyRequest):

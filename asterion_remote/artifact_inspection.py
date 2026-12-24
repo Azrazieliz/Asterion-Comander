@@ -47,7 +47,7 @@ def _pe(data):
         characteristics=struct.unpack_from("<I",table,i*40+36)[0]
         sections.append({"index":i,"virtual_address":va,"virtual_bytes":vsize,"file_offset":rawptr,"file_bytes":rawsize,
                          "characteristics":characteristics})
-    return "PE",{"machine":machine,"bits":64 if magic==0x20b else 32,"flags":flags},sections
+    return "PE",{"machine":machine,"bits":64 if magic==0x20b else 32,"flags":flags,"entry_rva":struct.unpack_from("<I",opt,16)[0] if len(opt)>=20 else None},sections
 
 def _elf(data):
     ident=_span(data,0,16)
@@ -369,3 +369,14 @@ def disassemble(path:Path,expected_sha256:str,section:int,offset:int,length:int)
             "target_executed":False,"source_recovered":False,"control_flow_recovered":False}
     report["receipt_sha256"]=hashlib.sha256(json.dumps(report,sort_keys=True,separators=(",",":")).encode()).hexdigest()
     return report
+
+def control_flow(path:Path,expected_sha256:str,section:int,offset:int,length:int,entry_addresses=None):
+    """Actual exact decode followed by bounded reachable static CFG."""
+    from .artifact_control_flow import recover
+    decoded=disassemble(path,expected_sha256,section,offset,length)
+    return recover(decoded,entry_addresses)
+
+def compatibility(left_path:Path,left_sha256:str,right_path:Path,right_sha256:str):
+    """Exact source-free two-artifact declared interface comparison."""
+    from .artifact_control_flow import compare_declared_interfaces
+    return compare_declared_interfaces(inspect(left_path,left_sha256),inspect(right_path,right_sha256))

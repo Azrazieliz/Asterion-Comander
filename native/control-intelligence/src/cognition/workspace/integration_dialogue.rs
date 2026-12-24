@@ -119,7 +119,7 @@ pub(super) fn run_skill(s:&mut Interaction)->Result<bool,String>{
 
 pub(super) fn report(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  let lower=s.text.trim_start().to_ascii_lowercase();
- if !["create a report","write a report","generate a report","make a report","create a document","generate a document","visualize the evidence"].iter().any(|prefix|lower.starts_with(prefix)){return Ok(false);}
+ if !["create a report","write a report","generate a report","make a report","create a document","generate a document","visualize the evidence","create a spreadsheet","make a spreadsheet","create a workbook","create a presentation","create a slide deck","generate a presentation"].iter().any(|prefix|lower.starts_with(prefix)){return Ok(false);}
  let receipts=if s.discourse["lastEvidenceObservationKind"]=="skill"{s.discourse["lastIntegrationSkillRun"]["run"]["observations"].as_array().cloned().unwrap_or_default()}
   else{s.discourse["lastIntegrationObservation"].get("receipt").cloned().map(|r|vec![r]).unwrap_or_default()};
  if receipts.is_empty(){return Ok(false);}
@@ -130,8 +130,9 @@ pub(super) fn report(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
  if report["state"]!="native-document-created"||report["actualConventionalDocumentEncoded"]!=true{return Err("E_EVIDENCE: actual native document encoding did not complete".into());}
  report["sourceRoot"]=json!(s.source);
  s.meaning=json!({"act":"construct-original-native-document","composition":"source-evidence-document/1","utteranceSource":s.source,"operandSources":roots(s).collect::<Vec<_>>(),"externalEffectsAuthorized":false});
+ let office=report["actualEditableOfficeArtifactsEncoded"]==true;
  s.answers=json!({"status":"original-native-document-created","candidate":report,"externalEffectsAuthorized":false,"publicationAuthorized":false});
- s.responses.push(json!({"text":"I created an editable Word document, Markdown report and visual evidence map from the actual retained source observations. The document preserves provenance, missing evidence and source attribution. No publication was authorized."}));
+ s.responses.push(json!({"text":if office{"I created an editable spreadsheet, presentation, Word document, Markdown report and visual evidence map from the actual retained source observations. Exact source provenance is preserved; no publication was authorized."}else{"I created an editable Word document, Markdown report and visual evidence map from the actual retained source observations. The document preserves provenance, missing evidence and source attribution. No publication was authorized."}}));
  s.phase="done".into();s.blocker=Value::Null;s.pending=None;
  experience(s,"integration.source-evidence-document",1,Some(true),Value::Null);Ok(true)
 }

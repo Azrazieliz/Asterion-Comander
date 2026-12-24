@@ -1,0 +1,48 @@
+{
+  "schema": "asterion.control.original-recording-temporal-continuity-and-relevance-assessment/1",
+  "actualIndependentLosslessVideoDecoded": true,
+  "originalEncodedRecordingSha256": "3777cae1896072e363c75e0440b15fd2564b27e7460fbc516c98bce9c5db5ccb",
+  "actualOriginalFrameCount": 12,
+  "actualConsecutivePairsCompared": 11,
+  "nativeTrackHypotheses": 7,
+  "multiPairTrackCount": 4,
+  "longestConsecutiveTrackPairs": 11,
+  "observedDirectionReversals": 2,
+  "trackHypothesisNotEstablishedPhysicalIdentity": true,
+  "secondOriginalMovingObjectMayBeFragmented": true,
+  "compactSegmentCount": 4,
+  "compactCheckpointBytes": [
+    12764,
+    10025,
+    10197,
+    7752
+  ],
+  "compactAndFullSourceAgreement": true,
+  "exactSourceTraceDigests": [
+    "d8ef1defa8ccd4c78599d510aad482e8ddd7ec5e199a29855311e0f3b5cfb472",
+    "4d3dca2f7d4cc6297b3cc85bb3304100df9931a58fea68cf161e17b2f45b7ff7",
+    "188fd08a188bf61dadde2d9986c5d9734e412289dea02e9b9aeea4035772c4ce",
+    "0c29638026b0faf052b6e3c770bcfd96581ee19b4aab9f3719ac53deaf2f5205"
+  ],
+  "actualBoundaryMutationAndOrdinalGapRejected": true,
+  "renewableResourceResumePreserved": true,
+  "actualNativeRelevantGraphAnswer": {
+    "nativeGraphNodes": 8,
+    "nativeGraphLinks": 16,
+    "exactSourceWitnessCount": 9,
+    "worldTruthEstablished": false
+  },
+  "rawEvidenceSha256": {
+    "assessment.json": "d113f3743aa4ffc43d930380c8cadf77e17055278aeb8b39959ce12b42cf96dd",
+    "compact-assessment.json": "056d0e3e5bee52ef5de6a60f8eb3963c2f9eeabfecb567aaae82b8623bf01f85",
+    "native-recording-relevance-answer.json": "868f03fa1a2a463b8afb3153944fda68db475cbb312c1e3affb0d70b0927b56c"
+  },
+  "qualificationHarnesses": [
+    "tests/visual_recording_actual/verify.py",
+    "tests/visual_recording_actual/verify_relevance.py"
+  ],
+  "physicalAndroidVideoDecoderExecuted": false,
+  "generalVideoSemanticUnderstandingQualified": false,
+  "audioAnalyzed": false,
+  "externalModel": false
+}

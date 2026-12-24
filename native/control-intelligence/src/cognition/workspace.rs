@@ -233,9 +233,11 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     s.pending=None;s.interpretations=Value::Null;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.experiences.clear();
     let history=dialogue::surviving_history(s,&removed);
     let pragmatic=dialogue::pragmatic_retained(s,&removed);
+    let learned_reasoning=dialogue::learned_reasoning_retained(s,&removed);
     let retained_project_records=["hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","hybridReviewedDrafts","registeredNativeSkillContinuations","nativeComputationSkillCatalog","originalConstructionProjectCatalog","lastOriginalSourceProgram","originalConstructionAcquisition"].iter().filter_map(|&key|s.discourse.get(key).cloned().map(|value|(key,value))).collect::<Vec<_>>();
     s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;if !s.discourse.is_object(){s.discourse=json!({});}for(key,value)in retained_project_records{s.discourse[key]=value;}if history.as_array().is_some_and(|v|!v.is_empty()){s.discourse["groundedDiscourseHistory"]=history;}semantic_choice::clear(s);joint_meaning::clear(s);open_dialogue::clear(s);product_dialogue::clear(s);objective_understanding::clear(s);integration_dialogue::clear(s);s.integration_catalog=Value::Null;s.objective_parent=None;
     if let Some(fields)=pragmatic.as_object(){for(key,value)in fields{s.discourse[key]=value.clone();}}
+    if let Some(fields)=learned_reasoning.as_object(){for(key,value)in fields{s.discourse[key]=value.clone();}}
     operational_self_dialogue::retract(s,&removed);
     original_construction::retract(s,&removed);
     native_skill_dialogue::retract(s,&removed);
@@ -938,6 +940,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::foreign_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::scenario_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::pattern_first(s)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::narrative_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::pragmatic_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::judgment_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::concept_induction_first(s)?{return Ok(());}

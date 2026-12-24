@@ -13,6 +13,7 @@ mod python_source;
 mod rust_source;
 mod rust_source_frontier;
 mod rust_repository;
+mod typescript_repository;
 mod rust_linker;
 pub(crate) mod python_syntax;
 mod python_frontend;
@@ -78,6 +79,8 @@ mod declarative_transition_invention;
 mod protocol_goal_planner;
 mod transfer_behavior_regions;
 mod self_source_diagnosis;
+mod self_source_abstraction;
+mod source_successor;
 mod rust_structural_source;
 mod transfer_value_regions;
 mod relational_fixed_point_invention;
@@ -341,6 +344,9 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.project.minimum-cost-planning" => declarative_transition_invention::construct_planning(request,cancel),
         "cognition.engineering.project.protocol-goal-planning" => protocol_goal_planner::construct(request,cancel),
         "cognition.engineering.project.multi-skill-goal-planning" => declarative_transition_invention::construct_multi_skill_planning(request,cancel),
+        "cognition.engineering.self.source_abstraction" => self_source_abstraction::propose(request,cancel),
+        "cognition.engineering.source_successor.qualify" => source_successor::qualify(request,cancel),
+        "cognition.engineering.source_successor.invoke"|"cognition.engineering.source_successor.verify" => source_successor::execute(request,cancel),
         "cognition.engineering.self.source_repair" => self_source_diagnosis::run(request,cancel),
         "cognition.engineering.project.learned-state-goal-planning" => declarative_transition_invention::construct_learned_state_planning(request,cancel),
         "cognition.engineering.project.declarative-transition" => declarative_transition_invention::construct(request,cancel),

@@ -1,0 +1,99 @@
+{
+  "schema": "asterion.control.native-original-phonetic-acoustic-candidate-assessment/1",
+  "sourceDictionary": {
+    "origin": "https://github.com/cmusphinx/cmudict",
+    "revision": "74790861f652b15e4ac49015a90074ad62a27690",
+    "originalDataOnly": true
+  },
+  "actualBuildReceipt": {
+    "schema": "asterion.control.exact-native-acoustic-host-compile/1",
+    "sourceRevision": "7ceb74175bd49ddf60a1a4d6c4ff92cf3c546bd3",
+    "sourceTree": "b5bb6de1825e74e683ca6396688b9bd7bd5d9470",
+    "sharedTree": "d6f0750ab2bce76eb79164f6f799741a6454d226",
+    "nativeInputsSha256": "f6ab0826035ab73a7e78f420a973b703040f90a3af07ece715629657a669ae17",
+    "explicitSourceIdentityPin": true,
+    "officialBuildRsOutputSha256": "db71d51f16364efdc80b62c8dc602ebc1514b837786fceceec53006f73a0b2ba",
+    "lockedReusableDependencies": {
+      "asterion_store": {
+        "sha256": "28a34f8c021927cd9c2c19bea033649d2ab8659116916ebb8644d67ad61e88d9",
+        "bytes": 499615874
+      },
+      "serde": {
+        "sha256": "c0711d91e3d64df180e5b4ba84fbc1fa401268f54f94f65679ed821cafb52902",
+        "bytes": 956274
+      },
+      "serde_json": {
+        "sha256": "135737774b04209da7acbe4b110ca8217ffa977dc563120b8d00aad0372e5252",
+        "bytes": 3455618
+      },
+      "sha2": {
+        "sha256": "58c4e85ee91b2fed3668bb8ff947f949030cfdbac11f30f68f96503d0bcc169c",
+        "bytes": 1009722
+      },
+      "ed25519_dalek": {
+        "sha256": "56d722a735cd257ab0f0d7e72f0a76cdd27035930ad45ea39995098c7202a56f",
+        "bytes": 322344
+      },
+      "tempfile": {
+        "sha256": "8d8250d4394bba985b2adf83e34aa5d80ea53a1eb607e90a5b2609d1360a89f4",
+        "bytes": 735266
+      },
+      "getrandom": {
+        "sha256": "d5e314b862882590e8b929dae8aacedf9bfab6d12363d471d83c2f32c88e5ebc",
+        "bytes": 142376
+      },
+      "fs2": {
+        "sha256": "eacaa739195ceefab6af061d301c7ad52721bf9f1631a77fed7caf3513a7eb7c",
+        "bytes": 73004
+      }
+    },
+    "dependencySharedTree": "d6f0750ab2bce76eb79164f6f799741a6454d226",
+    "dependencyBuildLogSha256": "7db3c9a2e05a621e93a43e8997ed6ffb36ac716b09f94c34b3556a01a7144c65",
+    "lockedManifestSha256": "bb1ab12c6923cdc76f1f04a7bb0f28d964bcd81e50e4d69e0773ff06cae60dcc",
+    "artifacts": {
+      "control-voice-prepare": {
+        "sha256": "9d36ea91c129f274c627f71c21d7e3fb7e215ca96e26af623e299391d125eaf3",
+        "bytes": 15045968
+      },
+      "control-voice-fit": {
+        "sha256": "657872e5fbee90fd949e3b51a084417d33845a3348b1e692b900a3d3bfdebf65",
+        "bytes": 15661024
+      },
+      "control-voice-score": {
+        "sha256": "46c3cf5dc8d3234fafd5abf1d37c34e4d68f954da5a1b77323d34fcd9a233c51",
+        "bytes": 15806256
+      },
+      "control-voice-calibrate": {
+        "sha256": "3d35ea60efd151ff21dcd4790b5db290d585c8eae7d0fe52730d080c1a849a7e",
+        "bytes": 11358848
+      }
+    },
+    "hostOnly": true,
+    "externalModel": false
+  },
+  "fitRecordings": 128,
+  "fitVocabularyUnits": 65,
+  "fitUpdates": 192,
+  "fitVisits": 384,
+  "actualCalibrationMeasurements": {
+    "abstentionRate": 1.0,
+    "abstentions": 40,
+    "characterErrorRate": 1.0,
+    "characterErrors": 4060,
+    "nativeInferenceWallNanos": "8453734863",
+    "rawCharacterErrorRate": 1.0,
+    "rawCharacterErrors": 4060,
+    "rawWordErrorRate": 1.0,
+    "rawWordErrors": 782,
+    "referenceCharacters": 4060,
+    "referenceWords": 782,
+    "utterances": 40,
+    "wordErrorRate": 1.0,
+    "wordErrors": 782
+  },
+  "developmentGateResult": "blocked-insufficient-correct-evidence",
+  "originalFinalEvaluationOpened": false,
+  "recognitionAcquired": false,
+  "activationAuthorized": false,
+  "finding": "All 40 original development recordings failed qualified lexical decoding; raw word and character error remain 100%. Source phonetic derivation and fitting execute, but end-to-end speech remains unqualified. Scale original source acquisition and preserve stronger measured balanced profile."
+}

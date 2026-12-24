@@ -1,0 +1,668 @@
+{
+  "actualCompiledStrippedELF": true,
+  "actualSourceAbsentDuringAnalysis": true,
+  "actualDeclaredExports": {
+    "classify": {
+      "name": "classify",
+      "binding": "global",
+      "type": 2,
+      "value": 4345,
+      "size": 38,
+      "section": 9
+    },
+    "total": {
+      "name": "total",
+      "binding": "global",
+      "type": 2,
+      "value": 4383,
+      "size": 106,
+      "section": 9
+    }
+  },
+  "actualGraph": {
+    "schema": "asterion.control.static-control-flow/1",
+    "sha256": "7875241eeeecd3b663ec615d282251379d53ec64a332b407908648e841641eaa",
+    "windowSha256": "001a180f3c080c09c5c96c7a3d745daf0fcb1d5009450f7fbacf1bb63fb3bba4",
+    "decodeReceiptSha256": "80f63026250235e6d42eb56ab173f9809dee332b8900c4f13dc5717bd59963e5",
+    "architecture": "x86_64",
+    "addressKind": "elf_virtual_address",
+    "entryAssumptions": [
+      4383
+    ],
+    "coverage": "reachable_direct_instruction_boundary_control_flow_only",
+    "blocks": [
+      {
+        "address": 4345,
+        "endExclusive": 4358,
+        "instructionCount": 5,
+        "terminator": "conditional",
+        "successors": [
+          {
+            "target": 4365,
+            "kind": "taken",
+            "instruction": 4356
+          },
+          {
+            "target": 4358,
+            "kind": "not-taken",
+            "instruction": 4356
+          }
+        ],
+        "reachableUnderEntryAssumptions": true
+      },
+      {
+        "address": 4358,
+        "endExclusive": 4365,
+        "instructionCount": 2,
+        "terminator": "jump",
+        "successors": [
+          {
+            "target": 4381,
+            "kind": "branch",
+            "instruction": 4363
+          }
+        ],
+        "reachableUnderEntryAssumptions": true
+      },
+      {
+        "address": 4365,
+        "endExclusive": 4371,
+        "instructionCount": 2,
+        "terminator": "conditional",
+        "successors": [
+          {
+            "target": 4378,
+            "kind": "taken",
+            "instruction": 4369
+          },
+          {
+            "target": 4371,
+            "kind": "not-taken",
+            "instruction": 4369
+          }
+        ],
+        "reachableUnderEntryAssumptions": true
+      },
+      {
+        "address": 4371,
+        "endExclusive": 4378,
+        "instructionCount": 2,
+        "terminator": "jump",
+        "successors": [
+          {
+            "target": 4381,
+            "kind": "branch",
+            "instruction": 4376
+          }
+        ],
+        "reachableUnderEntryAssumptions": true
+      },
+      {
+        "address": 4378,
+        "endExclusive": 4381,
+        "instructionCount": 1,
+        "terminator": "regular",
+        "successors": [
+          {
+            "target": 4381,
+            "kind": "fallthrough",
+            "instruction": 4378
+          }
+        ],
+        "reachableUnderEntryAssumptions": true
+      },
+      {
+        "address": 4381,
+        "endExclusive": 4383,
+        "instructionCount": 2,
+        "terminator": "return",
+        "successors": [],
+        "reachableUnderEntryAssumptions": true
+      },
+      {
+        "address": 4383,
+        "endExclusive": 4414,
+        "instructionCount": 8,
+        "terminator": "jump",
+        "successors": [
+          {
+            "target": 4476,
+            "kind": "branch",
+            "instruction": 4412
+          }
+        ],
+        "reachableUnderEntryAssumptions": true
+      },
+      {
+        "address": 4414,
+        "endExclusive": 4440,
+        "instructionCount": 8,
+        "terminator": "conditional",
+        "successors": [
+          {
+            "target": 4472,
+            "kind": "taken",
+            "instruction": 4438
+          },
+          {
+            "target": 4440,
+            "kind": "not-taken",
+            "instruction": 4438
+          }
+        ],
+        "reachableUnderEntryAssumptions": true
+      },
+      {
+        "address": 4440,
+        "endExclusive": 4469,
+        "instructionCount": 8,
+        "terminator": "call",
+        "successors": [
+          {
+            "target": 4345,
+            "kind": "call-target",
+            "instruction": 4464
+          },
+          {
+            "target": 4469,
+            "kind": "possible-return-continuation",
+            "instruction": 4464
+          }
+        ],
+        "reachableUnderEntryAssumptions": true
+      },
+      {
+        "address": 4469,
+        "endExclusive": 4472,
+        "instructionCount": 1,
+        "terminator": "regular",
+        "successors": [
+          {
+            "target": 4472,
+            "kind": "fallthrough",
+            "instruction": 4469
+          }
+        ],
+        "reachableUnderEntryAssumptions": true
+      },
+      {
+        "address": 4472,
+        "endExclusive": 4476,
+        "instructionCount": 1,
+        "terminator": "regular",
+        "successors": [
+          {
+            "target": 4476,
+            "kind": "fallthrough",
+            "instruction": 4472
+          }
+        ],
+        "reachableUnderEntryAssumptions": true
+      },
+      {
+        "address": 4476,
+        "endExclusive": 4484,
+        "instructionCount": 3,
+        "terminator": "conditional",
+        "successors": [
+          {
+            "target": 4414,
+            "kind": "taken",
+            "instruction": 4482
+          },
+          {
+            "target": 4484,
+            "kind": "not-taken",
+            "instruction": 4482
+          }
+        ],
+        "reachableUnderEntryAssumptions": true
+      },
+      {
+        "address": 4484,
+        "endExclusive": 4489,
+        "instructionCount": 3,
+        "terminator": "return",
+        "successors": [],
+        "reachableUnderEntryAssumptions": true
+      }
+    ],
+    "reachableBlockCount": 13,
+    "callEdges": [
+      {
+        "callerBlock": 4440,
+        "target": 4345,
+        "kind": "call-target",
+        "instruction": 4464
+      }
+    ],
+    "possibleLoopComponents": [
+      [
+        4414,
+        4440,
+        4469,
+        4472,
+        4476
+      ]
+    ],
+    "unresolvedEdges": [],
+    "targetExecuted": false,
+    "originalSourceRecovered": false,
+    "completeProgramGraph": false,
+    "branchFeasibilityEstablished": false,
+    "limitations": [
+      "Linear decoder boundaries and owner-selected entry assumptions, not proof of actual dynamic control flow.",
+      "Indirect calls/jumps, exceptions, dynamic loading, self-modifying instructions and out-of-window targets unresolved.",
+      "Call continuations are possible, not guaranteed returns. No ABI signature or source semantics inferred."
+    ],
+    "receiptSha256": "0dbfec21c1528d8eb189e21d90c5beb669ba360ec4e2cc10952e3f86ee8757f5"
+  },
+  "exactBinaryUnchanged": true,
+  "wrongDigestAndInteriorInstructionRejected": true,
+  "actualAuthenticatedWorkerRouteAndPairedBridge": true,
+  "unauthenticatedAndOutsideOwnerRootRejected": true,
+  "schema": "asterion.control.authorized-source-free-control-flow-assessment/1",
+  "actualSourceOriginalRecovered": false,
+  "actualPhysicalWorkerExecution": false,
+  "controlledHostExecution": true,
+  "harness": "tests/test_artifact_control_flow_actual.py",
+  "actualCompatibilityMap": {
+    "schema": "asterion.control.static-artifact-compatibility-map/1",
+    "leftArtifactSha256": "4f658e879419acdc3d316690d96f2cb3e159f490bb6dd9b51b787ac84f9ce893",
+    "rightArtifactSha256": "c1f79ff9865a3ce044e4c94108130a4f15267f9938d258e0eeee0f8a9fdbc213",
+    "sameFormat": true,
+    "sameMachine": true,
+    "sameBitWidth": true,
+    "completeDeclaredTableComparison": true,
+    "declaredInterfaceChanges": [
+      {
+        "table": "exports",
+        "module": "",
+        "name": "classify",
+        "status": "declared-identity-removed",
+        "changedAttributes": [],
+        "left": {
+          "name": "classify",
+          "binding": "global",
+          "type": 2,
+          "value": 4359,
+          "size": 19,
+          "section": 9
+        },
+        "right": null
+      },
+      {
+        "table": "exports",
+        "module": "",
+        "name": "revised",
+        "status": "declared-identity-added",
+        "changedAttributes": [],
+        "left": null,
+        "right": {
+          "name": "revised",
+          "binding": "global",
+          "type": 2,
+          "value": 4363,
+          "size": 19,
+          "section": 9
+        }
+      },
+      {
+        "table": "exports",
+        "module": "",
+        "name": "total",
+        "status": "declared-identity-retained",
+        "changedAttributes": [],
+        "left": {
+          "name": "total",
+          "binding": "global",
+          "type": 2,
+          "value": 4345,
+          "size": 14,
+          "section": 9
+        },
+        "right": {
+          "name": "total",
+          "binding": "global",
+          "type": 2,
+          "value": 4345,
+          "size": 18,
+          "section": 9
+        }
+      },
+      {
+        "table": "imports",
+        "module": "",
+        "name": "_ITM_deregisterTMCloneTable",
+        "status": "declared-identity-retained",
+        "changedAttributes": [],
+        "left": {
+          "name": "_ITM_deregisterTMCloneTable",
+          "binding": "weak",
+          "type": 0
+        },
+        "right": {
+          "name": "_ITM_deregisterTMCloneTable",
+          "binding": "weak",
+          "type": 0
+        }
+      },
+      {
+        "table": "imports",
+        "module": "",
+        "name": "_ITM_registerTMCloneTable",
+        "status": "declared-identity-retained",
+        "changedAttributes": [],
+        "left": {
+          "name": "_ITM_registerTMCloneTable",
+          "binding": "weak",
+          "type": 0
+        },
+        "right": {
+          "name": "_ITM_registerTMCloneTable",
+          "binding": "weak",
+          "type": 0
+        }
+      },
+      {
+        "table": "imports",
+        "module": "",
+        "name": "__cxa_finalize",
+        "status": "declared-identity-retained",
+        "changedAttributes": [],
+        "left": {
+          "name": "__cxa_finalize",
+          "binding": "weak",
+          "type": 0
+        },
+        "right": {
+          "name": "__cxa_finalize",
+          "binding": "weak",
+          "type": 0
+        }
+      },
+      {
+        "table": "imports",
+        "module": "",
+        "name": "__gmon_start__",
+        "status": "declared-identity-retained",
+        "changedAttributes": [],
+        "left": {
+          "name": "__gmon_start__",
+          "binding": "weak",
+          "type": 0
+        },
+        "right": {
+          "name": "__gmon_start__",
+          "binding": "weak",
+          "type": 0
+        }
+      }
+    ],
+    "knownStructuralObstacles": [
+      "removed-declared-export"
+    ],
+    "compatibilityCertified": false,
+    "behaviorEquivalent": false,
+    "sourceRecovered": false,
+    "targetExecuted": false,
+    "limitations": [
+      "Declared dynamic imports/exports only. Names, widths and static graph shape cannot establish signature, calling convention, layout or behavior.",
+      "Identical declared export names are not binary compatibility. Missing or truncated tables are unresolved."
+    ],
+    "receiptSha256": "4f9682704efd4c608929be175833ffebacc23ca2f7b1e6739169181f6b474251",
+    "actualAuthenticatedWorkerRouteAndPairedBridge": true,
+    "unauthenticatedAndOutsideOwnerRootRejected": true
+  },
+  "compatibilityHarness": "tests/test_artifact_compatibility_actual.py",
+  "actualNativeStructuralEvidence": {
+    "actualNativeOriginalObjectivePlan": {
+      "actualEntryEvidence": [
+        {
+          "address": 4377,
+          "basis": "actual declared export",
+          "name": "total"
+        }
+      ],
+      "actualSectionEvidence": {
+        "entry_size": 0,
+        "file_bytes": 323,
+        "file_offset": 4160,
+        "flags": 6,
+        "index": 9,
+        "link": 0,
+        "logical_bytes": 323,
+        "type": 1,
+        "virtual_address": 4160
+      },
+      "externalEffectsAuthorized": false,
+      "originalArtifactSha256": "c562ed43bf4ec9f17c94def06eea5e0582c58a4cbfd3f53583b85816e4949845",
+      "originalObjective": "Analyze the control flow of exported function total",
+      "schema": "asterion.control.native-artifact-structure-plan/1",
+      "state": "planned-exact-static-window",
+      "targetExecutionAuthorized": false,
+      "workerRequest": {
+        "entry_addresses": [
+          4377
+        ],
+        "expectedSha256": "c562ed43bf4ec9f17c94def06eea5e0582c58a4cbfd3f53583b85816e4949845",
+        "length": 138,
+        "offset": 185,
+        "section": 9
+      }
+    },
+    "actualWorkerSourceFreeGraph": {
+      "schema": "asterion.control.static-control-flow/1",
+      "sha256": "c562ed43bf4ec9f17c94def06eea5e0582c58a4cbfd3f53583b85816e4949845",
+      "windowSha256": "5e91b5310fd926891a1db19409b9432610f12769e155e1f679361daccc7231f2",
+      "decodeReceiptSha256": "e20a2bcce833d2fcdab5379f3649dfe5bd3a4021c5a7d0b04b82abfef3d7ddb0",
+      "architecture": "x86_64",
+      "addressKind": "elf_virtual_address",
+      "entryAssumptions": [
+        4377
+      ],
+      "coverage": "reachable_direct_instruction_boundary_control_flow_only",
+      "blocks": [
+        {
+          "address": 4345,
+          "endExclusive": 4377,
+          "instructionCount": 12,
+          "terminator": "return",
+          "successors": [],
+          "reachableUnderEntryAssumptions": true
+        },
+        {
+          "address": 4377,
+          "endExclusive": 4408,
+          "instructionCount": 8,
+          "terminator": "jump",
+          "successors": [
+            {
+              "target": 4470,
+              "kind": "branch",
+              "instruction": 4406
+            }
+          ],
+          "reachableUnderEntryAssumptions": true
+        },
+        {
+          "address": 4408,
+          "endExclusive": 4434,
+          "instructionCount": 8,
+          "terminator": "conditional",
+          "successors": [
+            {
+              "target": 4466,
+              "kind": "taken",
+              "instruction": 4432
+            },
+            {
+              "target": 4434,
+              "kind": "not-taken",
+              "instruction": 4432
+            }
+          ],
+          "reachableUnderEntryAssumptions": true
+        },
+        {
+          "address": 4434,
+          "endExclusive": 4463,
+          "instructionCount": 8,
+          "terminator": "call",
+          "successors": [
+            {
+              "target": 4345,
+              "kind": "call-target",
+              "instruction": 4458
+            },
+            {
+              "target": 4463,
+              "kind": "possible-return-continuation",
+              "instruction": 4458
+            }
+          ],
+          "reachableUnderEntryAssumptions": true
+        },
+        {
+          "address": 4463,
+          "endExclusive": 4466,
+          "instructionCount": 1,
+          "terminator": "regular",
+          "successors": [
+            {
+              "target": 4466,
+              "kind": "fallthrough",
+              "instruction": 4463
+            }
+          ],
+          "reachableUnderEntryAssumptions": true
+        },
+        {
+          "address": 4466,
+          "endExclusive": 4470,
+          "instructionCount": 1,
+          "terminator": "regular",
+          "successors": [
+            {
+              "target": 4470,
+              "kind": "fallthrough",
+              "instruction": 4466
+            }
+          ],
+          "reachableUnderEntryAssumptions": true
+        },
+        {
+          "address": 4470,
+          "endExclusive": 4478,
+          "instructionCount": 3,
+          "terminator": "conditional",
+          "successors": [
+            {
+              "target": 4408,
+              "kind": "taken",
+              "instruction": 4476
+            },
+            {
+              "target": 4478,
+              "kind": "not-taken",
+              "instruction": 4476
+            }
+          ],
+          "reachableUnderEntryAssumptions": true
+        },
+        {
+          "address": 4478,
+          "endExclusive": 4483,
+          "instructionCount": 3,
+          "terminator": "return",
+          "successors": [],
+          "reachableUnderEntryAssumptions": true
+        }
+      ],
+      "reachableBlockCount": 8,
+      "callEdges": [
+        {
+          "callerBlock": 4434,
+          "target": 4345,
+          "kind": "call-target",
+          "instruction": 4458
+        }
+      ],
+      "possibleLoopComponents": [
+        [
+          4408,
+          4434,
+          4463,
+          4466,
+          4470
+        ]
+      ],
+      "unresolvedEdges": [],
+      "targetExecuted": false,
+      "originalSourceRecovered": false,
+      "completeProgramGraph": false,
+      "branchFeasibilityEstablished": false,
+      "limitations": [
+        "Linear decoder boundaries and owner-selected entry assumptions, not proof of actual dynamic control flow.",
+        "Indirect calls/jumps, exceptions, dynamic loading, self-modifying instructions and out-of-window targets unresolved.",
+        "Call continuations are possible, not guaranteed returns. No ABI signature or source semantics inferred."
+      ],
+      "receiptSha256": "0a9bdd7663ed128c3ddcec81cc7669881c60416ac1bee7f5890366b17a5e564e"
+    },
+    "nativeOriginalGraphEvidence": {
+      "claimedLoopEvidenceRechecked": true,
+      "compatibilityCertified": false,
+      "externalEffectsAuthorized": false,
+      "nativeDirectCalls": [
+        {
+          "callerBlock": 4434,
+          "instruction": 4458,
+          "kind": "call-target",
+          "target": 4345
+        }
+      ],
+      "nativeReachabilityRecomputed": true,
+      "nativeReachableBlockCount": 8,
+      "originalArtifactSha256": "c562ed43bf4ec9f17c94def06eea5e0582c58a4cbfd3f53583b85816e4949845",
+      "reviewedSource": {
+        "kind": "document",
+        "label": "Exact paired-worker static binary structural observation",
+        "sourceRevision": "0a9bdd7663ed128c3ddcec81cc7669881c60416ac1bee7f5890366b17a5e564e",
+        "sourceRoot": "reviewed-original:c562ed43bf4ec9f17c94def06eea5e0582c58a4cbfd3f53583b85816e4949845",
+        "sourceSha256": "eb3bdb1d86b1f409ab46d761c473563408f9c2c881e064650c996b6f539aa960",
+        "text": "Exact original binary SHA-256 c562ed43bf4ec9f17c94def06eea5e0582c58a4cbfd3f53583b85816e4949845. Bounded static graph, not dynamic behavior. 8 reachable blocks under actual entry assumptions; 1 direct call edges; 1 possible loop components.\nBlock 4345 spans 12 decoded instructions to address 4377. Terminator \"return\".\nBlock 4377 spans 8 decoded instructions to address 4408. Terminator \"jump\".\nBlock 4377 has \"branch\" edge to 4470.\nBlock 4408 spans 8 decoded instructions to address 4434. Terminator \"conditional\".\nBlock 4408 has \"taken\" edge to 4466.\nBlock 4408 has \"not-taken\" edge to 4434.\nBlock 4434 spans 8 decoded instructions to address 4463. Terminator \"call\".\nBlock 4434 has \"call-target\" edge to 4345.\nBlock 4434 has \"possible-return-continuation\" edge to 4463.\nBlock 4463 spans 1 decoded instructions to address 4466. Terminator \"regular\".\nBlock 4463 has \"fallthrough\" edge to 4466.\nBlock 4466 spans 1 decoded instructions to address 4470. Terminator \"regular\".\nBlock 4466 has \"fallthrough\" edge to 4470.\nBlock 4470 spans 3 decoded instructions to address 4478. Terminator \"conditional\".\nBlock 4470 has \"taken\" edge to 4408.\nBlock 4470 has \"not-taken\" edge to 4478.\nBlock 4478 spans 3 decoded instructions to address 4483. Terminator \"return\".\nNo dynamic branch feasibility, full program graph, original source, ABI signature or behavioral equivalence is established."
+      },
+      "schema": "asterion.control.native-artifact-evidence/1",
+      "sourceRecovered": false,
+      "state": "observed",
+      "targetExecuted": false,
+      "workerReceiptSha256": "0a9bdd7663ed128c3ddcec81cc7669881c60416ac1bee7f5890366b17a5e564e"
+    },
+    "rehashedAlteredGraphRejected": true,
+    "nativePairCompatibilityEvidence": {
+      "compatibilityCertified": false,
+      "externalEffectsAuthorized": false,
+      "leftArtifactSha256": "c562ed43bf4ec9f17c94def06eea5e0582c58a4cbfd3f53583b85816e4949845",
+      "reviewedSource": {
+        "kind": "document",
+        "label": "Exact paired declared binary interface compatibility observation",
+        "sourceRevision": "c72debc2e565312dfaf57d8f182d9aa70eae917b49ad9c447b660357c69b21d3",
+        "sourceRoot": "reviewed-pair:c562ed43bf4ec9f17c94def06eea5e0582c58a4cbfd3f53583b85816e4949845",
+        "sourceSha256": "7330624208ef28a171d1000d4008b334897bfb5df31398b95ce641c9374a5018",
+        "text": "Comparison of exact original binary SHA-256 \"c562ed43bf4ec9f17c94def06eea5e0582c58a4cbfd3f53583b85816e4949845\" and \"fb1547dffda62d3c11697f1399ab7a47647457be1426d8951667c700674c762f\". Declared symbol interface observations only, not behavioral equivalence. Same format: true; machine: true; width: true.\nDeclared \"exports\" \"classify\": \"declared-identity-removed\".\nDeclared \"exports\" \"revised\": \"declared-identity-added\".\nDeclared \"exports\" \"total\": \"declared-identity-retained\".\nDeclared \"imports\" \"_ITM_deregisterTMCloneTable\": \"declared-identity-retained\".\nDeclared \"imports\" \"_ITM_registerTMCloneTable\": \"declared-identity-retained\".\nDeclared \"imports\" \"__cxa_finalize\": \"declared-identity-retained\".\nDeclared \"imports\" \"__gmon_start__\": \"declared-identity-retained\".\nKnown structural obstacles: [\"removed-declared-export\"]. Complete declared comparison: true. Original source and behavioral compatibility are not established."
+      },
+      "rightArtifactSha256": "fb1547dffda62d3c11697f1399ab7a47647457be1426d8951667c700674c762f",
+      "schema": "asterion.control.native-artifact-evidence/1",
+      "sourceRecovered": false,
+      "state": "observed",
+      "targetExecuted": false,
+      "workerReceiptSha256": "c72debc2e565312dfaf57d8f182d9aa70eae917b49ad9c447b660357c69b21d3"
+    },
+    "actualOriginalBinariesUnchanged": true,
+    "physicalAndroidExecution": false,
+    "targetExecuted": false,
+    "externalEffectsAuthorized": false
+  },
+  "nativeHarness": "tests/native_artifact_actual/verify_artifact_reasoning.py",
+  "nativeSharedDispatchQualified": false
+}

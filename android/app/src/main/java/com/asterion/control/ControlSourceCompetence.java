@@ -36,7 +36,7 @@ final class ControlSourceCompetence {
         if(v instanceof JSONArray a){StringBuilder s=new StringBuilder("[");for(int i=0;i<a.length();i++){if(i>0)s.append(',');s.append(canonical(a.get(i)));}return s.append(']').toString();}
         if(v instanceof String s)return JSONObject.quote(s);if(v instanceof Boolean b)return b.toString();if(v instanceof Number n)return JSONObject.numberToString(n);throw new SecurityException("source_competence_non_json_value");
     }
-    private static String identity(Object value)throws Exception{return hash(canonical(value));}
+    static String identity(Object value)throws Exception{return hash(canonical(value));}
     private static boolean same(Object a,Object b)throws Exception{return canonical(a).equals(canonical(b));}
     private static JSONObject copy(JSONObject v)throws Exception{return new JSONObject(v.toString());}
     private static JSONArray sortedValues(Map<String,JSONObject> entries){JSONArray a=new JSONArray();for(JSONObject row:entries.values())a.put(row);return a;}
@@ -54,20 +54,20 @@ final class ControlSourceCompetence {
     private static JSONObject priorPublication(JSONObject records,String taskId)throws Exception{JSONObject selected=null;Iterator<String> ids=records.keys();while(ids.hasNext()){JSONObject row=records.getJSONObject(ids.next()),value=row.optJSONObject("value");if(value!=null&&taskId.equals(value.opt("lastTaskId"))){if(selected!=null)throw new SecurityException("ambiguous_source_competence_task_publication");selected=row;}}return selected;}
     private static JSONObject value(JSONObject record)throws Exception{if(record==null)return new JSONObject();JSONObject v=record.getJSONObject("value");if(!SCHEMA.equals(v.opt("schema"))||!record.optString("project").equals(v.opt("project"))||!validRepertoire(v.optJSONObject("repertoire")))throw new SecurityException("source_competence_checkpoint_changed");return v;}
     private static boolean validRepertoire(JSONObject r){return r!=null&&r.optString("digest").matches("[0-9a-f]{64}")&&r.optJSONObject("body")!=null&&"asterion.control.retained-source-competence/1".equals(r.optJSONObject("body").opt("schema"));}
-    private static void sourceFileHashes(JSONObject snapshot,TreeSet<String> hashes)throws Exception{
+    static void sourceFileHashes(JSONObject snapshot,TreeSet<String> hashes)throws Exception{
         JSONArray files=snapshot.getJSONArray("files");if(files.length()==0)throw new SecurityException("source_competence_original_files_required");
         for(int i=0;i<files.length();i++){JSONObject file=files.getJSONObject(i);String text=file.getString("source");String sha=hash(text);if(file.has("sha256")&&!sha.equals(file.getString("sha256")))throw new SecurityException("source_competence_snapshot_bytes_changed");hashes.add(sha);}
     }
-    private static void verifySourcePins(ControlCognitiveStore store,String project,TreeMap<String,JSONObject> pins,TreeSet<String> needed)throws Exception{
+    static void verifySourcePins(ControlCognitiveStore store,String project,TreeMap<String,JSONObject> pins,TreeSet<String> needed)throws Exception{
         JSONObject live=store.sourceMetadataFor(pins.keySet());TreeSet<String> covered=new TreeSet<>();for(var item:pins.entrySet()){JSONObject pin=item.getValue(),row=live.optJSONObject(item.getKey());String sha=text(pin,"sha256");
             if(row==null||!sha.matches("[0-9a-f]{64}")||!sha.equals(row.opt("sha256"))||!project.equals(row.opt("project"))||!row.optString("conversation_id","").isBlank()||
                 !row.optString("scope","").isBlank()&&!("project:"+project).equals(row.optString("scope"))&&!row.optString("scope").startsWith("task:")||!same(pin.opt("revision"),row.opt("revision")))throw new SecurityException("reviewed_source_competence_pin_changed");covered.add(sha);}
         if(needed!=null&&!covered.equals(needed))throw new SecurityException("source_competence_requires_exact_owner_reviewed_original_and_reference_bytes");
     }
-    private static JSONObject settledReceipt(WorkReceipt work,String project,String id)throws Exception{JSONObject task=work.task(id),request=task.optJSONObject("request"),result=task.optJSONObject("result");
+    static JSONObject settledReceipt(WorkReceipt work,String project,String id)throws Exception{JSONObject task=work.task(id),request=task.optJSONObject("request"),result=task.optJSONObject("result");
         if(request==null||result==null||!project.equals(request.opt("project"))||request.has("conversation_id")&&!request.optString("conversation_id").isBlank()||
             !("completed".equals(task.opt("status"))||"blocked".equals(task.opt("status")))||task.optBoolean("workerActive",false)||task.optBoolean("deletionPending",false)||!task.optString("requestedControl","").isEmpty()||task.optString("operation").startsWith("revoked"))throw new SecurityException("source_competence_requires_live_settled_original_repair_work");
-        String op=request.optString("operation");boolean objective="cognition.engineering.repository.objective_repair".equals(op)&&"asterion.control.objective-source-repair/1".equals(result.opt("schema"))&&"objective-derived-isolated-repair-proposed".equals(result.opt("state"));
+        String op=request.optString("operation");if("cognition.engineering.self.source_repair".equals(op)&&"asterion.control.native-self-source-admission-diagnosis/1".equals(result.opt("schema"))&&"native-self-source-repair-proposed".equals(result.opt("state"))){result=result.getJSONObject("isolatedNativeSourceRepair");op="cognition.engineering.repository.objective_repair";}boolean objective="cognition.engineering.repository.objective_repair".equals(op)&&"asterion.control.objective-source-repair/1".equals(result.opt("schema"))&&"objective-derived-isolated-repair-proposed".equals(result.opt("state"));
         boolean invented="cognition.engineering.transfer.invent_callable".equals(op)&&"asterion.control.invented-source-callable/1".equals(result.opt("schema"))&&"learned-invented-callable-source-proposed".equals(result.opt("state"));
         boolean retained=SOLVE.equals(op)&&"asterion.control.retained-repertoire-source-solution/1".equals(result.opt("schema"))&&"retained-source-competence-proposed".equals(result.opt("state"));
         if(!(objective||invented||retained)||!Boolean.FALSE.equals(result.opt("originalSnapshotModified"))||!Boolean.FALSE.equals(result.opt("publicationAuthorized")))throw new SecurityException("source_competence_requires_actual_native_source_proposal_receipt");return result;

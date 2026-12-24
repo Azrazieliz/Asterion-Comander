@@ -109,10 +109,13 @@ fn remove_field(input:&mut Value,path:&[Value])->Option<()>{
  node.as_object_mut()?.remove(last.as_str()?);Some(())
 }
 fn condition_value_matches(condition:&Value,value:&Value)->bool{
- super::repository_probe_objective::condition(value,condition["operator"].as_str().unwrap_or(""),&condition["value"])
+ super::repository_probe_objective::condition_with_source_policy(condition,value,&condition["value"])
 }
 fn boundary_values(condition:&Value)->Vec<Value>{
  let value=&condition["value"];
+ if condition["numericPolicy"]=="finite-ecmascript-number"{
+  let Some(num)=value.as_f64().filter(|n|n.is_finite())else{return vec![]};let candidates=match condition["operator"].as_str(){Some("eq"|"ge"|"le")=>vec![num],Some("gt")=>vec![num.next_up(),num+1.],Some("lt")=>vec![num.next_down(),num-1.],Some("ne")=>vec![num.next_down(),num.next_up(),num-1.,num+1.],_=>vec![]};
+  return candidates.into_iter().filter(|n|n.is_finite()).map(|n|json!(n)).filter(|n|condition_value_matches(condition,n)).collect();}
  match condition["operator"].as_str(){
   Some("eq"|"ge"|"le")=>vec![value.clone()],
   Some("gt")=>value.as_i64().and_then(|n|n.checked_add(1)).map(|n|json!(n)).into_iter().collect(),

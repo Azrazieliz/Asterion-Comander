@@ -31,7 +31,7 @@ try:
  d=turn(question);assert d['state']=='answered' and d['answers']['recommendedAlternative'] is None
  rows={r['alternative']:r for r in d['answers']['alternatives']};assert [r['status'] for r in rows['nova']['criteria']]==['supported','supported']
  assert 'clearly better' in d['answer']
- d=turn('Atlas does not support Orion.');assert d['state']=='answered'
+ d=turn('Atlas does not support Orion.');assert d['answers']['status']=='inconsistent' and any(f['atom']=={'predicate':'support','arguments':['atlas','orion'],'negative':True} for f in context['knowledge']['bases'])
  d=turn(question);assert d['state']=='answered' and d['answers']['recommendedAlternative']=='nova'
  rows={r['alternative']:r for r in d['answers']['alternatives']};assert any(r['status']=='inconsistent' for r in rows['atlas']['criteria'])
  assert 'conflicting evidence' in d['answer'] and not d['answers']['externalEffectsAuthorized']

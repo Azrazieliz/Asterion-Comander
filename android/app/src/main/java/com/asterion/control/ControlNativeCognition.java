@@ -31,6 +31,7 @@ final class ControlNativeCognition {
         if(CONTEXT.equals(row.optString("predicate"))||SOURCE_LEARNING.equals(row.optString("predicate")))throw new SecurityException("native_semantic_context_is_host_owned");
         if(RETAINED_EXECUTABLE.equals(row.optString("predicate")))throw new SecurityException("native_executable_invocation_is_host_owned");
         if(ControlSourceCompetence.PREDICATE.equals(row.optString("predicate")))throw new SecurityException("native_source_competence_repertoire_is_host_owned");
+        if(ControlSourceSuccession.PREDICATE.equals(row.optString("predicate"))||ControlSourceSuccession.SCHEMA.equals(row.optString("native_origin")))throw new SecurityException("native_source_component_succession_is_host_owned");
         if(ControlProjectKnowledge.PREDICATE.equals(row.optString("predicate"))||ControlProjectKnowledge.SCHEMA.equals(row.optString("native_origin")))
             throw new SecurityException("retained_native_document_claims_are_host_owned");
     }

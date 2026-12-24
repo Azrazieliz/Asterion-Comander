@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory() as isolated:
  app=FastAPI();app.include_router(control_v2_routes.router);client=TestClient(app);headers={'Authorization':'Bearer '+os.environ['ASTERION_API_TOKEN']};prefix='/api/v1/v2/intelligence'
  for i in range(4):native_computation_skills.create('native:brief-'+str(i),'Actual isolated fixture artifact '+str(i),cap,0)
  catalog=client.get(prefix+'/capabilities',headers=headers).json()
- objective='Create a report comparing paired computer resource health and the current catalog of reusable skills'
+ office=os.getenv('CONTROL_OFFICE_REPORT')=='1';objective='Create a spreadsheet and presentation comparing paired computer resource health and the current catalog of reusable skills' if office else 'Create a report comparing paired computer resource health and the current catalog of reusable skills'
  built=talk('Build hybrid workflow brief to '+objective,ctx,1,catalog)
  assert built['answers']['status']=='hybrid-workflow-constructed',built.get('answer')
  plan=built['answers']['candidate']['nativeObjectivePlan'];assert not plan['userSuppliedGraph'] and plan['graphNodeCount']==3
@@ -42,7 +42,8 @@ with tempfile.TemporaryDirectory() as isolated:
    else:state=call('advance',checkpoint=state['checkpoint'],observation=receipt,sourceRoot=source)
   else:state=call('advance',checkpoint=state['checkpoint'])
  assert len(reads)==2 and len(state['receipts'])==3;report=state['outputs'][nodes[-1]['id']];assert report['schema']=='asterion.control.source-evidence-document/1' and report['actualConventionalDocumentEncoded'] and not report['publicationAuthorized']
- artifacts={a['filename']:a for a in report['generatedArtifacts']};assert set(artifacts)=={'evidence-report.docx','evidence-report.md','evidence-map.svg'}
+ artifacts={a['filename']:a for a in report['generatedArtifacts']};assert set(artifacts)==({'evidence-report.docx','evidence-report.md','evidence-map.svg','evidence-workbook.xlsx','evidence-brief.pptx'} if office else {'evidence-report.docx','evidence-report.md','evidence-map.svg'})
+ if office:assert report['actualEditableOfficeArtifactsEncoded']
  docx=bytes(artifacts['evidence-report.docx']['bytes']);md=artifacts['evidence-report.md']['source'];svg=artifacts['evidence-map.svg']['source']
  with zipfile.ZipFile(io.BytesIO(docx)) as package:xml=package.read('word/document.xml').decode('utf-8')
  health=next(r for r in reads if r['capability']=='device.health');skills=next(r for r in reads if r['capability']=='skills.catalog')
@@ -51,6 +52,6 @@ with tempfile.TemporaryDirectory() as isolated:
  assert str(health['payload']['memory']['availableBytes']) in md and str(health['payload']['memory']['availableBytes']) in xml
  assert 'device.health' in svg and 'skills.catalog' in svg
  for name,a in artifacts.items():
-  b=bytes(a['bytes']) if 'bytes' in a else a['source'].encode();assert hashlib.sha256(b).hexdigest()==a['sha256'];(out/('autonomous-'+name)).write_bytes(b)
+  b=bytes(a['bytes']) if 'bytes' in a else a['source'].encode();assert hashlib.sha256(b).hexdigest()==a['sha256'];(out/(('autonomous-office-' if office else 'autonomous-')+name)).write_bytes(b)
  p.stdin.close();p.wait();summary={'originalOwnerObjective':objective,'userSuppliedGraphOrSequence':False,'actualNativeGoalPlan':built['answers']['candidate']['nativeObjectivePlan'],'actualDerivedFrontiers':defn['body']['executionFrontiers'],'actualWorkerObservations':reads,'actualReportReceipt':state['receipts'][-1],'actualGeneratedArtifactHashes':{n:a['sha256'] for n,a in artifacts.items()},'actualDocxPackageReopened':True,'actualObservedResourceAndSkillDataInDocx':True,'actualMarkdownAndSvgChecked':True,'publicationAuthorized':False,'physicalAndroidExecution':False}
- (out/'autonomous-report-workflow-assessment.json').write_text(json.dumps(summary,indent=2));print('verified original single natural report goal -> independent live source plan -> actual read frontier -> actual editable DOCX/Markdown/SVG with source measurements and provenance')
+ (out/('autonomous-office-workflow-assessment.json' if office else 'autonomous-report-workflow-assessment.json')).write_text(json.dumps(summary,indent=2));print('verified original single natural report goal -> independent live source plan -> actual read frontier -> actual editable Office artifacts with source measurements and provenance')

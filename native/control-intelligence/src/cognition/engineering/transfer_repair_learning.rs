@@ -6,7 +6,7 @@
 use super::{digest,nonempty,repository,resident_bytes,transfer_learning};
 use serde_json::{json,Value};use std::{collections::BTreeSet,sync::atomic::{AtomicBool,Ordering}};
 fn sha(source:&str)->String{asterion_store::persistence::hash(source.as_bytes())}
-fn materialize(snapshot:&Value,receipt:&Value,cancel:&AtomicBool)->Result<(Value,Vec<Value>),String>{
+pub(super) fn materialize(snapshot:&Value,receipt:&Value,cancel:&AtomicBool)->Result<(Value,Vec<Value>),String>{
  let objective=receipt["schema"]=="asterion.control.objective-source-repair/1"&&receipt["state"]=="objective-derived-isolated-repair-proposed"&&receipt["complete"]==true;
  let retained=receipt["schema"]=="asterion.control.retained-repertoire-source-solution/1"&&receipt["state"]=="retained-source-competence-proposed";
  let invented=receipt["schema"]=="asterion.control.invented-source-callable/1"&&receipt["state"]=="learned-invented-callable-source-proposed";

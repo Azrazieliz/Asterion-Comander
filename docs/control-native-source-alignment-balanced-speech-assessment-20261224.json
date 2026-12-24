@@ -1,0 +1,117 @@
+{
+  "schema": "asterion.control.native-source-alignment-balanced-speech-assessment/1",
+  "actualBalancedProfileSourceBuild": {
+    "schema": "asterion.control.exact-native-acoustic-host-compile/1",
+    "sourceRevision": "a2ddd783ee48dd4ce749aafe80484bc8103603c8",
+    "sourceTree": "84643dde0f386b9a8a85efdb8370f3263074d2cf",
+    "sharedTree": "d6f0750ab2bce76eb79164f6f799741a6454d226",
+    "nativeInputsSha256": "5d94ad24fed18af06ad252cab5c619450a737d1e5d4afc2a6c84a50511ff5ed4",
+    "explicitSourceIdentityPin": true,
+    "officialBuildRsOutputSha256": "16bb4faa5b5ac3e2b30ebe3bdef7ff7bca0ce445097fc0f3949634742f6212f9",
+    "lockedReusableDependencies": {
+      "asterion_store": {
+        "sha256": "28a34f8c021927cd9c2c19bea033649d2ab8659116916ebb8644d67ad61e88d9",
+        "bytes": 499615874
+      },
+      "serde": {
+        "sha256": "c0711d91e3d64df180e5b4ba84fbc1fa401268f54f94f65679ed821cafb52902",
+        "bytes": 956274
+      },
+      "serde_json": {
+        "sha256": "135737774b04209da7acbe4b110ca8217ffa977dc563120b8d00aad0372e5252",
+        "bytes": 3455618
+      },
+      "sha2": {
+        "sha256": "58c4e85ee91b2fed3668bb8ff947f949030cfdbac11f30f68f96503d0bcc169c",
+        "bytes": 1009722
+      },
+      "ed25519_dalek": {
+        "sha256": "56d722a735cd257ab0f0d7e72f0a76cdd27035930ad45ea39995098c7202a56f",
+        "bytes": 322344
+      },
+      "tempfile": {
+        "sha256": "8d8250d4394bba985b2adf83e34aa5d80ea53a1eb607e90a5b2609d1360a89f4",
+        "bytes": 735266
+      },
+      "getrandom": {
+        "sha256": "d5e314b862882590e8b929dae8aacedf9bfab6d12363d471d83c2f32c88e5ebc",
+        "bytes": 142376
+      },
+      "fs2": {
+        "sha256": "eacaa739195ceefab6af061d301c7ad52721bf9f1631a77fed7caf3513a7eb7c",
+        "bytes": 73004
+      }
+    },
+    "dependencySharedTree": "d6f0750ab2bce76eb79164f6f799741a6454d226",
+    "dependencyBuildLogSha256": "7db3c9a2e05a621e93a43e8997ed6ffb36ac716b09f94c34b3556a01a7144c65",
+    "lockedManifestSha256": "bb1ab12c6923cdc76f1f04a7bb0f28d964bcd81e50e4d69e0773ff06cae60dcc",
+    "artifacts": {
+      "control-voice-prepare": {
+        "sha256": "85af8b125f5c9305ef19edc7959147de815038b58bbcafca1bccd0f062c1cdf1",
+        "bytes": 11300120
+      },
+      "control-voice-fit": {
+        "sha256": "0d6098798ceff35a39bbc139d44bd8ce39cb679d03d33efbb5da110ae0201535",
+        "bytes": 11855080
+      },
+      "control-voice-score": {
+        "sha256": "b8adfd466c5574dcd58329b1f29d1a13fe1d631244e142abc02fd97d54e10f6d",
+        "bytes": 11977472
+      },
+      "control-voice-calibrate": {
+        "sha256": "c9913f6245a1e275c30c8ca041a4450e30f912dc9fb7bf68e73c48b47f45aaa8",
+        "bytes": 11305200
+      }
+    },
+    "hostOnly": true,
+    "externalModel": false
+  },
+  "sameOriginalFitAndDevelopmentSources": true,
+  "sameSeedEpochBatchBudget": true,
+  "baseline": {
+    "measurements": {
+      "abstentionRate": 0.375,
+      "abstentions": 15,
+      "characterErrorRate": 0.8955665024630541,
+      "characterErrors": 3636,
+      "nativeInferenceWallNanos": "3138086679",
+      "rawCharacterErrorRate": 0.8381773399014778,
+      "rawCharacterErrors": 3403,
+      "rawWordErrorRate": 1.0,
+      "rawWordErrors": 782,
+      "referenceCharacters": 4060,
+      "referenceWords": 782,
+      "utterances": 40,
+      "wordErrorRate": 1.0,
+      "wordErrors": 782
+    },
+    "meanGreedyNonblankFraction": 0.0013609598782356922,
+    "calibrationReportSha256": "d00afe68e7200010f59cfcd52ef6cdeedd9de1d27b9825c6cf3559e03e7dad50",
+    "independentFinalEvaluationOpened": false
+  },
+  "balanced": {
+    "measurements": {
+      "abstentionRate": 0.15,
+      "abstentions": 6,
+      "characterErrorRate": 0.8426108374384237,
+      "characterErrors": 3421,
+      "nativeInferenceWallNanos": "4190269076",
+      "rawCharacterErrorRate": 0.8120689655172414,
+      "rawCharacterErrors": 3297,
+      "rawWordErrorRate": 1.0,
+      "rawWordErrors": 782,
+      "referenceCharacters": 4060,
+      "referenceWords": 782,
+      "utterances": 40,
+      "wordErrorRate": 1.0,
+      "wordErrors": 782
+    },
+    "meanGreedyNonblankFraction": 0.10637936415442767,
+    "calibrationReportSha256": "36db5b3edee27b171e2082625cdf3808e8dc4417eba0f8e3c9f8b7d3af51b63a",
+    "independentFinalEvaluationOpened": false
+  },
+  "developmentGateResult": "blocked-insufficient-correct-evidence",
+  "wordRecognitionAcquired": false,
+  "activationAuthorized": false,
+  "finding": "The actual greedy nonblank emission fraction increased from near zero to about 10.64% and raw character errors fell, but held development word error remains 100%. The acoustic model is not usable. Next candidate derives pronunciation units from original source dictionary data while preserving original transcript truth and no invented acoustic timing."
+}

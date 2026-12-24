@@ -77,7 +77,9 @@ pub(crate) fn create(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let program=json!({"schema":"asterion.codec/1","format":"docx","input":"document","maximumTextBytes":1<<20,"maximumParagraphs":8192,"maximumOutputBytes":4<<20});
  let text_bytes=blocks.iter().map(|b|b["text"].as_str().unwrap_or("").len()as u64).sum::<u64>();
  let xml_extent=blocks.iter().map(|b|160u64+b["text"].as_str().unwrap_or("").chars().map(|ch|match ch{'&'=>5,'<'|'>'=>4,'\r'=>5,'\t'=>44,'\n'=>43,_=>ch.len_utf8()as u64}).sum::<u64>()).sum::<u64>().saturating_add(16384);
- let required=2u64.saturating_mul(text_bytes).saturating_add(blocks.len()as u64).saturating_add(12u64.saturating_mul(xml_extent));
+ let office=super::integration_office::requested(objective);
+ let additional=if office{super::integration_office::estimate(objective,receipts,cancel)?}else{0};
+ let required=2u64.saturating_mul(text_bytes).saturating_add(blocks.len()as u64).saturating_add(12u64.saturating_mul(xml_extent)).saturating_add(additional);
  if xml_extent>4<<20{return Err("E_RESOURCE: document exceeds existing owned output profile".into());}
  if work<required&&q["hybridRetainedCursor"]==true{return Ok(json!({"state":"suspended","blocker":{"kind":"primitive-grant","requestedPrimitiveWork":required,"requestedWorkspaceWork":required,"actualGrant":work,"basis":"source-derived conservative owned DOCX codec work extent"},"externalEffectsAuthorized":false,"publicationAuthorized":false}));}
  let encoded=asterion_store::owned_codec::encode(&program,&json!({"document":document}),&mut budget,cancel).map_err(|e|e.to_string())?;
@@ -87,8 +89,10 @@ pub(crate) fn create(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let h=180+nodes.len()*95;let mut svg=format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="960" height="{h}" viewBox="0 0 960 {h}"><rect width="960" height="{h}" fill="#f3f5fa"/><text x="40" y="46" font-family="sans-serif" font-size="26" fill="#192d4a">Source evidence map</text><rect x="40" y="80" rx="12" width="250" height="70" fill="#234a80"/><text x="60" y="110" font-family="sans-serif" font-size="18" fill="white">Original objective</text><text x="60" y="135" font-family="sans-serif" font-size="12" fill="white">Observed tool outputs</text>"##);
  for(i,node)in nodes.iter().enumerate(){let y=80+i*95;let label=escape(node["label"].as_str().unwrap_or("Source"));let digest=node["sourceDigest"].as_str().unwrap_or("");svg.push_str(&format!(r##"<path d="M290 115 H340 V{} H385" fill="none" stroke="#7186a4" stroke-width="2"/><rect x="385" y="{y}" rx="12" width="525" height="70" fill="white" stroke="#c6d1e0"/><text x="406" y="{}" font-family="sans-serif" font-size="17" fill="#192d4a">{label} · {} records</text><text x="406" y="{}" font-family="monospace" font-size="12" fill="#536782">SHA-256 {}</text>"##,y+35,y+27,node["observedRecords"],y+48,escape(digest)));}
  svg.push_str("</svg>");
+ let mut artifacts=vec![json!({"filename":"evidence-report.docx","mime":encoded["mime"],"sha256":encoded["sha256"],"bytes":encoded["bytes"]["nativeBytes"]}),json!({"filename":"evidence-report.md","mime":"text/markdown","sha256":sha(&md),"source":md}),json!({"filename":"evidence-map.svg","mime":"image/svg+xml","sha256":sha(&svg),"source":svg})];
+ if office{artifacts.extend(super::integration_office::artifacts(objective,receipts,&mut budget,cancel)?);}
  Ok(json!({"schema":"asterion.control.source-evidence-document/1","state":"native-document-created","originalObjective":objective,
-  "sourceReceiptDigests":hashes,"document":document,"sourceGraph":nodes,"generatedArtifacts":[{"filename":"evidence-report.docx","mime":encoded["mime"],"sha256":encoded["sha256"],"bytes":encoded["bytes"]["nativeBytes"]},{"filename":"evidence-report.md","mime":"text/markdown","sha256":sha(&md),"source":md},{"filename":"evidence-map.svg","mime":"image/svg+xml","sha256":sha(&svg),"source":svg}],
+  "sourceReceiptDigests":hashes,"document":document,"sourceGraph":nodes,"generatedArtifacts":artifacts,"actualEditableOfficeArtifactsEncoded":office,
  "actualConventionalDocumentEncoded":true,"visualEvidenceDerived":true,"externalEffectsAuthorized":false,"publicationAuthorized":false,"independentProfessionalQualityEstablished":false}))
 }
 

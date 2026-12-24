@@ -9,6 +9,7 @@ pub mod recognition;
 pub mod scorer;
 pub mod sequence;
 pub mod temporal;
+mod phonetic_units;
 pub mod temporal_evidence;
 pub mod temporal_confidence;
 pub mod temporal_artifact;

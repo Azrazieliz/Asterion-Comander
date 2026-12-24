@@ -103,6 +103,7 @@ pub(super) struct Evidence{
 impl Evidence{
     pub(super) fn is_empty(&self)->bool{self.sources.is_empty()}
     pub(super) fn roots(&self)->impl Iterator<Item=&str>{self.sources.iter().map(|s|s.source_root.as_str())}
+    pub(super) fn original_visual_facts(&self)->impl Iterator<Item=(&str,&[Fact])>{self.sources.iter().filter(|s|matches!(s.kind.as_str(),"local-image-measurement"|"local-video-measurement")).map(|s|(s.source_root.as_str(),s.facts.as_slice()))}
     pub(super) fn original_image_facts(&self)->impl Iterator<Item=(&str,&[Fact])>{self.sources.iter().filter(|s|s.kind=="local-image-measurement").map(|s|(s.source_root.as_str(),s.facts.as_slice()))}
     pub(super) fn local_work_roots(&self)->impl Iterator<Item=&str>{self.sources.iter().filter(|s|s.kind=="reviewed-local-work-result").map(|s|s.source_root.as_str())}
     /// Ground an engineering argument only in an exact, currently admitted

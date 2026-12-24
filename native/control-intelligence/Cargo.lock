@@ -269,6 +269,7 @@ dependencies = [
  "syn 2.0.119",
  "tempfile",
  "unicode-normalization",
+ "zip",
 ]
 
 [[package]]

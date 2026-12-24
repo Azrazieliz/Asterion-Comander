@@ -1,0 +1,22 @@
+{
+  "schema": "asterion.control.native-source-abstraction-assessment/1",
+  "actualNativeBuild": "build19",
+  "actualNativeState": "native-discovered-rust-shared-abstraction-source-proposed",
+  "actualSourceBeforeSha256": "e814e2c38becd82e04374e11f172a139bc84a8b331a9e96088b343086dd0b7c2",
+  "actualSourceAfterSha256": "55aac5fad9c0687123e279f61c5447c01f9d94c29f436a9652c75c76a7320388",
+  "originalNativeNodeCount": 67,
+  "newNativeNodeCount": 53,
+  "nativeInventedHelper": "control_shared_1ad4bfb39680b3d3",
+  "actualDistinctOriginalSourceOwners": 2,
+  "actualNativeOriginalBehaviorReplayCases": 64,
+  "actualIndependentOriginalAndRevisedRustcCases": 64,
+  "actualOriginalDependentPublicWorkflowSurfaces": 3,
+  "allOriginalPlusExactlyOneNewSignatureRelinked": true,
+  "exactOriginalComputationRestoredByCaptureAvoidingProof": true,
+  "callerSuppliedRepairRule": false,
+  "callerSuppliedTargetExpression": false,
+  "executionSpeedImprovementEstablished": false,
+  "sourcePublicationAuthorized": false,
+  "nativeResultSha256": "79224b88541303b416eb23c20e044980466eab159aa26663483c1391e5a15ba7",
+  "verificationHarness": "tests/transfer_learning_actual/native_source_abstraction.py"
+}

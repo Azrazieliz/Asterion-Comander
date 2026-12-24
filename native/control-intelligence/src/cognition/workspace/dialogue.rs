@@ -1094,7 +1094,7 @@ pub(super) fn pattern_first(s:&mut Interaction)->Result<bool,String>{pattern_dis
 pub(super) fn pattern_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{pattern_discovery::finish(s,grant,cancel)}
 
 mod discourse_dependencies;
-pub(super) fn discourse_roots(s:&Interaction)->BTreeSet<String>{let mut roots=discourse_dependencies::roots(s);roots.extend(pragmatic_roots(s));roots}
+pub(super) fn discourse_roots(s:&Interaction)->BTreeSet<String>{let mut roots=discourse_dependencies::roots(s);roots.extend(pragmatic_roots(s));roots.extend(concept_induction::roots(s));roots.extend(evidence_dialogue::roots(s));roots}
 
 mod pattern_feedback;
 pub(super) fn pattern_feedback(s:&mut Interaction,budget:usize,cancel:&AtomicBool){
@@ -1143,3 +1143,10 @@ pub(super) fn pragmatic_roots(s:&Interaction)->BTreeSet<String>{pragmatic_dialog
 mod judgment_dialogue;
 pub(super) fn judgment_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{judgment_dialogue::begin(s,grant,cancel)}
 pub(super) fn judgment_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{judgment_dialogue::finish(s,grant,cancel)}
+
+/// Preserve independent acquired reasoning records across unrelated source
+/// deletion, while removing dependent definitions/investigations/feedback.
+pub(super) fn learned_reasoning_retained(s:&Interaction,removed:&BTreeSet<String>)->Value{let mut out=json!({});let concepts=concept_induction::retained_after_retraction(s,removed);if concepts.is_object(){out["nativeConceptHypotheses"]=concepts;}let evidence=evidence_dialogue::retained_after_retraction(s,removed);if evidence.is_object(){out["activeSourceInvestigation"]=evidence;}out}
+
+mod narrative_dialogue;
+pub(super) fn narrative_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{narrative_dialogue::begin(s,grant,cancel)}

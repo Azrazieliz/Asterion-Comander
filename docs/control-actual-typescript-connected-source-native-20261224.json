@@ -1,0 +1,46 @@
+{
+  "schema": "asterion.control.native-typescript-repository-actual/1",
+  "originalSourceCount": 18,
+  "nativeNoOwnerEntryInputsOrOutputs": true,
+  "originalTypedSourceClosure": [
+    {
+      "language": "typescript",
+      "path": "src/eligibility.ts",
+      "sourceSha256": "fd4ef898f9ed91a4e0c26ec5613094ef63fd78aead683a3c63eaafdc779b72f4"
+    },
+    {
+      "language": "typescript",
+      "path": "src/integrity.ts",
+      "sourceSha256": "0900dc96029696e8f47b4b0b277d001cf8ddf6de90d7cae3e7a10c3d874a2072"
+    },
+    {
+      "language": "typescript",
+      "path": "src/model.ts",
+      "sourceSha256": "66b9081c3872f5b274d5dd1fc1e3b70cd5eee201e2dd75bdb87f3d6b00596f20"
+    },
+    {
+      "language": "typescript",
+      "path": "src/reports.ts",
+      "sourceSha256": "ecb79333181793da550e10e1d1332c5725ae32b078bb43b9d914179815d91fac"
+    }
+  ],
+  "nativeSourceGeneratedActualHostCases": 1,
+  "independentLargerActualHostWorkflows": 4,
+  "nativeDiscoveryTransitions": 7,
+  "actualNodeVersion": "v24.24.0",
+  "actualTypeScriptHostParserTranspiledSource": true,
+  "actualHostTypeCheckerExecuted": false,
+  "actualOriginalHostCodeExecuted": true,
+  "originalRepositoryUnchanged": true,
+  "publicationAuthorized": false,
+  "autonomousTwoSourceNativeCandidate": true,
+  "changedSources": {
+    "src/retry_budget.ts": "5fd914fac5f150ca3d474cae8bce1d9368ea2db5dabe3f391829365bc6890b11",
+    "src/retry_policy.ts": "834446a09fbde09b72ab4e6afff9bec6287e5ad03f9463b58dbcba44b157da3f"
+  },
+  "nativeRepairTransitions": 44,
+  "actualIndependentHostRetryScenarios": 60,
+  "actualIndependentHostBatchWorkflows": 4,
+  "actualCandidateHostTranspiledAndExecuted": true,
+  "nativeCandidateExactWholeClosureRelinked": true
+}

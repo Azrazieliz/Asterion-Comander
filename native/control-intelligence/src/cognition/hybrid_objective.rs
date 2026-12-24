@@ -121,7 +121,7 @@ fn formulate_conditional_goal(q:&Value,cancel:&AtomicBool)->Result<Option<Value>
  let result=compile(&json!({"objective":objective,"catalog":q["catalog"],"nodes":[source,choice],"links":[],"grant":q["grant"]}),cancel)?;
  Ok(Some(json!({"state":result["state"],"definition":result["definition"],"nativeObjectivePlan":{"originalObjective":objective,"goalDecomposition":"actual source observation and runtime-dependent authorized read choice","condition":condition,"selectionWitnesses":selected.into_iter().map(|(_,_,w)|w).collect::<Vec<_>>(),"graphNodeCount":2,"graphLinkCount":0,"userSuppliedGraph":false,"noValuesInvented":true},"noConnectorExecuted":true,"externalEffectsAuthorized":false})))
 }
-fn report_intent(text:&str)->bool{let lower=text.to_ascii_lowercase();["create a report","write a report","generate a report","make a report","create a document","generate a document","produce a report","prepare a report"].iter().any(|v|lower.starts_with(v))}
+fn report_intent(text:&str)->bool{let lower=text.to_ascii_lowercase();["create a report","write a report","generate a report","make a report","create a document","generate a document","produce a report","prepare a report","create a spreadsheet","make a spreadsheet","create a workbook","create a presentation","create a slide deck","generate a presentation"].iter().any(|v|lower.starts_with(v))}
 /// A high-level report goal itself establishes independent source acquisition
 /// tasks and a terminal artifact objective. The owner need not enumerate
 /// either a graph or a sequence of service calls.

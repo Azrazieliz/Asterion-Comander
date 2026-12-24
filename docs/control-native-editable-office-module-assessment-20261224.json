@@ -1,0 +1,491 @@
+{
+  "schema": "asterion.control.native-editable-office-integrated-assessment/1",
+  "originalOwnerObjective": "Create a spreadsheet and presentation about actual skills catalog and paired device resource health",
+  "executionMode": "actual integrated native report with explicit resource renewal",
+  "actualReceiptDigests": [
+    "bd8b9b715e3a728932308d1c439a995cf0f38437a69be6ed94951b8fbe4cc978",
+    "ca0351299004cfc3a4ebc3fe2e9aad90828ce16213b20594224a2c6615a707ee"
+  ],
+  "actualXlsxSha256": "ffc632108092690f687be6caec52b3adbba113e110eca0252de925d276c41b67",
+  "actualPptxSha256": "e950fe8a5a38d826b856e73993cfbcca1b8918faacf55e0e438480a3e26a7719",
+  "actualWorkbookSheetNames": [
+    "Source receipts",
+    "skills.catalog \u00b7 overview",
+    "skills.catalog \u00b7 items",
+    "device.health \u00b7 overview"
+  ],
+  "actualTypedSkillRecords": 4,
+  "actualPresentationSlideCount": 6,
+  "actualEditableChartShapes": true,
+  "independentWorkbookAndSlideReopenedAndEdited": true,
+  "actualProviderObservationsReplayed": true,
+  "physicalAndroidExecution": false,
+  "publicationAuthorized": false,
+  "build": 19,
+  "integratedSharedNativeRouteQualified": true,
+  "actualNaturalLiveWorkflow": {
+    "originalOwnerObjective": "Create a spreadsheet and presentation comparing paired computer resource health and the current catalog of reusable skills",
+    "userSuppliedGraphOrSequence": false,
+    "actualNativeGoalPlan": {
+      "bindingWitnesses": [],
+      "goalDecomposition": "independent actual evidence acquisition plus terminal native document production",
+      "graphLinkCount": 0,
+      "graphNodeCount": 3,
+      "noValuesInvented": true,
+      "originalObjective": "Create a spreadsheet and presentation comparing paired computer resource health and the current catalog of reusable skills",
+      "selectionWitnesses": [
+        {
+          "originalReportSubject": "paired computer resource health",
+          "selection": "native-semantic-live-catalog",
+          "sourceCapabilitySelection": {
+            "access": "local-read",
+            "action": null,
+            "authorityRequired": "existing-host-authorization",
+            "authorityRevision": null,
+            "capability": "device.health",
+            "catalogSpecificity": {
+              "distinctOriginalCatalogTerms": [
+                "computer",
+                "health",
+                "observe",
+                "paired",
+                "resource"
+              ],
+              "score": 0.9291912892840066
+            },
+            "evidence": [
+              {
+                "clause": 1,
+                "directiveMorphology": false,
+                "evidence": [
+                  {
+                    "basis": "exact-original-form",
+                    "contextualConceptEvidence": {
+                      "commonConcepts": [
+                        "n.PERSON"
+                      ],
+                      "descriptorDecisionMargin": 1398,
+                      "objectiveDecisionMargin": 2132
+                    },
+                    "descriptorTerm": "Observe",
+                    "objectiveSpan": [
+                      0,
+                      7
+                    ],
+                    "role": "predicate",
+                    "score": 1.0
+                  },
+                  {
+                    "basis": "exact-original-form",
+                    "contextualConceptEvidence": null,
+                    "descriptorRole": "parataxis",
+                    "descriptorTerm": "paired",
+                    "objectiveRole": "parataxis",
+                    "objectiveSpan": [
+                      8,
+                      14
+                    ],
+                    "score": 1.0
+                  },
+                  {
+                    "basis": "learned-original-context",
+                    "contextualConceptEvidence": null,
+                    "descriptorRole": "parataxis",
+                    "descriptorTerm": "device",
+                    "objectiveRole": "parataxis",
+                    "objectiveSpan": [
+                      15,
+                      23
+                    ],
+                    "score": 0.11730874112746414
+                  },
+                  {
+                    "basis": "exact-original-form",
+                    "contextualConceptEvidence": {
+                      "commonConcepts": [
+                        "n.COGNITION"
+                      ],
+                      "descriptorDecisionMargin": 2310,
+                      "objectiveDecisionMargin": 1375
+                    },
+                    "descriptorRole": "parataxis",
+                    "descriptorTerm": "resource",
+                    "objectiveRole": "parataxis",
+                    "objectiveSpan": [
+                      24,
+                      32
+                    ],
+                    "score": 1.0
+                  },
+                  {
+                    "basis": "exact-original-form",
+                    "contextualConceptEvidence": null,
+                    "descriptorRole": "parataxis",
+                    "descriptorTerm": "health",
+                    "objectiveRole": "parataxis",
+                    "objectiveSpan": [
+                      33,
+                      39
+                    ],
+                    "score": 1.0
+                  }
+                ],
+                "matchScore": 0.7436587089091918,
+                "negativeDirectiveConstraint": false,
+                "parent": 0,
+                "predicate": "Observe",
+                "predicateConceptHypothesis": {
+                  "alternative": "v.stative",
+                  "decisionMargin": 2132,
+                  "labels": [
+                    "n.PERSON"
+                  ]
+                },
+                "primary": true,
+                "relation": "root",
+                "semanticScopeHypothesis": {
+                  "construction": [],
+                  "sourceRelations": []
+                },
+                "sentence": 0,
+                "sourceSpans": [
+                  [
+                    0,
+                    7
+                  ],
+                  [
+                    8,
+                    14
+                  ],
+                  [
+                    15,
+                    23
+                  ],
+                  [
+                    24,
+                    32
+                  ],
+                  [
+                    33,
+                    39
+                  ]
+                ]
+              },
+              {
+                "clause": 5,
+                "directiveMorphology": false,
+                "evidence": [
+                  {
+                    "basis": "exact-original-form",
+                    "contextualConceptEvidence": null,
+                    "descriptorTerm": "health",
+                    "objectiveSpan": [
+                      33,
+                      39
+                    ],
+                    "role": "predicate",
+                    "score": 1.0
+                  },
+                  {
+                    "basis": "exact-original-form",
+                    "contextualConceptEvidence": null,
+                    "descriptorRole": "amod",
+                    "descriptorTerm": "paired",
+                    "objectiveRole": "amod",
+                    "objectiveSpan": [
+                      8,
+                      14
+                    ],
+                    "score": 1.0
+                  },
+                  {
+                    "basis": "learned-original-context",
+                    "contextualConceptEvidence": null,
+                    "descriptorRole": "compound",
+                    "descriptorTerm": "device",
+                    "objectiveRole": "compound",
+                    "objectiveSpan": [
+                      15,
+                      23
+                    ],
+                    "score": 0.11730874112746414
+                  },
+                  {
+                    "basis": "exact-original-form",
+                    "contextualConceptEvidence": {
+                      "commonConcepts": [
+                        "n.COGNITION"
+                      ],
+                      "descriptorDecisionMargin": 2310,
+                      "objectiveDecisionMargin": 1375
+                    },
+                    "descriptorRole": "compound",
+                    "descriptorTerm": "resource",
+                    "objectiveRole": "compound",
+                    "objectiveSpan": [
+                      24,
+                      32
+                    ],
+                    "score": 1.0
+                  }
+                ],
+                "matchScore": 0.7282116118789225,
+                "negativeDirectiveConstraint": false,
+                "parent": 1,
+                "predicate": "health",
+                "predicateConceptHypothesis": null,
+                "primary": false,
+                "relation": "parataxis",
+                "semanticScopeHypothesis": {
+                  "construction": [],
+                  "sourceRelations": []
+                },
+                "sentence": 0,
+                "sourceSpans": [
+                  [
+                    8,
+                    14
+                  ],
+                  [
+                    15,
+                    23
+                  ],
+                  [
+                    24,
+                    32
+                  ],
+                  [
+                    33,
+                    39
+                  ]
+                ]
+              }
+            ],
+            "externalEffectsAuthorized": false,
+            "inputs": {},
+            "missingInputs": [],
+            "partner": null,
+            "provider": "paired-windows-worker",
+            "readyForOwnerReview": true,
+            "revision": "0c728e168c83ab962bbc22a9d8fe608962dfcd5b20a8c1c60bcec033b3517ada",
+            "score": 2.5989518680711514,
+            "semanticScore": 0.7405692895031379,
+            "title": "Observe paired device resource health"
+          }
+        },
+        {
+          "originalReportSubject": "the current catalog of reusable skills",
+          "selection": "native-semantic-live-catalog",
+          "sourceCapabilitySelection": {
+            "access": "local-read",
+            "action": null,
+            "authorityRequired": "existing-host-authorization",
+            "authorityRevision": null,
+            "capability": "skills.catalog",
+            "catalogSpecificity": {
+              "distinctOriginalCatalogTerms": [
+                "current",
+                "reusable",
+                "skill",
+                "skills",
+                "than",
+                "that",
+                "the",
+                "they"
+              ],
+              "score": 0.7167155895104024
+            },
+            "evidence": [
+              {
+                "clause": 1,
+                "directiveMorphology": true,
+                "evidence": [
+                  {
+                    "basis": "learned-original-context",
+                    "contextualConceptEvidence": null,
+                    "descriptorTerm": "List",
+                    "objectiveSpan": [
+                      0,
+                      7
+                    ],
+                    "role": "predicate",
+                    "score": 0.08138034172486679
+                  },
+                  {
+                    "basis": "exact-original-form",
+                    "contextualConceptEvidence": null,
+                    "descriptorRole": "obj",
+                    "descriptorTerm": "current",
+                    "objectiveRole": "obj",
+                    "objectiveSpan": [
+                      12,
+                      19
+                    ],
+                    "score": 1.0
+                  },
+                  {
+                    "basis": "learned-original-context",
+                    "contextualConceptEvidence": null,
+                    "descriptorRole": "obj",
+                    "descriptorTerm": "scoped",
+                    "objectiveRole": "obj",
+                    "objectiveSpan": [
+                      20,
+                      27
+                    ],
+                    "score": 0.485953487082515
+                  },
+                  {
+                    "basis": "learned-original-context",
+                    "contextualConceptEvidence": null,
+                    "descriptorRole": "obj",
+                    "descriptorTerm": "scoped",
+                    "objectiveRole": "obj",
+                    "objectiveSpan": [
+                      31,
+                      39
+                    ],
+                    "score": 0.5218635807396705
+                  },
+                  {
+                    "basis": "learned-original-lemma",
+                    "contextualConceptEvidence": null,
+                    "descriptorRole": "obj",
+                    "descriptorTerm": "Skill",
+                    "objectiveRole": "obj",
+                    "objectiveSpan": [
+                      40,
+                      46
+                    ],
+                    "score": 0.98
+                  }
+                ],
+                "matchScore": 0.4140609942610874,
+                "negativeDirectiveConstraint": false,
+                "parent": 0,
+                "predicate": "Observe",
+                "predicateConceptHypothesis": {
+                  "alternative": "v.communication",
+                  "decisionMargin": 1581,
+                  "labels": [
+                    "v.cognition"
+                  ]
+                },
+                "primary": true,
+                "relation": "root",
+                "semanticScopeHypothesis": {
+                  "construction": [],
+                  "sourceRelations": []
+                },
+                "sentence": 0,
+                "sourceSpans": [
+                  [
+                    0,
+                    7
+                  ],
+                  [
+                    8,
+                    11
+                  ],
+                  [
+                    12,
+                    19
+                  ],
+                  [
+                    20,
+                    27
+                  ],
+                  [
+                    28,
+                    30
+                  ],
+                  [
+                    31,
+                    39
+                  ],
+                  [
+                    40,
+                    46
+                  ]
+                ]
+              }
+            ],
+            "externalEffectsAuthorized": false,
+            "inputs": {},
+            "missingInputs": [],
+            "partner": null,
+            "provider": "paired-windows-worker",
+            "readyForOwnerReview": true,
+            "revision": "148e6643e5c9b4911a65d9080d563197ed937fd430594c33605b47a6f08a1ba3",
+            "score": 1.847492173281892,
+            "semanticScore": 0.4140609942610874,
+            "title": "Discover reusable skills"
+          }
+        }
+      ],
+      "sourceContractsUsed": true,
+      "userSuppliedGraph": false
+    },
+    "actualDerivedFrontiers": [
+      [
+        "evidence1",
+        "evidence2"
+      ],
+      [
+        "report"
+      ]
+    ],
+    "actualGeneratedArtifactHashes": {
+      "evidence-report.docx": "7c0a6ebb493054f05aa3fa0e0678a87e6afb0d3ec1de90f60479aee4572de857",
+      "evidence-report.md": "fb4f1e1f79131d6643cfa4a2f44c594f15a01041e4e2c09daf32843585f67774",
+      "evidence-map.svg": "d183df5cda65ce654d2d27d143a0eaf36747c95c1a3b76be43cd890d35579a1d",
+      "evidence-workbook.xlsx": "1761dc6ef48752dce9bdfc709dfa2e8cda6bce750d15c84993953725cd9f1705",
+      "evidence-brief.pptx": "e6e0b3e99d26442c16efc1478c84cd8212d9c3d05a99cf560f5e8f4d06a9944b"
+    },
+    "actualDocxPackageReopened": true,
+    "actualObservedResourceAndSkillDataInDocx": true,
+    "actualMarkdownAndSvgChecked": true,
+    "publicationAuthorized": false,
+    "physicalAndroidExecution": false,
+    "actualIndependentWorkbookReopened": true,
+    "actualIndependentPresentationReopened": true,
+    "actualTypedRows": 4,
+    "actualSlideCount": 6,
+    "actualEditableChartShapes": true
+  },
+  "actualLiveSourceReceiptDigests": [
+    "772d44019395fc1c57fb50d3eadd6772ac7d7d9039d5bd5bd0bc1e96411bced1",
+    "a27417c8b8642b4535a2180dbbb6444bfcf67bb6d8990f68432173cc5f6fefd8"
+  ],
+  "actualLiveArtifactPins": [
+    {
+      "filename": "evidence-report.docx",
+      "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "sha256": "7c0a6ebb493054f05aa3fa0e0678a87e6afb0d3ec1de90f60479aee4572de857"
+    },
+    {
+      "filename": "evidence-report.md",
+      "mime": "text/markdown",
+      "sha256": "fb4f1e1f79131d6643cfa4a2f44c594f15a01041e4e2c09daf32843585f67774"
+    },
+    {
+      "filename": "evidence-map.svg",
+      "mime": "image/svg+xml",
+      "sha256": "d183df5cda65ce654d2d27d143a0eaf36747c95c1a3b76be43cd890d35579a1d"
+    },
+    {
+      "filename": "evidence-workbook.xlsx",
+      "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "sha256": "1761dc6ef48752dce9bdfc709dfa2e8cda6bce750d15c84993953725cd9f1705"
+    },
+    {
+      "filename": "evidence-brief.pptx",
+      "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "sha256": "e6e0b3e99d26442c16efc1478c84cd8212d9c3d05a99cf560f5e8f4d06a9944b"
+    }
+  ],
+  "harness": [
+    "tests/native_office_actual/verify_office.py",
+    "tests/native_computation_skill_actual/verify_autonomous_report_workflow.py"
+  ]
+}

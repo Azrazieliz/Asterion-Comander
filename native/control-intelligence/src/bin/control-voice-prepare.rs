@@ -30,7 +30,7 @@ fn prepare(inventory_path:&Path,permission_path:&Path,output:&Path)->Result<()>{
     require_clean_native_build()?;
     let bytes=read_bounded(inventory_path,MAX_PLAN)?;let mut inventory:Inventory=parse(&bytes)?;
     if inventory.schema!="asterion.control.temporal-fit-inventory/1"||!inventory.spec.vocabulary.is_empty()||
-        inventory.spec.confidence_gate.is_some()||inventory.fit.is_empty()||inventory.fit.len()>temporal::MAX_EVIDENCE{
+        inventory.spec.confidence_gate.is_some()||!inventory.spec.lexical_prior.is_empty()||inventory.fit.is_empty()||inventory.fit.len()>temporal::MAX_EVIDENCE{
         return Err("E_CTC_PREPARE: explicit original fit inventory, empty fit-only vocabulary and uncalibrated profile required".into());
     }
     // Validate the numerical profile before opening any candidate audio. The
@@ -48,7 +48,7 @@ fn prepare(inventory_path:&Path,permission_path:&Path,output:&Path)->Result<()>{
     let base=inventory_path.canonicalize().map_err(|e|e.to_string())?.parent().ok_or("E_CTC_PREPARE: inventory directory required")?.to_owned();
     let output_parent=output.parent().filter(|p|!p.as_os_str().is_empty()).unwrap_or(Path::new(".")).canonicalize().map_err(|e|e.to_string())?;
     if output_parent!=base{return Err("E_CTC_PREPARE: plan must remain beside its original relative source inventory".into());}
-    let mut seen=BTreeSet::new();let mut original_sources=BTreeSet::new();let mut chars=BTreeSet::new();let mut fit=Vec::new();
+    let mut seen=BTreeSet::new();let mut original_sources=BTreeSet::new();let mut chars=BTreeSet::new();let mut lexical_prior=std::collections::BTreeMap::<String,u64>::new();let mut fit=Vec::new();
     for row in inventory.fit{
         // Fail before file access if this identity belongs to held-out work
         // or lacks the operator's separately pinned permission metadata.
@@ -62,7 +62,8 @@ fn prepare(inventory_path:&Path,permission_path:&Path,output:&Path)->Result<()>{
         let (pcm,transcript)=decode_original(&base,&row.audio_file,&row.transcript_file,profile.audio_profile,
             &row.source_sha256,&row.transcript_sha256)?;
         if transcript.chars().any(char::is_control){return Err("E_CTC_PREPARE: reference contains unsupported control symbols; no normalization was performed".into());}
-        chars.extend(transcript.chars());
+        let (labels,_)=temporal::fit_label_symbols(&profile,&transcript)?;chars.extend(labels.chars());
+        for word in temporal::fit_lexical_words(&profile,&transcript){let n=lexical_prior.entry(word).or_default();*n=n.checked_add(1).ok_or("E_RESOURCE: source lexical count overflow")?;}
         let raw_pcm=scorer::pcm_sha256(&pcm);
         let source_frames=pcm.len()as u64/profile.audio_profile.channels()as u64;
         let mut e=Evidence{id:row.id,source_root:row.source_root,source_sha256:row.source_sha256,
@@ -85,7 +86,7 @@ fn prepare(inventory_path:&Path,permission_path:&Path,output:&Path)->Result<()>{
         evidence.validate(profile.audio_profile)?;
         fit.push(FitRow{audio_file:row.audio_file,transcript_file:row.transcript_file,evidence});
     }
-    inventory.spec.vocabulary=fit_vocabulary(chars)?;
+    inventory.spec.vocabulary=fit_vocabulary(chars)?;inventory.spec.lexical_prior=lexical_prior;
     let plan=Plan{schema:"asterion.control.temporal-fit-plan/1".into(),permission_manifest_sha256:inventory.permission_manifest_sha256,
         spec:inventory.spec,fit,excluded:inventory.excluded,learning_rate:inventory.learning_rate,
         batch_size:inventory.batch_size,epochs:inventory.epochs};

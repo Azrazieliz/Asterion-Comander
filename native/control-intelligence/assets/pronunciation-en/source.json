@@ -1,0 +1,23 @@
+{
+  "schema": "asterion.control.original-pronunciation-lexicon-source/1",
+  "origin": "https://github.com/cmusphinx/cmudict",
+  "revision": "74790861f652b15e4ac49015a90074ad62a27690",
+  "dictionarySha256": "81917843c7f44ce2b094ac63873c2c7a4cf802040792c455ba3ca406891c3d22",
+  "phonesSha256": "ffb588a5e55684723582c7256e1d2f9fadb130011392d9e59237c76e34c2cfd6",
+  "licenseSha256": "bd4ce8e44170a5f9f481310ca85c51de3c4f851a65e679b40e603b143bd3542a",
+  "license": "Original upstream redistribution terms retained in LICENSE",
+  "externalModel": false,
+  "originalDataOnly": true,
+  "dictionaryShards": [
+    {
+      "file": "cmudict.dict.000",
+      "sha256": "f8d43a4c4bca6d476447e6b2ca38e159a8e7bf62b9052f7aaf2c67a0725e24ce",
+      "bytes": 1809262
+    },
+    {
+      "file": "cmudict.dict.001",
+      "sha256": "d710beed2ee9c8b323071abcfcd14b4bfa555afd5deaa8a760a5ce884d6b848d",
+      "bytes": 1809226
+    }
+  ]
+}

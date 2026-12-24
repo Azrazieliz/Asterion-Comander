@@ -1736,7 +1736,7 @@ public final class AssistantActivity extends Activity {
     private void chooseImage(){
         if(!idle())return;
         try{
-            openSourcePicker(AssistantSourceIntake.Kind.IMAGE,new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
+            openSourcePicker(AssistantSourceIntake.Kind.IMAGE,new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/*","video/*"})
                 .addCategory(Intent.CATEGORY_OPENABLE));
         }catch(Exception unavailable){notice("Image picker unavailable.");}
     }
@@ -1807,7 +1807,7 @@ public final class AssistantActivity extends Activity {
         if(sourceIntake.active()){notice("Finish or close the current source selection first.");return;}
         AssistantConversation original=session.conversation;
         new AlertDialog.Builder(this).setTitle("Attach or manage project sources")
-            .setItems(new String[]{"Build shared objective context","Attach small text to next message","Import searchable project text","Manage imported project sources","Import PDF text by page range","Analyze a selected image locally","Take a photo for local analysis","Select multiple project sources for analysis","Attach indexed repositories","Attach native work results","Use acquired native model in Chat"},(dialog,choice)->{
+            .setItems(new String[]{"Build shared objective context","Attach small text to next message","Import searchable project text","Manage imported project sources","Import PDF text by page range","Analyze a selected image or video locally","Take a photo for local analysis","Select multiple project sources for analysis","Attach indexed repositories","Attach native work results","Use acquired native model in Chat"},(dialog,choice)->{
                 if(!idle()||original!=session.conversation)return;
                 if(choice==0){showUnifiedObjectiveContext(original.project);return;}
                 int which=choice-1;
@@ -2293,7 +2293,7 @@ public final class AssistantActivity extends Activity {
             notice("Source not opened. The original conversation or document grant changed.");return;
         }
         switch(attempt.kind){
-            case IMAGE: reviewImageSource(attempt,uri);break;
+            case IMAGE: String mime=getContentResolver().getType(uri);if(mime!=null&&mime.startsWith("video/"))reviewRecordingSource(attempt,uri);else reviewImageSource(attempt,uri);break;
             case PDF: reviewPdfSource(attempt,uri);break;
             case TEXT: reviewProjectTextSource(attempt,uri);break;
         }
@@ -2302,6 +2302,22 @@ public final class AssistantActivity extends Activity {
         if(sourceIntake.admit(attempt,session.conversation,alive&&!session.busy()&&
             (cameraOwns(attempt,uri)?readyCamera(attempt,uri):hasSourceDocumentGrant(uri))))return true;
         notice("Source was not used. Reopen it from the intended conversation.");return false;
+    }
+    private void reviewRecordingSource(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){
+        EditText question=new EditText(this);question.setText(attempt.owner.draft().strip());
+        if(question.length()==0)question.setText("What visual movement trajectories are relevant across this recording?");
+        LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
+        fields.addView(label("Control will decode the selected recording locally and analyze consecutive frames in order. Only this file is authorized; no camera or microphone is opened. Audio is not analyzed by this route.",14,DesignSystem.MUTED,false));fields.addView(question);
+        AlertDialog review=new AlertDialog.Builder(this).setTitle("Ask about the selected recording").setView(fields).setPositiveButton("Analyze locally",null).setNegativeButton("Cancel",null).create();
+        review.setOnDismissListener(d->sourceIntake.cancel(attempt));
+        review.setOnShowListener(d->review.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String prompt=question.getText().toString().strip();if(prompt.isBlank()||prompt.getBytes(StandardCharsets.UTF_8).length>8192){question.setError("Enter a question up to 8192 UTF-8 bytes");return;}
+            String originalDraft=attempt.owner.draft();if(admitSource(attempt,uri)){
+                boolean sent=false;try{sent=session.sendRecording(this,attempt,prompt,uri);}catch(RuntimeException unavailable){notice("Recording analysis could not start.");}
+                if(!sent)notice("Recording analysis was not admitted. No draft was cleared.");
+                else if(composerOwner==attempt.owner&&attempt.owner.draft().isEmpty()&&composer.getText().toString().equals(originalDraft))composer.setText("");
+            }review.dismiss();
+        }));review.show();
     }
     private void reviewImageSource(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){
         EditText question=new EditText(this);question.setText(attempt.owner.draft().strip());

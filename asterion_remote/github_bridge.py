@@ -25,6 +25,8 @@ ALLOWED={
  'pc_repository_context':('POST','/api/v1/v2/engineering/repository/context'),
  'pc_artifact_inspect':('POST','/api/v1/v2/laboratory/artifacts/inspect'),
  'pc_artifact_disassemble':('POST','/api/v1/v2/laboratory/artifacts/disassemble'),
+ 'pc_artifact_control_flow':('POST','/api/v1/v2/laboratory/artifacts/control-flow'),
+ 'pc_artifact_compatibility':('POST','/api/v1/v2/laboratory/artifacts/compatibility'),
  'pc_static_file_scan':('POST','/api/v1/v2/security/scan'),
  'pc_v2_skills':('GET','/api/v1/v2/skills'),
  'phone_vpn_status':('GET','/api/v1/phone/diagnostics/vpn'),
@@ -449,14 +451,20 @@ def run(request,key):
             raise ValueError('Exact committed revision required')
         if args['operation'] not in ('catalog','read','symbols','find_symbol'):
             raise ValueError('Unsupported repository context operation')
+    if op=='pc_artifact_compatibility':
+        if set(args)!={'left','right'} or any(not isinstance(artifact,dict) or set(artifact)!={'path','expected_sha256'} or not isinstance(artifact['path'],str) or not 1<=len(artifact['path'])<=2048 or not isinstance(artifact['expected_sha256'],str) or not re.fullmatch(r'[a-f0-9]{64}',artifact['expected_sha256']) for artifact in args.values()):
+            raise ValueError('Two exact authorized artifact paths and digests required')
     if op=='pc_artifact_inspect':
         if set(args)!={'path','expected_sha256'} or not isinstance(args['path'],str) or not 1<=len(args['path'])<=2048 or not isinstance(args['expected_sha256'],str) or not re.fullmatch(r'[a-f0-9]{64}',args['expected_sha256']):
             raise ValueError('Exact authorized artifact path and digest required')
-    if op=='pc_artifact_disassemble':
-        if set(args)!={'path','expected_sha256','section','offset','length'} or not isinstance(args['path'],str) or not 1<=len(args['path'])<=2048 or not isinstance(args['expected_sha256'],str) or not re.fullmatch(r'[a-f0-9]{64}',args['expected_sha256']):
+    if op in ('pc_artifact_disassemble','pc_artifact_control_flow'):
+        required={'path','expected_sha256','section','offset','length'}
+        if (set(args)!=required if op=='pc_artifact_disassemble' else not required<=set(args)<=required|{'entry_addresses'}) or not isinstance(args['path'],str) or not 1<=len(args['path'])<=2048 or not isinstance(args['expected_sha256'],str) or not re.fullmatch(r'[a-f0-9]{64}',args['expected_sha256']):
             raise ValueError('Exact authorized artifact path and digest required')
         if any(type(args[key]) is not int for key in ('section','offset','length')) or not (0<=args['section']<96 and 0<=args['offset']<=64*1024*1024 and 1<=args['length']<=16384):
             raise ValueError('Invalid bounded decode window')
+        if 'entry_addresses' in args and (not isinstance(args['entry_addresses'],list) or not 1<=len(args['entry_addresses'])<=64 or any(type(a) is not int or a<0 for a in args['entry_addresses'])):
+            raise ValueError('Invalid exact decoded entry addresses')
     if op=='pc_static_file_scan':
         if set(args)-{'path','profile'} or not isinstance(args.get('path'),str) or not 1<=len(args['path'])<=2048 or args.get('profile','auto') not in ('auto','quick','standard','deep'):
             raise ValueError('Invalid static file scan request')

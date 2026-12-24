@@ -413,6 +413,21 @@ final class ControlReviewedEvidence {
         for(int i=0;i<selected.ids.size();i++)
             addProject(BrowserResearchText.PROJECT,selected.ids.get(i),selected.digests.get(i),"browser-capture","","");
     }
+    private static void recordingFact(JSONArray facts,String root,String id,String name,JSONArray arguments,boolean hypothesis)throws Exception{
+        facts.put(new JSONObject().put("id",root+":"+id).put("atom",new JSONObject().put("predicate",name).put("arguments",arguments).put("negative",false)).put("epistemic",hypothesis?"hypothesis":"observed").put("sources",new JSONArray().put(root)));
+    }
+    void recording(JSONObject result)throws Exception{
+        String root=result.getString("recordingSourceRoot"),original=result.getString("originalEncodedFileSha256");
+        if(!root.equals("reviewed-recording:"+original)||!original.matches("[a-f0-9]{64}")||!roots.add(root))throw new SecurityException("exact_recording_source_required");
+        String description=ControlVideoRecordingEvidence.describe(result);
+        JSONObject graph=result.getJSONObject("temporalContinuity");JSONArray facts=new JSONArray(),tracks=graph.getJSONArray("tracks");
+        recordingFact(facts,root,"decoded-frame-count","recording_decoded_frame_count",new JSONArray().put(root).put(result.getLong("actualDecodedOriginalFrameCount")),false);
+        recordingFact(facts,root,"continuous-track-count","recording_supported_continuity_count",new JSONArray().put(root).put(graph.getInt("multiPairTrackCount")),false);
+        for(int i=0;i<tracks.length();i++){JSONObject track=tracks.getJSONObject(i);String id=root+":trajectory:"+track.getInt("trackIndex");
+            recordingFact(facts,root,id,"recording_visual_trajectory_hypothesis",new JSONArray().put(root).put(id).put(track.getLong("firstOrdinal")).put(track.getLong("lastOrdinal")).put(track.getInt("sourcePairCount")).put(track.getInt("observedDirectionReversals")).put(track.getJSONArray("normalizedResidualDisplacement").getDouble(0)).put(track.getJSONArray("normalizedResidualDisplacement").getDouble(1)),true);}
+        sources.put(new JSONObject().put("sourceRoot",root).put("sourceRevision",original).put("sourceSha256",sha(description)).put("kind","local-video-measurement").put("text",description).put("facts",facts));
+        imageSummary=description;imageEvidence="Original video SHA-256 "+original+"; decoded frame count "+result.getLong("actualDecodedOriginalFrameCount")+".";
+    }
     void image(OnDeviceVisionImage frame,ControlImageMeasurements.Result measured)throws Exception{image(frame,measured,null);}
     void image(OnDeviceVisionImage frame,ControlImageMeasurements.Result measured,ControlVisualTextLines.Result recognition)throws Exception{image(frame,measured,recognition,null);}
     void image(OnDeviceVisionImage frame,ControlImageMeasurements.Result measured,ControlVisualTextLines.Result recognition,ControlVisualIconRecognition.Result icons)throws Exception{image(frame,measured,recognition,icons,null);}

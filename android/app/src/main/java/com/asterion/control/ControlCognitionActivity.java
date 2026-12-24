@@ -167,6 +167,7 @@ public final class ControlCognitionActivity extends Activity {
         observation.start();bindPresence();if(workRows!=null)refresh();}
     @Override protected void onPause(){if(voiceTurn!=null){voiceTurn.close();voiceTurn=null;}observation.stop();super.onPause();}
     @Override protected void onStop(){
+        if(nexusOperationalPanel!=null)nexusOperationalPanel.suspendActive();
         started=false;repositoryImporting=false;
         if(repositoryProgress!=null){repositoryProgress.dismiss();repositoryProgress=null;}
         pendingForeground=-1;observation.stop();characters.stop();syncCharacterHero();memorySearchPending=false;refreshEpoch.incrementAndGet();rememberMemoryDraft();
@@ -187,6 +188,7 @@ public final class ControlCognitionActivity extends Activity {
         super.onSaveInstanceState(out);
     }
     @Override protected void onDestroy(){
+        if(nexusOperationalPanel!=null){nexusOperationalPanel.close();nexusOperationalPanel=null;}
         readingImport=false;repositoryImporting=false;
         if(repositoryProgress!=null){repositoryProgress.dismiss();repositoryProgress=null;}
         alive=false;observation.stop();characters.destroy();if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();}
@@ -2589,9 +2591,17 @@ public final class ControlCognitionActivity extends Activity {
     private void submit(String objective,JSONObject request,boolean replaySafe){
         perform(()->{JSONObject task=new JSONObject().put("objective",objective.isBlank()?operationLabel(request.optString("operation")):objective).put("request",request).put("dependencies",new JSONArray()).put("resources",new JSONArray()).put("replaySafe",replaySafe);return new JSONObject().put("id",runtime.submit(task));},result->{select("Work");toast("Task queued");refresh();});
     }
+    private NexusOperationalPanel nexusOperationalPanel;
+    private NexusOperationalPanel nexusOperationalPanel(){
+        if(nexusOperationalPanel==null)nexusOperationalPanel=new NexusOperationalPanel(this,reads,()->{if(nextImportRequest>0xffff)throw new IllegalStateException("Reopen the workspace to select another Nexus source.");return nextImportRequest++;},()->alive&&started,this::showNotice,runtime);
+        return nexusOperationalPanel;
+    }
     private void importSource(){
-        new AlertDialog.Builder(this).setTitle("Import a text source").setMessage("Choose a UTF-8 text document up to 8 MiB. Control saves the text and its source details in the General project. Deleting a conversation won’t remove this copy.")
-            .setNegativeButton("Cancel",null).setPositiveButton("Select document",(d,w)->pickSource()).show();
+        new AlertDialog.Builder(this).setTitle("Sources and Knowledge").setItems(new String[]{"Import local text source","Ask about Nexus source","Publish signed Knowledge to Nexus"},(d,w)->{
+            if(w==0){new AlertDialog.Builder(this).setTitle("Import a text source").setMessage("Choose a UTF-8 text document up to 8 MiB. Control saves the text and its source details in the General project. Deleting a conversation won’t remove this copy.").setNegativeButton("Cancel",null).setPositiveButton("Select document",(x,y)->pickSource()).show();return;}
+            if(!alive||!started||runtime==null||pendingImportRequest!=-1||pendingRepositoryRequest!=-1||readingImport){showNotice("Finish the current source action first.");return;}
+            if(w==1)nexusOperationalPanel().startRead();else nexusOperationalPanel().startWrite(memoryProject);
+        }).setNegativeButton("Cancel",null).show();
     }
     private int nextImportRequest=IMPORT_SOURCE,pendingImportRequest=-1,restoredImportFloor=IMPORT_SOURCE;
     private volatile boolean readingImport,repositoryImporting;
@@ -2599,7 +2609,7 @@ public final class ControlCognitionActivity extends Activity {
     private AlertDialog repositoryProgress;
     private void pickSource(){
         if(!alive||!started)return;
-        if(pendingImportRequest!=-1||pendingRepositoryRequest!=-1||readingImport){showNotice("Finish the current source import first.");return;}
+        if(pendingImportRequest!=-1||pendingRepositoryRequest!=-1||readingImport||nexusOperationalPanel!=null&&nexusOperationalPanel.pending()){showNotice("Finish the current source import first.");return;}
         // Android activity results have a 16-bit request code. Never reuse a
         // consumed code in this workspace, including after recreation.
         if(nextImportRequest>0xffff){showNotice("Reopen the workspace to select another document.");return;}
@@ -2611,7 +2621,7 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void pickRepositoryFolder(){
         if(!alive||!started||runtime==null)return;
-        if(pendingImportRequest!=-1||pendingRepositoryRequest!=-1||readingImport){showNotice("Finish the current source import first.");return;}
+        if(pendingImportRequest!=-1||pendingRepositoryRequest!=-1||readingImport||nexusOperationalPanel!=null&&nexusOperationalPanel.pending()){showNotice("Finish the current source import first.");return;}
         if(nextImportRequest>0xffff){showNotice("Reopen Native Work to select another folder.");return;}
         new AlertDialog.Builder(this).setTitle("Review repository folder")
             .setMessage("Select a folder you own or have permission to process. Control first reviews its inventory. No original file will be opened until you approve the text-source snapshot. Credentials, version-control metadata and non-text files are reported as omitted.")
@@ -2818,6 +2828,7 @@ public final class ControlCognitionActivity extends Activity {
         super.onActivityResult(requestCode,resultCode,data);
         if(requestCode==ElysiumCharacterPicker.REQUEST){characters.receive(resultCode,data);return;}
         if(requestCode==ElysiumCharacterPicker.LIBRARY_REQUEST){characters.receiveLibrary(resultCode,data);return;}
+        if(nexusOperationalPanel!=null&&nexusOperationalPanel.receive(requestCode,resultCode,data))return;
         if(requestCode==pendingRepositoryRequest){receiveRepositoryFolder(requestCode,resultCode,data);return;}
         if(requestCode>=IMPORT_SOURCE&&requestCode<=0xffff){receiveSource(requestCode,resultCode,data);return;}
         if(requestCode==EXPORT_RESULT)receiveExport(resultCode,data);
@@ -2871,6 +2882,8 @@ public final class ControlCognitionActivity extends Activity {
         if(sheet!=null&&value instanceof JSONObject result&&sourceDraftChanges(result)!=null){
             if("asterion.control.repository-assembly/1".equals(result.opt("schema")))addAction(row,"Index isolated draft",()->indexAssessedDraft(result,sheet));
             addAction(row,"Export source file",()->chooseDraftSource(result,sheet));
+            if("asterion.control.objective-source-repair/1".equals(result.opt("schema"))&&"objective-derived-isolated-repair-proposed".equals(result.opt("state"))&&
+                Boolean.FALSE.equals(result.opt("ownerSuppliedEntryPoints")))addAction(row,"Export qualification bundle",()->exportNativeQualification(result,sheet));
         }
         actions.addView(row);content.addView(actions);
         gap(content,12);TextView result=text(preview,15,DesignSystem.TEXT,false);
@@ -3070,7 +3083,7 @@ StringBuilder digest=new StringBuilder(64);
             Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("originalSnapshotModified"))){
             JSONObject proposal=result.optJSONObject("candidate");
             JSONArray sourceSet=proposal==null?null:proposal.optJSONArray("sourceEdits");
-            if(sourceSet!=null&&"asterion.control.interprocedural-source-set/1".equals(proposal.opt("schema"))&&Boolean.TRUE.equals(proposal.opt("nativeAuthoredSource"))&&Boolean.FALSE.equals(proposal.opt("publicationAuthorized"))&&Boolean.TRUE.equals(proposal.opt("actualCallerRelinkAlphaEquivalent"))){
+            if(sourceSet!=null&&"asterion.control.interprocedural-source-set/1".equals(proposal.opt("schema"))&&Boolean.TRUE.equals(proposal.opt("nativeAuthoredSource"))&&Boolean.FALSE.equals(proposal.opt("publicationAuthorized"))&&(Boolean.TRUE.equals(proposal.opt("actualCallerRelinkAlphaEquivalent"))||Boolean.TRUE.equals(proposal.opt("actualCallerRelinkExactProgramDigest")))){
                 try{JSONArray changes=new JSONArray();java.util.HashSet<String> paths=new java.util.HashSet<>();
                     for(int i=0;i<sourceSet.length();i++){JSONObject source=sourceSet.getJSONObject(i);String path=source.getString("path"),before=source.getString("beforeSha256"),after=source.getString("afterSha256");
                         if(path.isBlank()||!paths.add(path)||!before.matches("[a-f0-9]{64}")||!after.matches("[a-f0-9]{64}")||before.equals(after))return null;
@@ -3105,6 +3118,32 @@ StringBuilder digest=new StringBuilder(64);
                         r->{select("Work");toast("Isolated draft indexing queued");refresh();});
                 }).show();
         }catch(Exception unavailable){showNotice("The exact assessed source draft is no longer available.");}
+    }
+    private void exportNativeQualification(JSONObject result,WorkEvidence sheet){
+        if(pendingExport!=null||!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+        try{
+            WorkOwner selected=sheet.exportOwner(state);JSONArray edits=sourceDraftChanges(result);
+            if(selected==null||edits==null)throw new SecurityException("The candidate is no longer available");
+            WorkOwner owner=selected.exactResult(ControlCognitiveTasks.requestSha256(result));
+            if(!owner.current(state))throw new SecurityException("The candidate changed");
+            java.util.TreeSet<String> changed=new java.util.TreeSet<>();
+            for(int i=0;i<edits.length();i++)changed.add(edits.getJSONObject(i).getString("path"));
+            JSONObject row=owner.work().row(state),request=row==null?null:row.optJSONObject("request");
+            LinearLayout content=form();content.addView(text("Export all replacement files and the original source pins together for independent host testing. No execution, repository change or publication is authorized by this export.",14,DesignSystem.MUTED,false));
+            EditText baseline=editor("Exact original Git commit",false),profile=editor("Existing reviewed host qualification profile",false);
+            if(request!=null&&request.optString("repositoryRevision").matches("[a-f0-9]{40}"))baseline.setText(request.getString("repositoryRevision"));
+            content.addView(baseline);content.addView(profile);content.addView(text("Changed source files:\n"+String.join("\n",changed),13,DesignSystem.MUTED,false));
+            new AlertDialog.Builder(this).setTitle("Prepare independent source qualification").setView(content).setNegativeButton("Cancel",null).setPositiveButton("Export bundle",(d,w)->{
+                if(!alive||!started||!evidenceDialogs.containsValue(sheet)||!owner.current(state)){showNotice("The candidate is no longer available.");return;}
+                String revision=baseline.getText().toString().strip(),hostTask=profile.getText().toString().strip();
+                perform(()->runtime.reviewedNativeCandidateEnvelope(owner.id(),owner.exactResultDigest(),revision,new JSONArray(changed),hostTask),envelope->{
+                    if(pendingExport!=null||!alive||!started||!evidenceDialogs.containsValue(sheet)||!owner.current(state)){showNotice("The candidate changed before export.");return;}
+                    pendingExport=new PendingExport(envelope.toString().getBytes(StandardCharsets.UTF_8),owner);
+                    Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"native-source-qualification.json");
+                    try{startActivityForResult(create,EXPORT_RESULT);}catch(RuntimeException unavailable){pendingExport=null;showNotice("No export destination is available.");}
+                });
+            }).show();
+        }catch(Exception unavailable){showNotice("The exact source candidate is no longer available.");}
     }
     private void chooseDraftSource(JSONObject result,WorkEvidence sheet){
         JSONArray changes=sourceDraftChanges(result);

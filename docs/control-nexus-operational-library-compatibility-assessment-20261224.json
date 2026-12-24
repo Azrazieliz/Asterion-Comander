@@ -1,0 +1,69 @@
+{
+  "schema": "asterion.control.nexus-operational-library-compatibility-assessment/1",
+  "originalOwnerRequirement": [
+    "CI-017",
+    "CI-018",
+    "CI-019",
+    "CI-027",
+    "Q52",
+    "Q54",
+    "Q55",
+    "C06",
+    "C10"
+  ],
+  "inspectedNexusRepository": "Azrazieliz/AsterionNexus",
+  "inspectedNexusBranch": "dot/nexus-monorepo-20261223",
+  "actualProviderSourceBlobs": {
+    "app/src/main/java/com/asterion/nexus/NexusControlLibraryProvider.kt": "5243aaa6d443cdc77d99db43067e4d89d5e15f3a",
+    "app/src/main/java/com/asterion/nexus/NexusControlGrants.kt": "0f3e15b222dcd64ed8c8f24592f1177ce4613bac",
+    "app/src/main/java/com/asterion/nexus/NexusControlSources.kt": "5c4fc51ba6458309deb8bf8a19cbc572f3659f59",
+    "app/src/main/java/com/asterion/nexus/NexusControlArtifactStore.kt": "967f851391e0abe9d4125101380c0b2f988533ab",
+    "app/src/main/java/com/asterion/nexus/NexusControlLibraryConsentActivity.kt": "71fa24ff563fa5c9708865dac982ded12c7e5326"
+  },
+  "actualProviderContract": {
+    "contract": "asterion.control.library/1",
+    "ownerSelectedRead": [
+      "exact selected K01 and explicitly linked original only",
+      "indivisible specialist asset and manifest pair",
+      "indivisible animation edit/presentation pair"
+    ],
+    "write": "single signed K01\u2013K07 create to owner-selected dedicated project collection; provider validates actual authorized native signed closure; receipt-only recovery of exact prior write",
+    "broadCorpusCatalogAvailable": false,
+    "arbitraryOriginalsReadAvailable": false,
+    "genericConventionalArtifactWriteAvailable": false,
+    "ownerSelectedSigningTrustRequired": true
+  },
+  "controlCandidateSource": [
+    "NexusOperationalLibraryProtocol.java",
+    "NexusOperationalLibraryClient.java",
+    "NexusOperationalAcquisition.java",
+    "NexusOperationalPanel.java",
+    "ControlCognitionActivity.java existing source menu hook"
+  ],
+  "noUpstreamModified": true,
+  "noDuplicateStorageOrAuth": true,
+  "physicalNexusProviderExecution": false,
+  "actualProviderInstalledOnOwnerPhoneVerified": false,
+  "fullCI017Satisfied": false,
+  "limits": "Current actual Nexus source contract does not expose a broad authorized catalog or arbitrary original read. Control cannot invent that scope; full requirement needs provider-side capability evolution with separate authority. A conventional DOCX/Markdown artifact is not a signed native Knowledge package.",
+  "actualJavaProtocolExecutionEstablished": true,
+  "actualVerifiedByteStreamAndRevocationCheck": true,
+  "actualParentPairAndScopeValidation": true,
+  "actualSingleWriteReceiptIdentityValidation": true,
+  "protocolHarness": "tests/native_control/NexusOperationalProtocolHost.java",
+  "providerTransportExecuted": true,
+  "actualProductionJavaClientExecuted": true,
+  "controlledProviderTransportExecuted": true,
+  "actualUncertainCreateRecoveredByReceiptOnly": true,
+  "actualCreateCallCount": 1,
+  "actualWrongRevisionAndRevokedReadRejected": true,
+  "actualMismatchedCommitReceiptRejected": true,
+  "clientHarness": "tests/native_control/NexusOperationalClientHost.java",
+  "clientHarnessRunner": "tests/native_control/test_nexus_operational_client.py",
+  "actualNativeOriginalTextQuestionExecuted": true,
+  "exactNativeOriginalSourceReceiptEstablished": true,
+  "actualAnswer": "Reviewed source claims (not independently established): Nexus uses memory.",
+  "actualOriginalSha256": "51e1747811d8cb4317c9d548f27c10d273ee76fd558718037223c4584eeaad3a",
+  "physicalAndroidExecution": false,
+  "hostTransientRetentionMarkerFixture": true
+}

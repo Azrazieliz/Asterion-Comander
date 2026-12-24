@@ -1,0 +1,3 @@
+#[path="../../native/control-intelligence/src/cognition/integration_office.rs"]mod integration_office;
+use serde_json::Value;use std::io::Read;use std::sync::atomic::AtomicBool;
+fn main(){let mut input=String::new();std::io::stdin().read_to_string(&mut input).unwrap();let q:Value=serde_json::from_str(&input).unwrap();let cancel=AtomicBool::new(false);let mut budget=asterion_store::owned_inference::Budget::new(768<<20,10_000_000);let rows=q["observations"].as_array().unwrap();let files=integration_office::artifacts(q["objective"].as_str().unwrap(),rows,&mut budget,&cancel).unwrap();println!("{}",serde_json::to_string(&files).unwrap());}

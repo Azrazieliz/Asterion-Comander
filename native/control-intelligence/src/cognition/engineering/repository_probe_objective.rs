@@ -63,6 +63,11 @@ pub(super) fn condition(actual:&Value,operator:&str,wanted:&Value)->bool{
   match operator{"gt"=>a>b,"ge"=>a>=b,"lt"=>a<b,"le"=>a<=b,_=>false}
  },_=>false}
 }
+pub(super) fn condition_with_source_policy(row:&Value,actual:&Value,wanted:&Value)->bool{
+ if row["numericPolicy"]!="finite-ecmascript-number"{return condition(actual,row["operator"].as_str().unwrap_or(""),wanted);}
+ let Some((a,b))=actual.as_f64().zip(wanted.as_f64()).filter(|(a,b)|a.is_finite()&&b.is_finite())else{return false;};
+ match row["operator"].as_str().unwrap_or(""){"eq"=>a==b,"ne"=>a!=b,"gt"=>a>b,"ge"=>a>=b,"lt"=>a<b,"le"=>a<=b,_=>false}
+}
 fn source_path_optional(projection:&Value,path:&[String])->bool{
  let mut shape=&projection["shape"];for (i,key) in path.iter().enumerate(){
   if i+1==path.len(){return source_projection::record_field_optional(shape,key);}
@@ -85,16 +90,18 @@ fn parse_condition(words:&[Token],a:usize,b:usize,projection:&Value)->Option<Val
   let rhs=i+op.len();
   if rhs>=b||!op.iter().zip(&words[i..rhs]).all(|(p,t)|*p==t.word){continue;}
   let Some((path,shape))=match_field(words,a,i,projection)else{continue;};
-  let literal_value=if rhs+1==b{literal(&words[rhs])}else{None};
+  let finite_ecmascript=projection["sourceLanguage"]=="typescript"&&shape["kind"]=="number";
+  let literal_value=if rhs+1==b{literal(&words[rhs]).or_else(||if finite_ecmascript{words[rhs].word.parse::<f64>().ok().filter(|n|n.is_finite()).map(|n|json!(n))}else{None})}else{None};
   let mut result=json!({"path":path,"operator":kind,"sourceSpan":[words[a].start,words[b-1].end]});
+  if finite_ecmascript{result["numericPolicy"]=json!("finite-ecmascript-number");}
   if let Some(value)=literal_value{
    if !source_projection::matches_value_shape(&shape,&value).ok()?{continue;}
-   if !matches!(kind,"eq"|"ne")&&(shape["kind"]!="integer"||!value.is_i64()){continue;}
+   if !matches!(kind,"eq"|"ne")&&!finite_ecmascript&&(shape["kind"]!="integer"||!value.is_i64()){continue;}
    result["value"]=value;
   }else{
    let Some((right_path,right_shape))=match_field(words,rhs,b,projection)else{continue;};
-   if shape!=right_shape||!matches!(shape["kind"].as_str(),Some("string"|"boolean"|"integer")){continue;}
-   if !matches!(kind,"eq"|"ne")&&shape["kind"]!="integer"{continue;}
+   if shape!=right_shape||(!finite_ecmascript&&!matches!(shape["kind"].as_str(),Some("string"|"boolean"|"integer"))){continue;}
+   if !matches!(kind,"eq"|"ne")&&!finite_ecmascript&&shape["kind"]!="integer"{continue;}
    result["valueExpression"]=json!({"op":"input-field","path":right_path,"shape":right_shape,"sourceSpan":[words[rhs].start,words[b-1].end]});
   }
   found.push(result);
@@ -356,7 +363,7 @@ pub(super) fn condition_covers(row:&Value,input:&Value)->bool{
  if row["operator"]=="present"{return actual.is_some();}
  let Some(actual)=actual else{return false;};
  let wanted=if let Some(expression)=row.get("valueExpression"){if expression["op"]!="input-field"{return false;}at_path(input,&expression["path"])}else{row.get("value")};
- wanted.is_some_and(|value|condition(actual,row["operator"].as_str().unwrap_or(""),value))
+ wanted.is_some_and(|value|condition_with_source_policy(row,actual,value))
 }
 pub(super) fn covers(rule:&Value,input:&Value)->bool{
  rule["contract"]["conditions"].as_array().is_some_and(|conditions|conditions.iter().all(|p|condition_covers(p,input)))

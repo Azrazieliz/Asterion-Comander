@@ -53,6 +53,7 @@ public final class ControlCognitiveStore {
     private static final byte[] AAD="Asterion.Control.Cognition.v1".getBytes(StandardCharsets.UTF_8);
     private static final ConcurrentHashMap<String,Object> JVM_LOCKS=new ConcurrentHashMap<>();
     private static final Set<String> EPISTEMIC=Set.of("fact","observation","inference","hypothesis","unknown");
+    static final String ISOLATED_SOURCE_SUCCESSOR_PREDICATE="native_source_component_succession", ISOLATED_SOURCE_SUCCESSOR_SCHEMA="asterion.control.host-source-component-succession/1";
     private static final Set<String> SOURCE_KINDS=Set.of("conversation","project","task","device","knowledge","owner_decision");
     private final Path directory,snapshotFile,lockFile;
     private final SecretKey key;
@@ -116,7 +117,18 @@ public final class ControlCognitiveStore {
                                 if(row.optBoolean("active",true)&&scope.equals(row.optString("scope"))&&slot(row).equals(slot(publication))){
                                     if(!current.isEmpty())throw new SecurityException("ambiguous_native_publication_head");current=id;}}
                             if(!prior.equals(current))throw new SecurityException("native_publication_head_changed");
-                            affected.put(putRecord(image,next,publication,scope,now,"memory"));
+                            String published=putRecord(image,next,publication,scope,now,"memory");affected.put(published);
+                            // A qualified isolated callable revision is an explicit
+                            // authority decision. Source revocation may erase the
+                            // current revision or an intermediate ancestor, but it
+                            // must never silently reactivate an older executable.
+                            // The opaque head commitment has no source or program
+                            // content and survives removal of dependent records.
+                            if(ISOLATED_SOURCE_SUCCESSOR_PREDICATE.equals(publication.opt("predicate"))){
+                                if(!ISOLATED_SOURCE_SUCCESSOR_SCHEMA.equals(publication.opt("native_origin"))||!scope.equals("project:"+publication.optString("project")))throw new SecurityException("invalid_isolated_source_successor_publication_scope");
+                                JSONObject heads=next.optJSONObject("isolatedSourceSuccessorHeads");if(heads==null)next.put("isolatedSourceSuccessorHeads",heads=new JSONObject());
+                                heads.put(sourceSuccessorSlot(scope,publication),sha256(published));
+                            }
                         }break;
                     }
                     case "world.observe": affected.put(putRecord(image,next,payload,scope,now,"world"));break;
@@ -364,7 +376,7 @@ public final class ControlCognitiveStore {
                     if(!row.optBoolean("active",true)||"experience".equals(row.optString("category")))continue;
                     // Discourse cursors and neural weights are host state,
                     // not free-text memories to surface in other conversations.
-                    if("native_semantic_context".equals(row.optString("predicate"))||"native_source_semantic_learning".equals(row.optString("predicate"))||"native_source_competence_repertoire".equals(row.optString("predicate")))continue;
+                    if("native_semantic_context".equals(row.optString("predicate"))||"native_source_semantic_learning".equals(row.optString("predicate"))||"native_source_competence_repertoire".equals(row.optString("predicate"))||"native_source_component_succession".equals(row.optString("predicate")))continue;
                     String scope=row.optString("scope");
                     if(!conversation.isEmpty()&&scope.startsWith("conversation:")&&
                         (!scope.equals("conversation:"+conversation)||!project.equals(row.optString("project","General"))))continue;
@@ -799,6 +811,16 @@ public final class ControlCognitiveStore {
                 if(prior!=null)prior.put("active",false).put("superseded_by",id);
             }
         }
+        // A deleted current source-component revision leaves no executable
+        // active until explicitly requalified; an erased intermediary cannot
+        // split the surviving head. The commitment is not a support edge and
+        // never exposes deleted source data or a deleted record ID.
+        JSONObject sourceHeads=next.optJSONObject("isolatedSourceSuccessorHeads");
+        if(sourceHeads!=null)for(String id:keys(records)){
+            JSONObject row=records.getJSONObject(id);if(!ISOLATED_SOURCE_SUCCESSOR_PREDICATE.equals(row.opt("predicate")))continue;
+            String selected=sourceHeads.optString(sourceSuccessorSlot(row.optString("scope"),row),"");
+            if(!selected.isEmpty()&&!selected.equals(sha256(id)))row.put("active",false).put("superseded_by","opaque-qualified-source-component-head");
+        }
         // Historical premises remain inspectable but cannot silently retain
         // current authority in their derived conclusions after supersession.
         Set<String> current=new HashSet<>();boolean changed;
@@ -1125,6 +1147,7 @@ public final class ControlCognitiveStore {
         if(scope.startsWith("conversation:")&&state.getJSONObject("tombstones").has(sha256(scope.substring("conversation:".length()))))
             throw new IllegalStateException("conversation_deleted");
     }
+    private static String sourceSuccessorSlot(String scope,JSONObject row)throws Exception{return sha256(scope+"\n"+slot(row));}
     private static String slot(JSONObject row){return row.optString("project","General")+"\n"+row.optString("subject")+"\n"+row.optString("predicate");}
     private static long expiry(JSONObject row){return Math.max(0L,row.optLong("expires_at_ms",0L));}
     private static boolean expired(JSONObject row,long now){long until=expiry(row);return until>0&&until<=now;}

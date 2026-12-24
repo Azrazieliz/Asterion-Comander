@@ -254,49 +254,88 @@ final class ControlRepositoryAcquisition {
             .put("entry",new JSONObject(entry.toString())).put("input",input==null?JSONObject.NULL:input);
     }
     static JSONObject maintenanceRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest)throws Exception{return maintenanceRequest(tasks,store,indexId,digest,true);}
-    static JSONObject probeRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,String objective)throws Exception{
+    private static JSONObject focusedLegacyProbeRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,String objective)throws Exception{
         JSONObject request=objective.isBlank()?maintenanceRequest(tasks,store,indexId,digest):maintenanceFocusRequest(tasks,store,indexId,digest,objective);
         request.remove("referenceEntries");return request.put("operation",PROBE_OPERATION).put("probeObjective",objective);
     }
+    /** The native repository engine, rather than a host lexical shortlist,
+     * owns natural-role discovery across the complete authorized original
+     * source manifest. A read-only observation also gains source-derived
+     * inputs and original authored test evidence without requiring the owner
+     * to supply function names or behavioral examples. */
+    static JSONObject probeRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,String objective)throws Exception{
+        if(objective==null||objective.isBlank())return focusedLegacyProbeRequest(tasks,store,indexId,digest,objective==null?"":objective);
+        return nativeObjectiveRequest(tasks,store,indexId,digest,objective,PROBE_OPERATION)
+            .put("diagnoseOnly",true).put("observeSourceBehavior",true)
+            .put("sourceDerivedStructuralProbes",true).put("includeRepositoryAuthoredEvidence",true)
+            .put("targetedObjectiveProbes",true);
+    }
     static JSONObject objectiveRepairRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,String objective)throws Exception{
-        if(objective.isBlank())throw new IllegalArgumentException("Describe the original expected behavior before preparing a conditional source correction");
+        if(objective==null||objective.isBlank())throw new IllegalArgumentException("Describe the original expected behavior before preparing a conditional source correction");
+        return nativeObjectiveRequest(tasks,store,indexId,digest,objective,OBJECTIVE_REPAIR_OPERATION);
+    }
+    private static boolean admittedNativeDeclarationPath(String path){
+        String lower=path.toLowerCase(java.util.Locale.ROOT);
+        return lower.endsWith(".java")||lower.endsWith(".kt")||lower.endsWith(".kts")||lower.endsWith(".py")||lower.endsWith(".rs")||lower.endsWith(".ts")||lower.endsWith(".mts");
+    }
+    private static JSONObject nativeObjectiveRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,String objective,String operation)throws Exception{
         JSONObject parent=requireObjectiveSourceSelection(tasks,store,indexId,digest,false),prior=parent.getJSONObject("request");
         boolean partial=!"indexed".equals(parent.getJSONObject("result").opt("state"));
-        JSONArray units=parent.getJSONObject("result").optJSONArray("units");
-        boolean jvmSource=false,pythonSource=false,explicitLegacyEntry=false;
-        if(partial){
-            JSONArray refs=prior.getJSONArray("repositoryReferences");
-            for(int i=0;i<refs.length();i++){
-                String path=refs.getJSONObject(i).getString("path").toLowerCase(java.util.Locale.ROOT);
-                if(path.endsWith(".java")||path.endsWith(".kt")||path.endsWith(".kts"))jvmSource=true;
-                if(path.endsWith(".py"))pythonSource=true;
-            }
-        }
-        for(int i=0;units!=null&&i<units.length();i++){
-            JSONObject unit=units.getJSONObject(i);String language=unit.optString("language");
-            if("java".equals(language)||"kotlin".equals(language))jvmSource=true;
-            else if("python".equals(language)||"rust".equals(language)){
-                if("python".equals(language))pythonSource=true;
-                JSONArray mapped=mappedEntriesForUnit(unit,false);
-                for(int j=0;j<mapped.length();j++){
-                    String symbol=mapped.getJSONObject(j).getString("symbol");
-                    if(java.util.regex.Pattern.compile("(?<![A-Za-z0-9_])"+java.util.regex.Pattern.quote(symbol)+"(?![A-Za-z0-9_])",java.util.regex.Pattern.CASE_INSENSITIVE).matcher(objective).find())explicitLegacyEntry=true;
-                }
-            }
-        }
-        // An immutable partial Python source manifest can now support a
-        // native source-derived exception frontier independently of a
-        // complete typed Python index. Preserve exact owner and source
-        // identity checks, and retain the established fully indexed legacy
-        // path for other Python/Rust typed objectives.
-        if(partial&&!jvmSource&&!pythonSource)throw new IllegalArgumentException("Compact native source discovery currently requires original Java, Kotlin or Python source");
-        if(!partial&&(!jvmSource||explicitLegacyEntry))return probeRequest(tasks,store,indexId,digest,objective).put("operation",OBJECTIVE_REPAIR_OPERATION);
+        JSONArray refs=prior.getJSONArray("repositoryReferences");boolean source=false;
+        for(int i=0;i<refs.length();i++)if(admittedNativeDeclarationPath(refs.getJSONObject(i).getString("path")))source=true;
+        if(!source)throw new IllegalArgumentException("Native original-source declaration discovery currently requires retained Java, Kotlin, Python, Rust or TypeScript source");
         JSONObject request=new JSONObject();
         for(String field:new String[]{"retainedRepository","ownerRepositoryPermission","project","repositoryId","repositoryRevision","repositoryReferences","repositoryBytes","largestRepositorySourceBytes","sourceDependencies"})request.put(field,prior.get(field));
         copyDraftPins(prior,request);
-        request.put("operation",OBJECTIVE_REPAIR_OPERATION).put("indexedFromTaskId",indexId).put("retainedIndexDigest",digest).put("probeObjective",objective);
+        request.put("operation",operation).put("indexedFromTaskId",indexId).put("retainedIndexDigest",digest).put("probeObjective",objective);
+        // No entries, source shortlist, model-supplied snapshot or explicit
+        // entry guess is manufactured by the Android host.
         if(partial)request.put("nativeDiscoveryFromPartialIndex",true).put("nativeDiscoverySourceManifest",new JSONArray(parent.getJSONObject("result").getJSONArray("sourceManifest").toString()));
         return request;
+    }
+    /** Materialize the exact reviewed native result and original source pins
+     * for the trusted host's isolated compiler/test gate. This is not a host
+     * execution permission, a test command, a publication action or a
+     * candidate-controlled shell request. The existing authorization
+     * broker must attach the separate approved host qualification grant. */
+    static JSONObject reviewedNativeCandidateEnvelope(ControlCognitiveTasks tasks,ControlCognitiveStore store,String nativeTaskId,String resultDigest,String baseline,JSONArray reviewedPaths,String hostTaskId)throws Exception{
+        if(baseline==null||!baseline.matches("[a-f0-9]{40}")||hostTaskId==null||!hostTaskId.matches("[a-z][a-z0-9_-]{3,79}")||reviewedPaths==null||reviewedPaths.length()==0)
+            throw new IllegalArgumentException("The exact reviewed Git baseline, host qualification profile and candidate source scope are required");
+        JSONObject task=tasks.task(nativeTaskId),request=task.getJSONObject("request"),result=task.getJSONObject("result");
+        if(!retained(request)||!OBJECTIVE_REPAIR_OPERATION.equals(request.opt("operation"))||
+            !("completed".equals(task.opt("status"))||"blocked".equals(task.opt("status")))||task.optBoolean("workerActive",false)||
+            task.optBoolean("deletionPending",false)||!task.optString("requestedControl","").isEmpty()||
+            !ControlCognitiveTasks.requestSha256(result).equals(resultDigest)||
+            !"asterion.control.objective-source-repair/1".equals(result.opt("schema"))||
+            !"objective-derived-isolated-repair-proposed".equals(result.opt("state"))||!Boolean.TRUE.equals(result.opt("complete"))||
+            !Boolean.FALSE.equals(result.opt("originalSnapshotModified"))||!Boolean.FALSE.equals(result.opt("publicationAuthorized"))||
+            !Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))throw new SecurityException("The original isolated native source candidate is no longer available");
+        validateCurrent(store,request);validateProbeCurrent(tasks,store,request);
+        String revision=request.getString("repositoryRevision");if(revision.matches("[a-f0-9]{40}")&&!revision.equals(baseline))throw new SecurityException("Reviewed repository revision differs from the original Git baseline");
+        JSONObject discovery=result.getJSONObject("entryDiscovery"),candidate=result.getJSONObject("candidate"),detail=result.getJSONObject("detail");
+        String indexDigest=discovery.getString("sourceIndexDigest");
+        if(!indexDigest.matches("[a-f0-9]{64}")||!indexDigest.equals(request.opt("retainedIndexDigest"))||
+            !Boolean.FALSE.equals(discovery.opt("ownerSuppliedEntryPoints"))||!Boolean.TRUE.equals(candidate.opt("nativeAuthoredSource"))||
+            !Boolean.FALSE.equals(candidate.opt("publicationAuthorized"))||!Boolean.FALSE.equals(candidate.opt("originalSnapshotModified"))||
+            !(Boolean.TRUE.equals(candidate.opt("actualCallerRelinkExactProgramDigest"))||Boolean.TRUE.equals(candidate.opt("actualCallerRelinkAlphaEquivalent")))||
+            !candidate.optString("actualCallerRelinkedProgramDigest").matches("[a-f0-9]{64}")||
+            detail.optInt("explicitOrPreservationFailures",-1)!=0||detail.optInt("unresolvedDownstreamBehaviorChanges",-1)!=0)
+            throw new SecurityException("The native candidate's original-source re-link evidence is incomplete");
+        JSONObject manifest=new JSONObject();JSONArray sources=request.getJSONArray("repositoryReferences");
+        for(int i=0;i<sources.length();i++){JSONObject ref=sources.getJSONObject(i);String path=ref.getString("path");if(!canonicalPath(path)||manifest.has(path))throw new SecurityException("Invalid retained original source manifest");manifest.put(path,effectiveSourceSha256(ref));}
+        Set<String> approved=new HashSet<>();for(int i=0;i<reviewedPaths.length();i++){String path=reviewedPaths.getString(i);if(!canonicalPath(path)||!manifest.has(path)||!approved.add(path))throw new SecurityException("Reviewed source candidate scope changed");}
+        JSONArray edits=candidate.optJSONArray("sourceEdits");
+        if(edits==null){edits=new JSONArray().put(new JSONObject().put("path",candidate.getString("sourcePath")).put("beforeSha256",candidate.getString("beforeSha256")).put("afterSha256",candidate.getString("afterSha256")).put("replacementSource",candidate.getString("replacementSource")));}
+        Set<String> changed=new HashSet<>();for(int i=0;i<edits.length();i++){JSONObject edit=edits.getJSONObject(i);String path=edit.getString("path"),before=edit.getString("beforeSha256"),after=edit.getString("afterSha256");
+            if(!approved.contains(path)||!changed.add(path)||!before.equals(manifest.opt(path))||!after.matches("[a-f0-9]{64}")||before.equals(after)||!after.equals(hash(edit.getString("replacementSource"))))throw new SecurityException("Native candidate bytes or reviewed source scope changed");}
+        if(!changed.equals(approved))throw new SecurityException("Reviewed isolation scope must match exact native candidate source edits");
+        String raw=result.toString();JSONObject hostTask=new JSONObject().put("task_id",hostTaskId).put("target_paths",new JSONArray(reviewedPaths.toString()))
+            .put("reviewed_snapshot_revision",baseline).put("native_source_index_digest",indexDigest).put("source_manifest",manifest)
+            .put("native_candidate_result_sha256",hash(raw)).put("native_source_authorized",false);
+        if(!ControlCognitiveTasks.requestSha256(tasks.task(nativeTaskId).getJSONObject("result")).equals(resultDigest))throw new SecurityException("Native source candidate changed during host envelope preparation");
+        return new JSONObject().put("schema","asterion.control.reviewed-native-candidate-execution/1").put("nativeTaskId",nativeTaskId)
+            .put("retainedResultDigest",resultDigest).put("candidateResultJson",raw).put("reviewedTask",hostTask)
+            .put("existingHostExecutionAuthorizationRequired",true).put("executionAuthorized",false).put("publicationAuthorized",false);
     }
     static JSONObject compilerRepairRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,String objective,JSONObject observation,JSONArray signatures)throws Exception{
         if(objective==null||objective.isBlank()||observation==null||signatures==null||signatures.length()==0||
@@ -346,13 +385,18 @@ final class ControlRepositoryAcquisition {
     }
     static JSONObject sourceMechanismRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,String objective)throws Exception{
         if(objective==null||objective.isBlank())throw new IllegalArgumentException("Describe the original computational objective");
-        return probeRequest(tasks,store,indexId,digest,objective).put("operation",SOURCE_MECHANISM_OPERATION).put("objective",objective)
+        return focusedLegacyProbeRequest(tasks,store,indexId,digest,objective).put("operation",SOURCE_MECHANISM_OPERATION).put("objective",objective)
             .put("sourceRoot","owner-original-objective:"+hash(objective));
     }
     private static void validateProbeCurrent(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
         if(!PROBE_OPERATION.equals(request.opt("operation"))&&!OBJECTIVE_REPAIR_OPERATION.equals(request.opt("operation"))&&!SOURCE_MECHANISM_OPERATION.equals(request.opt("operation")))return;
         boolean partial=Boolean.TRUE.equals(request.opt("nativeDiscoveryFromPartialIndex"));
-        if(partial&&(!OBJECTIVE_REPAIR_OPERATION.equals(request.opt("operation"))||request.has("entries")||request.has("compilerObservation")||request.has("repositoryObjectiveFocus")))throw new SecurityException("The compact original source task cannot change its discovery scope");
+        boolean broad=Boolean.TRUE.equals(request.opt("observeSourceBehavior"));
+        if(broad&&(!PROBE_OPERATION.equals(request.opt("operation"))||!Boolean.TRUE.equals(request.opt("diagnoseOnly"))||
+                !Boolean.TRUE.equals(request.opt("sourceDerivedStructuralProbes"))||!Boolean.TRUE.equals(request.opt("includeRepositoryAuthoredEvidence"))||
+                request.has("entries")||request.has("compilerObservation")||request.has("repositoryObjectiveFocus")||
+                request.getString("probeObjective").isBlank()))throw new SecurityException("Broad original source observation must remain read-only and preserve the complete retained source scope");
+        if(partial&&(!(OBJECTIVE_REPAIR_OPERATION.equals(request.opt("operation"))||broad)||request.has("entries")||request.has("compilerObservation")||request.has("repositoryObjectiveFocus")))throw new SecurityException("The compact original source task cannot change its discovery scope");
         JSONObject parent=partial?validatePartialObjectiveParent(tasks,store,request):requireIndex(tasks,store,request.getString("indexedFromTaskId"),request.getString("retainedIndexDigest")).getJSONObject("request");
         for(String field:new String[]{"project","repositoryId","repositoryRevision","repositoryReferences"})
             if(!ControlCognitiveTasks.requestSha256(new JSONObject().put("value",parent.get(field))).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("value",request.get(field)))))throw new SecurityException("source_probe_index_scope_changed");

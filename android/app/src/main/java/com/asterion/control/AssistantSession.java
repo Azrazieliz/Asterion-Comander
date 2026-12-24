@@ -400,7 +400,17 @@ final class AssistantSession {
         boolean consume=!draft.isBlank()&&draft.strip().equals(prompt)&&draft.trim().equals(prompt);
         return send(context,consume?draft:prompt,"",uri,consume);
     }
+    boolean sendRecording(Context context,AssistantSourceIntake.Attempt admitted,String prompt,android.net.Uri uri){
+        if(uri==null||!"content".equals(uri.getScheme()))throw new IllegalArgumentException("document_provider_required");
+        if(admitted==null||busy()||!admitted.takeAdmission(AssistantSourceIntake.Kind.IMAGE,conversation))return false;
+        String draft=admitted.owner.draft();boolean consume=!draft.isBlank()&&draft.strip().equals(prompt)&&draft.trim().equals(prompt);
+        return send(context,consume?draft:prompt,"",uri,consume,true);
+    }
     private boolean send(Context context,String prompt,String responseLocale,android.net.Uri image,boolean consumeDraft){
+        return send(context,prompt,responseLocale,image,consumeDraft,false);
+    }
+    private boolean send(Context context,String prompt,String responseLocale,android.net.Uri image,boolean consumeDraft,boolean recording){
+
         if(busy())return false;
         Context app=context.getApplicationContext();
         final AssistantConversation target=conversation;
@@ -581,7 +591,10 @@ final class AssistantSession {
                     if(connection!=null)evidence.automaticConnection(project,target.id,connection);
                     if(reviewedFollowup&&priorCurrent)evidence.reopenConditionalWitnesses(admittedPrior,request::isCancelled);
                     ControlImageMeasurements.Result measurement=null;
-                    if(image!=null){
+                    if(image!=null&&recording){
+                        JSONObject temporal=ControlVideoRecordingEvidence.analyze(app,image,request::isCancelled);
+                        evidence.recording(temporal);
+                    }else if(image!=null){
                         ControlCameraCaptureProvider.freezeIfCaptured(app,image,request::isCancelled);
                         try(OnDeviceVisionImage frame=OnDeviceVisionImage.read(app,image,ControlImageMeasurements.MAX_SIDE,request)){
                             measurement=ControlImageMeasurements.inspect(admittedPrompt,frame.originalWidth,frame.originalHeight,
@@ -917,7 +930,7 @@ final class AssistantSession {
                         runtimeMissing?"The native runtime could not load.":
                         terminalFailure?"This request ended before a reply was ready.":
                         recoverable?"I couldn’t retrieve the reply. The original request hasn't been sent again.":
-                        image!=null?"I couldn’t interpret the image.":"I couldn’t finish this request.";
+                        recording?"I couldn’t finish the selected recording analysis.":image!=null?"I couldn’t interpret the image.":"I couldn’t finish this request.";
                     if(conversation!=target)return;
                     if(usedReviewedPath){response.reviewedEvidence=true;response.nativeTaskId="";}
                     if(!target.update(generation,notice,state))return;

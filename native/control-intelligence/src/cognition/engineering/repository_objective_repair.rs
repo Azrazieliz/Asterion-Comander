@@ -163,6 +163,7 @@ fn inconsistent_integer_order(a:&[Value],b:&[Value])->bool{
  use std::collections::{BTreeMap,BTreeSet};
  let mut names=BTreeSet::from(["$zero".to_owned()]);let mut edges=Vec::<(String,String,i128)>::new();let mut unequal=vec![];
  for r in a.iter().chain(b){
+  if r["numericPolicy"]=="finite-ecmascript-number"{continue;}
   let Some(op)=r["operator"].as_str().filter(|v|matches!(*v,"eq"|"ne"|"lt"|"le"|"gt"|"ge"))else{continue;};
   let lhs=format!("field:{}",r["path"]);
   let rhs=if let Some(e)=r.get("valueExpression"){
@@ -211,6 +212,7 @@ fn mutually_exclusive(a:&[Value],b:&[Value])->bool{
  use std::collections::{BTreeMap,BTreeSet};
  let mut eq=vec![];let mut ne=vec![];let mut constants=BTreeSet::new();let mut parent=BTreeMap::<String,String>::new();
  for r in a.iter().chain(b){
+  if r["numericPolicy"]=="finite-ecmascript-number"{continue;}
   let Some(op)=r["operator"].as_str().filter(|v|matches!(*v,"eq"|"ne"))else{continue;};
   let lhs=format!("field:{}",r["path"]);
   let rhs=if let Some(expression)=r.get("valueExpression"){
@@ -285,7 +287,7 @@ fn seed_frontier(program:&Value,binding:&Value,report:&Value,snapshot:&Value,lin
  // Exact source-spelling opportunities remain a separately re-lowered
  // candidate family before unconstrained local semantic variations.
  let source_candidates=if binding["schema"]=="asterion.control.python-source-binding/1"{super::python_source::source_token_frontier(snapshot,linked,memory,c)?}
- else if linked["entry"]["language"]=="rust"{super::rust_source_frontier::frontier(snapshot,linked,memory,c)?}else{vec![]};
+ else if linked["entry"]["language"]=="rust"{super::rust_source_frontier::frontier(snapshot,linked,memory,c)?}else if linked["entry"]["language"]=="typescript"{super::typescript_repository::frontier(snapshot,linked,memory,c)?}else{vec![]};
  for chain in source_candidates{
   let chain=json!(chain);let changed=materialize(program,&chain)?;let id=digest("control.objective.repair.program",&changed)?;
   if !seen.contains(&id){seen.push(id.clone());candidates.push(json!({"edits":chain,"programDigest":id}));}
@@ -505,7 +507,7 @@ pub(super) fn materialize_verified_transfer(snapshot:&Value,entry:&Value,origina
  if original["programDigest"]==intended{return Err("E_EVIDENCE: transferred source candidate is unchanged".into());}
  let (revised,proposal)=if entry["language"]=="rust"{
   match super::rust_source_frontier::materialize_frozen_candidate(snapshot,original,program,memory,c)?{Some(v)=>v,None=>match emit_interprocedural(snapshot,entry,original,program,memory,c)?{Some(v)=>v,None=>emit_program(snapshot,entry,original,program,true,c)?}}
- }else{match emit_interprocedural(snapshot,entry,original,program,memory,c)?{Some(v)=>v,None=>emit_program(snapshot,entry,original,program,true,c)?}};
+ }else if entry["language"]=="typescript"{match super::typescript_repository::materialize_frozen_candidate(snapshot,original,program,memory,c)?{Some(v)=>v,None=>return Err("E_UNSUPPORTED: transferred TypeScript candidate cannot be reified through exact original source witness".into())}}else{match emit_interprocedural(snapshot,entry,original,program,memory,c)?{Some(v)=>v,None=>emit_program(snapshot,entry,original,program,true,c)?}};
  let (_,proposal,linked)=relink_candidate(snapshot,entry,original,program,revised,proposal,memory,c)?;
  let exact=linked["programDigest"]==intended;let alpha=if exact{Some((linked["program"].clone(),0))}else{alpha_relinked_program(original,&linked)?};
  let Some((relinked,relocations))=alpha else{return Err("E_EVIDENCE: transferred source did not preserve original callable correspondence".into());};
@@ -574,7 +576,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let target=state["target"].as_u64().unwrap_or(0)as usize;let entry=state["report"]["sourceEntries"][target]["entry"].clone();
   let (revised,proposal)=match super::python_source::materialize_source_token_witness(&q["snapshot"],&state["original"],&program,&edits).and_then(|witness|match witness{
    Some(v)=>Ok(v),None=>super::rust_source_frontier::materialize(&q["snapshot"],&state["original"],&program,&edits,available,c).and_then(|rust_witness|match rust_witness{
-    Some(v)=>Ok(v),None=>emit_interprocedural(&q["snapshot"],&entry,&state["original"],&program,available,c).and_then(|r|match r{Some(v)=>Ok(v),None=>emit_program(&q["snapshot"],&entry,&state["original"],&program,true,c)})
+    Some(v)=>Ok(v),None=>super::typescript_repository::materialize(&q["snapshot"],&state["original"],&program,&edits,available,c).and_then(|ts|match ts{Some(v)=>Ok(v),None=>emit_interprocedural(&q["snapshot"],&entry,&state["original"],&program,available,c).and_then(|r|match r{Some(v)=>Ok(v),None=>emit_program(&q["snapshot"],&entry,&state["original"],&program,true,c)})})
    })
   }){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{reject(&mut state,"source-emission",json!({"error":error,"edit":edit}));next_variant(&mut state);return suspended(&state,Value::Null);}};
   let (revised,proposal,linked)=match relink_candidate(&q["snapshot"],&entry,&state["original"],&program,revised,proposal,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{reject(&mut state,"source-relink",json!({"error":error,"edit":edit}));next_variant(&mut state);return suspended(&state,Value::Null);}};

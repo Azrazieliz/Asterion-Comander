@@ -29,10 +29,11 @@ fn unit_candidates(unit:&Value)->(Vec<Value>,usize){
       role.extend(words(&module));json!({"language":lang,"path":path,"module":module,"symbol":name,"moduleIdentityEvidence":if unit["module"].is_string(){"explicit source manifest"}else{"canonical repository-relative Python path"}})
     },
     "rust" if symbol["rustValueSignature"]["inputProjection"].is_object()&&symbol["parent"].is_null()=>json!({"language":lang,"path":path,"symbol":name}),
+    "typescript" if symbol["typescriptValueSignature"]["exactTypedDeclaration"]==true&&symbol["parent"].is_null()=>json!({"language":lang,"path":path,"symbol":name}),
     _=>{unsupported+=1;continue}
    };
    entry["discoveredSourceRoleTokens"]=json!(role);
-   let declaration=if lang=="java"{Some(&symbol["javaValueSignature"])}else if lang=="kotlin"{Some(kotlin_signature)}else if lang=="python"{Some(&symbol["pythonValueSignature"])}else if lang=="rust"{Some(&symbol["rustValueSignature"])}else{None};
+   let declaration=if lang=="java"{Some(&symbol["javaValueSignature"])}else if lang=="kotlin"{Some(kotlin_signature)}else if lang=="python"{Some(&symbol["pythonValueSignature"])}else if lang=="rust"{Some(&symbol["rustValueSignature"])}else if lang=="typescript"{Some(&symbol["typescriptValueSignature"])}else{None};
    out.push(json!({"entry":entry,"originalSourceSha256":unit["sourceSha256"],"sourceDeclaration":symbol["id"],"sourceSpan":[symbol["byte_start"],symbol["byte_end"]],"declarationTypeQualification":if lang=="kotlin"&&symbol["kotlinValueSignature"].is_null(){"requires-original-record-linkage"}else{"native-value-signature"},"declaredValueSignature":declaration}));
   }
  (out,unsupported)
@@ -61,7 +62,7 @@ fn compact_start(s:&mut Value,q:&Value,c:&AtomicBool)->Result<(),String>{
   let impact=super::repository_investigation::impact(index,q["probeObjective"].as_str().unwrap_or(""),c)?;
   let priorities=impact["rankedSourceSlice"].as_array().into_iter().flatten().filter_map(|r|Some((r["path"].as_str()?.to_owned(),r["priority"].as_u64()?))).collect::<BTreeMap<_,_>>();
   let indexed_units=index["units"].as_array().ok_or("E_REVISION: completed source units")?;
-  if indexed_units.iter().any(|u|u["status"]=="indexed"&&(u["language"]=="python"&&u["file"]["pythonValueProfile"]!=3||u["language"]=="rust"&&u["file"]["rustValueProfile"]!=1)){
+  if indexed_units.iter().any(|u|u["status"]=="indexed"&&(u["language"]=="python"&&u["file"]["pythonValueProfile"]!=3||u["language"]=="rust"&&u["file"]["rustValueProfile"]!=1||u["language"]=="typescript"&&u["file"]["typescriptValueProfile"]!=1)){
    // Earlier completed indexes predate declaration projections. Exact source
    // identity and call-impact ranking remain usable, but rescan original bytes
    // rather than claim Python declarations from an old structural profile.
@@ -73,7 +74,7 @@ fn compact_start(s:&mut Value,q:&Value,c:&AtomicBool)->Result<(),String>{
   if child["digest"]!=digest("control.engineering.repository-index-checkpoint",st)?||st["snapshotDigest"]!=s["indexDigest"]||st["manifest"]!=json!(manifest){return Err("E_REVISION: original full index migration identity changed".into())}
   let units=st["units"].as_array().ok_or("E_REVISION: original indexed units")?;
   if units.len()>manifest.len()||st["cursor"].as_u64()!=Some(units.len() as u64){return Err("E_REVISION: original index migration position".into());}
-  if units.iter().any(|u|u["status"]=="indexed"&&(u["language"]=="python"&&u["file"]["pythonValueProfile"]!=3||u["language"]=="rust"&&u["file"]["rustValueProfile"]!=1)){s["declarationProfileMigrationRequired"]=json!(true);}else{for (unit,pin) in units.iter().zip(&manifest){retain_unit(s,unit,pin)?;scanned+=1;}}
+  if units.iter().any(|u|u["status"]=="indexed"&&(u["language"]=="python"&&u["file"]["pythonValueProfile"]!=3||u["language"]=="rust"&&u["file"]["rustValueProfile"]!=1||u["language"]=="typescript"&&u["file"]["typescriptValueProfile"]!=1)){s["declarationProfileMigrationRequired"]=json!(true);}else{for (unit,pin) in units.iter().zip(&manifest){retain_unit(s,unit,pin)?;scanned+=1;}}
  }
  s["retiredDeepIndexUnits"]=json!(scanned);s["fileAt"]=json!(scanned);s["phase"]=json!("compact-index");Ok(())
 }
@@ -163,14 +164,14 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
     let source=ordered[path]["source"].as_str().unwrap();
     // Discovery only needs typed function declarations. Non-JVM source
     // remains in the exact original manifest for later linkage.
-    if !matches!(language,"java"|"kotlin"|"python"|"rust"){
+    if !matches!(language,"java"|"kotlin"|"python"|"rust"|"typescript"){
      s["unresolvedSourceUnits"].as_array_mut().unwrap().push(json!({"path":path,"status":"outside-native-declaration-discovery-profile"}));
     }else{
      let current=resident_bytes(q)?.saturating_mul(2).saturating_add(resident_bytes(&s)?.saturating_mul(2));
      let available=memory.saturating_sub(current);
      let needed=(source.len()as u64).saturating_mul(64);
      if needed>available{return suspended(&s,json!({"kind":"memory","minimumMemoryBytes":current.saturating_add(needed)}));}
-     let inspected=crate::reasoning::execute_cancelable(&json!({"operation":"reasoning.analyze_source","files":[{"path":path,"source":source,"language":language,"revision":q["snapshot"]["revision"]}],"memory_bytes":available}),c);
+     let inspected=if language=="typescript"{super::typescript_repository::declarations(path,source,c).map(|file|json!({"files":[file]}))}else{crate::reasoning::execute_cancelable(&json!({"operation":"reasoning.analyze_source","files":[{"path":path,"source":source,"language":language,"revision":q["snapshot"]["revision"]}],"memory_bytes":available}),c)};
      let unit=match inspected{
       Ok(r)=>{let file=&r["files"][0];if file["source_sha256"]!=row["sourceSha256"]||file["path"]!=row["path"]{return Err("E_INTEGRITY: original compact source analysis identity changed".into())}
        json!({"path":path,"module":row["module"],"language":language,"sourceSha256":row["sourceSha256"],"status":"indexed","file":file})}

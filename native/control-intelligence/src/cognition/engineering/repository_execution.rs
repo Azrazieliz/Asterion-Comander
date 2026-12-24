@@ -64,6 +64,12 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             }
             state["kotlinInputProjection"]=projection;
         }
+        if q["entry"]["language"]=="typescript"{
+            let projection=linked["originalEntryBinding"]["inputProjection"].clone();
+            if !super::source_projection::matches(&projection,required(q,"input")?)?{
+                return Ok(json!({"schema":"asterion.control.repository-source-execution/1","state":"repository-computation-unresolved","complete":true,"objectiveComplete":false,"blocked":true,"blocker":{"kind":"original-input-projection","detail":"input falls outside exact TypeScript source value projection"},"sourceExecutionObserved":false,"ambientCodeExecuted":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"generalEngineeringQualified":false}));}
+            state["typescriptInputProjection"]=projection;state["typescriptReturnProjection"]=linked["originalEntryBinding"]["returnProjection"]["shape"].clone();
+        }
         analysis::pure_closed(&linked["program"])?;
         if q["entry"]["language"]=="rust"{state["rustReturnProjection"]=linked["originalEntryBinding"]["returnProjection"].clone();}
         state["identity"]=json!({"snapshotDigest":linked["snapshotDigest"],"closureDigest":linked["closureDigest"],"programDigest":linked["programDigest"],
@@ -81,12 +87,12 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         super::include_parent_memory(&mut blocker,held);
         return suspended(&state,blocker);
     }
-    let scalar_compatible=state["rustReturnProjection"]!="boolean"||result["result"].is_boolean();
+    let scalar_compatible=(state["rustReturnProjection"]!="boolean"||result["result"].is_boolean())&&(state["typescriptReturnProjection"].is_null()||result["state"]!="completed"||super::source_projection::matches_value_shape(&state["typescriptReturnProjection"],&result["result"])?);
     let complete=result["state"]=="completed"&&scalar_compatible;
-    let blocker=if !scalar_compatible&&result["state"]=="completed"{json!({"kind":"original-return-projection","detail":"native result does not satisfy original Rust boolean return declaration"})}else{result["blocker"].clone()};
+    let blocker=if !scalar_compatible&&result["state"]=="completed"{json!({"kind":"original-return-projection","detail":"native result does not satisfy original declared source return projection"})}else{result["blocker"].clone()};
     Ok(json!({"schema":"asterion.control.repository-source-execution/1","state":if complete{"repository-computed"}else{"repository-computation-unresolved"},
         "complete":true,"objectiveComplete":complete,"blocked":!complete,"identity":state["identity"],
-        "result":result["result"],"receipt":result["receipt"],"blocker":blocker,"sourceExecutionObserved":complete,"rustReturnProjection":state["rustReturnProjection"],"rustInputProjection":state["rustInputProjection"],"javaInputProjection":state["javaInputProjection"],"kotlinInputProjection":state["kotlinInputProjection"],
+        "result":result["result"],"receipt":result["receipt"],"blocker":blocker,"sourceExecutionObserved":complete,"rustReturnProjection":state["rustReturnProjection"],"rustInputProjection":state["rustInputProjection"],"javaInputProjection":state["javaInputProjection"],"kotlinInputProjection":state["kotlinInputProjection"],"typescriptInputProjection":state["typescriptInputProjection"],"typescriptReturnProjection":state["typescriptReturnProjection"],
         "scope":"original source-linked pure native program; no host-language runtime equivalence or publication",
         "ambientCodeExecuted":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"generalEngineeringQualified":false,
         "progress":{"stage":"complete","nativeStepsTotal":state["nativeSteps"]}}))

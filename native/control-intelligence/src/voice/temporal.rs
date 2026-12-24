@@ -38,8 +38,8 @@ pub fn contract()->Value{json!({
 /// Legacy candidates omit this field and retain their exact /2 contract.
 #[derive(Clone,Copy,Debug,Default,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(rename_all="kebab-case")]
-pub enum EncoderProfile{#[default] StaticLeakV1,InputConditionedLeakV1,AlignmentBalancedLeakV2}
-impl EncoderProfile{fn is_static(&self)->bool{*self==Self::StaticLeakV1}}
+pub enum EncoderProfile{#[default] StaticLeakV1,InputConditionedLeakV1,AlignmentBalancedLeakV2,PhoneticAlignedLeakV3}
+impl EncoderProfile{fn is_static(&self)->bool{*self==Self::StaticLeakV1}pub fn phonetic(&self)->bool{*self==Self::PhoneticAlignedLeakV3}fn alignment_balanced(&self)->bool{matches!(self,Self::AlignmentBalancedLeakV2|Self::PhoneticAlignedLeakV3)}}
 pub fn contract_for(spec:&Spec)->Value{
     let mut value=contract();
     if !spec.encoder_profile.is_static(){
@@ -47,10 +47,11 @@ pub fn contract_for(spec:&Spec)->Value{
         value["encoder"]=json!("dense recurrent tanh proposal; learned bounded per-unit input-conditioned persistence; output from persistent state");
         value["gateParameterization"]=json!("min .05 + .90 sigmoid(static bias + per-unit dot(current observed acoustic features)); zero initialized conditional weights; exact gradient through current feature and previous-state mixture");
     }
-    if spec.encoder_profile==EncoderProfile::AlignmentBalancedLeakV2{
+    if spec.encoder_profile.alignment_balanced(){
         value["objective"]=json!("exact native monotonic CTC plus a generalized EM class-balanced emission objective using the same actual forward-backward posterior");
         value["alignmentAuxiliary"]=json!({"weight":0.5,"posterior":"native exact transcript-constrained forward-backward; held fixed for auxiliary gradient","blankAndNonblankMass":"equal total class weights when both observed posterior classes are present","labelTimingInvented":false,"independentCalibrationStillRequired":true});
     }
+    if spec.encoder_profile.phonetic(){value["sourceDerivedAcousticUnits"]=super::phonetic_units::contract();}
     value
 }
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq)]
@@ -66,6 +67,8 @@ pub struct Spec {
     pub audio_profile:Profile,
     #[serde(default,skip_serializing_if="Option::is_none")]
     pub confidence_gate:Option<Gate>,
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
+    pub lexical_prior:BTreeMap<String,u64>,
 }
 impl Spec{
     pub fn validate(&self)->Result<(),String>{
@@ -77,6 +80,7 @@ impl Spec{
             ||!self.minimum_sequence_margin.is_finite()||!(0.0..=50.0).contains(&self.minimum_sequence_margin){
             return Err("E_CTC_PROFILE: bounded native temporal profile, unique Unicode inventory and explicit decoder required".into());
         }
+        if (!self.encoder_profile.phonetic()&&!self.lexical_prior.is_empty())||(self.encoder_profile.phonetic()&&(self.language!="en"||self.lexical_prior.len()>16384||self.lexical_prior.iter().any(|(w,n)|w.is_empty()||w.len()>128||w.chars().any(char::is_control)||*n==0))){return Err("E_CTC_LEXICON: bounded source-derived lexical prior required".into());}
         if let Some(gate)=&self.confidence_gate{gate.validate()?;}Ok(())
     }
 }
@@ -181,7 +185,7 @@ impl Model{
         let mut gradient=vec![0.0;l.n];let mut carry=vec![0.0;l.h];let normal=steps.len()as f64;
         for row in &mut dlogits{for d in row{*d/=normal;}}
         let mut auxiliary_loss=0.0;let mut auxiliary_stats=Value::Null;
-        if self.spec.encoder_profile==EncoderProfile::AlignmentBalancedLeakV2{
+        if self.spec.encoder_profile.alignment_balanced(){
             // The exact monotonic alignment posterior is p minus the exact
             // CTC derivative. Recover it without assigning artificial frame
             // timestamps. Freeze this posterior only for the additional EM
@@ -220,7 +224,7 @@ impl Model{
             "targetSymbols":target.len(),"meanBlankPosterior":blank/normal,"meanPosteriorEntropy":entropy/normal,
             "meanMaximumPosterior":maximum/normal,"greedyNonblankFrames":nonblank,
             "saturatedProposalFraction":saturated as f64/(steps.len()*l.h)as f64,"alignment":alignment});
-        if self.spec.encoder_profile==EncoderProfile::AlignmentBalancedLeakV2{
+        if self.spec.encoder_profile.alignment_balanced(){
             evidence["normalizedCtcLoss"]=json!(loss/normal);evidence["alignmentAuxiliaryLoss"]=json!(auxiliary_loss);evidence["alignmentAuxiliaryEvidence"]=auxiliary_stats;
         }
         Ok((loss/normal+auxiliary_loss,gradient,evidence))
@@ -251,6 +255,12 @@ fn alignment_balanced_emission(logits:&[Vec<f64>],scaled_ctc:&[Vec<f64>],normal:
     }
     if !loss.is_finite()||gradients.iter().flatten().any(|v|!v.is_finite()){return Err("E_CTC_NUMERICS: balanced emission gradient".into());}
     Ok((loss,gradients,json!({"blankPosteriorMass":blank,"nonblankPosteriorMass":label,"blankClassWeight":blank_weight,"nonblankClassWeight":label_weight,"exactPosteriorHeldFixed":true,"goldTimingAvailable":false,"uniformFrameLabelsUsed":false})))
+}
+pub fn fit_label_symbols(spec:&Spec,transcript:&str)->Result<(String,Value),String>{
+    if spec.encoder_profile.phonetic(){super::phonetic_units::encode(transcript)}else{Ok((transcript.to_owned(),Value::Null))}
+}
+pub fn fit_lexical_words(spec:&Spec,transcript:&str)->Vec<String>{
+    if spec.encoder_profile.phonetic(){super::phonetic_units::words(transcript).collect()}else{vec![]}
 }
 fn features(pcm:&[i16])->Result<Vec<Vec<f64>>,String>{
     if pcm.is_empty()||pcm.len()>MAX_SAMPLES{return Err("E_CTC_INPUT: bounded nonempty utterance required".into());}
@@ -391,10 +401,12 @@ impl Trainer{
                     return Err("E_CTC_EVIDENCE: duplicate original, mixed kind or evidence bound exceeded".into());}
                 next.evidence.insert(e.id.clone(),record.clone());
             }
-            let target:Vec<usize>=row.transcript.chars().map(|ch|next.model.spec.vocabulary.iter().position(|v|v==&ch.to_string()).filter(|k|*k!=0)
+            let (derived_labels,label_evidence)=fit_label_symbols(&next.model.spec,&row.transcript)?;
+            let target:Vec<usize>=derived_labels.chars().map(|ch|next.model.spec.vocabulary.iter().position(|v|v==&ch.to_string()).filter(|k|*k!=0)
                 .ok_or("E_CTC_VOCABULARY: target absent from fit-only inventory")).collect::<Result<_,_>>()?;
             let xs=features(&analysis)?;total_frames+=xs.len();if total_frames>MAX_BATCH_FRAMES{return Err("E_RESOURCE: batch frame budget exceeded".into());}
-            let(loss,gradient,diagnostics)=next.model.gradient(xs,&target)?;
+            let(loss,gradient,mut diagnostics)=next.model.gradient(xs,&target)?;
+            if next.model.spec.encoder_profile.phonetic(){diagnostics["sourceLabelDerivation"]=label_evidence;}
             loss_sum+=loss;
             for (dst,src)in g.iter_mut().zip(gradient){*dst+=src/batch_size as f64;}
             receipts.push(json!({"id":e.id,"sourceSha256":e.source_sha256,"observedSamples":analysis.len(),
@@ -469,7 +481,10 @@ impl Stream{
         if truncated{self.cancel();return Ok(json!({"state":if self.model.training_updates>0{"fitted_unaccepted"}else{"uninitialized_unaccepted"},"abstention":"truncated_input","finalHypothesis":null,"candidateEligible":false,"decisionFeatures":null,"recognitionAcquired":false}));}
         let obs=self.beam.finish()?;self.closed=true;
         let best=obs.alternatives.first().ok_or("E_CTC_STATE: no alternatives")?;
-        let text=|tokens:&[usize]|tokens.iter().map(|i|self.model.spec.vocabulary[*i].as_str()).collect::<String>();
+        let symbols=|tokens:&[usize]|tokens.iter().map(|i|self.model.spec.vocabulary[*i].as_str()).collect::<String>();
+        let phonetic=self.model.spec.encoder_profile.phonetic();
+        let best_decoded=if phonetic{Some(super::phonetic_units::decode(&symbols(&best.tokens),&self.model.spec.lexical_prior)?)}else{None};
+        let text=|tokens:&[usize]|{let encoded=symbols(tokens);if phonetic{super::phonetic_units::decode(&encoded,&self.model.spec.lexical_prior).map(|d|d.text).unwrap_or_default()}else{encoded}};
         let margin=obs.margin();
         let hard_refusal=if self.model.training_updates==0{Some("uninitialized_model")}else if !self.activity{Some("no_acoustic_activity")}else if best.tokens.is_empty()||text(&best.tokens).trim().is_empty(){Some("no_nonblank_symbols")}else{None};
         let decision=if hard_refusal.is_none()&&obs.frames>0{margin.map(|m|Features{
@@ -477,13 +492,14 @@ impl Stream{
             greedy_nonblank_fraction:obs.greedy_nonblank_frames as f64/obs.frames as f64,
             mean_best_sequence_log_mass:best.log_mass/obs.frames as f64,mean_posterior_entropy:obs.mean_entropy,
         }).filter(Features::valid)}else{None};
-        let refusal=hard_refusal.or_else(||match (&self.model.spec.confidence_gate,&decision){
+        let lexical_refusal=best_decoded.as_ref().and_then(|d|(d.words==0||d.unresolved>0||d.approximate>0).then_some("unresolved_source_lexical_decoding"));
+        let refusal=hard_refusal.or(lexical_refusal).or_else(||match (&self.model.spec.confidence_gate,&decision){
             (_,None)=>Some("unusable_decision_features"),
             (Some(gate),Some(features))=>if gate.accepts(features){None}else{Some("development_selected_rejection")},
             (None,Some(features))=>if features.sequence_margin<self.model.spec.minimum_sequence_margin{Some("sequence_ambiguity")}else{None},
         });
         let spans:Vec<_>=best.spans.iter().map(|s|json!({"token":s.token,"startSample":s.start_sample,"endSample":s.end_sample})).collect();
-        Ok(json!({"schema":SCHEMA,"state":if self.model.training_updates>0{"fitted_unaccepted"}else{"uninitialized_unaccepted"},"recognitionAcquired":false,"confidenceCalibrated":false,"confidenceProbabilityCalibrated":false,
+        let mut result=json!({"schema":SCHEMA,"state":if self.model.training_updates>0{"fitted_unaccepted"}else{"uninitialized_unaccepted"},"recognitionAcquired":false,"confidenceCalibrated":false,"confidenceProbabilityCalibrated":false,
             "confidencePolicy":if self.model.spec.confidence_gate.is_some(){"development_selected_rejection"}else{"engineering_margin"},
             "candidateEligible":decision.is_some(),"decisionFeatures":decision,
             "language":self.model.spec.language,"observedFrames":obs.frames,"meanBlankPosterior":obs.mean_blank_posterior,
@@ -491,7 +507,9 @@ impl Stream{
             "retainedLogMass":obs.retained_log_mass,"sequenceLogMargin":margin,"bestHypothesis":text(&best.tokens),
             "sharedSurvivingPrefix":text(&obs.shared_prefix),"finalHypothesis":if refusal.is_none(){Some(text(&best.tokens))}else{None},
             "abstention":refusal,"spans":spans,"spanAuthority":"best surviving acoustic alignment, not gold timing",
-            "alternatives":obs.alternatives.iter().map(|a|json!({"text":text(&a.tokens),"logMass":a.log_mass})).collect::<Vec<_>>()}))
+            "alternatives":obs.alternatives.iter().map(|a|json!({"text":text(&a.tokens),"logMass":a.log_mass})).collect::<Vec<_>>()});
+        if let Some(d)=best_decoded{result["sourceAcousticLexicalDecoding"]=d.evidence;result["acousticLabelUnit"]=json!("source-phonetic-or-grapheme");result["candidateEligible"]=json!(decision.is_some()&&lexical_refusal.is_none());}
+        Ok(result)
     }
 }
 pub fn infer_pcm(model:&Model,pcm:&[i16],chunk:usize)->Result<Value,String>{infer_pcm_endpoint(model,pcm,chunk,false)}
@@ -543,7 +561,7 @@ mod tests{
       let objective=|x:&[Vec<f64>]|-x.iter().zip(&q).map(|(row,w)|{let lp=super::super::prefix_beam::log_probabilities(row).unwrap();lp.iter().zip(w).map(|(l,w)|l*w).sum::<f64>()}).sum::<f64>();
       for t in 0..logits.len(){for k in 0..logits[t].len(){let mut x=logits.clone();x[t][k]+=1e-5;let a=objective(&x);x[t][k]-=2e-5;let b=objective(&x);assert!(((a-b)/2e-5-gradient[t][k]).abs()<1e-6);}}
     }
-    fn spec()->Spec{Spec{language:"en".into(),vocabulary:vec!["".into(),"a".into(),"b".into()],hidden:16,seed:123,beam_width:8,maximum_tokens:64,minimum_sequence_margin:0.1,encoder_profile:EncoderProfile::StaticLeakV1,audio_profile:Profile::Original16k,confidence_gate:None}}
+    fn spec()->Spec{Spec{language:"en".into(),vocabulary:vec!["".into(),"a".into(),"b".into()],hidden:16,seed:123,beam_width:8,maximum_tokens:64,minimum_sequence_margin:0.1,encoder_profile:EncoderProfile::StaticLeakV1,audio_profile:Profile::Original16k,confidence_gate:None,lexical_prior:std::collections::BTreeMap::new()}}
     #[test]fn historical_libri_aliases_cannot_hide_work_or_speaker(){
         let mut e=Evidence{id:"other-recording".into(),source_root:"openslr:12:original".into(),
             source_sha256:"a".repeat(64),pcm_sha256:"b".repeat(64),transcript_sha256:"c".repeat(64),

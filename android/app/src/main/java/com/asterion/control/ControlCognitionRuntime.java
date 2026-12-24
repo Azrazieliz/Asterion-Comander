@@ -112,6 +112,11 @@ public final class ControlCognitionRuntime {
                 if(!Boolean.TRUE.equals(request.opt("sourceCompetenceOwnerAdmitted")))throw new SecurityException("source_competence_requires_exact_owner_admission");
                 JSONObject sourceCheckpoint=execution.checkpoint();sourceCompetence=ControlSourceCompetence.prepare(cognition,request,tasks::task,execution.taskId(),sourceCheckpoint);execution.checkpoint(sourceCheckpoint);
             }
+            ControlSourceSuccession.Admission sourceSuccession=null;
+            if(ControlSourceSuccession.operation(operation)){
+                if(!Boolean.TRUE.equals(request.opt("sourceSuccessionOwnerAdmitted")))throw new SecurityException("source_succession_requires_explicit_owner_component_scope");
+                JSONObject sourceCheckpoint=execution.checkpoint();sourceSuccession=ControlSourceSuccession.prepare(cognition,request,tasks::task,execution.taskId(),sourceCheckpoint);execution.checkpoint(sourceCheckpoint);
+            }
             if(ControlDocumentAcquisition.retained(request)){
                 if(request.has("sourceText"))throw new SecurityException("retained_document_source_must_be_host_loaded");
                 request.put("sourceText",ControlDocumentAcquisition.hydrate(cognition,request));
@@ -187,6 +192,7 @@ public final class ControlCognitionRuntime {
                 operation.equals("ecosystem.invoke")?executePartnerTask(request,execution):execute(request);
             execution.checkCancelled();
             if(sourceCompetence!=null&&!execution.nativeYieldRequested())result=ControlSourceCompetence.publish(cognition,sourceCompetence,tasks::task,result);
+            if(sourceSuccession!=null&&!execution.nativeYieldRequested())result=ControlSourceSuccession.publish(cognition,sourceSuccession,tasks::task,result);
             if(ControlLanguageTrial.retained(request)&&!execution.nativeYieldRequested()){
                 ControlLanguageTrial.validateCurrent(tasks,cognition,request);
                 result.put("candidateTaskId",request.getString("candidateTaskId")).put("candidateRevision",request.getString("candidateRevision"))
@@ -529,6 +535,9 @@ public final class ControlCognitionRuntime {
             request.getJSONObject("entry"),new JSONArray(),fit,checks);
     }
     JSONArray repositoryGroundingBases(String project)throws Exception{return ControlRepositoryAcquisition.groundingBases(tasks,cognition,project);}
+    synchronized JSONObject reviewedNativeCandidateEnvelope(String taskId,String digest,String baseline,JSONArray paths,String hostTaskId)throws Exception{
+        return ControlRepositoryAcquisition.reviewedNativeCandidateEnvelope(tasks,cognition,taskId,digest,baseline,paths,hostTaskId);
+    }
     synchronized String submitAssessedDraftIndex(String assemblyId,String digest)throws Exception{
         JSONObject request=ControlRepositoryAcquisition.draftIndexRequest(tasks,cognition,assemblyId,digest),anchor=tasks.task(assemblyId);
         String id="draft-index:"+sha256(assemblyId+"\n"+digest);
@@ -1104,13 +1113,22 @@ public final class ControlCognitionRuntime {
         JSONObject request=new JSONObject(ownerRequest.toString());ControlSourceCompetence.validateOwnerRequest(request);request.put("sourceCompetenceOwnerAdmitted",true);
         return submit(new JSONObject().put("objective","Retain and use independent source engineering competence").put("request",request),false,false,false,false,true);
     }
+    String submitSourceSuccession(JSONObject ownerRequest)throws Exception{
+        JSONObject request=new JSONObject(ownerRequest.toString());ControlSourceSuccession.validateOwnerRequest(request);request.put("sourceSuccessionOwnerAdmitted",true);
+        return submit(new JSONObject().put("objective","Qualify, invoke or roll back explicitly owner-admitted isolated native source component").put("request",request),false,false,false,false,false,true);
+    }
     private String submit(JSONObject specification,boolean corpusAuthority,boolean repositoryAuthority,boolean trialAuthority,boolean hybridAuthority,boolean sourceCompetenceAuthority)throws Exception{
+        return submit(specification,corpusAuthority,repositoryAuthority,trialAuthority,hybridAuthority,sourceCompetenceAuthority,false);
+    }
+    private String submit(JSONObject specification,boolean corpusAuthority,boolean repositoryAuthority,boolean trialAuthority,boolean hybridAuthority,boolean sourceCompetenceAuthority,boolean sourceSuccessionAuthority)throws Exception{
         JSONObject spec=new JSONObject(specification.toString()),request=spec.getJSONObject("request");normalizeConversation(request);
         validateCognitiveGrants(specification.getJSONObject("request"),request,corpusAuthority);
         String operation=operation(request);requireDurableOperation(operation);
         if(ControlHybridWork.OPERATION.equals(operation)!=hybridAuthority)throw new SecurityException("hybrid_work_requires_exact_owner_admission");
         if(ControlSourceCompetence.operation(operation)!=sourceCompetenceAuthority||(!sourceCompetenceAuthority&&request.has("sourceCompetenceOwnerAdmitted")))throw new SecurityException("source_competence_requires_exact_owner_admission");
         if(sourceCompetenceAuthority){if(!Boolean.TRUE.equals(request.opt("sourceCompetenceOwnerAdmitted")))throw new SecurityException("source_competence_owner_admission_changed");ControlSourceCompetence.validateOwnerRequest(request);}
+        if(ControlSourceSuccession.operation(operation)!=sourceSuccessionAuthority||(!sourceSuccessionAuthority&&request.has("sourceSuccessionOwnerAdmitted")))throw new SecurityException("source_succession_requires_exact_owner_admission");
+        if(sourceSuccessionAuthority){if(!Boolean.TRUE.equals(request.opt("sourceSuccessionOwnerAdmitted")))throw new SecurityException("source_succession_owner_admission_changed");ControlSourceSuccession.validateOwnerRequest(request);}
         if(ControlCorpusAcquisition.retained(request)){
             if(!corpusAuthority||request.has("documents"))throw new SecurityException("retained_corpus_requires_owner_admission");
             ControlCorpusAcquisition.validateCurrent(cognition,request);
@@ -1158,6 +1176,7 @@ public final class ControlCognitionRuntime {
             JSONArray resources=spec.optJSONArray("resources");if(resources==null)resources=new JSONArray();
             resources.put("control:conversation:"+sha256(request.getString("conversation_id")));spec.put("resources",resources);}
         if(sourceCompetenceAuthority){JSONArray resources=spec.optJSONArray("resources");if(resources==null)resources=new JSONArray();resources.put("control:source-competence:"+sha256(request.getString("project")));spec.put("resources",resources);}
+        if(sourceSuccessionAuthority){JSONArray resources=spec.optJSONArray("resources");if(resources==null)resources=new JSONArray();resources.put("control:source-succession:"+sha256(request.getString("project")+"\n"+request.getString("componentId")));spec.put("resources",resources);}
         if(operation.startsWith("evolution.")||operation.equals("competence.construct")){
             JSONArray resources=spec.optJSONArray("resources");if(resources==null)resources=new JSONArray();
             resources.put("control:evolution:"+skillWorkspace(request).getCanonicalPath());spec.put("resources",resources);}
@@ -1362,6 +1381,7 @@ public final class ControlCognitionRuntime {
         JSONObject request=new JSONObject(untrusted.toString());normalizeConversation(request);String operation=operation(request);
         if(ControlHybridWork.OPERATION.equals(operation))throw new SecurityException("hybrid_work_requires_durable_owner_admission");
         if(ControlSourceCompetence.operation(operation))throw new SecurityException("source_competence_requires_owner_admitted_durable_work");
+        if(ControlSourceSuccession.operation(operation))throw new SecurityException("source_succession_requires_owner_admitted_durable_work");
         if(ControlCorpusAcquisition.retained(request))throw new SecurityException("retained_corpus_requires_owner_admitted_work");
         if(ControlRepositoryAcquisition.retained(request))throw new SecurityException("retained_repository_requires_owner_admitted_work");
         if(ControlLanguageTrial.retained(request))throw new SecurityException("retained_language_trial_requires_owner_admitted_work");

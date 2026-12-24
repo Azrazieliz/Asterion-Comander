@@ -353,3 +353,7 @@ pub fn attach_semantic_space(model:&mut StructureModel,space:semantic::SemanticS
 /// Adds a separately source-trained spelling segmenter while retaining the
 /// original parser parameters and their previous exact revision.
 pub fn attach_source_segmentation(model:&mut StructureModel,profile:Value,receipt:Value)->Result<()> {validate(model)?;if profile["schema"]!="asterion.control.source-spelling-segmentation/1"||profile["forms"].as_object().is_none(){return Err("E_MODEL: source segmentation shape".into());}model.training["segmentationPredecessorRevision"]=json!(model.revision);model.training["sourceSegmentation"]=profile;model.training["sourceSegmentationReceipt"]=receipt;model.revision=model_identity(model)?;Ok(())}
+
+pub mod narrative_lexical_plan;
+pub mod narrative_surface;
+pub mod narrative_story;
