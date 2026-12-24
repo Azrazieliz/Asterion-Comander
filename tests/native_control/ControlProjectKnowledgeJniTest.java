@@ -360,6 +360,20 @@ public final class ControlProjectKnowledgeJniTest{
         if(implicit)check(candidate.getJSONObject("contract").getJSONObject("inferredOptimalDependencyBounds").length()==1,"Original Chat did not derive the missing optimal dependency operator");
         String output=System.getenv("CONTROL_JNI_ORIGINAL_CHAT_CONSTRUCTION_OUTPUT");if(output!=null)Files.writeString(java.nio.file.Path.of(output),new JSONObject().put("mechanisms",new JSONArray().put(candidate)).toString());
     }
+    private static void verifyInferredResourceChat(ControlCognitionRuntime runtime,String project)throws Exception{
+        String id="ordinary-inferred-resource-application";
+        String objective="Build a media cache application that retrieves resources from multiple HTTP URLs and saves them to local files. Run resources concurrently in the background. Preserve a durable resource queue and event history across restart. Allow retry after failure and cancel waiting or in-progress resources.";
+        JSONObject request=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project).put("language","en").put("objectiveId",id).put("requestId",id).put("conversation_id","ordinary-inferred-resource-chat").put("text",objective);
+        JSONObject result=runtime.converse(request,()->false);JSONObject answers=result.getJSONObject("answers");
+        check("original-native-source-constructed".equals(answers.opt("status")),"Original high-level resource objective did not enter ordinary native Chat construction: "+answers.opt("status")+" / "+result.opt("blocker"));
+        JSONObject candidate=answers.getJSONObject("candidate"),contract=candidate.getJSONObject("contract"),app=candidate.getJSONObject("interfaceCandidate").getJSONObject("androidCandidate");
+        check("native-lifecycle-source-proposed".equals(candidate.opt("state"))&&objective.equals(candidate.opt("originalObjective"))&&"inferred-typed-effect-lifecycle".equals(contract.opt("graphDerivation"))&&!candidate.getJSONObject("provenance").getBoolean("originalGraphDerivedFromExplicitOwnerClauses"),"Native Chat did not derive its own resource lifecycle graph");
+        check(candidate.getJSONArray("generatedFiles").length()==5&&app.getJSONArray("generatedFiles").length()==9&&candidate.getString("mechanismDigest").equals(app.getString("originalMechanismDigest")),"Ordinary Chat did not retain connected original Android source");
+        check(!candidate.getBoolean("externalEffectsAuthorized")&&!candidate.getBoolean("publicationAuthorized")&&!app.getBoolean("externalEffectsAuthorized")&&!result.getBoolean("objectiveComplete"),"Original proposed source exceeded actual authorization or qualification");
+        check(ControlCognitivePresentation.interaction(result).text().contains("Android workspace source files"),"Actual Chat source result was not presented as Android workspace source");
+        JSONObject task=tasks(runtime).task(id);check(ControlNativeCognition.OPERATION.equals(task.getJSONObject("request").opt("operation")),"A different special Work mode was substituted for ordinary Chat");
+        String output=System.getenv("CONTROL_JNI_INFERRED_RESOURCE_CHAT_OUTPUT");if(output!=null)Files.writeString(java.nio.file.Path.of(output),new JSONObject().put("mechanisms",new JSONArray().put(candidate)).put("interfaces",new JSONArray().put(app)).toString());
+    }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual Rust JNI library unavailable");
         Security.addProvider(new ControlRuntimeNativeJniTest.TestProvider());
@@ -401,6 +415,7 @@ public final class ControlProjectKnowledgeJniTest{
             check(!"paraphrase-goal-confirmation".equals(revoked.optJSONObject("answers")==null?"":revoked.getJSONObject("answers").optString("status")),"Deleted original owner evidence left learned candidate serving");
             System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","ordinary retained conversation feedback, independent native candidate assessment, scoped goal confirmation and source revocation"));return;
         }
+        if("1".equals(System.getenv("CONTROL_JNI_INFERRED_RESOURCE_CHAT_ONLY"))){verifyInferredResourceChat(runtime,project);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","ordinary high-level resource application objective to inferred graph and connected Android source"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_ORIGINAL_CHAT_CONSTRUCTION_ONLY"))){verifyOriginalChatConstruction(runtime,project);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","ordinary retained Chat native original software construction"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_ROUTED_VISUAL_ONLY"))){verifyRoutedVisual(runtime,project);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","source-measured routed visual connectors and large supplied diagram"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_VISUAL_ONLY"))){verifyVisualRecognition(runtime,project);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","actual generated raster reading and compact image source evidence").put("generalVisualQualified",false));return;}

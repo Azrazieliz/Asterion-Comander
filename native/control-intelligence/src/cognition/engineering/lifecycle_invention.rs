@@ -339,7 +339,7 @@ fn input_pin(q:&Value)->Result<String,String>{digest("control.lifecycle.original
 fn suspended(state:&Value,blocker:Value)->Result<Value,String>{Ok(json!({"schema":"asterion.control.lifecycle-invention/1","state":"suspended","complete":false,"objectiveComplete":false,
  "checkpoint":{"state":state,"digest":digest("control.lifecycle.invention-cursor",state)?},"blocker":blocker,"progress":{"case":state["at"],"total":state["cases"].as_array().map_or(0,Vec::len)},"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
 fn file(path:&str,source:String,language:&str)->Value{json!({"path":path,"source":source,"sha256":asterion_store::persistence::hash(source.as_bytes()),"language":language})}
-fn finish(state:&Value,memory:u64,held:u64)->Result<Value,String>{
+fn finish(state:&Value,memory:u64,held:u64,cancel:&AtomicBool)->Result<Value,String>{
  let contract=&state["contract"];let program=&state["program"];let fingerprint=digest("control.lifecycle.generated-source",&json!({"contract":contract,"program":program}))?;
  let suffix=&fingerprint[..12];let class=format!("Lifecycle{suffix}");let worker=format!("LifecycleWorker{suffix}");
  let (expression,prelude)=super::python_backend::compile("",&json!({"parameters":["problem"]}),program)?;
@@ -359,10 +359,21 @@ fn finish(state:&Value,memory:u64,held:u64)->Result<Value,String>{
   files.push(file("resource_pipeline.py",lower(super::resource_pipeline_sources::PY,true),"python-effects"));
   files.push(file(&format!("{pipeline}.java"),lower(super::resource_pipeline_sources::JAVA,false),"java-effects"));
  }
- let result=json!({"schema":"asterion.control.lifecycle-invention/1","state":"native-lifecycle-source-proposed","complete":true,"objectiveComplete":false,
+ let mut result=json!({"schema":"asterion.control.lifecycle-invention/1","state":"native-lifecycle-source-proposed","complete":true,"objectiveComplete":false,
  "originalObjective":state["objective"],"sourceRoot":state["sourceRoot"],"contract":contract,"program":program,"mechanismDigest":fingerprint,"generatedFiles":files,
  "prospectiveEvaluation":state["cases"],"nativeProspectiveAssessment":state["receipts"],"provenance":{"originalGraphDerivedFromExplicitOwnerClauses":contract["graphDerivation"]!="inferred-typed-effect-lifecycle","graphDerivedFromOriginalEffectAndExecutionRequirements":contract["graphDerivation"]=="inferred-typed-effect-lifecycle","genericStateGraphCompilerManuallyImplemented":true,"generatedStateMachineNewSource":true,"genericAsyncDurableWorkerLoweringManuallyImplemented":true,"workerArchitectureDerivedFromOriginalObjective":contract["executionArchitecture"]["persistent"]==true&&contract["executionArchitecture"]["mode"]=="durable-serial-event-worker","effectPipelineDerivedFromOriginalObjective":contract["effectPipeline"].is_object(),"genericTransportAndAtomicSinkLoweringManuallyImplemented":contract["effectPipeline"].is_object(),"predefinedApplicationFrameworkUsed":false,"hostExecutionObserved":false,"androidDeviceExecuted":false},
  "originalSnapshotModified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"generalEngineeringQualified":false});
+ let base=resident_bytes(&result)?.saturating_mul(2);
+ if base>memory{return suspended(state,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(base)}));}
+ if contract["graphDerivation"]=="inferred-typed-effect-lifecycle"{
+  let Some(available)=memory.checked_sub(base).filter(|v|*v>0)else{return suspended(state,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(base).saturating_add(1)}));};
+  let interface=super::lifecycle_interface::plan(&result,available,cancel)?;
+  if interface["state"]=="suspended"{
+   let mut blocker=interface["blocker"].clone();super::include_parent_memory(&mut blocker,held.saturating_add(base));return suspended(state,blocker);
+  }
+  if interface["state"]!="native-lifecycle-interface-source-proposed"||interface["originalMechanismDigest"]!=result["mechanismDigest"]||interface["externalEffectsAuthorized"]!=false{return Err("E_INVARIANT: inferred resource Android source projection changed".into());}
+  result["interfaceCandidate"]=json!({"androidCandidate":interface,"generatedFromInferredLifecycle":true,"externalEffectsAuthorized":false});
+ }
  let need=resident_bytes(&result)?.saturating_mul(2);if need>memory{return suspended(state,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(need)}));}Ok(result)
 }
 pub(super) fn invent(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
@@ -373,7 +384,7 @@ pub(super) fn invent(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  if cancel.load(Ordering::Acquire){return suspended(&state,json!({"kind":"interrupted"}));}
  let held=resident_bytes(q)?.saturating_mul(2).saturating_add(resident_bytes(&state)?.saturating_mul(2));let Some(remaining)=memory.checked_sub(held).filter(|v|*v>0)else{return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)}));};
  let at=state["at"].as_u64().unwrap_or(0)as usize;
- let Some(case)=state["cases"].get(at).cloned()else{return finish(&state,remaining,held);};
+ let Some(case)=state["cases"].get(at).cloned()else{return finish(&state,remaining,held,cancel);};
  if state["vm"].is_null(){state["vm"]=crate::cognition::continuation::start(&state["program"],&json!({"problem":case["input"]}))?;return suspended(&state,Value::Null);}
  let mut grant=q.get("grant").cloned().unwrap_or_else(||json!({}));grant["memoryBytes"]=json!(remaining);
  let result=crate::cognition::continuation::resume(&state["vm"],&grant,cancel)?;

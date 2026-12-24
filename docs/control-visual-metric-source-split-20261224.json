@@ -1,0 +1,143 @@
+{
+  "classIds": [
+    "/m/014y4n",
+    "/m/017ftj",
+    "/m/0199g",
+    "/m/01b638",
+    "/m/01bl7v",
+    "/m/01mzpv",
+    "/m/01y9k5",
+    "/m/025rp__",
+    "/m/026t6",
+    "/m/02_n6y",
+    "/m/02fq_6",
+    "/m/02p3w7d",
+    "/m/02p5f1q",
+    "/m/02vqfm",
+    "/m/02wbtzl",
+    "/m/0342h",
+    "/m/03bt1vf",
+    "/m/03fp41",
+    "/m/03m3pdh",
+    "/m/03nfch",
+    "/m/03p3bw",
+    "/m/03ssj5",
+    "/m/04bcr3",
+    "/m/04dr76w",
+    "/m/04yx4",
+    "/m/05r5c",
+    "/m/05r655",
+    "/m/06k2mb",
+    "/m/078n6m",
+    "/m/07clx",
+    "/m/07fbm7",
+    "/m/07gql",
+    "/m/07y_7",
+    "/m/080hkjn",
+    "/m/09tvcd",
+    "/m/0bt9lr",
+    "/m/0fm3zh",
+    "/m/0jyfg",
+    "/m/0k4j",
+    "/m/0qmmr"
+  ],
+  "externalModel": false,
+  "heldLabelsNotUsedForFitOrSelection": true,
+  "originalBaselineHeadSha256": "492e9c864c0147829310c944ebcac6d7151fabdbd70e6710a1617d3368ca7080",
+  "originalFitAnnotationSha256": {
+    "class-descriptions-boxable.csv": "1839e0e7e84130ae281f7f67413768601b031581c0c42e7fc17527b8e2a99aa9",
+    "validation-annotations-vrd.csv": "347d92ab753b4975f274732914e3fcd645942437dee496c2174f93dde570b82f",
+    "validation-images-with-rotation.csv": "ed93a0e121fe345effdfc7359b848dbc64a1ff6778c8c73563157cb500b33a17"
+  },
+  "originalFitMetadataSha256": "b1bab044a352dca7e7a7e1fe9536656112780d4c13ef0a0ce1446f2b4ebf70b9",
+  "originalFitRasterBytesSha256": "e726edb140ff06725cf93864fe9c7b656e771feb5bdefa815a0b6e0028deb178",
+  "originalHeldAnnotationSha256": {
+    "test-annotations-vrd.csv": "418a1e22a6da1fd2fdcffb53cb92fdc796cc41d7ca0c3311cfd298f1639c9ef6",
+    "test-images-with-rotation.csv": "de55c6b8cbda32a79f4a20f28572d54e9c49d527a4006725675764074a51a36d"
+  },
+  "originalHeldCropMetadataSha256": "9831a9e088e1a1d9d6eaae435553b5d729a0acd9328f2b9d3a6f7e801c7a95fa",
+  "originalHeldGraphMetadataSha256": "08712ff0fcf6b16f93ddd15ac4151e2fa0dbad72857884a5cf8c54b57cc9b4b1",
+  "originalHeldRasterBytesSha256": "13ef19bc31f7dd767b8df2f7cb40131c6f3923dcb24287dda0d330baa068832d",
+  "partitions": {
+    "fit": {
+      "imageGroups": 1621,
+      "rows": 2909,
+      "sha256": "338e19544a1ff92ab2753d72c00632dc42dd59953e2e188296aead404aa1e99e"
+    },
+    "held": {
+      "imageGroups": 417,
+      "rows": 1492,
+      "sha256": "05658c074f81efd094d2f0a27498af3644feaaf59634491f4baeb5a75dde7abc"
+    },
+    "selection": {
+      "imageGroups": 388,
+      "rows": 677,
+      "sha256": "95978cdf3ada4303ab5a57a1bfbb8c0201be928b2e9e77d15ee4e2da15466ec2"
+    }
+  },
+  "previousHeldPhotosAssessedForDifferentRegionGraphRanking": true,
+  "profileGrid": [
+    {
+      "localWeight": 0.0,
+      "prototypes": 1
+    },
+    {
+      "localWeight": 0.25,
+      "prototypes": 1
+    },
+    {
+      "localWeight": 0.5,
+      "prototypes": 1
+    },
+    {
+      "localWeight": 0.75,
+      "prototypes": 1
+    },
+    {
+      "localWeight": 1.0,
+      "prototypes": 1
+    },
+    {
+      "localWeight": 0.0,
+      "prototypes": 4
+    },
+    {
+      "localWeight": 0.25,
+      "prototypes": 4
+    },
+    {
+      "localWeight": 0.5,
+      "prototypes": 4
+    },
+    {
+      "localWeight": 0.75,
+      "prototypes": 4
+    },
+    {
+      "localWeight": 1.0,
+      "prototypes": 4
+    },
+    {
+      "localWeight": 0.0,
+      "prototypes": 8
+    },
+    {
+      "localWeight": 0.25,
+      "prototypes": 8
+    },
+    {
+      "localWeight": 0.5,
+      "prototypes": 8
+    },
+    {
+      "localWeight": 0.75,
+      "prototypes": 8
+    },
+    {
+      "localWeight": 1.0,
+      "prototypes": 8
+    }
+  ],
+  "schema": "asterion.control.visual-metric-source-split/1",
+  "sourceImageGroupsDisjoint": true
+}

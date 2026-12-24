@@ -1,0 +1,430 @@
+{
+  "actualHeldEvidenceSha256": "79f0c86cada418d17fa2202df661bcd7a3b4e878761368e90ac3ce3e7303658b",
+  "actualNativeHeld": {
+    "actualImageGroups": 417,
+    "actualOriginalCropRows": 1492,
+    "allEnrolledClassesScored": 40,
+    "baseline": {
+      "macroTop1": 0.2078722990335024,
+      "representedClasses": 25,
+      "rows": 1492,
+      "top1": 317,
+      "top10": 1176,
+      "top3": 662,
+      "top5": 879
+    },
+    "candidateActivated": false,
+    "externalModel": false,
+    "generalVisualQualified": false,
+    "heldParametersUpdated": false,
+    "objectDetectionEstablished": false,
+    "profiles": [
+      {
+        "localWeight": 0.75,
+        "macroTop1": 0.26812186878503436,
+        "prototypes": 8,
+        "representedClasses": 25,
+        "rows": 1492,
+        "top1": 432,
+        "top10": 1280,
+        "top3": 876,
+        "top5": 1077
+      }
+    ],
+    "schema": "asterion.control.original-photo-metric-assessment/1",
+    "state": "assessed"
+  },
+  "candidateActivated": false,
+  "externalModel": false,
+  "generalVisualQualified": false,
+  "manifest": {
+    "classIds": [
+      "/m/014y4n",
+      "/m/017ftj",
+      "/m/0199g",
+      "/m/01b638",
+      "/m/01bl7v",
+      "/m/01mzpv",
+      "/m/01y9k5",
+      "/m/025rp__",
+      "/m/026t6",
+      "/m/02_n6y",
+      "/m/02fq_6",
+      "/m/02p3w7d",
+      "/m/02p5f1q",
+      "/m/02vqfm",
+      "/m/02wbtzl",
+      "/m/0342h",
+      "/m/03bt1vf",
+      "/m/03fp41",
+      "/m/03m3pdh",
+      "/m/03nfch",
+      "/m/03p3bw",
+      "/m/03ssj5",
+      "/m/04bcr3",
+      "/m/04dr76w",
+      "/m/04yx4",
+      "/m/05r5c",
+      "/m/05r655",
+      "/m/06k2mb",
+      "/m/078n6m",
+      "/m/07clx",
+      "/m/07fbm7",
+      "/m/07gql",
+      "/m/07y_7",
+      "/m/080hkjn",
+      "/m/09tvcd",
+      "/m/0bt9lr",
+      "/m/0fm3zh",
+      "/m/0jyfg",
+      "/m/0k4j",
+      "/m/0qmmr"
+    ],
+    "externalModel": false,
+    "heldLabelsNotUsedForFitOrSelection": true,
+    "originalBaselineHeadSha256": "492e9c864c0147829310c944ebcac6d7151fabdbd70e6710a1617d3368ca7080",
+    "originalFitAnnotationSha256": {
+      "class-descriptions-boxable.csv": "1839e0e7e84130ae281f7f67413768601b031581c0c42e7fc17527b8e2a99aa9",
+      "validation-annotations-vrd.csv": "347d92ab753b4975f274732914e3fcd645942437dee496c2174f93dde570b82f",
+      "validation-images-with-rotation.csv": "ed93a0e121fe345effdfc7359b848dbc64a1ff6778c8c73563157cb500b33a17"
+    },
+    "originalFitMetadataSha256": "b1bab044a352dca7e7a7e1fe9536656112780d4c13ef0a0ce1446f2b4ebf70b9",
+    "originalFitRasterBytesSha256": "e726edb140ff06725cf93864fe9c7b656e771feb5bdefa815a0b6e0028deb178",
+    "originalHeldAnnotationSha256": {
+      "test-annotations-vrd.csv": "418a1e22a6da1fd2fdcffb53cb92fdc796cc41d7ca0c3311cfd298f1639c9ef6",
+      "test-images-with-rotation.csv": "de55c6b8cbda32a79f4a20f28572d54e9c49d527a4006725675764074a51a36d"
+    },
+    "originalHeldCropMetadataSha256": "9831a9e088e1a1d9d6eaae435553b5d729a0acd9328f2b9d3a6f7e801c7a95fa",
+    "originalHeldGraphMetadataSha256": "08712ff0fcf6b16f93ddd15ac4151e2fa0dbad72857884a5cf8c54b57cc9b4b1",
+    "originalHeldRasterBytesSha256": "13ef19bc31f7dd767b8df2f7cb40131c6f3923dcb24287dda0d330baa068832d",
+    "partitions": {
+      "fit": {
+        "imageGroups": 1621,
+        "rows": 2909,
+        "sha256": "338e19544a1ff92ab2753d72c00632dc42dd59953e2e188296aead404aa1e99e"
+      },
+      "held": {
+        "imageGroups": 417,
+        "rows": 1492,
+        "sha256": "05658c074f81efd094d2f0a27498af3644feaaf59634491f4baeb5a75dde7abc"
+      },
+      "selection": {
+        "imageGroups": 388,
+        "rows": 677,
+        "sha256": "95978cdf3ada4303ab5a57a1bfbb8c0201be928b2e9e77d15ee4e2da15466ec2"
+      }
+    },
+    "previousHeldPhotosAssessedForDifferentRegionGraphRanking": true,
+    "profileGrid": [
+      {
+        "localWeight": 0.0,
+        "prototypes": 1
+      },
+      {
+        "localWeight": 0.25,
+        "prototypes": 1
+      },
+      {
+        "localWeight": 0.5,
+        "prototypes": 1
+      },
+      {
+        "localWeight": 0.75,
+        "prototypes": 1
+      },
+      {
+        "localWeight": 1.0,
+        "prototypes": 1
+      },
+      {
+        "localWeight": 0.0,
+        "prototypes": 4
+      },
+      {
+        "localWeight": 0.25,
+        "prototypes": 4
+      },
+      {
+        "localWeight": 0.5,
+        "prototypes": 4
+      },
+      {
+        "localWeight": 0.75,
+        "prototypes": 4
+      },
+      {
+        "localWeight": 1.0,
+        "prototypes": 4
+      },
+      {
+        "localWeight": 0.0,
+        "prototypes": 8
+      },
+      {
+        "localWeight": 0.25,
+        "prototypes": 8
+      },
+      {
+        "localWeight": 0.5,
+        "prototypes": 8
+      },
+      {
+        "localWeight": 0.75,
+        "prototypes": 8
+      },
+      {
+        "localWeight": 1.0,
+        "prototypes": 8
+      }
+    ],
+    "schema": "asterion.control.visual-metric-source-split/1",
+    "sourceImageGroupsDisjoint": true
+  },
+  "objectDetectionEstablished": false,
+  "schema": "asterion.control.visual-metric-held-assessment/1",
+  "selectionFrozen": {
+    "heldParametersUpdated": false,
+    "modelDigest": "e13ce99028114092d1f4a41bdbd96e9a9cde0de460bc04c703d8dacb8fcdc339",
+    "modelSha256": "46f333f2aca95955c5fddfbc7db2cb469aed3af1fb30f5e4b9b3b3adb760c0e4",
+    "selectedProfile": {
+      "localWeight": 0.75,
+      "prototypes": 8
+    },
+    "selectionCriteria": "macro top1, total top1, top5, smaller prototype count, smaller local feature weight",
+    "selectionSha256": "f9bb63c481be05db0cb193f7631605e5f5c647fc01d6264c236bd638518a8c56"
+  },
+  "testedSourceRevision": "89292dcd4a1803929d1b22dd0ff6752ce6b90a66",
+  "testedSourceTree": "e1fb3996a0bee1a455e40b2e3aab63277e21cec6",
+  "actualNativeIdentity": true,
+  "actualKernelSha256": "bc715bf808175494e3a32ad334eb24a314cd066f9eaadccd6e3c0509f4b255ea",
+  "actualJniLibrarySha256": "25c855e2dd4add114a7de9e41bc057685db915e5777d970aebfa9bc71cfdf98b",
+  "actualIdentityEvidenceSha256": "7d62f4b97f61dba948f7387990a38f4b026fd2b0729303bb89aec7c643d79ff9",
+  "actualNativeFocusedTestsPassed": 2,
+  "actualNativeDescriptorCounts": {
+    "fit": 2909,
+    "selection": 677,
+    "held": 1492,
+    "pooledWidth": 288,
+    "localWidth": 452
+  },
+  "actualNativeFitSummary": {
+    "candidateActivated": false,
+    "candidatePrototypeCounts": [
+      1,
+      4,
+      8
+    ],
+    "classCount": 40,
+    "externalModel": false,
+    "fitImageGroups": 1621,
+    "fitRows": 2909,
+    "generalVisualQualified": false,
+    "modelDigest": "e13ce99028114092d1f4a41bdbd96e9a9cde0de460bc04c703d8dacb8fcdc339",
+    "schema": "asterion.control.original-photo-metric-fit/1",
+    "state": "fit-complete"
+  },
+  "actualNativeSelection": {
+    "actualImageGroups": 388,
+    "actualOriginalCropRows": 677,
+    "allEnrolledClassesScored": 40,
+    "baseline": {
+      "macroTop1": 0.20568427369414213,
+      "representedClasses": 40,
+      "rows": 677,
+      "top1": 142,
+      "top10": 517,
+      "top3": 300,
+      "top5": 376
+    },
+    "candidateActivated": false,
+    "externalModel": false,
+    "generalVisualQualified": false,
+    "heldParametersUpdated": false,
+    "objectDetectionEstablished": false,
+    "profiles": [
+      {
+        "localWeight": 0.0,
+        "macroTop1": 0.1926343849863586,
+        "prototypes": 1,
+        "representedClasses": 40,
+        "rows": 677,
+        "top1": 121,
+        "top10": 462,
+        "top3": 265,
+        "top5": 352
+      },
+      {
+        "localWeight": 0.25,
+        "macroTop1": 0.22586124219347906,
+        "prototypes": 1,
+        "representedClasses": 40,
+        "rows": 677,
+        "top1": 158,
+        "top10": 495,
+        "top3": 302,
+        "top5": 379
+      },
+      {
+        "localWeight": 0.5,
+        "macroTop1": 0.2229404349305665,
+        "prototypes": 1,
+        "representedClasses": 40,
+        "rows": 677,
+        "top1": 153,
+        "top10": 479,
+        "top3": 290,
+        "top5": 369
+      },
+      {
+        "localWeight": 0.75,
+        "macroTop1": 0.2159047969574285,
+        "prototypes": 1,
+        "representedClasses": 40,
+        "rows": 677,
+        "top1": 138,
+        "top10": 466,
+        "top3": 278,
+        "top5": 351
+      },
+      {
+        "localWeight": 1.0,
+        "macroTop1": 0.1945562149838466,
+        "prototypes": 1,
+        "representedClasses": 40,
+        "rows": 677,
+        "top1": 123,
+        "top10": 460,
+        "top3": 266,
+        "top5": 336
+      },
+      {
+        "localWeight": 0.0,
+        "macroTop1": 0.13821438612557035,
+        "prototypes": 4,
+        "representedClasses": 40,
+        "rows": 677,
+        "top1": 103,
+        "top10": 448,
+        "top3": 211,
+        "top5": 308
+      },
+      {
+        "localWeight": 0.25,
+        "macroTop1": 0.18586005734032052,
+        "prototypes": 4,
+        "representedClasses": 40,
+        "rows": 677,
+        "top1": 138,
+        "top10": 522,
+        "top3": 292,
+        "top5": 385
+      },
+      {
+        "localWeight": 0.5,
+        "macroTop1": 0.21323460165565433,
+        "prototypes": 4,
+        "representedClasses": 40,
+        "rows": 677,
+        "top1": 153,
+        "top10": 519,
+        "top3": 310,
+        "top5": 407
+      },
+      {
+        "localWeight": 0.75,
+        "macroTop1": 0.221999621358174,
+        "prototypes": 4,
+        "representedClasses": 40,
+        "rows": 677,
+        "top1": 159,
+        "top10": 506,
+        "top3": 305,
+        "top5": 398
+      },
+      {
+        "localWeight": 1.0,
+        "macroTop1": 0.23228920567736355,
+        "prototypes": 4,
+        "representedClasses": 40,
+        "rows": 677,
+        "top1": 155,
+        "top10": 495,
+        "top3": 302,
+        "top5": 378
+      },
+      {
+        "localWeight": 0.0,
+        "macroTop1": 0.13928394522144522,
+        "prototypes": 8,
+        "representedClasses": 40,
+        "rows": 677,
+        "top1": 102,
+        "top10": 463,
+        "top3": 242,
+        "top5": 331
+      },
+      {
+        "localWeight": 0.25,
+        "macroTop1": 0.22034374616611455,
+        "prototypes": 8,
+        "representedClasses": 40,
+        "rows": 677,
+        "top1": 157,
+        "top10": 532,
+        "top3": 314,
+        "top5": 405
+      },
+      {
+        "localWeight": 0.5,
+        "macroTop1": 0.23094827686932948,
+        "prototypes": 8,
+        "representedClasses": 40,
+        "rows": 677,
+        "top1": 173,
+        "top10": 550,
+        "top3": 354,
+        "top5": 440
+      },
+      {
+        "localWeight": 0.75,
+        "macroTop1": 0.23469179030034287,
+        "prototypes": 8,
+        "representedClasses": 40,
+        "rows": 677,
+        "top1": 182,
+        "top10": 561,
+        "top3": 355,
+        "top5": 450
+      },
+      {
+        "localWeight": 1.0,
+        "macroTop1": 0.21497123307978572,
+        "prototypes": 8,
+        "representedClasses": 40,
+        "rows": 677,
+        "top1": 166,
+        "top10": 545,
+        "top3": 336,
+        "top5": 437
+      }
+    ],
+    "schema": "asterion.control.original-photo-metric-assessment/1",
+    "state": "assessed"
+  },
+  "physicalMemoryGrantRenewed": {
+    "firstGrantBytes": 805306368,
+    "nativeMeasuredRequiredBytes": 1091401801,
+    "renewedGrantBytes": 1610612736
+  },
+  "developmentAuthored": [
+    "Generic local gradient orientation and spatial color descriptor",
+    "Native class prototype mixture fitting and exact model serialization",
+    "Frozen source-group disjoint fit/selection/held and same-source native baseline comparison"
+  ],
+  "controlDerived": [
+    "Original-pixel descriptors and source-fitted visual prototypes for all 40 enrolled classes",
+    "Native selected eight-prototype, local-weight 0.75 profile from independent source selection"
+  ],
+  "interpretation": "Actual held crop recognition improves substantially against the same source classifier, but 432/1492 top-one remains insufficient for reliable object detection or scene meaning. Candidate not activated as confirmed visual knowledge.",
+  "runtimeActivated": false
+}

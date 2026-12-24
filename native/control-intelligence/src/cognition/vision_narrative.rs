@@ -305,6 +305,14 @@ fn selected_region(rgb:&[u8],memory:u64,c:&AtomicBool,profile:&str)->Result<(&'s
  for (i,&v) in x.iter().enumerate(){check(c)?;for (j,s) in scores.iter_mut().enumerate(){*s+=v*head.weights[i*k+j];}}
  Ok((head,scores))
 }
+// Reuse the exact original encoder and head while acquiring a second native
+// representation from the same raw crop. The old model remains unchanged.
+pub(super) fn metric_region_source(rgb:&[u8],memory:u64,c:&AtomicBool)->Result<(Vec<f32>,Vec<f32>,Vec<String>,Value),String>{
+ let m=model(memory)?;let pool=raster_pooled(rgb,m,c)?;let expanded=expanded_model("expanded-relation-pooled",memory,m)?;
+ let head=&expanded.head;let n=expanded.feature_width;let k=head.ids.len();let mut scores=head.weights[n*k..].to_vec();
+ for (i,&v)in pool.iter().enumerate(){check(c)?;for (j,s) in scores.iter_mut().enumerate(){*s+=v*head.weights[i*k+j];}}
+ Ok((pool,scores,head.ids.clone(),head.assessment["weightsSha256"].clone()))
+}
 pub(crate) fn region_evidence(rgb:&[u8],memory:u64,c:&AtomicBool,profile:&str)->Result<(Vec<(String,String,f64)>,Value),String>{
  let (head,logits)=selected_region(rgb,memory,c,profile)?;
  let max=logits.iter().copied().fold(f32::NEG_INFINITY,f32::max)as f64;

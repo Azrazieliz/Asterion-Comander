@@ -1389,5 +1389,20 @@
     "Supported durable concurrent HTTP-to-local-file resource application family only.",
     "App-specific screen visual composition, real Android device execution, broad networking, partial-byte resume and unrestricted product invention not qualified.",
     "Generic resource workspace and transport machinery is reused, not independently invented from scratch for each task."
-  ]
+  ],
+  "actualOrdinaryChatConnectedAndroidSource": {
+    "testedSourceRevision": "89292dcd4a1803929d1b22dd0ff6752ce6b90a66",
+    "actualNativeKernel": true,
+    "androidDeviceExecuted": false,
+    "sourceFilesUnchanged": true,
+    "checks": 7,
+    "actualEvidenceSha256": "8c37e678ae8674235c2f734f4bc33b6d6cc9f72c27ca85fe97ed659c8a29aefd",
+    "actualWorkEvidenceSha256": "9850cff24604a7eb006fc362559fc758b55755ea54bccbb49c361f0c6b925c07",
+    "nativeMechanismFileCount": 5,
+    "nativeAndroidSourceFileCount": 9,
+    "originalObjective": "Build a media cache application that retrieves resources from multiple HTTP URLs and saves them to local files. Run resources concurrently in the background. Preserve a durable resource queue and event history across restart. Allow retry after failure and cancel waiting or in-progress resources.",
+    "ordinaryChatNotSpecialWorkMode": true,
+    "worldEffectsAuthorized": false,
+    "publicationAuthorized": false
+  }
 }
