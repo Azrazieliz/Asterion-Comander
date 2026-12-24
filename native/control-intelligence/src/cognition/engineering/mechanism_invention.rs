@@ -250,6 +250,7 @@ fn source_result(state:&Value,memory:u64,held:u64)->Result<Value,String>{
  let required=resident_bytes(&result)?.saturating_mul(2);if required>memory{return suspended(state,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(required)}));}Ok(result)
 }
 pub(super) fn invent(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ if q["operation"]=="cognition.engineering.mechanism.invent"&&super::replica_invention::recognizes(q)?{return super::replica_invention::invent(q,cancel);}
  if q["operation"]=="cognition.engineering.mechanism.invent"&&super::index_invention::recognizes(q)?{return super::index_invention::invent(q,cancel);}
  if q["operation"]=="cognition.engineering.mechanism.invent"&&super::graph_recurrence_invention::recognizes(q)?{return super::graph_recurrence_invention::invent(q,cancel);}
  if q["operation"]=="cognition.engineering.mechanism.invent"&&super::lifecycle_invention::recognizes(q)?{return super::lifecycle_invention::invent(q,cancel);}

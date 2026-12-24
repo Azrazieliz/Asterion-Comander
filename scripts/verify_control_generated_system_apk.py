@@ -10,9 +10,13 @@ def main():
  p=argparse.ArgumentParser();p.add_argument('draft',type=pathlib.Path);p.add_argument('--javac',type=pathlib.Path,required=True);p.add_argument('--java',type=pathlib.Path,required=True);p.add_argument('--android-jar',type=pathlib.Path,required=True);p.add_argument('--aapt2',type=pathlib.Path,required=True);p.add_argument('--r8-jar',type=pathlib.Path,required=True);p.add_argument('--apk',type=pathlib.Path,required=True);p.add_argument('--report',type=pathlib.Path,required=True);a=p.parse_args()
  draft=json.loads(a.draft.read_bytes())
  lifecycle=draft['schema']=='asterion.control.lifecycle-interface-source/1'
- if draft['schema'] not in ('asterion.control.complete-system-source-draft/1','asterion.control.lifecycle-interface-source/1') or draft['publicationAuthorized'] or draft['originalSnapshotModified']:raise ValueError('not an isolated native source draft')
+ replica=draft['schema']=='asterion.control.replica-algebra-android/1'
+ if draft['schema'] not in ('asterion.control.complete-system-source-draft/1','asterion.control.lifecycle-interface-source/1','asterion.control.replica-algebra-android/1') or draft['publicationAuthorized'] or draft['originalSnapshotModified']:raise ValueError('not an isolated native source draft')
  if lifecycle:
   if draft['externalEffectsAuthorized'] or draft['interfacePlan']['informationStructure']!='concurrent-resource-state-board' or not draft['interfacePlan']['background']['networkStartsOnlyAfterExplicitAction']:raise ValueError('original resource effect scope not established')
+  draft['files']=draft['generatedFiles']
+ if replica:
+  if draft['externalEffectsAuthorized'] or not draft['networkStartsOnlyAfterExplicitAction'] or not draft['networkEndpointRequiresHttps']:raise ValueError('replica effect scope not established')
   draft['files']=draft['generatedFiles']
  # Extract the exact generated platform literals, not local defaults.
  build=next(r for r in draft['files']if r['path']=='app/build.gradle')['source']
@@ -50,6 +54,9 @@ def main():
    if actual!=expected:raise ValueError('resource application permission scope changed: '+str(actual))
    service=m.find('application/service')
    if service is None or service.get(ns+'exported')!='false' or service.get(ns+'foregroundServiceType')!='dataSync':raise ValueError('generated effect service is not an isolated foreground data sync service')
+  elif replica:
+   actual=set(re.findall(r"uses-permission: name='([^']+)'",permissions))
+   if actual!={'android.permission.INTERNET'} or m.find('application').get(ns+'usesCleartextTraffic')!='false':raise ValueError('replica network scope changed')
   elif 'android.permission.INTERNET' in permissions:raise ValueError('unexpected network permission')
   with zipfile.ZipFile(linked)as z:
    if z.testzip()is not None or not {'AndroidManifest.xml','classes.dex'}.issubset(z.namelist()):raise ValueError('APK assembly incomplete')
