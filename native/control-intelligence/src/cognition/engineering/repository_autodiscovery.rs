@@ -205,7 +205,11 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
     let score=repository_probe_objective::role_score(&r["inferredSourceRole"]);
     spans.entry(span).or_default().push((i,score));
    }}
-   if spans.is_empty(){return finish(&s,"No original source role and typed condition established a covered objective.")}
+   if spans.is_empty(){
+    let evidence=discovery(&s);
+    if let Some(mut plan)=super::repository_behavioral_compiler::propose(q,&evidence,c)?{plan["entryDiscovery"]=evidence;return Ok(plan);}
+    return finish(&s,"No original source role and typed condition established a covered objective.")
+   }
    let mut chosen=BTreeSet::new();let mut ambiguity=vec![];
    for (span,mut matches) in spans{matches.sort_by_key(|r|std::cmp::Reverse(r.1));let best=matches[0].1;let tied=matches.iter().take_while(|r|r.1==best).map(|r|r.0).collect::<BTreeSet<_>>();
     if tied.len()==1{chosen.insert(*tied.iter().next().unwrap());}else{ambiguity.push(json!({"sourceSpan":span,"candidateEntries":tied.iter().map(|&i|s["evaluated"][i]["entry"].clone()).collect::<Vec<_>>(),"reason":"indistinguishable source-role and typed condition binding"}));}
