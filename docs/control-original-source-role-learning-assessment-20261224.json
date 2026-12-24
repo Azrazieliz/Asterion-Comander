@@ -1,0 +1,164 @@
+{
+  "actualHeldDetailedSha256": "a6fca8ef3b2564eac256bc50a1c5ceb955255bf869802a417fc9b1ae5145d7d1",
+  "actualNativeHeldProfiles": [
+    {
+      "meanReciprocalRank": 0.12050677271314016,
+      "rows": 44,
+      "top1": 3,
+      "top10": 9,
+      "top5": 8,
+      "top50": 19,
+      "weight": 0.0
+    },
+    {
+      "meanReciprocalRank": 0.13008334761054813,
+      "rows": 44,
+      "top1": 3,
+      "top10": 10,
+      "top5": 8,
+      "top50": 19,
+      "weight": 1.0
+    }
+  ],
+  "candidateActivated": false,
+  "externalModel": false,
+  "fitSummary": {
+    "candidateActivated": false,
+    "externalModel": false,
+    "fitDocuments": 245,
+    "fitSourceGroups": 70,
+    "generalLanguageQualified": false,
+    "modelDigest": "de4d738918aaaf0a49073e6a515568e8685a1bfdd94afde751dfebedaf60971b",
+    "queryTokenIdentities": 1632,
+    "schema": "asterion.control.owned-source-role-acquisition/1",
+    "sourceTokenAssociations": 22498,
+    "state": "fit-complete",
+    "targetTokenIdentities": 438
+  },
+  "generalLanguageQualified": false,
+  "heldMeanReciprocalRankImproved": true,
+  "heldTop10Improved": true,
+  "independentPythonExactLexicalRankParity": 44,
+  "independentPythonExactLexicalRankTotal": 44,
+  "originalManifest": {
+    "allOriginalDeclarations": 4806,
+    "catalogSha256": "bb20e86fdea90158ed45a8d591bdbcdd2f413838c251da70fb4aec1ddcde6bdf",
+    "externalModel": false,
+    "originalFileGroupsDisjoint": true,
+    "originalFiles": 237,
+    "originalSourceEvidenceSha256": "bb5e8b558470dbaf822cf6dfaea50bdeaec0936acb1144aabeaf5b68bb1d1bbf",
+    "originalSourceManifestSha256": "8d2bf1a701bfc99e4b0f04459ba3f3a6350f196f55977145396f4b76589a82a7",
+    "originalSourceRevision": "fa42d711fc6e3f71e3c620c0c93639d8268877fd",
+    "partitions": {
+      "fit": {
+        "rows": 245,
+        "sha256": "b2974b907502bbc3b3558a5aaf95b5917ed61c111cf64e0e0bdaff9ee46ec5c8",
+        "sourceGroups": 70
+      },
+      "held": {
+        "rows": 44,
+        "sha256": "cfa59337ee61faa8268910019a0d6d78e6bd1144fb19a0368f012b60f9acf944",
+        "sourceGroups": 14
+      },
+      "selection": {
+        "rows": 36,
+        "sha256": "94bfe71fd3560e029bffc8432ec1f44afee18f39c22696ded69f07b092fe23c7",
+        "sourceGroups": 11
+      }
+    },
+    "schema": "asterion.control.original-source-role-file-split/1",
+    "sourceAttestedDescriptionPairs": 325
+  },
+  "originalSourceAttestedDescriptionsNotIndependentBehavioralObjectives": true,
+  "originalSourceFileGroupsDisjoint": true,
+  "schema": "asterion.control.original-source-role-learning-transfer/1",
+  "selectionFrozen": {
+    "chosenWeight": 1.0,
+    "heldParametersUpdated": false,
+    "modelDigest": "de4d738918aaaf0a49073e6a515568e8685a1bfdd94afde751dfebedaf60971b",
+    "modelSha256": "a812b5ccdb009ac98085cb1e549913b4ee4b4886020591149b9949b29a190840",
+    "selectionCriteria": "highest mean reciprocal rank, then top10, then smaller learned association weight",
+    "selectionSha256": "811515d72b0d4fe73bbe3b56fd7314a2ed798895fcf7905370aa1921c0c901e7"
+  },
+  "actualNativeIdentity": true,
+  "testedSourceRevision": "d2b86699320665a1b4baa66db471e8f5d4f95b39",
+  "testedSourceTree": "a2695569c4f91747c51c21ae720700b738c36f5d",
+  "actualKernelSha256": "7a370dc9c9cd338946a71bba86ac52f2cc7bf17843ccacd468d3d53ef78dd79f",
+  "actualJniLibrarySha256": "7c59552b7e299d4d745322cef6aba4b2c8fd5fa22c8c23f5e36608f681da7c37",
+  "actualIdentityEvidenceSha256": "d0f05ddeece7bdbb9ec485043d0c76f2aea603cb4e1fed670c656bf959124188",
+  "actualSourceRoleFocusedNativeTestPassed": true,
+  "actualPriorLogicalScopeNativeRegressions": 228,
+  "actualPriorLogicalScopeNativeIgnored": 4,
+  "actualSelectionProfiles": [
+    {
+      "meanReciprocalRank": 0.11263636478730489,
+      "rows": 36,
+      "top1": 2,
+      "top10": 10,
+      "top5": 6,
+      "top50": 16,
+      "weight": 0.0
+    },
+    {
+      "meanReciprocalRank": 0.11715104107913749,
+      "rows": 36,
+      "top1": 2,
+      "top10": 10,
+      "top5": 7,
+      "top50": 16,
+      "weight": 0.25
+    },
+    {
+      "meanReciprocalRank": 0.1259077419057405,
+      "rows": 36,
+      "top1": 2,
+      "top10": 9,
+      "top5": 7,
+      "top50": 17,
+      "weight": 0.5
+    },
+    {
+      "meanReciprocalRank": 0.14134418437896398,
+      "rows": 36,
+      "top1": 3,
+      "top10": 10,
+      "top5": 7,
+      "top50": 16,
+      "weight": 1.0
+    },
+    {
+      "meanReciprocalRank": 0.10956366079117953,
+      "rows": 36,
+      "top1": 2,
+      "top10": 9,
+      "top5": 6,
+      "top50": 14,
+      "weight": 2.0
+    },
+    {
+      "meanReciprocalRank": 0.03402790082746333,
+      "rows": 36,
+      "top1": 0,
+      "top10": 4,
+      "top5": 2,
+      "top50": 10,
+      "weight": 4.0
+    }
+  ],
+  "limitations": [
+    "Only 325 source-attested documentation pairs from one Control repository, not independently expressed external requirements.",
+    "Held source groups differ from fit files but are in the same repository.",
+    "Actual held top1 was only 3 of 44 and top10 10 of 44; the learned association model is too weak to activate for autonomous repair.",
+    "No practical language, engineering or Android-device qualification."
+  ],
+  "developmentAuthored": [
+    "Source-adjacency collector and file-disjoint split",
+    "Native directional token association estimator and exact lexical comparison",
+    "Frozen selection and held evaluation procedure"
+  ],
+  "controlDerived": [
+    "22,498 source-attested token associations from actual fit documents",
+    "Actual ranked retrieval across all 4,806 original declarations"
+  ],
+  "runtimeActivated": false
+}

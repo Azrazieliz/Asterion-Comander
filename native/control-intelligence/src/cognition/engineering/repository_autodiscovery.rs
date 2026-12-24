@@ -5,7 +5,7 @@ use super::{analysis,digest,repository,repository_probe_objective,repository_obj
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
-fn words(source:&str)->BTreeSet<String>{
+pub(super) fn words(source:&str)->BTreeSet<String>{
  let mut out=BTreeSet::new();let mut token=String::new();let chars=source.chars().collect::<Vec<_>>();
  for (i,&ch) in chars.iter().enumerate(){
   let break_case=ch.is_uppercase()&&i>0&&(chars[i-1].is_lowercase()||chars[i-1].is_uppercase()&&chars.get(i+1).is_some_and(|c|c.is_lowercase()));
