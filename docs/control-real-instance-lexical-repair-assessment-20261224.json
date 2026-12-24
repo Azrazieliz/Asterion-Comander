@@ -1,0 +1,207 @@
+{
+  "actualCompiledCandidates": 14,
+  "actualExecutedCandidates": 14,
+  "baselineOutputSha256": "4c70a5fd8785c2ea8e8924546dd6a4c7195cd0f9efded5327c2503dea63ce682",
+  "generalEngineeringQualified": false,
+  "independentDriverWithheldFromNative": true,
+  "independentFinalExecution": {
+    "actualCompilerDiagnosticsSha256": "209f016972e7a3538caba2d6a0904eed11fede26f1f16666d9af24e6677c9144",
+    "candidate": {
+      "checks": 26,
+      "failures": 0
+    },
+    "driverSha256": "d35a7e2f18458b79929502d1d42bb830431bab3be26c7558a94456ee125169bc",
+    "executed": true,
+    "fullRepositoryCompiled": true,
+    "originalSourceFileCount": 38,
+    "prior": {
+      "checks": 26,
+      "failures": 8
+    }
+  },
+  "nativeCandidateCount": 14,
+  "nativeGeneratedProbeCount": 15,
+  "nativeIdentity": {
+    "kernelSha256": "53e31d1d8b36f2b26c3e0ac83d8967ce56319f7767c8f272a38590bc0e582b97",
+    "nativeFocusedTests": 2,
+    "sourceCommit": "a0eb850a6a0b8b7703a05e491817b5005e1be574",
+    "sourceTree": "b7264518e557c183593e00f21b8c315a4f9b242d"
+  },
+  "nativePlanDigest": "93485945490747c218baaa03d3b6827dece03cd73cd91dbd9c459aca9883f852",
+  "nativePlanElapsedSeconds": 0.4122921599991969,
+  "nativePlanQuanta": 3,
+  "nativeSelection": {
+    "actualCompilerObservations": [
+      {
+        "candidateId": "215eac27917a6ca9a6009b2026562469cebecea92bbf1557c23333910a9c0c0d",
+        "compiled": true,
+        "executed": true,
+        "matchedGeneratedProbes": 15,
+        "passed": true,
+        "totalGeneratedProbes": 15
+      },
+      {
+        "candidateId": "64c6c0a62fbe18d31590c93eaf85626d5317c6052bf6c17d12e24a3daa3eb6fb",
+        "compiled": true,
+        "executed": true,
+        "matchedGeneratedProbes": 10,
+        "passed": false,
+        "totalGeneratedProbes": 15
+      },
+      {
+        "candidateId": "9ed16c9003e8ef9619ffcd31c2cf32ae63fa4e0615e8f4ce941b39120637c842",
+        "compiled": true,
+        "executed": true,
+        "matchedGeneratedProbes": 10,
+        "passed": false,
+        "totalGeneratedProbes": 15
+      },
+      {
+        "candidateId": "381c35aea8d0039b09013228a58b058523e4eb2b661c17b8b7aaf2a05e676a2a",
+        "compiled": true,
+        "executed": true,
+        "matchedGeneratedProbes": 10,
+        "passed": false,
+        "totalGeneratedProbes": 15
+      },
+      {
+        "candidateId": "c5252aa923b086bab9b369c690261478012a2b92cf1de59c05f5603c98923a75",
+        "compiled": true,
+        "executed": true,
+        "matchedGeneratedProbes": 10,
+        "passed": false,
+        "totalGeneratedProbes": 15
+      },
+      {
+        "candidateId": "496fa4171ec2bd83057a5580b50a4a0c0436fa5bb805450749f408512f715238",
+        "compiled": true,
+        "executed": true,
+        "matchedGeneratedProbes": 10,
+        "passed": false,
+        "totalGeneratedProbes": 15
+      },
+      {
+        "candidateId": "4bfd1d3332395546ce109d4836ce951e576975f884732acbe8c2f0463838b7f5",
+        "compiled": true,
+        "executed": true,
+        "matchedGeneratedProbes": 10,
+        "passed": false,
+        "totalGeneratedProbes": 15
+      },
+      {
+        "candidateId": "c9e11abf238518c17247db984772e8d92d34957a3bd65b0e6b0fd6fd96c3a5a5",
+        "compiled": true,
+        "executed": true,
+        "matchedGeneratedProbes": 10,
+        "passed": false,
+        "totalGeneratedProbes": 15
+      },
+      {
+        "candidateId": "b4736eb250d1581f399cb9ebddef2263a8a3ed692b885a05b36e3ea30c7ba0da",
+        "compiled": true,
+        "executed": true,
+        "matchedGeneratedProbes": 10,
+        "passed": false,
+        "totalGeneratedProbes": 15
+      },
+      {
+        "candidateId": "1de4ca78cce3376f547f5b7c8d18f69a9e3c62ab07b9f6b81285d4aad2a4b29e",
+        "compiled": true,
+        "executed": true,
+        "matchedGeneratedProbes": 10,
+        "passed": false,
+        "totalGeneratedProbes": 15
+      },
+      {
+        "candidateId": "f595ec99d34de01ee4bf4dd295882f53c8ffadfe6ec55dd651f7c8c0cba4ed50",
+        "compiled": true,
+        "executed": true,
+        "matchedGeneratedProbes": 10,
+        "passed": false,
+        "totalGeneratedProbes": 15
+      },
+      {
+        "candidateId": "8e0343b12a641766b31d9c481ef464c9e0fbebef2526034d9c25f2e6d68dc6f2",
+        "compiled": true,
+        "executed": true,
+        "matchedGeneratedProbes": 10,
+        "passed": false,
+        "totalGeneratedProbes": 15
+      },
+      {
+        "candidateId": "381c5aa87e293c495c357ace23de7dcbe26b7bb22a17f8807de9f3a56c6e87d8",
+        "compiled": true,
+        "executed": true,
+        "matchedGeneratedProbes": 10,
+        "passed": false,
+        "totalGeneratedProbes": 15
+      },
+      {
+        "candidateId": "4e530a62eb1bd3ee36857e3f26f6a75e878a40b1c5aeaf8c4a7144f697ae7e49",
+        "compiled": true,
+        "executed": true,
+        "matchedGeneratedProbes": 10,
+        "passed": false,
+        "totalGeneratedProbes": 15
+      }
+    ],
+    "complete": true,
+    "externalEffectsAuthorized": false,
+    "generalEngineeringQualified": false,
+    "generatedProbeCount": 15,
+    "independentlyAuthoredEvaluationEstablished": false,
+    "objectiveComplete": false,
+    "originalSnapshotModified": false,
+    "planDigest": "93485945490747c218baaa03d3b6827dece03cd73cd91dbd9c459aca9883f852",
+    "publicationAuthorized": false,
+    "schema": "asterion.control.original-behavioral-compiler-assessment/1",
+    "selectedCandidate": {
+      "candidateId": "215eac27917a6ca9a6009b2026562469cebecea92bbf1557c23333910a9c0c0d",
+      "edit": {
+        "afterSha256": "f3758ffbb82c6da1efa8582c7521f9f67e7f538394db59c46d2da4a0f92cc29c",
+        "before": "",
+        "beforeSha256": "f3fb7045ea5122ba6f3fdbde923dcbb0327795ec684a18c1ab7ccfb3adb1dfca",
+        "construction": "source-attested-positive-character-class-extension",
+        "replacement": ";",
+        "sourcePath": "org/apache/commons/validator/UrlValidator.java",
+        "span": [
+          5249,
+          5249
+        ]
+      }
+    },
+    "sourceSnapshotModified": false,
+    "state": "objective-derived-compiler-source-candidate-selected"
+  },
+  "originalDependencies": [
+    {
+      "bytes": 188671,
+      "sha256": "24bcaa20ccbdc7c856ce0c0aea144566943403e2e9f27bd9779cda1d76823ef4",
+      "source": "https://repo.maven.apache.org/maven2/commons-beanutils/commons-beanutils/1.7.0/commons-beanutils-1.7.0.jar"
+    },
+    {
+      "bytes": 168446,
+      "sha256": "4040c63d0dba10ce048ec02bcaf67092f58ac5662ae1ba7b050f77cf86265249",
+      "source": "https://repo.maven.apache.org/maven2/commons-digester/commons-digester/1.6/commons-digester-1.6.jar"
+    },
+    {
+      "bytes": 38015,
+      "sha256": "e94af49749384c11f5aa50e8d0f5fe679be771295b52030338d32843c980351e",
+      "source": "https://repo.maven.apache.org/maven2/commons-logging/commons-logging/1.0.4/commons-logging-1.0.4.jar"
+    },
+    {
+      "bytes": 65261,
+      "sha256": "e00ccdad5df7eb43fdee44232ef64602bf63807c2d133a7be83ba09fd49af26e",
+      "source": "https://repo.maven.apache.org/maven2/oro/oro/2.0.8/oro-2.0.8.jar"
+    }
+  ],
+  "originalEntrySupplied": false,
+  "originalIssue": "https://issues.apache.org/jira/browse/VALIDATOR-204",
+  "originalRepositoryModified": false,
+  "originalSource": "https://repo.maven.apache.org/maven2/commons-validator/commons-validator/1.3.0/commons-validator-1.3.0-sources.jar",
+  "originalSourceArtifactSha256": "6b51a394045e6eccba2cdf192ea5a20bcc94b069120261b5c6e985335ae95304",
+  "schema": "asterion.control.real-instance-lexical-repair-assessment/1",
+  "scope": "Historical genuine defect; independent candidate selection did not receive the upstream patch. Host compilation and independent replay only; no upstream modification or device qualification.",
+  "sourceBytes": 395892,
+  "sourceFileCount": 38
+}

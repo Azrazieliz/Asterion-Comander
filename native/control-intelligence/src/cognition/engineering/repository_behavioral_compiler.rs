@@ -86,8 +86,110 @@ fn probes(input:&str,source_method:&str)->Vec<Value>{
  for v in ["unrelated","", "+", " ", "12e3","1,2"]{rows.entry(v.into()).or_insert("original-preservation");}
  rows.into_iter().map(|(input,mode)|json!({"input":input,"expectationMode":mode})).collect()
 }
+// A reporter's explicit test snippet establishes constructor identity,
+// invocation and expected boolean without a manually supplied entry point.
+#[derive(Clone,Debug)]
+struct InstanceIssue{class:String,variable:String,method:String,input:String,arguments:Vec<String>}
+fn original_instance_issue(s:&str)->Option<InstanceIssue>{
+ let lower=s.to_ascii_lowercase();
+ if !lower.contains("returns false")||!(lower.contains("valid ")||lower.contains("expected true")){return None;}
+ let t=lex(s);let mut matches=vec![];
+ for w in t.windows(9){
+  if !id(&w[0].word)||!id(&w[1].word)||w[2].word!="="||w[3].word!="new"||w[4].word!=w[0].word||w[5].word!="("||!id(&w[6].word)||w[7].word!=")"{continue;}
+  let array=&w[6].word;let mut values=None;
+  for i in 0..t.len().saturating_sub(6){
+   if t[i].word!="String"||t[i+1].word!="["||t[i+2].word!="]"||t[i+3].word!=*array||t[i+4].word!="="||t[i+5].word!="{"{continue;}
+   let mut args=vec![];let mut j=i+6;
+   while j<t.len(){let Ok(arg)=serde_json::from_str::<String>(&t[j].word)else{break;};args.push(arg);j+=1;if j>=t.len(){break;}if t[j].word=="}"{values=Some(args);break;}if t[j].word!=","{break;}j+=1;}
+  }
+  let Some(arguments)=values else{continue;};
+  for call in invocations(s){if call.owner==w[1].word&&!call.input.is_empty(){matches.push(InstanceIssue{class:w[0].word.clone(),variable:call.owner,method:call.method,input:call.input,arguments:arguments.clone()});}}
+ }
+ if matches.len()==1{matches.pop()}else{None}
+}
+/// A narrow inferred neighborhood of URI path text. Only punctuation
+/// actually observed in the reported path is introduced into candidates.
+/// Reference URI syntax does not stand in for the repository's full policy.
+fn uri_neighborhood(report:&InstanceIssue)->Option<(Vec<char>,Vec<Value>)>{
+ let input=&report.input;let (scheme,rest)=input.split_once("://")?;
+ if !report.arguments.iter().any(|a|a==scheme)||rest.is_empty(){return None;}
+ let slash=rest.find('/')?;let authority=&rest[..slash];if authority.is_empty(){return None;}
+ let path=&rest[slash..];if path.contains(['?','#',' '])||path.ends_with('/')||path.contains("//"){return None;}
+ let punctuation=path.chars().filter(|ch|ch.is_ascii_punctuation()&&*ch!='/').collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>();
+ if punctuation.is_empty(){return None;}
+ let base=format!("{scheme}://{authority}");
+ let clean=path.chars().map(|ch|if ch.is_ascii_punctuation()&&ch!='/'{'a'}else{ch}).collect::<String>();
+ let mut probes=BTreeMap::new();probes.insert(input.to_string(),"explicit-positive");
+ probes.entry(format!("{base}{clean}")).or_insert("reference-neighborhood");
+ for ch in &punctuation{
+  probes.entry(format!("{base}/a{ch}b")).or_insert("reference-neighborhood");
+  probes.entry(format!("{base}/a/b{ch}c")).or_insert("reference-neighborhood");
+  let replaced=path.chars().map(|c|if c==*ch{'a'}else{c}).collect::<String>();
+  probes.entry(format!("{base}{replaced}")).or_insert("reference-neighborhood");
+ }
+ for invalid in [format!("{base}/a b"),format!("invalid-scheme://{authority}{path}"),format!("{scheme}:///a"),"".to_owned()]{probes.entry(invalid).or_insert("original-preservation");}
+ Some((punctuation,probes.into_iter().map(|(input,mode)|json!({"input":input,"expectationMode":mode})).collect()))
+}
+/// Discover literal positive character-class insertion slots in original
+/// source strings. Preserve existing regex text and Java string escapes;
+/// actual compilation and behavior decide whether a slot is meaningful.
+fn regex_character_slots(source:&str,chars:&[char])->Vec<(usize,String,String)>{
+ let mut alternatives=BTreeSet::new();
+ for tok in lex(source){
+  if !tok.word.starts_with('"')||!tok.word.ends_with('"'){continue;}
+  let b=tok.word.as_bytes();let mut i=1;let mut start=None;
+  while i+1<b.len(){
+   if b[i]==b'\\'{i=(i+2).min(b.len());continue;}
+   if b[i]==b'['&&start.is_none(){start=Some(i+1);i+=1;continue;}
+   if b[i]==b']'{if let Some(a)=start.take(){
+    if a<i&&b[a]!=b'^'{
+     let class=&tok.word[a..i];
+     for &ch in chars{
+      if class.contains(ch)||matches!(ch,'"'|'\\'|'['|']'|'^'|'-'){continue;}
+      alternatives.insert((tok.a+i,String::new(),ch.to_string()));
+     }
+    }
+   }}
+   i+=1;
+  }
+ }
+ alternatives.into_iter().collect()
+}
+fn instance_regex_proposal(q:&Value,discover:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
+ let objective=q["probeObjective"].as_str().unwrap_or("");
+ let Some(report)=original_instance_issue(objective)else{return Ok(None);};
+ let Some((punctuation,probes))=uri_neighborhood(&report)else{return Ok(None);};
+ let mut candidates=vec![];
+ for file in q["snapshot"]["files"].as_array().into_iter().flatten(){
+  check(c)?;let Some(path)=file["path"].as_str()else{continue;};
+  if path.rsplit('/').next()!=Some(format!("{}.java",report.class).as_str()){continue;}
+  let Some(source)=file["source"].as_str()else{continue;};let tokens=lex(source);
+  if !tokens.windows(2).any(|w|w[0].word=="class"&&w[1].word==report.class){continue;}
+  if !tokens.windows(7).any(|w|w[0].word=="public"&&w[1].word=="boolean"&&w[2].word==report.method&&w[3].word=="("&&w[4].word=="String"&&id(&w[5].word)&&w[6].word==")"){continue;}
+  if !tokens.windows(7).any(|w|w[0].word=="public"&&w[1].word==report.class&&w[2].word=="("&&w[3].word=="String"&&w[4].word=="["&&w[5].word=="]"&&id(&w[6].word)){continue;}
+  let Some(p)=tokens.iter().position(|t|t.word=="package")else{continue;};
+  let package=tokens[p+1..].iter().take_while(|t|t.word!=";").map(|t|t.word.as_str()).collect::<String>();
+  if package.is_empty(){continue;}
+  candidates.push((path,source,format!("{package}.{}",report.class)));
+ }
+ if candidates.len()!=1{return Ok(None);}
+ let(path,source,owner)=candidates.pop().unwrap();let sha=asterion_store::persistence::hash(source.as_bytes());
+ let mut edits=vec![];
+ for (offset,before,replacement) in regex_character_slots(source,&punctuation){
+  check(c)?;let mut changed=source.to_owned();changed.insert_str(offset,&replacement);
+  let body=json!({"sourcePath":path,"beforeSha256":sha,"span":[offset,offset],"before":before,"replacement":replacement,"afterSha256":asterion_store::persistence::hash(changed.as_bytes()),"construction":"source-attested-positive-character-class-extension"});
+  edits.push(json!({"candidateId":digest("control.source.behavioral.compiler.edit",&body)?,"edit":body}));
+ }
+ if edits.is_empty(){return Ok(None);}
+ let plan_body=json!({"schema":"asterion.control.original-behavioral-compiler-plan/1","originalObjectiveSha256":asterion_store::persistence::hash(objective.as_bytes()),"sourceIndexDigest":discover["sourceIndexDigest"],"entry":{"language":"java","path":path,"type":owner,"symbol":report.method},"originalSourceSha256":sha,"sourceRoleBinding":{"reportedMethod":report.method,"reportedVariable":report.variable,"exactSymbol":true,"constructor":{"parameterTypes":["String[]"],"arguments":[report.arguments]},"confirmedMeaningEstablished":false},"reference":{"class":"java.net.URI","method":"create","interpretation":"syntactic URI success for only inferred local valid-path neighborhood; not the repository's full validation contract"},"probes":probes,"candidateEdits":edits,"typedNativeBodyLowered":false,"candidateCompileOrExecutionObserved":false,"independentlyAuthoredEvaluationEstablished":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});
+ let bytes=resident_bytes(&plan_body)?.saturating_mul(2);let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
+ if bytes>memory{return Err("E_RESOURCE: compiler behavior plan requires additional physical memory".into());}
+ let pin=digest("control.source.behavioral.compiler.plan",&plan_body)?;
+ Ok(Some(json!({"schema":"asterion.control.original-behavioral-compiler-frontier/1","originalSnapshotModified":false,"state":"objective-compiler-behavioral-frontier-proposed","complete":true,"objectiveComplete":false,"plan":plan_body,"planDigest":pin,"actualCompilerReexecutionRequired":true,"ownerSuppliedEntryPoints":false,"generalEngineeringQualified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false})))
+}
+
 pub(super) fn propose(q:&Value,discover:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
- let objective=q["probeObjective"].as_str().unwrap_or("");let Some((reference,reported))=original_contrast(objective)else{return Ok(None);};
+ let objective=q["probeObjective"].as_str().unwrap_or("");let Some((reference,reported))=original_contrast(objective)else{return instance_regex_proposal(q,discover,c);};
  let mut candidates=vec![];
  for row in discover["evaluatedEntryCandidates"].as_array().into_iter().flatten(){
   check(c)?;let e=&row["entry"];let sig=&row["declaredValueSignature"];
@@ -141,7 +243,7 @@ pub(super) fn assess(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let expected=baseline.iter().zip(probes).map(|(o,p)|{
   if o["input"]!=p["input"]{return Err("E_REVISION: original observed probe identity".to_owned());}
   let mode=p["expectationMode"].as_str().unwrap_or("");
-  if mode=="original-preservation"{o["original"].as_bool().ok_or("E_INPUT: prior source behavior".to_owned())}else{o["referenceSuccess"].as_bool().ok_or("E_INPUT: original reference observation".to_owned())}
+  if mode=="explicit-positive"{Ok(true)}else if mode=="original-preservation"{o["original"].as_bool().ok_or("E_INPUT: prior source behavior".to_owned())}else{o["referenceSuccess"].as_bool().ok_or("E_INPUT: original reference observation".to_owned())}
  }).collect::<Result<Vec<_>,_>>()?;
  let candidates=p["candidateEdits"].as_array().ok_or("E_INPUT: frozen candidate edits")?;let actual=q["observations"].as_array().ok_or("E_INPUT: actual compiler observations")?;
  if actual.len()!=candidates.len(){return Err("E_INPUT: complete frozen candidate frontier observations".into());}
@@ -168,5 +270,17 @@ pub(super) fn assess(q:&Value,c:&AtomicBool)->Result<Value,String>{
   assert!(original_contrast(r#"Float.parseFloat("2.") returns 2.0 as expected, while NumberUtils.isParseable("3.") returns false."#).is_none());
   let source="public static boolean test(String s) { if (s.length()==0) { return false; } if (s.charAt(0)=='-') { return false; } return true; }";
   let g=guards(source,[0,source.len()]);assert_eq!(g.len(),2);assert_eq!(&source[g[1].0..g[1].1],"s.charAt(0)=='-'");assert!(probes("2.",source).iter().any(|v|v["input"]=="-2."));
+ }
+}
+#[cfg(test)]mod instance_tests{
+ use super::*;
+ #[test]fn reported_instance_constructor_and_lexical_slots_are_inferred(){
+  let objective=r#"A valid URL returns false. String[] types = {"https"}; Reader entry = new Reader(types); entry.check("https://example.net/a;b");"#;
+  let report=original_instance_issue(objective).unwrap();assert_eq!(report.class,"Reader");assert_eq!(report.method,"check");assert_eq!(report.arguments,vec!["https"]);
+  let (characters,probes)=uri_neighborhood(&report).unwrap();assert_eq!(characters,vec![';']);assert!(probes.iter().any(|r|r["expectationMode"]=="explicit-positive"));
+  let source=r#"package sample; public class Reader { private static final String PAT="[a-z]+"; public Reader(String[] a){} public boolean check(String value){return false;} }"#;
+  let slots=regex_character_slots(source,&characters);assert_eq!(slots.len(),1);assert_eq!(&source[slots[0].0..slots[0].0+1],"]");
+  let q=json!({"probeObjective":objective,"snapshot":{"files":[{"path":"sample/Reader.java","source":source}]},"grant":{"memoryBytes":16777216}});
+  let result=instance_regex_proposal(&q,&json!({"sourceIndexDigest":"original"}),&AtomicBool::new(false)).unwrap().unwrap();assert_eq!(result["plan"]["entry"]["type"],"sample.Reader");assert_eq!(result["plan"]["candidateEdits"].as_array().unwrap().len(),1);
  }
 }
