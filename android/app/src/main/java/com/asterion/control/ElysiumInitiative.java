@@ -101,6 +101,12 @@ final class ElysiumInitiative {
             Boolean.FALSE.equals(result.opt("candidateCompilerReexecutionObserved"))){
             title="I constructed a candidate source correction from compiler feedback";
             detail="The candidate follows the observed dependency signatures and source diagnostics. It has not been applied or independently recompiled yet.";
+        }else if(ControlRepositoryAcquisition.OBJECTIVE_REPAIR_OPERATION.equals(operation)&&"objective-compiler-behavioral-frontier-proposed".equals(state)&&
+            "asterion.control.original-behavioral-compiler-frontier/1".equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("complete"))&&
+            Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))&&
+            Boolean.FALSE.equals(result.opt("originalSnapshotModified"))&&result.optJSONObject("plan")!=null&&Boolean.FALSE.equals(result.optJSONObject("plan").opt("candidateCompileOrExecutionObserved"))){
+            title="I constructed source alternatives from the reported behavior";
+            detail="The original issue suggests an inconsistency beyond the pure source interpreter. I derived candidate guards and behavior probes. An authorized compiler host and independent outcome evidence are still required.";
         }else if(ControlRepositoryAcquisition.OBJECTIVE_REPAIR_OPERATION.equals(operation)&&"objective-derived-isolated-repair-proposed".equals(state)&&
             "asterion.control.objective-source-repair/1".equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("complete"))&&
             Boolean.FALSE.equals(result.opt("independentSourceEvaluationEstablished"))&&Boolean.FALSE.equals(result.opt("originalSnapshotModified"))&&

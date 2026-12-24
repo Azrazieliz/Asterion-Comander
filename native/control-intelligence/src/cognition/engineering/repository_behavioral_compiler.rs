@@ -132,7 +132,7 @@ pub(super) fn propose(q:&Value,discover:&Value,c:&AtomicBool)->Result<Option<Val
  let bytes=resident_bytes(&plan_body)?.saturating_mul(2);let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
  if bytes>memory{return Err("E_RESOURCE: compiler behavior plan requires additional physical memory".into());}
  let pin=digest("control.source.behavioral.compiler.plan",&plan_body)?;
- Ok(Some(json!({"state":"objective-compiler-behavioral-frontier-proposed","complete":true,"objectiveComplete":false,"plan":plan_body,"planDigest":pin,"actualCompilerReexecutionRequired":true,"ownerSuppliedEntryPoints":false,"generalEngineeringQualified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false})))
+ Ok(Some(json!({"schema":"asterion.control.original-behavioral-compiler-frontier/1","originalSnapshotModified":false,"state":"objective-compiler-behavioral-frontier-proposed","complete":true,"objectiveComplete":false,"plan":plan_body,"planDigest":pin,"actualCompilerReexecutionRequired":true,"ownerSuppliedEntryPoints":false,"generalEngineeringQualified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false})))
 }
 pub(super) fn assess(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let p=&q["plan"];let pin=digest("control.source.behavioral.compiler.plan",p)?;
@@ -158,7 +158,7 @@ pub(super) fn assess(q:&Value,c:&AtomicBool)->Result<Value,String>{
    if selected.as_ref().is_none_or(|(old,_)|cost<*old){selected=Some((cost,candidate.clone()));}
   }
  }
- Ok(json!({"state":if selected.is_some(){"objective-derived-compiler-source-candidate-selected"}else{"objective-compiler-frontier-needs-evidence"},"complete":true,"objectiveComplete":false,"planDigest":pin,"selectedCandidate":selected.map(|(_,v)|v),"actualCompilerObservations":evidence,"generatedProbeCount":expected.len(),"independentlyAuthoredEvaluationEstablished":false,"sourceSnapshotModified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"generalEngineeringQualified":false}))
+ Ok(json!({"schema":"asterion.control.original-behavioral-compiler-assessment/1","originalSnapshotModified":false,"state":if selected.is_some(){"objective-derived-compiler-source-candidate-selected"}else{"objective-compiler-frontier-needs-evidence"},"complete":true,"objectiveComplete":false,"planDigest":pin,"selectedCandidate":selected.map(|(_,v)|v),"actualCompilerObservations":evidence,"generatedProbeCount":expected.len(),"independentlyAuthoredEvaluationEstablished":false,"sourceSnapshotModified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"generalEngineeringQualified":false}))
 }
 #[cfg(test)]mod tests{
  use super::*;

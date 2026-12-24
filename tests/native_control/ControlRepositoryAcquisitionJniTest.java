@@ -845,6 +845,22 @@ public final class ControlRepositoryAcquisitionJniTest {
         String out=System.getenv("CONTROL_JNI_INVENTED_MECHANISMS_OUTPUT");if(out==null||out.isBlank())throw new IllegalArgumentException("mechanism source output required");
         Files.writeString(java.nio.file.Path.of(out),new JSONObject().put("mechanisms",outputs).put("nativeHeld",nativeHeld).toString());
     }
+    private static void retainedOriginalBehavioralCompilerFrontier(ControlCognitionRuntime runtime)throws Exception{
+        String raw="package measurement; public final class MeasureParser { public static boolean isParsable(String value){if(value.length()==0){return false;} if(value.charAt(value.length()-1)=='.'){return false;} return Character.isDigit(value.charAt(0));} }";
+        var a=source(runtime,"measurement/MeasureParser.java","",raw);
+        ControlCognitiveTasks work=tasks(runtime);String index=runtime.submitRetainedRepository("Repository integration","owner/original-measure-parser","source-only",List.of(a));
+        String digest=await(work,index).getJSONObject("result").getString("snapshotDigest");
+        String goal="Float.parseFloat(\"7.\") returns 7.0 as expected, while MeasureParser.isParseable(\"7.\") returns false.";
+        JSONObject task=await(work,runtime.submitRepositoryObjectiveRepair(index,digest,goal)),result=task.getJSONObject("result");
+        check(!task.getJSONObject("request").has("entries")&&"objective-compiler-behavioral-frontier-proposed".equals(result.opt("state")),"Actual original reported behavior did not yield compiler frontier: "+result.opt("state"));
+        JSONObject plan=result.getJSONObject("plan");check("isParsable".equals(plan.getJSONObject("entry").opt("symbol"))&&plan.getJSONObject("sourceRoleBinding").optBoolean("uniqueOneEditSymbolHypothesis"),"Original source declaration role was not recovered");
+        check(plan.getJSONArray("candidateEdits").length()>5&&plan.getJSONArray("probes").length()>5,"Native did not construct original source alternatives and prospective behavior");
+        check(!result.getBoolean("originalSnapshotModified")&&!result.getBoolean("publicationAuthorized")&&!result.getBoolean("externalEffectsAuthorized")&&!plan.getBoolean("candidateCompileOrExecutionObserved"),"Compiler candidates overstated actual execution or authorization");
+        check(ControlCognitivePresentation.repositoryRepairPreview(result,1024).contains("authorized compiler host"),"Compiler frontier did not surface through retained Work presentation");
+        JSONObject visible=new JSONObject().put("tasks",new JSONArray().put(task));ElysiumInitiative.Proposal initiative=ElysiumInitiative.select(visible,null,false);
+        check(initiative!=null&&initiative.current(visible)&&initiative.title().contains("reported behavior"),"Elysium did not recognize retained compiler frontier");
+        String out=System.getenv("CONTROL_JNI_BEHAVIORAL_COMPILER_OUTPUT");if(out!=null)Files.writeString(java.nio.file.Path.of(out),result.toString());
+    }
     private static void retainedOriginalOutputComposition(ControlCognitionRuntime runtime)throws Exception{
         String title="package documents; public final class DocumentTitle { public static String display(String prefix,String name){return name;} }";
         String caller="package documents; public final class DocumentCard { public static String label(String prefix,String name){return DocumentTitle.display(prefix,name);} }";
@@ -1720,6 +1736,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         if("1".equals(System.getenv("CONTROL_JNI_INVENTED_INTERFACES_ONLY"))){retainedInventedInterfaces(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","native objective-specific interface composition and worker source Work"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_INVENTED_MECHANISMS_ONLY"))){retainedInventedMechanisms(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","natural objective to original non-framework native programs and cross-language source Work"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_OWN_SOURCE_ONLY"))){retainedOwnControlSourceAudit(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original Control Rust source and actual native asymmetric compatibility behavior"));return;}
+        if("1".equals(System.getenv("CONTROL_JNI_BEHAVIORAL_COMPILER_ONLY"))){retainedOriginalBehavioralCompilerFrontier(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original reported behavior to native compiler-backed source frontier and Elysium presentation"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_SOURCE_COMPOSITION_REPAIR_ONLY"))){retainedOriginalOutputComposition(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original document objective and native construction of missing typed output composition"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_SOURCE_DATAFLOW_REPAIR_ONLY"))){retainedInputDependentSourceCorrection(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original document dataflow objective and native typed lexical reference correction"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_JAVA_INTEGER_REPAIR_ONLY"))){retainedJavaIntegerSourceCorrection(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original Java integer computation and no-entrypoint native numeric source repair"));return;}

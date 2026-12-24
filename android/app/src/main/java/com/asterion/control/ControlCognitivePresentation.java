@@ -103,6 +103,17 @@ public final class ControlCognitivePresentation {
     }
     static String repositoryRepairPreview(JSONObject result,int budget){
         if(result==null)return null;
+        if("asterion.control.original-behavioral-compiler-frontier/1".equals(result.opt("schema"))&&
+            "objective-compiler-behavioral-frontier-proposed".equals(result.opt("state"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&
+            Boolean.FALSE.equals(result.opt("originalSnapshotModified"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))){
+            JSONObject plan=result.optJSONObject("plan");
+            if(plan==null||!Boolean.FALSE.equals(plan.opt("candidateCompileOrExecutionObserved")))return null;
+            JSONArray edits=plan.optJSONArray("candidateEdits"),probes=plan.optJSONArray("probes");JSONObject entry=plan.optJSONObject("entry");
+            String text="The original issue suggests a source behavior inconsistency in "+(entry==null?"the candidate source":entry.optString("path","the candidate source"))+
+                ". I constructed "+(edits==null?0:edits.length())+" isolated source alternatives and "+(probes==null?0:probes.length())+
+                " derived behavior probes. An authorized compiler host must execute them before selection. No original source changed; the inferred expectation and independent behavior are not yet established.";
+            return limitText(text,budget);
+        }
         if(("asterion.control.objective-source-repair/1".equals(result.opt("schema"))||"asterion.control.source-autodiscovered-repair/1".equals(result.opt("schema")))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))){
             JSONObject discovery=result.optJSONObject("entryDiscovery"),candidate=result.optJSONObject("candidate");
             String state=result.optString("state"),lead;
