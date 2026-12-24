@@ -74,8 +74,8 @@ def main():
     try:
         (EVIDENCE / "webview-provider.txt").write_text(adb("shell", "dumpsys", "webviewupdate"))
         launch_dashboard()
-        find_by_scroll("Asterion Browser")
-        tap("Asterion Browser")
+        find_by_scroll("Browser")
+        tap("Browser")
         wait_for_browser()
         # Obtain direct baseline through Control's normal browser, then
         # observe the same independent IP/country service through actual Tor.
