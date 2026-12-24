@@ -37,7 +37,7 @@ adb install "$apk"
 adb shell pm list instrumentation | tr -d '\r' > "$output/installed-instrumentation.txt"
 grep -Fx "instrumentation:$runner (target=com.asterion.control)" "$output/installed-instrumentation.txt"
 set +e
-timeout 400 adb shell am instrument -w -r -e isolated_public_benchmark true "$runner" \
+timeout 400 adb shell am instrument -w -r -e isolated_public_benchmark true -e extended_sites true "$runner" \
   > "$output/instrumentation.txt" 2>&1
 instrument=$?
 set -e
@@ -93,6 +93,20 @@ for key in ('shield_off', 'shield_on'):
     }, ensure_ascii=True))
 PY
   python scripts/analyze_control_browser_benchmark.py "$receipt"
+  python - "$receipt" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))
+for site in d.get('independent_public_sites',[]):
+    print("INDEPENDENT",site.get('name'),json.dumps(site,ensure_ascii=True))
+PY
+  for site in adblock-tester can-you-block-it-banners can-you-block-it-popunder; do
+    for side in off on; do
+      png="independent-$site-$side.png"
+      if ! adb shell -T run-as com.asterion.control cat "files/$png" > "$output/$png" 2>/dev/null; then
+        rm -f "$output/$png"
+      fi
+    done
+  done
 else
   echo 'No valid Android Control benchmark receipt; see instrumentation and receipt-retrieval logs.' >&2
 fi

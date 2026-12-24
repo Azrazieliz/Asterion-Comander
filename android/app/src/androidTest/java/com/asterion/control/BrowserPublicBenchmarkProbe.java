@@ -95,10 +95,11 @@ public final class BrowserPublicBenchmarkProbe extends Instrumentation {
       })()
       """.formatted(JSONObject.quote(URL));
 
-    private boolean optIn;
+    private boolean optIn,extended;
     @Override public void onCreate(Bundle args){
         super.onCreate(args);
         optIn=args!=null&&"true".equals(args.getString("isolated_public_benchmark"));
+        extended=args!=null&&"true".equals(args.getString("extended_sites"));
         start();
     }
     @Override public void onStart(){
@@ -146,6 +147,21 @@ public final class BrowserPublicBenchmarkProbe extends Instrumentation {
                 if(sameSuite&&comparableFilters)receipt.put("reported_blocked_difference",b.getInt("blocked")-a.getInt("blocked"));
                 state=!sameSuite?"site_suite_changed":!comparableFilters?"filter_generation_changed_between_arms":"both_runs_measured";
             }else state="inconclusive";
+            if(extended){
+                JSONArray independent=new JSONArray();
+                receipt.put("independent_public_sites",independent);
+                for(String[] site:new String[][]{
+                    {"adblock-tester","https://adblock-tester.com/"},
+                    {"can-you-block-it-banners","https://canyoublockit.com/advanced-adblocker-test/web-banners/"},
+                    {"can-you-block-it-popunder","https://canyoublockit.com/advanced-adblocker-test/pop-under-ads/"}}){
+                    JSONObject pair=new JSONObject().put("name",site[0]).put("url",site[1]);
+                    independent.put(pair);
+                    pair.put("shield_off",measureIndependent(real,policy,site[0],site[1],false));
+                    save(context,receipt);
+                    pair.put("shield_on",measureIndependent(real,policy,site[0],site[1],true));
+                    save(context,receipt);
+                }
+            }
         }catch(Exception|AssertionError failure){
             try{receipt.put("runner_error",failure.getClass().getSimpleName()+": "+failure.getMessage());}catch(Exception ignored){}
         }finally{
@@ -213,6 +229,112 @@ public final class BrowserPublicBenchmarkProbe extends Instrumentation {
             }catch(RuntimeException|java.io.IOException unavailable){out.put("screenshot","unavailable");}
         }
         return out;
+    }
+
+    /** Independent public sites use their own displayed results, not
+     * Turtlecute rules or a locally generated score. Inconclusive cases
+     * retain actual page state and screenshots. */
+    private JSONObject measureIndependent(BrowserActivity browser,BrowserProtection shield,
+            String name,String url,boolean enabled)throws Exception{
+        JSONObject out=new JSONObject().put("requested_shield_enabled",enabled);
+        final WebView web=main(()->{
+            shield.setEnabled(enabled);enter(browser,"");
+            WebView candidate=(WebView)read(tab(browser),"web");
+            candidate.clearCache(true);enter(browser,url);return candidate;
+        });
+        JSONObject start=main(()->filters(shield));out.put("filters_at_start",start);
+        long deadline=SystemClock.uptimeMillis()+35000;
+        long seenAt=0;
+        JSONObject snap=null;
+        while(SystemClock.uptimeMillis()<deadline){
+            boolean exact=main(()->url.equals(web.getUrl()));
+            if(exact){
+                if(seenAt==0)seenAt=SystemClock.uptimeMillis();
+                snap=sampleIndependent(web,url,name);
+                if(snap!=null&&snap.optBoolean("loaded")&&SystemClock.uptimeMillis()-seenAt>=14000)break;
+            }
+            Thread.sleep(1100);
+        }
+        if(snap!=null)out.put("site",snap);
+        final boolean loaded=snap!=null&&snap.optBoolean("loaded");
+        if(loaded&&name.endsWith("popunder")){
+            // Ordinary real touch on non-interactive page content only.
+            final JSONObject before=main(()->independentTab(browser,web));
+            out.put("before_touch",before);
+            final JSONObject target=sampleIndependent(web,url,"safe-touch");
+            if(target!=null&&target.optBoolean("safe")){
+                int[] location=main(()->{int[] pos=new int[2];web.getLocationOnScreen(pos);return pos;});
+                float scale=main(()->web.getResources().getDisplayMetrics().density);
+                float x=location[0]+(float)target.getDouble("x")*scale;
+                float y=location[1]+(float)target.getDouble("y")*scale;
+                long now=SystemClock.uptimeMillis();
+                android.view.MotionEvent down=android.view.MotionEvent.obtain(now,now,0,x,y,0);
+                android.view.MotionEvent up=android.view.MotionEvent.obtain(now,now+100,1,x,y,0);
+                try{getUiAutomation().injectInputEvent(down,true);getUiAutomation().injectInputEvent(up,true);}
+                finally{down.recycle();up.recycle();}
+                Thread.sleep(3500);
+                out.put("touch_attempted",true);
+            }else out.put("touch_attempted",false);
+        }
+        out.put("tab",main(()->independentTab(browser,web)));
+        out.put("filters_at_end",main(()->filters(shield)));
+        out.put("status",loaded?"measured":"site_unavailable_or_incomplete");
+        try{
+            android.graphics.Bitmap image=getUiAutomation().takeScreenshot();
+            if(image!=null)try(FileOutputStream file=new FileOutputStream(new File(getTargetContext().getFilesDir(),
+                    "independent-"+name+"-"+(enabled?"on":"off")+".png"))){
+                image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,file);
+            }finally{image.recycle();}
+        }catch(Exception unavailable){out.put("screenshot","unavailable");}
+        return out;
+    }
+    private static JSONObject independentTab(BrowserActivity browser,WebView web)throws Exception{
+        Object active=null;
+        java.util.List<?> tabs=(java.util.List<?>)read(browser,"tabs");
+        for(Object candidate:tabs)if(read(candidate,"web")==web){active=candidate;break;}
+        JSONObject out=new JSONObject().put("tab_count",tabs.size());
+        if(active!=null)out.put("intercepted_requests",((AtomicInteger)read(active,"blocked")).get())
+                .put("blocked_popups",((AtomicInteger)read(active,"popups")).get());
+        return out;
+    }
+    private JSONObject sampleIndependent(WebView web,String url,String name)throws Exception{
+        String script="""
+            (()=>{
+              if(location.href!==%s)return null;
+              const visible=e=>e&&e.getClientRects().length&&getComputedStyle(e).display!=='none'&&getComputedStyle(e).visibility!=='hidden';
+              const name=%s;
+              if(name==='safe-touch'){
+                for(const y of [innerHeight*.45,innerHeight*.65,innerHeight*.8]){
+                  const x=innerWidth*.5,e=document.elementFromPoint(x,y);
+                  if(e&&!e.closest('a,button,input,textarea,select,iframe,ins,[role=button],[onclick]'))return JSON.stringify({safe:true,x,y});
+                }return JSON.stringify({safe:false});
+              }
+              if(name==='adblock-tester'){
+                const statuses=[...document.querySelectorAll('.check-list .status[data-status]')].map(e=>({
+                  status:e.getAttribute('data-status'),label:e.parentElement?.querySelector('.name')?.innerText||''
+                }));
+                const score=document.querySelector('.final-score-value');
+                return JSON.stringify({loaded:document.readyState==='complete'&&!!score&&statuses.length>=10,
+                  score:score?Number(score.innerText):null,checks:statuses,
+                  summary:document.querySelector('.final-score')?.innerText||''});
+              }
+              const ads=[...document.querySelectorAll('ins.adsbygoogle')].map(e=>({
+                visible:!!visible(e),filled:e.getAttribute('data-ad-status'),
+                frames:[...e.querySelectorAll('iframe')].filter(visible).length
+              }));
+              return JSON.stringify({loaded:document.readyState==='complete'&&!!document.body&&
+                  document.title.toLowerCase().includes('can you block'),
+                  title:document.title,ads,visible_ad_slots:ads.filter(a=>a.visible).length,
+                  filled_ad_slots:ads.filter(a=>a.filled==='filled').length,
+                  visible_ad_frames:ads.reduce((n,a)=>n+a.frames,0)});
+            })()
+            """.formatted(JSONObject.quote(url),JSONObject.quote(name));
+        CountDownLatch observed=new CountDownLatch(1);
+        AtomicReference<String> raw=new AtomicReference<>();
+        main(()->{if(url.equals(web.getUrl()))web.evaluateJavascript(script,value->{raw.set(value);observed.countDown();});else observed.countDown();return null;});
+        if(!observed.await(4,TimeUnit.SECONDS))return null;
+        Object decoded=new JSONTokener(raw.get()==null?"null":raw.get()).nextValue();
+        return decoded instanceof String?new JSONObject((String)decoded):null;
     }
 
     private static boolean sameFilterInputs(JSONObject off,JSONObject on)throws Exception{

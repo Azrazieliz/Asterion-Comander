@@ -6,6 +6,8 @@ on:
       - 'android/app/src/main/java/com/asterion/control/Browser*.java'
       - 'android/app/src/browserData/assets/browser/**'
       - '.github/workflows/control-browser-public-benchmark.yml'
+      - 'android/app/src/androidTest/java/com/asterion/control/BrowserPublicBenchmarkProbe.java'
+      - 'scripts/run_control_browser_benchmark.sh'
   workflow_dispatch:
 permissions:
   contents: read
