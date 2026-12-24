@@ -151,7 +151,8 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
      if let Ok(p)=super::source_projection::java(signature){
       let mut contracts=repository_probe_objective::derive(objective,entry,&p)?;
       let result=signature["returnType"].as_str().unwrap_or("");
-      contracts.retain(|rule|match result{"boolean"=>rule["contract"]["expectedOutput"].is_boolean(),"String"=>rule["contract"]["expectedOutput"].is_string(),_=>true});
+      let shape=match result{"boolean"=>json!({"kind":"boolean"}),"String"=>json!({"kind":"string"}),"int"=>json!({"kind":"integer","minimum":i32::MIN,"maximum":i32::MAX}),_=>Value::Null};
+      if !shape.is_null(){contracts.retain(|rule|repository_probe_objective::expected_matches_shape(rule,&shape));}
       let original_bound_count=bounds.len();
       bounds.retain(|bound|contracts.iter().any(|r|r["contract"]["sourceSpan"]==bound["sourceSpan"]));
       assessed["declarationTypedScopeRejected"]=json!(original_bound_count.saturating_sub(bounds.len()));
@@ -178,8 +179,8 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
         match projection{
          Ok(p)if p["schema"]=="asterion.control.source-input-projection/1"=>{
           let mut contracts=repository_probe_objective::derive(objective,entry,&p)?;
-          if let Some(shape)=linked["originalEntryBinding"]["returnProjection"].get("shape"){contracts.retain(|rule|super::source_projection::matches_value_shape(shape,&rule["contract"]["expectedOutput"]).unwrap_or(false));}
-          else if entry["language"]=="java"{let ty=linked["originalEntryBinding"]["returnType"].as_str().unwrap_or("");contracts.retain(|rule|match ty{"boolean"=>rule["contract"]["expectedOutput"].is_boolean(),"String"=>rule["contract"]["expectedOutput"].is_string(),_=>false});}
+          if let Some(shape)=linked["originalEntryBinding"]["returnProjection"].get("shape"){contracts.retain(|rule|repository_probe_objective::expected_matches_shape(rule,shape));}
+          else if entry["language"]=="java"{let ty=linked["originalEntryBinding"]["returnType"].as_str().unwrap_or("");let shape=match ty{"boolean"=>json!({"kind":"boolean"}),"String"=>json!({"kind":"string"}),"int"=>json!({"kind":"integer","minimum":i32::MIN,"maximum":i32::MAX}),_=>Value::Null};contracts.retain(|rule|!shape.is_null()&&repository_probe_objective::expected_matches_shape(rule,&shape));}
 
           assessed["status"]=json!(if contracts.is_empty(){"no-explicit-typed-objective-binding"}else{"source-role-candidate"});
           assessed["contracts"]=json!(contracts);assessed["sourceClosureDigest"]=linked["closureDigest"].clone();

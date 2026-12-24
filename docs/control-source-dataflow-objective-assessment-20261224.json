@@ -1,0 +1,230 @@
+{
+  "schema": "asterion.control.source-dataflow-objective-actual-assessment/1",
+  "testedSourceRevision": "915219bb034ecd6f839e427e8c155e7cf7429f38",
+  "testedSourceTree": "c06600ea7525e4b1ab7c44cf20f203c60d89333e",
+  "actualNativeIdentity": true,
+  "actualKernelSha256": "c8cb68913a17fe055184445d6dcfcfa811fc8878cd9f6f672c575bd9f359df0c",
+  "actualJniLibrarySha256": "20b59174acc35765c3637aedd625474b410f50e1f082ee45677508ea1fb0c5d8",
+  "actualNativeIdentityEvidenceSha256": "70b22d4d85f8c7eed46c4a9c660644a56c2e40ca6fa1f0d1f9468a7c448d08d6",
+  "priorNativeBaselineEvidenceSha256": "859acd21bfc6905522a6afb69167871ad3885355c83b613a412b9395d68e53b6",
+  "actualNativeDataflowEvidenceSha256": "72e4db77314ee63d473a05625eb807d5de0fcaa467ab5b0b22e32615c7d6cf1f",
+  "actualCases": {
+    "workspace": {
+      "originalObjective": "The workspace destination must return requested when enabled is true.\nThe workspace destination must return fallback when enabled is false.",
+      "priorNativeState": "source-entry-discovery-unresolved",
+      "actualNativeState": "objective-derived-isolated-repair-proposed",
+      "nativeQuanta": 16,
+      "ownerSuppliedEntryPoints": false,
+      "selectedEntries": [
+        {
+          "discoveredSourceRoleTokens": [
+            "destination",
+            "java",
+            "resolve",
+            "routing",
+            "workspace"
+          ],
+          "language": "java",
+          "parameterTypes": [
+            "String",
+            "String",
+            "boolean"
+          ],
+          "path": "routing/WorkspaceDestination.java",
+          "symbol": "resolve",
+          "type": "routing.WorkspaceDestination"
+        }
+      ],
+      "nativeGeneratedEdits": [
+        {
+          "after": "arg0",
+          "before": "arg1",
+          "field": "name",
+          "originalDefinition": "/functions/java_aeaa09aeaf03577c20cd3ec065a841d48cd8e0dbbba128ac74f22f665f782552/parameters/1",
+          "originalSourceParameterType": "String",
+          "path": "/functions/java_aeaa09aeaf03577c20cd3ec065a841d48cd8e0dbbba128ac74f22f665f782552/body/then",
+          "replacementDefinition": "/functions/java_aeaa09aeaf03577c20cd3ec065a841d48cd8e0dbbba128ac74f22f665f782552/parameters/0",
+          "resultType": "any",
+          "sourceNodeOperation": "var"
+        }
+      ],
+      "nativeGeneratedSource": "package routing;\npublic final class WorkspaceDestination {\n public static String resolve(String requested,String fallback,boolean enabled) {\n     final String aaaaaaaaaaasterionValue1 = requested;\n     final String aaaaaaaaaaasterionValue2 = fallback;\n     final boolean aaaaaaaaaaasterionValue3 = enabled;\n     if (aaaaaaaaaaasterionValue3) {\n         return aaaaaaaaaaasterionValue1;\n     } else {\n         return aaaaaaaaaaasterionValue2;\n     }\n }\n}\n",
+      "nativeGeneratedSourceSha256": "b863fc02a19bcb8d6b02adca41b653c9b0d2c2118cd09e729eb39605d1c913eb",
+      "nativeObjectiveContractCount": 2,
+      "nativeObjectiveCoveredCases": 99,
+      "nativeProspectiveFailures": 0,
+      "actualIndependentExecution": {
+        "original": {
+          "compiled": true,
+          "executed": true,
+          "checks": 1350,
+          "failures": 630,
+          "sourcePins": {
+            "routing/WorkspaceDestination.java": "bf61a3681e017c2e91406d6b6dd7ab3d83d37790224cd687789aeb83604b7640",
+            "view/WorkspaceView.java": "a31e3683f00f5d0ec9d5ed38e6a1341cab9160d04f3c938b7180c8c696e380f5",
+            "storage/WorkspaceHistory.java": "1da52fa92ae6a836344e6fea0d33764a5640ae57caa230dc77be4bb3e5b5ef6a"
+          }
+        },
+        "nativeCandidate": {
+          "compiled": true,
+          "executed": true,
+          "checks": 1350,
+          "failures": 0,
+          "sourcePins": {
+            "routing/WorkspaceDestination.java": "b863fc02a19bcb8d6b02adca41b653c9b0d2c2118cd09e729eb39605d1c913eb",
+            "view/WorkspaceView.java": "a31e3683f00f5d0ec9d5ed38e6a1341cab9160d04f3c938b7180c8c696e380f5",
+            "storage/WorkspaceHistory.java": "1da52fa92ae6a836344e6fea0d33764a5640ae57caa230dc77be4bb3e5b5ef6a"
+          }
+        }
+      },
+      "independentDriverSha256": "e3c2240e174b126a9cda8426761f819cede07134afcb1d38ec59185cd9b151ff"
+    },
+    "archive": {
+      "originalObjective": "The archive selection must return chosen.",
+      "priorNativeState": "source-entry-discovery-unresolved",
+      "actualNativeState": "objective-derived-isolated-repair-proposed",
+      "nativeQuanta": 16,
+      "ownerSuppliedEntryPoints": false,
+      "selectedEntries": [
+        {
+          "discoveredSourceRoleTokens": [
+            "archive",
+            "java",
+            "preferred",
+            "selection"
+          ],
+          "language": "java",
+          "parameterTypes": [
+            "String",
+            "String"
+          ],
+          "path": "archive/ArchiveSelection.java",
+          "symbol": "preferred",
+          "type": "archive.ArchiveSelection"
+        }
+      ],
+      "nativeGeneratedEdits": [
+        {
+          "after": "arg0",
+          "before": "arg1",
+          "field": "name",
+          "originalDefinition": "/functions/java_5a61c51121b112e0154817d459a2d6258a9523b9c5c69c0cf5130504e93ade32/parameters/1",
+          "originalSourceParameterType": "String",
+          "path": "/functions/java_5a61c51121b112e0154817d459a2d6258a9523b9c5c69c0cf5130504e93ade32/body",
+          "replacementDefinition": "/functions/java_5a61c51121b112e0154817d459a2d6258a9523b9c5c69c0cf5130504e93ade32/parameters/0",
+          "resultType": "any",
+          "sourceNodeOperation": "var"
+        }
+      ],
+      "nativeGeneratedSource": "package archive;\npublic final class ArchiveSelection {\n public static String preferred(String chosen,String stale) {\n     final String aaaaaaaasterionValue1 = chosen;\n     final String aaaaaaaasterionValue2 = stale;\n     return aaaaaaaasterionValue1;\n }\n}\n",
+      "nativeGeneratedSourceSha256": "eb0498701906e6d295bbf882c40ea874e3f78d7add5fa79b89d72fded4fbe636",
+      "nativeObjectiveContractCount": 1,
+      "nativeObjectiveCoveredCases": 81,
+      "nativeProspectiveFailures": 0,
+      "actualIndependentExecution": {
+        "original": {
+          "compiled": true,
+          "executed": true,
+          "checks": 450,
+          "failures": 420,
+          "sourcePins": {
+            "archive/ArchiveSelection.java": "4365dcf60b70373b4224c8a06c57fe6e1e5da66a048d8d859df6c7a6f9f53e23",
+            "reader/ArchiveReader.java": "116b0c5ce22605479028bf7ae0f792637a143c745eefe3c6f3045d0ac2e46201"
+          }
+        },
+        "nativeCandidate": {
+          "compiled": true,
+          "executed": true,
+          "checks": 450,
+          "failures": 0,
+          "sourcePins": {
+            "archive/ArchiveSelection.java": "eb0498701906e6d295bbf882c40ea874e3f78d7add5fa79b89d72fded4fbe636",
+            "reader/ArchiveReader.java": "116b0c5ce22605479028bf7ae0f792637a143c745eefe3c6f3045d0ac2e46201"
+          }
+        }
+      },
+      "independentDriverSha256": "3e3f1b60e6d09b980977445f7c840777103f39cbb30813327766b17e51311360"
+    }
+  },
+  "independentDriverNotProvidedToNative": true,
+  "originalFixturesDevelopmentAuthored": true,
+  "actualIndependentChecks": 1800,
+  "actualOriginalFailures": 1050,
+  "actualCandidateFailures": 0,
+  "actualHostWork": {
+    "nativeLibrarySha256": "20b59174acc35765c3637aedd625474b410f50e1f082ee45677508ea1fb0c5d8",
+    "actualNativeKernel": true,
+    "androidDeviceExecuted": false,
+    "sourceFilesUnchanged": true,
+    "checks": 7,
+    "actualEvidenceSha256": "daf130c3382249fb3b08ef26e00514468ec1b6397c3f6aa3dc763a6e26da5749"
+  },
+  "actualLogicalRegression": {
+    "biconditional": {
+      "original": {
+        "compiled": true,
+        "executed": true,
+        "checks": 777,
+        "failures": 6,
+        "sourcePins": {
+          "allocation/AllocationBoundary.java": "7f10dbc22b0fbd86eb7dafc82f101baa9684b5bc8eb44f945fe15cd9a863a251",
+          "ui/AllocationStatus.java": "00bd776bb550c84815d269b49f62cd6ea36172cf3d6d982399f3d378939f2b32",
+          "service/AllocationDispatch.java": "713037d2e06015b5478c1fd5eea173673e3803fb394c8bcb0df0e8bd86c2aa56"
+        }
+      },
+      "nativeCandidate": {
+        "compiled": true,
+        "executed": true,
+        "checks": 777,
+        "failures": 0,
+        "sourcePins": {
+          "allocation/AllocationBoundary.java": "0930947c68f2130e9182e6cb9ff40ad7a92d42411ff73bd8d76097b5095c9e28",
+          "ui/AllocationStatus.java": "00bd776bb550c84815d269b49f62cd6ea36172cf3d6d982399f3d378939f2b32",
+          "service/AllocationDispatch.java": "713037d2e06015b5478c1fd5eea173673e3803fb394c8bcb0df0e8bd86c2aa56"
+        }
+      }
+    },
+    "unless": {
+      "original": {
+        "compiled": true,
+        "executed": true,
+        "checks": 4,
+        "failures": 2,
+        "sourcePins": {
+          "telemetry/TelemetryState.java": "f3199779124fa87ff70271ba349cf5eb29fdcaac52149689f28e7d2c9468a19c"
+        }
+      },
+      "nativeCandidate": {
+        "compiled": true,
+        "executed": true,
+        "checks": 4,
+        "failures": 0,
+        "sourcePins": {
+          "telemetry/TelemetryState.java": "dfdb02fb5943d3bc2261da22247c1003ebd61bc7bc40315cb3144cc5ce2fefa1"
+        }
+      }
+    },
+    "necessaryOnly": "objective-repair-not-supported",
+    "actualEvidenceSha256": "445c5525b059e9f7acaee18b20174e58b72dcf5947ce583f51e40aa57b78fe0e"
+  },
+  "developmentAuthored": [
+    "Generic typed source output-field relation and unconditional objective scope",
+    "Lexical reference substitution only on exact source signature-compatible bindings",
+    "Independent linked source fixtures and compiler drivers"
+  ],
+  "controlGenerated": [
+    "Original source entry selection",
+    "New input-dependent case expectations evaluated against each original input",
+    "Type-compatible lexical reference corrections and isolated Java source candidates"
+  ],
+  "remainingLimitations": [
+    "Source and condition grammar is limited",
+    "Exact original declaration support is limited",
+    "No unrestricted system construction or unfamiliar repository qualification",
+    "Source emission can be more verbose than original idiomatic user code",
+    "No Android release/device qualification"
+  ],
+  "generalLanguageQualified": false,
+  "generalEngineeringQualified": false,
+  "androidDeviceExecuted": false
+}

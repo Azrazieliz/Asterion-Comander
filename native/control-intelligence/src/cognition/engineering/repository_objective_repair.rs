@@ -10,10 +10,26 @@ fn suspended(state:&Value,blocker:Value)->Result<Value,String>{Ok(json!({"schema
  "progress":{"stage":state["phase"],"editCandidate":state["at"],"assessmentCase":state["case"],"assessmentEntry":state["entry"]},"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
 fn finish(state:&Value,status:&str,detail:Value)->Result<Value,String>{Ok(json!({"schema":"asterion.control.objective-source-repair/1","state":status,"complete":true,"objectiveComplete":false,"detail":detail,"originalObjectiveEvidence":state["report"],"candidate":state["proposal"],"selectedEdit":state["selectedEdit"],"selectedEdits":state["selectedEdits"],"searchDepth":state["depth"],"candidateRejections":state["candidateRejections"],"targetRankingHypotheses":state["targetRanks"],"originalSnapshotModified":false,"independentSourceEvaluationEstablished":false,"independentlyAuthoredCases":false,"generalEngineeringQualified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
 fn escape(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
-fn variants(program:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{
+fn variants(program:&Value,binding:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{
  let (nodes,_)=analysis::inspect_nodes(program,None)?;
  let prefix=if program["body"]["op"]=="call"&&program["functions"].get(program["body"]["name"].as_str().unwrap_or("")).is_some(){format!("/functions/{}/body",escape(program["body"]["name"].as_str().unwrap()))}else{"/body".into()};
  let mut variants=vec![];
+ // The exact linked root and original parameter signature establish
+ // interchangeable input references without guessing their types from names.
+ let mut source_parameters=std::collections::BTreeMap::<String,(String,String)>::new();
+ if program["body"]["op"]=="call"{
+  if let Some(root)=program["body"]["name"].as_str(){
+   if let Some((parameters,original))=program["functions"][root]["parameters"].as_array().zip(binding["parameters"].as_array()){
+    if parameters.len()==original.len(){
+     for(i,(parameter,declared))in parameters.iter().zip(original).enumerate(){
+      if let Some((name,ty))=parameter.as_str().zip(declared["type"].as_str()){
+       source_parameters.insert(name.to_owned(),(ty.to_owned(),format!("/functions/{}/parameters/{i}",escape(root))));
+      }
+     }
+    }
+   }
+  }
+ }
  // Enumerate typed local substitutions across actual source expression
  // nodes, not text replacements or a hard-coded answer to an objective.
  for node in nodes{if c.load(Ordering::Acquire){return Err("E_CANCELLED: source mutation frontier".into());}
@@ -38,6 +54,19 @@ fn variants(program:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{
    for replacement in alternatives{if replacement!=*original{
     variants.push(json!({"path":node.path,"field":"$expression","before":original,"after":replacement,"sourceNodeOperation":node.operation,"resultType":node.result_type}));
    }}
+  }
+  if node.operation=="var"{
+   if let Some(name)=original["name"].as_str(){
+    if let Some((ty,definition))=source_parameters.get(name){
+     if node.lexical_definitions.get(name)==Some(definition){
+      for (alternative,(other_ty,other_definition))in &source_parameters{
+       if alternative!=name&&other_ty==ty&&node.lexical_definitions.get(alternative)==Some(other_definition){
+        variants.push(json!({"path":node.path,"field":"name","before":name,"after":alternative,"sourceNodeOperation":"var","resultType":node.result_type,"originalSourceParameterType":ty,"originalDefinition":definition,"replacementDefinition":other_definition}));
+       }
+      }
+     }
+    }
+   }
   }
   let (field,alternatives):(&str,Vec<Value>)=match node.operation.as_str(){
    "and"=>("op",vec![json!("or")]),"or"=>("op",vec![json!("and")]),
@@ -73,9 +102,9 @@ fn materialize(original:&Value,edits:&Value)->Result<Value,String>{
  for mutation in edits.as_array().ok_or("E_CHECKPOINT: edit sequence")?{apply(&mut program,mutation)?;}
  analysis::pure_closed(&program)?;Ok(program)
 }
-fn seed_frontier(program:&Value,c:&AtomicBool)->Result<(Vec<Value>,Vec<String>),String>{
+fn seed_frontier(program:&Value,binding:&Value,c:&AtomicBool)->Result<(Vec<Value>,Vec<String>),String>{
  let mut seen=vec![digest("control.objective.repair.program",program)?];let mut candidates=vec![];
- for mutation in variants(program,c)?{
+ for mutation in variants(program,binding,c)?{
   let chain=json!([mutation]);let changed=materialize(program,&chain)?;let id=digest("control.objective.repair.program",&changed)?;
   if !seen.contains(&id){seen.push(id.clone());candidates.push(json!({"edits":chain,"programDigest":id}));}
  }
@@ -90,7 +119,7 @@ fn expand_parent(state:&mut Value,memory:u64,c:&AtomicBool)->Result<(),String>{
  let mut successors=vec![];
  let mut seen=state["seen"].as_array().ok_or("E_CHECKPOINT: source repair deduplication")?.iter().filter_map(Value::as_str).map(str::to_owned).collect::<std::collections::BTreeSet<_>>();
  let mut added=vec![];
- for mutation in variants(&program,c)?{
+ for mutation in variants(&program,&state["original"]["originalEntryBinding"],c)?{
   let mut changed=program.clone();apply(&mut changed,&mutation)?;analysis::pure_closed(&changed)?;
   let id=digest("control.objective.repair.program",&changed)?;
   if seen.insert(id.clone()){chain.push(mutation);successors.push(json!({"edits":chain,"programDigest":id}));chain.pop();added.push(json!(id));}
@@ -163,7 +192,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let target=state["target"].as_u64().unwrap_or(0)as usize;let entry=&state["report"]["sourceEntries"][target]["entry"];
   let original=match link(&q["snapshot"],entry,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>return finish(&state,"objective-repair-not-supported",json!({"reason":"original target cannot be re-linked","detail":error}))};
   if original["programDigest"]!=state["report"]["sourceEntries"][target]["identity"]["programDigest"]{return Err("E_REVISION: original probed program identity changed".into());}
-  let (frontier,seen)=seed_frontier(&original["program"],c)?;state["frontier"]=json!(frontier);state["seen"]=json!(seen);state["depth"]=json!(1);state["original"]=original;state["phase"]=json!("candidate");return suspended(&state,Value::Null);
+  let (frontier,seen)=seed_frontier(&original["program"],&original["originalEntryBinding"],c)?;state["frontier"]=json!(frontier);state["seen"]=json!(seen);state["depth"]=json!(1);state["original"]=original;state["phase"]=json!("candidate");return suspended(&state,Value::Null);
  },
  "expand-frontier"=>{
   let at=state["expandAt"].as_u64().unwrap_or(0)as usize;
