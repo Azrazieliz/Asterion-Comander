@@ -32,8 +32,8 @@ fn load_profile(memory:u64,ordinary:bool)->Result<&'static Model,String>{
 fn model(memory:u64)->Result<&'static Model,String>{load_profile(memory,false)}
 fn profile(history:&[String],memory:u64)->Result<&'static Model,String>{load_profile(memory,history.get(0).is_some_and(|s|s.trim().is_empty())&&history.get(1).is_some_and(|s|s.trim().is_empty()))}
 #[derive(Clone,Debug)]
-struct Token{term:String,raw:String}
-fn tokens(text:&str)->Vec<Token>{
+pub(super) struct Token{pub(super) term:String,pub(super) raw:String}
+pub(super) fn tokens(text:&str)->Vec<Token>{
  let chars=text.char_indices().collect::<Vec<_>>();let mut at=0;let mut result=vec![];
  while at<chars.len(){
   if !chars[at].1.is_ascii_alphanumeric(){at+=1;continue;}
@@ -48,10 +48,10 @@ fn tokens(text:&str)->Vec<Token>{
   if !term.is_empty(){result.push(Token{term,raw:raw.to_owned()});}
  }result
 }
-fn ix(feature:&str)->usize{let mut h=2166136261u32;for b in feature.bytes(){h=(h^(b as u32)).wrapping_mul(16777619);}h as usize%DIM}
-fn bucket(value:f64,edges:&[f64])->usize{edges.iter().filter(|&&e|value>=e).count()}
-fn role(i:usize)->&'static str{match i{0=>"title",1=>"section",_ if i%2==0=>"previousQuestion",_=>"previousAnswer"}}
-fn flag(b:bool)->&'static str{if b{"true"}else{"false"}}
+pub(super) fn ix(feature:&str)->usize{let mut h=2166136261u32;for b in feature.bytes(){h=(h^(b as u32)).wrapping_mul(16777619);}h as usize%DIM}
+pub(super) fn bucket(value:f64,edges:&[f64])->usize{edges.iter().filter(|&&e|value>=e).count()}
+pub(super) fn role(i:usize)->&'static str{match i{0=>"title",1=>"section",_ if i%2==0=>"previousQuestion",_=>"previousAnswer"}}
+pub(super) fn flag(b:bool)->&'static str{if b{"true"}else{"false"}}
 #[derive(Debug)]
 pub struct Candidate{pub term:String,pub score:f32,pub occurrences:Vec<Value>}
 pub fn rank(history:&[String],question:&str,memory:u64,c:&AtomicBool)->Result<Vec<Candidate>,String>{

@@ -12,6 +12,7 @@ pub mod workspace;
 pub mod vision;
 pub mod vision_narrative;
 pub mod context_reference;
+pub mod context_copy_edit;
 
 use serde_json::{json, Value};
 use std::sync::atomic::AtomicBool;
@@ -32,6 +33,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.vision.source_analogues"{return vision_narrative::analogue_query(request,cancel);}
     if op.starts_with("cognition.vision."){return vision::execute_cancelable(request,cancel);}
     if op=="cognition.language.context_reference"{return context_reference::execute_cancelable(request,cancel);}
+    if op=="cognition.language.context_copy_edit"{return context_copy_edit::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.language."){return language::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.engineering."){return engineering::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.induction."){return induction::execute_cancelable(request,cancel);}

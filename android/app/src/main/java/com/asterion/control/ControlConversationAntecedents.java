@@ -58,6 +58,26 @@ final class ControlConversationAntecedents {
         phrases.sort(java.util.Comparator.comparingDouble(Phrase::score).reversed().thenComparing(java.util.Comparator.comparingInt(Phrase::turn).reversed()));
         java.util.LinkedHashSet<String> shown=new java.util.LinkedHashSet<>();
         for(Phrase phrase:phrases){shown.add(phrase.text());if(shown.size()==5)break;} // presentation, not retrieval, shortlist
-        return shown.isEmpty()?"":"\n\nPossible earlier references (learned hypotheses, not a confirmed interpretation): "+String.join(", ",shown)+".";
+        if(shown.isEmpty())return "";
+        String note="\n\nPossible earlier references (learned hypotheses, not a confirmed interpretation): "+String.join(", ",shown)+".";
+        if(cancelled!=null&&cancelled.getAsBoolean())throw new InterruptedException("user_cancelled");
+        try{
+            JSONObject copy=NativeControlKernel.call(new JSONObject().put("operation","cognition.language.context_copy_edit")
+                .put("history",new JSONArray(history)).put("question",question).put("grant",new JSONObject().put("memoryBytes",64L<<20)));
+            if(cancelled!=null&&cancelled.getAsBoolean())throw new InterruptedException("user_cancelled");
+            if(!"asterion.control.original-source-copy-edit-hypothesis/1".equals(copy.opt("schema"))||
+                !Boolean.FALSE.equals(copy.opt("confirmedMeaning"))||!Boolean.FALSE.equals(copy.opt("autoApplyAuthorized"))||
+                !Boolean.TRUE.equals(copy.opt("exactSourceCopyOnly")))return note;
+            JSONObject edit=copy.optJSONObject("questionEdit"),source=edit==null?null:edit.optJSONObject("sourceSpan");
+            if(source==null||source.optInt("historyIndex",-1)<2||source.optInt("historyIndex",-1)>=history.size())return note;
+            JSONArray inserted=source.optJSONArray("exactSurfaceTokens"),removed=edit.optJSONArray("removedSurfaceTokens");
+            if(inserted==null||inserted.length()==0||removed==null||removed.length()==0)return note;
+            java.util.Set<String> admitted=new java.util.HashSet<>();for(int i=0;i<candidates.length();i++)admitted.add(candidates.getJSONObject(i).getString("term"));
+            List<String> from=new ArrayList<>(),into=new ArrayList<>();boolean corroborated=false;
+            for(int i=0;i<inserted.length();i++){String raw=inserted.getString(i);into.add(raw);String normalized=raw.toLowerCase(java.util.Locale.ROOT).replace('’','\'');if(normalized.endsWith("'s"))normalized=normalized.substring(0,normalized.length()-2);corroborated|=admitted.contains(normalized);}
+            for(int i=0;i<removed.length();i++)from.add(removed.getString(i));
+            if(corroborated&&!from.equals(into))note+=" Possible earlier-context edit (not applied): “"+String.join(" ",from)+"” → “"+String.join(" ",into)+"”.";
+        }catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){/* The separately verified term hypotheses remain available. */}
+        return note;
     }
 }

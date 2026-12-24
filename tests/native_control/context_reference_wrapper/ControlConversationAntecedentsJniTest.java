@@ -15,8 +15,16 @@ public final class ControlConversationAntecedentsJniTest{
    else check(result.isEmpty(),"actual chat reference note invented an antecedent");
   }
   check(shown>0,"source held examples did not exercise the ordinary chat note");
+  int correlated=0;
+  for(int at=0;at<rows.size();at+=Math.max(1,rows.size()/32)){
+   JSONObject row=new JSONObject(rows.get(at));JSONArray raw=row.getJSONArray("history");List<String> history=new ArrayList<>();for(int i=0;i<raw.length();i++)history.add(raw.getString(i));
+   String result=ControlConversationAntecedents.possibleReferences(history,row.getString("question"),"en",()->false);
+   if(result.contains("Possible earlier-context edit")){check(result.contains("not applied")&&result.contains("not a confirmed interpretation"),"actual copy edit was represented as settled understanding");correlated++;}
+  }
+  check(correlated>0,"deterministic held sample did not exercise an independently corroborated source edit");
+
   check(ControlConversationAntecedents.possibleReferences(List.of("",""),"What did they mean?","en",()->false).isEmpty(),"empty original history must not invent a reference");
   boolean stopped=false;try{ControlConversationAntecedents.possibleReferences(List.of("","","a","b"),"What?","en",()->true);}catch(InterruptedException expected){stopped=true;}check(stopped,"owner cancellation ignored");
-  System.out.println(new JSONObject().put("checks",checks).put("actualNativeKernel",true).put("ordinaryConversationHypothesesShown",shown).put("hostConversationRecordStub",true).put("androidDeviceExecuted",false).put("ok",true));
+  System.out.println(new JSONObject().put("checks",checks).put("actualNativeKernel",true).put("ordinaryConversationHypothesesShown",shown).put("corroboratedUnappliedCopyEdits",correlated).put("hostConversationRecordStub",true).put("androidDeviceExecuted",false).put("ok",true));
  }
 }
