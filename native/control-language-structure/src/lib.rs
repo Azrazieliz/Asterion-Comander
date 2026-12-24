@@ -26,6 +26,7 @@ pub mod structural_pair;
 pub mod proposition_pair;
 pub mod lexical_entailment;
 pub mod neural_alignment;
+pub mod neural_channel_alignment;
 pub mod phrase_boundary;
 mod phrase_sense;
 pub type Result<T>=std::result::Result<T,String>;
