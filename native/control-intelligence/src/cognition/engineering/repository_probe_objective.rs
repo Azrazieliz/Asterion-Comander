@@ -54,12 +54,22 @@ fn parse_condition(words:&[Token],a:usize,b:usize,projection:&Value)->Option<Val
  let options:[(&[&str],&str);12]=[(&["is","not","equal","to"],"ne"),(&["is","not"],"ne"),(&["is","equal","to"],"eq"),(&["equals"],"eq"),(&["is","greater","than"],"gt"),(&["is","less","than"],"lt"),(&["is","at","least"],"ge"),(&["is","at","most"],"le"),(&["greater","than"],"gt"),(&["less","than"],"lt"),(&["is"],"eq"),(&["equals","to"],"eq")];
  let mut found=vec![];
  for i in a+1..b{for (op,kind)in options{
-  if i+op.len()+1!=b||!op.iter().zip(&words[i..i+op.len()]).all(|(p,t)|*p==t.word){continue;}
+  let rhs=i+op.len();
+  if rhs>=b||!op.iter().zip(&words[i..rhs]).all(|(p,t)|*p==t.word){continue;}
   let Some((path,shape))=match_field(words,a,i,projection)else{continue;};
-  let Some(value)=literal(&words[b-1])else{continue;};
-  if !source_projection::matches_value_shape(&shape,&value).ok()?{continue;}
-  if !matches!(kind,"eq"|"ne")&&(shape["kind"]!="integer"||!value.is_i64()){continue;}
-  found.push(json!({"path":path,"operator":kind,"value":value,"sourceSpan":[words[a].start,words[b-1].end]}));
+  let literal_value=if rhs+1==b{literal(&words[rhs])}else{None};
+  let mut result=json!({"path":path,"operator":kind,"sourceSpan":[words[a].start,words[b-1].end]});
+  if let Some(value)=literal_value{
+   if !source_projection::matches_value_shape(&shape,&value).ok()?{continue;}
+   if !matches!(kind,"eq"|"ne")&&(shape["kind"]!="integer"||!value.is_i64()){continue;}
+   result["value"]=value;
+  }else{
+   let Some((right_path,right_shape))=match_field(words,rhs,b,projection)else{continue;};
+   if shape!=right_shape||!matches!(shape["kind"].as_str(),Some("string"|"boolean"|"integer")){continue;}
+   if !matches!(kind,"eq"|"ne")&&shape["kind"]!="integer"{continue;}
+   result["valueExpression"]=json!({"op":"input-field","path":right_path,"shape":right_shape,"sourceSpan":[words[rhs].start,words[b-1].end]});
+  }
+  found.push(result);
  }}
  if found.len()==1{found.pop()}else{None}
 }
@@ -254,8 +264,13 @@ fn expected_for_input(rule:&Value,input:&Value)->Option<Value>{
   evaluate_output(expression,input)
  }else{body.get("expectedOutput").cloned()}
 }
+pub(super) fn condition_covers(row:&Value,input:&Value)->bool{
+ let Some(actual)=at_path(input,&row["path"])else{return false;};
+ let wanted=if let Some(expression)=row.get("valueExpression"){if expression["op"]!="input-field"{return false;}at_path(input,&expression["path"])}else{row.get("value")};
+ wanted.is_some_and(|value|condition(actual,row["operator"].as_str().unwrap_or(""),value))
+}
 pub(super) fn covers(rule:&Value,input:&Value)->bool{
- rule["contract"]["conditions"].as_array().is_some_and(|conditions|conditions.iter().all(|p|at_path(input,&p["path"]).is_some_and(|v|condition(v,p["operator"].as_str().unwrap_or(""),&p["value"]))))
+ rule["contract"]["conditions"].as_array().is_some_and(|conditions|conditions.iter().all(|p|condition_covers(p,input)))
 }
 pub(super) fn assess(rules:&[Value],probe:&Value)->Vec<Value>{
  let mut observed=vec![];
@@ -314,5 +329,16 @@ pub(super) fn assess(rules:&[Value],probe:&Value)->Vec<Value>{
   assert_eq!(evaluate_output(exp,&json!({"prefix":"a","content":"b"})),Some(json!("a: b")));
   assert!(expected_matches_shape(&r[0],&json!({"kind":"string"})));
   assert!(derive("The document caption must return prefix followed by nonexistent.",&e,&p).unwrap().is_empty());
+ }
+}
+
+#[cfg(test)]mod relational_condition_tests{
+ use super::*;
+ #[test]fn declared_conditions_compare_exact_named_source_fields(){
+  let shape=json!({"kind":"string"});let p=json!({"schema":"asterion.control.source-input-projection/1","sourceLanguage":"java","shape":{"kind":"record","fields":{"base":shape,"local":shape,"remote":shape},"additional":false}});
+  let e=json!({"symbol":"resolve","discoveredSourceRoleTokens":["version","merge"]});
+  let rules=derive("The version merge must return remote when local is equal to base and remote is not equal to base.",&e,&p).unwrap();assert_eq!(rules.len(),1);
+  let yes=json!({"base":"a","local":"a","remote":"b"});let no=json!({"base":"a","local":"b","remote":"b"});assert!(covers(&rules[0],&yes));assert!(!covers(&rules[0],&no));
+  assert_eq!(assess(&rules,&json!({"input":yes,"output":"b","state":"observed-completion"}))[0]["matched"],true);
  }
 }

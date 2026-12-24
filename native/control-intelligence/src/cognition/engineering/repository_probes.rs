@@ -118,12 +118,71 @@ fn allocate_witness(rows:&mut Vec<Value>,identity:&Value,input:Value,contract:&V
  }
  Ok(())
 }
+// A relational objective may couple source fields, so independently
+// selecting each field's first value is not a satisfying witness. Search the
+// finite representative typed domains with incremental constraint checks.
+fn relational_witness(default:&Value,projection:&Value,conditions:&[Value],literals:&[Value],fixed:Option<(&Value,Value)>,memory:u64,c:&AtomicBool)->Result<Option<Value>,String>{
+ let mut paths=BTreeMap::<String,Value>::new();let mut degree=BTreeMap::<String,usize>::new();
+ for cond in conditions{
+  for path in std::iter::once(&cond["path"]).chain(cond.get("valueExpression").map(|v|&v["path"])){
+   let key=path.to_string();paths.entry(key.clone()).or_insert_with(||path.clone());*degree.entry(key).or_default()+=1;
+  }
+ }
+ let mut domains=vec![];
+ for (key,path)in paths{
+  let Some(p)=path.as_array()else{return Err("E_INVARIANT: relational objective field path".into());};
+  let Some(shape)=field_shape(&projection["shape"],p)else{return Ok(None);};
+  let values=if let Some((wanted,value))=&fixed{if *wanted==&path{
+   if !super::source_projection::matches_value_shape(shape,value)?{return Ok(None);}vec![value.clone()]
+  }else{samples(shape,literals,memory,0,c)?}}else{samples(shape,literals,memory,0,c)?};
+  let values=values.into_iter().filter(|v|conditions.iter().filter(|r|r["path"]==path&&r.get("valueExpression").is_none()).all(|r|condition_value_matches(r,v))).collect::<Vec<_>>();
+  if values.is_empty(){return Ok(None);}
+  domains.push((key,path,values));
+ }
+ domains.sort_by(|a,b|a.2.len().cmp(&b.2.len()).then_with(||degree[&b.0].cmp(&degree[&a.0])).then_with(||a.0.cmp(&b.0)));
+ let size=resident_bytes(&json!(domains))?.saturating_mul(2);if size>memory{return Err(format!("E_RESOURCE: relational objective witness domains require {size} bytes"));}
+ let mut input=default.clone();let mut assigned=BTreeSet::<String>::new();let mut positions=vec![0usize;domains.len()];let mut at=0usize;
+ loop{
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: relational objective witness construction".into());}
+  if at==domains.len(){return Ok(Some(input));}
+  let (key,path,values)=&domains[at];
+  if positions[at]>=values.len(){positions[at]=0;assigned.remove(key);if at==0{return Ok(None);}at-=1;assigned.remove(&domains[at].0);continue;}
+  let value=values[positions[at]].clone();positions[at]+=1;
+  if assign_field(&mut input,path.as_array().unwrap(),value).is_none(){return Ok(None);}assigned.insert(key.clone());
+  let consistent=conditions.iter().all(|cond|{
+   let ready=assigned.contains(&cond["path"].to_string())&&cond.get("valueExpression").is_none_or(|v|assigned.contains(&v["path"].to_string()));
+   !ready||super::repository_probe_objective::condition_covers(cond,&input)
+  });
+  if consistent{at+=1;}else{assigned.remove(key);}
+ }
+}
+fn value_at_path<'a>(input:&'a Value,path:&Value)->Option<&'a Value>{
+ let mut node=input;for key in path.as_array()?{node=node.get(key.as_str()?)?;}Some(node)
+}
 fn objective_witnesses(rows:&mut Vec<Value>,projection:&Value,identity:&Value,contracts:&[Value],literals:&[Value],memory:u64,c:&AtomicBool)->Result<(),String>{
  let Some(default)=rows.first().map(|r|r["input"].clone())else{return Ok(());};
  for contract in contracts{
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: objective boundary allocation".into());}
   let Some(conditions)=contract["contract"]["conditions"].as_array()else{continue;};
   let covers=|input:&Value|super::repository_probe_objective::covers(contract,input);
+  if conditions.iter().any(|r|r.get("valueExpression").is_some()){
+   let Some(baseline)=relational_witness(&default,projection,conditions,literals,None,memory,c)?else{continue;};
+   if !covers(&baseline)||!super::source_projection::matches(projection,&baseline)?{continue;}
+   if !rows.iter().any(|row|covers(&row["input"])&&matches!(row["partition"].as_str(),Some("fit"|"finite-domain-probe"))){
+    let input=rows.iter().find(|row|covers(&row["input"])).map(|row|row["input"].clone()).unwrap_or_else(||baseline.clone());
+    allocate_witness(rows,identity,input,contract,None)?;
+   }
+   for condition in conditions{
+    let mut boundary=condition.clone();
+    if let Some(expression)=condition.get("valueExpression"){let Some(value)=value_at_path(&baseline,&expression["path"])else{continue;};boundary["value"]=value.clone();}
+    for value in boundary_values(&boundary){
+     if let Some(input)=relational_witness(&baseline,projection,conditions,literals,Some((&condition["path"],value)),memory,c)?{
+      if covers(&input)&&super::source_projection::matches(projection,&input)?{allocate_witness(rows,identity,input,contract,Some(condition))?;}
+     }
+    }
+   }
+   check_mem(&json!(rows),memory)?;continue;
+  }
   let mut by_field:BTreeMap<Vec<String>,Vec<&Value>>=BTreeMap::new();
   for condition in conditions{
    let path=condition["path"].as_array().ok_or("E_INVARIANT: objective field path")?;
@@ -219,7 +278,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let literals=original_literals(&linked["program"],c)?;
   let contracts=super::repository_probe_objective::derive(q["probeObjective"].as_str().unwrap_or(""),entry,projection)?;
   let mut boundaries=vec![];let mut seen=BTreeSet::new();
-  for rule in &contracts{for cond in rule["contract"]["conditions"].as_array().into_iter().flatten(){distinct(&mut boundaries,&mut seen,cond["value"].clone());}}
+  for rule in &contracts{for cond in rule["contract"]["conditions"].as_array().into_iter().flatten(){if let Some(value)=cond.get("value"){distinct(&mut boundaries,&mut seen,value.clone());}}}
   let mut sampling_literals=literals.clone();sampling_literals.extend(boundaries.iter().cloned());
   let mut rows=match probes(&projection["shape"],&ident,&sampling_literals,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{state["current"]=json!({"identity":ident,"projection":projection,"results":[],"probeFailure":error});finish_entry(&mut state,"typed-probe-domain-unavailable")?;return suspended(&state,Value::Null);}};
   if let Err(error)=objective_witnesses(&mut rows,projection,&ident,&contracts,&sampling_literals,available,c){
@@ -281,5 +340,18 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   }
   assert!(rows.iter().any(|r|r["partition"]=="final-evaluation"));
   assert_eq!(rows.iter().map(|r|r["id"].as_str().unwrap()).collect::<BTreeSet<_>>().len(),rows.len());
+ }
+}
+
+#[cfg(test)]mod relational_witness_tests{
+ use super::*;
+ #[test]fn simultaneous_field_comparison_witness_derived_from_original_typed_domains(){
+  let c=AtomicBool::new(false);let shape=json!({"kind":"string"});let projection=json!({"schema":"asterion.control.source-input-projection/1","sourceLanguage":"java","shape":{"kind":"record","fields":{"a":shape,"b":shape,"c":shape},"additional":false}});
+  let entry=json!({"symbol":"merge"});
+  let rules=super::super::repository_probe_objective::derive("merge must return a when a is not equal to b and b is not equal to c and a is not equal to c.",&entry,&projection).unwrap();
+  assert_eq!(rules.len(),1);let conditions=rules[0]["contract"]["conditions"].as_array().unwrap();
+  let witness=relational_witness(&json!({"a":"","b":"","c":""}),&projection,conditions,&[],None,32<<20,&c).unwrap().unwrap();
+  assert!(super::super::repository_probe_objective::covers(&rules[0],&witness));
+  assert_ne!(witness["a"],witness["b"]);assert_ne!(witness["b"],witness["c"]);assert_ne!(witness["a"],witness["c"]);
  }
 }

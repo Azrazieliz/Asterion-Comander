@@ -1,0 +1,61 @@
+{
+  "externalModel": false,
+  "freshHeldSource": "MultiNLI Corpus 1.0, NYU Machine Learning for Language",
+  "frozenPriorBankSha256": "d49b9a8ce446213b063b3e61181b743e0aabf74a80a372182882dccf870d20e5",
+  "frozenPriorModels": {
+    "hypothesis": "f04ab8494b255c2f7d721957559aada4576c240177c524f922d0c3019060269f",
+    "joint": "1f8385ec93437f3a4edd75c66b9d426820242f762bdf541ca29876328871c917"
+  },
+  "heldOpened": false,
+  "heldParametersUpdated": false,
+  "minimumSourceSupport": 3,
+  "mirror": "https://huggingface.co/datasets/nyu-mll/multi_nli/resolve/da70db2/data/validation_mismatched-00000-of-00001.parquet",
+  "newProfile": "joint-compositional",
+  "originalAcquisition": {
+    "acquire": {
+      "distinctPremiseGroups": 74822,
+      "labels": {
+        "contradiction": 40000,
+        "entailment": 40000,
+        "neutral": 40000
+      },
+      "rows": 120000,
+      "sourceSha256": "ca756b6e133d0fed10d40080c28be6cbdb698d1d59c26cf2fee2e6c8ff34d07c"
+    },
+    "fit": {
+      "distinctPremiseGroups": 17583,
+      "labels": {
+        "contradiction": 8000,
+        "entailment": 8000,
+        "neutral": 8000
+      },
+      "rows": 24000,
+      "sourceSha256": "c09de2d592aa0b615a0614571e34f47ad5377c87b1cc5f48609bf908c790a7cd"
+    },
+    "independentTechnicalHeld": {
+      "distinctPremiseGroups": 42,
+      "labels": {
+        "contradiction": 14,
+        "entailment": 14,
+        "neutral": 14
+      },
+      "rows": 42,
+      "sourceSha256": "993d262fab92cf164f1c8aca01b1fc071a5237ceebca2f89a6519bc573c236fb"
+    },
+    "selection": {
+      "distinctPremiseGroups": 3319,
+      "labels": {
+        "contradiction": 3278,
+        "entailment": 3329,
+        "neutral": 3235
+      },
+      "rows": 9842,
+      "sourceSha256": "6d4bd601e3a06789b938be63f690d43bf2ec83c0f388f493adf03ec3a6cb540f"
+    }
+  },
+  "originalPublisher": "https://courant.nyu.edu/~sbowman/multinli/",
+  "originalSNLIManifestSha256": "1d4816a2d857e8ffeb853ed6e791bee5de2b027928642ccbaafd62d28141f3c7",
+  "schema": "asterion.control.compositional-sentence-transfer-plan/1",
+  "selectionCriteria": "original SNLI validation macro accuracy, with official original holdout and independent previously unassessed cross-genre transfer kept outside fit",
+  "sourceLicense": "Original corpus mixed OANC, CC BY 3.0, CC BY-SA 3.0 and public-domain source terms; publication retains original attribution; raw source stays local."
+}

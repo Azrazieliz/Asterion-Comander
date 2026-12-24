@@ -129,10 +129,14 @@ fn rank(scores:&[f64],classes:&[String],label:&str)->Result<usize,String>{
  let mut order=(0..scores.len()).collect::<Vec<_>>();order.sort_by(|&a,&b|scores[b].total_cmp(&scores[a]).then(classes[a].cmp(&classes[b])));
  order.iter().position(|&i|classes[i]==label).map(|i|i+1).ok_or("E_INTEGRITY: original metric class ranking target".into())
 }
-pub(super) fn assess(q:&Value,c:&AtomicBool)->Result<Value,String>{
- memory(q)?;let value=&q["model"];let bank:Bank=serde_json::from_value(value.clone()).map_err(|e|format!("E_INPUT: original visual metric model: {e}"))?;
- if bank.schema!="asterion.control.original-photo-metric-bank/1"||q["modelDigest"]!=digest("control.visual.metric.bank",value)?||bank.class_ids.len()!=bank.classes.len()||bank.fit_rows==0{return Err("E_REVISION: original visual metric bank identity".into());}
+fn decode_bank(value:&Value,pin:&str)->Result<Bank,String>{
+ let bank:Bank=serde_json::from_value(value.clone()).map_err(|e|format!("E_INPUT: original visual metric model: {e}"))?;
+ if bank.schema!="asterion.control.original-photo-metric-bank/1"||pin!=digest("control.visual.metric.bank",value)?||bank.class_ids.len()!=bank.classes.len()||bank.fit_rows==0{return Err("E_REVISION: original visual metric bank identity".into());}
  for(id,class)in bank.class_ids.iter().zip(&bank.classes){if *id!=class.class_id||class.centers.values().flatten().any(|r|r.pooled.len()!=POOL||r.local.len()!=LOCAL||r.pooled.iter().chain(&r.local).any(|v|!v.is_finite())){return Err("E_INTEGRITY: original source class prototypes".into());}}
+ Ok(bank)
+}
+pub(super) fn assess(q:&Value,c:&AtomicBool)->Result<Value,String>{
+ memory(q)?;let bank=decode_bank(&q["model"],q["modelDigest"].as_str().ok_or("E_INPUT: original visual metric bank digest")?)?;
  let data=rows(&q["rows"],&bank.class_ids,c)?;
  if data.iter().any(|r|bank.fit_groups.contains(&r.source_group)){return Err("E_SCOPE: original fit and assessment image groups overlap".into());}
  let profiles=q["profiles"].as_array().filter(|v|!v.is_empty()).ok_or("E_INPUT: original metric candidate profiles")?.iter().map(|p|{
@@ -154,6 +158,40 @@ pub(super) fn assess(q:&Value,c:&AtomicBool)->Result<Value,String>{
  }
  let result=profiles.iter().zip(metrics).map(|(p,m)|{let mut v=m.value();v["prototypes"]=json!(p.count);v["localWeight"]=json!(p.weight);v}).collect::<Vec<_>>();
  Ok(json!({"schema":"asterion.control.original-photo-metric-assessment/1","state":"assessed","allEnrolledClassesScored":bank.class_ids.len(),"actualOriginalCropRows":data.len(),"actualImageGroups":data.iter().map(|r|&r.source_group).collect::<BTreeSet<_>>().len(),"baseline":baseline.value(),"profiles":result,"heldParametersUpdated":false,"candidateActivated":false,"objectDetectionEstablished":false,"generalVisualQualified":false,"externalModel":false}))
+}
+/// A reusable immutable candidate scorer. Loading once allows genuine
+/// sequential or concurrent crop analysis without retransmitting an entire
+/// fitted source bank for each region. It is not automatically activated.
+pub struct MetricRanker{bank:Bank,profile:Profile,pin:String}
+impl MetricRanker{
+ pub fn new(value:&Value,pin:&str,profile:&Value)->Result<Self,String>{
+  let bank=decode_bank(value,pin)?;
+  let count=profile["prototypes"].as_u64().and_then(|v|usize::try_from(v).ok()).filter(|v|bank.prototype_counts.contains(v)).ok_or("E_INPUT: original fitted prototype count")?;
+  let weight=profile["localWeight"].as_f64().filter(|v|v.is_finite()&&*v>=0.&&*v<=1.).ok_or("E_INPUT: local descriptor profile weight")?;
+  Ok(Self{bank,profile:Profile{count,weight},pin:pin.into()})
+ }
+ fn score(&self,pool:&[f32],local:&[f32])->Result<Vec<f64>,String>{
+  self.bank.classes.iter().map(|class|{
+   let centers=class.centers.get(&self.profile.count).filter(|v|!v.is_empty()).ok_or("E_INTEGRITY: original source metric prototype profile")?;
+   Ok(centers.iter().map(|p|(1.-self.profile.weight)*dot(pool,&p.pooled)+self.profile.weight*dot(local,&p.local)).fold(f64::NEG_INFINITY,f64::max))
+  }).collect()
+ }
+ pub fn rank_rgb(&self,rgb:&[u8],memory:u64,c:&AtomicBool)->Result<Value,String>{
+  check(c)?;let (mut pooled,baseline,ids,head)=vision_narrative::metric_region_source(rgb,memory,c)?;
+  if ids!=self.bank.class_ids||pooled.len()!=POOL{return Err("E_REVISION: original visual descriptor class vocabulary changed".into());}
+  // Same normalization as the exact independently assessed descriptor path:
+  // native descriptor generation, then normalization on source-row import.
+  normalize(&mut pooled);normalize(&mut pooled);let mut local=local_features(rgb,c)?;normalize(&mut local);
+  let scores=self.score(&pooled,&local)?;let mut order=(0..scores.len()).collect::<Vec<_>>();
+  order.sort_by(|&a,&b|scores[b].total_cmp(&scores[a]).then(ids[a].cmp(&ids[b])));
+  let mut old=(0..baseline.len()).collect::<Vec<_>>();old.sort_by(|&a,&b|baseline[b].total_cmp(&baseline[a]).then(a.cmp(&b)));
+  Ok(json!({"schema":"asterion.control.owned-original-photo-metric-ranking/1","state":"ranked","rasterSha256":asterion_store::persistence::hash(rgb),"modelDigest":self.pin,"prototypes":self.profile.count,"localWeight":self.profile.weight,"allEnrolledClassesScored":ids.len(),"rankedRegionHypotheses":order.iter().map(|&i|json!({"sourceClassId":ids[i],"relativeSimilarity":scores[i]})).collect::<Vec<_>>(),"baselineRankedSourceClasses":old.iter().map(|&i|ids[i].clone()).collect::<Vec<_>>(),"baselineHeadSha256":head,"candidateActivated":false,"objectDetectionEstablished":false,"verifiedSceneTruthEstablished":false,"generalVisualQualified":false,"externalModel":false}))
+ }
+}
+pub(super) fn rank_query(q:&Value,c:&AtomicBool)->Result<Value,String>{
+ memory(q)?;let ranker=MetricRanker::new(&q["model"],q["modelDigest"].as_str().ok_or("E_INPUT: original visual metric bank digest")?,&q["profile"])?;
+ let rgb:Vec<u8>=serde_json::from_value(q["rgb96"].clone()).map_err(|_|"E_VISUAL_INPUT: original supplied region RGB")?;
+ ranker.rank_rgb(&rgb,q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20),c)
 }
 #[cfg(test)]mod tests{
  use super::*;

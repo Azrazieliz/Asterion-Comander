@@ -105,37 +105,103 @@ fn materialize(original:&Value,edits:&Value)->Result<Value,String>{
 // The original declarative objective can require computation absent from
 // all original source nodes. Compile a fully specified typed output relation
 // into an isolated native construction, rather than only substituting nodes.
-fn composed_output_mutation(program:&Value,binding:&Value,report:&Value)->Option<Value>{
- if binding["returnType"]!="String"||program["body"]["op"]!="call"{return None;}
+fn source_fields<'a>(program:&'a Value,binding:&'a Value)->Option<std::collections::BTreeMap<&'a str,(&'a str,&'a str)>>{
+ if program["body"]["op"]!="call"{return None;}
  let root=program["body"]["name"].as_str()?;let function=&program["functions"][root];
- let parameters=function["parameters"].as_array()?;let declared=binding["parameters"].as_array()?.as_slice();
+ let parameters=function["parameters"].as_array()?;let declared=binding["parameters"].as_array()?;
  if parameters.len()!=declared.len(){return None;}
  let mut fields=std::collections::BTreeMap::new();
- for (parameter,source)in parameters.iter().zip(declared){
-  fields.insert(source["name"].as_str()?,(parameter.as_str()?,source["type"].as_str()?));
+ for (parameter,source)in parameters.iter().zip(declared){fields.insert(source["name"].as_str()?,(parameter.as_str()?,source["type"].as_str()?));}
+ Some(fields)
+}
+fn lower_source_field(path:&Value,fields:&std::collections::BTreeMap<&str,(&str,&str)>)->Option<(Value,String)>{
+ let path=path.as_array()?;if path.len()!=1{return None;}let (name,ty)=fields.get(path[0].as_str()?)?;
+ Some((json!({"op":"var","name":name}),ty.to_string()))
+}
+fn lower_source_literal(value:&Value)->Option<(Value,String)>{
+ let ty=if value.is_string(){"String"}else if value.is_boolean(){"boolean"}else if value.as_i64().is_some_and(|v|i32::try_from(v).is_ok()){"int"}else{return None;};
+ Some((json!({"op":"const","value":value}),ty.into()))
+}
+fn lower_output_expression(node:&Value,fields:&std::collections::BTreeMap<&str,(&str,&str)>)->Option<(Value,String)>{
+ match node["op"].as_str()?{
+  "input-field"=>lower_source_field(&node["path"],fields),
+  "literal"=>lower_source_literal(&node["value"]),
+  "concat"=>{let mut items=node["parts"].as_array()?.iter();let (mut result,ty)=lower_output_expression(items.next()?,fields)?;if ty!="String"{return None;}
+   for item in items{let (term,ty)=lower_output_expression(item,fields)?;if ty!="String"{return None;}result=json!({"op":"concat","args":[result,term]});}Some((result,"String".into()))},
+  _=>None
  }
+}
+fn composed_output_mutation(program:&Value,binding:&Value,report:&Value)->Option<Value>{
+ if binding["returnType"]!="String"{return None;}
+ let fields=source_fields(program,binding)?;let root=program["body"]["name"].as_str()?;let function=&program["functions"][root];
  let rules=report["objectiveAssessments"].as_array()?.iter().filter_map(|row|{
   let rule=&row["contract"];let body=&rule["contract"];
   if body["conditions"].as_array().is_some_and(Vec::is_empty)&&body["expectedOutputExpression"]["op"]=="concat"{Some(rule)}else{None}
  }).collect::<Vec<_>>();
  let rule=*rules.first()?;if rules.iter().any(|r|r["contract"]["expectedOutputExpression"]!=rule["contract"]["expectedOutputExpression"]){return None;}
  let expression=&rule["contract"]["expectedOutputExpression"];
- fn lower(node:&Value,fields:&std::collections::BTreeMap<&str,(&str,&str)>)->Option<Value>{
-  if node["shape"]["kind"]!="string"{return None;}
-  match node["op"].as_str()?{
-   "input-field"=>{let path=node["path"].as_array()?;if path.len()!=1{return None;}let (name,ty)=fields.get(path[0].as_str()?)?;if *ty!="String"{return None;}Some(json!({"op":"var","name":name}))},
-   "literal"=>Some(json!({"op":"const","value":node["value"].as_str()?})),
-   "concat"=>{let mut items=node["parts"].as_array()?.iter();let mut result=lower(items.next()?,fields)?;
-    for item in items{result=json!({"op":"concat","args":[result,lower(item,fields)?]});}Some(result)},
-   _=>None
-  }
- }
- let after=lower(expression,&fields)?;let before=&function["body"];if *before==after{return None;}
+ let (after,ty)=lower_output_expression(expression,&fields)?;let before=&function["body"];if *before==after||ty!="String"{return None;}
  Some(json!({"path":format!("/functions/{}/body",escape(root)),"field":"$expression","before":before,"after":after,"sourceNodeOperation":"original-objective-expression-construction","resultType":"string","sourceContractId":rule["id"],"originalOutputExpression":expression,"existingOperationSubstitutionOnly":false}))
+}
+// Exact equality/disequality refutation of overlapping declared guards.
+// An unproved overlap is not resolved by inventing precedence between
+// potentially different owner requirements.
+fn mutually_exclusive(a:&[Value],b:&[Value])->bool{
+ use std::collections::{BTreeMap,BTreeSet};
+ let mut eq=vec![];let mut ne=vec![];let mut constants=BTreeSet::new();let mut parent=BTreeMap::<String,String>::new();
+ for r in a.iter().chain(b){
+  let Some(op)=r["operator"].as_str().filter(|v|matches!(*v,"eq"|"ne"))else{continue;};
+  let lhs=format!("field:{}",r["path"]);
+  let rhs=if let Some(expression)=r.get("valueExpression"){
+   if expression["op"]!="input-field"{continue;}format!("field:{}",expression["path"])
+  }else if let Some(value)=r.get("value"){let term=format!("literal:{value}");constants.insert(term.clone());term}else{continue;};
+  parent.entry(lhs.clone()).or_insert_with(||lhs.clone());parent.entry(rhs.clone()).or_insert_with(||rhs.clone());
+  if op=="eq"{eq.push((lhs,rhs));}else{ne.push((lhs,rhs));}
+ }
+ fn root(parent:&BTreeMap<String,String>,key:&str)->String{
+  let mut root=key.to_owned();while let Some(next)=parent.get(&root){if *next==root{break;}root=next.clone();}root
+ }
+ for(a,b)in eq{let ra=root(&parent,&a);let rb=root(&parent,&b);if ra!=rb{parent.insert(ra,rb);}}
+ if ne.iter().any(|(a,b)|root(&parent,a)==root(&parent,b)){return true;}
+ let mut assigned=BTreeMap::<String,String>::new();
+ for value in constants{let r=root(&parent,&value);if assigned.insert(r,value.clone()).is_some_and(|previous|previous!=value){return true;}}
+ false
+}
+fn guarded_output_mutation(program:&Value,binding:&Value,report:&Value)->Option<Value>{
+ let fields=source_fields(program,binding)?;let root=program["body"]["name"].as_str()?;let function=&program["functions"][root];
+ let return_type=binding["returnType"].as_str()?;let rules=report["objectiveAssessments"].as_array()?;
+ let mut guards=vec![];let mut relational=false;
+ for row in rules{
+  let rule=&row["contract"];let body=&rule["contract"];let conditions=body["conditions"].as_array()?;
+  if conditions.is_empty(){return None;}
+  let mut terms=vec![];
+  for condition in conditions{
+   let (lhs,ty)=lower_source_field(&condition["path"],&fields)?;
+   let (rhs,rty)=if let Some(expression)=condition.get("valueExpression"){
+    relational=true;lower_output_expression(expression,&fields)?
+   }else{lower_source_literal(condition.get("value")?)?};
+   if ty!=rty{return None;}
+   let op=condition["operator"].as_str()?;if !matches!(op,"eq"|"ne"|"lt"|"le"|"gt"|"ge"){return None;}
+   let mut comparison=json!({"op":"compare","operator":op,"args":[lhs,rhs]});
+   if !matches!(op,"eq"|"ne"){if ty!="int"{return None;}comparison["numeric"]=json!("exact-real");}
+   terms.push(comparison);
+  }
+  let (result,ty)=if let Some(expression)=body.get("expectedOutputExpression"){lower_output_expression(expression,&fields)?}else{lower_source_literal(body.get("expectedOutput")?)?};
+  if ty!=return_type{return None;}
+  let guard=if terms.len()==1{terms.pop()?}else{json!({"op":"and","items":terms})};
+  guards.push((conditions,guard,result,rule["id"].clone()));
+ }
+ if !relational||guards.is_empty(){return None;}
+ for i in 0..guards.len(){for j in i+1..guards.len(){if guards[i].2!=guards[j].2&&!mutually_exclusive(guards[i].0,guards[j].0){return None;}}}
+ let before=&function["body"];let mut after=before.clone();
+ for (_,guard,result,_)in guards.iter().rev(){after=json!({"op":"if","condition":guard,"then":result,"else":after});}
+ if after==*before{return None;}
+ Some(json!({"path":format!("/functions/{}/body",escape(root)),"field":"$expression","before":before,"after":after,"sourceNodeOperation":"original-objective-guarded-construction","resultType":return_type,"sourceContractIds":guards.iter().map(|r|r.3.clone()).collect::<Vec<_>>(),"guardedFallbackPreservesOriginalComputation":true,"guardOverlapEvidence":"exact equality constraint contradiction or identical consequent","existingOperationSubstitutionOnly":false}))
 }
 fn seed_frontier(program:&Value,binding:&Value,report:&Value,c:&AtomicBool)->Result<(Vec<Value>,Vec<String>),String>{
  let mut seen=vec![digest("control.objective.repair.program",program)?];let mut candidates=vec![];
  let mut alternatives=variants(program,binding,c)?;if let Some(construction)=composed_output_mutation(program,binding,report){alternatives.push(construction);}
+ if let Some(construction)=guarded_output_mutation(program,binding,report){alternatives.push(construction);}
  for mutation in alternatives{
   let chain=json!([mutation]);let changed=materialize(program,&chain)?;let id=digest("control.objective.repair.program",&changed)?;
   if !seen.contains(&id){seen.push(id.clone());candidates.push(json!({"edits":chain,"programDigest":id}));}
@@ -395,5 +461,21 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let candidate=composed_output_mutation(&program,&binding,&report).unwrap();
   assert_eq!(candidate["sourceNodeOperation"],"original-objective-expression-construction");
   assert_eq!(candidate["after"],json!({"op":"concat","args":[{"op":"concat","args":[{"op":"var","name":"arg0"},{"op":"const","value":"/"}]},{"op":"var","name":"arg1"}]}));
+ }
+}
+
+#[cfg(test)]mod guarded_construction_tests{
+ use super::*;
+ #[test]fn exact_relational_guard_refutation_and_original_fallback_construction(){
+  let shape=json!({"kind":"string"});let projection=json!({"schema":"asterion.control.source-input-projection/1","sourceLanguage":"java","shape":{"kind":"record","fields":{"base":shape,"local":shape,"remote":shape},"additional":false}});
+  let entry=json!({"symbol":"resolve","discoveredSourceRoleTokens":["version","merge"]});
+  let rules=super::super::repository_probe_objective::derive("The version merge must return remote when local is equal to base and remote is not equal to base. The version merge must return local when local is equal to remote.",&entry,&projection).unwrap();
+  assert_eq!(rules.len(),2);assert!(mutually_exclusive(rules[0]["contract"]["conditions"].as_array().unwrap(),rules[1]["contract"]["conditions"].as_array().unwrap()));
+  let report=json!({"objectiveAssessments":rules.iter().map(|r|json!({"contract":r})).collect::<Vec<_>>()});
+  let program=json!({"body":{"op":"call","name":"root","args":[]},"functions":{"root":{"parameters":["arg0","arg1","arg2"],"body":{"op":"var","name":"arg1"}}}});
+  let binding=json!({"returnType":"String","parameters":[{"name":"base","type":"String"},{"name":"local","type":"String"},{"name":"remote","type":"String"}]});
+  let candidate=guarded_output_mutation(&program,&binding,&report).unwrap();assert_eq!(candidate["sourceNodeOperation"],"original-objective-guarded-construction");assert_eq!(candidate["after"]["else"]["else"],program["functions"]["root"]["body"]);
+  let mut conflict=report.clone();conflict["objectiveAssessments"][1]["contract"]["contract"]["conditions"]=rules[0]["contract"]["conditions"].clone();
+  assert!(guarded_output_mutation(&program,&binding,&conflict).is_none());
  }
 }

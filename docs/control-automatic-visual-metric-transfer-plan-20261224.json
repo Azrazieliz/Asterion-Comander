@@ -1,0 +1,37 @@
+{
+  "annotationTargetsNeverSentToNative": true,
+  "externalModel": false,
+  "frozenMetricModelDigest": "e13ce99028114092d1f4a41bdbd96e9a9cde0de460bc04c703d8dacb8fcdc339",
+  "frozenMetricModelSha256": "46f333f2aca95955c5fddfbc7db2cb469aed3af1fb30f5e4b9b3b3adb760c0e4",
+  "frozenMetricSelectionSha256": "fef0df293f458ea5244d102709c1d56f92dcb8fa405d04b8dc9f097f6d994347",
+  "heldParametersUpdated": false,
+  "originalAutomaticHeldTargetsSha256": "7a0061095ff7e8100dbd2c25c170281ec7b523737f04c79c5ec5ed23b7c447de",
+  "originalAutomaticPlanSha256": "18d92dbe00f6dc0d64f4dcc14bbcf340bca333a050a0ffc4fb9bbb9f39733431",
+  "presentationBudgets": [
+    32,
+    64
+  ],
+  "previousActualAutomaticAssessmentSha256": "fd825572c3f57105e3722bd77cf3efc19ec89edfe2d5ea0c3dc726e11268c4c5",
+  "previousActualAutomaticBaseline": [
+    {
+      "budget": 32,
+      "localized": 93,
+      "localizedClassTop1": 1,
+      "localizedClassTop5": 33,
+      "targets": 418
+    },
+    {
+      "budget": 64,
+      "localized": 133,
+      "localizedClassTop1": 6,
+      "localizedClassTop5": 52,
+      "targets": 418
+    }
+  ],
+  "proposalWeight": 0.75,
+  "schema": "asterion.control.automatic-native-metric-transfer-plan/1",
+  "selectedProfile": {
+    "localWeight": 0.75,
+    "prototypes": 8
+  }
+}
