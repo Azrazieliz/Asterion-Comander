@@ -4,6 +4,8 @@ on:
     branches: [dot/control-native-ai-20261219]
     paths:
       - 'android/tor-egress/**'
+      - 'android/app/build.gradle'
+      - 'android/settings.gradle'
       - 'android/app/src/main/java/com/asterion/control/ControlTorRouteService.java'
       - 'android/app/src/androidTest/java/com/asterion/control/AccountFreeRouteProbe.java'
       - '.github/workflows/control-account-free-route.yml'

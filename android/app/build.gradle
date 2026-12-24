@@ -311,7 +311,7 @@ def bundleDebugNetwork = tasks.register('bundleDebugNetworkComponent', Sync) {
   from(rootProject.file('tor-egress/build/outputs/apk/debug/tor-egress-debug.apk')) { rename { 'asterion-network-component.apk' } }
   into debugNetworkAssets
 }
-android.sourceSets.debug.assets.srcDir(debugNetworkAssets)
+android.sourceSets.debug.assets.srcDir(debugNetworkAssets.get().asFile)
 tasks.matching { it.name == 'mergeDebugAssets' }.configureEach { dependsOn bundleDebugNetwork }
 if (System.getenv('ASTERION_OWNER_KEYSTORE_PATH')) {
   def releaseNetworkAssets = layout.buildDirectory.dir('generated/accountFreeNetwork/release')
@@ -320,7 +320,7 @@ if (System.getenv('ASTERION_OWNER_KEYSTORE_PATH')) {
     from(rootProject.file('tor-egress/build/outputs/apk/release/tor-egress-release.apk')) { rename { 'asterion-network-component.apk' } }
     into releaseNetworkAssets
   }
-  android.sourceSets.release.assets.srcDir(releaseNetworkAssets)
+  android.sourceSets.release.assets.srcDir(releaseNetworkAssets.get().asFile)
   tasks.matching { it.name == 'mergeReleaseAssets' }.configureEach { dependsOn bundleReleaseNetwork }
 }
 
