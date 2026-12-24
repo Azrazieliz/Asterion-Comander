@@ -2011,6 +2011,9 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if let Some(body)=discourse.as_object_mut(){
         if let Some(candidate)=s.discourse.get("lastOriginalConstruction"){body.entry("lastOriginalConstruction").or_insert_with(||candidate.clone());}
         if let Some(candidate)=s.discourse.get("originalConstructionAcquisition"){body.entry("originalConstructionAcquisition").or_insert_with(||candidate.clone());}
+        // Ordinary conversation must never erase the owned project or its
+        // separately acquired source history when the immediate focus changes.
+        for field in ["originalConstructionProjectCatalog","lastOriginalSourceProgram"]{if let Some(candidate)=s.discourse.get(field){body.entry(field).or_insert_with(||candidate.clone());}}
         if let Some(confirmed)=s.discourse.get("confirmedContextualReferences"){
             body.entry("confirmedContextualReferences").or_insert_with(||confirmed.clone());
         }

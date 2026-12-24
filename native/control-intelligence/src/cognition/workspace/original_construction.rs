@@ -18,7 +18,7 @@ fn retain_project(s:&mut Interaction)->Result<(),String>{
  if !s.discourse[PROJECT_CATALOG].is_array(){s.discourse[PROJECT_CATALOG]=json!([]);}
  let rows=s.discourse[PROJECT_CATALOG].as_array_mut().unwrap();
  if rows.iter().any(|r|r["body"]["sourceRoot"]==body["sourceRoot"]){return Ok(());}
- if rows.len()>=8{return Ok(());}rows.push(json!({"body":body,"digest":pin}));Ok(())
+ rows.push(json!({"body":body,"digest":pin}));Ok(())
 }
 const LAST_PROGRAM:&str="lastOriginalSourceProgram";
 /// Resolve explicit source-target requests against the exact retained project,

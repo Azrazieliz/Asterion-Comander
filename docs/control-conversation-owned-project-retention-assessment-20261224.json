@@ -1,0 +1,39 @@
+{
+  "schema": "asterion.control.conversation-owned-project-retention-assessment/1",
+  "originalContext": "Two actually constructed native interconnected projects retained from ordinary conversation.",
+  "actualInterveningTurns": [
+    "Mira restores radios.",
+    "1",
+    "What does Mira restore?",
+    "Port the first project to C"
+  ],
+  "retainedOriginalProjectCatalogExact": true,
+  "exactOriginalNativeProgramRetargeted": true,
+  "results": [
+    {
+      "state": "unresolved",
+      "answer": "Did I understand the relationship correctly?\n1. mira — restore — radios",
+      "retainedProjectCount": 2,
+      "exactReceiptSha256": "b937b7dae7f179081e99fa73e70ea8d54606d4ab67191a8d4c18aa1fd3208a43"
+    },
+    {
+      "state": "answered",
+      "answer": "Understood. Mira restores radios.",
+      "retainedProjectCount": 2,
+      "exactReceiptSha256": "9353ffd90866c8a88b932a6f2a8bee9fe388537ec9c68b7fe1afc2e9deaf7cf6"
+    },
+    {
+      "state": "answered",
+      "answer": "Radios.",
+      "retainedProjectCount": 2,
+      "exactReceiptSha256": "00d5a3e484ecaa7ce100ee8ae8a13481e4f1908348dfb79c919e335373f620df"
+    },
+    {
+      "state": "answered",
+      "answer": "I generated 1 source files in c from the exact retained project. Its original computational behavior is preserved in the source program; these new target files still require independent compilation and execution.",
+      "retainedProjectCount": 2,
+      "exactReceiptSha256": "15ed8455c2f3cfd6f2026c838780d53ff0901dd13357ab5740f06da43ec17d34"
+    }
+  ],
+  "scope": "Actual source catalog remained byte-for-byte identical through independent ordinary conversational facts and query focus; exact first program was retargeted to C without manually resupplying it. Fixed 8-project silent discard removed; actual physical memory admission remains. Not a qualification of arbitrary scale or general memory."
+}
