@@ -71,10 +71,40 @@ fn retarget(s:&mut Interaction,catalog:&Value,cancel:&AtomicBool)->Result<bool,S
  s.phase="done".into();s.blocker=Value::Null;s.pending=None;
  experience(s,"engineering.original-program-retarget",targets.len()as u64,Some(true),Value::Null);Ok(true)
 }
+/// A surface can be constructed for any retained closed program with
+/// original behavioral input evidence. Ordinary conversational project
+/// references identify the exact owned program, not a per-domain template.
+fn application(s:&mut Interaction,catalog:&Value,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ let text=s.text.trim().trim_end_matches(['.','!']).to_ascii_lowercase();
+ let text=text.strip_prefix("please ").unwrap_or(&text);
+ let Some((verb,rest))=text.split_once(' ')else{return Ok(false);};
+ if !matches!(verb,"turn"|"convert"|"build"|"make"|"create"|"implement"|"generate"|"port"){return Ok(false);}
+ let suffixes=[" into an android application"," into an android app"," as an android application"," as an android app"," to android"];
+ let Some(reference)=suffixes.iter().find_map(|suffix|rest.strip_suffix(suffix))else{return Ok(false);};
+ let reference=reference.strip_prefix("the ").unwrap_or(reference).trim();
+ let prior=if matches!(reference,"last project"|"latest project"|"current project"|"this project"|"it"){
+  let Some(record)=s.discourse.get(LAST_PROGRAM)else{return Ok(false);};
+  if record["digest"]!=digest("control.conversation.last-source-program",&record["body"])?{return Err("E_EVIDENCE: last source program changed".into());}
+  &record["body"]
+ }else{
+  let Some(row)=catalog.as_array().into_iter().flatten().find(|r|r["label"]==reference)else{return Ok(false);};&row["candidate"]
+ };
+ if prior["complete"]!=true||!prior["program"].is_object(){return Ok(false);}
+ if !prior["prospectiveEvaluation"].is_array(){return Ok(false);}
+ let result=crate::cognition::engineering::execute_cancelable(&json!({"operation":"cognition.engineering.program.application","candidate":prior,
+    "programDigest":digest("control.target-source-program",&prior["program"])?,"grant":grant}),cancel)?;
+ s.meaning=json!({"act":"construct-original-native-mechanism","composition":"compile-original-native-program-application","utteranceSource":s.source,"originalProgramSource":prior["sourceRoot"]});
+ let source_ready=result["state"]=="native-program-android-source-proposed"&&result["complete"]==true;
+ s.answers=json!({"status":if source_ready{"original-native-source-constructed"}else{"original-native-construction-unresolved"},"candidate":result,"publicationAuthorized":false,"externalEffectsAuthorized":false,"objectiveComplete":false});
+ s.responses.push(json!({"text":if source_ready{format!("I generated an Android application around the exact original program, with {} source-inferred input sections, local persistence and background evaluation. Its source is ready for independent Android compilation and execution.",s.answers["candidate"]["interfacePlan"]["sections"].as_array().map_or(0,Vec::len))}else{"I could not establish the complete application source within the available resources.".into()}}));
+ s.phase="done".into();s.blocker=Value::Null;s.pending=None;
+ experience(s,"engineering.original-program-application",1,Some(source_ready),Value::Null);Ok(true)
+}
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
     if cancel.load(std::sync::atomic::Ordering::Acquire)||!s.objective_analysis_authorized||!s.meaning.is_null()||
         !s.source.strip_prefix("utterance:").or_else(||s.source.strip_prefix("transient:")).is_some_and(|id|id.len()==64&&id.bytes().all(|c|c.is_ascii_hexdigit())){return Ok(false);}
     let catalog=projects(s)?;
+    if application(s,&catalog,grant,cancel)?{return Ok(true);}
     if retarget(s,&catalog,cancel)?{return Ok(true);}
     let record=&s.discourse[ACQUISITION];
     let grammar=if record.is_object()&&record["digest"]==digest("control.conversation.original-construction-acquisition",&record["body"])?{&record["body"]["grammar"]}else{&Value::Null};
@@ -125,7 +155,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     if s.answers["candidate"]["program"].is_object(){
         let c=&s.answers["candidate"];
         let body=json!({"schema":c["schema"],"complete":c["complete"],"sourceRoot":c["sourceRoot"],"mechanismDigest":c["mechanismDigest"],
-            "program":c["program"],"publicationAuthorized":false,"externalEffectsAuthorized":false});
+            "program":c["program"],"originalObjective":c["originalObjective"],"contract":c["contract"],"prospectiveEvaluation":c["prospectiveEvaluation"],"publicationAuthorized":false,"externalEffectsAuthorized":false});
         s.discourse[LAST_PROGRAM]=json!({"digest":digest("control.conversation.last-source-program",&body)?,"body":body});
     }
     if index_candidate||replica_candidate{
