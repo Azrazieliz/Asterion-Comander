@@ -195,9 +195,77 @@ fn run(plan_path:&Path,fit_permissions:&Path,checkpoint:&Path,checkpoint_pin:&st
         "completePartition":true,"recognitionAcquired":false,"independentlyQualified":false}));
     Ok(())
 }
+/// Requalification of a NEW decoder over an unchanged, exact prior acoustic
+/// checkpoint. Calibration only; the historic held evaluator stays unopened.
+/// Prior acoustic build identity and actual original fit transcript permission
+/// remain pinned independently of this new decoder source build.
+fn run_source_prior(plan_path:&Path,fit_permissions:&Path,checkpoint:&Path,checkpoint_pin:&str,
+    manifest_path:&Path,permissions_path:&Path,output:&Path,prior_native:&str)->Result<()>{
+    require_clean_native_build()?;
+    let plan_bytes=read_bounded(plan_path,MAX_PLAN)?;let plan_pin=sha256(&plan_bytes);
+    let plan:Plan=parse(&plan_bytes)?;
+    let permissions:Permissions=parse(&pinned(fit_permissions,&plan.permission_manifest_sha256,MAX_PLAN)?)?;
+    plan.validate(&permissions)?;
+    let (trainer,base)=temporal_artifact::load(checkpoint,checkpoint_pin)?;
+    if !hash(prior_native)||base.native_inputs_sha256!=prior_native||base.native_inputs_sha256==env!("CONTROL_BUILD_INPUTS_SHA256"){
+        return Err("E_CTC_SOURCE_PRIOR: explicit exact prior acoustic source identity required".into());
+    }
+    plan.validate_resume(&trainer,&plan_pin,&plan.exclusions_pin()?)?;
+    if trainer.visits!=plan.visits_total()?||!trainer.model.spec.audio_profile.is_original()||trainer.model.spec.encoder_profile.phonetic(){
+        return Err("E_CTC_SOURCE_PRIOR: complete original grapheme acoustic fit required".into());
+    }
+    let bytes=read_bounded(manifest_path,MAX_PLAN)?;let manifest_pin=sha256(&bytes);let manifest:Manifest=parse(&bytes)?;
+    if manifest.purpose!="calibration"||manifest.fit_plan_sha256!=plan_pin||manifest.base_manifest_sha256!=checkpoint_pin||
+       manifest.artifact_file.is_some()||manifest.artifact_sha256!=base.inference_sha256{
+        return Err("E_CTC_SOURCE_PRIOR: separate calibration-only original acoustic artifact required".into());
+    }
+    let held_permissions:Permissions=parse(&pinned(permissions_path,&manifest.permission_manifest_sha256,MAX_PLAN)?)?;
+    manifest.validate(&plan,&held_permissions)?;
+    let root=plan_path.parent().ok_or("E_CTC_SOURCE_PRIOR: source cohort root")?;
+    let mut source_text=BTreeMap::<String,String>::new();
+    for row in &plan.fit{
+        let e=row.evidence.analysis();let path=allowed_path(root,&row.transcript_file)?;
+        let text=String::from_utf8(pinned(&path,&e.transcript_sha256,1<<20)?).map_err(|_|"E_CTC_SOURCE_PRIOR: exact UTF8 original transcript")?;
+        if source_text.insert(e.transcript_sha256.clone(),text).is_some(){continue;}
+    }
+    let fit_transcript_rows=source_text.into_iter().collect::<Vec<_>>();
+    let lm=control_intelligence::voice::source_language_decoder::SourceLanguageModel::acquire(&trainer.model.spec.vocabulary,&fit_transcript_rows)?;
+    // Fixed development hypotheses, not a held-out selection. 0.0/0.0 is
+    // widened acoustic-only beam; all other entries keep the same acoustics.
+    let profiles=[(0.0,0.0),(0.15,0.35),(0.25,0.65),(0.40,1.0)];
+    fs::create_dir(output).map_err(|e|format!("E_IO: new decoder candidate run directory: {e}"))?;
+    let start=json!({"schema":"asterion.control.native-source-prior-decoder-development-run/1","purpose":"calibration","priorAcousticNativeInputsSha256":prior_native,
+        "newDecoderNativeInputsSha256":env!("CONTROL_BUILD_INPUTS_SHA256"),"originalFitPlanSha256":plan_pin,"originalCheckpointSha256":checkpoint_pin,
+        "originalCalibrationManifestSha256":manifest_pin,"sourceLanguagePrior":lm.evidence(),"actualFitSourceRows":plan.fit.len(),"candidateProfiles":profiles,
+        "originalAcousticWeightsChanged":false,"heldEvaluationOpened":false,"recognizedSpeechEstablished":false,"activationAuthorized":false});
+    let start_pin=write_new(&output.join("run.json"),&start)?;
+    let mut counts=[Counts::default(),Counts::default(),Counts::default(),Counts::default()];
+    let mut row_pins=vec![];
+    for(i,row)in manifest.rows.iter().enumerate(){
+        let e=&row.evidence;let (pcm,transcript)=load_original(root,&row.audio_file,&row.transcript_file,trainer.model.spec.audio_profile,&e.source_sha256,&row.source_pcm_sha256,&e.transcript_sha256)?;
+        if e.pcm_sha256!=row.source_pcm_sha256||e.end_sample!=pcm.len()as u64||row.conversion_receipt_sha256.is_some(){return Err("E_CTC_SOURCE_PRIOR: exact original calibration source".into())}
+        let began=Instant::now();let emissions=temporal::source_acoustic_emissions(&trainer.model,&pcm)?;let acoustic_nanos=began.elapsed().as_nanos();
+        let mut rows=vec![];
+        for(j,(alpha,insertion))in profiles.iter().enumerate(){
+            let began=Instant::now();let decoded=lm.decode_emissions(&trainer.model,&emissions,pcm.len(),*alpha,*insertion)?;
+            let raw=decoded["bestHypothesis"].as_str().ok_or("E_CTC_SOURCE_PRIOR: candidate text")?;
+            // No current acceptance decision. Raw hypotheses are scored;
+            // abstention is retained explicitly in the normal score metric.
+            let measurement=counts[j].score(&transcript,raw,None,began.elapsed().as_nanos()+acoustic_nanos)?;
+            rows.push(json!({"profile":j,"measurements":measurement,"candidate":decoded}));
+        }
+        let receipt=json!({"runSha256":start_pin,"sourceSha256":e.source_sha256,"transcriptSha256":e.transcript_sha256,"nativeCandidateProfiles":rows});
+        row_pins.push(write_new(&output.join(format!("row-{i:08}.json")),&receipt)?);
+    }
+    let result=json!({"schema":"asterion.control.native-source-prior-decoder-development-report/1","runSha256":start_pin,"candidateProfiles":profiles.iter().zip(counts.iter()).map(|((alpha,insertion),c)|json!({"alpha":alpha,"insertion":insertion,"measurements":c.report()})).collect::<Vec<_>>(),
+        "rowReceipts":row_pins,"completeCalibrationPartition":true,"originalAcousticWeightsChanged":false,"heldEvaluationOpened":false,"recognitionAcquired":false,"activationAuthorized":false,"independentlyQualified":false});
+    let pin=write_new(&output.join("report.json"),&result)?;
+    println!("{}",json!({"state":"measured_unaccepted_source_prior","reportSha256":pin,"candidateProfiles":result["candidateProfiles"],"recognitionAcquired":false,"activationAuthorized":false}));Ok(())
+}
 fn main(){
     let args=env::args().skip(1).collect::<Vec<_>>();
-    let result=if args.len()==7{run(Path::new(&args[0]),Path::new(&args[1]),Path::new(&args[2]),&args[3],
+    let result=if args.len()==9&&args[0]=="--source-prior-development"{run_source_prior(Path::new(&args[1]),Path::new(&args[2]),Path::new(&args[3]),&args[4],Path::new(&args[5]),Path::new(&args[6]),Path::new(&args[7]),&args[8])}
+        else if args.len()==7{run(Path::new(&args[0]),Path::new(&args[1]),Path::new(&args[2]),&args[3],
         Path::new(&args[4]),Path::new(&args[5]),Path::new(&args[6]))}
         else{Err("usage: control-voice-score FIT_PLAN FIT_PERMISSIONS CHECKPOINT CHECKPOINT_SHA SCORE_MANIFEST SCORE_PERMISSIONS NEW_OUTPUT_DIR".into())};
     if let Err(error)=result{eprintln!("{}",json!({"state":"blocked","error":error,"recognitionAcquired":false}));std::process::exit(1);}

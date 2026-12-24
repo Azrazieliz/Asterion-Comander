@@ -270,6 +270,17 @@ fn features(pcm:&[i16])->Result<Vec<Vec<f64>>,String>{
     frames.extend(stream.finish(false)?.frames);
     frames.iter().map(|f|frontend.observe(f)).collect()
 }
+/// Exact original frozen acoustic encoder output for separately qualified
+/// decoding research. No fitted parameter, score frame, or source sample
+/// clock is changed; outputs are not accepted recognized words.
+pub fn source_acoustic_emissions(model:&Model,pcm:&[i16])->Result<Vec<Vec<f64>>,String>{
+    model.validate()?;if model.training_updates==0||!model.spec.audio_profile.is_original()||model.spec.encoder_profile.phonetic(){
+        return Err("E_CTC_SOURCE_PRIOR: fitted original grapheme acoustic candidate required".into());
+    }
+    let xs=features(pcm)?;let mut state=vec![0.;model.spec.hidden];let mut rows=Vec::with_capacity(xs.len());
+    for x in xs{let step=model.step(x,state);state=step.state;rows.push(step.logits);}
+    Ok(rows)
+}
 /// Training-only state. It is never required to evaluate an inference artifact.
 #[derive(Clone)]
 pub struct Trainer{

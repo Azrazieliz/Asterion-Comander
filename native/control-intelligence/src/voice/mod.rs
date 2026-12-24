@@ -4,6 +4,7 @@
 pub mod input;
 pub mod decoder;
 pub mod prefix_beam;
+pub mod source_language_decoder;
 pub mod pronunciation;
 pub mod recognition;
 pub mod scorer;

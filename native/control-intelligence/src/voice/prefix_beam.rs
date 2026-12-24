@@ -69,7 +69,10 @@ impl PrefixBeam {
     }
     /// Observed final short window is admitted only as terminal, with its real extent.
     /// No implicit blank, padding of observed extents, gap or repeat-clock repair.
-    pub fn advance(&mut self,logits:&[f64],start:u64,end:u64,terminal:bool)->Result<(),String>{
+    pub fn advance(&mut self,logits:&[f64],start:u64,end:u64,terminal:bool)->Result<(),String>{self.advance_ranked(logits,start,end,terminal,|_|0.)}
+    /// A separately measured source-prior candidate may rank retained prefixes;
+    /// original acoustic path masses and source-clock alignments are unchanged.
+    pub fn advance_ranked(&mut self,logits:&[f64],start:u64,end:u64,terminal:bool,mut prior:impl FnMut(&[usize])->f64)->Result<(),String>{
         if self.closed||self.terminal||self.frames>=self.max_frames||start!=self.expected
             ||end<=start||end-start>320||(!terminal&&end-start!=320)||logits.len()!=self.classes{
             return Err("E_CTC_CLOCK: invalid, retired, incomplete or discontinuous beam input".into());
@@ -94,10 +97,11 @@ impl PrefixBeam {
                 }
             }
         }
-        let mut ranked:Vec<_>=next.into_iter().collect();
-        ranked.sort_by(|a,b|b.1.mass().total_cmp(&a.1.mass()).then_with(||a.0.cmp(&b.0)));
+        let mut ranked:Vec<_>=next.into_iter().map(|(key,state)|{let score=state.mass()+prior(&key);(key,state,score)}).collect();
+        if ranked.iter().any(|r|!r.2.is_finite()&&r.2!=NEG){return Err("E_CTC_PRIOR: nonfinite source-prior ranking".into())}
+        ranked.sort_by(|a,b|b.2.total_cmp(&a.2).then_with(||a.0.cmp(&b.0)));
         ranked.truncate(self.width);
-        self.states=ranked.into_iter().collect();
+        self.states=ranked.into_iter().map(|(key,state,_)|(key,state)).collect();
         self.expected=end;self.frames+=1;self.terminal=terminal;
         self.blank_sum+=lp[0].exp();
         self.entropy_sum-=lp.iter().map(|v|v.exp()*v).sum::<f64>();
