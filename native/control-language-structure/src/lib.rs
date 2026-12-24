@@ -22,6 +22,7 @@ pub mod morphology;
 pub mod lexical_knowledge;
 pub mod contextual_sense;
 pub mod neural_pair;
+pub mod structural_pair;
 pub mod phrase_boundary;
 mod phrase_sense;
 pub type Result<T>=std::result::Result<T,String>;

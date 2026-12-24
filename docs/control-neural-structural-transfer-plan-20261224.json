@@ -1,0 +1,17 @@
+{
+  "externalModel": false,
+  "fitSha256": "c09de2d592aa0b615a0614571e34f47ad5377c87b1cc5f48609bf908c790a7cd",
+  "freshSourceMirror": "https://zenodo.org/records/2787612/files/SICK.zip?download=1",
+  "freshSourcePublisher": "https://doi.org/10.5281/zenodo.2787612",
+  "heldOpened": false,
+  "heldParametersUpdated": false,
+  "learnedNativeStructureModelRevision": "0ea625a4887a9b8855ec37d744e16db44cb1f15ab4fe47e9bdbc77e21529ecde",
+  "license": "CC BY-NC-SA 3.0; local noncommercial research evaluation only, no raw source redistribution or product training.",
+  "nativeStructuralWidth": 32,
+  "originalNeuralModelSha256": "3b4f01ba64de5217149c6058eb40ed7c761073f728f0e3728f906fe78b759dbe",
+  "originalSourceManifestSha256": "1d4816a2d857e8ffeb853ed6e791bee5de2b027928642ccbaafd62d28141f3c7",
+  "schema": "asterion.control.neural-structural-pair-transfer-plan/1",
+  "selectionCriterion": "original SNLI validation macro accuracy only; neural model fixed; structural residual versus calibrated neural-only from original fit; fresh SICK test untouched",
+  "selectionSha256": "6d4bd601e3a06789b938be63f690d43bf2ec83c0f388f493adf03ec3a6cb540f",
+  "sourceSupervisionScope": "original fit rows were seen in the neural upstream training, reused for residual fitting; original selection and fresh SICK are not fitted"
+}

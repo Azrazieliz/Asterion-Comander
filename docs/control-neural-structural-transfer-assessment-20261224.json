@@ -1,0 +1,296 @@
+{
+  "assessmentSourceCommit": "d7b406cd799fc8e8c3f6e44a1b6a2184dd59d22b",
+  "candidateActivated": false,
+  "conclusion": "Independently frozen structural feature candidate improved selection by five rows, but reduced fresh held compositional accuracy relative to both direct neural and neural-only calibration. Retained inactive; no general language qualification.",
+  "directOriginalNeuralFreshAssessment": {
+    "actualNativeAssessment": true,
+    "externalModel": false,
+    "generalLanguageQualified": false,
+    "heldParametersUpdated": false,
+    "metrics": {
+      "accuracy": 0.4682717812691288,
+      "confusionMatrixOriginalRowsPredictedColumns": [
+        [
+          973,
+          250,
+          178
+        ],
+        [
+          495,
+          939,
+          1354
+        ],
+        [
+          252,
+          77,
+          383
+        ]
+      ],
+      "correct": 2295,
+      "labels": [
+        "entailment",
+        "neutral",
+        "contradiction"
+      ],
+      "macroAccuracy": 0.5230752826566691,
+      "meanCrossEntropy": 1.2083298397735327,
+      "rows": 4901
+    },
+    "modelFileSha256": "3b4f01ba64de5217149c6058eb40ed7c761073f728f0e3728f906fe78b759dbe",
+    "originalHeldSourceSha256": "535fe36fc219accfea9a9c11bde1686f084b213f9ea1f48d342658174e0420da",
+    "sourcePremiseGroups": 3381
+  },
+  "externalModel": false,
+  "freshSource": {
+    "excludedExactPriorPremiseGroups": 5,
+    "externalModel": false,
+    "heldOpenedAfterSelectionFrozen": true,
+    "labels": {
+      "contradiction": 712,
+      "entailment": 1401,
+      "neutral": 2788
+    },
+    "originalRowsSha256": "535fe36fc219accfea9a9c11bde1686f084b213f9ea1f48d342658174e0420da",
+    "originalSourceTextSha256": "336a65a94eb678515b61c402fce99f6babe9980b36a9d846c8edc871f330e002",
+    "originalZipSha256": "da272af924399fc2de4889ed55383e38822c10d16c4a949a89d597d09a0b7912",
+    "publisher": "https://doi.org/10.5281/zenodo.2787612",
+    "rows": 4901,
+    "selectionFrozenSha256": "f7c0f8620501689a534e70425718088164082c7c6eeee5d4db03ca6d0ecb16b7",
+    "sourcePremiseGroups": 3381
+  },
+  "generalLanguageQualified": false,
+  "heldParametersUpdated": false,
+  "nativeSourceCommit": "36a70e2c90153478cc362b00c4e7aedb1003bbc6",
+  "nativeStructuralFeatureBinarySha256": "a127614e41c24ee1d5a55fd307aa9c35719b288cd2d0685a31586507433f027b",
+  "profiles": {
+    "neural-only": {
+      "actualNativeFreshAssessment": {
+        "actualNativeHeldAssessment": true,
+        "complete": true,
+        "fitSelectionHeldGroupsDisjoint": true,
+        "generalSelfEvolutionQualified": false,
+        "held": {
+          "classes": [
+            {
+              "averagePrecision": 0.6104531663742127,
+              "label": "entailment",
+              "rocAuc": 0.8191212399306618,
+              "verifiedNegative": 3500,
+              "verifiedPositive": 1401
+            },
+            {
+              "averagePrecision": 0.7027224377185561,
+              "label": "neutral",
+              "rocAuc": 0.6348227920212445,
+              "verifiedNegative": 2113,
+              "verifiedPositive": 2788
+            },
+            {
+              "averagePrecision": 0.19361065456617757,
+              "label": "contradiction",
+              "rocAuc": 0.5926698066900737,
+              "verifiedNegative": 4189,
+              "verifiedPositive": 712
+            }
+          ],
+          "knownLabelPairs": 14703,
+          "macroAveragePrecision": 0.5022620862196489,
+          "macroConstantPriorAveragePrecision": 0.3333333333333333,
+          "macroRocAuc": 0.68220461288066,
+          "verifiedClasses": 3
+        },
+        "heldParametersUpdated": false,
+        "heldRows": 4901,
+        "heldSourceDigest": "524564deda55ab50d4843a7b645dc647629fdde92bef4b881d29941531448623",
+        "modelDigest": "fcc35a29cd868d6d51adae195055ae58aebc41ea748b341a592793fcebce6de5",
+        "objectiveComplete": false,
+        "publicationAuthorized": false,
+        "schema": "asterion.control.native-feature-held-assessment/1",
+        "state": "held-assessed",
+        "successorActivated": false
+      },
+      "freshSICK": {
+        "accuracy": 0.4635788614568455,
+        "confusionMatrixOriginalRowsPredictedColumns": [
+          [
+            921,
+            271,
+            209
+          ],
+          [
+            424,
+            953,
+            1411
+          ],
+          [
+            234,
+            80,
+            398
+          ]
+        ],
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.5193994796787549,
+        "rawPredictionSha256": "6794e8718a2b6353c9af74057b945c7fac4417b0abb195127cbbb2d23cf2cfbd",
+        "rows": 4901,
+        "top1": 2272
+      }
+    },
+    "neural-structural": {
+      "actualNativeFreshAssessment": {
+        "actualNativeHeldAssessment": true,
+        "complete": true,
+        "fitSelectionHeldGroupsDisjoint": true,
+        "generalSelfEvolutionQualified": false,
+        "held": {
+          "classes": [
+            {
+              "averagePrecision": 0.5682913019629684,
+              "label": "entailment",
+              "rocAuc": 0.8106784949525849,
+              "verifiedNegative": 3500,
+              "verifiedPositive": 1401
+            },
+            {
+              "averagePrecision": 0.6900292870953278,
+              "label": "neutral",
+              "rocAuc": 0.6198524404163337,
+              "verifiedNegative": 2113,
+              "verifiedPositive": 2788
+            },
+            {
+              "averagePrecision": 0.20610389770602314,
+              "label": "contradiction",
+              "rocAuc": 0.5751352525742917,
+              "verifiedNegative": 4189,
+              "verifiedPositive": 712
+            }
+          ],
+          "knownLabelPairs": 14703,
+          "macroAveragePrecision": 0.4881414955881065,
+          "macroConstantPriorAveragePrecision": 0.3333333333333333,
+          "macroRocAuc": 0.66855539598107,
+          "verifiedClasses": 3
+        },
+        "heldParametersUpdated": false,
+        "heldRows": 4901,
+        "heldSourceDigest": "7935751443e47ba353fab614340790c9b59a81b4da070a815bf0b13aa9e9ff9d",
+        "modelDigest": "5e85be3dcc64bb4555896e8fa11516d2b997e00f435c4889b6818203b48e2980",
+        "objectiveComplete": false,
+        "publicationAuthorized": false,
+        "schema": "asterion.control.native-feature-held-assessment/1",
+        "state": "held-assessed",
+        "successorActivated": false
+      },
+      "freshSICK": {
+        "accuracy": 0.4558253417669863,
+        "confusionMatrixOriginalRowsPredictedColumns": [
+          [
+            923,
+            275,
+            203
+          ],
+          [
+            423,
+            925,
+            1440
+          ],
+          [
+            251,
+            75,
+            386
+          ]
+        ],
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.5109096721979531,
+        "rawPredictionSha256": "62e52c437e4921e57496fb16647b75a0f1fd85efd45872a832ac8d0fd7929bc4",
+        "rows": 4901,
+        "top1": 2234
+      }
+    }
+  },
+  "schema": "asterion.control.neural-structural-pair-transfer-assessment/1",
+  "selectionFrozen": {
+    "chosenBeforeFreshHeld": "neural-structural",
+    "heldOpened": false,
+    "heldParametersUpdated": false,
+    "modelFileSha256": {
+      "neural-only": "d74f8f3cb91292768b68e7d0a0d07097eb7dbfd9b590f939b0d0ccdba38d0e23",
+      "neural-structural": "9a868ac6ed26107bb2f7eca2c775c977d8b4d07a2d4e1d902ad0b0fe2872dc99"
+    },
+    "planSha256": "f229ad25da02fcc4bcf04a73cc1a5cdb08df705762eb75623705caf26f8b6c03",
+    "profiles": {
+      "neural-only": {
+        "actualSelection": {
+          "accuracy": 0.7226173541963016,
+          "confusionMatrixOriginalRowsPredictedColumns": [
+            [
+              2584,
+              511,
+              234
+            ],
+            [
+              485,
+              2276,
+              474
+            ],
+            [
+              347,
+              679,
+              2252
+            ]
+          ],
+          "labels": [
+            "entailment",
+            "neutral",
+            "contradiction"
+          ],
+          "macroAccuracy": 0.7222560704382134,
+          "rawPredictionSha256": "4a13542b74040898c887327e24cbea7b5af2bfbff6f35aae959d0ea45d754d41",
+          "rows": 9842,
+          "top1": 7112
+        },
+        "modelDigest": "fcc35a29cd868d6d51adae195055ae58aebc41ea748b341a592793fcebce6de5"
+      },
+      "neural-structural": {
+        "actualSelection": {
+          "accuracy": 0.7231253810201178,
+          "confusionMatrixOriginalRowsPredictedColumns": [
+            [
+              2595,
+              502,
+              232
+            ],
+            [
+              485,
+              2269,
+              481
+            ],
+            [
+              346,
+              679,
+              2253
+            ]
+          ],
+          "labels": [
+            "entailment",
+            "neutral",
+            "contradiction"
+          ],
+          "macroAccuracy": 0.7227379126288729,
+          "rawPredictionSha256": "3d6fa51abe27ed719a75c20957509e94cb39d9447e75c84d3f15e747cd221e1b",
+          "rows": 9842,
+          "top1": 7117
+        },
+        "modelDigest": "5e85be3dcc64bb4555896e8fa11516d2b997e00f435c4889b6818203b48e2980"
+      }
+    }
+  }
+}
