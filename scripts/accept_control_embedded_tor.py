@@ -80,10 +80,13 @@ def main():
         # Obtain direct baseline through Control's normal browser, then
         # observe the same independent IP/country service through actual Tor.
         evidence["direct_exit"]=open_trace("Address and search")
-        tap("Browser menu")
-        find_by_scroll("Hide IP · Tor")
-        tap("Hide IP · Tor")
-        tap("Private web through Tor (no setup, restricted browsing)")
+        # Exercise the actual new no-profile privacy entry, rather than a
+        # browser menu label that changes as owner UI evolves.
+        launch_dashboard()
+        find_by_scroll("Public IP and location")
+        tap("Public IP and location")
+        find_by_scroll("Private web · no setup")
+        tap("Private web · no setup")
         locate("HTTPS or v3 .onion address", attempts=12)
         await_tor(175, evidence)
         evidence["real_tor_route_verified"] = True
@@ -92,9 +95,8 @@ def main():
         evidence["public_country_changed"]=evidence["direct_exit"]["country"]!=evidence["tor_exit"]["country"]
         assert evidence["public_ip_replaced"], "Independent website did not observe a different IP"
         tap("Close Tor")
-        wait_for_browser()
-        locate("Address and search")
-        evidence["normal_browser_restored"] = True
+        locate("ASTERION")
+        evidence["ordinary_dashboard_restored"] = True
     except Exception as error:
         evidence["error"] = str(error)
         record_failure()
