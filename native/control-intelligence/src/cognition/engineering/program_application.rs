@@ -22,6 +22,46 @@ fn shape(values:&[&Value])->Result<Value,String>{
   _=>Ok(json!({"kind":kind}))
  }
 }
+/// Abstract interpretation of source dataflow, rather than a lexical
+/// list of input instructions. Preserve exact paths through aliases,
+/// nested records, actual field selection and closed callable boundaries.
+/// Unknown operators or recursive regions are conservative whole-origin
+/// consumers; an uncertain access is never an excuse to hide an input.
+#[derive(Clone)]
+enum Origin{Input(String),Record(BTreeMap<String,Origin>),Unknown}
+fn consume(v:Origin,reads:&mut BTreeSet<String>){match v{Origin::Input(p)=>{reads.insert(p);},Origin::Record(m)=>for child in m.into_values(){consume(child,reads)},Origin::Unknown=>{}}}
+fn field(v:Origin,path:&str,reads:&mut BTreeSet<String>)->Origin{
+ if path.is_empty(){return v;}
+ if !path.starts_with('/'){consume(v,reads);return Origin::Unknown;}
+ match v{
+  Origin::Input(p)=>Origin::Input(format!("{p}{path}")),
+  Origin::Record(mut m)=>{let mut segments=path.trim_start_matches('/').splitn(2,'/');let name=segments.next().unwrap_or("").replace("~1","/").replace("~0","~");
+   if let Some(selected)=m.remove(&name){field(selected,&segments.next().map(|s|format!("/{s}")).unwrap_or_default(),reads)}else{consume(Origin::Record(m),reads);Origin::Unknown}},
+  Origin::Unknown=>Origin::Unknown
+ }
+}
+fn abstract_read(node:&Value,env:&BTreeMap<String,Origin>,functions:&Value,stack:&mut BTreeSet<String>,reads:&mut BTreeSet<String>,depth:usize)->Origin{
+ if depth>256{reads.insert(String::new());return Origin::Unknown;}
+ let d=depth+1;
+ match node["op"].as_str(){
+  Some("input")=>Origin::Input(node["path"].as_str().unwrap_or("").into()),
+  Some("var")=>env.get(node["name"].as_str().unwrap_or("")).cloned().unwrap_or(Origin::Unknown),
+  Some("const")=>Origin::Unknown,
+  Some("get")=>{let base=abstract_read(&node["value"],env,functions,stack,reads,d);if let Some(path)=node["path"].as_str(){field(base,path,reads)}else{consume(base,reads);Origin::Unknown}},
+  Some("record")=>Origin::Record(node["fields"].as_object().into_iter().flatten().map(|(key,value)|(key.clone(),abstract_read(value,env,functions,stack,reads,d))).collect()),
+  Some("let")=>{let mut local=env.clone();for row in node["bindings"].as_array().into_iter().flatten(){let value=abstract_read(&row["value"],&local,functions,stack,reads,d);if let Some(name)=row["name"].as_str(){local.insert(name.into(),value);}}abstract_read(&node["body"],&local,functions,stack,reads,d)},
+  Some("call")=>{
+   let args=node["args"].as_array().into_iter().flatten().map(|v|abstract_read(v,env,functions,stack,reads,d)).collect::<Vec<_>>();
+   let name=node["name"].as_str().unwrap_or("");let target=&functions[name];let Some(params)=target["parameters"].as_array()else{for a in args{consume(a,reads);}reads.insert(String::new());return Origin::Unknown;};
+   if params.len()!=args.len()||!stack.insert(name.into()){for a in args{consume(a,reads);}input_paths(functions,reads);return Origin::Unknown;}
+   let local=params.iter().zip(args).filter_map(|(name,v)|name.as_str().map(|name|(name.into(),v))).collect::<BTreeMap<_,_>>();
+   let result=abstract_read(&target["body"],&local,functions,stack,reads,d);stack.remove(name);result
+  },
+  Some(_)=>{let mut inspect=|value:&Value|{let v=abstract_read(value,env,functions,stack,reads,d);consume(v,reads);};for(k,v)in node.as_object().into_iter().flatten(){if !matches!(k.as_str(),"op"|"name"|"path"|"valueType"|"pattern"){inspect(v);}}Origin::Unknown},
+  None=>{match node{Value::Array(a)=>for v in a{let x=abstract_read(v,env,functions,stack,reads,d);consume(x,reads);},Value::Object(m)=>for v in m.values(){let x=abstract_read(v,env,functions,stack,reads,d);consume(x,reads);},_=>{}}Origin::Unknown}
+ }
+}
+fn source_read_projection(program:&Value)->BTreeSet<String>{let mut reads=BTreeSet::new();let result=abstract_read(&program["body"],&BTreeMap::new(),&program["functions"],&mut BTreeSet::new(),&mut reads,0);consume(result,&mut reads);reads}
 fn unobserved(shape:&Value)->usize{match shape["kind"].as_str(){Some("unobserved")=>1,Some("array")=>unobserved(&shape["item"]),Some("record")=>shape["fields"].as_object().into_iter().flatten().map(|(_,v)|unobserved(v)).sum(),_=>0}}
 fn input_paths(node:&Value,paths:&mut BTreeSet<String>){match node{Value::Object(v)=>{if node["op"]=="input"{paths.insert(node["path"].as_str().unwrap_or("").into());}for child in v.values(){input_paths(child,paths);}},Value::Array(v)=>for child in v{input_paths(child,paths);},_=>{}}}
 /// Derive cross-collection identity links from actual original examples.
@@ -95,7 +135,7 @@ pub(super) fn plan(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let refs=examples.iter().collect::<Vec<_>>();
  let inferred=shape(&refs)?;
  let mut root=if wrapped&&inferred["fields"]["problem"].is_object(){inferred["fields"]["problem"].clone()}else{inferred.clone()};
- let mut removed=vec![];project_read_shape(&mut root,if wrapped{"/problem"}else{""},&paths,&mut removed);
+ let projected_reads=source_read_projection(program);let mut removed=vec![];if !projected_reads.is_empty(){project_read_shape(&mut root,if wrapped{"/problem"}else{""},&projected_reads,&mut removed);}
  let title=title(prior);
  let sample_roots=examples.iter().map(|v|if wrapped{&v["problem"]}else{v}).collect::<Vec<_>>();
  let references=reference_graph(&root,&sample_roots);
@@ -115,7 +155,7 @@ pub(super) fn plan(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let package=format!("com.asterion.constructed.p{}",&identity[..16]);
  let inactive=unobserved(&root);
  let ui=json!({"schema":"asterion.control.native-program-application-plan/1","sourceProgramDigest":actual,"sourceInputCount":examples.len(),"title":title,
-  "inputShape":root,"problemEnvelope":wrapped,"sections":sections,"inferredReferenceGraph":references,"unusedSourceFieldsOmitted":removed,"navigation":if sections.len()>1{"section-navigation"}else{"single-editor"},
+  "inputShape":root,"problemEnvelope":wrapped,"sections":sections,"inferredReferenceGraph":references,"unusedSourceFieldsOmitted":removed,"abstractSourceReadPaths":projected_reads,"navigation":if sections.len()>1{"section-navigation"}else{"single-editor"},
   "unknownEmptyCollectionItemTypes":inactive,"localPersistence":"exact-json-shared-preferences","execution":"isolated-background-executor-cancellable-at-native-loop-and-call-boundaries",
   "output":"typed-result-cards","originalUserFacingQualityEstablished":false});
  let mut files=vec![];let java_dir=format!("app/src/main/java/{}",package.replace('.',"/"));
