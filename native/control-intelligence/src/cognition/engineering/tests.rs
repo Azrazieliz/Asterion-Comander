@@ -2026,3 +2026,17 @@ fn original_event_lifecycle_constructs_new_durable_async_machine_from_original_g
     assert_eq!(result["records"][0]["state"],"completed");assert_eq!(result["records"][1]["state"],"cancelled");
     assert_eq!(generated["publicationAuthorized"],false);assert_eq!(generated["provenance"]["hostExecutionObserved"],false);
 }
+#[test]
+fn original_resource_effect_objective_derives_stream_pipeline_and_concurrent_worker_source(){
+    let objective="Create a persistent background transfer lifecycle. When a new transfer is submitted it begins queued. When a queued transfer starts it becomes running. When a running transfer succeeds it becomes completed. When a running transfer fails it becomes retryable. When a running transfer is interrupted it becomes retryable. When a retryable transfer retries it becomes queued. When a queued transfer cancels it becomes cancelled. When a running transfer cancels it becomes cancelled. While running, retrieve bytes from the supplied HTTP URL. Atomically store received bytes in the supplied destination file. Run background resource processing concurrently. Preserve state between sessions. Return current state and event history.";
+    let mut request=json!({"operation":"cognition.engineering.mechanism.invent","objective":objective,"sourceRoot":"original-owner-resource-pipeline-requirements","grant":{"memoryBytes":128<<20,"steps":16384}});
+    let generated=loop{let r=execute_cancelable(&request,&stop()).unwrap();if r["state"]!="suspended"{break r;}request["checkpoint"]=r["checkpoint"].clone();};
+    assert_eq!(generated["state"],"native-lifecycle-source-proposed","{generated}");
+    let effect=&generated["contract"]["effectPipeline"];
+    assert_eq!(effect["originalActiveState"],"running");assert_eq!(effect["interruptionEvent"],"interrupted");
+    assert_eq!(effect["dataflow"][0]["primitive"],"read-http-stream");assert_eq!(effect["dataflow"][1]["primitive"],"atomic-local-file-publish");
+    assert_eq!(generated["generatedFiles"].as_array().unwrap().len(),5);
+    assert_eq!(generated["provenance"]["effectPipelineDerivedFromOriginalObjective"],true);assert_eq!(generated["externalEffectsAuthorized"],false);
+    assert!(generated["generatedFiles"].as_array().unwrap().iter().any(|f|f["language"]=="python-effects"&&f["source"].as_str().unwrap().contains("asyncio.Semaphore")));
+    assert!(generated["generatedFiles"].as_array().unwrap().iter().any(|f|f["language"]=="java-effects"&&f["source"].as_str().unwrap().contains("Executors.newFixedThreadPool")));
+}

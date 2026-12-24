@@ -24,7 +24,7 @@ fn clauses(text:&str,root:&str)->Result<Vec<Value>,String>{let mut out=vec![];le
 /// Events, states and entity identities are original semantic roles. The
 /// compiler has no fixed "download", "media", "sync" or domain operation list.
 fn derive(original:&str,root:&str)->Result<Value,String>{
- let clauses=clauses(original,root)?;let mut initial=None;let mut entity=None;let mut create_event=None;let mut transitions=vec![];let mut unresolved=vec![];let mut async_required=false;let mut durable=false;let mut history=false;
+ let clauses=clauses(original,root)?;let mut initial=None;let mut entity=None;let mut create_event=None;let mut transitions=vec![];let mut unresolved=vec![];let mut async_required=false;let mut durable=false;let mut history=false;let mut read_state=None;let mut source_http=false;let mut sink_atomic=false;let mut parallel_effects=false;
  // Derive the new-record event first, regardless of original clause order.
  for row in &clauses{
   let w=words(row["source"]["text"].as_str().unwrap_or(""));
@@ -52,8 +52,13 @@ fn derive(original:&str,root:&str)->Result<Value,String>{
      if !transitions.iter().any(|r:&Value|r["from"]==before&&r["event"]==event){transitions.push(json!({"from":before,"event":event,"to":after,"sourceRequirement":row["id"]}));}used=true;
     }
    }
-  }else if w.first().is_some_and(|x|matches!(x.as_str(),"create"|"build"|"design"|"manage"|"track"|"construct"|"preserve"|"retain"|"return"|"report")){
+  }else if w.first().is_some_and(|x|x=="while")&&w.iter().any(|x|matches!(x.as_str(),"read"|"retrieve"|"fetch"))&&w.iter().any(|x|x=="http")&&w.iter().any(|x|matches!(x.as_str(),"url"|"uri"|"endpoint"))&&w.iter().any(|x|x=="bytes"){
+   if let Some(state)=w.get(1){if read_state.as_ref().is_some_and(|v|v!=state){return Ok(json!({"complete":false,"reason":"original resource effect has ambiguous active states"}));}read_state=Some(state.clone());source_http=true;used=true;}
+  }else if w.iter().any(|x|matches!(x.as_str(),"store"|"write"|"persist"))&&w.iter().any(|x|matches!(x.as_str(),"atomic"|"atomically"))&&w.iter().any(|x|x=="bytes")&&w.iter().any(|x|x=="destination")&&w.iter().any(|x|x=="file"){
+   sink_atomic=true;used=true;
+  }else if w.first().is_some_and(|x|matches!(x.as_str(),"create"|"build"|"design"|"manage"|"track"|"construct"|"preserve"|"retain"|"return"|"report"|"run")){
    if w.iter().any(|x|matches!(x.as_str(),"background"|"asynchronous"|"async")){async_required=true;used=true;}
+   if w.iter().any(|x|matches!(x.as_str(),"concurrent"|"concurrently"|"parallel"|"parallelism")){parallel_effects=true;used=true;}
    if w.iter().any(|x|matches!(x.as_str(),"persistent"|"persist"|"durable"|"restart"|"sessions"|"preserve"|"retain")){durable=true;used=true;}
    if w.iter().any(|x|matches!(x.as_str(),"history"|"journal"|"events")){history=true;used=true;}
    if w.iter().any(|x|matches!(x.as_str(),"lifecycle"|"state"|"workspace")){used=true;}
@@ -65,7 +70,26 @@ fn derive(original:&str,root:&str)->Result<Value,String>{
  while let Some(state)=frontier.pop(){for t in &transitions{if t["from"]==state{reachable.push(t.clone());let after=t["to"].as_str().unwrap().to_owned();if states.insert(after.clone()){frontier.push(after);}}}}
  let inaccessible=transitions.iter().filter(|t|!reachable.contains(t)).cloned().collect::<Vec<_>>();
  let terminal=states.iter().filter(|s|!transitions.iter().any(|r|r["from"]==**s)).cloned().collect::<Vec<_>>();
- Ok(json!({"schema":"asterion.control.original-event-lifecycle-contract/1","complete":unresolved.is_empty()&&inaccessible.is_empty(),"originalEntity":entity,"createEvent":create_event,"initialState":initial,"states":states,"terminalStatesInferredFromOriginalGraph":terminal,"transitions":transitions,"unresolvedOriginalClauses":unresolved,"unreachableTransitions":inaccessible,"sourceClauses":clauses,
+ let mut effect=Value::Null;
+ if source_http||sink_atomic{
+  if !(source_http&&sink_atomic&&async_required&&durable&&parallel_effects){return Ok(json!({"complete":false,"reason":"original resource pipeline requires a complete transport, atomic destination and declared durable concurrent worker architecture","sourceClauses":clauses}));}
+  let active=read_state.unwrap();if !states.contains(&active){return Ok(json!({"complete":false,"reason":"original resource effect active state is unreachable","sourceClauses":clauses}));}
+  let unique=|rows:Vec<&Value>|->Option<Value>{if rows.len()==1{Some(rows[0].clone())}else{None}};
+  let start=unique(transitions.iter().filter(|r|r["from"]==initial&&r["to"]==active).collect());
+  let success=unique(transitions.iter().filter(|r|r["from"]==active&&r["event"].as_str().is_some_and(|e|e.starts_with("succeed")||e.starts_with("complete")||e.starts_with("finish"))).collect());
+  let failure=unique(transitions.iter().filter(|r|r["from"]==active&&r["event"].as_str().is_some_and(|e|e.starts_with("fail"))).collect());
+  let cancel=unique(transitions.iter().filter(|r|r["from"]==active&&r["event"].as_str().is_some_and(|e|e.starts_with("cancel"))).collect());
+  let(Some(start),Some(success),Some(failure),Some(cancel))=(start,success,failure,cancel)else{return Ok(json!({"complete":false,"reason":"original graph does not uniquely bind resource start, success, failure and cancellation events"}));};
+  let retry=unique(transitions.iter().filter(|r|r["from"]==failure["to"]&&r["to"]==initial).collect());
+  let Some(retry)=retry else{return Ok(json!({"complete":false,"reason":"original graph does not uniquely bind failed resource retry"}));};
+  if !transitions.iter().any(|r|r["from"]==initial&&r["event"]==cancel["event"]){return Ok(json!({"complete":false,"reason":"original graph does not establish queued resource cancellation"}));}
+  let recovery=unique(transitions.iter().filter(|r|r["from"]==active&&r["event"].as_str().is_some_and(|e|e.starts_with("interrupt"))).collect()).map(|r|r["event"].clone()).unwrap_or(Value::Null);
+  effect=json!({"schema":"asterion.control.generated-stream-effect-pipeline/1","originalActiveState":active,"creationEvent":create_event,"initialState":initial,"startEvent":start["event"],"successEvent":success["event"],"failureEvent":failure["event"],"retryEvent":retry["event"],"cancellationEvent":cancel["event"],"interruptionEvent":recovery,
+   "inputFields":[{"id":"source_url","type":"owner-supplied-http-address"},{"id":"destination_file","type":"owner-supplied-local-file"}],
+   "dataflow":[{"id":"source","primitive":"read-http-stream"},{"id":"sink","primitive":"atomic-local-file-publish","dependsOn":["source"]}],
+   "parallelEffectWorkers":"caller supplied physical concurrency budget","durableJobManifest":true,"serialOriginalEventJournal":true,"externalEffectsAuthorizedDuringConstruction":false,"originalLifecycleEventLabelsPreserved":true});
+ }
+ Ok(json!({"schema":"asterion.control.original-event-lifecycle-contract/1","complete":unresolved.is_empty()&&inaccessible.is_empty(),"originalEntity":entity,"createEvent":create_event,"initialState":initial,"states":states,"terminalStatesInferredFromOriginalGraph":terminal,"transitions":transitions,"effectPipeline":effect,"unresolvedOriginalClauses":unresolved,"unreachableTransitions":inaccessible,"sourceClauses":clauses,
  "executionArchitecture":{"mode":if async_required{"durable-serial-event-worker"}else{"explicit-event-application"},"persistent":durable,"historyRequested":history,"externalEffectsAuthorized":false,"assumption":"isolated entity IDs and atomic local lifecycle event application; one serial journal owner preserves event order, not an external effect executor"},"fullOriginalObjectiveInterpreted":false}))
 }
 fn blank()->Value{json!({"records":[],"history":[],"accepted":0,"rejected":0})}
@@ -253,12 +277,23 @@ fn finish(state:&Value,memory:u64,held:u64)->Result<Value,String>{
  let (expression,prelude)=super::python_backend::compile("",&json!({"parameters":["problem"]}),program)?;
  let py=format!("{prelude}\nCONTRACT_DIGEST = {fingerprint:?}\n\ndef apply(problem):\n    return {expression}\n");
  let java=super::mechanism_java::compile(program,&class)?;
- let files=if contract["executionArchitecture"]["mode"]=="durable-serial-event-worker"&&contract["executionArchitecture"]["persistent"]==true{
+ let mut files=if contract["executionArchitecture"]["mode"]=="durable-serial-event-worker"&&contract["executionArchitecture"]["persistent"]==true{
   vec![file("lifecycle.py",format!("{py}\n{PY_WORKER}"),"python"),file(&format!("{class}.java"),java,"java"),file(&format!("{worker}.java"),JAVA_WORKER.replace("__WORKER__",&worker).replace("__SOLVER__",&class).replace("__DIGEST__",&fingerprint),"java-worker")]
  }else{vec![file("lifecycle.py",py,"python"),file(&format!("{class}.java"),java,"java")]};
+ if contract["effectPipeline"].is_object(){
+  let effect=&contract["effectPipeline"];let pipeline=format!("ResourcePipeline{suffix}");
+  let lower=|template:&str,python:bool|{
+   let mut source=template.replace("__PIPELINE__",&pipeline).replace("__LIFECYCLE__",&worker).replace("__DIGEST__",&fingerprint);
+   for (marker,field) in [("__START__","startEvent"),("__SUCCESS__","successEvent"),("__FAIL__","failureEvent"),("__RETRY__","retryEvent"),("__CANCEL__","cancellationEvent"),("__CREATE__","creationEvent"),("__INITIAL__","initialState"),("__ACTIVE__","originalActiveState"),("__RECOVERY__","interruptionEvent")]{
+    let value=&effect[field];let rendered=if value.is_null(){if python{"None".to_owned()}else{"null".to_owned()}}else{value.to_string()};source=source.replace(marker,&rendered);
+   }source
+  };
+  files.push(file("resource_pipeline.py",lower(super::resource_pipeline_sources::PY,true),"python-effects"));
+  files.push(file(&format!("{pipeline}.java"),lower(super::resource_pipeline_sources::JAVA,false),"java-effects"));
+ }
  let result=json!({"schema":"asterion.control.lifecycle-invention/1","state":"native-lifecycle-source-proposed","complete":true,"objectiveComplete":false,
  "originalObjective":state["objective"],"sourceRoot":state["sourceRoot"],"contract":contract,"program":program,"mechanismDigest":fingerprint,"generatedFiles":files,
- "prospectiveEvaluation":state["cases"],"nativeProspectiveAssessment":state["receipts"],"provenance":{"originalGraphDerivedFromExplicitOwnerClauses":true,"genericStateGraphCompilerManuallyImplemented":true,"generatedStateMachineNewSource":true,"genericAsyncDurableWorkerLoweringManuallyImplemented":true,"workerArchitectureDerivedFromOriginalObjective":contract["executionArchitecture"]["persistent"]==true&&contract["executionArchitecture"]["mode"]=="durable-serial-event-worker","predefinedApplicationFrameworkUsed":false,"hostExecutionObserved":false,"androidDeviceExecuted":false},
+ "prospectiveEvaluation":state["cases"],"nativeProspectiveAssessment":state["receipts"],"provenance":{"originalGraphDerivedFromExplicitOwnerClauses":true,"genericStateGraphCompilerManuallyImplemented":true,"generatedStateMachineNewSource":true,"genericAsyncDurableWorkerLoweringManuallyImplemented":true,"workerArchitectureDerivedFromOriginalObjective":contract["executionArchitecture"]["persistent"]==true&&contract["executionArchitecture"]["mode"]=="durable-serial-event-worker","effectPipelineDerivedFromOriginalObjective":contract["effectPipeline"].is_object(),"genericTransportAndAtomicSinkLoweringManuallyImplemented":contract["effectPipeline"].is_object(),"predefinedApplicationFrameworkUsed":false,"hostExecutionObserved":false,"androidDeviceExecuted":false},
  "originalSnapshotModified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"generalEngineeringQualified":false});
  let need=resident_bytes(&result)?.saturating_mul(2);if need>memory{return suspended(state,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(need)}));}Ok(result)
 }

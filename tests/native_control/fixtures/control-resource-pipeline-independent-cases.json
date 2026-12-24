@@ -1,0 +1,14 @@
+{
+ "schema":"asterion.control.independently-authored-resource-effect-cases/1",
+ "groups":[
+  {"objective":"Create a persistent background transfer lifecycle. When a new transfer is submitted it begins queued. When a queued transfer starts it becomes running. When a running transfer succeeds it becomes completed. When a running transfer fails it becomes retryable. When a running transfer is interrupted it becomes retryable. When a retryable transfer retries it becomes queued. When a queued transfer cancels it becomes cancelled. When a running transfer cancels it becomes cancelled. While running, retrieve bytes from the supplied HTTP URL. Atomically store received bytes in the supplied destination file. Run background resource processing concurrently. Preserve state between sessions. Return current state and event history.","successState":"completed","failureState":"retryable","cancellationState":"cancelled"},
+  {"objective":"Create a persistent background archive lifecycle. When a new archive is requested it begins waiting. When a waiting archive starts it becomes fetching. When a fetching archive succeeds it becomes stored. When a fetching archive fails it becomes faulted. When a fetching archive is interrupted it becomes faulted. When a faulted archive retries it becomes waiting. When a waiting archive cancels it becomes discarded. When a fetching archive cancels it becomes discarded. While fetching, read bytes from the supplied HTTP URL. Atomically persist received bytes in the supplied destination file. Run background resource processing concurrently. Preserve state between sessions. Return current state and event history.","successState":"stored","failureState":"faulted","cancellationState":"discarded"}
+ ],
+ "independentHostRequirements":[
+  "Two unrelated original resources process concurrently via a local HTTP server; exact bytes published to distinct supplied destinations.",
+  "An HTTP failure is represented by the original failure state and leaves previous destination intact; explicit retry after a cross-language durable restart succeeds.",
+  "An actual in-progress stream can be cancelled, retaining the previous destination without a partial publication.",
+  "An independent Java implementation executes concurrent resource effects, cancellation and writes the same interoperable job manifest and lifecycle state.",
+  "Reopen the Java-written durable state in Python and recover only nonterminal queued jobs; terminal jobs must not issue duplicate requests."
+ ]
+}
