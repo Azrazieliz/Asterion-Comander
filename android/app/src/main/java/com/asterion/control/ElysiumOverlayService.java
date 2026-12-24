@@ -54,13 +54,14 @@ public final class ElysiumOverlayService extends Service {
     private final java.util.concurrent.atomic.AtomicLong screenTranslationEpoch=new java.util.concurrent.atomic.AtomicLong();
     private android.app.AlertDialog screenTranslationDialog;
     private ControlScreenTranslation.Pin screenTranslationPin;
+    private ElysiumScreenUnderstanding.Lease screenVisualLease;
     private ControlScreenTranslation.Dialogue screenDialogue;
     private ControlCognitionRuntime.ScreenLanguageScope screenLanguageScope;
     private record ScreenTranslationResult(long ticket,String text){}
     private final java.util.concurrent.atomic.AtomicReference<ScreenTranslationResult> screenTranslationReturn=new java.util.concurrent.atomic.AtomicReference<>();
     private final Runnable translationGrantCheck=new Runnable(){public void run(){
         if(screenTranslationDialog==null)return;
-        if(passive||!translationVisible()||screenTranslationPin==null||!screenTranslationPin.current()||
+        if(passive||!translationVisible()||(screenVisualLease!=null?!screenVisualLease.current():screenTranslationPin==null||!screenTranslationPin.current())||
             screenLanguageScope!=null&&!screenLanguageScope.reuseAllowed().getAsBoolean()){retireScreenTranslation();return;}
         ui.postDelayed(this,250);
     }};
@@ -529,6 +530,7 @@ public final class ElysiumOverlayService extends Service {
     }
     private void retireScreenTranslation(){
         screenTranslationEpoch.incrementAndGet();screenTranslationReturn.set(null);screenTranslationPin=null;ui.removeCallbacks(translationGrantCheck);
+        ElysiumScreenUnderstanding.Lease visual=screenVisualLease;screenVisualLease=null;if(visual!=null)visual.close();
         ControlScreenTranslation.Dialogue dialogue=screenDialogue;screenDialogue=null;screenLanguageScope=null;if(dialogue!=null)dialogue.retire();
         java.util.concurrent.Future<?> pending=screenTranslationFuture;screenTranslationFuture=null;
         if(pending!=null)pending.cancel(true);screenTranslationWork.purge();
@@ -551,6 +553,66 @@ public final class ElysiumOverlayService extends Service {
     }
     private android.app.AlertDialog.Builder translationDialog(){
         return new android.app.AlertDialog.Builder(new android.view.ContextThemeWrapper(overlayContext,android.R.style.Theme_Material_Dialog_Alert));
+    }
+    /** Visual observation is an alternate route through the same local
+     * cognition engine. Lease and display lifetime are checked before every
+     * transition, so the overlay cannot silently retain or inspect a later frame. */
+    private boolean showVisualDialog(android.app.AlertDialog dialog,long ticket,ElysiumScreenUnderstanding.Lease lease){
+        if(passive||ticket!=screenTranslationEpoch.get()||lease==null||lease!=screenVisualLease||!lease.current()||!translationVisible())return false;
+        android.app.AlertDialog previous=screenTranslationDialog;
+        screenTranslationDialog=dialog;screenTranslationPin=null;
+        dialog.setOnDismissListener(ignored->{if(screenTranslationDialog==dialog)retireScreenTranslation();});
+        try{
+            if(previous!=null)previous.dismiss();
+            android.view.Window window=dialog.getWindow();if(window==null)throw new IllegalStateException("Screen visual dialog unavailable");
+            window.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            dialog.show();ui.removeCallbacks(translationGrantCheck);ui.post(translationGrantCheck);return true;
+        }catch(RuntimeException unavailable){retireScreenTranslation();return false;}
+    }
+    private void selectScreenUnderstanding(java.util.List<ControlScreenTranslation.Region> regions,long ticket,ControlScreenTranslation.Pin pin,ElysiumScreenUnderstanding.Lease lease){
+        screenVisualLease=lease;
+        boolean text=!regions.isEmpty()&&pin!=null&&pin.current();
+        String[] choices=text?new String[]{"Ask about the visual screen","Ask or translate accessible text"}:new String[]{"Ask about the visual screen"};
+        android.app.AlertDialog choice=translationDialog().setTitle("Elysium · screen observation").setItems(choices,(d,i)->{
+            if(i==0){questionVisualScreen(ticket,lease);return;}
+            if(i==1&&text){screenVisualLease=null;lease.close();selectScreenTranslation(regions,ticket,pin);}
+        }).setNegativeButton("Close",null).create();
+        if(!showVisualDialog(choice,ticket,lease))retireScreenTranslation();
+    }
+    private void questionVisualScreen(long ticket,ElysiumScreenUnderstanding.Lease lease){
+        android.widget.EditText question=new android.widget.EditText(new android.view.ContextThemeWrapper(overlayContext,android.R.style.Theme_Material_Dialog_Alert));
+        question.setHint("What would you like to understand about this image?");
+        question.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        android.app.AlertDialog dialog=translationDialog().setTitle("Ask Elysium about the visual screen")
+            .setMessage("Uses the frozen, consented screen preview and Control’s local image understanding. Nothing is saved or sent; no action is performed.")
+            .setView(question).setNegativeButton("Cancel",null).setPositiveButton("Ask",(d,i)->{
+                String prompt=question.getText().toString().strip();if(!prompt.isEmpty())reasonVisualScreen(ticket,lease,prompt);
+            }).create();
+        if(!showVisualDialog(dialog,ticket,lease))retireScreenTranslation();
+    }
+    private void reasonVisualScreen(long ticket,ElysiumScreenUnderstanding.Lease lease,String question){
+        android.app.AlertDialog progress=translationDialog().setTitle("Elysium").setMessage("Considering the original visual screen locally.").setNegativeButton("Stop",null).create();
+        if(!showVisualDialog(progress,ticket,lease)){retireScreenTranslation();return;}
+        try{screenTranslationFuture=screenTranslationWork.submit(()->{
+            String answer;
+            try{
+                JSONObject result=lease.ask(question,()->screenTranslationEpoch.get()!=ticket||!displayReady()||!Settings.canDrawOverlays(this),runtime::answerTextJob);
+                answer=result==null?null:ControlCognitivePresentation.interaction(result).text();
+            }catch(InterruptedException stopped){return;}
+            catch(Exception unavailable){answer=null;}
+            if(ticket!=screenTranslationEpoch.get()||!lease.current())return;
+            ScreenTranslationResult returned=new ScreenTranslationResult(ticket,answer);screenTranslationReturn.set(returned);
+            if(ticket!=screenTranslationEpoch.get()||!lease.current()){screenTranslationReturn.compareAndSet(returned,null);return;}
+            boolean posted=ui.post(()->{
+                ScreenTranslationResult ready=screenTranslationReturn.get();
+                if(ready==null||ready.ticket()!=ticket||!screenTranslationReturn.compareAndSet(ready,null)||ticket!=screenTranslationEpoch.get()||!lease.current())return;
+                android.app.AlertDialog result=translationDialog().setTitle("About the visual screen")
+                    .setMessage((ready.text()==null?"The local native engine could not establish a visual answer.":ready.text())+"\n\nBased on the original screen preview, not a new screenshot or verified real-world fact. No action was performed.")
+                    .setPositiveButton("Done",null).create();
+                if(!showVisualDialog(result,ticket,lease))retireScreenTranslation();
+            });
+            if(!posted)screenTranslationReturn.compareAndSet(returned,null);
+        });}catch(java.util.concurrent.RejectedExecutionException destroyed){retireScreenTranslation();}
     }
     private void selectScreenTranslation(java.util.List<ControlScreenTranslation.Region> regions,long ticket,ControlScreenTranslation.Pin pin){
         String[] labels=new String[regions.size()];
@@ -669,8 +731,13 @@ public final class ElysiumOverlayService extends Service {
             if(!displayReady()||!translationVisible()||ticket!=screenTranslationEpoch.get())return;
             ControlScreenTranslation.Pin scope=pin.get();
             java.util.List<ControlScreenTranslation.Region> regions=ControlScreenTranslation.regions(result,scope);
-            if(!passive&&!regions.isEmpty()){
-                try{selectScreenTranslation(regions,ticket,scope);return;}
+            if(!passive&&Observation.sampled(result)){
+                ElysiumScreenUnderstanding.Lease visual=ElysiumScreenUnderstanding.capture(this);
+                if(visual!=null){
+                    try{selectScreenUnderstanding(regions,ticket,scope,visual);return;}
+                    catch(RuntimeException inaccessible){visual.close();retireScreenTranslation();}
+                }
+                if(!regions.isEmpty())try{selectScreenTranslation(regions,ticket,scope);return;}
                 catch(RuntimeException inaccessible){retireScreenTranslation();}
             }
             Toast.makeText(this,observationMessage(result),Toast.LENGTH_LONG).show();

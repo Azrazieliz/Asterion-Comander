@@ -1,0 +1,364 @@
+{
+  "schema": "asterion.control.actual-python-structured-mapping-diagnosis/1",
+  "originalSourcePath": "asterion_remote/diagnostic_analysis.py",
+  "originalSourceSha256": "197fb920d4e190c9e3805cbd3f21866bf2374719247c6463e985b8a7aa250908",
+  "actualSourceFileCount": 71,
+  "sourceObservedStringKeyAccessPaths": [
+    [
+      "event",
+      "attributes"
+    ],
+    [
+      "event",
+      "attributes",
+      "status_code"
+    ],
+    [
+      "event",
+      "kind"
+    ],
+    [
+      "event",
+      "state"
+    ]
+  ],
+  "nominalInputProjection": {
+    "schema": "asterion.control.source-input-projection/1",
+    "shape": {
+      "additional": false,
+      "fields": {
+        "event": {
+          "additional": true,
+          "fields": {},
+          "kind": "record"
+        }
+      },
+      "kind": "record"
+    },
+    "sourceLanguage": "python"
+  },
+  "nativeProspectiveWitnessProjection": {
+    "schema": "asterion.control.source-input-projection/1",
+    "shape": {
+      "additional": false,
+      "fields": {
+        "event": {
+          "additional": true,
+          "fields": {
+            "attributes": {
+              "additional": true,
+              "fields": {
+                "status_code": {
+                  "kind": "any"
+                }
+              },
+              "kind": "record"
+            },
+            "kind": {
+              "kind": "any"
+            },
+            "state": {
+              "kind": "any"
+            }
+          },
+          "kind": "record"
+        }
+      },
+      "kind": "record"
+    },
+    "sourceLanguage": "python"
+  },
+  "independentlyAuthoredActualHostCases": [
+    {
+      "event": {
+        "kind": "http_failure",
+        "attributes": {
+          "status_code": 403
+        },
+        "state": "running"
+      },
+      "hostOutcome": "http_403_observed_not_root_cause",
+      "nativeOutcome": "http_403_observed_not_root_cause"
+    },
+    {
+      "event": {
+        "kind": "http_failure",
+        "attributes": {
+          "status_code": 401
+        },
+        "state": "failed"
+      },
+      "hostOutcome": "http_failure_reported",
+      "nativeOutcome": "http_failure_reported"
+    },
+    {
+      "event": {
+        "kind": "http_failure",
+        "attributes": {},
+        "state": "completed"
+      },
+      "hostOutcome": "http_failure_reported",
+      "nativeOutcome": "http_failure_reported"
+    },
+    {
+      "event": {
+        "kind": "http_failure",
+        "attributes": {
+          "status_code": null
+        },
+        "state": "running"
+      },
+      "hostOutcome": "http_failure_reported",
+      "nativeOutcome": "http_failure_reported"
+    },
+    {
+      "event": {
+        "kind": "http_failure",
+        "attributes": {
+          "status_code": "403"
+        },
+        "state": "queued"
+      },
+      "hostOutcome": "http_failure_reported",
+      "nativeOutcome": "http_failure_reported"
+    },
+    {
+      "event": {
+        "kind": "crash",
+        "attributes": {},
+        "state": "running"
+      },
+      "hostOutcome": "crash_reported",
+      "nativeOutcome": "crash_reported"
+    },
+    {
+      "event": {
+        "kind": "anr",
+        "attributes": {
+          "status_code": 403
+        },
+        "state": "completed"
+      },
+      "hostOutcome": "anr_reported",
+      "nativeOutcome": "anr_reported"
+    },
+    {
+      "event": {
+        "kind": "worker_dead",
+        "attributes": {},
+        "state": "failed"
+      },
+      "hostOutcome": "worker_dead_reported",
+      "nativeOutcome": "worker_dead_reported"
+    },
+    {
+      "event": {
+        "kind": "download_stalled",
+        "attributes": {},
+        "state": "running"
+      },
+      "hostOutcome": "download_stalled_reported",
+      "nativeOutcome": "download_stalled_reported"
+    },
+    {
+      "event": {
+        "kind": "exception",
+        "attributes": {},
+        "state": "running"
+      },
+      "hostOutcome": "exception_reported",
+      "nativeOutcome": "exception_reported"
+    },
+    {
+      "event": {
+        "kind": "transport_error",
+        "attributes": {},
+        "state": "running"
+      },
+      "hostOutcome": "transport_error_reported",
+      "nativeOutcome": "transport_error_reported"
+    },
+    {
+      "event": {
+        "kind": "engine_failure",
+        "attributes": {},
+        "state": "running"
+      },
+      "hostOutcome": "engine_failure_reported",
+      "nativeOutcome": "engine_failure_reported"
+    },
+    {
+      "event": {
+        "kind": "app_exit",
+        "attributes": {},
+        "state": "running"
+      },
+      "hostOutcome": "app_exit_reported",
+      "nativeOutcome": "app_exit_reported"
+    },
+    {
+      "event": {
+        "kind": "control_failure",
+        "attributes": {},
+        "state": "running"
+      },
+      "hostOutcome": "control_failure_reported",
+      "nativeOutcome": "control_failure_reported"
+    },
+    {
+      "event": {
+        "kind": "security_failure",
+        "attributes": {},
+        "state": "running"
+      },
+      "hostOutcome": "security_failure_reported",
+      "nativeOutcome": "security_failure_reported"
+    },
+    {
+      "event": {
+        "kind": "unknown",
+        "attributes": {},
+        "state": "error"
+      },
+      "hostOutcome": "failure_state_reported",
+      "nativeOutcome": "failure_state_reported"
+    },
+    {
+      "event": {
+        "kind": "unknown",
+        "attributes": {},
+        "state": "timed_out"
+      },
+      "hostOutcome": "failure_state_reported",
+      "nativeOutcome": "failure_state_reported"
+    },
+    {
+      "event": {
+        "kind": "unknown",
+        "attributes": {},
+        "state": "queued"
+      },
+      "hostOutcome": null,
+      "nativeOutcome": null
+    },
+    {
+      "event": {
+        "kind": "success",
+        "attributes": {},
+        "state": "completed"
+      },
+      "hostOutcome": null,
+      "nativeOutcome": null
+    },
+    {
+      "event": {
+        "kind": "unknown",
+        "attributes": {
+          "status_code": 403
+        },
+        "state": "running"
+      },
+      "hostOutcome": null,
+      "nativeOutcome": null
+    },
+    {
+      "event": {
+        "kind": "http_failure",
+        "attributes": {
+          "status_code": false
+        },
+        "state": "running"
+      },
+      "hostOutcome": "http_failure_reported",
+      "nativeOutcome": "http_failure_reported"
+    },
+    {
+      "event": {
+        "kind": "",
+        "attributes": {},
+        "state": "paused"
+      },
+      "hostOutcome": null,
+      "nativeOutcome": null
+    }
+  ],
+  "originalNaturalObjective": "When event.kind is \"http_failure\" and event.attributes.status_code is 403, the observed category must return \"http_403_observed_not_root_cause\". When event.kind is \"http_failure\" and event.attributes.status_code is 401, the observed category must return \"http_failure_reported\". When event.kind is \"crash\", the observed category must return \"crash_reported\". When event.kind is \"transport_error\", the observed category must return \"transport_error_reported\". When event.kind is \"unknown\" and event.state is \"running\", the observed category must return null. When event.kind is \"unknown\" and event.state is \"failed\", the observed category must return \"failure_state_reported\".",
+  "ownerSuppliedEntryPointsForDiagnosis": false,
+  "nativeGeneratedActualHostEvaluatedCases": [
+    {
+      "input": {
+        "event": {
+          "attributes": {
+            "status_code": 403
+          },
+          "kind": "http_failure",
+          "state": null
+        }
+      },
+      "hostOutcome": "http_403_observed_not_root_cause"
+    },
+    {
+      "input": {
+        "event": {
+          "attributes": {
+            "status_code": 401
+          },
+          "kind": "http_failure",
+          "state": null
+        }
+      },
+      "hostOutcome": "http_failure_reported"
+    },
+    {
+      "input": {
+        "event": {
+          "attributes": {
+            "status_code": null
+          },
+          "kind": "crash",
+          "state": null
+        }
+      },
+      "hostOutcome": "crash_reported"
+    },
+    {
+      "input": {
+        "event": {
+          "attributes": {
+            "status_code": null
+          },
+          "kind": "transport_error",
+          "state": null
+        }
+      },
+      "hostOutcome": "transport_error_reported"
+    },
+    {
+      "input": {
+        "event": {
+          "attributes": {
+            "status_code": null
+          },
+          "kind": "unknown",
+          "state": "running"
+        }
+      },
+      "hostOutcome": null
+    },
+    {
+      "input": {
+        "event": {
+          "attributes": {
+            "status_code": null
+          },
+          "kind": "unknown",
+          "state": "failed"
+        }
+      },
+      "hostOutcome": "failure_state_reported"
+    }
+  ],
+  "objectiveCoveredCases": 6,
+  "objectiveContradictions": 0,
+  "scope": "Original pure JSON mapping, nonescaping static string membership, inferred nested structural witnesses; no general Python host execution or full behavior guarantee."
+}

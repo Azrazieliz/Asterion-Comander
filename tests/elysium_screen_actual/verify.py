@@ -1,0 +1,25 @@
+"""Compile real screen understanding and visual analysis against platform
+fixture doubles. The native kernel is actual; no device/real screen accessed."""
+import pathlib,subprocess,sys,tempfile
+repo=pathlib.Path(__file__).resolve().parents[2];kernel=pathlib.Path(sys.argv[1]).resolve();raster=pathlib.Path(sys.argv[2]).resolve();out=pathlib.Path(sys.argv[3]).resolve();jar=pathlib.Path(sys.argv[4]).resolve()
+source=repo/'android/app/src/main/java/com/asterion/control'
+with tempfile.TemporaryDirectory() as root:
+ p=pathlib.Path(root)
+ files={
+ 'android/content/Context.java':'''package android.content; public class Context {public Context getApplicationContext(){return this;}public android.content.res.AssetManager getAssets(){return new android.content.res.AssetManager();}}''',
+ 'android/content/res/AssetManager.java':'''package android.content.res; public class AssetManager {public java.io.InputStream open(String x)throws java.io.IOException{return java.nio.file.Files.newInputStream(java.nio.file.Path.of(System.getProperty("control.assets")).resolve(x));}}''',
+ 'android/graphics/Bitmap.java':'''package android.graphics; public class Bitmap {final java.awt.image.BufferedImage b; Bitmap(java.awt.image.BufferedImage b){this.b=b;} public int getWidth(){return b.getWidth();}public int getHeight(){return b.getHeight();}public void getPixels(int[] p,int o,int stride,int x,int y,int w,int h){b.getRGB(x,y,w,h,p,o,stride);}public void recycle(){b.flush();}public enum Config{ARGB_8888}public static Bitmap createBitmap(int w,int h,Config c){return new Bitmap(new java.awt.image.BufferedImage(w,h,2));}}''',
+ 'android/graphics/BitmapFactory.java':'''package android.graphics; public class BitmapFactory {public static Bitmap decodeByteArray(byte[] bytes,int o,int n){try{return new Bitmap(javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(bytes,o,n)));}catch(Exception e){return null;}}}''',
+ 'android/graphics/Canvas.java':'''package android.graphics; public class Canvas {public Canvas(Bitmap b){}public void drawColor(int c){}public void drawText(String t,float x,float y,Paint p){}}''',
+ 'android/graphics/Color.java':'''package android.graphics; public class Color {public static int BLACK=0xff000000,WHITE=0xffffffff;}''',
+ 'android/graphics/Rect.java':'''package android.graphics; public class Rect {public int left,top,right,bottom;public int width(){return right-left;}public int height(){return bottom-top;}}''',
+ 'android/graphics/Typeface.java':'''package android.graphics; public class Typeface {public static int NORMAL=0,BOLD=1;public static Typeface create(String p,int s){return new Typeface();}}''',
+ 'android/graphics/Paint.java':'''package android.graphics; public class Paint {public static int ANTI_ALIAS_FLAG=1,SUBPIXEL_TEXT_FLAG=2;public Paint(int f){}public void setTypeface(Typeface t){}public void setTextSize(float s){}public void setColor(int c){}public boolean hasGlyph(String t){return false;}public void getTextBounds(String t,int a,int b,Rect r){}}''',
+ 'com/asterion/control/ControlScreenContext.java':'''package com.asterion.control; final class ControlScreenContext {static final long FRESH_MS=2500;static final class Session{}}''',
+ 'com/asterion/control/CaptureService.java':'''package com.asterion.control; final class CaptureService {static Frame frame;static long active;static ControlScreenContext.Session session;static class Frame{final byte[] jpeg;final int width,height,nativeWidth,nativeHeight;final long generation=1;Frame(byte[] b,int w,int h){jpeg=b;width=nativeWidth=w;height=nativeHeight=h;}}static void publish(byte[] b,int w,int h){frame=new Frame(b,w,h);active=1;session=new ControlScreenContext.Session();}static void revoke(){frame=null;active=0;session=null;}static Frame currentFrame(long a){return frame;}static long activeSession(){return active;}static ControlScreenContext.Session observationSession(Frame f){return f==frame?session:null;}}''',
+ 'com/asterion/control/NativeControlKernel.java':'''package com.asterion.control; final class NativeControlKernel {static org.json.JSONObject call(org.json.JSONObject q)throws Exception{return ScreenEvidenceHarness.kernel(q);}}'''}
+ for name,text in files.items():
+  f=p/name;f.parent.mkdir(parents=True,exist_ok=True);f.write_text(text)
+ classes=['ElysiumScreenUnderstanding','ControlImageMeasurements','ControlImageEvidence','ControlImageTextRecognition','ControlVisualTextLines','ControlVisualGlyphModel','ControlVisualRaster','ControlVisualIconRecognition','ControlVisualIconAsset','ControlVisualLayoutModel','ControlVisualLayoutAsset','ControlVisualChartAnalysis','ControlVisualDiagramAnalysis','ControlVisualDiagramPaths','ControlVisualSceneEvidence']
+ subprocess.run(['javac','-cp',str(jar),'-d',str(p),*[str(p/f) for f in files],*[str(source/(n+'.java')) for n in classes],str(repo/'tests/elysium_screen_actual/ScreenEvidenceHarness.java')],check=True)
+ subprocess.run(['java','-Xmx1500m','-cp',str(p)+':'+str(jar),'-Dcontrol.assets='+str(repo/'android/app/src/main/assets'),'-Dcontrol.kernel='+str(kernel),'com.asterion.control.ScreenEvidenceHarness',str(raster),str(out)],check=True,timeout=180)

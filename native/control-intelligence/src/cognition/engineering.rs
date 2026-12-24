@@ -62,6 +62,10 @@ mod transfer_repository;
 mod transfer_reference;
 mod transfer_repair_learning;
 mod event_workspace;
+mod network_application;
+mod constrained_scheduler;
+mod transfer_composition;
+mod transfer_causal_learning;
 mod relational_report;
 mod interface_revision;
 mod repository_maintenance;
@@ -120,11 +124,13 @@ pub(crate) fn program(body: Value, functions: &BTreeMap<String, Value>) -> Value
 /// admission evidence; no external effects or publication are requested.
 pub(crate) fn source_target(language:&str)->Option<&'static str>{source_backends::canonical(language)}
 pub(crate) fn source_targets()->&'static [&'static str]{source_backends::TARGETS}
+pub(crate) fn probe_network_application(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{network_application::probe(original,root,projects)}
 pub(crate) fn probe_event_workspace(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{event_workspace::probe(original,root,projects)}
 pub(crate) fn probe_event_project(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{event_project::probe(original,root,projects)}
 pub(crate) fn probe_project_dataflow(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{project_dataflow::probe(original,root,projects)}
 pub(crate) fn probe_conditional_project(original:&str,root:&str,projects:&Value,grammar:&Value)->Result<Option<Value>,String>{conditional_project::probe(original,root,projects,grammar)}
 pub(crate) fn probe_original_construction(original:&str,root:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ if let Some(contract)=constrained_scheduler::probe(original,root)?{return Ok(Some(json!({"operation":"cognition.engineering.project.constrained-scheduler","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
  if let Some(contract)=relational_report::probe(original,root)?{return Ok(Some(json!({"operation":"cognition.engineering.project.relational-report","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
  if let Some(contract)=mechanism_graph::probe(original,root)?{
   return Ok(Some(json!({"operation":"cognition.engineering.mechanism.compose","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));
@@ -294,6 +300,12 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.transfer.reference" => transfer_reference::derive(request,cancel),
         "cognition.engineering.transfer.learn_repository_repairs" => transfer_repair_learning::learn(request,cancel),
         "cognition.engineering.project.event-workspace" => event_workspace::construct(request,cancel),
+        "cognition.engineering.project.network-application" => network_application::construct(request,cancel),
+        "cognition.engineering.project.constrained-scheduler" => constrained_scheduler::construct(request,cancel),
+        "cognition.engineering.transfer.compose" => transfer_composition::propose(request,cancel),
+        "cognition.engineering.transfer.learn_causal" => transfer_causal_learning::learn(request,cancel),
+        "cognition.engineering.transfer.learn_causal_repository_repairs" => transfer_causal_learning::learn_repository(request,cancel),
+        "cognition.engineering.transfer.learn_causal_source_pairs" => transfer_causal_learning::learn_source_pairs(request,cancel),
         "cognition.engineering.project.relational-report" => relational_report::construct(request,cancel),
         "cognition.engineering.program.application" => program_application::plan(request,cancel),
         "cognition.engineering.program.service" => program_service::plan(request,cancel),

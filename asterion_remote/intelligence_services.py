@@ -11,7 +11,7 @@ import json
 from typing import Callable
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from . import browser_crawler, model_lab, skill_studio
+from . import browser_crawler, model_lab, skill_studio, control_services
 
 SCHEMA="asterion.control.integration-catalog/1"
 def canonical(v):return json.dumps(v,ensure_ascii=False,sort_keys=True,separators=(",",":"),allow_nan=False).encode("utf-8")
@@ -33,6 +33,26 @@ class Capture(Args):
     url:str=Field(min_length=8,max_length=2048)
     text_limit:int=Field(default=20000,ge=1000,le=50000)
 
+class DeviceHealth(Args):
+    """No arbitrary device address or command: the existing paired worker."""
+
+def device_health_projection():
+    """Actual existing host telemetry, stripped of raw host/device identifiers.
+    Quantities are observations, not an instruction to allocate resources."""
+    sample=control_services.host_health()
+    memory=sample["memory"]
+    disks=sample["disks"]
+    thermals=sample["thermals"]
+    battery=sample.get("battery")
+    return {"sampledAt":sample["sampled_at"],"cpuPercent":sample["cpu_percent"],
+            "memory":{"totalBytes":memory["total"],"availableBytes":memory["available"],"usedBytes":memory["used"],"usedPercent":memory["percent"]},
+            "disk":{"count":len(disks),"observedFreeBytes":sum(d["free"] for d in disks),"observedTotalBytes":sum(d["total"] for d in disks)},
+            "network":sample["network"],
+            "battery":None if battery is None else {"percent":battery["percent"],"plugged":battery["plugged"]},
+            "thermal":{"available":thermals["available"],"sensorCount":len(thermals["sensors"]),"pressure":thermals["thermal_pressure"]},
+            "gpuAvailable":bool(sample.get("gpu",{}).get("available",False)),
+            "existingLocalHostObservation":True,"worldEffectsExecuted":False}
+
 @dataclass(frozen=True)
 class Service:
     ident:str
@@ -51,6 +71,7 @@ class Service:
         return {**value,"revision":pin(value)}
 
 SERVICES=(
+    Service("device.health","Observe paired device resource health","Measure the current paired computer CPU load, available memory bytes, disk capacity, network counters, battery and thermal sensor availability. This is actual read-only host telemetry, with no arbitrary device address or operation.","device","local-read",DeviceHealth,lambda a:device_health_projection(),{}),
     Service("skills.catalog","Discover reusable skills","List the owner-scoped Skill Studio definitions, current versions, approval status and execution history counts.","skills","local-read",SkillIndex,lambda a:skill_studio.index(a.limit),{}),
     Service("skills.inspect","Inspect an exact reusable skill","Read an existing skill definition, version, revision identity and approval state; does not execute or approve it.","skills","local-read",SkillIdentity,lambda a:skill_studio.details(a.skill_id),{"skill_id":"exact-skill-identity"}),
     Service("laboratory.inventory","Inspect laboratory model inventory","Discover locally registered model records, installed and upstream revision metadata, without choosing, downloading or executing any model.","laboratory","local-read",LabScope,lambda a:model_lab.list_models(a.app),{"app":"optional-application-identity"}),

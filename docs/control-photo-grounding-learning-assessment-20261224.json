@@ -1,0 +1,57 @@
+{
+  "scope": "Original-photo concept-localization candidate, not qualified visual recognition",
+  "fit": 80,
+  "independentSelection": 40,
+  "held": 80,
+  "fitModelDigest": "f6ec259e939c5622596791686c48983a55db6f6f329bf248c55ba632f4696890",
+  "heldAssessment": {
+    "actualHeldMetrics": {
+      "actualEnrolledClasses": 40,
+      "actualOriginalPhotoGroups": 80,
+      "learnedMacroRecallAt1_5_10": [
+        0.2,
+        0.3125,
+        0.3375
+      ],
+      "originalClassifierMacroRecallAt1_5_10": [
+        0.05,
+        0.25,
+        0.3
+      ],
+      "originalGeometryMacroRecallAt1_5_10": [
+        0.25,
+        0.3,
+        0.3
+      ]
+    },
+    "candidateActivated": false,
+    "externalModel": false,
+    "heldParametersUpdated": false,
+    "modelDigest": "f6ec259e939c5622596791686c48983a55db6f6f329bf248c55ba632f4696890",
+    "objectDetectionEstablished": false,
+    "state": "assessed",
+    "verifiedSceneTruthEstablished": false
+  },
+  "selectionMetrics": {
+    "actualEnrolledClasses": 40,
+    "actualOriginalPhotoGroups": 40,
+    "learnedMacroRecallAt1_5_10": [
+      0.075,
+      0.125,
+      0.175
+    ],
+    "originalClassifierMacroRecallAt1_5_10": [
+      0.05,
+      0.15,
+      0.15
+    ],
+    "originalGeometryMacroRecallAt1_5_10": [
+      0.075,
+      0.1,
+      0.125
+    ]
+  },
+  "featureSource": "native raster proposals and previously owned source classifier scores",
+  "candidateActivated": false,
+  "qualification": "Mixed held results. Relative to geometry ranking, recall@1 fell; recall@10 improved. Do not silently activate."
+}

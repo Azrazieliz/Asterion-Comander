@@ -1,0 +1,805 @@
+{
+  "workflowDigest": "c67317efe639de4f7b67d6f0ae8dc0fdd07e68eb19d8f7de58b1d6dc9d2bed86",
+  "nodeKinds": [
+    "read",
+    "native",
+    "read"
+  ],
+  "links": [
+    {
+      "fromNode": "observe-version",
+      "fromPath": "/version",
+      "toNode": "calculate-budget",
+      "toPath": "/step1/problem/stage1/local"
+    },
+    {
+      "fromNode": "calculate-budget",
+      "fromPath": "/step2/stage3",
+      "toNode": "list-budget",
+      "toPath": "/limit"
+    }
+  ],
+  "actualIndependentCases": [
+    {
+      "firstActualVersion": 2,
+      "independentExpectedNativeResults": {
+        "step1": {
+          "stage1": 7,
+          "stage2": 11,
+          "stage3": 8
+        },
+        "step2": {
+          "stage1": 14,
+          "stage2": 17,
+          "stage3": 22
+        }
+      },
+      "actualDynamicLimit": 22,
+      "actualFinalItemCount": 22,
+      "exactConnectorReadReceipts": [
+        {
+          "plan": {
+            "access": "local-read",
+            "capability": "skills.inspect",
+            "externalEffectsAuthorized": false,
+            "hostAuthorityRequired": true,
+            "inputs": {
+              "skill_id": "native:fixture-0"
+            },
+            "request_id": "hybrid-26878082b7a2461f1114f5f09d7d196614690c9d",
+            "revision": "c47052a2966a52d585bf8e3ac8013c44f47e7f1555422c920fd08a24bf155a5f"
+          },
+          "receipt": {
+            "schema": "asterion.control.integration-observation/1",
+            "requestId": "hybrid-26878082b7a2461f1114f5f09d7d196614690c9d",
+            "capability": "skills.inspect",
+            "revision": "c47052a2966a52d585bf8e3ac8013c44f47e7f1555422c920fd08a24bf155a5f",
+            "access": "local-read",
+            "payload": {
+              "ok": true,
+              "id": "native:fixture-0",
+              "version": 2,
+              "sha256": "0357a49357e5e97d5679a523538adcdcdfa24c547b657fa518a8b71220cba0bc",
+              "definition": {
+                "artifactSha256": "f6aa5749015c29830b74420c1af263ab8a7c1ea3337500682912c81d3b5fb8c0",
+                "description": "Revised fixture target version two",
+                "externalEffectsAuthorized": false,
+                "kind": "native-computation-capsule",
+                "linkCount": 1,
+                "nativeCapsuleDigest": "45817bb79c3151271e9dce4b3bb2ca23b211b4c53a279b51c39ba1e8c0c3fbae",
+                "nativeSemanticValidationEstablishedByWorker": false,
+                "schema_version": 3,
+                "stageCount": 2,
+                "stageProgramDigests": [
+                  "cd498065191cc930b1fc6ebffa7526d6b4cc438c759020b125f694cb878ea8d2",
+                  "2ba8f6eb7d0ea4face52253f9bc12f44d69ee1050331daa55e6c6969a6deda56"
+                ]
+              },
+              "state": "draft",
+              "created_ms": 1798135704620,
+              "approved_ms": 0,
+              "executions": 0,
+              "manual_execution_contract": "exact_version_approval_v1"
+            },
+            "payloadJson": "{\"approved_ms\":0,\"created_ms\":1798135704620,\"definition\":{\"artifactSha256\":\"f6aa5749015c29830b74420c1af263ab8a7c1ea3337500682912c81d3b5fb8c0\",\"description\":\"Revised fixture target version two\",\"externalEffectsAuthorized\":false,\"kind\":\"native-computation-capsule\",\"linkCount\":1,\"nativeCapsuleDigest\":\"45817bb79c3151271e9dce4b3bb2ca23b211b4c53a279b51c39ba1e8c0c3fbae\",\"nativeSemanticValidationEstablishedByWorker\":false,\"schema_version\":3,\"stageCount\":2,\"stageProgramDigests\":[\"cd498065191cc930b1fc6ebffa7526d6b4cc438c759020b125f694cb878ea8d2\",\"2ba8f6eb7d0ea4face52253f9bc12f44d69ee1050331daa55e6c6969a6deda56\"]},\"executions\":0,\"id\":\"native:fixture-0\",\"manual_execution_contract\":\"exact_version_approval_v1\",\"ok\":true,\"sha256\":\"0357a49357e5e97d5679a523538adcdcdfa24c547b657fa518a8b71220cba0bc\",\"state\":\"draft\",\"version\":2}",
+            "payloadSha256": "7f941601918813bc08fbb6199de8d0b6516e50f3eab063116f1b7c64d8be7023",
+            "observedOnly": true,
+            "generalTruthEstablished": false,
+            "externalEffectsAuthorized": false
+          }
+        },
+        {
+          "plan": {
+            "access": "local-read",
+            "capability": "skills.catalog",
+            "externalEffectsAuthorized": false,
+            "hostAuthorityRequired": true,
+            "inputs": {
+              "limit": 22
+            },
+            "request_id": "hybrid-40ae1db9e68c93ea148ea2c88919adca9cf79735",
+            "revision": "148e6643e5c9b4911a65d9080d563197ed937fd430594c33605b47a6f08a1ba3"
+          },
+          "receipt": {
+            "schema": "asterion.control.integration-observation/1",
+            "requestId": "hybrid-40ae1db9e68c93ea148ea2c88919adca9cf79735",
+            "capability": "skills.catalog",
+            "revision": "148e6643e5c9b4911a65d9080d563197ed937fd430594c33605b47a6f08a1ba3",
+            "access": "local-read",
+            "payload": {
+              "ok": true,
+              "items": [
+                {
+                  "id": "native:fixture-0",
+                  "version": 2,
+                  "sha256": "0357a49357e5e97d5679a523538adcdcdfa24c547b657fa518a8b71220cba0bc",
+                  "state": "draft",
+                  "created_ms": 1798135704620,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-28",
+                  "version": 1,
+                  "sha256": "4f334b0f7f6bfb9b0e8bbeee92e4c2c01a132e08115f973cd157fb7726a9213b",
+                  "state": "draft",
+                  "created_ms": 1798135704618,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-27",
+                  "version": 1,
+                  "sha256": "313a257d91faea598836e4a05da5410e3b846d0054843530b0ffec94a3203156",
+                  "state": "draft",
+                  "created_ms": 1798135704617,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-26",
+                  "version": 1,
+                  "sha256": "6fa6346ba3b1e6c7a535901d364430aa1b69a2a2757d19cd15535ea216c9dcba",
+                  "state": "draft",
+                  "created_ms": 1798135704615,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-25",
+                  "version": 1,
+                  "sha256": "d7bb0551aa7bcc71959bb6754363d5f2cc4ecf53b7cebbb224e30af791b39d91",
+                  "state": "draft",
+                  "created_ms": 1798135704614,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-24",
+                  "version": 1,
+                  "sha256": "027fb2f1b882688568f750f9285df069877782da92c8fbbca076201593fb9f68",
+                  "state": "draft",
+                  "created_ms": 1798135704613,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-23",
+                  "version": 1,
+                  "sha256": "2351ed7b10f8a012e1a6c3bd62df87c445b1bc90ac7df578c3bb876c8775f395",
+                  "state": "draft",
+                  "created_ms": 1798135704611,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-22",
+                  "version": 1,
+                  "sha256": "1d709b9df04187e6c5bb1c8a028d1f05f38fb05f8483d08a271674fa8aec5bba",
+                  "state": "draft",
+                  "created_ms": 1798135704610,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-21",
+                  "version": 1,
+                  "sha256": "3a7306a28567ce2091391294d6f66784db71eedef18ce59d929529bc59ba8441",
+                  "state": "draft",
+                  "created_ms": 1798135704608,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-20",
+                  "version": 1,
+                  "sha256": "14282c7527e702519fc801b4490ed451b67e8032a7119b58750e93d840982616",
+                  "state": "draft",
+                  "created_ms": 1798135704607,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-19",
+                  "version": 1,
+                  "sha256": "180e8fcc4db99d7ec851561e9d0b9f9f0f7c56a7190dbb36d04b046a583302a4",
+                  "state": "draft",
+                  "created_ms": 1798135704605,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-18",
+                  "version": 1,
+                  "sha256": "dd4d007c4a14cb981fde59f2aa295d4917a4fcdc54347df68df9095ea7c726ad",
+                  "state": "draft",
+                  "created_ms": 1798135704603,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-17",
+                  "version": 1,
+                  "sha256": "1aae5ce0ff18e15cd9cef74c8bfb8264bdde263c3db19dd2a07a63aeefdebf23",
+                  "state": "draft",
+                  "created_ms": 1798135704602,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-16",
+                  "version": 1,
+                  "sha256": "ca2cdf0b3322fd019a17aa4fdba2b2f24acdd62f1a5c3fb0e26b9ea417a16873",
+                  "state": "draft",
+                  "created_ms": 1798135704600,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-15",
+                  "version": 1,
+                  "sha256": "954bbd36710ccc2528771752a6ddbdbfc167cc8fc2cd69a21c0a526caf0d3196",
+                  "state": "draft",
+                  "created_ms": 1798135704599,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-14",
+                  "version": 1,
+                  "sha256": "f7d4f89c25bd4dbe394c8b470532096a08f03d08f53e4918375ebadab29dd100",
+                  "state": "draft",
+                  "created_ms": 1798135704596,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-13",
+                  "version": 1,
+                  "sha256": "22d9680a308fc59b1e118bf4a3d6dbe99a42873b9853a1a957062a704fb36a8e",
+                  "state": "draft",
+                  "created_ms": 1798135704592,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-12",
+                  "version": 1,
+                  "sha256": "c469e7f3a3070604faca40fb92bf56434cbbf82fe4b50c96c00809012af0c84a",
+                  "state": "draft",
+                  "created_ms": 1798135704586,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-11",
+                  "version": 1,
+                  "sha256": "0dd275d45827c660c5645f7404441ed2b77654aa7b5beafa1fdf11e8bb44216f",
+                  "state": "draft",
+                  "created_ms": 1798135704585,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-10",
+                  "version": 1,
+                  "sha256": "06ea44660f48d355d9b9de5a648025e21d4b9bc797d4be0b5fc882252ee471d7",
+                  "state": "draft",
+                  "created_ms": 1798135704579,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-9",
+                  "version": 1,
+                  "sha256": "0c33cd57829fb69b23f01794ea3e11f9d1a20b124f8832b337e9b6be1386dbaa",
+                  "state": "draft",
+                  "created_ms": 1798135704576,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-8",
+                  "version": 1,
+                  "sha256": "c6b92deded31c4368f460945d543a9646e747d406168fda9f1ce2a8060a4d707",
+                  "state": "draft",
+                  "created_ms": 1798135704574,
+                  "approved_ms": 0,
+                  "executions": 0
+                }
+              ]
+            },
+            "payloadJson": "{\"items\":[{\"approved_ms\":0,\"created_ms\":1798135704620,\"executions\":0,\"id\":\"native:fixture-0\",\"sha256\":\"0357a49357e5e97d5679a523538adcdcdfa24c547b657fa518a8b71220cba0bc\",\"state\":\"draft\",\"version\":2},{\"approved_ms\":0,\"created_ms\":1798135704618,\"executions\":0,\"id\":\"native:fixture-28\",\"sha256\":\"4f334b0f7f6bfb9b0e8bbeee92e4c2c01a132e08115f973cd157fb7726a9213b\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704617,\"executions\":0,\"id\":\"native:fixture-27\",\"sha256\":\"313a257d91faea598836e4a05da5410e3b846d0054843530b0ffec94a3203156\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704615,\"executions\":0,\"id\":\"native:fixture-26\",\"sha256\":\"6fa6346ba3b1e6c7a535901d364430aa1b69a2a2757d19cd15535ea216c9dcba\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704614,\"executions\":0,\"id\":\"native:fixture-25\",\"sha256\":\"d7bb0551aa7bcc71959bb6754363d5f2cc4ecf53b7cebbb224e30af791b39d91\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704613,\"executions\":0,\"id\":\"native:fixture-24\",\"sha256\":\"027fb2f1b882688568f750f9285df069877782da92c8fbbca076201593fb9f68\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704611,\"executions\":0,\"id\":\"native:fixture-23\",\"sha256\":\"2351ed7b10f8a012e1a6c3bd62df87c445b1bc90ac7df578c3bb876c8775f395\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704610,\"executions\":0,\"id\":\"native:fixture-22\",\"sha256\":\"1d709b9df04187e6c5bb1c8a028d1f05f38fb05f8483d08a271674fa8aec5bba\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704608,\"executions\":0,\"id\":\"native:fixture-21\",\"sha256\":\"3a7306a28567ce2091391294d6f66784db71eedef18ce59d929529bc59ba8441\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704607,\"executions\":0,\"id\":\"native:fixture-20\",\"sha256\":\"14282c7527e702519fc801b4490ed451b67e8032a7119b58750e93d840982616\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704605,\"executions\":0,\"id\":\"native:fixture-19\",\"sha256\":\"180e8fcc4db99d7ec851561e9d0b9f9f0f7c56a7190dbb36d04b046a583302a4\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704603,\"executions\":0,\"id\":\"native:fixture-18\",\"sha256\":\"dd4d007c4a14cb981fde59f2aa295d4917a4fcdc54347df68df9095ea7c726ad\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704602,\"executions\":0,\"id\":\"native:fixture-17\",\"sha256\":\"1aae5ce0ff18e15cd9cef74c8bfb8264bdde263c3db19dd2a07a63aeefdebf23\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704600,\"executions\":0,\"id\":\"native:fixture-16\",\"sha256\":\"ca2cdf0b3322fd019a17aa4fdba2b2f24acdd62f1a5c3fb0e26b9ea417a16873\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704599,\"executions\":0,\"id\":\"native:fixture-15\",\"sha256\":\"954bbd36710ccc2528771752a6ddbdbfc167cc8fc2cd69a21c0a526caf0d3196\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704596,\"executions\":0,\"id\":\"native:fixture-14\",\"sha256\":\"f7d4f89c25bd4dbe394c8b470532096a08f03d08f53e4918375ebadab29dd100\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704592,\"executions\":0,\"id\":\"native:fixture-13\",\"sha256\":\"22d9680a308fc59b1e118bf4a3d6dbe99a42873b9853a1a957062a704fb36a8e\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704586,\"executions\":0,\"id\":\"native:fixture-12\",\"sha256\":\"c469e7f3a3070604faca40fb92bf56434cbbf82fe4b50c96c00809012af0c84a\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704585,\"executions\":0,\"id\":\"native:fixture-11\",\"sha256\":\"0dd275d45827c660c5645f7404441ed2b77654aa7b5beafa1fdf11e8bb44216f\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704579,\"executions\":0,\"id\":\"native:fixture-10\",\"sha256\":\"06ea44660f48d355d9b9de5a648025e21d4b9bc797d4be0b5fc882252ee471d7\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704576,\"executions\":0,\"id\":\"native:fixture-9\",\"sha256\":\"0c33cd57829fb69b23f01794ea3e11f9d1a20b124f8832b337e9b6be1386dbaa\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704574,\"executions\":0,\"id\":\"native:fixture-8\",\"sha256\":\"c6b92deded31c4368f460945d543a9646e747d406168fda9f1ce2a8060a4d707\",\"state\":\"draft\",\"version\":1}],\"ok\":true}",
+            "payloadSha256": "5fdbe5d5a68a37a340fab9d4b754d291b349d94785a92f374e1e3ae2d3b774f6",
+            "observedOnly": true,
+            "generalTruthEstablished": false,
+            "externalEffectsAuthorized": false
+          }
+        }
+      ],
+      "actualNativeExecutionReceipt": {
+        "inputDigest": "dede7b22769943d9d8e41ec961652febe1e85791428d9a5137427070b27a28c6",
+        "kind": "native",
+        "node": "calculate-budget",
+        "outputDigest": "a57b77b92fc1b3fcccfb8831821fb682ac0b3a47b799e4749e42ae8fa6a9f532",
+        "receipt": {
+          "executionEstablished": true,
+          "externalEffectsAuthorized": false,
+          "externalInputDigest": "f951159cdccfe387843148d3f5f35809c080a39161f7c2ddbbca356bda386889",
+          "independentQualificationEstablished": false,
+          "publicationAuthorized": false,
+          "requestId": "hybrid-a5936103576f56b98a5d2aa806e18bd8da45735e",
+          "results": {
+            "step1": {
+              "stage1": 7,
+              "stage2": 11,
+              "stage3": 8
+            },
+            "step2": {
+              "stage1": 14,
+              "stage2": 17,
+              "stage3": 22
+            }
+          },
+          "schema": "asterion.control.native-computation-skill-execution/1",
+          "skillDigest": "45817bb79c3151271e9dce4b3bb2ca23b211b4c53a279b51c39ba1e8c0c3fbae",
+          "stageReceipts": [
+            {
+              "actualNativeExecutionReceipt": {
+                "independentProof": false,
+                "inputDigest": "66b98f883453d782e54c59f68c56b103f542a602281ccc89159973a046ade307",
+                "lifetimeAllowance": null,
+                "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+                "nativeWorkThisGrant": 323,
+                "remainingFrames": 0,
+                "revision": 8,
+                "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+                "sourceProgramDigest": "a79e58b6f9e1f256fd5bb38be687fb99695d05a8224277b079a5010f35661471",
+                "stepsThisGrant": 9,
+                "totalNativeWork": 4017,
+                "totalSteps": 170,
+                "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+              },
+              "inputDigest": "ec2e08a823a8d0486105ad5a2e87753610c88481ee436061aa807a9d87db60a3",
+              "outputDigest": "6c1a67c3f7f13fcb978c0fae734206bf3d142c7cb65044d24aac246ab608d912",
+              "programDigest": "cd498065191cc930b1fc6ebffa7526d6b4cc438c759020b125f694cb878ea8d2",
+              "sourceRoot": "utterance:f34cdb0a23df13d3c52f876454ea57beb86bbda7a2b099a4730490091380b5da",
+              "stageId": "step1"
+            },
+            {
+              "actualNativeExecutionReceipt": {
+                "independentProof": false,
+                "inputDigest": "5b5122cd8ca530a35473131b38029ce499ad91f9e86a1d07c19b9e9d73aa7c5c",
+                "lifetimeAllowance": null,
+                "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+                "nativeWorkThisGrant": 368,
+                "remainingFrames": 0,
+                "revision": 8,
+                "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+                "sourceProgramDigest": "a1118f5773ebe307f64e6d25e3cb02ff8ba2905b3fcfd20c39ca8a2db5545a86",
+                "stepsThisGrant": 18,
+                "totalNativeWork": 4017,
+                "totalSteps": 170,
+                "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+              },
+              "inputDigest": "f98dceb8167860804e95c273e23c6aa21263f0ce3e969215c37dc11463fb74a3",
+              "outputDigest": "07ce881a744efefe7102b8354aa48b25705ff1546539ff2769121a7872ba0c6e",
+              "programDigest": "2ba8f6eb7d0ea4face52253f9bc12f44d69ee1050331daa55e6c6969a6deda56",
+              "sourceRoot": "utterance:84ce4c83f45d7e0f2394f08982fbc18d8492df41f128a276223997f260e708eb",
+              "stageId": "step2"
+            }
+          ],
+          "state": "completed",
+          "stepsThisGrant": 18,
+          "totalSteps": 340
+        }
+      },
+      "workflowReceiptDigest": "3baf3254f31b85c9af0b4aefe22433d27f6e9f15eddab23aa2e496487448f755",
+      "actualNativeWork": 340,
+      "grants": 20,
+      "freshProcessResumed": true,
+      "mismatchedReceiptRejected": true
+    },
+    {
+      "firstActualVersion": 3,
+      "independentExpectedNativeResults": {
+        "step1": {
+          "stage1": 8,
+          "stage2": 12,
+          "stage3": 9
+        },
+        "step2": {
+          "stage1": 15,
+          "stage2": 18,
+          "stage3": 23
+        }
+      },
+      "actualDynamicLimit": 23,
+      "actualFinalItemCount": 23,
+      "exactConnectorReadReceipts": [
+        {
+          "plan": {
+            "access": "local-read",
+            "capability": "skills.inspect",
+            "externalEffectsAuthorized": false,
+            "hostAuthorityRequired": true,
+            "inputs": {
+              "skill_id": "native:fixture-0"
+            },
+            "request_id": "hybrid-6e270a7db5550e91473a8f5d34fd6150e794365e",
+            "revision": "c47052a2966a52d585bf8e3ac8013c44f47e7f1555422c920fd08a24bf155a5f"
+          },
+          "receipt": {
+            "schema": "asterion.control.integration-observation/1",
+            "requestId": "hybrid-6e270a7db5550e91473a8f5d34fd6150e794365e",
+            "capability": "skills.inspect",
+            "revision": "c47052a2966a52d585bf8e3ac8013c44f47e7f1555422c920fd08a24bf155a5f",
+            "access": "local-read",
+            "payload": {
+              "ok": true,
+              "id": "native:fixture-0",
+              "version": 3,
+              "sha256": "afa40e5c74e27b450fe7278f1ecbe9b91c74ad9cece7284d79672161597dfecf",
+              "definition": {
+                "artifactSha256": "f6aa5749015c29830b74420c1af263ab8a7c1ea3337500682912c81d3b5fb8c0",
+                "description": "Revised fixture target version three",
+                "externalEffectsAuthorized": false,
+                "kind": "native-computation-capsule",
+                "linkCount": 1,
+                "nativeCapsuleDigest": "45817bb79c3151271e9dce4b3bb2ca23b211b4c53a279b51c39ba1e8c0c3fbae",
+                "nativeSemanticValidationEstablishedByWorker": false,
+                "schema_version": 3,
+                "stageCount": 2,
+                "stageProgramDigests": [
+                  "cd498065191cc930b1fc6ebffa7526d6b4cc438c759020b125f694cb878ea8d2",
+                  "2ba8f6eb7d0ea4face52253f9bc12f44d69ee1050331daa55e6c6969a6deda56"
+                ]
+              },
+              "state": "draft",
+              "created_ms": 1798135708268,
+              "approved_ms": 0,
+              "executions": 0,
+              "manual_execution_contract": "exact_version_approval_v1"
+            },
+            "payloadJson": "{\"approved_ms\":0,\"created_ms\":1798135708268,\"definition\":{\"artifactSha256\":\"f6aa5749015c29830b74420c1af263ab8a7c1ea3337500682912c81d3b5fb8c0\",\"description\":\"Revised fixture target version three\",\"externalEffectsAuthorized\":false,\"kind\":\"native-computation-capsule\",\"linkCount\":1,\"nativeCapsuleDigest\":\"45817bb79c3151271e9dce4b3bb2ca23b211b4c53a279b51c39ba1e8c0c3fbae\",\"nativeSemanticValidationEstablishedByWorker\":false,\"schema_version\":3,\"stageCount\":2,\"stageProgramDigests\":[\"cd498065191cc930b1fc6ebffa7526d6b4cc438c759020b125f694cb878ea8d2\",\"2ba8f6eb7d0ea4face52253f9bc12f44d69ee1050331daa55e6c6969a6deda56\"]},\"executions\":0,\"id\":\"native:fixture-0\",\"manual_execution_contract\":\"exact_version_approval_v1\",\"ok\":true,\"sha256\":\"afa40e5c74e27b450fe7278f1ecbe9b91c74ad9cece7284d79672161597dfecf\",\"state\":\"draft\",\"version\":3}",
+            "payloadSha256": "10cc7a827e6bb550f33e8536e3053596e73436c7f5b15d9a6ec0ff38eadda225",
+            "observedOnly": true,
+            "generalTruthEstablished": false,
+            "externalEffectsAuthorized": false
+          }
+        },
+        {
+          "plan": {
+            "access": "local-read",
+            "capability": "skills.catalog",
+            "externalEffectsAuthorized": false,
+            "hostAuthorityRequired": true,
+            "inputs": {
+              "limit": 23
+            },
+            "request_id": "hybrid-498cdc0ac13e204ab499f7ba1ee30339a0a8b471",
+            "revision": "148e6643e5c9b4911a65d9080d563197ed937fd430594c33605b47a6f08a1ba3"
+          },
+          "receipt": {
+            "schema": "asterion.control.integration-observation/1",
+            "requestId": "hybrid-498cdc0ac13e204ab499f7ba1ee30339a0a8b471",
+            "capability": "skills.catalog",
+            "revision": "148e6643e5c9b4911a65d9080d563197ed937fd430594c33605b47a6f08a1ba3",
+            "access": "local-read",
+            "payload": {
+              "ok": true,
+              "items": [
+                {
+                  "id": "native:fixture-0",
+                  "version": 3,
+                  "sha256": "afa40e5c74e27b450fe7278f1ecbe9b91c74ad9cece7284d79672161597dfecf",
+                  "state": "draft",
+                  "created_ms": 1798135708268,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-28",
+                  "version": 1,
+                  "sha256": "4f334b0f7f6bfb9b0e8bbeee92e4c2c01a132e08115f973cd157fb7726a9213b",
+                  "state": "draft",
+                  "created_ms": 1798135704618,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-27",
+                  "version": 1,
+                  "sha256": "313a257d91faea598836e4a05da5410e3b846d0054843530b0ffec94a3203156",
+                  "state": "draft",
+                  "created_ms": 1798135704617,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-26",
+                  "version": 1,
+                  "sha256": "6fa6346ba3b1e6c7a535901d364430aa1b69a2a2757d19cd15535ea216c9dcba",
+                  "state": "draft",
+                  "created_ms": 1798135704615,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-25",
+                  "version": 1,
+                  "sha256": "d7bb0551aa7bcc71959bb6754363d5f2cc4ecf53b7cebbb224e30af791b39d91",
+                  "state": "draft",
+                  "created_ms": 1798135704614,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-24",
+                  "version": 1,
+                  "sha256": "027fb2f1b882688568f750f9285df069877782da92c8fbbca076201593fb9f68",
+                  "state": "draft",
+                  "created_ms": 1798135704613,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-23",
+                  "version": 1,
+                  "sha256": "2351ed7b10f8a012e1a6c3bd62df87c445b1bc90ac7df578c3bb876c8775f395",
+                  "state": "draft",
+                  "created_ms": 1798135704611,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-22",
+                  "version": 1,
+                  "sha256": "1d709b9df04187e6c5bb1c8a028d1f05f38fb05f8483d08a271674fa8aec5bba",
+                  "state": "draft",
+                  "created_ms": 1798135704610,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-21",
+                  "version": 1,
+                  "sha256": "3a7306a28567ce2091391294d6f66784db71eedef18ce59d929529bc59ba8441",
+                  "state": "draft",
+                  "created_ms": 1798135704608,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-20",
+                  "version": 1,
+                  "sha256": "14282c7527e702519fc801b4490ed451b67e8032a7119b58750e93d840982616",
+                  "state": "draft",
+                  "created_ms": 1798135704607,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-19",
+                  "version": 1,
+                  "sha256": "180e8fcc4db99d7ec851561e9d0b9f9f0f7c56a7190dbb36d04b046a583302a4",
+                  "state": "draft",
+                  "created_ms": 1798135704605,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-18",
+                  "version": 1,
+                  "sha256": "dd4d007c4a14cb981fde59f2aa295d4917a4fcdc54347df68df9095ea7c726ad",
+                  "state": "draft",
+                  "created_ms": 1798135704603,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-17",
+                  "version": 1,
+                  "sha256": "1aae5ce0ff18e15cd9cef74c8bfb8264bdde263c3db19dd2a07a63aeefdebf23",
+                  "state": "draft",
+                  "created_ms": 1798135704602,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-16",
+                  "version": 1,
+                  "sha256": "ca2cdf0b3322fd019a17aa4fdba2b2f24acdd62f1a5c3fb0e26b9ea417a16873",
+                  "state": "draft",
+                  "created_ms": 1798135704600,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-15",
+                  "version": 1,
+                  "sha256": "954bbd36710ccc2528771752a6ddbdbfc167cc8fc2cd69a21c0a526caf0d3196",
+                  "state": "draft",
+                  "created_ms": 1798135704599,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-14",
+                  "version": 1,
+                  "sha256": "f7d4f89c25bd4dbe394c8b470532096a08f03d08f53e4918375ebadab29dd100",
+                  "state": "draft",
+                  "created_ms": 1798135704596,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-13",
+                  "version": 1,
+                  "sha256": "22d9680a308fc59b1e118bf4a3d6dbe99a42873b9853a1a957062a704fb36a8e",
+                  "state": "draft",
+                  "created_ms": 1798135704592,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-12",
+                  "version": 1,
+                  "sha256": "c469e7f3a3070604faca40fb92bf56434cbbf82fe4b50c96c00809012af0c84a",
+                  "state": "draft",
+                  "created_ms": 1798135704586,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-11",
+                  "version": 1,
+                  "sha256": "0dd275d45827c660c5645f7404441ed2b77654aa7b5beafa1fdf11e8bb44216f",
+                  "state": "draft",
+                  "created_ms": 1798135704585,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-10",
+                  "version": 1,
+                  "sha256": "06ea44660f48d355d9b9de5a648025e21d4b9bc797d4be0b5fc882252ee471d7",
+                  "state": "draft",
+                  "created_ms": 1798135704579,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-9",
+                  "version": 1,
+                  "sha256": "0c33cd57829fb69b23f01794ea3e11f9d1a20b124f8832b337e9b6be1386dbaa",
+                  "state": "draft",
+                  "created_ms": 1798135704576,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-8",
+                  "version": 1,
+                  "sha256": "c6b92deded31c4368f460945d543a9646e747d406168fda9f1ce2a8060a4d707",
+                  "state": "draft",
+                  "created_ms": 1798135704574,
+                  "approved_ms": 0,
+                  "executions": 0
+                },
+                {
+                  "id": "native:fixture-7",
+                  "version": 1,
+                  "sha256": "dc299e8e58abf617e27a682b8929bfc2b3a5ec354e0b3f92e4f5c72ad1a9d6bb",
+                  "state": "draft",
+                  "created_ms": 1798135704571,
+                  "approved_ms": 0,
+                  "executions": 0
+                }
+              ]
+            },
+            "payloadJson": "{\"items\":[{\"approved_ms\":0,\"created_ms\":1798135708268,\"executions\":0,\"id\":\"native:fixture-0\",\"sha256\":\"afa40e5c74e27b450fe7278f1ecbe9b91c74ad9cece7284d79672161597dfecf\",\"state\":\"draft\",\"version\":3},{\"approved_ms\":0,\"created_ms\":1798135704618,\"executions\":0,\"id\":\"native:fixture-28\",\"sha256\":\"4f334b0f7f6bfb9b0e8bbeee92e4c2c01a132e08115f973cd157fb7726a9213b\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704617,\"executions\":0,\"id\":\"native:fixture-27\",\"sha256\":\"313a257d91faea598836e4a05da5410e3b846d0054843530b0ffec94a3203156\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704615,\"executions\":0,\"id\":\"native:fixture-26\",\"sha256\":\"6fa6346ba3b1e6c7a535901d364430aa1b69a2a2757d19cd15535ea216c9dcba\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704614,\"executions\":0,\"id\":\"native:fixture-25\",\"sha256\":\"d7bb0551aa7bcc71959bb6754363d5f2cc4ecf53b7cebbb224e30af791b39d91\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704613,\"executions\":0,\"id\":\"native:fixture-24\",\"sha256\":\"027fb2f1b882688568f750f9285df069877782da92c8fbbca076201593fb9f68\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704611,\"executions\":0,\"id\":\"native:fixture-23\",\"sha256\":\"2351ed7b10f8a012e1a6c3bd62df87c445b1bc90ac7df578c3bb876c8775f395\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704610,\"executions\":0,\"id\":\"native:fixture-22\",\"sha256\":\"1d709b9df04187e6c5bb1c8a028d1f05f38fb05f8483d08a271674fa8aec5bba\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704608,\"executions\":0,\"id\":\"native:fixture-21\",\"sha256\":\"3a7306a28567ce2091391294d6f66784db71eedef18ce59d929529bc59ba8441\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704607,\"executions\":0,\"id\":\"native:fixture-20\",\"sha256\":\"14282c7527e702519fc801b4490ed451b67e8032a7119b58750e93d840982616\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704605,\"executions\":0,\"id\":\"native:fixture-19\",\"sha256\":\"180e8fcc4db99d7ec851561e9d0b9f9f0f7c56a7190dbb36d04b046a583302a4\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704603,\"executions\":0,\"id\":\"native:fixture-18\",\"sha256\":\"dd4d007c4a14cb981fde59f2aa295d4917a4fcdc54347df68df9095ea7c726ad\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704602,\"executions\":0,\"id\":\"native:fixture-17\",\"sha256\":\"1aae5ce0ff18e15cd9cef74c8bfb8264bdde263c3db19dd2a07a63aeefdebf23\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704600,\"executions\":0,\"id\":\"native:fixture-16\",\"sha256\":\"ca2cdf0b3322fd019a17aa4fdba2b2f24acdd62f1a5c3fb0e26b9ea417a16873\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704599,\"executions\":0,\"id\":\"native:fixture-15\",\"sha256\":\"954bbd36710ccc2528771752a6ddbdbfc167cc8fc2cd69a21c0a526caf0d3196\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704596,\"executions\":0,\"id\":\"native:fixture-14\",\"sha256\":\"f7d4f89c25bd4dbe394c8b470532096a08f03d08f53e4918375ebadab29dd100\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704592,\"executions\":0,\"id\":\"native:fixture-13\",\"sha256\":\"22d9680a308fc59b1e118bf4a3d6dbe99a42873b9853a1a957062a704fb36a8e\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704586,\"executions\":0,\"id\":\"native:fixture-12\",\"sha256\":\"c469e7f3a3070604faca40fb92bf56434cbbf82fe4b50c96c00809012af0c84a\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704585,\"executions\":0,\"id\":\"native:fixture-11\",\"sha256\":\"0dd275d45827c660c5645f7404441ed2b77654aa7b5beafa1fdf11e8bb44216f\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704579,\"executions\":0,\"id\":\"native:fixture-10\",\"sha256\":\"06ea44660f48d355d9b9de5a648025e21d4b9bc797d4be0b5fc882252ee471d7\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704576,\"executions\":0,\"id\":\"native:fixture-9\",\"sha256\":\"0c33cd57829fb69b23f01794ea3e11f9d1a20b124f8832b337e9b6be1386dbaa\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704574,\"executions\":0,\"id\":\"native:fixture-8\",\"sha256\":\"c6b92deded31c4368f460945d543a9646e747d406168fda9f1ce2a8060a4d707\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798135704571,\"executions\":0,\"id\":\"native:fixture-7\",\"sha256\":\"dc299e8e58abf617e27a682b8929bfc2b3a5ec354e0b3f92e4f5c72ad1a9d6bb\",\"state\":\"draft\",\"version\":1}],\"ok\":true}",
+            "payloadSha256": "55b34487388b973cad8a3cbbc9395ed483ba02b7131e6dbd65bf96cf3913e3c2",
+            "observedOnly": true,
+            "generalTruthEstablished": false,
+            "externalEffectsAuthorized": false
+          }
+        }
+      ],
+      "actualNativeExecutionReceipt": {
+        "inputDigest": "dd5e32231acc3ad4a288af846cc58b1e7595c67bf29091ed7a077516895b2844",
+        "kind": "native",
+        "node": "calculate-budget",
+        "outputDigest": "088f7360786e3850bfd32a2b7a3176ba04ca207909d0e220f52238ddae437c36",
+        "receipt": {
+          "executionEstablished": true,
+          "externalEffectsAuthorized": false,
+          "externalInputDigest": "765c50e82bb0952864ef2b8cfc2522273c7d8b3d186bb70519125420e63bc748",
+          "independentQualificationEstablished": false,
+          "publicationAuthorized": false,
+          "requestId": "hybrid-2f017a58439c8fd78ec0cb4bc8a42b6b5c9b99f7",
+          "results": {
+            "step1": {
+              "stage1": 8,
+              "stage2": 12,
+              "stage3": 9
+            },
+            "step2": {
+              "stage1": 15,
+              "stage2": 18,
+              "stage3": 23
+            }
+          },
+          "schema": "asterion.control.native-computation-skill-execution/1",
+          "skillDigest": "45817bb79c3151271e9dce4b3bb2ca23b211b4c53a279b51c39ba1e8c0c3fbae",
+          "stageReceipts": [
+            {
+              "actualNativeExecutionReceipt": {
+                "independentProof": false,
+                "inputDigest": "6df65c35591359ae0976da48fa3cfcf5e65aa5d98e8a3381f09263e9437be020",
+                "lifetimeAllowance": null,
+                "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+                "nativeWorkThisGrant": 323,
+                "remainingFrames": 0,
+                "revision": 8,
+                "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+                "sourceProgramDigest": "a79e58b6f9e1f256fd5bb38be687fb99695d05a8224277b079a5010f35661471",
+                "stepsThisGrant": 9,
+                "totalNativeWork": 4017,
+                "totalSteps": 170,
+                "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+              },
+              "inputDigest": "4e30f946f09f1728253c9a85fbdfa06e6e5d106314fc3728f1adec00d5785549",
+              "outputDigest": "e0bd0f555e11ea1e108720f30c17a3d873e9424136e83dc3abde7bb5f4fc6777",
+              "programDigest": "cd498065191cc930b1fc6ebffa7526d6b4cc438c759020b125f694cb878ea8d2",
+              "sourceRoot": "utterance:f34cdb0a23df13d3c52f876454ea57beb86bbda7a2b099a4730490091380b5da",
+              "stageId": "step1"
+            },
+            {
+              "actualNativeExecutionReceipt": {
+                "independentProof": false,
+                "inputDigest": "97db3c6b018351337e2edde56ffe92460003f87ffff95957011a57079338f89b",
+                "lifetimeAllowance": null,
+                "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+                "nativeWorkThisGrant": 368,
+                "remainingFrames": 0,
+                "revision": 8,
+                "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+                "sourceProgramDigest": "a1118f5773ebe307f64e6d25e3cb02ff8ba2905b3fcfd20c39ca8a2db5545a86",
+                "stepsThisGrant": 18,
+                "totalNativeWork": 4017,
+                "totalSteps": 170,
+                "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+              },
+              "inputDigest": "6d1002584e76b8161d4150f41f5131e96ab89beea41ce5a23e2e02686c111bc5",
+              "outputDigest": "d51213fec62dd540f50935d4287b2f6d85189457d5b6a588192400712720b668",
+              "programDigest": "2ba8f6eb7d0ea4face52253f9bc12f44d69ee1050331daa55e6c6969a6deda56",
+              "sourceRoot": "utterance:84ce4c83f45d7e0f2394f08982fbc18d8492df41f128a276223997f260e708eb",
+              "stageId": "step2"
+            }
+          ],
+          "state": "completed",
+          "stepsThisGrant": 18,
+          "totalSteps": 340
+        }
+      },
+      "workflowReceiptDigest": "0acb5aff36a512d5b6201c46cef40ca556ca954cafdc186ff49b2f82c49683e7",
+      "actualNativeWork": 340,
+      "grants": 20,
+      "freshProcessResumed": true,
+      "mismatchedReceiptRejected": true
+    }
+  ],
+  "tamperedCatalogRejected": true,
+  "derivedPublicEndpointRejected": true,
+  "isolatedActualWorkerService": true,
+  "physicalAndroidExecution": false,
+  "externalEffectsAuthorized": false,
+  "actualHostAssessmentSha256": "7c3f8816250368ad69f34795bfb6e89a1194ad896fd3c18ad30dbd314ced1bc0",
+  "fixtureLimitations": [
+    "Actual isolated paired worker reads; no production owner data accessed.",
+    "Explicit owner-provided graph nodes and result paths. Capability selection can use native semantic matching, but this particular run pinned exact capability IDs.",
+    "Pure original program execution plus existing read-only worker capabilities; no device operation, mutation, or public URL derived from a tool result.",
+    "Actual host execution and process recovery; physical Android UI execution not yet qualified."
+  ]
+}

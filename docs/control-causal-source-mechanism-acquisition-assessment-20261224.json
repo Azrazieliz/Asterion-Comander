@@ -1,0 +1,353 @@
+{
+  "capability": "Learn distinct reusable source mechanisms by actual causal interventions on jointly corrected source revisions, then compose acquired shared-provenance mechanisms on new original repository",
+  "verification": "Actual shared build6 native control-kernel; independent JVM comparison of original corrected source revisions and new native target patch",
+  "actualAcquisitionState": "candidate-causal-rule-bundle-acquired",
+  "actualSourcePairCount": 2,
+  "trainingCorrectedSourceExternallySupplied": true,
+  "sourceReferenceReceipts": [
+    {
+      "actuallyCompared": 32,
+      "blockedInputs": [],
+      "generatedUniqueInputs": 32,
+      "nativePrimitiveWork": 320,
+      "nativeSteps": 1328,
+      "notEvaluatedDueToProbeGrant": 0
+    },
+    {
+      "actuallyCompared": 32,
+      "blockedInputs": [],
+      "generatedUniqueInputs": 32,
+      "nativePrimitiveWork": 320,
+      "nativeSteps": 1392,
+      "notEvaluatedDueToProbeGrant": 0
+    }
+  ],
+  "actualInterventions": [
+    {
+      "sourceRoot": "original-source:causalrecords",
+      "groups": [
+        {
+          "path": "/functions/java_fba196f1060ae43f644a1d9e9964e97b98a35e0b46c23559e09c6e4f880628aa/body",
+          "group": "4eff0b3ae906a30e640e90ae40c8264ba16fb9b4ecc0c069816679889ac70ac9",
+          "supported": true,
+          "necessaryAndSufficientDefects": 4,
+          "observedCaseClassificationCounts": {
+            "different-mechanism": 8,
+            "necessary-and-sufficient": 4,
+            "preserved": 20
+          }
+        },
+        {
+          "path": "/functions/java_a6060fe90dff2b45f1c0d7a469cebfa25b50f35b13435afaf16cddc105d991d3/body",
+          "group": "a53669b9ed6e8d6e1cf45cd5e2f3064d6324247fbc270cffda559036a1a87c91",
+          "supported": true,
+          "necessaryAndSufficientDefects": 8,
+          "observedCaseClassificationCounts": {
+            "necessary-and-sufficient": 8,
+            "different-mechanism": 4,
+            "preserved": 20
+          }
+        }
+      ]
+    },
+    {
+      "sourceRoot": "original-source:causaldelivery",
+      "groups": [
+        {
+          "path": "/functions/java_554546c72f3bd0b4241555300bf4053eec203fb5891080ab43cad820eb41e6a8/body",
+          "group": "4eff0b3ae906a30e640e90ae40c8264ba16fb9b4ecc0c069816679889ac70ac9",
+          "supported": true,
+          "necessaryAndSufficientDefects": 4,
+          "observedCaseClassificationCounts": {
+            "different-mechanism": 8,
+            "necessary-and-sufficient": 4,
+            "preserved": 20
+          }
+        },
+        {
+          "path": "/functions/java_7e5bbcc6a18c71a383aeddbd3ab5bc1bdedac265fd8a199cbb91c8f94640276e/body",
+          "group": "a53669b9ed6e8d6e1cf45cd5e2f3064d6324247fbc270cffda559036a1a87c91",
+          "supported": true,
+          "necessaryAndSufficientDefects": 8,
+          "observedCaseClassificationCounts": {
+            "necessary-and-sufficient": 8,
+            "different-mechanism": 4,
+            "preserved": 20
+          }
+        }
+      ]
+    }
+  ],
+  "actualCausalLearningReceipt": {
+    "candidateExecutionAuthority": "pure owned native program; no ambient effects",
+    "nativePrimitiveWork": 14720,
+    "nativeSteps": 14352
+  },
+  "bundleDigest": "f25c23f2a10e7962f064b27301008c96d5c0ca95219b6d29dd6efeece1aa3ee4",
+  "acquiredRules": [
+    {
+      "causalGroup": "4eff0b3ae906a30e640e90ae40c8264ba16fb9b4ecc0c069816679889ac70ac9",
+      "ruleDigest": "166a576f75b4557bb3836b75f03a35b0b4016cf42c147e8a1c78263c8b28c3c8",
+      "actualStructuralBindingHoles": 2
+    },
+    {
+      "causalGroup": "a53669b9ed6e8d6e1cf45cd5e2f3064d6324247fbc270cffda559036a1a87c91",
+      "ruleDigest": "067177304cf0abccca42ecae37dec8660ad64a7225cc22ec716644f28d4903d0",
+      "actualStructuralBindingHoles": 2
+    }
+  ],
+  "actualTrainingJvmComparisons": [
+    {
+      "repository": "causalrecords",
+      "actualJvm": {
+        "baseline": [
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:true",
+          "true:true",
+          "true:true",
+          "true:true",
+          "true:true",
+          "true:true",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:true",
+          "true:true",
+          "true:true",
+          "true:true",
+          "true:true",
+          "true:true",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false"
+        ],
+        "repaired": [
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "true:true",
+          "true:true",
+          "true:true",
+          "true:true",
+          "true:true",
+          "true:true",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "true:true",
+          "true:true",
+          "true:true",
+          "true:true",
+          "true:true",
+          "true:true",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false"
+        ]
+      }
+    },
+    {
+      "repository": "causaldelivery",
+      "actualJvm": {
+        "baseline": [
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:true",
+          "true:true",
+          "true:true",
+          "true:true",
+          "true:true",
+          "true:true",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:true",
+          "true:true",
+          "true:true",
+          "true:true",
+          "true:true",
+          "true:true",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false"
+        ],
+        "repaired": [
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "true:true",
+          "true:true",
+          "true:true",
+          "true:true",
+          "true:true",
+          "true:true",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "true:true",
+          "true:true",
+          "true:true",
+          "true:true",
+          "true:true",
+          "true:true",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false"
+        ]
+      }
+    }
+  ],
+  "actualTargetTransferState": "learned-repository-transfer-source-proposed",
+  "actualTargetComparatorReceipt": {
+    "actuallyCompared": 32,
+    "blockedInputs": [],
+    "generatedUniqueInputs": 32,
+    "nativePrimitiveWork": 320,
+    "nativeSteps": 1328,
+    "notEvaluatedDueToProbeGrant": 0
+  },
+  "selectedRules": [
+    "067177304cf0abccca42ecae37dec8660ad64a7225cc22ec716644f28d4903d0",
+    "166a576f75b4557bb3836b75f03a35b0b4016cf42c147e8a1c78263c8b28c3c8"
+  ],
+  "actualTargetOriginalSourceChanges": [
+    {
+      "afterSha256": "7fbc0ab44b7d64147d862a578188f942c38015cfe3c35ed5bb833398ba2bb578",
+      "beforeSha256": "7c9b96070895054bd865d80f6cc5c4f66281140a9d76985b67dc67fc2930651f",
+      "path": "causalexport/Permission.java",
+      "replacementSource": "package causalexport; public class Permission { public static boolean allowed(boolean verified,boolean signed) {return verified && signed;} }\n"
+    },
+    {
+      "afterSha256": "3c778882d0da3a3a391daee8bc18902e28e958670c3b1f07d4e10a8633802b57",
+      "beforeSha256": "ea1d51b9c0bc30037c471bdb9c350be4e7fe2338318460af5541cdf083c51923",
+      "path": "causalexport/Route.java",
+      "replacementSource": "package causalexport; public class Route { public static boolean only(boolean archive,boolean network) {return archive != network;} }\n"
+    }
+  ],
+  "actualTargetSourceReproductionPassed": true,
+  "actualTargetJvmComparison": {
+    "baseline": [
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:true",
+      "true:true",
+      "true:true",
+      "true:true",
+      "true:true",
+      "true:true",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:true",
+      "true:true",
+      "true:true",
+      "true:true",
+      "true:true",
+      "true:true",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false"
+    ],
+    "repaired": [
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "true:true",
+      "true:true",
+      "true:true",
+      "true:true",
+      "true:true",
+      "true:true",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "true:true",
+      "true:true",
+      "true:true",
+      "true:true",
+      "true:true",
+      "true:true",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false"
+    ]
+  },
+  "causalInteractionNegativeControlState": "causal-acquisition-interaction-unresolved",
+  "observedRejectedInteractionClassifications": {
+    "redundant-or-alternative": 16,
+    "full-repair-effect-not-uniquely-attributed": 8
+  },
+  "activationAuthorized": false,
+  "publicationAuthorized": false,
+  "limitations": "Generalizes two independently attributable finite Boolean source mechanisms from distinct externally supplied corrected source revisions; repeated indistinguishable changes or causally inseparable joint effects are unresolved. Independent reference source correctness and source identity not authenticated. Own repair receipt causal route implemented but not exercised in this harness."
+}

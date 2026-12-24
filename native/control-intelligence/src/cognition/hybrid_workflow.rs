@@ -1,0 +1,128 @@
+//! Closed, recoverable hybrid executor: pure native skills and existing
+//! source-pinned read-only connector contracts. The native planner requests
+//! observations, never opens a connector, authorizes a mutation or invents
+//! endpoint/credentials. All intermediate values flow from actual receipts.
+use serde_json::{json,Value};
+use std::collections::{BTreeMap,BTreeSet};
+use std::sync::atomic::{AtomicBool,Ordering};
+use super::{engineering,integration,native_skill};
+const SCHEMA:&str="asterion.control.hybrid-native-workflow/1";
+fn pin(domain:&str,v:&Value)->Result<String,String>{asterion_store::operative::digest(domain,v).map_err(|e|e.to_string())}
+fn field<'a>(v:&'a Value,k:&str)->Result<&'a str,String>{v[k].as_str().filter(|s|!s.is_empty()).ok_or_else(||format!("E_TYPE: hybrid workflow {k}"))}
+fn id(s:&str)->bool{!s.is_empty()&&s.len()<=72&&s.chars().all(|c|c.is_ascii_alphanumeric()||matches!(c,'-'|'_'|':'))}
+fn parts(s:&str)->Result<Vec<String>,String>{if s.is_empty(){return Ok(vec![]);}if !s.starts_with('/'){return Err("E_TYPE: workflow JSON pointer".into());}s[1..].split('/').map(|x|{let mut p=String::new();let mut c=x.chars();while let Some(v)=c.next(){if v=='~'{match c.next(){Some('0')=>p.push('~'),Some('1')=>p.push('/'),_=>return Err("E_TYPE: unescaped workflow pointer".into())}}else{p.push(v)}}Ok(p)}).collect()}
+fn overlap(a:&str,b:&str)->bool{a.is_empty()||b.is_empty()||a==b||a.starts_with(&(b.to_owned()+"/"))||b.starts_with(&(a.to_owned()+"/"))}
+fn insert(dst:&mut Value,path:&[String],value:&Value)->Result<(),String>{if path.is_empty(){if dst.is_null()||dst==value{*dst=value.clone();return Ok(());}return Err("E_SCOPE: result binding would replace an explicit input".into());}if dst.is_null(){*dst=json!({});}let map=dst.as_object_mut().ok_or("E_TYPE: binding parent is not a record")?;let child=map.entry(path[0].clone()).or_insert(Value::Null);insert(child,&path[1..],value)}
+fn memory(q:&Value)->u64{q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20)}
+fn bound(v:&Value,m:u64)->Result<(),String>{if engineering::resident_bytes(v)?.saturating_mul(2)>m{Err("E_RESOURCE: hybrid workflow state exceeds current memory grant".into())}else{Ok(())}}
+fn stop(cancel:&AtomicBool)->Result<(),String>{if cancel.load(Ordering::Acquire){Err("E_CANCELLED: hybrid workflow".into())}else{Ok(())}}
+fn source_schemas<'a>(n:&'a Value,path:&str)->Result<Option<&'a Value>,String>{
+ if n["kind"]=="native"{let mut shape=&n["capsule"]["body"]["outputShape"];for p in parts(path)?{if shape["kind"]!="record"{return Ok(None);}let Some(v)=shape["fields"].get(p)else{return Ok(None);};shape=v;}return Ok(Some(shape));}
+ Ok(None)
+}
+fn target_shape<'a>(n:&'a Value,path:&str)->Result<Option<&'a Value>,String>{
+ let mut shape=if n["kind"]=="native"{&n["capsule"]["body"]["externalInputShape"]}else{&n["descriptor"]["inputSchema"]};
+ for p in parts(path)?{let key=if n["kind"]=="native"{"fields"}else{"properties"};let Some(v)=shape[key].get(p)else{return Ok(None);};shape=v;}
+ if shape["kind"]=="supplied-by-upstream"{return Ok(None);}Ok(Some(shape))
+}
+fn kind(s:&Value)->Option<&str>{s["kind"].as_str().or_else(||s["type"].as_str()).map(|v|match v{"record"=>"object",other=>other})}
+fn accepts(v:&Value,s:&Value)->bool{
+ if v.is_null(){return s["nullable"]==true||kind(s)==Some("null");}
+ (match kind(s){
+ Some("object")=>v.as_object().is_some_and(|m|{let properties=s.get("properties").or_else(||s.get("fields")).and_then(Value::as_object);if let Some(p)=properties{
+  if s["additionalProperties"]==false&&m.keys().any(|k|!p.contains_key(k)){return false;}
+  if s["required"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|k|!m.contains_key(k)){return false;}
+  m.iter().all(|(k,x)|p.get(k).is_none_or(|t|accepts(x,t)))
+ }else{true}}),
+ Some("integer")=>v.as_i64().is_some()||v.as_u64().is_some(),
+ Some("number")=>v.is_number(),Some("string")=>v.is_string(),Some("boolean")=>v.is_boolean(),
+ Some("array")=>v.as_array().is_some_and(|a|s.get("items").or_else(||s.get("item")).or_else(||s.get("element")).is_none_or(|t|a.iter().all(|x|accepts(x,t)))),Some("null")=>false,_=>false
+ })&&bounds(v,s)
+}
+fn bounds(v:&Value,s:&Value)->bool{
+ let n=v.as_f64();if let Some(n)=n{if s["minimum"].as_f64().is_some_and(|x|n<x)||s["maximum"].as_f64().is_some_and(|x|n>x){return false;}}
+ let len=v.as_str().map(|x|x.chars().count()).or_else(||v.as_array().map(Vec::len));if let Some(len)=len{for (k,lower) in [("minLength",true),("minItems",true),("maxLength",false),("maxItems",false)]{if let Some(n)=s[k].as_u64(){if lower&&(len as u64)<n||!lower&&(len as u64)>n{return false;}}}}
+ true
+}
+fn validate_descriptor(n:&Value)->Result<(),String>{
+ let d=&n["descriptor"]; if d["provider"]!="paired-windows-worker"||!matches!(d["access"].as_str(),Some("local-read"|"public-source-read"))||d["externalEffectsAuthorized"]!=false||d["availableMechanism"]!=true{return Err("E_SCOPE: hybrid workflow accepts only existing paired read capabilities".into());}
+ let mut c=d.clone();let rev=c.as_object_mut().and_then(|v|v.remove("revision")).ok_or("E_EVIDENCE: exact service descriptor revision")?;
+ let raw=serde_json::to_vec(&c).map_err(|e|e.to_string())?;if rev!=asterion_store::persistence::hash(&raw){return Err("E_INTEGRITY: hybrid service revision changed".into());}Ok(())
+}
+fn nodes(body:&Value)->Result<&Vec<Value>,String>{body["nodes"].as_array().filter(|v|!v.is_empty()&&v.len()<=32).ok_or("E_SCOPE: hybrid graph node count".into())}
+fn find<'a>(body:&'a Value,name:&str)->Result<&'a Value,String>{nodes(body)?.iter().find(|x|x["id"]==name).ok_or("E_SCOPE: workflow node not present".into())}
+fn checked_graph(body:&Value)->Result<(),String>{
+ if body["schema"]!=SCHEMA||body["externalEffectsAuthorized"]!=false||body["hostAuthorityGranted"]!=false{return Err("E_SCOPE: hybrid workflow authority boundary".into());}
+ let ns=nodes(body)?;let mut pos=BTreeMap::new();
+ for(i,n)in ns.iter().enumerate(){let name=field(n,"id")?;if !id(name)||pos.insert(name,i).is_some()||!n["inputs"].is_object(){return Err("E_TYPE: node identity or input contract".into());}match n["kind"].as_str(){Some("read")=>validate_descriptor(n)?,Some("native")=>native_skill::validate_capsule(&n["capsule"])?,_=>return Err("E_SCOPE: hybrid node is not pure or read-only".into())}}
+ let edges=body["links"].as_array().filter(|v|v.len()<=128).ok_or("E_TYPE: hybrid links")?;let mut consumed=Vec::new();
+ for e in edges{let a=field(e,"fromNode")?;let b=field(e,"toNode")?;let from=e["fromPath"].as_str().ok_or("E_TYPE: output path")?;let to=e["toPath"].as_str().ok_or("E_TYPE: input path")?;parts(from)?;parts(to)?;if to.is_empty(){return Err("E_TYPE: hybrid consumer must be a named input port".into());}
+ if pos.get(a).zip(pos.get(b)).is_none_or(|(a,b)|a>=b){return Err("E_SCOPE: workflow dependencies must be acyclic and ordered".into());}
+ if consumed.iter().any(|(node,p):&(&str,&str)|*node==b&&overlap(p,to)){return Err("E_SCOPE: overlapping workflow input producers".into());}consumed.push((b,to));
+ let sn=find(body,a)?;let tn=find(body,b)?;if tn["kind"]=="read"&&tn["descriptor"]["access"]=="public-source-read"{return Err("E_SCOPE: public network inputs remain explicit owner supplied; no result-derived public request".into());}
+ let t=target_shape(tn,to)?.ok_or("E_TYPE: unknown or internally produced workflow input port")?;
+ if sn["kind"]=="native"{let s=source_schemas(sn,from)?.ok_or("E_TYPE: unknown native output port")?;if kind(s)!=kind(t)&&!(kind(s)==Some("integer")&&kind(t)==Some("number")){return Err("E_TYPE: incompatible typed workflow edge".into());}}
+ if tn["inputs"].pointer(to).is_some(){return Err("E_SCOPE: workflow edge collides with explicit input".into());}
+ }Ok(())
+}
+fn seal(domain:&str,body:Value)->Result<Value,String>{Ok(json!({"body":body,"digest":pin(domain,&body)?}))}
+fn verify<'a>(domain:&str,v:&'a Value)->Result<&'a Value,String>{if v["digest"]!=pin(domain,&v["body"])?{return Err("E_INTEGRITY: hybrid workflow identity changed".into());}Ok(&v["body"])}
+pub(crate) fn compile(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ stop(cancel)?;bound(q,memory(q))?;let objective=field(q,"objective")?;let cat=&q["catalog"];
+ // Reuse the native catalog verifier; metadata alone never grants invocation.
+ integration::compose_catalog(&json!({"worker":cat,"partners":[]}))?;
+ let rows=cat["descriptors"].as_array().ok_or("E_TYPE: live catalog")?;
+ let mut nodes=Vec::new();for n in q["nodes"].as_array().ok_or("E_TYPE: requested hybrid workflow nodes")?{stop(cancel)?;let name=field(n,"id")?;let inputs=n.get("inputs").cloned().unwrap_or(json!({}));match n["kind"].as_str(){
+ Some("native")=>{native_skill::validate_capsule(&n["capsule"])?;nodes.push(json!({"id":name,"kind":"native","capsule":n["capsule"],"inputs":inputs}));},
+ Some("read")=>{let selected=if let Some(cap)=n["capability"].as_str(){cap.to_owned()}else{
+ let original=field(n,"objective")?;let e=integration::execute(&json!({"catalog":cat,"objective":original,"grant":q["grant"]}),cancel)?;let mut opts=e["options"].as_array().cloned().unwrap_or_default();opts.retain(|v|matches!(v["access"].as_str(),Some("local-read"|"public-source-read")));opts.sort_by(|a,b|b["score"].as_f64().unwrap_or(0.).total_cmp(&a["score"].as_f64().unwrap_or(0.)));
+ let Some(best)=opts.first()else{return Ok(json!({"state":"workflow-capability-unresolved","clause":original,"alternatives":e,"externalEffectsAuthorized":false}));};if opts.get(1).is_some_and(|v|(best["score"].as_f64().unwrap_or(0.)-v["score"].as_f64().unwrap_or(0.)).abs()<0.1){return Ok(json!({"state":"workflow-capability-ambiguous","clause":original,"alternatives":e,"externalEffectsAuthorized":false}));}field(best,"capability")?.to_owned()
+ };let d=rows.iter().find(|v|v["id"]==selected).ok_or("E_SCOPE: read capability absent from exact catalog")?;
+ nodes.push(json!({"id":name,"kind":"read","descriptor":d,"inputs":inputs,"selectionEvidence":n.get("objective").unwrap_or(&Value::Null)}));},
+ _=>return Err("E_SCOPE: unsupported workflow node".into())}}
+ let links=q.get("links").cloned().unwrap_or(json!([]));let body=json!({"schema":SCHEMA,"objective":objective,"catalogRevision":cat["catalogRevision"],"nodes":nodes,"links":links,"hostAuthorityGranted":false,"externalEffectsAuthorized":false});checked_graph(&body)?;
+ let definition=seal("control.hybrid-workflow.definition",body)?;Ok(json!({"state":"hybrid-workflow-constructed","definition":definition,"noConnectorExecuted":true,"externalEffectsAuthorized":false}))
+}
+fn input(body:&Value,outputs:&Value,node:&Value)->Result<Value,String>{let mut inputs=node["inputs"].clone();for e in body["links"].as_array().unwrap().iter().filter(|e|e["toNode"]==node["id"]){let source=field(e,"fromNode")?;let from=e["fromPath"].as_str().unwrap();let to=e["toPath"].as_str().unwrap();let value=outputs.get(source).and_then(|v|v.pointer(from)).ok_or("E_EVIDENCE: observed producer output field unavailable")?;let target=target_shape(node,to)?.ok_or("E_TYPE: target shape unavailable")?;if !accepts(value,target){return Err("E_TYPE: observed producer value violates target port type or limits".into());}insert(&mut inputs,&parts(to)?,value)?;}Ok(inputs)}
+fn request_id(run:&str,node:&str,inputs:&Value)->Result<String,String>{Ok(format!("hybrid-{}",&pin("control.hybrid-workflow.request",&json!({"run":run,"node":node,"inputs":inputs}))?[..40]))}
+fn planned_read(run:&str,node:&Value,inputs:Value)->Result<Value,String>{if !accepts(&inputs,&node["descriptor"]["inputSchema"]){return Err("E_TYPE: complete read inputs violate live descriptor".into());}Ok(json!({"request_id":request_id(run,field(node,"id")?,&inputs)?,"capability":node["descriptor"]["id"],"access":node["descriptor"]["access"],"revision":node["descriptor"]["revision"],"inputs":inputs,"externalEffectsAuthorized":false,"hostAuthorityRequired":true}))}
+fn valid_read(plan:&Value,r:&Value)->Result<Value,String>{let raw=field(r,"payloadJson")?;if r["schema"]!="asterion.control.integration-observation/1"||r["requestId"]!=plan["request_id"]||r["capability"]!=plan["capability"]||r["revision"]!=plan["revision"]||r["access"]!=plan["access"]||r["observedOnly"]!=true||r["externalEffectsAuthorized"]!=false||r["generalTruthEstablished"]!=false||r["payloadSha256"]!=asterion_store::persistence::hash(raw.as_bytes()){return Err("E_EVIDENCE: actual connector receipt does not match precise pending read".into());}let payload:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: actual tool payload")?;if r["payload"]!=payload{return Err("E_INTEGRITY: tool payload changed".into());}Ok(payload)}
+fn checkpoint(v:Value)->Result<Value,String>{seal("control.hybrid-workflow.cursor",v)}
+fn completed(v:&mut Value,node:&Value,inputs:&Value,output:Value,receipt:Value)->Result<(),String>{
+ let key=field(node,"id")?;let evidence=json!({"node":key,"kind":node["kind"],"inputDigest":pin("control.hybrid-workflow.node-input",inputs)?,"outputDigest":pin("control.hybrid-workflow.node-output",&output)?,"receipt":receipt});
+ v["outputs"][key]=output;v["receipts"].as_array_mut().ok_or("E_INVARIANT: execution receipts")?.push(evidence);v["next"]=json!(v["next"].as_u64().unwrap()+1);v["pending"]=Value::Null;v["nativeCursor"]=Value::Null;Ok(())
+}
+pub(crate) fn start(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ stop(cancel)?;bound(q,memory(q))?;let body=verify("control.hybrid-workflow.definition",&q["definition"])?;checked_graph(body)?;let run=field(q,"requestId")?;if !id(run){return Err("E_TYPE: hybrid request identity".into());}
+ let v=json!({"definition":q["definition"],"run":run,"next":0,"outputs":{},"receipts":[],"pending":null,"nativeCursor":null,"totalNativeWork":0});
+ Ok(json!({"state":"suspended","checkpoint":checkpoint(v)?,"externalEffectsAuthorized":false}))
+}
+fn validate_cursor(v:&Value)->Result<(),String>{
+ let b=verify("control.hybrid-workflow.definition",&v["definition"])?;checked_graph(b)?;let ns=nodes(b)?;let at=v["next"].as_u64().ok_or("E_TYPE: workflow execution position")? as usize;let receipts=v["receipts"].as_array().ok_or("E_TYPE: workflow receipts")?;let outs=v["outputs"].as_object().ok_or("E_TYPE: workflow outputs")?;
+ if at>ns.len()||receipts.len()!=at||outs.len()!=at{return Err("E_INTEGRITY: hybrid workflow execution position changed".into());}
+ for (i,n) in ns.iter().take(at).enumerate(){let key=field(n,"id")?;let out=outs.get(key).ok_or("E_EVIDENCE: prior workflow output unavailable")?;let inputs=input(b,&v["outputs"],n)?;let r=&receipts[i];if r["node"]!=key||r["kind"]!=n["kind"]||r["inputDigest"]!=pin("control.hybrid-workflow.node-input",&inputs)?||r["outputDigest"]!=pin("control.hybrid-workflow.node-output",out)?{return Err("E_INTEGRITY: workflow result lineage changed".into());}
+ if n["kind"]=="read"{field(&r["receipt"],"sourceRoot")?;let plan=planned_read(field(v,"run")?,n,inputs)?;if valid_read(&plan,&r["receipt"]["observation"])?!=*out{return Err("E_INTEGRITY: retained workflow tool result changed".into());}}
+ else if r["receipt"]["state"]!="completed"||r["receipt"]["results"]!=*out||r["receipt"]["skillDigest"]!=n["capsule"]["digest"]||r["receipt"]["executionEstablished"]!=true||r["receipt"]["requestId"]!=request_id(field(v,"run")?,key,&inputs)?{return Err("E_INTEGRITY: retained workflow native execution changed".into());}}
+ Ok(())
+}
+pub(crate) fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ stop(cancel)?;let m=memory(q);bound(q,m)?;let mut v=verify("control.hybrid-workflow.cursor",&q["checkpoint"])?.clone();validate_cursor(&v)?;
+ let body=v["definition"]["body"].clone();let ns=nodes(&body)?;let at=v["next"].as_u64().unwrap()as usize;if at==ns.len(){if !q["observation"].is_null(){return Err("E_SCOPE: no pending connector request".into());}return Ok(json!({"state":"completed","workflowDigest":v["definition"]["digest"],"requestId":v["run"],"outputs":v["outputs"],"receipts":v["receipts"],"totalNativeWork":v["totalNativeWork"],"externalEffectsAuthorized":false,"worldTruthIndependentlyEstablished":false}));}
+ let node=&ns[at];let inputs=input(&body,&v["outputs"],node)?;let run=field(&v,"run")?.to_owned();if node["kind"]=="read"{
+ let plan=planned_read(&run,node,inputs.clone())?;
+ if !v["nativeCursor"].is_null(){return Err("E_INTEGRITY: native cursor at read node".into());}
+ if v["pending"].is_null(){if !q["observation"].is_null(){return Err("E_SCOPE: no pending read to admit".into());}v["pending"]=plan.clone();}
+ if v["pending"]!=plan{return Err("E_INTEGRITY: pending read plan changed".into());}
+ if q["observation"].is_null(){return Ok(json!({"state":"awaiting-read","request":plan,"checkpoint":checkpoint(v)?,"externalEffectsAuthorized":false}));}
+ let source=field(q,"sourceRoot")?;let out=valid_read(&plan,&q["observation"])?;completed(&mut v,node,&inputs,out,json!({"sourceRoot":source,"observation":q["observation"]}))?;
+ }else{
+ if !q["observation"].is_null()||!v["pending"].is_null(){return Err("E_SCOPE: connector observation cannot enter native execution stage".into());}
+ let work=q["grant"]["steps"].as_u64().or_else(||q["grant"]["work"].as_u64()).unwrap_or(10000);let held=engineering::resident_bytes(&v)?.saturating_mul(2);let available=m.checked_sub(held).filter(|n|*n>0).ok_or("E_RESOURCE: workflow native child grant")?;
+ if v["nativeCursor"].is_null(){let start=native_skill::start(&json!({"capsule":node["capsule"],"inputs":inputs,"requestId":request_id(&run,field(node,"id")?,&inputs)?,"grant":{"memoryBytes":available}}),cancel)?;v["nativeCursor"]=start["checkpoint"].clone();}
+ let result=native_skill::resume(&json!({"checkpoint":v["nativeCursor"],"grant":{"steps":work,"memoryBytes":available}}),cancel)?;
+ let used=result["stepsThisGrant"].as_u64().unwrap_or(0);if used>work{return Err("E_RESOURCE: native workflow child exceeded work grant".into());}v["totalNativeWork"]=json!(v["totalNativeWork"].as_u64().unwrap_or(0).saturating_add(used));
+ match result["state"].as_str(){Some("completed")=>completed(&mut v,node,&inputs,result["results"].clone(),result)?,Some("suspended")=>v["nativeCursor"]=result["checkpoint"].clone(),Some("blocked")=>return Ok(json!({"state":"blocked","node":node["id"],"actualNativeBlocker":result,"completedReceipts":v["receipts"],"externalEffectsAuthorized":false})),_=>return Err("E_INVARIANT: native workflow child returned unknown state".into())}
+ }
+ Ok(json!({"state":"suspended","checkpoint":checkpoint(v)?,"externalEffectsAuthorized":false}))
+}
+pub(crate) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{match q["operation"].as_str(){Some("cognition.integration.hybrid_workflow.compile")=>compile(q,cancel),Some("cognition.integration.hybrid_workflow.start")=>start(q,cancel),Some("cognition.integration.hybrid_workflow.advance")=>advance(q,cancel),_=>Err("E_INPUT: hybrid workflow operation".into())}}

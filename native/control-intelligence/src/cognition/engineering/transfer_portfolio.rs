@@ -111,3 +111,7 @@ pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let Some(id)=selected else{return Ok(json!({"state":"portfolio-needs-discriminating-original-evidence","rankingBeforeAnyTargetLabels":ranking,"portfolio":q["portfolio"],"activationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}));};
  experiment(q,&mut p,&id,ranking,"source/context similarity and weighted empirical outcomes from earlier independent native experiments",cancel)
 }
+
+/// A checked source-disjoint portfolio provides acquired rules and complete
+/// previous provenance, not target labels or arbitrary external abilities.
+pub(super) fn acquired_rules(sealed:&Value)->Result<Value,String>{let p=open(sealed)?;Ok(json!({"rules":p.rules.iter().map(|r|&r.sealed_rule).collect::<Vec<_>>(),"sourceRoots":p.source_roots,"programDigests":p.program_digests}))}

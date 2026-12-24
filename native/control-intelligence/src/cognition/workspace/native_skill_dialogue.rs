@@ -5,6 +5,7 @@
 use super::*;
 use crate::cognition::native_skill;
 const CATALOG:&str="nativeComputationSkillCatalog";
+const CONTINUATIONS:&str="registeredNativeSkillContinuations";
 fn project_label(i:usize)->String{let labels=["first","second","third","fourth","fifth","sixth","seventh","eighth"];labels.get(i).map(|p|format!("{p} project")).unwrap_or_else(||format!("project {}",i+1))}
 fn select_projects(s:&Interaction,text:&str)->Result<Option<Vec<Value>>,String>{
  let records=s.discourse["originalConstructionProjectCatalog"].as_array().cloned().unwrap_or_default();let mut chosen=Vec::new();
@@ -70,7 +71,28 @@ fn run(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  roots.extend(r["observationBindingReceipt"]["body"]["bindings"].as_array().into_iter().flatten().filter_map(|v|v["sourceRoot"].as_str()));
  s.meaning=json!({"act":"run-native-computation-skill","composition":"portable-native-skill-execution/1","source":s.source,"utteranceSource":s.source,"skillDigest":cap["digest"],"operandSources":roots});s.answers=json!({"status":"native-computation-skill-running","skillName":name,"skillDigest":cap["digest"],"requestId":request,"observationBindingReceipt":r["observationBindingReceipt"],"externalEffectsAuthorized":false});s.pending=Some(r["checkpoint"].clone());s.phase="native-computation-skill-execution".into();s.blocker=Value::Null;s.responses.clear();s.response_meanings.clear();s.response_index=0;Ok(true)
 }
-pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{if !s.meaning.is_null(){return Ok(false);}if run(s,grant,cancel)?{return Ok(true);}make(s,grant,cancel)}
+/// Explicit owner request; Android's paired host still verifies draft identity or exact approval.
+fn registry(s:&mut Interaction)->Result<bool,String>{
+ let text=s.text.trim();let lower=text.to_ascii_lowercase();
+ let plan=if let Some(name)=lower.strip_prefix("register native skill ").and_then(|v|v.strip_suffix(" in skill studio")){
+  let Some(cap)=definition(s,name.trim())?else{return Ok(false);};let identity=cap["digest"].as_str().ok_or("E_INTEGRITY: native capsule identity")?;
+  json!({"kind":"native-computation-skill-registry-draft","skill_id":format!("native:skill-{}",&identity[..16]),"description":text.chars().take(180).collect::<String>(),"capsule":cap,"expected_version":0,"originalSource":s.source})
+ }else if let Some(id)=lower.strip_prefix("resume registered native skill "){
+  let id=id.trim();let Some(saved)=s.discourse[CONTINUATIONS].get(id).cloned()else{return Ok(false);};
+  if saved["skillId"]!=id||saved["checkpoint"]["value"]["requestId"]!=saved["requestId"]||saved["approvalReceipt"]["skillId"]!=id||saved["approvalReceipt"]["exactApprovedPortableDefinitionObserved"]!=true{return Err("E_INTEGRITY: registered native skill continuation identity".into());}
+  native_skill::validate_capsule(&saved["checkpoint"]["value"]["capsule"])?;
+  json!({"kind":"native-computation-skill-registry-run","skill_id":id,"originalSource":s.source,"request_id":saved["requestId"],"retainedContinuation":saved})
+ }else if let Some(rest)=lower.strip_prefix("run registered native skill ").or_else(||lower.strip_prefix("execute registered native skill ")){
+  let Some((id,_))=rest.split_once(" with ")else{return Ok(false);};let id=id.trim();
+  if !id.starts_with("native:")||id.len()>72||!id.chars().all(|c|c.is_ascii_lowercase()||c.is_ascii_digit()||matches!(c,'_'|':'|'-')){return Ok(false);}
+  let raw=&text[text.len()-rest.len()+rest.find(" with ").unwrap()+6..];let inputs:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: registered native skill fresh JSON inputs")?;
+  if !inputs.is_object(){return Ok(false);}
+  json!({"kind":"native-computation-skill-registry-run","skill_id":id,"inputs":inputs,"originalSource":s.source,"request_id":format!("native-{}",&digest("control.native-skill.registry-run",&json!({"source":s.source,"skill":id,"inputs":inputs}))?[..32])})
+ }else{return Ok(false);};
+ s.meaning=json!({"act":"invoke","arguments":plan,"composition":"portable-native-skill-registry/1","utteranceSource":s.source,"hostAuthorityGranted":false});
+ s.answers=json!({"status":"native-computation-skill-registry-requested","externalEffectsAuthorized":false});s.plan=plan;s.phase="awaiting-action".into();s.blocker=Value::Null;Ok(true)
+}
+pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{if !s.meaning.is_null(){return Ok(false);}if registry(s)?||run(s,grant,cancel)?{return Ok(true);}make(s,grant,cancel)}
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
  let held=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let Some(available)=memory.checked_sub(held).filter(|n|*n>0)else{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(());};
  let work=grant["work"].as_u64().unwrap_or(10000);let child=native_skill::resume(&json!({"checkpoint":s.pending.as_ref().ok_or("E_CONTINUATION: native skill cursor absent")?,"grant":{"steps":work.max(1),"memoryBytes":available}}),cancel)?;
@@ -79,5 +101,5 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
  Some("completed")=>{if !s.answers["observationBindingReceipt"].is_null()&&s.answers["observationBindingReceipt"]["body"]["externalInputDigest"]!=child["externalInputDigest"]{return Err("E_INTEGRITY: observed input lineage does not match native skill execution".into());}s.answers["status"]=json!("native-computation-skill-executed");s.answers["execution"]=child.clone();let result=serde_json::to_string(&child["results"]).map_err(|e|e.to_string())?;let display=result.chars().take(12000).collect::<String>();s.responses.push(json!({"text":format!("I executed the exact retained native skill through all {} stages on the new inputs. Results: {}{}",child["stageReceipts"].as_array().map(Vec::len).unwrap_or(0),display,if result.chars().count()>12000{" … (the complete receipt is retained)"}else{""})}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;},
  Some("blocked")=>{s.answers["status"]=json!("native-computation-skill-blocked");s.answers["execution"]=child;s.responses.push(json!({"text":"The native skill did not complete. Its actual stage blocker and completed stage receipts are retained; no result was fabricated."}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;},_=>return Err("E_INVARIANT: native computation skill execution state".into())}Ok(())
 }
-pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{s.discourse[CATALOG].as_object().into_iter().flat_map(|m|m.values()).flat_map(|cap|cap["body"]["creationSource"].as_str().into_iter().chain(cap["body"]["stages"].as_array().into_iter().flatten().filter_map(|s|s["sourceRoot"].as_str())).chain(cap["body"]["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str)))}
-pub(super) fn retract(s:&mut Interaction,removed:&BTreeSet<String>){if let Some(m)=s.discourse[CATALOG].as_object_mut(){m.retain(|_,cap|!cap["body"]["creationSource"].as_str().is_some_and(|p|removed.contains(p))&&!cap["body"]["stages"].as_array().into_iter().flatten().filter_map(|v|v["sourceRoot"].as_str()).any(|p|removed.contains(p))&&!cap["body"]["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|p|removed.contains(p)));}}
+pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{s.discourse[CATALOG].as_object().into_iter().flat_map(|m|m.values()).flat_map(|cap|cap["body"]["creationSource"].as_str().into_iter().chain(cap["body"]["stages"].as_array().into_iter().flatten().filter_map(|s|s["sourceRoot"].as_str())).chain(cap["body"]["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str))).chain(s.discourse[CONTINUATIONS].as_object().into_iter().flat_map(|m|m.values()).filter_map(|row|row["sourceRoot"].as_str()))}
+pub(super) fn retract(s:&mut Interaction,removed:&BTreeSet<String>){if let Some(m)=s.discourse[CATALOG].as_object_mut(){m.retain(|_,cap|!cap["body"]["creationSource"].as_str().is_some_and(|p|removed.contains(p))&&!cap["body"]["stages"].as_array().into_iter().flatten().filter_map(|v|v["sourceRoot"].as_str()).any(|p|removed.contains(p))&&!cap["body"]["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|p|removed.contains(p)));}if let Some(m)=s.discourse[CONTINUATIONS].as_object_mut(){m.retain(|_,r|!r["sourceRoot"].as_str().is_some_and(|p|removed.contains(p)));}}

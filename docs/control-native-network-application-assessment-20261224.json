@@ -1,0 +1,874 @@
+{
+  "actualCrossProgramPersistentReceiptRejected": true,
+  "originalObjective": "Turn the first project into a networked Android application.",
+  "exactProgramDigest": "896ae4dad6fdb0abfd87fe538632834f21866fc32c2ea2212136353c361045e6",
+  "nativeInterfacePlan": {
+    "abstractSourceReadPaths": [
+      "/problem/customers",
+      "/problem/lines",
+      "/problem/orders"
+    ],
+    "execution": "explicit HTTP job submission with typed input and durable exact request identity",
+    "inferredReferenceGraph": [
+      {
+        "distinctMatchedIdentities": 8,
+        "fromField": "line_id",
+        "fromSection": "lines",
+        "matchingObservedValues": 20,
+        "observedValues": 20,
+        "suggestionOnly": true,
+        "targetField": "customer_id",
+        "targetSection": "customers"
+      },
+      {
+        "distinctMatchedIdentities": 4,
+        "fromField": "order_id",
+        "fromSection": "lines",
+        "matchingObservedValues": 20,
+        "observedValues": 20,
+        "suggestionOnly": true,
+        "targetField": "customer_id",
+        "targetSection": "customers"
+      },
+      {
+        "distinctMatchedIdentities": 4,
+        "fromField": "customer_id",
+        "fromSection": "orders",
+        "matchingObservedValues": 21,
+        "observedValues": 21,
+        "suggestionOnly": true,
+        "targetField": "customer_id",
+        "targetSection": "customers"
+      },
+      {
+        "distinctMatchedIdentities": 8,
+        "fromField": "order_id",
+        "fromSection": "orders",
+        "matchingObservedValues": 21,
+        "observedValues": 21,
+        "suggestionOnly": true,
+        "targetField": "customer_id",
+        "targetSection": "customers"
+      }
+    ],
+    "inputShape": {
+      "fields": {
+        "customers": {
+          "item": {
+            "fields": {
+              "customer_id": {
+                "kind": "string",
+                "optional": false
+              },
+              "region": {
+                "kind": "string",
+                "optional": false
+              }
+            },
+            "kind": "record"
+          },
+          "kind": "array",
+          "optional": false,
+          "sourceObservedItems": 24
+        },
+        "lines": {
+          "item": {
+            "fields": {
+              "line_id": {
+                "kind": "string",
+                "optional": false,
+                "referenceSuggestion": {
+                  "identityField": "customer_id",
+                  "section": "customers"
+                }
+              },
+              "order_id": {
+                "kind": "string",
+                "optional": false,
+                "referenceSuggestion": {
+                  "identityField": "customer_id",
+                  "section": "customers"
+                }
+              },
+              "quantity": {
+                "kind": "integer",
+                "optional": false
+              }
+            },
+            "kind": "record"
+          },
+          "kind": "array",
+          "optional": false,
+          "sourceObservedItems": 20
+        },
+        "orders": {
+          "item": {
+            "fields": {
+              "customer_id": {
+                "kind": "string",
+                "optional": false,
+                "referenceSuggestion": {
+                  "identityField": "customer_id",
+                  "section": "customers"
+                }
+              },
+              "order_id": {
+                "kind": "string",
+                "optional": false,
+                "referenceSuggestion": {
+                  "identityField": "customer_id",
+                  "section": "customers"
+                }
+              },
+              "status": {
+                "kind": "string",
+                "optional": false
+              }
+            },
+            "kind": "record"
+          },
+          "kind": "array",
+          "optional": false,
+          "sourceObservedItems": 21
+        }
+      },
+      "kind": "record",
+      "optional": false
+    },
+    "localPersistence": "draft, selected endpoint and last exact job identity/input",
+    "navigation": "section-navigation",
+    "originalUserFacingQualityEstablished": false,
+    "output": "typed-result-cards",
+    "problemEnvelope": true,
+    "schema": "asterion.control.native-program-application-plan/1",
+    "sections": [
+      {
+        "description": "",
+        "field": "customers",
+        "label": "customers",
+        "layout": "record-collection",
+        "valueShape": {
+          "item": {
+            "fields": {
+              "customer_id": {
+                "kind": "string",
+                "optional": false
+              },
+              "region": {
+                "kind": "string",
+                "optional": false
+              }
+            },
+            "kind": "record"
+          },
+          "kind": "array",
+          "optional": false,
+          "sourceObservedItems": 24
+        }
+      },
+      {
+        "description": "",
+        "field": "lines",
+        "label": "lines",
+        "layout": "record-collection",
+        "valueShape": {
+          "item": {
+            "fields": {
+              "line_id": {
+                "kind": "string",
+                "optional": false,
+                "referenceSuggestion": {
+                  "identityField": "customer_id",
+                  "section": "customers"
+                }
+              },
+              "order_id": {
+                "kind": "string",
+                "optional": false,
+                "referenceSuggestion": {
+                  "identityField": "customer_id",
+                  "section": "customers"
+                }
+              },
+              "quantity": {
+                "kind": "integer",
+                "optional": false
+              }
+            },
+            "kind": "record"
+          },
+          "kind": "array",
+          "optional": false,
+          "sourceObservedItems": 20
+        }
+      },
+      {
+        "description": "",
+        "field": "orders",
+        "label": "orders",
+        "layout": "record-collection",
+        "valueShape": {
+          "item": {
+            "fields": {
+              "customer_id": {
+                "kind": "string",
+                "optional": false,
+                "referenceSuggestion": {
+                  "identityField": "customer_id",
+                  "section": "customers"
+                }
+              },
+              "order_id": {
+                "kind": "string",
+                "optional": false,
+                "referenceSuggestion": {
+                  "identityField": "customer_id",
+                  "section": "customers"
+                }
+              },
+              "status": {
+                "kind": "string",
+                "optional": false
+              }
+            },
+            "kind": "record"
+          },
+          "kind": "array",
+          "optional": false,
+          "sourceObservedItems": 21
+        }
+      }
+    ],
+    "serviceContract": {
+      "abstractSourceReadPaths": [
+        "/problem/customers",
+        "/problem/lines",
+        "/problem/orders"
+      ],
+      "defaultListenAddress": "127.0.0.1",
+      "endpoints": [
+        {
+          "method": "GET",
+          "path": "/health"
+        },
+        {
+          "method": "GET",
+          "path": "/schema"
+        },
+        {
+          "input": {
+            "input": "original record",
+            "requestId": "string"
+          },
+          "method": "POST",
+          "path": "/jobs"
+        },
+        {
+          "method": "GET",
+          "path": "/jobs/{requestId}"
+        }
+      ],
+      "execution": "asynchronous bounded worker pool and durable exact request identities",
+      "inputShape": {
+        "fields": {
+          "problem": {
+            "fields": {
+              "customers": {
+                "item": {
+                  "fields": {
+                    "customer_id": {
+                      "kind": "string",
+                      "optional": false
+                    },
+                    "region": {
+                      "kind": "string",
+                      "optional": false
+                    }
+                  },
+                  "kind": "record"
+                },
+                "kind": "array",
+                "optional": false,
+                "sourceObservedItems": 24
+              },
+              "lines": {
+                "item": {
+                  "fields": {
+                    "line_id": {
+                      "kind": "string",
+                      "optional": false
+                    },
+                    "order_id": {
+                      "kind": "string",
+                      "optional": false
+                    },
+                    "quantity": {
+                      "kind": "integer",
+                      "optional": false
+                    }
+                  },
+                  "kind": "record"
+                },
+                "kind": "array",
+                "optional": false,
+                "sourceObservedItems": 20
+              },
+              "orders": {
+                "item": {
+                  "fields": {
+                    "customer_id": {
+                      "kind": "string",
+                      "optional": false
+                    },
+                    "order_id": {
+                      "kind": "string",
+                      "optional": false
+                    },
+                    "status": {
+                      "kind": "string",
+                      "optional": false
+                    }
+                  },
+                  "kind": "record"
+                },
+                "kind": "array",
+                "optional": false,
+                "sourceObservedItems": 21
+              }
+            },
+            "kind": "record",
+            "optional": false
+          }
+        },
+        "kind": "record"
+      },
+      "originalBehaviorIndependentlyQualified": false,
+      "originalProgramSource": "utterance:4bc16ed412f67c111e0c6bf4f3867cc704cf32747e03b220191a3ea6bf7d70b1",
+      "persistence": "sqlite",
+      "programDigest": "896ae4dad6fdb0abfd87fe538632834f21866fc32c2ea2212136353c361045e6",
+      "remoteExposureAuthorized": false,
+      "schema": "asterion.control.native-program-network-contract/1",
+      "sourceInputExamples": 6,
+      "unusedOriginalFieldsOmittedFromRequiredShape": []
+    },
+    "sourceInputCount": 6,
+    "sourceProgramDigest": "896ae4dad6fdb0abfd87fe538632834f21866fc32c2ea2212136353c361045e6",
+    "title": "Build a relational reporting system",
+    "unknownEmptyCollectionItemTypes": 0,
+    "unusedSourceFieldsOmitted": []
+  },
+  "actualAndroidJavaCompilation": true,
+  "actualDexCompiled": true,
+  "actualUnsignedApkAssembled": true,
+  "apkBytes": 21354,
+  "apkSha256": "447f0f4b76f4707027221db12c7a17c49fb422222ec1bf64231809beb23e3dc1",
+  "actualNetworkCases": [
+    {
+      "input": {
+        "customers": [
+          {
+            "customer_id": "\u7532",
+            "region": "Qu\u00e9bec"
+          },
+          {
+            "customer_id": "c2",
+            "region": "Osaka"
+          },
+          {
+            "customer_id": "c3",
+            "region": "Qu\u00e9bec"
+          }
+        ],
+        "orders": [
+          {
+            "order_id": "a",
+            "customer_id": "\u7532",
+            "status": "shipped"
+          },
+          {
+            "order_id": "b",
+            "customer_id": "c2",
+            "status": "queued"
+          },
+          {
+            "order_id": "c",
+            "customer_id": "c3",
+            "status": "shipped"
+          }
+        ],
+        "lines": [
+          {
+            "line_id": "0",
+            "order_id": "a",
+            "quantity": 100
+          },
+          {
+            "line_id": "1",
+            "order_id": "b",
+            "quantity": 9000
+          },
+          {
+            "line_id": "2",
+            "order_id": "a",
+            "quantity": -3
+          },
+          {
+            "line_id": "3",
+            "order_id": "c",
+            "quantity": 45
+          },
+          {
+            "line_id": "4",
+            "order_id": "b",
+            "quantity": -11
+          },
+          {
+            "line_id": "5",
+            "order_id": "c",
+            "quantity": 9
+          },
+          {
+            "line_id": "6",
+            "order_id": "b",
+            "quantity": -10
+          }
+        ]
+      },
+      "independentlyAuthoredSqlExpected": {
+        "groups": [
+          {
+            "key": {
+              "customers_region": "Qu\u00e9bec",
+              "orders_status": "shipped"
+            },
+            "metrics": {
+              "units": 151,
+              "entries": 4,
+              "smallest": -3,
+              "largest": 100
+            }
+          },
+          {
+            "key": {
+              "customers_region": "Osaka",
+              "orders_status": "queued"
+            },
+            "metrics": {
+              "units": 8990,
+              "entries": 2,
+              "smallest": -10,
+              "largest": 9000
+            }
+          }
+        ],
+        "errors": [],
+        "matchedRows": 6,
+        "filteredRows": 1
+      },
+      "actualJavaClientReceipt": {
+        "inputSha256": "ec9e5c8fcce0ba04ca17fddc95bde48dbbc347d6944d4ee00f88974ce2d19141",
+        "programDigest": "896ae4dad6fdb0abfd87fe538632834f21866fc32c2ea2212136353c361045e6",
+        "result": {
+          "filteredRows": 1,
+          "groups": [
+            {
+              "metrics": {
+                "largest": 100,
+                "entries": 4,
+                "smallest": -3,
+                "units": 151
+              },
+              "key": {
+                "customers_region": "Qu\u00e9bec",
+                "orders_status": "shipped"
+              }
+            },
+            {
+              "metrics": {
+                "largest": 9000,
+                "entries": 2,
+                "smallest": -10,
+                "units": 8990
+              },
+              "key": {
+                "customers_region": "Osaka",
+                "orders_status": "queued"
+              }
+            }
+          ],
+          "matchedRows": 6,
+          "errors": []
+        },
+        "requestId": "report-job-000",
+        "state": "completed"
+      }
+    },
+    {
+      "input": {
+        "customers": [
+          {
+            "customer_id": "\u7532",
+            "region": "Qu\u00e9bec"
+          },
+          {
+            "customer_id": "c2",
+            "region": "Osaka"
+          },
+          {
+            "customer_id": "c3",
+            "region": "Qu\u00e9bec"
+          }
+        ],
+        "orders": [
+          {
+            "order_id": "a",
+            "customer_id": "\u7532",
+            "status": "shipped"
+          },
+          {
+            "order_id": "b",
+            "customer_id": "c2",
+            "status": "queued"
+          },
+          {
+            "order_id": "c",
+            "customer_id": "c3",
+            "status": "shipped"
+          }
+        ],
+        "lines": [
+          {
+            "line_id": "6",
+            "order_id": "b",
+            "quantity": -10
+          },
+          {
+            "line_id": "5",
+            "order_id": "c",
+            "quantity": 9
+          },
+          {
+            "line_id": "4",
+            "order_id": "b",
+            "quantity": -11
+          },
+          {
+            "line_id": "3",
+            "order_id": "c",
+            "quantity": 45
+          },
+          {
+            "line_id": "2",
+            "order_id": "a",
+            "quantity": -3
+          },
+          {
+            "line_id": "1",
+            "order_id": "b",
+            "quantity": 9000
+          },
+          {
+            "line_id": "0",
+            "order_id": "a",
+            "quantity": 100
+          }
+        ]
+      },
+      "independentlyAuthoredSqlExpected": {
+        "groups": [
+          {
+            "key": {
+              "customers_region": "Osaka",
+              "orders_status": "queued"
+            },
+            "metrics": {
+              "units": 8990,
+              "entries": 2,
+              "smallest": -10,
+              "largest": 9000
+            }
+          },
+          {
+            "key": {
+              "customers_region": "Qu\u00e9bec",
+              "orders_status": "shipped"
+            },
+            "metrics": {
+              "units": 151,
+              "entries": 4,
+              "smallest": -3,
+              "largest": 100
+            }
+          }
+        ],
+        "errors": [],
+        "matchedRows": 6,
+        "filteredRows": 1
+      },
+      "actualJavaClientReceipt": {
+        "inputSha256": "5f5f1844b7dafeb9c843ad61ec7040f908328d8900a3ca64b9dfbddf5331eaa4",
+        "programDigest": "896ae4dad6fdb0abfd87fe538632834f21866fc32c2ea2212136353c361045e6",
+        "result": {
+          "filteredRows": 1,
+          "groups": [
+            {
+              "metrics": {
+                "largest": 9000,
+                "entries": 2,
+                "smallest": -10,
+                "units": 8990
+              },
+              "key": {
+                "customers_region": "Osaka",
+                "orders_status": "queued"
+              }
+            },
+            {
+              "metrics": {
+                "largest": 100,
+                "entries": 4,
+                "smallest": -3,
+                "units": 151
+              },
+              "key": {
+                "customers_region": "Qu\u00e9bec",
+                "orders_status": "shipped"
+              }
+            }
+          ],
+          "matchedRows": 6,
+          "errors": []
+        },
+        "requestId": "report-job-001",
+        "state": "completed"
+      }
+    },
+    {
+      "input": {
+        "customers": [
+          {
+            "customer_id": "\u7532",
+            "region": "Qu\u00e9bec"
+          },
+          {
+            "customer_id": "c2",
+            "region": "Osaka"
+          },
+          {
+            "customer_id": "c3",
+            "region": "Qu\u00e9bec"
+          }
+        ],
+        "orders": [
+          {
+            "order_id": "a",
+            "customer_id": "\u7532",
+            "status": "shipped"
+          },
+          {
+            "order_id": "b",
+            "customer_id": "c2",
+            "status": "queued"
+          },
+          {
+            "order_id": "c",
+            "customer_id": "c3",
+            "status": "shipped"
+          }
+        ],
+        "lines": []
+      },
+      "independentlyAuthoredSqlExpected": {
+        "groups": [],
+        "errors": [],
+        "matchedRows": 0,
+        "filteredRows": 0
+      },
+      "actualJavaClientReceipt": {
+        "inputSha256": "9f7adca2244238bc84c1f62a1055227a5baa3cf6d4f5a41bbed82d6bd766b49a",
+        "programDigest": "896ae4dad6fdb0abfd87fe538632834f21866fc32c2ea2212136353c361045e6",
+        "result": {
+          "filteredRows": 0,
+          "groups": [],
+          "matchedRows": 0,
+          "errors": []
+        },
+        "requestId": "report-job-002",
+        "state": "completed"
+      }
+    },
+    {
+      "input": {
+        "customers": [
+          {
+            "customer_id": "\u7532",
+            "region": "Qu\u00e9bec"
+          },
+          {
+            "customer_id": "c2",
+            "region": "Osaka"
+          },
+          {
+            "customer_id": "c3",
+            "region": "Qu\u00e9bec"
+          }
+        ],
+        "orders": [
+          {
+            "order_id": "a",
+            "customer_id": "\u7532",
+            "status": "shipped"
+          },
+          {
+            "order_id": "b",
+            "customer_id": "c2",
+            "status": "queued"
+          },
+          {
+            "order_id": "c",
+            "customer_id": "c3",
+            "status": "shipped"
+          }
+        ],
+        "lines": [
+          {
+            "line_id": "0",
+            "order_id": "a",
+            "quantity": 100
+          },
+          {
+            "line_id": "1",
+            "order_id": "b",
+            "quantity": 9000
+          },
+          {
+            "line_id": "2",
+            "order_id": "a",
+            "quantity": -3
+          },
+          {
+            "line_id": "3",
+            "order_id": "c",
+            "quantity": 45
+          },
+          {
+            "line_id": "4",
+            "order_id": "b",
+            "quantity": -11
+          },
+          {
+            "line_id": "5",
+            "order_id": "c",
+            "quantity": 9
+          },
+          {
+            "line_id": "6",
+            "order_id": "b",
+            "quantity": -10
+          },
+          {
+            "line_id": "bad",
+            "order_id": "missing",
+            "quantity": 3
+          }
+        ]
+      },
+      "independentlyAuthoredSqlExpected": {
+        "groups": [
+          {
+            "key": {
+              "customers_region": "Qu\u00e9bec",
+              "orders_status": "shipped"
+            },
+            "metrics": {
+              "units": 151,
+              "entries": 4,
+              "smallest": -3,
+              "largest": 100
+            }
+          },
+          {
+            "key": {
+              "customers_region": "Osaka",
+              "orders_status": "queued"
+            },
+            "metrics": {
+              "units": 8990,
+              "entries": 2,
+              "smallest": -10,
+              "largest": 9000
+            }
+          }
+        ],
+        "errors": [
+          {
+            "rootKey": "bad",
+            "problem": {
+              "code": "missing-reference",
+              "entity": "lines",
+              "field": "order_id",
+              "value": "missing"
+            }
+          }
+        ],
+        "matchedRows": 6,
+        "filteredRows": 1
+      },
+      "actualJavaClientReceipt": {
+        "inputSha256": "97e8ac8429f39bfe319bbbf62515d2c52756fba5c079299e8caf84ea0d413ec2",
+        "programDigest": "896ae4dad6fdb0abfd87fe538632834f21866fc32c2ea2212136353c361045e6",
+        "result": {
+          "filteredRows": 1,
+          "groups": [
+            {
+              "metrics": {
+                "largest": 100,
+                "entries": 4,
+                "smallest": -3,
+                "units": 151
+              },
+              "key": {
+                "customers_region": "Qu\u00e9bec",
+                "orders_status": "shipped"
+              }
+            },
+            {
+              "metrics": {
+                "largest": 9000,
+                "entries": 2,
+                "smallest": -10,
+                "units": 8990
+              },
+              "key": {
+                "customers_region": "Osaka",
+                "orders_status": "queued"
+              }
+            }
+          ],
+          "matchedRows": 6,
+          "errors": [
+            {
+              "problem": {
+                "code": "missing-reference",
+                "field": "order_id",
+                "value": "missing",
+                "entity": "lines"
+              },
+              "rootKey": "bad"
+            }
+          ]
+        },
+        "requestId": "report-job-003",
+        "state": "completed"
+      }
+    }
+  ],
+  "actualJavaClientPythonServiceHttpExecution": true,
+  "actualExactProgramIdentityMismatchRejected": true,
+  "actualCleartextNonlocalEndpointRejected": true,
+  "actualIdempotentSameJobReceipt": true,
+  "actualConflictingJobInputRejected": true,
+  "actualPersistentReceiptAfterServerRestart": true,
+  "androidDeviceExecuted": false,
+  "externalEffectsAuthorized": false
+}

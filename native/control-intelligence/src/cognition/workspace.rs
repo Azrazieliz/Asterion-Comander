@@ -14,6 +14,7 @@ mod social_act;
 mod visual_topology;
 mod visual_chart;
 mod visual_line_series;
+mod visual_scene_dialogue;
 mod event_comparison;
 mod adaptation;
 mod context_model;
@@ -192,10 +193,10 @@ fn owner_statement_sources(s:&Interaction)->Vec<String>{
     // The source of the accepted turn is first; selecting a referent does
     // not make the selector a new, independently sufficient assertion.
     let clarified=&s.meaning["clarifiedBy"];
-    let earlier=reference_sources(clarified).chain(clarified["source"].as_str())
-        .filter(|id|!id.is_empty()&&*id!=s.source)
-        .collect::<BTreeSet<_>>();
-    std::iter::once(s.source.clone()).chain(earlier.into_iter().map(str::to_owned)).collect()
+    let mut earlier=reference_sources(clarified).chain(clarified["source"].as_str())
+        .filter(|id|!id.is_empty()&&*id!=s.source).map(str::to_owned).collect::<BTreeSet<_>>();
+    earlier.extend(dialogue::grounded_reference_sources(s).into_iter().filter(|v|!v.is_empty()&&v!=&s.source));
+    std::iter::once(s.source.clone()).chain(earlier).collect()
 }
 fn owner_statement_id(source:&str,atom:&Atom)->Result<String,String>{
     digest("control.utterance.fact",&json!({"source":source,"atom":atom}))
@@ -219,8 +220,9 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     // values. Retain only independently surviving source-backed knowledge.
     if compound::active(s)||s.meaning["act"]=="compound-comprehension"||s.meaning["composition"]=="acquired-compound-goal/1"{s.compound=Value::Null;s.meaning=Value::Null;}
     s.pending=None;s.interpretations=Value::Null;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.experiences.clear();
-    let retained_project_records=["nativeComputationSkillCatalog","originalConstructionProjectCatalog","lastOriginalSourceProgram","originalConstructionAcquisition"].iter().filter_map(|&key|s.discourse.get(key).cloned().map(|value|(key,value))).collect::<Vec<_>>();
-    s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;if !s.discourse.is_object(){s.discourse=json!({});}for(key,value)in retained_project_records{s.discourse[key]=value;}semantic_choice::clear(s);joint_meaning::clear(s);open_dialogue::clear(s);product_dialogue::clear(s);objective_understanding::clear(s);integration_dialogue::clear(s);s.integration_catalog=Value::Null;s.objective_parent=None;
+    let history=dialogue::surviving_history(s,&removed);
+    let retained_project_records=["registeredNativeSkillContinuations","nativeComputationSkillCatalog","originalConstructionProjectCatalog","lastOriginalSourceProgram","originalConstructionAcquisition"].iter().filter_map(|&key|s.discourse.get(key).cloned().map(|value|(key,value))).collect::<Vec<_>>();
+    s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;if !s.discourse.is_object(){s.discourse=json!({});}for(key,value)in retained_project_records{s.discourse[key]=value;}if history.as_array().is_some_and(|v|!v.is_empty()){s.discourse["groundedDiscourseHistory"]=history;}semantic_choice::clear(s);joint_meaning::clear(s);open_dialogue::clear(s);product_dialogue::clear(s);objective_understanding::clear(s);integration_dialogue::clear(s);s.integration_catalog=Value::Null;s.objective_parent=None;
     original_construction::retract(s,&removed);
     native_skill_dialogue::retract(s,&removed);
     if s.discourse["lastOriginalConstruction"]["sourceRoot"].as_str().is_some_and(|root|removed.contains(root)){
@@ -889,6 +891,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&visual_line_series::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_chart::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_topology::answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&visual_scene_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&matches!(s.language.as_str(),"en"|"auto"){
                 if let Some((premises,hypothesis))=super::compositional_entailment::surface(&s.text){
                     let receipt=super::compositional_entailment::execute(&json!({"premises":premises,"hypothesis":hypothesis,"grant":grant}),cancel)?;
@@ -907,7 +910,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&objective_understanding::choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&semantic_choice::choose(s,grant)?{return Ok(());}
             if s.pending.is_none()&&open_dialogue::choose(s)?{return Ok(());}
-            if s.pending.is_none()&&open_dialogue::relative_query_first(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&open_dialogue::structural_priority(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&open_dialogue::rule_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&open_dialogue::elliptical_query(s)?{return Ok(());}
             // A source-derived open predicate must not enter the older
@@ -1367,6 +1370,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             experience(s,"semantic.interpret",1,None,Value::Null);
             if s.meaning["act"]=="provide-goal-input"{goal_input::interpret_meaning(s,grant)?;return Ok(());}
             goal_input::clear(s);
+            dialogue::annotate_history(s);
             let act=s.meaning["act"].as_str().unwrap_or("");
             match act{
                 "assert"=>{
@@ -1634,6 +1638,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                     // An explicit owner reading can identify the exact missing
                     // observation for separate review, never authorize fetching.
                     finish_unanswered_context(s)?;
+                }else if let Some(reply)=open_dialogue::scope_reply(s,grant,cancel)?{s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if let Some(reply)=open_dialogue::reply(s){s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if s.meaning["composition"]==SOURCE_REFERENCE{
                     // The query was independently verified under a written
@@ -2065,7 +2070,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if let Some(candidate)=s.discourse.get("originalConstructionAcquisition"){body.entry("originalConstructionAcquisition").or_insert_with(||candidate.clone());}
         // Ordinary conversation must never erase the owned project or its
         // separately acquired source history when the immediate focus changes.
-        for field in ["originalConstructionProjectCatalog","lastOriginalSourceProgram","lastIntegrationObservation","pendingIntegrationIntent","lastIntegrationSkillRun","lastEvidenceObservationKind","nativeComputationSkillCatalog"]{if let Some(candidate)=s.discourse.get(field){body.entry(field).or_insert_with(||candidate.clone());}}
+        for field in ["originalConstructionProjectCatalog","lastOriginalSourceProgram","lastIntegrationObservation","pendingIntegrationIntent","lastIntegrationSkillRun","lastEvidenceObservationKind","nativeComputationSkillCatalog","registeredNativeSkillContinuations","lastHypothetical"]{if let Some(candidate)=s.discourse.get(field){body.entry(field).or_insert_with(||candidate.clone());}}
         if let Some(confirmed)=s.discourse.get("confirmedContextualReferences"){
             body.entry("confirmedContextualReferences").or_insert_with(||confirmed.clone());
         }
@@ -2079,6 +2084,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 matches!(s.answers["status"].as_str(),Some("supported"|"refuted"))));
         }
     }
+    dialogue::retain_history(&s,&mut discourse);
     let mut teaching_offer=Value::Null;
     let mut correction_offer=Value::Null;
     if let Some(example)=context_learning_example(&s){

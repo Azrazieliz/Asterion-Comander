@@ -1,0 +1,68 @@
+{
+  "originalFitRows": 5300,
+  "originalSelectionRows": 1472,
+  "originalFitDescriptorSourceSha256": "3bad473e404615801c9d08ba3b4b575f9c622b4e07ed5a2ebe7110b06fbbb705",
+  "originalSelectionDescriptorSourceSha256": "0d2fba89b9cc0e1b1a28e6a7f83c04172b0e5e9ebc3ce7e7ef44c3b0ee8f9639",
+  "nativeModelDigest": "fa6b268f2aa6b62afe453cf1e1b85e4b4bbcb355237ae91e9aad0bda0892c647",
+  "nativeRuntimeParity": {
+    "actualOriginalRows": 791,
+    "actualRuntimeTop1": 257,
+    "actualRuntimeTop5": 557,
+    "actualScoreBitsMatched": 31640,
+    "allScoreBits": 31640,
+    "candidateActivated": false,
+    "externalModel": false,
+    "nativeModelDigest": "fa6b268f2aa6b62afe453cf1e1b85e4b4bbcb355237ae91e9aad0bda0892c647",
+    "originalFittedModelFileSha256": "30ac3d17a84fcd8559f998b1e3b6e80b79c3e26d38337edb79d969b487b90c0d",
+    "runtimeRowsSha256": "d82b5eaad8b82629f97e0a8538c6da6982349574e71c4f067f5c207095ddc105",
+    "schema": "asterion.control.native-supervised-visual-runtime-parity/1"
+  },
+  "independentCropHeldAssessment": {
+    "actualHeldRows": 791,
+    "actualNativeAssessment": true,
+    "candidateActivated": false,
+    "externalModel": false,
+    "fitHeldGroupsDisjoint": true,
+    "generalVisualQualified": false,
+    "heldParametersUpdated": false,
+    "metrics": {
+      "meanCrossEntropy": 2.686308659801084,
+      "native": {
+        "macroTop1": 0.324905462184874,
+        "representedClasses": 40,
+        "rows": 791,
+        "top1": 257,
+        "top5": 557
+      },
+      "originalBaseline": {
+        "macroTop1": 0.1884348739495798,
+        "representedClasses": 40,
+        "rows": 791,
+        "top1": 148,
+        "top5": 415
+      }
+    },
+    "modelSha256": "30ac3d17a84fcd8559f998b1e3b6e80b79c3e26d38337edb79d969b487b90c0d",
+    "objectDetectionEstablished": false,
+    "originalHeldPackedSha256": "e212021df475cebc905d3d47ab00dbc023b14566fd3ec9e80444aaba953457ba",
+    "schema": "asterion.control.native-supervised-visual-assessment/1"
+  },
+  "previousAutomaticFullSceneAssessment": {
+    "baselineEndpointTop1": 3,
+    "baselineTop256": 2,
+    "baselineTop512": 2,
+    "baselineTop64": 2,
+    "jointTop256": 2,
+    "jointTop512": 3,
+    "jointTop64": 0,
+    "metricEndpointTop1": 1,
+    "metricEndpointTop3": 9,
+    "metricSeparateTop256": 0,
+    "metricSeparateTop512": 1,
+    "metricSeparateTop64": 0,
+    "pairLocalized": 38
+  },
+  "source": "Open Images v7, original CC BY photographs with verified region annotations; native learned model trained from owned original descriptors. This is an independently assessed hypothesis model, not an asserted object detector or automatically promoted general visual authority.",
+  "externalModel": false,
+  "candidateActivated": false
+}

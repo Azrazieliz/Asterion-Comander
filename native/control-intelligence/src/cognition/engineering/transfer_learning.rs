@@ -22,13 +22,13 @@ struct Rule { schema:String, before:Pattern, after:Pattern, hole_count:usize, ro
     source_roots:BTreeSet<String>, program_digests:BTreeSet<String>, support:Vec<Value>, context_levels:usize }
 #[derive(Clone)]
 struct Witness { root:String, before:Value, after:Value, cases:Vec<Value>, paths:Vec<String> }
-struct Budget { steps:u64, primitive:u64, memory:u64, consumed:u64, native_work:u64 }
+pub(super) struct Budget { steps:u64, primitive:u64, memory:u64, consumed:u64, native_work:u64 }
 impl Budget {
- fn new(q:&Value)->Result<Self,String>{let x=&q["grant"];let steps=x["steps"].as_u64().unwrap_or(100000);let primitive=x["primitiveWork"].as_u64().unwrap_or(10000000);let memory=x["memoryBytes"].as_u64().unwrap_or(64<<20);
+ pub(super) fn new(q:&Value)->Result<Self,String>{let x=&q["grant"];let steps=x["steps"].as_u64().unwrap_or(100000);let primitive=x["primitiveWork"].as_u64().unwrap_or(10000000);let memory=x["memoryBytes"].as_u64().unwrap_or(64<<20);
   if steps==0||primitive==0||memory==0{return Err("E_RESOURCE: positive transfer grants required".into());}Ok(Self{steps,primitive,memory,consumed:0,native_work:0})}
- fn memory(&self,v:&Value)->Result<(),String>{if resident_bytes(v)?.saturating_mul(2)>self.memory{return Err("E_RESOURCE: transfer evidence exceeds memory grant".into());}Ok(())}
- fn spend(&mut self,step:u64,native:u64)->Result<(),String>{if step>self.steps||native>self.primitive{return Err("E_RESOURCE: transfer execution exhausted grant".into());}self.steps-=step;self.primitive-=native;self.consumed=self.consumed.checked_add(step).ok_or("E_RESOURCE: transfer step counter")?;self.native_work=self.native_work.checked_add(native).ok_or("E_RESOURCE: transfer native counter")?;Ok(())}
- fn run(&mut self,program:&Value,input:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ pub(super) fn memory(&self,v:&Value)->Result<(),String>{if resident_bytes(v)?.saturating_mul(2)>self.memory{return Err("E_RESOURCE: transfer evidence exceeds memory grant".into());}Ok(())}
+ pub(super) fn spend(&mut self,step:u64,native:u64)->Result<(),String>{if step>self.steps||native>self.primitive{return Err("E_RESOURCE: transfer execution exhausted grant".into());}self.steps-=step;self.primitive-=native;self.consumed=self.consumed.checked_add(step).ok_or("E_RESOURCE: transfer step counter")?;self.native_work=self.native_work.checked_add(native).ok_or("E_RESOURCE: transfer native counter")?;Ok(())}
+ pub(super) fn run(&mut self,program:&Value,input:&Value,cancel:&AtomicBool)->Result<Value,String>{
   if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native source transfer".into());}
   if self.steps==0||self.primitive==0{return Err("E_RESOURCE: transfer evaluation grant exhausted".into());}
   self.memory(&json!({"program":program,"input":input}))?;
@@ -38,9 +38,9 @@ impl Budget {
   self.spend(steps.max(1),native)?;
   match actual["state"].as_str(){Some("completed")=>Ok(json!({"output":actual["result"],"receipt":receipt})),Some("suspended")=>Err("E_RESOURCE: transfer evaluation needs a larger renewable work or memory grant".into()),_=>Err(format!("E_EXECUTION: native transfer evaluation blocked: {}",actual["blocker"]))}
  }
- fn receipt(&self)->Value{json!({"nativeSteps":self.consumed,"nativePrimitiveWork":self.native_work,"candidateExecutionAuthority":"pure owned native program; no ambient effects"})}
+ pub(super) fn receipt(&self)->Value{json!({"nativeSteps":self.consumed,"nativePrimitiveWork":self.native_work,"candidateExecutionAuthority":"pure owned native program; no ambient effects"})}
 }
-fn prefix(parent:&str,child:&str)->bool{parent==child||child.strip_prefix(parent).is_some_and(|p|p.starts_with('/'))}
+pub(super) fn prefix(parent:&str,child:&str)->bool{parent==child||child.strip_prefix(parent).is_some_and(|p|p.starts_with('/'))}
 fn shape(v:&Value)->String{if let Some(op)=v.get("op").and_then(Value::as_str){format!("expression:{op}")}else{analysis::scalar_type(v)}}
 fn changed_paths(a:&Value,b:&Value,path:&str,out:&mut Vec<String>){
  if a==b{return;}
@@ -101,12 +101,12 @@ fn verify_rule(rule:&Rule)->Result<(),String>{
  holes_of(&rule.before,&mut before,&mut a)?;holes_of(&rule.after,&mut after,&mut b)?;
  if before.len()!=rule.hole_count||before.keys().copied().ne(0..rule.hole_count)||after.iter().any(|(i,s)|before.get(i)!=Some(s))||a==0||b==0{return Err("E_EVIDENCE: invalid learned structural binding".into());}Ok(())
 }
-fn cases(value:&Value,roots:&mut BTreeSet<String>,inputs:&mut BTreeSet<String>)->Result<Vec<Value>,String>{
+pub(super) fn cases(value:&Value,roots:&mut BTreeSet<String>,inputs:&mut BTreeSet<String>)->Result<Vec<Value>,String>{
  let rows=value.as_array().filter(|a|a.len()>=2&&a.len()<=256).ok_or("E_EVIDENCE: distinct counterexample and preservation cases required")?;
  for row in rows{let root=nonempty(row,"sourceRoot")?;if !roots.insert(root){return Err("E_PROVENANCE: duplicate or overlapping evidence source root".into());}if row.get("input").is_none()||row.get("expected").is_none(){return Err("E_EVIDENCE: explicit input and independently authored expected output required".into());}
   if !inputs.insert(digest("control.engineering.transfer.input",&row["input"])?) {return Err("E_PROVENANCE: repeated input within evidence partitions".into());}}
  Ok(rows.clone())}
-fn evaluate_pair(before:&Value,after:&Value,rows:&[Value],budget:&mut Budget,cancel:&AtomicBool)->Result<(Vec<Value>,bool),String>{
+pub(super) fn evaluate_pair(before:&Value,after:&Value,rows:&[Value],budget:&mut Budget,cancel:&AtomicBool)->Result<(Vec<Value>,bool),String>{
  let mut actuals=Vec::new();let(mut failure,mut preservation,mut all)=(false,false,true);
  for row in rows{let left=budget.run(before,&row["input"],cancel)?;let right=budget.run(after,&row["input"],cancel)?;
   let original=left["output"]==row["expected"];let changed=right["output"]==row["expected"];failure|=!original;preservation|=original;all&=changed;
@@ -176,4 +176,37 @@ pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  if admitted.len()!=1{return Ok(json!({"state":if admitted.is_empty(){"no-transfer-candidate-qualified"}else{"ambiguous-transfer-sites"},"structuralMatches":matched,"candidateSetDigest":candidate_set_digest,"selection":inspected,"heldoutInspected":false,"receipt":budget.receipt(),"activationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}));}
  let (pin,path,candidate)=admitted.pop().unwrap();let (heldout,passed)=evaluate_pair(program,&candidate,&evaluation,&mut budget,cancel)?;
  Ok(json!({"state":if passed{"source-transfer-candidate-heldout-verified"}else{"heldout-transfer-rejected"},"structuralMatches":matched,"candidateSetDigest":candidate_set_digest,"candidateSetFrozenBeforeSelection":true,"candidateFrozenBeforeHeldout":true,"ruleDigest":sealed["digest"],"targetSourceRoot":root,"originalProgramDigest":original_digest,"candidateProgramDigest":pin,"candidateProgram":candidate,"editedSourcePath":path,"selection":inspected,"actualHeldout":heldout,"heldoutPassed":passed,"receipt":budget.receipt(),"sourceIdentityAuthenticated":false,"independentGeneralizationQualified":false,"activationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"originalSnapshotModified":false}))
+}
+
+/// Shared label-free structural edit extraction for coordinated learned
+/// mechanisms. Both this and single-rule transfer use the same validated
+/// pattern binding and replacement instantiation machinery.
+pub(super) fn structural_edits(sealed:&Value,program:&Value,budget:&mut Budget,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+ if sealed["digest"]!=digest(DOMAIN,&sealed["body"])?{return Err("E_INTEGRITY: acquired source transformation identity changed".into());}
+ let rule:Rule=serde_json::from_value(sealed["body"].clone()).map_err(|e|format!("E_TYPE: acquired transfer rule: {e}"))?;verify_rule(&rule)?;
+ let (nodes,_)=analysis::inspect_nodes(program,None)?;let mut out=vec![];
+ for node in nodes{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native structural transfer extraction".into());}if node.operation!=rule.root_operation{continue;}budget.spend(1,0)?;
+  let Some(source)=program.pointer(&node.path)else{continue;};let mut bindings=BTreeMap::new();if !bind(&rule.before,source,&mut bindings){continue;}
+  let replacement=instantiate(&rule.after,&bindings)?;if replacement==*source{continue;}
+  out.push(json!({"path":node.path,"before":source,"after":replacement,"ruleDigest":sealed["digest"],"rootOperation":rule.root_operation}));
+ }
+ Ok(out)
+}
+/// Unqualified structural component of a more complex joint mechanism. This
+/// is deliberately NOT a sealed independent rule: only the enclosing joint
+/// cross-project evidence can authorize it as a candidate construction.
+pub(super) fn joint_pattern(before:&[Value],after:&[Value])->Result<Value,String>{
+ if before.len()<2||before.len()!=after.len(){return Err("E_EVIDENCE: distinct source component pairs required".into());}let op=nonempty(&before[0],"op")?;if before.iter().any(|v|v["op"]!=op){return Err("E_EVIDENCE: inconsistent original component operation".into());}
+ let mut holes=vec![];let a=pattern(&before.iter().collect::<Vec<_>>(),&mut holes,false,None)?;let b=pattern(&after.iter().collect::<Vec<_>>(),&mut holes,true,None)?;
+ if holes.is_empty()||a==b{return Err("E_EVIDENCE: jointly learned component has no transferable source variation".into());}
+ for (x,y) in before.iter().zip(after){let mut bindings=BTreeMap::new();if !bind(&a,x,&mut bindings)||instantiate(&b,&bindings)?!=*y{return Err("E_EVIDENCE: learned structural component does not reconstruct original observed replacement".into());}}
+ let body=json!({"schema":"asterion.control.joint-source-pattern/1","before":encode(&a)?,"after":encode(&b)?,"holeCount":holes.len(),"rootOperation":op});Ok(json!({"digest":digest("control.engineering.joint-source-pattern",&body)?,"body":body,"independentRuleQualified":false}))
+}
+pub(super) fn joint_edits(sealed:&Value,program:&Value,budget:&mut Budget,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+ let body=&sealed["body"];if body["schema"]!="asterion.control.joint-source-pattern/1"||sealed["digest"]!=digest("control.engineering.joint-source-pattern",body)?||sealed["independentRuleQualified"]!=false{return Err("E_INTEGRITY: unqualified joint source component".into());}
+ let a:Pattern=serde_json::from_value(body["before"].clone()).map_err(|e|format!("E_TYPE: joint source pattern {e}"))?;let b:Pattern=serde_json::from_value(body["after"].clone()).map_err(|e|format!("E_TYPE: joint source pattern {e}"))?;
+ let mut ah=BTreeMap::new();let mut bh=BTreeMap::new();let(mut ac,mut bc)=(0,0);holes_of(&a,&mut ah,&mut ac)?;holes_of(&b,&mut bh,&mut bc)?;
+ if ah.is_empty()||ah.len() as u64!=body["holeCount"].as_u64().unwrap_or(0)||ah.keys().copied().ne(0..ah.len())||bh.iter().any(|(i,s)|ah.get(i)!=Some(s))||ac==0||bc==0||a==b{return Err("E_EVIDENCE: invalid shared structural component".into());}
+ let op=nonempty(body,"rootOperation")?;let (nodes,_)=analysis::inspect_nodes(program,None)?;let mut result=vec![];
+ for node in nodes{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: joint source pattern extraction".into());}if node.operation!=op{continue;}budget.spend(1,0)?;let Some(source)=program.pointer(&node.path)else{continue;};let mut bindings=BTreeMap::new();if bind(&a,source,&mut bindings){let replacement=instantiate(&b,&bindings)?;if replacement!=*source{result.push(json!({"path":node.path,"before":source,"after":replacement,"componentDigest":sealed["digest"]}));}}}Ok(result)
 }

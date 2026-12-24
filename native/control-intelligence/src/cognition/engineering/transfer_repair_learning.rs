@@ -29,7 +29,7 @@ fn normalize_after(before:&Value,after:&Value)->Result<Value,String>{
  let Some((program,_))=super::repository_objective_repair::alpha_relinked_program(before,after)?else{return Err("E_UNSUPPORTED: acquired repair did not retain an exact correspondence of original reached callable declarations".into());};
  super::analysis::pure_closed(&program)?;Ok(program)
 }
-pub(super) fn learn(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub(super) fn source_examples(q:&Value,cancel:&AtomicBool)->Result<(Vec<Value>,Vec<Value>),String>{
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);if resident_bytes(q)?.saturating_mul(2)>memory{return Err("E_RESOURCE: native repair learning input exceeds memory grant".into());}
  let examples=q["examples"].as_array().filter(|v|v.len()>=2&&v.len()<=32).ok_or("E_EVIDENCE: at least two distinct original native repair experiences required")?;
  let mut source_evidence=vec![];let mut acquisition=vec![];let mut repository_roots=BTreeSet::new();
@@ -48,6 +48,10 @@ pub(super) fn learn(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   acquisition.push(json!({"sourceRoot":root,"beforeProgram":before["program"],"afterProgram":aligned,"cases":evidence}));
   source_evidence.push(json!({"sourceRoot":root,"originalRepositoryId":snapshot["repositoryId"],"originalSnapshotDigest":before["snapshotDigest"],"correctedSnapshotDigest":after["snapshotDigest"],"originalProgramDigest":before["programDigest"],"actualRelinkedCorrectedDigest":after["programDigest"],"normalizedCorrectedProgramDigest":digest("control.engineering.source",&aligned)?,"exactNativeRepairReceiptDigest":digest("control.engineering.repair-experience",&row["repairReceipt"])?,"sourceReplacements":patches,"nativeAuthoredSourceProposal":true,"originalSnapshotModified":false}));
  }
+ Ok((acquisition,source_evidence))
+}
+pub(super) fn learn(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ let (acquisition,source_evidence)=source_examples(q,cancel)?;
  let result=transfer_learning::learn(&json!({"examples":acquisition,"grant":q["grant"]}),cancel)?;
  Ok(json!({"schema":"asterion.control.native-repair-experience-learning/1","state":result["state"],"sourceRepairs":source_evidence,"actualTransferAcquisition":result,"rule":result["rule"],"repairAcquisitionDigest":digest("control.engineering.native-repair-acquisition",&json!({"sourceRepairs":source_evidence,"rule":result["rule"]}))?,"originalSnapshotModified":false,"activationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"sourceIdentityAuthenticated":false}))
 }

@@ -72,6 +72,7 @@ fn python_annotation(node:&Value,depth:usize)->Option<Value>{
     if let Some(name)=named(node){return match name{
         "str"=>Some(json!({"kind":"string"})),"bool"=>Some(json!({"kind":"boolean"})),
         "int"=>Some(json!({"kind":"integer"})),"float"=>Some(json!({"kind":"number"})),
+        "dict"|"Dict"=>Some(json!({"kind":"record","fields":{},"additional":true})),
         _=>None,
     };}
     if node["_type"]=="Constant"&&node.get("value").is_some_and(Value::is_null){return Some(json!({"kind":"null"}));}
@@ -88,6 +89,57 @@ fn python_annotation(node:&Value,depth:usize)->Option<Value>{
             _=>None,
         };
     }None
+}
+/// Extract original string-key accesses from lexical mapping parameters,
+/// keeping a *separate* witness projection. A bare dict annotation does not
+/// promise any key or value type. Access observations constrain only the
+/// prospective input generator, never admission of arbitrary original inputs.
+fn map_access_path(node:&Value,aliases:&std::collections::BTreeMap<String,Vec<String>>)->Option<Vec<String>>{
+    if node["_type"]=="Name"{return aliases.get(node["id"].as_str()?).cloned();}
+    let (parent,key)=if node["_type"]=="Subscript"&&node["slice"]["_type"]=="Constant"{
+        (&node["value"],node["slice"]["value"].as_str()?)
+    }else if node["_type"]=="Call"&&node["func"]["_type"]=="Attribute"&&node["func"]["attr"]=="get"&&node["args"][0]["_type"]=="Constant"{
+        (&node["func"]["value"],node["args"][0]["value"].as_str()?)
+    }else{return None;};
+    if key.is_empty(){return None;}let mut path=map_access_path(parent,aliases)?;path.push(key.into());Some(path)
+}
+fn map_accesses(node:&Value,aliases:&std::collections::BTreeMap<String,Vec<String>>,paths:&mut std::collections::BTreeSet<Vec<String>>,depth:usize){
+    if depth>64{return;}
+    if matches!(node["_type"].as_str(),Some("FunctionDef"|"AsyncFunctionDef"|"Lambda"|"ClassDef")){return;}
+    if let Some(path)=map_access_path(node,aliases){if path.len()>1{paths.insert(path);}}
+    match node{Value::Array(v)=>for n in v{map_accesses(n,aliases,paths,depth+1)},Value::Object(v)=>for n in v.values(){map_accesses(n,aliases,paths,depth+1)},_=>{}}
+}
+fn add_map_witness(shape:&mut Value,path:&[String]){
+    if path.is_empty(){return;}
+    if shape["kind"]=="any"{*shape=json!({"kind":"record","fields":{},"additional":true});}
+    if shape["kind"]!="record"{return;}
+    let Some(fields)=shape["fields"].as_object_mut()else{return;};
+    if path.len()==1{fields.entry(path[0].clone()).or_insert_with(||json!({"kind":"any"}));}
+    else{let child=fields.entry(path[0].clone()).or_insert_with(||json!({"kind":"record","fields":{},"additional":true}));add_map_witness(child,&path[1..]);}
+}
+fn map_witness_projection(definition:&Value,projection:&Value)->Option<(Value,Value)>{
+    let fields=projection["shape"]["fields"].as_object()?;let mut aliases=std::collections::BTreeMap::new();let mut paths=std::collections::BTreeSet::new();
+    for(name,shape)in fields{if shape["kind"]=="record"&&shape["additional"]==true{aliases.insert(name.clone(),vec![name.clone()]);}}
+    if aliases.is_empty(){return None;}
+    for statement in definition["body"].as_array()?{
+        map_accesses(statement,&aliases,&mut paths,0);
+        // Only direct sequential single-name aliases are propagated; we
+        // never guess bindings across branch, loop or nested lexical scope.
+        if statement["_type"]=="Assign"&&statement["targets"].as_array().is_some_and(|v|v.len()==1)&&statement["targets"][0]["_type"]=="Name"{
+            if let Some(name)=statement["targets"][0]["id"].as_str(){
+                let path=map_access_path(&statement["value"],&aliases);
+                aliases.remove(name);if let Some(path)=path{aliases.insert(name.into(),path);}
+            }
+        }
+    }
+    if paths.is_empty(){return None;}let mut witness=projection.clone();
+    for path in &paths{add_map_witness(&mut witness["shape"],path);}
+    validate(&witness).ok()?;Some((witness,json!(paths)))
+}
+/// Prefer the original source-access witness shape only where available.
+/// The nominal declared value shape remains the general runtime boundary.
+pub(super) fn python_witness_projection(signature:&Value)->Value{
+    signature.get("sourceAccessWitnessProjection").filter(|p|validate(p).is_ok()).unwrap_or(&signature["inputProjection"]).clone()
 }
 /// Exact AST declaration metadata used by both compact discovery and the
 /// independently linked executable input boundary. A candidate is admitted
@@ -111,7 +163,12 @@ pub(crate) fn python_declared_signature(definition:&Value)->Option<Value>{
     let projection=json!({"schema":"asterion.control.source-input-projection/1","sourceLanguage":"python","shape":{"kind":"record","fields":fields,"additional":false}});
     validate(&projection).ok()?;
     let returns=python_annotation(&definition["returns"],0).map(|shape|json!({"shape":shape,"annotation":definition["returns"]}));
-    Some(json!({"schema":"asterion.control.python-declared-value-signature/1","parameters":parameters,"inputProjection":projection,"returnProjection":returns,"annotationAuthority":"original source declaration, not runtime type enforcement or a proof of behavior"}))
+    let mut signature=json!({"schema":"asterion.control.python-declared-value-signature/1","parameters":parameters,"inputProjection":projection,"returnProjection":returns,"annotationAuthority":"original source declaration, not runtime type enforcement or a proof of behavior"});
+    if let Some((witness,paths))=map_witness_projection(definition,&signature["inputProjection"]){
+        signature["sourceAccessWitnessProjection"]=witness;signature["sourceObservedStringKeyAccessPaths"]=paths;
+        signature["sourceAccessWitnessAuthority"]=json!("original static string-key reads; prospective structural samples only, no guaranteed original data field or inferred runtime contract");
+    }
+    Some(signature)
 }
 
 pub(crate) fn rust(profile:&Value)->Result<Value,String>{

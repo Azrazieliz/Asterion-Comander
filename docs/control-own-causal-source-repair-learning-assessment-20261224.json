@@ -1,0 +1,326 @@
+{
+  "capability": "Learn two causally distinguishable reusable source repair mechanisms from Control\u2019s own earlier multi-file source repairs, then coordinate transfer to unseen source objective",
+  "verification": "Actual shared build6 native control-kernel; prior native repaired Java source and independent JVM evidence; actual novel transferred candidate separately compiled",
+  "actualAcquisitionState": "candidate-causal-rule-bundle-acquired",
+  "actualOwnSourceReceipts": [
+    {
+      "actualRelinkedCorrectedDigest": "83f9660d5836cdbbd38b818c8fe0b670cb7ba17344b21e6ca55fd4bbfa6efcae",
+      "correctedSnapshotDigest": "49fb7aab41d758be208438d41c8bced127ed91db110a41a4f51bfb0b542dfa79",
+      "exactNativeRepairReceiptDigest": "2250c0c5ec83a148be492dc9f923a3644f2cde7e1a360cd80ae0e881d7ad766d",
+      "nativeAuthoredSourceProposal": true,
+      "normalizedCorrectedProgramDigest": "83f9660d5836cdbbd38b818c8fe0b670cb7ba17344b21e6ca55fd4bbfa6efcae",
+      "originalProgramDigest": "00a2cbe59e2c9fa0ef6b1588ecae10bf324ba957c845ba4c0744125a27e20e8f",
+      "originalRepositoryId": "fixture/independent-multifile-workflow",
+      "originalSnapshotDigest": "a0705309d1b4f830bf0e6bab69bb701e1db1afe5ca977f08f3268b05751b41e0",
+      "originalSnapshotModified": false,
+      "sourceReplacements": [
+        {
+          "afterSha256": "03911ded55a0471145ad1da71cf37c452682b6330a116c4fe0b5264d7d88d697",
+          "beforeSha256": "bfc9e73d1be6a200b80075bf26b2a1824b696264ee9dc51bc10ed38bb56d3b5b",
+          "path": "pkg/Lower.java"
+        },
+        {
+          "afterSha256": "a069497b55c95e843f36bd624a8e6575280034910a732ddfc2ee44d26c3df702",
+          "beforeSha256": "194fd9603fa0461ddc5499c93e2fe288634a821dc9c04f25912f018d2af05866",
+          "path": "pkg/Upper.java"
+        }
+      ],
+      "sourceRoot": "own-native-coordinated-repair:pkg"
+    },
+    {
+      "actualRelinkedCorrectedDigest": "f5b861e0323c2af367a26839c96d98ce22f926c9cb49c57497a4dcc4b74a5c6a",
+      "correctedSnapshotDigest": "6313f86dd3e7a257fc297c142d7a51b75b4e56178e9249d2fc273fb75c11ade2",
+      "exactNativeRepairReceiptDigest": "1b2fcd935a24263a376751928baa3e7424dae45b467686c54c408c2e4942e2fa",
+      "nativeAuthoredSourceProposal": true,
+      "normalizedCorrectedProgramDigest": "f5b861e0323c2af367a26839c96d98ce22f926c9cb49c57497a4dcc4b74a5c6a",
+      "originalProgramDigest": "eae154a5796890946ddf580897011dbecf9b0c2bee424a93ab1773b477e9225f",
+      "originalRepositoryId": "fixture/independent-rating-workflow",
+      "originalSnapshotDigest": "88cb486b42027bfd3f859136c26d13616829b29717a4012c2296d5bd940785cc",
+      "originalSnapshotModified": false,
+      "sourceReplacements": [
+        {
+          "afterSha256": "9655c8a954ef947952f7ef3e945ed458fc82d54e8313135c8e47ad0da1739d95",
+          "beforeSha256": "08754d8504df3200cb23840bc7d9d1304dcb3ead8483b695cd461a7f3be59898",
+          "path": "rating/Minimum.java"
+        },
+        {
+          "afterSha256": "7bd0eafb2a0d28ca28b9f1e617d32a65a2640d2bb0e88d3c45679c0227d43bd6",
+          "beforeSha256": "abede9ca6e000777759e5747b9e18cdd9b8778b0dd71376d235930fa9e524217",
+          "path": "rating/Maximum.java"
+        }
+      ],
+      "sourceRoot": "own-native-coordinated-repair:rating"
+    }
+  ],
+  "actualOwnRepairJvmComparisons": [
+    {
+      "repository": "pkg",
+      "actualJvm": {
+        "baseline": [
+          "false:false:true",
+          "true:true:true",
+          "true:true:true",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:true",
+          "true:true:true",
+          "true:true:true",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false"
+        ],
+        "repaired": [
+          "true:true:true",
+          "true:true:true",
+          "true:true:true",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "true:true:true",
+          "true:true:true",
+          "true:true:true",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false"
+        ]
+      },
+      "cases": 17
+    },
+    {
+      "repository": "rating",
+      "actualJvm": {
+        "baseline": [
+          "false:false:true",
+          "true:true:true",
+          "true:true:true",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:true",
+          "true:true:true",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false"
+        ],
+        "repaired": [
+          "true:true:true",
+          "true:true:true",
+          "true:true:true",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "true:true:true",
+          "true:true:true",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false",
+          "false:false:false"
+        ]
+      },
+      "cases": 20
+    }
+  ],
+  "actualInterventions": [
+    {
+      "sourceRoot": "own-native-coordinated-repair:pkg",
+      "groups": [
+        {
+          "path": "/functions/java_48310986fbd60c4616aeb1a8e38c722626b6ebcb1d8f54d84b09cc677f9ca0d2/body",
+          "group": "20a145bb3cb061128a56fc445dc78c845ae45fe56726972a10b5c689d7ea94fe",
+          "necessaryAndSufficientDefects": 1,
+          "observedCaseClassificationCounts": {
+            "different-mechanism": 1,
+            "preserved": 15,
+            "necessary-and-sufficient": 1
+          }
+        },
+        {
+          "path": "/functions/java_35d45473ac8b7f4474223081b3a24d9e336c33ac925c43106df717ffb11b8302/body",
+          "group": "f3263e937a79d18554b49f368148788674b68b9474c48cdd179a5020d0965c14",
+          "necessaryAndSufficientDefects": 1,
+          "observedCaseClassificationCounts": {
+            "necessary-and-sufficient": 1,
+            "preserved": 15,
+            "different-mechanism": 1
+          }
+        }
+      ]
+    },
+    {
+      "sourceRoot": "own-native-coordinated-repair:rating",
+      "groups": [
+        {
+          "path": "/functions/java_c889dc8d84b795314bee44c977fc724a6162a85b6dd2187cdd5f26dbb026214d/body",
+          "group": "20a145bb3cb061128a56fc445dc78c845ae45fe56726972a10b5c689d7ea94fe",
+          "necessaryAndSufficientDefects": 1,
+          "observedCaseClassificationCounts": {
+            "necessary-and-sufficient": 1,
+            "preserved": 18,
+            "different-mechanism": 1
+          }
+        },
+        {
+          "path": "/functions/java_fab75d268b7da52c36eab97954c27a604696ac10444a31da2b5f273d9bd2bbd0/body",
+          "group": "f3263e937a79d18554b49f368148788674b68b9474c48cdd179a5020d0965c14",
+          "necessaryAndSufficientDefects": 1,
+          "observedCaseClassificationCounts": {
+            "different-mechanism": 1,
+            "preserved": 18,
+            "necessary-and-sufficient": 1
+          }
+        }
+      ]
+    }
+  ],
+  "actualCausalAcquisitionReceipt": {
+    "candidateExecutionAuthority": "pure owned native program; no ambient effects",
+    "nativePrimitiveWork": 25020,
+    "nativeSteps": 6452
+  },
+  "bundleDigest": "eb47907f9e179c35b7449b0dd1c0cea65ce4b15de963d1a68c78b01075151200",
+  "selectedRules": [
+    "c6d379cc33ecde15f76725a22da23c5322613ede2b18cf2310451eb1623a6242",
+    "fd64b8b9006f3df5fe4dde65f26407c631de7a92f90ea8ee08add3ac8d4114e1"
+  ],
+  "actualTargetComparatorReceipt": {
+    "actuallyCompared": 40,
+    "blockedInputs": [],
+    "generatedUniqueInputs": 40,
+    "nativePrimitiveWork": 7630,
+    "nativeSteps": 1596,
+    "notEvaluatedDueToProbeGrant": 0
+  },
+  "actualTargetState": "learned-repository-transfer-source-proposed",
+  "actualExactTargetSourceChanges": [
+    {
+      "afterSha256": "941c8bf3d88f48c99fa67e7f7f7b7e986713b17ceb7a12fa668d92474cf0f223",
+      "beforeSha256": "860cf57f57c1b0b4a69e766750c241cfd0054e4c9d5735bada521e4011277070",
+      "path": "inventory/Available.java",
+      "replacementSource": "package inventory; public class Available {public static boolean allowed(int quantity) {return quantity >= 4;}}\n"
+    },
+    {
+      "afterSha256": "6c4e69e4b7a683929a30391ff0efe40423032de474f4bb1fb3ca535d9c22a7da",
+      "beforeSha256": "fe262263e6edc11c0c5ccb5604d538ae6de3a4175f02df15732638f2d4203b18",
+      "path": "inventory/Capacity.java",
+      "replacementSource": "package inventory; public class Capacity {public static boolean allowed(int quantity) {return quantity <= 17;}}\n"
+    }
+  ],
+  "actualTargetSourceReproductionPassed": true,
+  "actualTargetJvmComparison": {
+    "baseline": [
+      "below:eligible",
+      "above:eligible",
+      "eligible:eligible",
+      "eligible:eligible",
+      "eligible:eligible",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "above:above",
+      "above:above",
+      "above:above",
+      "above:above",
+      "above:above",
+      "below:eligible",
+      "above:eligible",
+      "eligible:eligible",
+      "eligible:eligible",
+      "eligible:eligible",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "above:above",
+      "above:above",
+      "above:above",
+      "above:above",
+      "above:above"
+    ],
+    "repaired": [
+      "eligible:eligible",
+      "eligible:eligible",
+      "eligible:eligible",
+      "eligible:eligible",
+      "eligible:eligible",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "above:above",
+      "above:above",
+      "above:above",
+      "above:above",
+      "above:above",
+      "eligible:eligible",
+      "eligible:eligible",
+      "eligible:eligible",
+      "eligible:eligible",
+      "eligible:eligible",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "above:above",
+      "above:above",
+      "above:above",
+      "above:above",
+      "above:above"
+    ]
+  },
+  "activationAuthorized": false,
+  "publicationAuthorized": false,
+  "limitations": "Two native-authored prior source repairs in distinct original Java repositories and a fresh status-returning source workflow; typed non-exhaustive integer comparator observations. Independent reference source is supplied and correctness/source identity not authenticated. No unconditional activation, publication, arbitrary repository qualification."
+}

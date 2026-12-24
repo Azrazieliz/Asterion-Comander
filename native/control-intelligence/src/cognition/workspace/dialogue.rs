@@ -3,6 +3,11 @@
 use super::*;
 
 mod open_realization;
+mod discourse_history;
+pub(super) fn retain_history(s:&Interaction,discourse:&mut Value){discourse_history::retain(s,discourse);}
+pub(super) fn surviving_history(s:&Interaction,removed:&BTreeSet<String>)->Value{discourse_history::surviving(s,removed)}
+pub(super) fn annotate_history(s:&mut Interaction){let mut meaning=s.meaning.clone();discourse_history::annotate(s,&mut meaning);s.meaning=meaning;}
+pub(super) fn grounded_reference_sources(s:&Interaction)->BTreeSet<String>{discourse_history::reference_sources(&s.meaning)}
 
 pub(super) fn relation(word:&str)->Option<&'static str>{
     match word{
@@ -68,6 +73,7 @@ fn pronoun(s:&Interaction,slot:usize,site:Mention)->Result<Value,Value>{
     select_referent(s,slot,site,"pronoun",entities)
 }
 fn term(s:&Interaction,words:&[&str],slot:usize,site:Mention)->Result<Value,Value>{
+    if let Some(resolved)=discourse_history::resolve(s,words,slot){return resolved.map(|row|row["entity"].clone());}
     match words{
         []=>Err(Value::Null),
         ["it"|"they"|"this"|"that"|"those"|"them"]=>pronoun(s,slot,site),
@@ -102,6 +108,7 @@ pub(super) fn open_frame_term(s:&Interaction,phrase:&str,slot:usize,ask:bool)->R
     if ask{query_term(s,&words,slot,site)}else{term(s,&words,slot,site)}
 }
 fn query_term(s:&Interaction,words:&[&str],slot:usize,site:Mention)->Result<Value,Value>{
+    if let Some(resolved)=discourse_history::resolve(s,words,slot){return resolved.map(|row|row["entity"].clone());}
     let literal=term(s,words,slot,site)?;
     if matches!(words,["it"|"they"|"this"|"that"|"those"|"them"]|["the","former"|"latter"]){return Ok(literal);}
     let mut names=named_query_candidates(s,words);
@@ -762,12 +769,16 @@ fn surface(s:&Interaction,name:&str)->String{
 pub(super) fn labels(s:&Interaction)->Value{
     let mut labels=s.discourse["labels"].clone();
     if !labels.is_object(){labels=json!({});}
-    for a in s.meaning["atoms"].as_array().into_iter().flatten(){
-        for entity in a["arguments"].as_array().into_iter().flatten().filter_map(Value::as_str){
-            let spelling=surface(s,entity);
-            if spelling!=entity{labels[entity]=json!(spelling);}
+    fn collect(a:&Value,entities:&mut BTreeSet<String>,depth:usize){
+        if depth>16{return;}
+        for term in a["arguments"].as_array().into_iter().flatten(){
+            if let Some(entity)=term.as_str(){entities.insert(entity.to_owned());}
+            else if term["proposition"].is_object(){collect(&term["proposition"],entities,depth+1);}
         }
     }
+    let mut entities=BTreeSet::new();
+    for a in s.meaning["atoms"].as_array().into_iter().flatten(){collect(a,&mut entities,0);}
+    for entity in entities{let spelling=surface(s,&entity);if spelling!=entity{labels[&entity]=json!(spelling);}}
     labels
 }
 fn addressed(s:&Interaction,name:&str)->String{
@@ -936,6 +947,11 @@ pub(super) fn render(s:&Interaction)->Option<Value>{
     let text=sentence(s,&meaning["atoms"][0])?;
     Some(json!({"state":"realized","text":text,"meaning":meaning,"realizer":if reviewed{"reviewed-conditional-relational-clause/1"}else{"verified-relational-clause/1"}}))
 }
+pub(super) fn realize_scoped_leaf(s:&Interaction,atom:&Value,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{
+ if let Some(text)=sentence(s,atom){return Ok(Some(text));}
+ Ok(open_realization::realize(s,atom,grant,cancel)?.and_then(|v|v["text"].as_str().map(str::to_owned)))
+}
+pub(super) fn scoped_subject_label(s:&Interaction,name:&str)->String{let label=addressed(s,name);let mut chars=label.chars();chars.next().map(|c|format!("{}{}",c.to_uppercase(),chars.as_str())).unwrap_or_default()}
 pub(super) fn render_open(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
     let reviewed=s.answers["status"]=="conditional"&&s.answers["reviewedSourceQuery"].is_object();
     if s.language!="en"||(!reviewed&&!matches!(s.answers["status"].as_str(),Some("supported"|"refuted")))||s.answers["closureComplete"]!=true||!s.answers["conflicts"].as_array().is_some_and(Vec::is_empty){return Ok(None);}
@@ -1019,6 +1035,10 @@ pub(super) fn explain(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         let sentence=if let Some(text)=sentence(s,&json!(b.atom)){text}else{
             if let Some(generated)=open_realization::realize(s,&json!(b.atom),grant,cancel)?{
                 let text=generated["text"].as_str().ok_or("E_REALIZATION: missing generated proof clause")?.to_owned();realization=generated;text
+            }else if b.atom.arguments.get(1).is_some_and(|v|v.get("proposition").is_some()){
+                if let Some(text)=open_dialogue::render_scoped_atom(s,&json!(b.atom),grant,cancel)?{
+                    realization=json!({"realizer":"source-recursive-proposition-replay/1","exactScopedSemanticReplay":true,"meaning":{"act":"assert","atoms":[b.atom]},"worldFactsAsserted":false});text
+                }else{realization=json!({"realizer":"exact-symbolic-fallback","independentSurfaceGenerationEstablished":false});format!("{}{}({})",if b.atom.negative{"not "}else{""},b.atom.predicate,b.atom.arguments.iter().map(Value::to_string).collect::<Vec<_>>().join(", "))}
             }else{
                 // The proof is always recoverable as exact structured
                 // evidence. A lexical gap does not invalidate every other

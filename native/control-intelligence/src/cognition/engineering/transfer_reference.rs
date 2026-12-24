@@ -34,7 +34,18 @@ fn run(program:&Value,input:&Value,steps:&mut u64,primitive:&mut u64,memory:u64,
  *primitive=primitive.checked_sub(receipt["nativeWorkThisGrant"].as_u64().ok_or("E_EVIDENCE: differential primitive execution receipt")?).ok_or("E_RESOURCE: differential evaluation exceeded primitive work")?;
  match result["state"].as_str(){Some("completed")=>Ok(Some(json!({"output":result["result"],"receipt":receipt}))),Some("suspended")=>Err("E_RESOURCE: differential source evaluation needs a larger renewable grant".into()),_=>Ok(None)}
 }
-fn strata(rows:Vec<Value>,out_a:&mut Vec<Value>,out_b:&mut Vec<Value>){for (i,row) in rows.into_iter().enumerate(){if i%2==0{out_a.push(row);}else{out_b.push(row);}}}
+fn strata(rows:Vec<Value>,out_a:&mut Vec<Value>,out_b:&mut Vec<Value>)->Result<Vec<Value>,String>{
+ // Group observed original/reference output pairs, not just a single
+ // mismatch bit. Distinct defect classes must not all land in one
+ // partition merely because their input hashes happen to sort together.
+ // Wherever at least two distinct inputs exhibit an outcome pair, reserve
+ // evidence for BOTH selection and held-out verification before candidate.
+ let mut groups=BTreeMap::<String,Vec<Value>>::new();for row in rows{let pin=digest("control.engineering.reference-outcome-stratum",&json!({"baseline":row["baselineOutput"],"reference":row["expected"]}))?;groups.entry(pin).or_default().push(row);}
+ let mut report=vec![];for (pin,group) in groups{let a_start=out_a.len();let b_start=out_b.len();let first_a=a_start<=b_start;let original=group[0]["baselineOutput"].clone();let expected=group[0]["expected"].clone();
+  for (i,row) in group.into_iter().enumerate(){if (i%2==0)==first_a{out_a.push(row);}else{out_b.push(row);}}
+  report.push(json!({"stratumDigest":pin,"baselineOutput":original,"referenceOutput":expected,"selectionCount":out_a.len()-a_start,"evaluationCount":out_b.len()-b_start}));}
+ Ok(report)
+}
 /// Source-disjoint expected values are executed from an original independent
 /// reference, not hand-authored test expectations or candidate predictions.
 /// Cases are explicitly native-generated, not claimed independent human tests.
@@ -73,8 +84,8 @@ pub(super) fn derive(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  if mismatches.len()<2||agreements.len()<2{return Ok(json!({"state":"independent-reference-evidence-insufficient","identity":identity,"actualDisagreements":mismatches,"actualAgreements":agreements,"receipt":receipt,"candidateConstructed":false,"activationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}));}
  // No candidate has been constructed or run. Stratification uses only the
  // original target and independent reference, then immutable partition pins.
- let (mut selection,mut evaluation)=(vec![],vec![]);strata(mismatches,&mut selection,&mut evaluation);strata(agreements,&mut selection,&mut evaluation);
+ let (mut selection,mut evaluation)=(vec![],vec![]);let mut outcome_strata=strata(mismatches,&mut selection,&mut evaluation)?;outcome_strata.extend(strata(agreements,&mut selection,&mut evaluation)?);
  let case=|rows:&[Value]|rows.iter().map(|r|json!({"sourceRoot":r["sourceRoot"],"input":r["input"],"expected":r["expected"]})).collect::<Vec<_>>();
  let sel=case(&selection);let eval=case(&evaluation);
- Ok(json!({"schema":"asterion.control.independent-reference-evidence/1","state":"native-generated-source-disjoint-reference-evidence","identity":identity,"selectionCases":sel,"evaluationCases":eval,"partitionDigest":digest("control.engineering.reference-partitions",&json!({"selection":sel,"evaluation":eval}))?,"actualSelectionEvidence":selection,"actualHeldoutEvidence":evaluation,"receipt":receipt,"candidateConstructed":false,"nativeGeneratedInputs":true,"expectedFromActualOriginalReferenceExecution":true,"independentlyAuthoredCases":false,"referenceCorrectnessEstablished":false,"sourceIdentityAuthenticated":false,"activationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
+ Ok(json!({"schema":"asterion.control.independent-reference-evidence/1","state":"native-generated-source-disjoint-reference-evidence","identity":identity,"selectionCases":sel,"evaluationCases":eval,"partitionDigest":digest("control.engineering.reference-partitions",&json!({"selection":sel,"evaluation":eval}))?,"observedOutcomeStrata":outcome_strata,"actualSelectionEvidence":selection,"actualHeldoutEvidence":evaluation,"receipt":receipt,"candidateConstructed":false,"nativeGeneratedInputs":true,"expectedFromActualOriginalReferenceExecution":true,"independentlyAuthoredCases":false,"referenceCorrectnessEstablished":false,"sourceIdentityAuthenticated":false,"activationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
 }

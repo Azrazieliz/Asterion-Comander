@@ -2,9 +2,9 @@
 future context, using typed joins and role-swapping, not a supplied rule AST."""
 import argparse, hashlib, json, subprocess
 from pathlib import Path
-ap=argparse.ArgumentParser();ap.add_argument('kernel',type=Path);ap.add_argument('output',type=Path);args=ap.parse_args()
+ap=argparse.ArgumentParser();ap.add_argument('kernel',type=Path);ap.add_argument('output',type=Path);ap.add_argument('--source-context',type=Path);args=ap.parse_args()
 args.output.mkdir(parents=True,exist_ok=True)
-context={};grant={'memoryBytes':768<<20,'transitions':16,'work':50000,'steps':16384}
+context=json.loads(args.source_context.read_text()) if args.source_context else {};grant={'memoryBytes':768<<20,'transitions':16,'work':50000,'steps':16384}
 p=subprocess.Popen([str(args.kernel.resolve()),'--host-continuation'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
 def turn(text):
  global context
@@ -29,10 +29,11 @@ def ask(text,expected):
  key=projection.pop();assert {x['bindings'][key] for x in d['answers'].get('solutions',[]) if key in x['bindings']}==expected,d['answers']
  return d
 try:
- a=rule('If a device serves a city, the city trusts the device.',2,3,'trust')
- b=rule('If a device serves a city and the city hosts a server, the device supports the server.',3,5,'support')
- for statement in ('Atlas is a device.','Nova is a device.','Lyra is a service.','Paris is a city.','Lyon is a city.','Orion is a server.','Atlas serves Paris.','Nova serves Lyon.','Lyra serves Paris.','Paris hosts Orion.'):
-  r=turn(statement);assert r['state']=='answered' and r['answers']['status']=='supported'
+ if not args.source_context:
+  a=rule('If a device serves a city, the city trusts the device.',2,3,'trust')
+  b=rule('If a device serves a city and the city hosts a server, the device supports the server.',3,5,'support')
+  for statement in ('Atlas is a device.','Nova is a device.','Lyra is a service.','Paris is a city.','Lyon is a city.','Orion is a server.','Atlas serves Paris.','Nova serves Lyon.','Lyra serves Paris.','Paris hosts Orion.'):
+   r=turn(statement);assert r['state']=='answered' and r['answers']['status']=='supported'
  ask('Who trusts Atlas?',{'paris'})
  ask('Who trusts Lyra?',set())
  ask('Who supports Orion?',{'atlas'})

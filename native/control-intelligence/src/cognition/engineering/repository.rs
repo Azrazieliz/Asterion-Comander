@@ -75,6 +75,7 @@ fn literal(node: &Value) -> bool {
         "List" | "Tuple" => node["elts"]
             .as_array()
             .is_some_and(|v| v.iter().all(literal)),
+        "Set"=>node["elts"].as_array().is_some_and(|v|v.iter().all(|n|kind(n)=="Constant"&&n["value"].is_string())),
         "Dict" => {
             node["keys"]
                 .as_array()
@@ -92,6 +93,20 @@ fn immutable_literal(node: &Value) -> bool {
         "Tuple" => node["elts"].as_array().is_some_and(|items| items.iter().all(immutable_literal)),
         _ => false,
     }
+}
+/// Admit original literal string-set bindings only within the static,
+/// nonescaping membership/union use profile. A mutation, arbitrary alias,
+/// first-class passage or dynamic module use invalidates this source proof.
+fn static_set_uses(node:&Value,symbol:&str,allowed:bool)->bool{
+    if kind(node)=="Name"&&node["id"]==symbol{return allowed&&node["ctx"]["_type"]=="Load";}
+    if matches!(kind(node),"Global"|"Nonlocal")&&node["names"].as_array().is_some_and(|v|v.iter().any(|n|n==symbol)){return false;}
+    if kind(node)=="Compare"{
+        if !static_set_uses(&node["left"],symbol,false){return false;}
+        let Some(rights)=node["comparators"].as_array()else{return false;};let Some(ops)=node["ops"].as_array()else{return false;};
+        return rights.iter().zip(ops).all(|(right,op)|static_set_uses(right,symbol,ops.len()==1&&matches!(kind(op),"In"|"NotIn")));
+    }
+    if kind(node)=="BinOp"&&kind(&node["op"])=="BitOr"{return static_set_uses(&node["left"],symbol,true)&&static_set_uses(&node["right"],symbol,true);}
+    match node{Value::Array(v)=>v.iter().all(|x|static_set_uses(x,symbol,false)),Value::Object(v)=>v.values().all(|x|static_set_uses(x,symbol,false)),_=>true}
 }
 fn source_name(node: &Value) -> Option<&str> {
     if kind(node) == "Name" && node["ctx"]["_type"] == "Load" { node["id"].as_str() } else { None }
@@ -303,7 +318,9 @@ fn parse_bindings<'source>(unit: &Unit<'source>, module: &str, cancel: &AtomicBo
                 if targets.len() == 1 && kind(&targets[0]) == "Name" {
                     let name = identifier(&targets[0]["id"])?;
                     if literal(&statement["value"]) {
-                        unit.constants.insert(name, &statement["value"]);
+                        if kind(&statement["value"])!="Set"||body.iter().enumerate().all(|(other,node)|other==site||static_set_uses(node,&name,false)){
+                            unit.constants.insert(name, &statement["value"]);
+                        }
                     } else if let Some(target) = source_name(&statement["value"]) {
                         unit.aliases.insert(name, NameAlias { target, declaration: statement, site });
                     }
@@ -751,6 +768,8 @@ impl<'a, 'source> Linker<'a, 'source> {
                     return Err("E_TYPE: original repository constant is not callable".into());
                 }
                 node["func"] = json!({"_type":"Name","id":qualified(&resolved.module,&resolved.symbol),"ctx":{"_type":"Load"}});
+            }else if kind(&node["func"])=="Attribute"&&node["func"]["attr"]=="get"{
+                self.rewrite(&mut node["func"]["value"],module,locals,depth+1)?;
             }
             for key in ["args", "keywords"] {
                 self.rewrite(&mut node[key], module, locals, depth + 1)?;

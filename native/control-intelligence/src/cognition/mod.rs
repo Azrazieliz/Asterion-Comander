@@ -21,6 +21,7 @@ pub mod vision_narrative;
 mod vision_proposals;
 mod vision_hierarchy;
 mod vision_spatial_context;
+mod vision_grounding;
 mod vision_raw_encoder;
 pub mod vision_metric;
 pub mod context_reference;
@@ -33,6 +34,7 @@ pub(crate) mod integration;
 mod integration_report;
 mod native_skill;
 mod native_skill_observation;
+mod hybrid_workflow;
 pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let op=request["operation"].as_str().ok_or("E_TYPE: cognitive operation")?;
     if op=="cognition.inspect"{
@@ -63,6 +65,11 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.vision.supervised_rank"{return vision_metric::supervised_rank_query(request,cancel);}
     if op=="cognition.vision.supervised_scene_hypotheses"{return vision::supervised_scene_query(request,cancel);}
     if op=="cognition.vision.metric_rank"{return vision_metric::rank_query(request,cancel);}
+    if op=="cognition.vision.grounding.extract"{return vision_grounding::extract(request,cancel);}
+    if op=="cognition.vision.grounding.fit"{return vision_grounding::fit(request,cancel);}
+    if op=="cognition.vision.grounding.assess"{return vision_grounding::assess(request,cancel);}
+    if op=="cognition.vision.grounding.rank"{return vision_grounding::rank(request,cancel);}
+    if op=="cognition.vision.embedded_scene_graph"{return vision::embedded_scene_graph(request,cancel);}
     if op=="cognition.vision.automatic_scene_hypotheses"{return vision::automatic_scene_query(request,cancel);}
     if op.starts_with("cognition.vision."){return vision::execute_cancelable(request,cancel);}
     if op=="cognition.language.expert_arbitration.rank"{return expert_arbitration_query::query(request,cancel);}
@@ -91,6 +98,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.integration.report"{return integration_report::create(request,cancel);}
     if op=="cognition.integration.document.read"{return integration_report::read_document(request,cancel);}
     if op=="cognition.integration.skill.create"{return integration::create_skill(request,cancel);}
+    if op.starts_with("cognition.integration.hybrid_workflow."){return hybrid_workflow::execute(request,cancel);}
     if op=="cognition.integration.native_skill.bind_observations"{return native_skill_observation::bind(request,cancel);}
     if op=="cognition.integration.native_skill.start_observed"{return native_skill_observation::start(request,cancel);}
     if op.starts_with("cognition.integration.native_skill."){return native_skill::execute(request,cancel);}

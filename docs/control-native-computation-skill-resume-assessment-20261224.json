@@ -1,0 +1,95 @@
+{
+  "schema": "asterion.control.registered-native-skill-resume-assessment/1",
+  "actualContinuation": {
+    "actualNativeResumePlan": "native-computation-skill-registry-run",
+    "retainedCheckpointDigest": "76c9174088b31c0cc8b5bd1ff549f1ce6efb9e5842019546fbf289554ad406dd",
+    "freshNativeProcessContinued": true,
+    "completedGrantCount": 20,
+    "actualExecution": {
+      "executionEstablished": true,
+      "externalEffectsAuthorized": false,
+      "externalInputDigest": "82b9d538d627e8eb0df7e2a753f03e2acc57ef08692c155d84678bfaae3b8045",
+      "independentQualificationEstablished": false,
+      "publicationAuthorized": false,
+      "requestId": "native-bde2ac5c890e22095e363de8dd22ea57",
+      "results": {
+        "step1": {
+          "stage1": 431,
+          "stage2": 648,
+          "stage3": 439
+        },
+        "step2": {
+          "stage1": 861,
+          "stage2": 863,
+          "stage3": 1079
+        }
+      },
+      "schema": "asterion.control.native-computation-skill-execution/1",
+      "skillDigest": "45817bb79c3151271e9dce4b3bb2ca23b211b4c53a279b51c39ba1e8c0c3fbae",
+      "stageReceipts": [
+        {
+          "actualNativeExecutionReceipt": {
+            "independentProof": false,
+            "inputDigest": "3f911bc2f2b51641c655604a91e2c2ce0b3908b9e1af4cf74f26465fad575014",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 368,
+            "remainingFrames": 0,
+            "revision": 10,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "a79e58b6f9e1f256fd5bb38be687fb99695d05a8224277b079a5010f35661471",
+            "stepsThisGrant": 17,
+            "totalNativeWork": 4020,
+            "totalSteps": 170,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "inputDigest": "16b53d95d4b7d8fa74f5c49eaed3f7e5f9f3c7eb5d188c6ed45051b479e9341e",
+          "outputDigest": "3ba8a867ad4ddc4a898569df299538f442c82fd780fc2807382f0c0f25afc01c",
+          "programDigest": "cd498065191cc930b1fc6ebffa7526d6b4cc438c759020b125f694cb878ea8d2",
+          "sourceRoot": "utterance:f34cdb0a23df13d3c52f876454ea57beb86bbda7a2b099a4730490091380b5da",
+          "stageId": "step1"
+        },
+        {
+          "actualNativeExecutionReceipt": {
+            "independentProof": false,
+            "inputDigest": "e95d47392f494ee69aee32d7c1a77df77d68e117aceb36463ab9b845caf3c179",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 368,
+            "remainingFrames": 0,
+            "revision": 10,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "a1118f5773ebe307f64e6d25e3cb02ff8ba2905b3fcfd20c39ca8a2db5545a86",
+            "stepsThisGrant": 17,
+            "totalNativeWork": 4020,
+            "totalSteps": 170,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "inputDigest": "bc00ca1f98f74f04cbbc20f85953ecd271f07486b7dca5d9bbd1e8666886b1db",
+          "outputDigest": "fa5a1fdc76ba9f9aa5fff153e337fe1b3d4aea10dc5eab1f1be3fdd034294eb3",
+          "programDigest": "2ba8f6eb7d0ea4face52253f9bc12f44d69ee1050331daa55e6c6969a6deda56",
+          "sourceRoot": "utterance:84ce4c83f45d7e0f2394f08982fbc18d8492df41f128a276223997f260e708eb",
+          "stageId": "step2"
+        }
+      ],
+      "state": "completed",
+      "stepsThisGrant": 17,
+      "totalSteps": 340
+    },
+    "ownerApprovalFixtureOnly": true,
+    "changedApprovalRejected": true,
+    "unrelatedTurnPreservedContinuation": true,
+    "physicalAndroidExecution": false
+  },
+  "actualAssessmentSha256": "f0332930fd4f5525fad4c89deebac8b197a5ea46fb94f29e096de8c30fb74eb2",
+  "androidSourceCompile": {
+    "sourceCompiled": true,
+    "sourceCount": 241,
+    "exitCode": 0,
+    "compiler": "javac 25.0.5.1"
+  },
+  "limitations": [
+    "Actual native cursor preservation and worker approval fixture recheck; Android source compiles but physical handset execution has not been performed.",
+    "No automatic resumed run, no real production approval and no external effect."
+  ]
+}

@@ -1219,12 +1219,28 @@ impl<'a> Compiler<'a> {
         // Pure operands have no effects. Their failures are still lazy between
         // chained comparisons, so later operands live inside a guarded let.
         for (op, node) in ops.iter().zip(rights) {
-            let right = self.expression(node, scope, depth + 1)?;
+            // Only a nonescaping literal set used as the sole containment
+            // operand can be represented as a native value-membership fold.
+            // Set iteration, ordering, identity and mutable set values are
+            // deliberately not approximated by a JSON array.
+            let literal_set=kind(node)=="Set";
+            let right=if literal_set{
+                if ops.len()!=1||!matches!(kind(op),"In"|"NotIn"){return Err("E_UNSUPPORTED: Python set has no escaping JSON value representation".into());}
+                let elements=node["elts"].as_array().ok_or("E_SYNTAX: literal set elements")?;
+                if !elements.iter().all(|v|kind(v)=="Constant"&&v["value"].is_string()){return Err("E_UNSUPPORTED: only finite literal string membership sets are qualified".into());}
+                json!({"op":"array","items":elements.iter().map(|v|constant(v["value"].clone())).collect::<Vec<_>>()})
+            }else{self.expression(node, scope, depth + 1)?};
             let (binding, r) = self.expression_once(right);
             let test=match kind(op){
             "Eq"=>self.equal(last.clone(),r.clone()),"NotEq"=>json!({"op":"not","value":self.equal(last.clone(),r.clone())}),
             "Lt"|"LtE"|"Gt"|"GtE"=>numeric_compare(match kind(op){"Lt"=>"lt","LtE"=>"le","Gt"=>"gt",_=>"ge"},boolean_number(last.clone()),boolean_number(r.clone())),
-            "In"|"NotIn"=>{let item=self.fresh();let ordinal=self.fresh();let acc=self.fresh();let sequence=choose(is_type(r.clone(),"object"),json!({"op":"keys","value":r.clone()}),r.clone());let found=json!({"op":"fold","value":sequence,"initial":constant(json!(false)),"itemName":item,"indexName":ordinal,"accumulatorName":acc,"body":{"op":"or","items":[variable(&acc),self.equal(last.clone(),variable(&item))]}});if kind(op)=="NotIn"{json!({"op":"not","value":found})}else{found}},
+            "In"|"NotIn"=>{
+                let found=if literal_set{
+                    let scalar=json!({"op":"or","items":[is_type(last.clone(),"null"),is_type(last.clone(),"boolean"),is_type(last.clone(),"number"),is_type(last.clone(),"string")]});
+                    json!({"op":"assert","condition":scalar,"value":compare("in",last.clone(),r.clone()),"code":"E_TYPE: Python set membership requires a represented hashable scalar"})
+                }else{let item=self.fresh();let ordinal=self.fresh();let acc=self.fresh();let sequence=choose(is_type(r.clone(),"object"),json!({"op":"keys","value":r.clone()}),r.clone());json!({"op":"fold","value":sequence,"initial":constant(json!(false)),"itemName":item,"indexName":ordinal,"accumulatorName":acc,"body":{"op":"or","items":[variable(&acc),self.equal(last.clone(),variable(&item))]}})};
+                if kind(op)=="NotIn"{json!({"op":"not","value":found})}else{found}
+            },
             "Is"|"IsNot" if (kind(node)=="Constant"&&node["value"].is_null()) || (ops.len()==1&&kind(&node["left"])=="Constant"&&node["left"]["value"].is_null())=>{let same=compare("eq",last.clone(),r.clone());if kind(op)=="IsNot"{json!({"op":"not","value":same})}else{same}},
             _=>return Err("E_UNSUPPORTED: identity/string ordering/containment outside the JSON value profile".into()),
         };
@@ -1264,6 +1280,24 @@ impl<'a> Compiler<'a> {
                 bindings,
                 self.expression(&lambda["body"], &inner, depth + 1)?,
             ));
+        }
+        // Pure JSON dictionaries carry the exact get(key[, default]) method
+        // semantics without loading a host object or invoking user code.
+        // Evaluate receiver first, then key and default eagerly, and leave
+        // the absent-key branch distinct from a present JSON null value.
+        if kind(&node["func"])=="Attribute"&&node["func"]["attr"]=="get"{
+            if !keywords.is_empty()||!(1..=2).contains(&args.len())||args.iter().any(|a|kind(a)=="Starred"){return Err("E_UNSUPPORTED: exact builtin dictionary get signature".into());}
+            let receiver=self.expression(&node["func"]["value"],scope,depth+1)?;
+            let (recv,object)=self.expression_once(receiver);
+            let key=self.expression(&args[0],scope,depth+1)?;
+            let (key_bind,key)=self.expression_once(key);
+            let default=if args.len()==2{self.expression(&args[1],scope,depth+1)?}else{constant(Value::Null)};
+            let (default_bind,fallback)=self.expression_once(default);
+            let found=compare("in",key.clone(),json!({"op":"keys","value":object.clone()}));
+            let lookup=choose(found,json!({"op":"at","value":object.clone(),"key":key.clone()}),fallback);
+            let checked=json!({"op":"assert","condition":is_type(key,"string"),"value":lookup,"code":"E_TYPE: JSON dictionary key must be a string"});
+            let body=json!({"op":"assert","condition":is_type(object,"object"),"value":local(vec![key_bind,default_bind],checked),"code":"E_TYPE: builtin dictionary get requires a represented object"});
+            return Ok(local(vec![recv],body));
         }
         if kind(&node["func"]) != "Name" {
             return Err("E_UNSUPPORTED: indirect or host attribute calls remain unresolved".into());

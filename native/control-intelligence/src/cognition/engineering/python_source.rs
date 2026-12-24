@@ -119,8 +119,10 @@ fn between_operator(source:&str,left:&Value,right:&Value,spelling:&str,sites:&mu
     let a=offset(source,&left["end_lineno"],&left["end_col_offset"])?;let b=offset(source,&right["lineno"],&right["col_offset"])?;
     let region=source.get(a..b).ok_or("E_SOURCE: Python original operand spans overlap")?;
     let operator_char=|c:char|matches!(c,'='|'<'|'>'|'!'|'+'|'-'|'*'|'/'|'%'|'&'|'|'|'^'|'~');
+    let word=spelling.chars().all(|c|c.is_alphabetic());
+    let adjacent=|c:char|if word{c.is_alphanumeric()||c=='_'}else{operator_char(c)};
     for (i,_) in region.match_indices(spelling){let end=i+spelling.len();
-        if region[..i].chars().next_back().is_some_and(operator_char)||region[end..].chars().next().is_some_and(operator_char){continue;}
+        if region[..i].chars().next_back().is_some_and(adjacent)||region[end..].chars().next().is_some_and(adjacent){continue;}
         sites.push(TokenSite{start:a+i,end:a+end,spelling:spelling.into()});
     }Ok(())
 }
@@ -129,6 +131,10 @@ fn source_token_sites(source:&str,node:&Value,sites:&mut Vec<TokenSite>,depth:us
     match kind(node){
         "Compare"=>{let ops=node["ops"].as_array().ok_or("E_SOURCE: original comparison operators")?;let rights=node["comparators"].as_array().filter(|v|v.len()==ops.len()).ok_or("E_SOURCE: original comparison operands")?;
             let mut left=&node["left"];for(op,right)in ops.iter().zip(rights){if let Some(token)=match kind(op){"Eq"=>Some("=="),"NotEq"=>Some("!="),"Lt"=>Some("<"),"LtE"=>Some("<="),"Gt"=>Some(">"),"GtE"=>Some(">="),_=>None}{between_operator(source,left,right,token,sites)?;}left=right;}
+        },
+        "BoolOp"=>if let Some(token)=match kind(&node["op"]){"And"=>Some("and"),"Or"=>Some("or"),_=>None}{
+            let values=node["values"].as_array().ok_or("E_SOURCE: original logical operands")?;
+            for pair in values.windows(2){between_operator(source,&pair[0],&pair[1],token,sites)?;}
         },
         "BinOp"=>if let Some(token)=match kind(&node["op"]){"Add"=>Some("+"),"Sub"=>Some("-"),"Mult"=>Some("*"),"FloorDiv"=>Some("//"),"Mod"=>Some("%"),_=>None}{between_operator(source,&node["left"],&node["right"],token,sites)?;},
         "Constant"=>if let Some(value)=node["value"].as_bool(){let start=offset(source,&node["lineno"],&node["col_offset"])?;let end=offset(source,&node["end_lineno"],&node["end_col_offset"])?;let spelling=if value{"True"}else{"False"};if source.get(start..end)==Some(spelling){sites.push(TokenSite{start,end,spelling:spelling.into()});}},
@@ -143,45 +149,141 @@ fn source_token_sites(source:&str,node:&Value,sites:&mut Vec<TokenSite>,depth:us
 /// source opportunity discovery, not a requirement-specific repair template.
 /// Returns bounded complete chains, independently executable by the ordinary
 /// repair assessor; omitted opportunities remain in its generic frontier.
-pub(super) fn source_token_frontier(snapshot:&Value,linked:&Value,c:&std::sync::atomic::AtomicBool)->Result<Vec<Vec<Value>>,String>{
-    use std::sync::atomic::Ordering;
-    let binding=&linked["originalEntryBinding"];let Some(entry)=binding["entry"].as_str()else{return Ok(vec![]);};
-    if binding["schema"]!="asterion.control.python-source-binding/1"{return Ok(vec![]);}
-    let path=&binding["sourcePath"];let Some(source)=snapshot["files"].as_array().into_iter().flatten().find(|f|f["path"]==*path).and_then(|f|f["source"].as_str())else{return Ok(vec![]);};
-    if binding["sourceSha256"]!=raw_digest(source){return Err("E_REVISION: original Python source changed before token frontier".into());}
-    let original=&linked["program"];
-    let direct=match import(&json!({"entry":entry,"sourcePath":path,"source":source,"grant":{"memoryBytes":64<<20}})){Ok(v)=>v,Err(_)=>return Ok(vec![])};
-    if direct["binding"]["programDigest"]!=linked["programDigest"]||direct["program"]!=*original{return Ok(vec![]);}
-    let defs=match super::python_syntax::definitions(source,64<<20){Ok(v)=>v,Err(_)=>return Ok(vec![])};
-    let Some(definition)=defs.get(entry)else{return Ok(vec![]);};let mut sites=Vec::new();
-    if source_token_sites(source,&definition["body"],&mut sites,0).is_err(){return Ok(vec![]);}
-    let lo=binding["expressionStartByte"].as_u64().unwrap_or(u64::MAX)as usize;let hi=binding["expressionEndByte"].as_u64().unwrap_or(0)as usize;
-    sites.retain(|v|v.start>=lo&&v.end<=hi);sites.sort();sites.dedup();
-    let alternatives=|token:&str|->&'static[&'static str]{match token{
+fn token_alternatives(token:&str)->&'static[&'static str]{match token{
         ">"=>&[">=","<","<=","==","!="],">="=>&[">","<=","<","==","!="],"<"=>&["<=",">",">=","==","!="],"<="=>&["<",">=",">","==","!="],
         "=="=>&["!=",">=","<=",">","<"],"!="=>&["==",">","<",">=","<="],
         "+"=>&["-","*","//","%"],"-"=>&["+","*","//","%"],"*"=>&["//","+","-","%"],"//"=>&["*","%","+","-"],"%"=>&["//","*","+","-"],
-        "True"=>&["False"],"False"=>&["True"],_=>&[]}};
+        "True"=>&["False"],"False"=>&["True"],"and"=>&["or"],"or"=>&["and"],_=>&[]}}
+fn local_source_token_frontier(snapshot:&Value,linked:&Value,memory:u64,c:&std::sync::atomic::AtomicBool)->Result<Option<Vec<Vec<Value>>>,String>{
+    use std::sync::atomic::Ordering;
+    let binding=&linked["originalEntryBinding"];let Some(entry)=binding["entry"].as_str()else{return Ok(None);};
+    if binding["schema"]!="asterion.control.python-source-binding/1"{return Ok(None);}
+    let path=&binding["sourcePath"];let Some(source)=snapshot["files"].as_array().into_iter().flatten().find(|f|f["path"]==*path).and_then(|f|f["source"].as_str())else{return Ok(None);};
+    if binding["sourceSha256"]!=raw_digest(source){return Err("E_REVISION: original Python source changed before token frontier".into());}
+    let original=&linked["program"];
+    let direct=match import(&json!({"entry":entry,"sourcePath":path,"source":source,"grant":{"memoryBytes":memory.min(64<<20)}})){Ok(v)=>v,Err(_)=>return Ok(None)};
+    if direct["binding"]["programDigest"]!=linked["programDigest"]||direct["program"]!=*original{return Ok(None);}
+    let defs=match super::python_syntax::definitions(source,memory.min(64<<20)){Ok(v)=>v,Err(_)=>return Ok(None)};
+    let Some(definition)=defs.get(entry)else{return Ok(None);};let mut sites=Vec::new();
+    if source_token_sites(source,&definition["body"],&mut sites,0).is_err(){return Ok(None);}
+    let lo=binding["expressionStartByte"].as_u64().unwrap_or(u64::MAX)as usize;let hi=binding["expressionEndByte"].as_u64().unwrap_or(0)as usize;
+    sites.retain(|v|v.start>=lo&&v.end<=hi);sites.sort();sites.dedup();
     let mut chains=vec![];let mut seen=BTreeSet::new();let mut attempted=0usize;
     // Examine closest scalar boundaries across all actual sites before
     // widening the source edit distance. A finite renewable generic frontier
     // remains intact; this bounded ordering aid is not a completeness claim.
     'rank: for rank in 0..5 {for site in &sites {
         if c.load(Ordering::Acquire){return Err("E_CANCELLED: source-proven Python repair frontier".into());}
-        let Some(token)=alternatives(&site.spelling).get(rank)else{continue;};if attempted>=128{break 'rank;}attempted+=1;
+        let Some(token)=token_alternatives(&site.spelling).get(rank)else{continue;};if attempted>=128{break 'rank;}attempted+=1;
         let mut source_new=source.to_owned();source_new.replace_range(site.start..site.end,token);
-        let changed=match import(&json!({"entry":entry,"sourcePath":path,"source":source_new,"grant":{"memoryBytes":64<<20}})){Ok(v)=>v,Err(_)=>continue};
-        let mut differences=vec![];if !minimal_differences(original,&changed["program"],"",&mut differences)||differences.is_empty(){continue;}
-        let Some(program_id)=changed["binding"]["programDigest"].as_str()else{continue;};if !seen.insert(program_id.to_owned()){continue;}
-        let mut chain=vec![];for diff in differences {
+        let changed=match import(&json!({"entry":entry,"sourcePath":path,"source":source_new,"grant":{"memoryBytes":memory.min(64<<20)}})){Ok(v)=>v,Err(_)=>continue};
+        let Some(program_id)=changed["binding"]["programDigest"].as_str()else{continue;};if linked["programDigest"].as_str()==Some(program_id)||!seen.insert(program_id.to_owned()){continue;}
+        let witness=json!({"sourcePath":path,"sourceSymbol":entry,"originalSourceSha256":binding["sourceSha256"],"startByte":site.start,"endByte":site.end,"before":site.spelling,"after":token,"candidateNativeProgramDigest":program_id,"sourceReparsedWithoutExecution":true});
+        let mut differences=vec![];let mut chain=vec![];
+        if !minimal_differences(original,&changed["program"],"",&mut differences)||differences.is_empty(){
+            source_program_changes(original,&changed["program"],"",&mut chain,&witness,0)?;
+            if !chain.is_empty(){chains.push(chain);if super::resident_bytes(&json!(chains))?.saturating_mul(4)>memory/2{chains.pop();break 'rank;}}continue;
+        }
+        for diff in differences {
             let Some((parent,field))=diff.path.rsplit_once('/')else{chain.clear();break;};
             let Some(before)=original.pointer(&diff.path)else{chain.clear();break;};
             let Some(after)=changed["program"].pointer(&diff.path)else{chain.clear();break;};
-            chain.push(json!({"path":parent,"field":field,"before":before,"after":after,"sourceNodeOperation":"exact-python-source-token-reparse","sourceTokenWitness":{"sourcePath":path,"startByte":site.start,"endByte":site.end,"before":site.spelling,"after":token,"candidateNativeProgramDigest":program_id,"sourceReparsedWithoutExecution":true},"sourceProgramDerived":true}));
+            chain.push(json!({"path":parent,"field":field,"before":before,"after":after,"sourceNodeOperation":"exact-python-source-token-reparse","sourceTokenWitness":witness,"sourceProgramDerived":true}));
         }
-        if !chain.is_empty(){chains.push(chain);}
+        if !chain.is_empty(){chains.push(chain);if super::resident_bytes(&json!(chains))?.saturating_mul(4)>memory/2{chains.pop();break 'rank;}}
     }}
-    Ok(chains)
+    Ok(Some(chains))
+}
+/// Reconstruct semantic candidate chains from a complete re-linked original
+/// source closure. When a single token changes the lowered expression layout
+/// rather than only a scalar operand, replace the minimal changed native
+/// subtree(s), still pinned to the independently re-linked full source.
+fn source_program_changes(a:&Value,b:&Value,path:&str,out:&mut Vec<Value>,witness:&Value,depth:usize)->Result<(),String>{
+    if a==b{return Ok(());}if depth>256{return Err("E_RESOURCE: native source candidate tree nesting".into());}
+    match(a,b){
+        (Value::Object(a),Value::Object(b)) if a.len()==b.len()&&a.keys().eq(b.keys())=>{
+            for(k,v)in a{let other=&b[k];if v==other{continue;}
+                let escaped=k.replace('~',"~0").replace('/',"~1");source_program_changes(v,other,&format!("{path}/{escaped}"),out,witness,depth+1)?;
+            }
+        },
+        (Value::Array(a),Value::Array(b)) if a.len()==b.len()=>{for(i,(x,y))in a.iter().zip(b).enumerate(){source_program_changes(x,y,&format!("{path}/{i}"),out,witness,depth+1)?;}},
+        _=>out.push(json!({"path":path,"field":"$expression","before":a,"after":b,"sourceNodeOperation":if witness["entireOriginalRepositoryClosureRelinked"]==true{"exact-python-repository-closure-reparse"}else{"exact-python-source-structural-reparse"},"sourceTokenWitness":witness,"sourceProgramDerived":true})),
+    }Ok(())
+}
+fn closure_token_frontier(snapshot:&Value,linked:&Value,memory:u64,c:&std::sync::atomic::AtomicBool)->Result<Vec<Vec<Value>>,String>{
+    use std::sync::atomic::Ordering;
+    let Some(symbols)=linked["resolvedSymbols"].as_array()else{return Ok(vec![]);};
+    let root=&linked["entry"];let original=&linked["program"];let mut opportunities=Vec::<(Value,TokenSite)>::new();
+    let mut defs=BTreeMap::<String,Value>::new();
+    let Some(files)=snapshot["files"].as_array()else{return Ok(vec![]);};
+    let mut ordered=symbols.iter().collect::<Vec<_>>();ordered.sort_by_key(|row|row["module"]==root["module"]&&row["symbol"]==root["symbol"]);
+    for row in ordered{
+        if c.load(Ordering::Acquire){return Err("E_CANCELLED: original Python source closure opportunities".into());}
+        let Some(path)=row["path"].as_str()else{continue;};let Some(symbol)=row["symbol"].as_str()else{continue;};
+        let Some(source)=files.iter().find(|f|f["path"]==path).and_then(|f|f["source"].as_str())else{continue;};
+        if row["sourceSha256"]!=raw_digest(source){return Err("E_REVISION: original reached Python source changed".into());}
+        if !defs.contains_key(path){let parsed=match super::python_syntax::definitions(source,memory.min(64<<20)){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Err(e),Err(_)=>continue};defs.insert(path.into(),json!(parsed));}
+        let Some(definition)=defs[path].get(symbol)else{continue;};let mut sites=vec![];
+        if source_token_sites(source,&definition["body"],&mut sites,0).is_err(){continue;}sites.sort();sites.dedup();
+        for site in sites{opportunities.push((row.clone(),site));}
+    }
+    let mut chains=vec![];let mut seen=BTreeSet::new();let mut attempted=0usize;
+    'rank: for rank in 0..5{for (row,site) in &opportunities{
+        if c.load(Ordering::Acquire){return Err("E_CANCELLED: original Python repository candidate frontier".into());}
+        let Some(token)=token_alternatives(&site.spelling).get(rank)else{continue;};
+        // The local fast path retains 128 opportunities. Full repository
+        // linkage is more costly; bound this priority aid separately and
+        // keep the existing generic renewable graph available afterwards.
+        if attempted>=32{break 'rank;}attempted+=1;
+        let path=&row["path"];let mut revised=snapshot.clone();
+        let file=revised["files"].as_array_mut().and_then(|v|v.iter_mut().find(|f|f["path"]==*path)).ok_or("E_SOURCE: reached Python token source absent")?;
+        let source=file["source"].as_str().ok_or("E_SOURCE: exact reached Python bytes")?;let mut replacement=source.to_owned();replacement.replace_range(site.start..site.end,token);
+        file["source"]=json!(replacement);if file.get("sha256").is_some(){file["sha256"]=json!(raw_digest(&replacement));}
+        revised["revision"]=json!(format!("isolated-source-token:{}:{}",site.start,raw_digest(&replacement)));
+        let changed=match super::repository::import(&json!({"snapshot":revised,"entry":root,"grant":{"memoryBytes":memory}}),c){
+            Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)if e.starts_with("E_RESOURCE")=>return Err(e),Err(_)=>continue
+        };
+        let Some(id)=changed["programDigest"].as_str()else{continue;};if linked["programDigest"].as_str()==Some(id)||!seen.insert(id.to_owned()){continue;}
+        if analysis::pure_closed(&changed["program"]).is_err(){continue;}
+        let witness=json!({"sourcePath":path,"sourceSymbol":row["symbol"],"originalSourceSha256":row["sourceSha256"],"startByte":site.start,"endByte":site.end,"before":site.spelling,"after":token,"candidateNativeProgramDigest":id,"sourceReparsedWithoutExecution":true,"entireOriginalRepositoryClosureRelinked":true});
+        let mut chain=vec![];source_program_changes(original,&changed["program"],"",&mut chain,&witness,0)?;
+        if !chain.is_empty(){chains.push(chain);if super::resident_bytes(&json!(chains))?.saturating_mul(4)>memory/2{chains.pop();break 'rank;}}
+    }}Ok(chains)
+}
+pub(super) fn source_token_frontier(snapshot:&Value,linked:&Value,memory:u64,c:&std::sync::atomic::AtomicBool)->Result<Vec<Vec<Value>>,String>{
+    // Exact standalone original sources retain their efficient path; actual
+    // dependency-bearing sources use the full repository closure instead.
+    if linked["resolvedSymbols"].as_array().is_some_and(|v|v.len()==1){
+        if let Some(chains)=local_source_token_frontier(snapshot,linked,memory,c)?{if !chains.is_empty(){return Ok(chains);}}
+    }
+    closure_token_frontier(snapshot,linked,memory,c)
+}
+/// Materialize a proven source-token opportunity without the generic source
+/// reifier having to understand compiler-lifted callables. Full independent
+/// candidate relinking remains mandatory in the caller, including every
+/// unchanged public caller and actual repository dependency.
+pub(super) fn materialize_source_token_witness(snapshot:&Value,original:&Value,program:&Value,edits:&Value)->Result<Option<(Value,Value)>,String>{
+    let Some(rows)=edits.as_array().filter(|v|!v.is_empty())else{return Ok(None);};
+    let witness=&rows[0]["sourceTokenWitness"];
+    if witness.is_null()||!rows.iter().all(|v|v["sourceTokenWitness"]==*witness)||witness["candidateNativeProgramDigest"]!=digest("control.engineering.source",program)?{return Ok(None);}
+    let Some(path)=witness["sourcePath"].as_str()else{return Ok(None);};let Some(symbol)=witness["sourceSymbol"].as_str()else{return Ok(None);};
+    let Some(row)=original["resolvedSymbols"].as_array().into_iter().flatten().find(|v|v["path"]==path&&v["symbol"]==symbol)else{return Ok(None);};
+    if row["sourceSha256"]!=witness["originalSourceSha256"]{return Err("E_REVISION: source-token witness is not pinned to original reached bytes".into());}
+    let mut revised=snapshot.clone();let file=revised["files"].as_array_mut().and_then(|v|v.iter_mut().find(|f|f["path"]==path)).ok_or("E_SOURCE: exact token source absent")?;
+    let source=file["source"].as_str().ok_or("E_SOURCE: original Python source bytes")?;let original_sha=raw_digest(source);
+    if row["sourceSha256"]!=original_sha{return Err("E_REVISION: source-token witness original bytes changed".into());}
+    let start=witness["startByte"].as_u64().unwrap_or(u64::MAX)as usize;let end=witness["endByte"].as_u64().unwrap_or(0)as usize;
+    let Some(before)=witness["before"].as_str()else{return Ok(None);};let Some(after)=witness["after"].as_str()else{return Ok(None);};
+    if source.get(start..end)!=Some(before)||!token_alternatives(before).contains(&after){return Err("E_EVIDENCE: exact original token or alternate spelling mismatch".into());}
+    // Check that the retained span belongs to the actual reached original
+    // function, not another same-spelled token or textual comment.
+    let defs=super::python_syntax::definitions(source,64<<20)?;let Some(definition)=defs.get(symbol)else{return Ok(None);};let mut sites=vec![];source_token_sites(source,&definition["body"],&mut sites,0)?;
+    if !sites.iter().any(|v|v.start==start&&v.end==end&&v.spelling==before){return Err("E_EVIDENCE: token witness not inside original reached source declaration".into());}
+    let mut replacement=source.to_owned();replacement.replace_range(start..end,after);let replacement_sha=raw_digest(&replacement);
+    file["source"]=json!(replacement);if file.get("sha256").is_some(){file["sha256"]=json!(replacement_sha);}
+    revised["revision"]=json!(format!("isolated-source-token:{start}:{replacement_sha}"));
+    let proposal=json!({"state":"source-proposed","language":"python","sourcePath":path,"entry":symbol,"beforeSha256":original_sha,"afterSha256":replacement_sha,"replacementSource":replacement,"patch":{"startByte":start,"endByte":end,"before":before,"after":after},"nativeAuthoredSource":true,"minimalSourceTokenEdits":true,"sourceTokenWitness":witness,"originalReachedHelper":row,"sourceClosureDerivedCandidate":witness["entireOriginalRepositoryClosureRelinked"]==true,"programDigest":witness["candidateNativeProgramDigest"],"written":false,"publicationAuthorized":false,"sourceConstruction":{"targetSpecificExpressions":"native exact source-token reconstruction across reached original declaration","genericRuntimePrelude":"not required","targetCorrectionTemplateSupplied":false},"generalPythonEngineeringQualified":false});
+    Ok(Some((revised,proposal)))
 }
 fn emit_exact_tokens(binding:&Value,source:&str,program:&Value)->Result<Option<Value>,String>{
     let entry=match binding["entry"].as_str(){Some(v)=>v,None=>return Ok(None)};

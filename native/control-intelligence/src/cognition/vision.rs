@@ -275,7 +275,7 @@ pub(super) fn resize_scene_region(rgb:&[u8],width:usize,height:usize,b:[f64;4],c
 // Source training crops were aspect-preserving, with a neutral 128 margin.
 // Proposing on a square raster is separate from recognizing a source crop.
 // Do not distort tall/narrow source evidence on entry to the learned model.
-fn letterbox_scene_crop(rgb:&[u8],width:usize,height:usize,b:[f64;4],c:&AtomicBool)->Result<Vec<u8>,String>{
+pub(super) fn letterbox_scene_crop(rgb:&[u8],width:usize,height:usize,b:[f64;4],c:&AtomicBool)->Result<Vec<u8>,String>{
  if !valid_box(&b)||width==0||height==0{return Err("E_VISUAL_INPUT: original crop geometry".into());}
  let x0=((b[0]*width as f64).floor()as usize).min(width-1);let x1=((b[2]*width as f64).ceil()as usize).clamp(x0+1,width);
  let y0=((b[1]*height as f64).floor()as usize).min(height-1);let y1=((b[3]*height as f64).ceil()as usize).clamp(y0+1,height);
@@ -389,6 +389,70 @@ pub(super) fn automatic_scene_query(q:&Value,c:&AtomicBool)->Result<Value,String
  let rgb:Vec<u8>=serde_json::from_value(q["rgb"].clone()).map_err(|_|"E_VISUAL_INPUT: original complete photograph pixels")?;
  let number=|key:&str|q[key].as_u64().and_then(|v|usize::try_from(v).ok()).ok_or(format!("E_VISUAL_INPUT: {key}"));
  automatic_scene_rgb(&ranker,&rgb,number("width")?,number("height")?,q["proposalWeight"].as_f64().ok_or("E_VISUAL_INPUT: original proposal profile")?,number("regionLimit")?,number("classChoices")?,number("edgeLimit")?,available,c)
+}
+
+/// Native scene composition from automatically proposed regions. The
+/// source-trained classifier's actual relative scores and relation evidence
+/// enter one joint discrete assignment rather than treating ordinal ranks
+/// as probabilities or allowing inconsistent identities per region.
+const EMBEDDED_SCENE_MODEL:&str=include_str!("../../assets/visual/owned-supervised-scene-candidate.json");
+const EMBEDDED_SCENE_ASSESSMENT:&str=include_str!("../../assets/visual/owned-supervised-scene-candidate-assessment.json");
+static EMBEDDED_SCENE_RANKER:OnceLock<Result<super::vision_metric::SupervisedRanker,String>>=OnceLock::new();
+pub(super) fn embedded_source_ranker()->Result<(&'static super::vision_metric::SupervisedRanker,Value),String>{let assessment:Value=serde_json::from_str(EMBEDDED_SCENE_ASSESSMENT).map_err(|e|e.to_string())?;let pin=assessment["nativeModelDigest"].as_str().ok_or("E_INTEGRITY: owned supervised scene candidate digest")?;let ranker=EMBEDDED_SCENE_RANKER.get_or_init(||{let model:Value=serde_json::from_str(EMBEDDED_SCENE_MODEL).map_err(|e|e.to_string())?;super::vision_metric::SupervisedRanker::new(&model,pin)}).as_ref().map_err(Clone::clone)?;Ok((ranker,assessment))}
+
+struct AutoGraphRegion{box_:[f64;4],source_candidates:Vec<String>,scores:Vec<f64>,crop_sha:String,proposal:Value}
+struct AutoGraphEdge{a:usize,b:usize,factor:Vec<f64>,relations:Vec<(String,f64,u64)>,best:f64}
+pub(super) fn embedded_scene_graph(q:&Value,c:&AtomicBool)->Result<Value,String>{
+ use super::vision_metric::RegionRanker;
+ let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);let held=super::engineering::resident_bytes(q)?.saturating_mul(2).saturating_add((EMBEDDED_SCENE_MODEL.len()as u64).saturating_mul(5));let available=memory.checked_sub(held).filter(|v|*v>0).ok_or("E_RESOURCE: embedded visual scene input and model")?;
+ let rgb:Vec<u8>=serde_json::from_value(q["rgb"].clone()).map_err(|_|"E_VISUAL_INPUT: source photograph raster")?;
+ let extent=|key:&str|q[key].as_u64().and_then(|v|usize::try_from(v).ok()).filter(|v|*v>0).ok_or(format!("E_VISUAL_INPUT: {key}"));
+ let w=extent("width")?;let h=extent("height")?;if w.checked_mul(h).and_then(|v|v.checked_mul(3))!=Some(rgb.len()){return Err("E_VISUAL_INPUT: actual photograph raster extent".into());}
+ let region_limit=extent("regionLimit")?.min(32);let node_limit=extent("graphNodeLimit")?.min(10);let edge_limit=extent("graphEdgeLimit")?.min(12);let class_limit=extent("classChoices")?.min(5);
+ if region_limit<2||node_limit<2||edge_limit==0||class_limit<2{return Err("E_VISUAL_INPUT: scene composition extents".into());}
+ let assessment:Value=serde_json::from_str(EMBEDDED_SCENE_ASSESSMENT).map_err(|e|e.to_string())?;let pin=assessment["nativeModelDigest"].as_str().ok_or("E_INTEGRITY: owned supervised scene candidate digest")?;
+ let ranker=EMBEDDED_SCENE_RANKER.get_or_init(||{let model:Value=serde_json::from_str(EMBEDDED_SCENE_MODEL).map_err(|e|e.to_string())?;super::vision_metric::SupervisedRanker::new(&model,pin)}).as_ref().map_err(Clone::clone)?;
+ let relation_memory=((MODEL.len()+ASSESSMENT.len()+SOURCE.len()+MANIFEST.len())as u64).saturating_mul(8).saturating_add(1<<20);let bank=embedded(relation_memory)?;let cache_bytes=scene_cache_bytes(bank);
+ let reserve=relation_memory.saturating_add(cache_bytes).saturating_add((rgb.len()as u64).saturating_mul(2)).saturating_add(12<<20);let region_memory=available.checked_sub(reserve).filter(|v|*v>0).ok_or("E_RESOURCE: visual joint scene working memory")?;let cache=scene_relation_cache(bank);
+ // This profile was selected on original fit/selection localization groups
+ // before held photos were opened. No new annotation is supplied here.
+ let profile=json!({"boundaryWeight":0.35,"noveltyPower":1.0,"tileWeight":0.5});let proposals=super::vision_hierarchy::selected(&rgb,w,h,region_limit,0.75,&profile,region_memory,c)?;
+ let mut regions=vec![];for proposal in proposals{
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: original scene region recognition".into());}
+  let b:[f64;4]=serde_json::from_value(proposal["box"].clone()).map_err(|_|"E_VISUAL_INPUT: source candidate box")?;
+  if !valid_box(&b){continue;}let crop=letterbox_scene_crop(&rgb,w,h,b,c)?;let ranking=ranker.rank_rgb(&crop,region_memory,c)?;
+  let mut labels=vec![];let mut scores=vec![];for row in ranking["rankedRegionHypotheses"].as_array().into_iter().flatten().take(class_limit){let id=row["sourceClassId"].as_str().ok_or("E_INTEGRITY: source class identity")?;let score=row["relativeSimilarity"].as_f64().filter(|v|v.is_finite()&&*v>=0.).ok_or("E_INTEGRITY: source relative visual score")?;if label(&bank.source,id).is_none(){return Err("E_INTEGRITY: scene model source class mismatch".into());}labels.push(id.into());scores.push(score.max(1e-12).ln());}
+  if labels.len()<2{continue;}regions.push(AutoGraphRegion{box_:b,source_candidates:labels,scores,crop_sha:hash(&crop),proposal});
+ }
+ let mut candidates=vec![];let mut triple_count=0u64;for i in 0..regions.len(){for j in 0..regions.len(){if i==j{continue;}let a=&regions[i];let b=&regions[j];let area=|r:[f64;4]|(r[2]-r[0])*(r[3]-r[1]);
+  // Whole-image context is retained separately; don't equate it with a
+  // localized object. Near-identical crop geometry is not two objects.
+  if area(a.box_)>0.90||area(b.box_)>0.90||overlap_ratio(a.box_,b.box_)>=0.80{continue;}
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: original scene relation lattice".into());}
+  let (da,db)=(a.source_candidates.len(),b.source_candidates.len());let mut matrix=vec![0.;da*db];let mut rels=vec![];let mut best=f64::NEG_INFINITY;
+  for(x,l)in a.source_candidates.iter().enumerate(){for(y,r)in b.source_candidates.iter().enumerate(){let raw=scene_predict(cache,&Example{label1:l.clone(),label2:r.clone(),box1:a.box_,box2:b.box_});let top=raw.first().ok_or("E_INTEGRITY: source relation scores")?;let norm=top.score+raw.iter().map(|v|(v.score-top.score).exp()).sum::<f64>().ln();triple_count+=raw.len()as u64;
+   // An unseen source class pair is still a hypothesis, but it cannot
+   // manufacture strong support from a frequent global relation.
+   let value=(top.score-norm)-if top.fit_pair_count==0{3.0}else{0.0};let score=a.scores[x]+b.scores[y]+value;
+   if top.fit_pair_count>0{best=best.max(score);}let at=if i<j{x*db+y}else{y*da+x};matrix[at]=value;rels.push((top.relation.into(),value,top.fit_pair_count));
+  }}if best.is_finite(){candidates.push(AutoGraphEdge{a:i,b:j,factor:matrix,relations:rels,best});}
+ }}
+ candidates.sort_by(|a,b|b.best.total_cmp(&a.best).then(a.a.cmp(&b.a)).then(a.b.cmp(&b.b)));
+ let mut selected=vec![];let mut nodes=BTreeSet::<usize>::new();let mut pairs=BTreeSet::new();
+ for edge in candidates{if selected.len()>=edge_limit{break;}let pair=(edge.a.min(edge.b),edge.a.max(edge.b));if pairs.contains(&pair){continue;}let extra=usize::from(!nodes.contains(&edge.a))+usize::from(!nodes.contains(&edge.b));if nodes.len()+extra>node_limit{continue;}
+  if [edge.a,edge.b].iter().any(|i|!nodes.contains(i)&&nodes.iter().any(|old|overlap_ratio(regions[*i].box_,regions[*old].box_)>0.65)){continue;}
+  pairs.insert(pair);nodes.insert(edge.a);nodes.insert(edge.b);selected.push(edge);
+ }
+ let ordered=nodes.iter().copied().collect::<Vec<_>>();let positions=ordered.iter().enumerate().map(|(i,&r)|(r,i)).collect::<BTreeMap<_,_>>();let domains=ordered.iter().map(|i|regions[*i].source_candidates.len()).collect::<Vec<_>>();
+ if ordered.is_empty(){return Ok(json!({"schema":"asterion.control.owned-automatic-consistent-scene-graph/1","state":"unresolved","originalRasterSha256":hash(&rgb),"sourceModelAssessment":assessment,"objectDetectionEstablished":false,"verifiedSceneTruthEstablished":false,"externalModel":false}));}
+ let mut factors=ordered.iter().enumerate().map(|(i,r)|super::factor_graph::Factor{variables:vec![i],log_scores:regions[*r].scores.clone()}).collect::<Vec<_>>();
+ for e in &selected{let a=positions[&e.a];let b=positions[&e.b];factors.push(super::factor_graph::Factor{variables:vec![a.min(b),a.max(b)],log_scores:e.factor.clone()});}
+ let maximum=super::factor_graph::maximize(&domains,factors,region_memory,c)?.ok_or("E_EVIDENCE: inconsistent candidate visual graph")?;
+ let baseline=ordered.iter().map(|i|regions[*i].scores[0]).sum::<f64>()+selected.iter().map(|e|e.relations[0].1).sum::<f64>();
+ if maximum.log_score+1e-8<baseline{return Err("E_INVARIANT: global visual assignment below separate-class feasible baseline".into());}
+ let graph_nodes=ordered.iter().enumerate().map(|(i,r)|{let region=&regions[*r];let chosen=maximum.assignment[i];json!({"regionId":r,"box":region.box_,"classId":region.source_candidates[chosen],"label":bank.source["originalLabels"][&region.source_candidates[chosen]],"independentTopClass":region.source_candidates[0],"rawCropSha256":region.crop_sha,"proposalEvidence":region.proposal,"classAlternatives":region.source_candidates.iter().zip(&region.scores).map(|(id,score)|json!({"classId":id,"label":bank.source["originalLabels"][id],"relativeLogScore":score})).collect::<Vec<_>>()})}).collect::<Vec<_>>();
+ let links=selected.iter().map(|e|{let a=maximum.assignment[positions[&e.a]];let b=maximum.assignment[positions[&e.b]];let r=&e.relations[a*regions[e.b].source_candidates.len()+b];json!({"subjectRegion":e.a,"objectRegion":e.b,"subjectClassId":regions[e.a].source_candidates[a],"subjectLabel":bank.source["originalLabels"][&regions[e.a].source_candidates[a]],"objectClassId":regions[e.b].source_candidates[b],"objectLabel":bank.source["originalLabels"][&regions[e.b].source_candidates[b]],"relation":r.0,"conditionalRelativeLogScore":r.1,"originalFitPairCount":r.2,"relationshipExistsEstablished":false})}).collect::<Vec<_>>();
+ Ok(json!({"schema":"asterion.control.owned-automatic-consistent-scene-graph/1","state":"ranked","originalRasterSha256":hash(&rgb),"originalRasterExtent":[w,h],"sourceModelDigest":pin,"sourceModelAssessment":assessment,"proposalProfile":profile,"automaticProposedRegions":regions.len(),"candidatePairsEvaluated":triple_count,"nodes":graph_nodes,"edges":links,"exactGlobalDiscreteAssignment":true,"globalRelativeLogScore":maximum.log_score,"independentConsistentBaselineLogScore":baseline,"independentObjectExistenceCalibrated":false,"objectDetectionEstablished":false,"relationshipExistsEstablished":false,"verifiedSceneTruthEstablished":false,"generalVisualQualified":false,"externalModel":false,"candidateActivated":false}))
 }
 
 /// Objective-conditioned attention on a full original photograph. Rather

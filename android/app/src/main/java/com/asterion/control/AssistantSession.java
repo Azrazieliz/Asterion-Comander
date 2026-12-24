@@ -610,6 +610,10 @@ final class AssistantSession {
                             catch(InterruptedException stopped){throw stopped;}
                             catch(OutOfMemoryError unavailable){/* Preserve measured evidence without learned analogue retrieval. */}
                             catch(Exception unavailable){/* Unsupported or unavailable native model does not erase existing image evidence. */}
+                            if(ControlVisualSceneEvidence.applicable(layout,admittedPrompt))try{evidence.visualSceneGraph(ControlVisualSceneEvidence.inspect(frame.width,frame.height,frame.rgb,request::isCancelled));}
+                            catch(InterruptedException stopped){throw stopped;}
+                            catch(OutOfMemoryError unavailable){/* Keep verified measurements and narrower source hypotheses. */}
+                            catch(Exception unavailable){/* Preserve other original image evidence. */}
                         }
                     }
                     evidence.requireCurrent();

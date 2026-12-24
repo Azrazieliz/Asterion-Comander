@@ -1,0 +1,2629 @@
+{
+  "actualIndependentOriginalObjectives": 2,
+  "actualPythonSourceCompiledAndExecuted": true,
+  "actualJavaCompiledAndExecuted": true,
+  "actualIndependentTimeSlotOracleCases": 14,
+  "actualIntervalAndPrecedenceInvariantsMatched": true,
+  "nativeRoleTransferAcrossDifferentApplicationVocabulary": true,
+  "reports": [
+    {
+      "originalObjective": "Build a constrained scheduler. Activities use name for identity, effort for duration, needs for prerequisites, available for release, weight for priority, category for resource, units for demand. Workers use kind for identity, seats for capacity. Schedule prerequisites before dependents. Honor release times. Respect resource capacities. Prefer higher priority.",
+      "nativeContract": {
+        "assumptions": [
+          "integer time and positive duration/demand/capacity",
+          "one cumulative resource type per job",
+          "half-open intervals",
+          "stable input order breaks priority ties",
+          "non-optimal deterministic feasible schedule, not makespan optimization",
+          "invalid records reject before scheduling; cycles report unresolved jobs"
+        ],
+        "complete": true,
+        "derivedAlgorithm": "stable priority-driven serial schedule generation over dependency-eligible jobs; earliest feasible boundary among release/prerequisite finish and placed-resource end times; validate cumulative demand at every occupied interval start",
+        "externalEffectsAuthorized": false,
+        "jobCollection": "activities",
+        "jobRoles": {
+          "demand": "units",
+          "duration": "effort",
+          "identity": "name",
+          "prerequisites": "needs",
+          "priority": "weight",
+          "release": "available",
+          "resource": "category"
+        },
+        "originalObjective": "Build a constrained scheduler. Activities use name for identity, effort for duration, needs for prerequisites, available for release, weight for priority, category for resource, units for demand. Workers use kind for identity, seats for capacity. Schedule prerequisites before dependents. Honor release times. Respect resource capacities. Prefer higher priority.",
+        "prerequisiteFinishBeforeStart": true,
+        "priorityPreference": "higher",
+        "publicationAuthorized": false,
+        "releaseEnforced": true,
+        "resourceCapacityEnforced": true,
+        "resourceCollection": "workers",
+        "resourceRoles": {
+          "capacity": "seats",
+          "identity": "kind"
+        },
+        "schema": "asterion.control.constrained-scheduler-contract/1",
+        "sourceRoot": "utterance:62185ef9ed6f26e6fe43f3e29ffa49ca6d692947085f454865f9ff74511760f1"
+      },
+      "programDigest": "7a6911353d058bc3bf5397af182cb0f69fd8ce929ced772360ae71b1a21bf556",
+      "actualCases": [
+        {
+          "input": {
+            "problem": {
+              "activities": [
+                {
+                  "name": "import",
+                  "effort": 7,
+                  "needs": [],
+                  "available": 1,
+                  "weight": 12,
+                  "category": "cpu",
+                  "units": 2
+                },
+                {
+                  "name": "read",
+                  "effort": 5,
+                  "needs": [],
+                  "available": 0,
+                  "weight": 9,
+                  "category": "disk",
+                  "units": 2
+                },
+                {
+                  "name": "process",
+                  "effort": 9,
+                  "needs": [
+                    "import",
+                    "read"
+                  ],
+                  "available": 0,
+                  "weight": 5,
+                  "category": "cpu",
+                  "units": 3
+                },
+                {
+                  "name": "thumbnail",
+                  "effort": 4,
+                  "needs": [
+                    "read"
+                  ],
+                  "available": 3,
+                  "weight": 18,
+                  "category": "cpu",
+                  "units": 1
+                },
+                {
+                  "name": "index",
+                  "effort": 13,
+                  "needs": [
+                    "read"
+                  ],
+                  "available": 0,
+                  "weight": 7,
+                  "category": "disk",
+                  "units": 1
+                },
+                {
+                  "name": "export",
+                  "effort": 4,
+                  "needs": [
+                    "process",
+                    "index"
+                  ],
+                  "available": 2,
+                  "weight": 20,
+                  "category": "cpu",
+                  "units": 2
+                },
+                {
+                  "name": "monitor",
+                  "effort": 8,
+                  "needs": [],
+                  "available": 2,
+                  "weight": 5,
+                  "category": "cpu",
+                  "units": 2
+                },
+                {
+                  "name": "relay",
+                  "effort": 6,
+                  "needs": [],
+                  "available": 2,
+                  "weight": 9,
+                  "category": "disk",
+                  "units": 1
+                }
+              ],
+              "workers": [
+                {
+                  "kind": "cpu",
+                  "seats": 4
+                },
+                {
+                  "kind": "disk",
+                  "seats": 3
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredTimeSlotExpected": {
+            "state": "scheduled",
+            "schedule": [
+              {
+                "id": "import",
+                "resource": "cpu",
+                "demand": 2,
+                "start": 1,
+                "end": 8
+              },
+              {
+                "id": "read",
+                "resource": "disk",
+                "demand": 2,
+                "start": 0,
+                "end": 5
+              },
+              {
+                "id": "thumbnail",
+                "resource": "cpu",
+                "demand": 1,
+                "start": 5,
+                "end": 9
+              },
+              {
+                "id": "relay",
+                "resource": "disk",
+                "demand": 1,
+                "start": 2,
+                "end": 8
+              },
+              {
+                "id": "index",
+                "resource": "disk",
+                "demand": 1,
+                "start": 5,
+                "end": 18
+              },
+              {
+                "id": "process",
+                "resource": "cpu",
+                "demand": 3,
+                "start": 8,
+                "end": 17
+              },
+              {
+                "id": "export",
+                "resource": "cpu",
+                "demand": 2,
+                "start": 18,
+                "end": 22
+              },
+              {
+                "id": "monitor",
+                "resource": "cpu",
+                "demand": 2,
+                "start": 17,
+                "end": 25
+              }
+            ],
+            "unscheduled": []
+          },
+          "actualPython": {
+            "schedule": [
+              {
+                "demand": 2,
+                "end": 8,
+                "id": "import",
+                "resource": "cpu",
+                "start": 1
+              },
+              {
+                "demand": 2,
+                "end": 5,
+                "id": "read",
+                "resource": "disk",
+                "start": 0
+              },
+              {
+                "demand": 1,
+                "end": 9,
+                "id": "thumbnail",
+                "resource": "cpu",
+                "start": 5
+              },
+              {
+                "demand": 1,
+                "end": 8,
+                "id": "relay",
+                "resource": "disk",
+                "start": 2
+              },
+              {
+                "demand": 1,
+                "end": 18,
+                "id": "index",
+                "resource": "disk",
+                "start": 5
+              },
+              {
+                "demand": 3,
+                "end": 17,
+                "id": "process",
+                "resource": "cpu",
+                "start": 8
+              },
+              {
+                "demand": 2,
+                "end": 22,
+                "id": "export",
+                "resource": "cpu",
+                "start": 18
+              },
+              {
+                "demand": 2,
+                "end": 25,
+                "id": "monitor",
+                "resource": "cpu",
+                "start": 17
+              }
+            ],
+            "state": "scheduled",
+            "unscheduled": []
+          },
+          "actualJava": {
+            "schedule": [
+              {
+                "resource": "cpu",
+                "start": 1,
+                "end": 8,
+                "id": "import",
+                "demand": 2
+              },
+              {
+                "resource": "disk",
+                "start": 0,
+                "end": 5,
+                "id": "read",
+                "demand": 2
+              },
+              {
+                "resource": "cpu",
+                "start": 5,
+                "end": 9,
+                "id": "thumbnail",
+                "demand": 1
+              },
+              {
+                "resource": "disk",
+                "start": 2,
+                "end": 8,
+                "id": "relay",
+                "demand": 1
+              },
+              {
+                "resource": "disk",
+                "start": 5,
+                "end": 18,
+                "id": "index",
+                "demand": 1
+              },
+              {
+                "resource": "cpu",
+                "start": 8,
+                "end": 17,
+                "id": "process",
+                "demand": 3
+              },
+              {
+                "resource": "cpu",
+                "start": 18,
+                "end": 22,
+                "id": "export",
+                "demand": 2
+              },
+              {
+                "resource": "cpu",
+                "start": 17,
+                "end": 25,
+                "id": "monitor",
+                "demand": 2
+              }
+            ],
+            "unscheduled": [],
+            "state": "scheduled"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "activities": [
+                {
+                  "name": "relay",
+                  "effort": 6,
+                  "needs": [],
+                  "available": 2,
+                  "weight": 9,
+                  "category": "disk",
+                  "units": 1
+                },
+                {
+                  "name": "monitor",
+                  "effort": 8,
+                  "needs": [],
+                  "available": 2,
+                  "weight": 5,
+                  "category": "cpu",
+                  "units": 2
+                },
+                {
+                  "name": "export",
+                  "effort": 4,
+                  "needs": [
+                    "process",
+                    "index"
+                  ],
+                  "available": 2,
+                  "weight": 20,
+                  "category": "cpu",
+                  "units": 2
+                },
+                {
+                  "name": "index",
+                  "effort": 13,
+                  "needs": [
+                    "read"
+                  ],
+                  "available": 0,
+                  "weight": 7,
+                  "category": "disk",
+                  "units": 1
+                },
+                {
+                  "name": "thumbnail",
+                  "effort": 4,
+                  "needs": [
+                    "read"
+                  ],
+                  "available": 3,
+                  "weight": 18,
+                  "category": "cpu",
+                  "units": 1
+                },
+                {
+                  "name": "process",
+                  "effort": 9,
+                  "needs": [
+                    "import",
+                    "read"
+                  ],
+                  "available": 0,
+                  "weight": 5,
+                  "category": "cpu",
+                  "units": 3
+                },
+                {
+                  "name": "read",
+                  "effort": 5,
+                  "needs": [],
+                  "available": 0,
+                  "weight": 9,
+                  "category": "disk",
+                  "units": 2
+                },
+                {
+                  "name": "import",
+                  "effort": 7,
+                  "needs": [],
+                  "available": 1,
+                  "weight": 12,
+                  "category": "cpu",
+                  "units": 2
+                }
+              ],
+              "workers": [
+                {
+                  "kind": "cpu",
+                  "seats": 4
+                },
+                {
+                  "kind": "disk",
+                  "seats": 3
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredTimeSlotExpected": {
+            "state": "scheduled",
+            "schedule": [
+              {
+                "id": "import",
+                "resource": "cpu",
+                "demand": 2,
+                "start": 1,
+                "end": 8
+              },
+              {
+                "id": "relay",
+                "resource": "disk",
+                "demand": 1,
+                "start": 2,
+                "end": 8
+              },
+              {
+                "id": "read",
+                "resource": "disk",
+                "demand": 2,
+                "start": 0,
+                "end": 5
+              },
+              {
+                "id": "thumbnail",
+                "resource": "cpu",
+                "demand": 1,
+                "start": 5,
+                "end": 9
+              },
+              {
+                "id": "index",
+                "resource": "disk",
+                "demand": 1,
+                "start": 5,
+                "end": 18
+              },
+              {
+                "id": "monitor",
+                "resource": "cpu",
+                "demand": 2,
+                "start": 8,
+                "end": 16
+              },
+              {
+                "id": "process",
+                "resource": "cpu",
+                "demand": 3,
+                "start": 16,
+                "end": 25
+              },
+              {
+                "id": "export",
+                "resource": "cpu",
+                "demand": 2,
+                "start": 25,
+                "end": 29
+              }
+            ],
+            "unscheduled": []
+          },
+          "actualPython": {
+            "schedule": [
+              {
+                "demand": 2,
+                "end": 8,
+                "id": "import",
+                "resource": "cpu",
+                "start": 1
+              },
+              {
+                "demand": 1,
+                "end": 8,
+                "id": "relay",
+                "resource": "disk",
+                "start": 2
+              },
+              {
+                "demand": 2,
+                "end": 5,
+                "id": "read",
+                "resource": "disk",
+                "start": 0
+              },
+              {
+                "demand": 1,
+                "end": 9,
+                "id": "thumbnail",
+                "resource": "cpu",
+                "start": 5
+              },
+              {
+                "demand": 1,
+                "end": 18,
+                "id": "index",
+                "resource": "disk",
+                "start": 5
+              },
+              {
+                "demand": 2,
+                "end": 16,
+                "id": "monitor",
+                "resource": "cpu",
+                "start": 8
+              },
+              {
+                "demand": 3,
+                "end": 25,
+                "id": "process",
+                "resource": "cpu",
+                "start": 16
+              },
+              {
+                "demand": 2,
+                "end": 29,
+                "id": "export",
+                "resource": "cpu",
+                "start": 25
+              }
+            ],
+            "state": "scheduled",
+            "unscheduled": []
+          },
+          "actualJava": {
+            "schedule": [
+              {
+                "resource": "cpu",
+                "start": 1,
+                "end": 8,
+                "id": "import",
+                "demand": 2
+              },
+              {
+                "resource": "disk",
+                "start": 2,
+                "end": 8,
+                "id": "relay",
+                "demand": 1
+              },
+              {
+                "resource": "disk",
+                "start": 0,
+                "end": 5,
+                "id": "read",
+                "demand": 2
+              },
+              {
+                "resource": "cpu",
+                "start": 5,
+                "end": 9,
+                "id": "thumbnail",
+                "demand": 1
+              },
+              {
+                "resource": "disk",
+                "start": 5,
+                "end": 18,
+                "id": "index",
+                "demand": 1
+              },
+              {
+                "resource": "cpu",
+                "start": 8,
+                "end": 16,
+                "id": "monitor",
+                "demand": 2
+              },
+              {
+                "resource": "cpu",
+                "start": 16,
+                "end": 25,
+                "id": "process",
+                "demand": 3
+              },
+              {
+                "resource": "cpu",
+                "start": 25,
+                "end": 29,
+                "id": "export",
+                "demand": 2
+              }
+            ],
+            "unscheduled": [],
+            "state": "scheduled"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "activities": [
+                {
+                  "name": "import",
+                  "effort": 7,
+                  "needs": [],
+                  "available": 1,
+                  "weight": 12,
+                  "category": "cpu",
+                  "units": 2
+                },
+                {
+                  "name": "read",
+                  "effort": 5,
+                  "needs": [],
+                  "available": 0,
+                  "weight": 9,
+                  "category": "disk",
+                  "units": 2
+                },
+                {
+                  "name": "process",
+                  "effort": 9,
+                  "needs": [
+                    "not_found"
+                  ],
+                  "available": 0,
+                  "weight": 5,
+                  "category": "cpu",
+                  "units": 3
+                },
+                {
+                  "name": "thumbnail",
+                  "effort": 4,
+                  "needs": [
+                    "read"
+                  ],
+                  "available": 3,
+                  "weight": 18,
+                  "category": "cpu",
+                  "units": 1
+                },
+                {
+                  "name": "index",
+                  "effort": 13,
+                  "needs": [
+                    "read"
+                  ],
+                  "available": 0,
+                  "weight": 7,
+                  "category": "disk",
+                  "units": 1
+                },
+                {
+                  "name": "export",
+                  "effort": 4,
+                  "needs": [
+                    "process",
+                    "index"
+                  ],
+                  "available": 2,
+                  "weight": 20,
+                  "category": "cpu",
+                  "units": 2
+                },
+                {
+                  "name": "monitor",
+                  "effort": 8,
+                  "needs": [],
+                  "available": 2,
+                  "weight": 5,
+                  "category": "cpu",
+                  "units": 2
+                },
+                {
+                  "name": "relay",
+                  "effort": 6,
+                  "needs": [],
+                  "available": 2,
+                  "weight": 9,
+                  "category": "disk",
+                  "units": 1
+                }
+              ],
+              "workers": [
+                {
+                  "kind": "cpu",
+                  "seats": 4
+                },
+                {
+                  "kind": "disk",
+                  "seats": 3
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredTimeSlotExpected": {
+            "state": "invalid",
+            "schedule": [],
+            "unscheduled": [
+              "import",
+              "read",
+              "process",
+              "thumbnail",
+              "index",
+              "export",
+              "monitor",
+              "relay"
+            ]
+          },
+          "actualPython": {
+            "schedule": [],
+            "state": "invalid",
+            "unscheduled": [
+              "import",
+              "read",
+              "process",
+              "thumbnail",
+              "index",
+              "export",
+              "monitor",
+              "relay"
+            ]
+          },
+          "actualJava": {
+            "schedule": [],
+            "unscheduled": [
+              "import",
+              "read",
+              "process",
+              "thumbnail",
+              "index",
+              "export",
+              "monitor",
+              "relay"
+            ],
+            "state": "invalid"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "activities": [
+                {
+                  "name": "import",
+                  "effort": 7,
+                  "needs": [
+                    "export"
+                  ],
+                  "available": 1,
+                  "weight": 12,
+                  "category": "cpu",
+                  "units": 2
+                },
+                {
+                  "name": "read",
+                  "effort": 5,
+                  "needs": [],
+                  "available": 0,
+                  "weight": 9,
+                  "category": "disk",
+                  "units": 2
+                },
+                {
+                  "name": "process",
+                  "effort": 9,
+                  "needs": [
+                    "import",
+                    "read"
+                  ],
+                  "available": 0,
+                  "weight": 5,
+                  "category": "cpu",
+                  "units": 3
+                },
+                {
+                  "name": "thumbnail",
+                  "effort": 4,
+                  "needs": [
+                    "read"
+                  ],
+                  "available": 3,
+                  "weight": 18,
+                  "category": "cpu",
+                  "units": 1
+                },
+                {
+                  "name": "index",
+                  "effort": 13,
+                  "needs": [
+                    "read"
+                  ],
+                  "available": 0,
+                  "weight": 7,
+                  "category": "disk",
+                  "units": 1
+                },
+                {
+                  "name": "export",
+                  "effort": 4,
+                  "needs": [
+                    "process",
+                    "index"
+                  ],
+                  "available": 2,
+                  "weight": 20,
+                  "category": "cpu",
+                  "units": 2
+                },
+                {
+                  "name": "monitor",
+                  "effort": 8,
+                  "needs": [],
+                  "available": 2,
+                  "weight": 5,
+                  "category": "cpu",
+                  "units": 2
+                },
+                {
+                  "name": "relay",
+                  "effort": 6,
+                  "needs": [],
+                  "available": 2,
+                  "weight": 9,
+                  "category": "disk",
+                  "units": 1
+                }
+              ],
+              "workers": [
+                {
+                  "kind": "cpu",
+                  "seats": 4
+                },
+                {
+                  "kind": "disk",
+                  "seats": 3
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredTimeSlotExpected": {
+            "state": "cycle",
+            "schedule": [
+              {
+                "id": "read",
+                "resource": "disk",
+                "demand": 2,
+                "start": 0,
+                "end": 5
+              },
+              {
+                "id": "thumbnail",
+                "resource": "cpu",
+                "demand": 1,
+                "start": 5,
+                "end": 9
+              },
+              {
+                "id": "relay",
+                "resource": "disk",
+                "demand": 1,
+                "start": 2,
+                "end": 8
+              },
+              {
+                "id": "index",
+                "resource": "disk",
+                "demand": 1,
+                "start": 5,
+                "end": 18
+              },
+              {
+                "id": "monitor",
+                "resource": "cpu",
+                "demand": 2,
+                "start": 2,
+                "end": 10
+              }
+            ],
+            "unscheduled": [
+              "import",
+              "process",
+              "export"
+            ]
+          },
+          "actualPython": {
+            "schedule": [
+              {
+                "demand": 2,
+                "end": 5,
+                "id": "read",
+                "resource": "disk",
+                "start": 0
+              },
+              {
+                "demand": 1,
+                "end": 9,
+                "id": "thumbnail",
+                "resource": "cpu",
+                "start": 5
+              },
+              {
+                "demand": 1,
+                "end": 8,
+                "id": "relay",
+                "resource": "disk",
+                "start": 2
+              },
+              {
+                "demand": 1,
+                "end": 18,
+                "id": "index",
+                "resource": "disk",
+                "start": 5
+              },
+              {
+                "demand": 2,
+                "end": 10,
+                "id": "monitor",
+                "resource": "cpu",
+                "start": 2
+              }
+            ],
+            "state": "cycle",
+            "unscheduled": [
+              "import",
+              "process",
+              "export"
+            ]
+          },
+          "actualJava": {
+            "schedule": [
+              {
+                "resource": "disk",
+                "start": 0,
+                "end": 5,
+                "id": "read",
+                "demand": 2
+              },
+              {
+                "resource": "cpu",
+                "start": 5,
+                "end": 9,
+                "id": "thumbnail",
+                "demand": 1
+              },
+              {
+                "resource": "disk",
+                "start": 2,
+                "end": 8,
+                "id": "relay",
+                "demand": 1
+              },
+              {
+                "resource": "disk",
+                "start": 5,
+                "end": 18,
+                "id": "index",
+                "demand": 1
+              },
+              {
+                "resource": "cpu",
+                "start": 2,
+                "end": 10,
+                "id": "monitor",
+                "demand": 2
+              }
+            ],
+            "unscheduled": [
+              "import",
+              "process",
+              "export"
+            ],
+            "state": "cycle"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "activities": [
+                {
+                  "name": "import",
+                  "effort": 7,
+                  "needs": [],
+                  "available": 1,
+                  "weight": 12,
+                  "category": "cpu",
+                  "units": 2
+                },
+                {
+                  "name": "read",
+                  "effort": 5,
+                  "needs": [],
+                  "available": 0,
+                  "weight": 9,
+                  "category": "disk",
+                  "units": 2
+                },
+                {
+                  "name": "process",
+                  "effort": 9,
+                  "needs": [
+                    "import",
+                    "read"
+                  ],
+                  "available": 0,
+                  "weight": 5,
+                  "category": "cpu",
+                  "units": 3
+                },
+                {
+                  "name": "thumbnail",
+                  "effort": 4,
+                  "needs": [
+                    "read"
+                  ],
+                  "available": 3,
+                  "weight": 18,
+                  "category": "cpu",
+                  "units": 5
+                },
+                {
+                  "name": "index",
+                  "effort": 13,
+                  "needs": [
+                    "read"
+                  ],
+                  "available": 0,
+                  "weight": 7,
+                  "category": "disk",
+                  "units": 1
+                },
+                {
+                  "name": "export",
+                  "effort": 4,
+                  "needs": [
+                    "process",
+                    "index"
+                  ],
+                  "available": 2,
+                  "weight": 20,
+                  "category": "cpu",
+                  "units": 2
+                },
+                {
+                  "name": "monitor",
+                  "effort": 8,
+                  "needs": [],
+                  "available": 2,
+                  "weight": 5,
+                  "category": "cpu",
+                  "units": 2
+                },
+                {
+                  "name": "relay",
+                  "effort": 6,
+                  "needs": [],
+                  "available": 2,
+                  "weight": 9,
+                  "category": "disk",
+                  "units": 1
+                }
+              ],
+              "workers": [
+                {
+                  "kind": "cpu",
+                  "seats": 4
+                },
+                {
+                  "kind": "disk",
+                  "seats": 3
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredTimeSlotExpected": {
+            "state": "invalid",
+            "schedule": [],
+            "unscheduled": [
+              "import",
+              "read",
+              "process",
+              "thumbnail",
+              "index",
+              "export",
+              "monitor",
+              "relay"
+            ]
+          },
+          "actualPython": {
+            "schedule": [],
+            "state": "invalid",
+            "unscheduled": [
+              "import",
+              "read",
+              "process",
+              "thumbnail",
+              "index",
+              "export",
+              "monitor",
+              "relay"
+            ]
+          },
+          "actualJava": {
+            "schedule": [],
+            "unscheduled": [
+              "import",
+              "read",
+              "process",
+              "thumbnail",
+              "index",
+              "export",
+              "monitor",
+              "relay"
+            ],
+            "state": "invalid"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "activities": [
+                {
+                  "name": "import",
+                  "effort": 7,
+                  "needs": [],
+                  "available": 1,
+                  "weight": 12,
+                  "category": "cpu",
+                  "units": 2
+                },
+                {
+                  "name": "read",
+                  "effort": 5,
+                  "needs": [],
+                  "available": 0,
+                  "weight": 9,
+                  "category": "disk",
+                  "units": 2
+                },
+                {
+                  "name": "process",
+                  "effort": 9,
+                  "needs": [
+                    "import",
+                    "read"
+                  ],
+                  "available": 0,
+                  "weight": 5,
+                  "category": "cpu",
+                  "units": 3
+                },
+                {
+                  "name": "thumbnail",
+                  "effort": 4,
+                  "needs": [
+                    "read"
+                  ],
+                  "available": 3,
+                  "weight": 18,
+                  "category": "cpu",
+                  "units": 1
+                },
+                {
+                  "name": "thumbnail",
+                  "effort": 13,
+                  "needs": [
+                    "read"
+                  ],
+                  "available": 0,
+                  "weight": 7,
+                  "category": "disk",
+                  "units": 1
+                },
+                {
+                  "name": "export",
+                  "effort": 4,
+                  "needs": [
+                    "process",
+                    "index"
+                  ],
+                  "available": 2,
+                  "weight": 20,
+                  "category": "cpu",
+                  "units": 2
+                },
+                {
+                  "name": "monitor",
+                  "effort": 8,
+                  "needs": [],
+                  "available": 2,
+                  "weight": 5,
+                  "category": "cpu",
+                  "units": 2
+                },
+                {
+                  "name": "relay",
+                  "effort": 6,
+                  "needs": [],
+                  "available": 2,
+                  "weight": 9,
+                  "category": "disk",
+                  "units": 1
+                }
+              ],
+              "workers": [
+                {
+                  "kind": "cpu",
+                  "seats": 4
+                },
+                {
+                  "kind": "disk",
+                  "seats": 3
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredTimeSlotExpected": {
+            "state": "invalid",
+            "schedule": [],
+            "unscheduled": [
+              "import",
+              "read",
+              "process",
+              "thumbnail",
+              "thumbnail",
+              "export",
+              "monitor",
+              "relay"
+            ]
+          },
+          "actualPython": {
+            "schedule": [],
+            "state": "invalid",
+            "unscheduled": [
+              "import",
+              "read",
+              "process",
+              "thumbnail",
+              "thumbnail",
+              "export",
+              "monitor",
+              "relay"
+            ]
+          },
+          "actualJava": {
+            "schedule": [],
+            "unscheduled": [
+              "import",
+              "read",
+              "process",
+              "thumbnail",
+              "thumbnail",
+              "export",
+              "monitor",
+              "relay"
+            ],
+            "state": "invalid"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "activities": [],
+              "workers": [
+                {
+                  "kind": "cpu",
+                  "seats": 4
+                },
+                {
+                  "kind": "disk",
+                  "seats": 3
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredTimeSlotExpected": {
+            "state": "scheduled",
+            "schedule": [],
+            "unscheduled": []
+          },
+          "actualPython": {
+            "schedule": [],
+            "state": "scheduled",
+            "unscheduled": []
+          },
+          "actualJava": {
+            "schedule": [],
+            "unscheduled": [],
+            "state": "scheduled"
+          }
+        }
+      ],
+      "nativeProspectives": 7
+    },
+    {
+      "originalObjective": "Build a constrained scheduler. Transfers use uri for identity, ticks for duration, blocked_by for prerequisites, arrival for release, rank for priority, channel for resource, bandwidth for demand. Channels use key for identity, limit for capacity. Finish prerequisites before dependents. Respect release times. Honor resource capacities. Prefer lower priority.",
+      "nativeContract": {
+        "assumptions": [
+          "integer time and positive duration/demand/capacity",
+          "one cumulative resource type per job",
+          "half-open intervals",
+          "stable input order breaks priority ties",
+          "non-optimal deterministic feasible schedule, not makespan optimization",
+          "invalid records reject before scheduling; cycles report unresolved jobs"
+        ],
+        "complete": true,
+        "derivedAlgorithm": "stable priority-driven serial schedule generation over dependency-eligible jobs; earliest feasible boundary among release/prerequisite finish and placed-resource end times; validate cumulative demand at every occupied interval start",
+        "externalEffectsAuthorized": false,
+        "jobCollection": "transfers",
+        "jobRoles": {
+          "demand": "bandwidth",
+          "duration": "ticks",
+          "identity": "uri",
+          "prerequisites": "blocked_by",
+          "priority": "rank",
+          "release": "arrival",
+          "resource": "channel"
+        },
+        "originalObjective": "Build a constrained scheduler. Transfers use uri for identity, ticks for duration, blocked_by for prerequisites, arrival for release, rank for priority, channel for resource, bandwidth for demand. Channels use key for identity, limit for capacity. Finish prerequisites before dependents. Respect release times. Honor resource capacities. Prefer lower priority.",
+        "prerequisiteFinishBeforeStart": true,
+        "priorityPreference": "lower",
+        "publicationAuthorized": false,
+        "releaseEnforced": true,
+        "resourceCapacityEnforced": true,
+        "resourceCollection": "channels",
+        "resourceRoles": {
+          "capacity": "limit",
+          "identity": "key"
+        },
+        "schema": "asterion.control.constrained-scheduler-contract/1",
+        "sourceRoot": "utterance:e8fc2ca6b3a7ecf6b306c252eed3c3774f36d7b1172e81b539fceb67b0ddd046"
+      },
+      "programDigest": "c4088af9456d414efd9148ab40224a73e8ca78756ebc7594aaaf4cd22acade7e",
+      "actualCases": [
+        {
+          "input": {
+            "problem": {
+              "transfers": [
+                {
+                  "uri": "import",
+                  "ticks": 7,
+                  "blocked_by": [],
+                  "arrival": 1,
+                  "rank": 12,
+                  "channel": "cpu",
+                  "bandwidth": 2
+                },
+                {
+                  "uri": "read",
+                  "ticks": 5,
+                  "blocked_by": [],
+                  "arrival": 0,
+                  "rank": 9,
+                  "channel": "disk",
+                  "bandwidth": 2
+                },
+                {
+                  "uri": "process",
+                  "ticks": 9,
+                  "blocked_by": [
+                    "import",
+                    "read"
+                  ],
+                  "arrival": 0,
+                  "rank": 5,
+                  "channel": "cpu",
+                  "bandwidth": 3
+                },
+                {
+                  "uri": "thumbnail",
+                  "ticks": 4,
+                  "blocked_by": [
+                    "read"
+                  ],
+                  "arrival": 3,
+                  "rank": 18,
+                  "channel": "cpu",
+                  "bandwidth": 1
+                },
+                {
+                  "uri": "index",
+                  "ticks": 13,
+                  "blocked_by": [
+                    "read"
+                  ],
+                  "arrival": 0,
+                  "rank": 7,
+                  "channel": "disk",
+                  "bandwidth": 1
+                },
+                {
+                  "uri": "export",
+                  "ticks": 4,
+                  "blocked_by": [
+                    "process",
+                    "index"
+                  ],
+                  "arrival": 2,
+                  "rank": 20,
+                  "channel": "cpu",
+                  "bandwidth": 2
+                },
+                {
+                  "uri": "monitor",
+                  "ticks": 8,
+                  "blocked_by": [],
+                  "arrival": 2,
+                  "rank": 5,
+                  "channel": "cpu",
+                  "bandwidth": 2
+                },
+                {
+                  "uri": "relay",
+                  "ticks": 6,
+                  "blocked_by": [],
+                  "arrival": 2,
+                  "rank": 9,
+                  "channel": "disk",
+                  "bandwidth": 1
+                }
+              ],
+              "channels": [
+                {
+                  "key": "cpu",
+                  "limit": 4
+                },
+                {
+                  "key": "disk",
+                  "limit": 3
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredTimeSlotExpected": {
+            "state": "scheduled",
+            "schedule": [
+              {
+                "id": "monitor",
+                "resource": "cpu",
+                "demand": 2,
+                "start": 2,
+                "end": 10
+              },
+              {
+                "id": "read",
+                "resource": "disk",
+                "demand": 2,
+                "start": 0,
+                "end": 5
+              },
+              {
+                "id": "index",
+                "resource": "disk",
+                "demand": 1,
+                "start": 5,
+                "end": 18
+              },
+              {
+                "id": "relay",
+                "resource": "disk",
+                "demand": 1,
+                "start": 2,
+                "end": 8
+              },
+              {
+                "id": "import",
+                "resource": "cpu",
+                "demand": 2,
+                "start": 1,
+                "end": 8
+              },
+              {
+                "id": "process",
+                "resource": "cpu",
+                "demand": 3,
+                "start": 10,
+                "end": 19
+              },
+              {
+                "id": "thumbnail",
+                "resource": "cpu",
+                "demand": 1,
+                "start": 8,
+                "end": 12
+              },
+              {
+                "id": "export",
+                "resource": "cpu",
+                "demand": 2,
+                "start": 19,
+                "end": 23
+              }
+            ],
+            "unscheduled": []
+          },
+          "actualPython": {
+            "schedule": [
+              {
+                "demand": 2,
+                "end": 10,
+                "id": "monitor",
+                "resource": "cpu",
+                "start": 2
+              },
+              {
+                "demand": 2,
+                "end": 5,
+                "id": "read",
+                "resource": "disk",
+                "start": 0
+              },
+              {
+                "demand": 1,
+                "end": 18,
+                "id": "index",
+                "resource": "disk",
+                "start": 5
+              },
+              {
+                "demand": 1,
+                "end": 8,
+                "id": "relay",
+                "resource": "disk",
+                "start": 2
+              },
+              {
+                "demand": 2,
+                "end": 8,
+                "id": "import",
+                "resource": "cpu",
+                "start": 1
+              },
+              {
+                "demand": 3,
+                "end": 19,
+                "id": "process",
+                "resource": "cpu",
+                "start": 10
+              },
+              {
+                "demand": 1,
+                "end": 12,
+                "id": "thumbnail",
+                "resource": "cpu",
+                "start": 8
+              },
+              {
+                "demand": 2,
+                "end": 23,
+                "id": "export",
+                "resource": "cpu",
+                "start": 19
+              }
+            ],
+            "state": "scheduled",
+            "unscheduled": []
+          },
+          "actualJava": {
+            "schedule": [
+              {
+                "resource": "cpu",
+                "start": 2,
+                "end": 10,
+                "id": "monitor",
+                "demand": 2
+              },
+              {
+                "resource": "disk",
+                "start": 0,
+                "end": 5,
+                "id": "read",
+                "demand": 2
+              },
+              {
+                "resource": "disk",
+                "start": 5,
+                "end": 18,
+                "id": "index",
+                "demand": 1
+              },
+              {
+                "resource": "disk",
+                "start": 2,
+                "end": 8,
+                "id": "relay",
+                "demand": 1
+              },
+              {
+                "resource": "cpu",
+                "start": 1,
+                "end": 8,
+                "id": "import",
+                "demand": 2
+              },
+              {
+                "resource": "cpu",
+                "start": 10,
+                "end": 19,
+                "id": "process",
+                "demand": 3
+              },
+              {
+                "resource": "cpu",
+                "start": 8,
+                "end": 12,
+                "id": "thumbnail",
+                "demand": 1
+              },
+              {
+                "resource": "cpu",
+                "start": 19,
+                "end": 23,
+                "id": "export",
+                "demand": 2
+              }
+            ],
+            "unscheduled": [],
+            "state": "scheduled"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "transfers": [
+                {
+                  "uri": "relay",
+                  "ticks": 6,
+                  "blocked_by": [],
+                  "arrival": 2,
+                  "rank": 9,
+                  "channel": "disk",
+                  "bandwidth": 1
+                },
+                {
+                  "uri": "monitor",
+                  "ticks": 8,
+                  "blocked_by": [],
+                  "arrival": 2,
+                  "rank": 5,
+                  "channel": "cpu",
+                  "bandwidth": 2
+                },
+                {
+                  "uri": "export",
+                  "ticks": 4,
+                  "blocked_by": [
+                    "process",
+                    "index"
+                  ],
+                  "arrival": 2,
+                  "rank": 20,
+                  "channel": "cpu",
+                  "bandwidth": 2
+                },
+                {
+                  "uri": "index",
+                  "ticks": 13,
+                  "blocked_by": [
+                    "read"
+                  ],
+                  "arrival": 0,
+                  "rank": 7,
+                  "channel": "disk",
+                  "bandwidth": 1
+                },
+                {
+                  "uri": "thumbnail",
+                  "ticks": 4,
+                  "blocked_by": [
+                    "read"
+                  ],
+                  "arrival": 3,
+                  "rank": 18,
+                  "channel": "cpu",
+                  "bandwidth": 1
+                },
+                {
+                  "uri": "process",
+                  "ticks": 9,
+                  "blocked_by": [
+                    "import",
+                    "read"
+                  ],
+                  "arrival": 0,
+                  "rank": 5,
+                  "channel": "cpu",
+                  "bandwidth": 3
+                },
+                {
+                  "uri": "read",
+                  "ticks": 5,
+                  "blocked_by": [],
+                  "arrival": 0,
+                  "rank": 9,
+                  "channel": "disk",
+                  "bandwidth": 2
+                },
+                {
+                  "uri": "import",
+                  "ticks": 7,
+                  "blocked_by": [],
+                  "arrival": 1,
+                  "rank": 12,
+                  "channel": "cpu",
+                  "bandwidth": 2
+                }
+              ],
+              "channels": [
+                {
+                  "key": "cpu",
+                  "limit": 4
+                },
+                {
+                  "key": "disk",
+                  "limit": 3
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredTimeSlotExpected": {
+            "state": "scheduled",
+            "schedule": [
+              {
+                "id": "monitor",
+                "resource": "cpu",
+                "demand": 2,
+                "start": 2,
+                "end": 10
+              },
+              {
+                "id": "relay",
+                "resource": "disk",
+                "demand": 1,
+                "start": 2,
+                "end": 8
+              },
+              {
+                "id": "read",
+                "resource": "disk",
+                "demand": 2,
+                "start": 0,
+                "end": 5
+              },
+              {
+                "id": "index",
+                "resource": "disk",
+                "demand": 1,
+                "start": 5,
+                "end": 18
+              },
+              {
+                "id": "import",
+                "resource": "cpu",
+                "demand": 2,
+                "start": 1,
+                "end": 8
+              },
+              {
+                "id": "process",
+                "resource": "cpu",
+                "demand": 3,
+                "start": 10,
+                "end": 19
+              },
+              {
+                "id": "thumbnail",
+                "resource": "cpu",
+                "demand": 1,
+                "start": 8,
+                "end": 12
+              },
+              {
+                "id": "export",
+                "resource": "cpu",
+                "demand": 2,
+                "start": 19,
+                "end": 23
+              }
+            ],
+            "unscheduled": []
+          },
+          "actualPython": {
+            "schedule": [
+              {
+                "demand": 2,
+                "end": 10,
+                "id": "monitor",
+                "resource": "cpu",
+                "start": 2
+              },
+              {
+                "demand": 1,
+                "end": 8,
+                "id": "relay",
+                "resource": "disk",
+                "start": 2
+              },
+              {
+                "demand": 2,
+                "end": 5,
+                "id": "read",
+                "resource": "disk",
+                "start": 0
+              },
+              {
+                "demand": 1,
+                "end": 18,
+                "id": "index",
+                "resource": "disk",
+                "start": 5
+              },
+              {
+                "demand": 2,
+                "end": 8,
+                "id": "import",
+                "resource": "cpu",
+                "start": 1
+              },
+              {
+                "demand": 3,
+                "end": 19,
+                "id": "process",
+                "resource": "cpu",
+                "start": 10
+              },
+              {
+                "demand": 1,
+                "end": 12,
+                "id": "thumbnail",
+                "resource": "cpu",
+                "start": 8
+              },
+              {
+                "demand": 2,
+                "end": 23,
+                "id": "export",
+                "resource": "cpu",
+                "start": 19
+              }
+            ],
+            "state": "scheduled",
+            "unscheduled": []
+          },
+          "actualJava": {
+            "schedule": [
+              {
+                "resource": "cpu",
+                "start": 2,
+                "end": 10,
+                "id": "monitor",
+                "demand": 2
+              },
+              {
+                "resource": "disk",
+                "start": 2,
+                "end": 8,
+                "id": "relay",
+                "demand": 1
+              },
+              {
+                "resource": "disk",
+                "start": 0,
+                "end": 5,
+                "id": "read",
+                "demand": 2
+              },
+              {
+                "resource": "disk",
+                "start": 5,
+                "end": 18,
+                "id": "index",
+                "demand": 1
+              },
+              {
+                "resource": "cpu",
+                "start": 1,
+                "end": 8,
+                "id": "import",
+                "demand": 2
+              },
+              {
+                "resource": "cpu",
+                "start": 10,
+                "end": 19,
+                "id": "process",
+                "demand": 3
+              },
+              {
+                "resource": "cpu",
+                "start": 8,
+                "end": 12,
+                "id": "thumbnail",
+                "demand": 1
+              },
+              {
+                "resource": "cpu",
+                "start": 19,
+                "end": 23,
+                "id": "export",
+                "demand": 2
+              }
+            ],
+            "unscheduled": [],
+            "state": "scheduled"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "transfers": [
+                {
+                  "uri": "import",
+                  "ticks": 7,
+                  "blocked_by": [],
+                  "arrival": 1,
+                  "rank": 12,
+                  "channel": "cpu",
+                  "bandwidth": 2
+                },
+                {
+                  "uri": "read",
+                  "ticks": 5,
+                  "blocked_by": [],
+                  "arrival": 0,
+                  "rank": 9,
+                  "channel": "disk",
+                  "bandwidth": 2
+                },
+                {
+                  "uri": "process",
+                  "ticks": 9,
+                  "blocked_by": [
+                    "not_found"
+                  ],
+                  "arrival": 0,
+                  "rank": 5,
+                  "channel": "cpu",
+                  "bandwidth": 3
+                },
+                {
+                  "uri": "thumbnail",
+                  "ticks": 4,
+                  "blocked_by": [
+                    "read"
+                  ],
+                  "arrival": 3,
+                  "rank": 18,
+                  "channel": "cpu",
+                  "bandwidth": 1
+                },
+                {
+                  "uri": "index",
+                  "ticks": 13,
+                  "blocked_by": [
+                    "read"
+                  ],
+                  "arrival": 0,
+                  "rank": 7,
+                  "channel": "disk",
+                  "bandwidth": 1
+                },
+                {
+                  "uri": "export",
+                  "ticks": 4,
+                  "blocked_by": [
+                    "process",
+                    "index"
+                  ],
+                  "arrival": 2,
+                  "rank": 20,
+                  "channel": "cpu",
+                  "bandwidth": 2
+                },
+                {
+                  "uri": "monitor",
+                  "ticks": 8,
+                  "blocked_by": [],
+                  "arrival": 2,
+                  "rank": 5,
+                  "channel": "cpu",
+                  "bandwidth": 2
+                },
+                {
+                  "uri": "relay",
+                  "ticks": 6,
+                  "blocked_by": [],
+                  "arrival": 2,
+                  "rank": 9,
+                  "channel": "disk",
+                  "bandwidth": 1
+                }
+              ],
+              "channels": [
+                {
+                  "key": "cpu",
+                  "limit": 4
+                },
+                {
+                  "key": "disk",
+                  "limit": 3
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredTimeSlotExpected": {
+            "state": "invalid",
+            "schedule": [],
+            "unscheduled": [
+              "import",
+              "read",
+              "process",
+              "thumbnail",
+              "index",
+              "export",
+              "monitor",
+              "relay"
+            ]
+          },
+          "actualPython": {
+            "schedule": [],
+            "state": "invalid",
+            "unscheduled": [
+              "import",
+              "read",
+              "process",
+              "thumbnail",
+              "index",
+              "export",
+              "monitor",
+              "relay"
+            ]
+          },
+          "actualJava": {
+            "schedule": [],
+            "unscheduled": [
+              "import",
+              "read",
+              "process",
+              "thumbnail",
+              "index",
+              "export",
+              "monitor",
+              "relay"
+            ],
+            "state": "invalid"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "transfers": [
+                {
+                  "uri": "import",
+                  "ticks": 7,
+                  "blocked_by": [
+                    "export"
+                  ],
+                  "arrival": 1,
+                  "rank": 12,
+                  "channel": "cpu",
+                  "bandwidth": 2
+                },
+                {
+                  "uri": "read",
+                  "ticks": 5,
+                  "blocked_by": [],
+                  "arrival": 0,
+                  "rank": 9,
+                  "channel": "disk",
+                  "bandwidth": 2
+                },
+                {
+                  "uri": "process",
+                  "ticks": 9,
+                  "blocked_by": [
+                    "import",
+                    "read"
+                  ],
+                  "arrival": 0,
+                  "rank": 5,
+                  "channel": "cpu",
+                  "bandwidth": 3
+                },
+                {
+                  "uri": "thumbnail",
+                  "ticks": 4,
+                  "blocked_by": [
+                    "read"
+                  ],
+                  "arrival": 3,
+                  "rank": 18,
+                  "channel": "cpu",
+                  "bandwidth": 1
+                },
+                {
+                  "uri": "index",
+                  "ticks": 13,
+                  "blocked_by": [
+                    "read"
+                  ],
+                  "arrival": 0,
+                  "rank": 7,
+                  "channel": "disk",
+                  "bandwidth": 1
+                },
+                {
+                  "uri": "export",
+                  "ticks": 4,
+                  "blocked_by": [
+                    "process",
+                    "index"
+                  ],
+                  "arrival": 2,
+                  "rank": 20,
+                  "channel": "cpu",
+                  "bandwidth": 2
+                },
+                {
+                  "uri": "monitor",
+                  "ticks": 8,
+                  "blocked_by": [],
+                  "arrival": 2,
+                  "rank": 5,
+                  "channel": "cpu",
+                  "bandwidth": 2
+                },
+                {
+                  "uri": "relay",
+                  "ticks": 6,
+                  "blocked_by": [],
+                  "arrival": 2,
+                  "rank": 9,
+                  "channel": "disk",
+                  "bandwidth": 1
+                }
+              ],
+              "channels": [
+                {
+                  "key": "cpu",
+                  "limit": 4
+                },
+                {
+                  "key": "disk",
+                  "limit": 3
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredTimeSlotExpected": {
+            "state": "cycle",
+            "schedule": [
+              {
+                "id": "monitor",
+                "resource": "cpu",
+                "demand": 2,
+                "start": 2,
+                "end": 10
+              },
+              {
+                "id": "read",
+                "resource": "disk",
+                "demand": 2,
+                "start": 0,
+                "end": 5
+              },
+              {
+                "id": "index",
+                "resource": "disk",
+                "demand": 1,
+                "start": 5,
+                "end": 18
+              },
+              {
+                "id": "relay",
+                "resource": "disk",
+                "demand": 1,
+                "start": 2,
+                "end": 8
+              },
+              {
+                "id": "thumbnail",
+                "resource": "cpu",
+                "demand": 1,
+                "start": 5,
+                "end": 9
+              }
+            ],
+            "unscheduled": [
+              "import",
+              "process",
+              "export"
+            ]
+          },
+          "actualPython": {
+            "schedule": [
+              {
+                "demand": 2,
+                "end": 10,
+                "id": "monitor",
+                "resource": "cpu",
+                "start": 2
+              },
+              {
+                "demand": 2,
+                "end": 5,
+                "id": "read",
+                "resource": "disk",
+                "start": 0
+              },
+              {
+                "demand": 1,
+                "end": 18,
+                "id": "index",
+                "resource": "disk",
+                "start": 5
+              },
+              {
+                "demand": 1,
+                "end": 8,
+                "id": "relay",
+                "resource": "disk",
+                "start": 2
+              },
+              {
+                "demand": 1,
+                "end": 9,
+                "id": "thumbnail",
+                "resource": "cpu",
+                "start": 5
+              }
+            ],
+            "state": "cycle",
+            "unscheduled": [
+              "import",
+              "process",
+              "export"
+            ]
+          },
+          "actualJava": {
+            "schedule": [
+              {
+                "resource": "cpu",
+                "start": 2,
+                "end": 10,
+                "id": "monitor",
+                "demand": 2
+              },
+              {
+                "resource": "disk",
+                "start": 0,
+                "end": 5,
+                "id": "read",
+                "demand": 2
+              },
+              {
+                "resource": "disk",
+                "start": 5,
+                "end": 18,
+                "id": "index",
+                "demand": 1
+              },
+              {
+                "resource": "disk",
+                "start": 2,
+                "end": 8,
+                "id": "relay",
+                "demand": 1
+              },
+              {
+                "resource": "cpu",
+                "start": 5,
+                "end": 9,
+                "id": "thumbnail",
+                "demand": 1
+              }
+            ],
+            "unscheduled": [
+              "import",
+              "process",
+              "export"
+            ],
+            "state": "cycle"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "transfers": [
+                {
+                  "uri": "import",
+                  "ticks": 7,
+                  "blocked_by": [],
+                  "arrival": 1,
+                  "rank": 12,
+                  "channel": "cpu",
+                  "bandwidth": 2
+                },
+                {
+                  "uri": "read",
+                  "ticks": 5,
+                  "blocked_by": [],
+                  "arrival": 0,
+                  "rank": 9,
+                  "channel": "disk",
+                  "bandwidth": 2
+                },
+                {
+                  "uri": "process",
+                  "ticks": 9,
+                  "blocked_by": [
+                    "import",
+                    "read"
+                  ],
+                  "arrival": 0,
+                  "rank": 5,
+                  "channel": "cpu",
+                  "bandwidth": 3
+                },
+                {
+                  "uri": "thumbnail",
+                  "ticks": 4,
+                  "blocked_by": [
+                    "read"
+                  ],
+                  "arrival": 3,
+                  "rank": 18,
+                  "channel": "cpu",
+                  "bandwidth": 5
+                },
+                {
+                  "uri": "index",
+                  "ticks": 13,
+                  "blocked_by": [
+                    "read"
+                  ],
+                  "arrival": 0,
+                  "rank": 7,
+                  "channel": "disk",
+                  "bandwidth": 1
+                },
+                {
+                  "uri": "export",
+                  "ticks": 4,
+                  "blocked_by": [
+                    "process",
+                    "index"
+                  ],
+                  "arrival": 2,
+                  "rank": 20,
+                  "channel": "cpu",
+                  "bandwidth": 2
+                },
+                {
+                  "uri": "monitor",
+                  "ticks": 8,
+                  "blocked_by": [],
+                  "arrival": 2,
+                  "rank": 5,
+                  "channel": "cpu",
+                  "bandwidth": 2
+                },
+                {
+                  "uri": "relay",
+                  "ticks": 6,
+                  "blocked_by": [],
+                  "arrival": 2,
+                  "rank": 9,
+                  "channel": "disk",
+                  "bandwidth": 1
+                }
+              ],
+              "channels": [
+                {
+                  "key": "cpu",
+                  "limit": 4
+                },
+                {
+                  "key": "disk",
+                  "limit": 3
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredTimeSlotExpected": {
+            "state": "invalid",
+            "schedule": [],
+            "unscheduled": [
+              "import",
+              "read",
+              "process",
+              "thumbnail",
+              "index",
+              "export",
+              "monitor",
+              "relay"
+            ]
+          },
+          "actualPython": {
+            "schedule": [],
+            "state": "invalid",
+            "unscheduled": [
+              "import",
+              "read",
+              "process",
+              "thumbnail",
+              "index",
+              "export",
+              "monitor",
+              "relay"
+            ]
+          },
+          "actualJava": {
+            "schedule": [],
+            "unscheduled": [
+              "import",
+              "read",
+              "process",
+              "thumbnail",
+              "index",
+              "export",
+              "monitor",
+              "relay"
+            ],
+            "state": "invalid"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "transfers": [
+                {
+                  "uri": "import",
+                  "ticks": 7,
+                  "blocked_by": [],
+                  "arrival": 1,
+                  "rank": 12,
+                  "channel": "cpu",
+                  "bandwidth": 2
+                },
+                {
+                  "uri": "read",
+                  "ticks": 5,
+                  "blocked_by": [],
+                  "arrival": 0,
+                  "rank": 9,
+                  "channel": "disk",
+                  "bandwidth": 2
+                },
+                {
+                  "uri": "process",
+                  "ticks": 9,
+                  "blocked_by": [
+                    "import",
+                    "read"
+                  ],
+                  "arrival": 0,
+                  "rank": 5,
+                  "channel": "cpu",
+                  "bandwidth": 3
+                },
+                {
+                  "uri": "thumbnail",
+                  "ticks": 4,
+                  "blocked_by": [
+                    "read"
+                  ],
+                  "arrival": 3,
+                  "rank": 18,
+                  "channel": "cpu",
+                  "bandwidth": 1
+                },
+                {
+                  "uri": "thumbnail",
+                  "ticks": 13,
+                  "blocked_by": [
+                    "read"
+                  ],
+                  "arrival": 0,
+                  "rank": 7,
+                  "channel": "disk",
+                  "bandwidth": 1
+                },
+                {
+                  "uri": "export",
+                  "ticks": 4,
+                  "blocked_by": [
+                    "process",
+                    "index"
+                  ],
+                  "arrival": 2,
+                  "rank": 20,
+                  "channel": "cpu",
+                  "bandwidth": 2
+                },
+                {
+                  "uri": "monitor",
+                  "ticks": 8,
+                  "blocked_by": [],
+                  "arrival": 2,
+                  "rank": 5,
+                  "channel": "cpu",
+                  "bandwidth": 2
+                },
+                {
+                  "uri": "relay",
+                  "ticks": 6,
+                  "blocked_by": [],
+                  "arrival": 2,
+                  "rank": 9,
+                  "channel": "disk",
+                  "bandwidth": 1
+                }
+              ],
+              "channels": [
+                {
+                  "key": "cpu",
+                  "limit": 4
+                },
+                {
+                  "key": "disk",
+                  "limit": 3
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredTimeSlotExpected": {
+            "state": "invalid",
+            "schedule": [],
+            "unscheduled": [
+              "import",
+              "read",
+              "process",
+              "thumbnail",
+              "thumbnail",
+              "export",
+              "monitor",
+              "relay"
+            ]
+          },
+          "actualPython": {
+            "schedule": [],
+            "state": "invalid",
+            "unscheduled": [
+              "import",
+              "read",
+              "process",
+              "thumbnail",
+              "thumbnail",
+              "export",
+              "monitor",
+              "relay"
+            ]
+          },
+          "actualJava": {
+            "schedule": [],
+            "unscheduled": [
+              "import",
+              "read",
+              "process",
+              "thumbnail",
+              "thumbnail",
+              "export",
+              "monitor",
+              "relay"
+            ],
+            "state": "invalid"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "transfers": [],
+              "channels": [
+                {
+                  "key": "cpu",
+                  "limit": 4
+                },
+                {
+                  "key": "disk",
+                  "limit": 3
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredTimeSlotExpected": {
+            "state": "scheduled",
+            "schedule": [],
+            "unscheduled": []
+          },
+          "actualPython": {
+            "schedule": [],
+            "state": "scheduled",
+            "unscheduled": []
+          },
+          "actualJava": {
+            "schedule": [],
+            "unscheduled": [],
+            "state": "scheduled"
+          }
+        }
+      ],
+      "nativeProspectives": 7
+    }
+  ],
+  "externalEffectsAuthorized": false
+}

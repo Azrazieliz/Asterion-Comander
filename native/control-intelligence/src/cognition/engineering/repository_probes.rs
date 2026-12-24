@@ -231,7 +231,7 @@ fn finish_entry(state:&mut Value,status:&str)->Result<(),String>{
   for row in current["results"].as_array().into_iter().flatten(){for eval in row["objectiveAssessment"].as_array().into_iter().flatten(){if eval["contractId"]==*id{covered+=1;if eval["matched"]==false{violations+=1;}}}}
   assessments.push(json!({"contract":contract,"coveredCases":covered,"observedContradictions":violations,"allCoveredCasesMatched":covered>0&&violations==0,"fullIntendedCorrectnessEstablished":false}));
  }}
- let report=json!({"objectiveAssessments":assessments,"entry":current["identity"]["entry"],"identity":current["identity"],"inputProjection":current["projection"],"status":status,"cases":current["results"],"probeFailure":current["probeFailure"],"sourceScalarLiterals":current["sourceScalarLiterals"],"objectiveScalarBoundaries":current["objectiveScalarBoundaries"],"caseOrigin":"typed original input domain and linked source scalar boundary probes executed against exact source, not expected original requirements","independentlyAuthored":false});
+ let report=json!({"objectiveAssessments":assessments,"entry":current["identity"]["entry"],"identity":current["identity"],"inputProjection":current["projection"],"nominalOriginalInputProjection":current["nominalProjection"],"sourceAccessWitnessAuthority":current["sourceAccessWitnessAuthority"],"status":status,"cases":current["results"],"probeFailure":current["probeFailure"],"sourceScalarLiterals":current["sourceScalarLiterals"],"objectiveScalarBoundaries":current["objectiveScalarBoundaries"],"caseOrigin":"typed original input domain and linked source scalar boundary probes executed against exact source, not expected original requirements","independentlyAuthored":false});
  state["reports"].as_array_mut().ok_or("E_CHECKPOINT: source probe reports")?.push(report);
  let index=state["index"].as_u64().unwrap_or(0);state["index"]=json!(index+1);state["at"]=json!(0);state["phase"]=json!("link");Ok(())
 }
@@ -279,6 +279,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let projection=match entry["language"].as_str(){
    Some("java")=>super::source_projection::java(&linked["originalEntryBinding"]),
    Some("rust")=>super::rust_repository::validate_inputs(&q["snapshot"],entry,std::iter::empty::<&Value>()).and_then(|p|super::source_projection::rust(&p)),
+   Some("python")=>Ok(super::source_projection::python_witness_projection(&linked["originalEntryBinding"]["originalDeclaredValueSignature"])),
    _=>Ok(linked["originalEntryBinding"]["inputProjection"].clone()),
   };let projection=match projection{Ok(p)=>p,Err(error)=>{state["current"]=json!({"identity":source_identity(&linked,entry),"projection":null,"results":[],"probeFailure":error});finish_entry(&mut state,"original-typed-projection-unavailable")?;return suspended(&state,Value::Null);}};
   let projection=&projection;
@@ -298,7 +299,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
    return Err(error);
   }
   if targeted{rows.retain(|row|contracts.iter().any(|rule|super::repository_probe_objective::covers(rule,&row["input"])));}
-  state["current"]=json!({"identity":ident,"projection":projection,"program":linked["program"],"probes":rows,"objectiveContracts":contracts,"sourceScalarLiterals":literals,"objectiveScalarBoundaries":boundaries,"returnProjection":linked["originalEntryBinding"]["returnProjection"],"results":[],"vm":null});state["phase"]=json!("execute");return suspended(&state,Value::Null);
+  state["current"]=json!({"identity":ident,"projection":projection,"nominalProjection":if entry["language"]=="python"{linked["originalEntryBinding"]["inputProjection"].clone()}else{projection.clone()},"sourceAccessWitnessAuthority":linked["originalEntryBinding"]["originalDeclaredValueSignature"]["sourceAccessWitnessAuthority"],"program":linked["program"],"probes":rows,"objectiveContracts":contracts,"sourceScalarLiterals":literals,"objectiveScalarBoundaries":boundaries,"returnProjection":linked["originalEntryBinding"]["returnProjection"],"results":[],"vm":null});state["phase"]=json!("execute");return suspended(&state,Value::Null);
  }
  // Process multiple original cases per native grant, retaining exactly
  // one cursor per interrupted or exhausted quantum instead of rewriting
@@ -314,6 +315,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let Some(probe)=state["current"]["probes"].get(at).cloned()else{finish_entry(&mut state,"observed")?;return suspended(&state,Value::Null);};
   if state["current"]["vm"].is_null(){
    if !super::source_projection::matches(&state["current"]["projection"],&probe["input"])?{return Err("E_INTEGRITY: generated probe incompatible with original input projection".into());}
+   if !state["current"]["nominalProjection"].is_null()&&!super::source_projection::matches(&state["current"]["nominalProjection"],&probe["input"])?{return Err("E_INTEGRITY: generated witness incompatible with nominal original declaration".into());}
    state["current"]["vm"]=continuation::start(&state["current"]["program"],&probe["input"])?;left-=1;
    if left==0{return suspended(&state,Value::Null);}
   }

@@ -1,0 +1,168 @@
+{
+  "actualWorkerTelemetryReceipt": {
+    "schema": "asterion.control.integration-observation/1",
+    "requestId": "hybrid-2dbab4bef698246ecf84f69416822c821fd09804",
+    "capability": "device.health",
+    "revision": "0c728e168c83ab962bbc22a9d8fe608962dfcd5b20a8c1c60bcec033b3517ada",
+    "access": "local-read",
+    "payload": {
+      "sampledAt": 1798135804.1281302,
+      "cpuPercent": 69.2,
+      "memory": {
+        "totalBytes": 10451402752,
+        "availableBytes": 4777742336,
+        "usedBytes": 5673660416,
+        "usedPercent": 54.3
+      },
+      "disk": {
+        "count": 9,
+        "observedFreeBytes": 143915483136,
+        "observedTotalBytes": 188617015296
+      },
+      "network": {
+        "bytes_sent": 0,
+        "bytes_recv": 0
+      },
+      "battery": null,
+      "thermal": {
+        "available": false,
+        "sensorCount": 0,
+        "pressure": "unknown"
+      },
+      "gpuAvailable": false,
+      "existingLocalHostObservation": true,
+      "worldEffectsExecuted": false
+    },
+    "payloadJson": "{\"battery\":null,\"cpuPercent\":69.2,\"disk\":{\"count\":9,\"observedFreeBytes\":143915483136,\"observedTotalBytes\":188617015296},\"existingLocalHostObservation\":true,\"gpuAvailable\":false,\"memory\":{\"availableBytes\":4777742336,\"totalBytes\":10451402752,\"usedBytes\":5673660416,\"usedPercent\":54.3},\"network\":{\"bytes_recv\":0,\"bytes_sent\":0},\"sampledAt\":1798135804.1281302,\"thermal\":{\"available\":false,\"pressure\":\"unknown\",\"sensorCount\":0},\"worldEffectsExecuted\":false}",
+    "payloadSha256": "42116e2b7a6f9d1e05062d0f4634fd72cac38b2aa54092739df2d4de151fc6d7",
+    "observedOnly": true,
+    "generalTruthEstablished": false,
+    "externalEffectsAuthorized": false
+  },
+  "actualNativeExecution": {
+    "inputDigest": "573912443a923be7ac087c02af28ff271e722420b37f4d7702ee7f660c377dd0",
+    "kind": "native",
+    "node": "compute",
+    "outputDigest": "f69b6e6ab8f2b42e437956e997b33559413fed9703cd8459fe5d2aca9e9abb72",
+    "receipt": {
+      "executionEstablished": true,
+      "externalEffectsAuthorized": false,
+      "externalInputDigest": "df6c31b8bc62550cfaedff6ca12759e20934d0ddc2ea89e43c8f9b70760be64e",
+      "independentQualificationEstablished": false,
+      "publicationAuthorized": false,
+      "requestId": "hybrid-4524ef832646b4d902c8a1f090fd2c0a73c03ef3",
+      "results": {
+        "step1": {
+          "stage1": 4777742341,
+          "stage2": 4777742345,
+          "stage3": 4777742342
+        },
+        "step2": {
+          "stage1": 4777742348,
+          "stage2": 4777742351,
+          "stage3": 4777742356
+        }
+      },
+      "schema": "asterion.control.native-computation-skill-execution/1",
+      "skillDigest": "45817bb79c3151271e9dce4b3bb2ca23b211b4c53a279b51c39ba1e8c0c3fbae",
+      "stageReceipts": [
+        {
+          "actualNativeExecutionReceipt": {
+            "independentProof": false,
+            "inputDigest": "3ddf10dedaae55c23aeea6959f44abe09de73eedf9a9a053f676374772ce507d",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 4025,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "a79e58b6f9e1f256fd5bb38be687fb99695d05a8224277b079a5010f35661471",
+            "stepsThisGrant": 170,
+            "totalNativeWork": 4025,
+            "totalSteps": 170,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "inputDigest": "ffbdbf0d163f7f944b1348142654d1d0f0154ec5a1523df41d7817d43e2f9a1b",
+          "outputDigest": "c949a52176d6c9096ba8cdd7cff5a430cefc4db58257f39f23b85307682c8d22",
+          "programDigest": "cd498065191cc930b1fc6ebffa7526d6b4cc438c759020b125f694cb878ea8d2",
+          "sourceRoot": "utterance:f34cdb0a23df13d3c52f876454ea57beb86bbda7a2b099a4730490091380b5da",
+          "stageId": "step1"
+        },
+        {
+          "actualNativeExecutionReceipt": {
+            "independentProof": false,
+            "inputDigest": "b16e7b4edcf3309968572905549b72745935c2db48e6a0e7d2e752e18342f95e",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 4025,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "a1118f5773ebe307f64e6d25e3cb02ff8ba2905b3fcfd20c39ca8a2db5545a86",
+            "stepsThisGrant": 170,
+            "totalNativeWork": 4025,
+            "totalSteps": 170,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "inputDigest": "0388effaa6e816edc45f0195a8823b7178cbb2b7de43dd94d5f911c0e7d4da44",
+          "outputDigest": "28ec7a46f0c5c1bf01e02baace6d00c88e13b8c24b7590a5f4f2a11d7800d8d2",
+          "programDigest": "2ba8f6eb7d0ea4face52253f9bc12f44d69ee1050331daa55e6c6969a6deda56",
+          "sourceRoot": "utterance:84ce4c83f45d7e0f2394f08982fbc18d8492df41f128a276223997f260e708eb",
+          "stageId": "step2"
+        }
+      ],
+      "state": "completed",
+      "stepsThisGrant": 340,
+      "totalSteps": 340
+    }
+  },
+  "independentExpected": {
+    "step1": {
+      "stage1": 4777742341,
+      "stage2": 4777742345,
+      "stage3": 4777742342
+    },
+    "step2": {
+      "stage1": 4777742348,
+      "stage2": 4777742351,
+      "stage3": 4777742356
+    }
+  },
+  "unauthenticatedReadRejected": true,
+  "arbitraryDeviceRejected": true,
+  "rawHostIdentifiersOmitted": true,
+  "workerFixtureHostOnly": true,
+  "externalEffectsAuthorized": false,
+  "assessmentSha256": "95997c3e84d094b5d2c1cb8e0493f3a2c76800c4ba318a45fb93726e99dc1136",
+  "limits": [
+    "Actual local fixture host telemetry via existing host_health; no production owner machine queried.",
+    "Actual arbitrary portable native computation; resource allocation is illustrative arithmetic from source-derived live value, not automatic allocator or device operation.",
+    "Current paired worker only; no arbitrary device address, raw host name or mount path returned."
+  ],
+  "actualNativeDiscoveryWithoutCapabilityId": {
+    "objective": "Observe the paired computer resource health, specifically available memory bytes and CPU load",
+    "selectedDescriptor": {
+      "access": "local-read",
+      "argumentRoles": {},
+      "availableMechanism": true,
+      "category": "device",
+      "description": "Measure the current paired computer CPU load, available memory bytes, disk capacity, network counters, battery and thermal sensor availability. This is actual read-only host telemetry, with no arbitrary device address or operation.",
+      "externalEffectsAuthorized": false,
+      "id": "device.health",
+      "independentlyQualified": false,
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "No arbitrary device address or command: the existing paired worker.",
+        "properties": {},
+        "title": "DeviceHealth",
+        "type": "object"
+      },
+      "provider": "paired-windows-worker",
+      "revision": "0c728e168c83ab962bbc22a9d8fe608962dfcd5b20a8c1c60bcec033b3517ada",
+      "title": "Observe paired device resource health"
+    },
+    "actualNativeDefinitionDigest": "b16c4f20ffb0645f422092e5f60b221171848e8ee4aab2d73ef17e2a61570d7b",
+    "manualCapabilityIdSupplied": false
+  },
+  "actualNativeDiscoveryAssessmentSha256": "642a1a42bf229935048002644c04732604c42be6b30ddf7eb1a1538c90f9e181"
+}

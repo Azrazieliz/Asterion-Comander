@@ -1,0 +1,66 @@
+{
+  "capability": "Reference-driven reuse of acquired own-source repair in one native repository operation",
+  "verification": "Actual shared build5 native control-kernel and independently compiled Java baseline/candidate/reference",
+  "nativeState": "learned-repository-transfer-source-proposed",
+  "learnedRuleDigest": "e4332dbf4b20a0fa8f9432250bd164b49cf92c11533eadff3bf9d505f24a9e4d",
+  "exactOriginalPatch": "repairaudit/Dependency.java",
+  "physicalOriginalPreserved": true,
+  "actualNativeReferenceReceipt": {
+    "actuallyCompared": 16,
+    "blockedInputs": [],
+    "generatedUniqueInputs": 16,
+    "nativePrimitiveWork": 960,
+    "nativeSteps": 632,
+    "notEvaluatedDueToProbeGrant": 0
+  },
+  "selectionCases": 8,
+  "heldoutCases": 8,
+  "actualSourceReproduction": 8,
+  "nativeTransferReceipt": {
+    "candidateExecutionAuthority": "pure owned native program; no ambient effects",
+    "nativePrimitiveWork": 0,
+    "nativeSteps": 705
+  },
+  "actualIndependentJvmExecutions": {
+    "baseline": [
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:true",
+      "true:true",
+      "false:false",
+      "false:false",
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:true",
+      "true:true",
+      "false:false",
+      "false:false"
+    ],
+    "repaired": [
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "true:true",
+      "true:true",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "true:true",
+      "true:true",
+      "false:false",
+      "false:false"
+    ]
+  },
+  "actualIndependentReferenceCorrectnessNotEstablished": true,
+  "activationAuthorized": false,
+  "publicationAuthorized": false,
+  "limits": "Supported pure Java source closure and independently supplied functional comparator; actual finite Boolean input domain, no general prose-only correctness or arbitrary repository engineering qualification."
+}

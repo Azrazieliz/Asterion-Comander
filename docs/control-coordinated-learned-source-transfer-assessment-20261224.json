@@ -1,0 +1,635 @@
+{
+  "capability": "Coordinate distinct learned source mechanisms on unfamiliar original multi-file repository, with automatically generated reference evidence and exact semantic source re-link",
+  "verification": "Actual shared build6 native control-kernel; separately compiled original Java baseline/candidate and independent reference",
+  "nativeState": "learned-repository-transfer-source-proposed",
+  "actualReferenceReceipt": {
+    "actuallyCompared": 32,
+    "blockedInputs": [],
+    "generatedUniqueInputs": 32,
+    "nativePrimitiveWork": 1920,
+    "nativeSteps": 1672,
+    "notEvaluatedDueToProbeGrant": 0
+  },
+  "selectionCases": 16,
+  "heldoutCases": 16,
+  "observedOutcomeStrata": [
+    {
+      "baselineOutput": "selected",
+      "evaluationCount": 6,
+      "referenceOutput": "blocked",
+      "selectionCount": 6,
+      "stratumDigest": "117df6c17855e2c1e56fd0062259ad2e66354fe28387d975367366a2f96e9f8c"
+    },
+    {
+      "baselineOutput": "needs-choice",
+      "evaluationCount": 2,
+      "referenceOutput": "blocked",
+      "selectionCount": 2,
+      "stratumDigest": "51585ae0679c6135ba3cadb3fd0cfc1286c6bfdaf85a5572a8a38557891762e3"
+    },
+    {
+      "baselineOutput": "selected",
+      "evaluationCount": 1,
+      "referenceOutput": "needs-choice",
+      "selectionCount": 1,
+      "stratumDigest": "b0057a5532cb9f75318b4df8386bf219a33bf70fe29e89b47ffbdc81f6d13ef6"
+    },
+    {
+      "baselineOutput": "needs-choice",
+      "evaluationCount": 1,
+      "referenceOutput": "needs-choice",
+      "selectionCount": 1,
+      "stratumDigest": "15b4b6d5b0e80387c5f5967037200b00effbaf4a536a0834dd64e3f5a2aa8c6a"
+    },
+    {
+      "baselineOutput": "selected",
+      "evaluationCount": 2,
+      "referenceOutput": "selected",
+      "selectionCount": 2,
+      "stratumDigest": "b67b5f2eae8c0e578ace6682a3d0d48844831d9683acce3649819efa0bc91b32"
+    },
+    {
+      "baselineOutput": "blocked",
+      "evaluationCount": 4,
+      "referenceOutput": "blocked",
+      "selectionCount": 4,
+      "stratumDigest": "c82f9956778934255fa15c5c247271866a2034df26a65a9da9376a56fb97bd24"
+    }
+  ],
+  "candidateCount": 8,
+  "candidateSetFrozenBeforeSelection": true,
+  "uniqueCandidateFrozenBeforeHeldout": true,
+  "actualSelection": [
+    {
+      "candidateDigest": "578c57c3273ba0535da895693e93fbfdbdf81ec7b95c7cedb2639bc70aaa43e8",
+      "edits": [
+        {
+          "after": {
+            "args": [
+              {
+                "name": "arg0",
+                "op": "var"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "compare",
+            "operator": "ne"
+          },
+          "before": {
+            "items": [
+              {
+                "name": "arg0",
+                "op": "var"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "or"
+          },
+          "path": "/functions/java_3cc35653c93e247cae7b8adf56b2e45e3a2f61872387639c387a134491288192/body",
+          "rootOperation": "or",
+          "ruleDigest": "d212ce5bdd14b881a45b253d50f3a4846c5c6180306154e6f4afae1a52b1b68c",
+          "ruleDigests": [
+            "d212ce5bdd14b881a45b253d50f3a4846c5c6180306154e6f4afae1a52b1b68c"
+          ]
+        },
+        {
+          "after": {
+            "args": [
+              {
+                "name": "arg0",
+                "op": "var"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "compare",
+            "operator": "ne"
+          },
+          "before": {
+            "items": [
+              {
+                "name": "arg0",
+                "op": "var"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "or"
+          },
+          "path": "/functions/java_df8e022b9d56a2406196c7eeb5489922c780279edff4566b9fd83dad8412211c/body",
+          "rootOperation": "or",
+          "ruleDigest": "d212ce5bdd14b881a45b253d50f3a4846c5c6180306154e6f4afae1a52b1b68c",
+          "ruleDigests": [
+            "d212ce5bdd14b881a45b253d50f3a4846c5c6180306154e6f4afae1a52b1b68c"
+          ]
+        }
+      ],
+      "passedSelection": false,
+      "allSelectionCasesExecuted": false
+    },
+    {
+      "candidateDigest": "731ca1cefd559195d617ba8503a71152be52c5d9cdf510c4fe2a95d0612fa2d3",
+      "edits": [
+        {
+          "after": {
+            "args": [
+              {
+                "name": "arg0",
+                "op": "var"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "compare",
+            "operator": "ne"
+          },
+          "before": {
+            "items": [
+              {
+                "name": "arg0",
+                "op": "var"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "or"
+          },
+          "path": "/functions/java_3cc35653c93e247cae7b8adf56b2e45e3a2f61872387639c387a134491288192/body",
+          "rootOperation": "or",
+          "ruleDigest": "d212ce5bdd14b881a45b253d50f3a4846c5c6180306154e6f4afae1a52b1b68c",
+          "ruleDigests": [
+            "d212ce5bdd14b881a45b253d50f3a4846c5c6180306154e6f4afae1a52b1b68c"
+          ]
+        }
+      ],
+      "passedSelection": false,
+      "allSelectionCasesExecuted": false
+    },
+    {
+      "candidateDigest": "a62af306b0f9791438dfe7330f6e4d916ba996e1d5267720ce93ffb2a1c96687",
+      "edits": [
+        {
+          "after": {
+            "items": [
+              {
+                "name": "arg0",
+                "op": "var"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "and"
+          },
+          "before": {
+            "items": [
+              {
+                "name": "arg0",
+                "op": "var"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "or"
+          },
+          "path": "/functions/java_3cc35653c93e247cae7b8adf56b2e45e3a2f61872387639c387a134491288192/body",
+          "rootOperation": "or",
+          "ruleDigest": "c6236606e78d918b6b0a28a4d79cde4071693992db0507a05135ae756b099f95",
+          "ruleDigests": [
+            "c6236606e78d918b6b0a28a4d79cde4071693992db0507a05135ae756b099f95"
+          ]
+        }
+      ],
+      "passedSelection": false,
+      "allSelectionCasesExecuted": false
+    },
+    {
+      "candidateDigest": "a9293452fa752314afd3758932917abfb3e60825401a462fe404ed3f19cf7154",
+      "edits": [
+        {
+          "after": {
+            "args": [
+              {
+                "name": "arg0",
+                "op": "var"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "compare",
+            "operator": "ne"
+          },
+          "before": {
+            "items": [
+              {
+                "name": "arg0",
+                "op": "var"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "or"
+          },
+          "path": "/functions/java_df8e022b9d56a2406196c7eeb5489922c780279edff4566b9fd83dad8412211c/body",
+          "rootOperation": "or",
+          "ruleDigest": "d212ce5bdd14b881a45b253d50f3a4846c5c6180306154e6f4afae1a52b1b68c",
+          "ruleDigests": [
+            "d212ce5bdd14b881a45b253d50f3a4846c5c6180306154e6f4afae1a52b1b68c"
+          ]
+        }
+      ],
+      "passedSelection": false,
+      "allSelectionCasesExecuted": false
+    },
+    {
+      "candidateDigest": "b1594c21d1aecb480615299b4ded47d0070684af9ebfdd5eba59593456b117bb",
+      "edits": [
+        {
+          "after": {
+            "args": [
+              {
+                "name": "arg0",
+                "op": "var"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "compare",
+            "operator": "ne"
+          },
+          "before": {
+            "items": [
+              {
+                "name": "arg0",
+                "op": "var"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "or"
+          },
+          "path": "/functions/java_3cc35653c93e247cae7b8adf56b2e45e3a2f61872387639c387a134491288192/body",
+          "rootOperation": "or",
+          "ruleDigest": "d212ce5bdd14b881a45b253d50f3a4846c5c6180306154e6f4afae1a52b1b68c",
+          "ruleDigests": [
+            "d212ce5bdd14b881a45b253d50f3a4846c5c6180306154e6f4afae1a52b1b68c"
+          ]
+        },
+        {
+          "after": {
+            "items": [
+              {
+                "name": "arg0",
+                "op": "var"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "and"
+          },
+          "before": {
+            "items": [
+              {
+                "name": "arg0",
+                "op": "var"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "or"
+          },
+          "path": "/functions/java_df8e022b9d56a2406196c7eeb5489922c780279edff4566b9fd83dad8412211c/body",
+          "rootOperation": "or",
+          "ruleDigest": "c6236606e78d918b6b0a28a4d79cde4071693992db0507a05135ae756b099f95",
+          "ruleDigests": [
+            "c6236606e78d918b6b0a28a4d79cde4071693992db0507a05135ae756b099f95"
+          ]
+        }
+      ],
+      "passedSelection": false,
+      "allSelectionCasesExecuted": false
+    },
+    {
+      "candidateDigest": "bd39c419fefeaf6ae47342862cfc85e8c25c1d078e04190f43386089faaa5e10",
+      "edits": [
+        {
+          "after": {
+            "items": [
+              {
+                "name": "arg0",
+                "op": "var"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "and"
+          },
+          "before": {
+            "items": [
+              {
+                "name": "arg0",
+                "op": "var"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "or"
+          },
+          "path": "/functions/java_3cc35653c93e247cae7b8adf56b2e45e3a2f61872387639c387a134491288192/body",
+          "rootOperation": "or",
+          "ruleDigest": "c6236606e78d918b6b0a28a4d79cde4071693992db0507a05135ae756b099f95",
+          "ruleDigests": [
+            "c6236606e78d918b6b0a28a4d79cde4071693992db0507a05135ae756b099f95"
+          ]
+        },
+        {
+          "after": {
+            "args": [
+              {
+                "name": "arg0",
+                "op": "var"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "compare",
+            "operator": "ne"
+          },
+          "before": {
+            "items": [
+              {
+                "name": "arg0",
+                "op": "var"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "or"
+          },
+          "path": "/functions/java_df8e022b9d56a2406196c7eeb5489922c780279edff4566b9fd83dad8412211c/body",
+          "rootOperation": "or",
+          "ruleDigest": "d212ce5bdd14b881a45b253d50f3a4846c5c6180306154e6f4afae1a52b1b68c",
+          "ruleDigests": [
+            "d212ce5bdd14b881a45b253d50f3a4846c5c6180306154e6f4afae1a52b1b68c"
+          ]
+        }
+      ],
+      "passedSelection": true,
+      "allSelectionCasesExecuted": true
+    },
+    {
+      "candidateDigest": "c9e5ddc2bbffc48c5e3dccdd60445f686d5abbccdbe8b7a53c129e0d72d60ebb",
+      "edits": [
+        {
+          "after": {
+            "items": [
+              {
+                "name": "arg0",
+                "op": "var"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "and"
+          },
+          "before": {
+            "items": [
+              {
+                "name": "arg0",
+                "op": "var"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "or"
+          },
+          "path": "/functions/java_3cc35653c93e247cae7b8adf56b2e45e3a2f61872387639c387a134491288192/body",
+          "rootOperation": "or",
+          "ruleDigest": "c6236606e78d918b6b0a28a4d79cde4071693992db0507a05135ae756b099f95",
+          "ruleDigests": [
+            "c6236606e78d918b6b0a28a4d79cde4071693992db0507a05135ae756b099f95"
+          ]
+        },
+        {
+          "after": {
+            "items": [
+              {
+                "name": "arg0",
+                "op": "var"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "and"
+          },
+          "before": {
+            "items": [
+              {
+                "name": "arg0",
+                "op": "var"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "or"
+          },
+          "path": "/functions/java_df8e022b9d56a2406196c7eeb5489922c780279edff4566b9fd83dad8412211c/body",
+          "rootOperation": "or",
+          "ruleDigest": "c6236606e78d918b6b0a28a4d79cde4071693992db0507a05135ae756b099f95",
+          "ruleDigests": [
+            "c6236606e78d918b6b0a28a4d79cde4071693992db0507a05135ae756b099f95"
+          ]
+        }
+      ],
+      "passedSelection": false,
+      "allSelectionCasesExecuted": false
+    },
+    {
+      "candidateDigest": "f0f2d4985ba2a65d9887e8f3bc80ec8e0297999e15d35c0d9ca62147fd404cc4",
+      "edits": [
+        {
+          "after": {
+            "items": [
+              {
+                "name": "arg0",
+                "op": "var"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "and"
+          },
+          "before": {
+            "items": [
+              {
+                "name": "arg0",
+                "op": "var"
+              },
+              {
+                "name": "arg1",
+                "op": "var"
+              }
+            ],
+            "op": "or"
+          },
+          "path": "/functions/java_df8e022b9d56a2406196c7eeb5489922c780279edff4566b9fd83dad8412211c/body",
+          "rootOperation": "or",
+          "ruleDigest": "c6236606e78d918b6b0a28a4d79cde4071693992db0507a05135ae756b099f95",
+          "ruleDigests": [
+            "c6236606e78d918b6b0a28a4d79cde4071693992db0507a05135ae756b099f95"
+          ]
+        }
+      ],
+      "passedSelection": false,
+      "allSelectionCasesExecuted": false
+    }
+  ],
+  "selectedRuleDigests": [
+    "c6236606e78d918b6b0a28a4d79cde4071693992db0507a05135ae756b099f95",
+    "d212ce5bdd14b881a45b253d50f3a4846c5c6180306154e6f4afae1a52b1b68c"
+  ],
+  "actualSourcePatches": [
+    {
+      "afterSha256": "779af86253af999db17e8c32b01487cd396368eb8971fb040ac4023e616d50e8",
+      "beforeSha256": "b4658ce20cd28889811154647526ed6af71004d4d322e332982af53e6528d27c",
+      "path": "coordinated/Admission.java",
+      "replacementSource": "package coordinated;\npublic class Admission { public static boolean allowed(boolean approval,boolean evidence) {return approval && evidence;} }\n"
+    },
+    {
+      "afterSha256": "13f5e32bbd1b3517f1276e335b5c7c09653741ba3bad2a59af7617d5477d513c",
+      "beforeSha256": "c07aea233fdf69049faf6f6917ea311a7fc27e2c3003d551006c319ecd2ef2be",
+      "path": "coordinated/Routing.java",
+      "replacementSource": "package coordinated;\npublic class Routing { public static boolean single(boolean local,boolean remote) {return local != remote;} }\n"
+    }
+  ],
+  "actualSourceReproductionPassed": true,
+  "actualNativeTransferReceipt": {
+    "candidateExecutionAuthority": "pure owned native program; no ambient effects",
+    "nativePrimitiveWork": 1495,
+    "nativeSteps": 2462
+  },
+  "actualIndependentJvmComparison": {
+    "baseline": [
+      "selected:blocked:false",
+      "selected:blocked:true",
+      "selected:blocked:false",
+      "selected:blocked:true",
+      "selected:blocked:true",
+      "selected:blocked:false",
+      "needs-choice:blocked:false",
+      "needs-choice:blocked:true",
+      "selected:needs-choice:false",
+      "needs-choice:needs-choice:true",
+      "selected:selected:false",
+      "selected:selected:true",
+      "blocked:blocked:false",
+      "blocked:blocked:false",
+      "blocked:blocked:true",
+      "blocked:blocked:false",
+      "selected:blocked:true",
+      "selected:blocked:false",
+      "selected:blocked:false",
+      "selected:blocked:true",
+      "selected:blocked:false",
+      "selected:blocked:true",
+      "needs-choice:blocked:true",
+      "needs-choice:blocked:false",
+      "selected:needs-choice:true",
+      "needs-choice:needs-choice:false",
+      "selected:selected:true",
+      "selected:selected:false",
+      "blocked:blocked:true",
+      "blocked:blocked:true",
+      "blocked:blocked:false",
+      "blocked:blocked:true"
+    ],
+    "repaired": [
+      "blocked:blocked:false",
+      "blocked:blocked:true",
+      "blocked:blocked:false",
+      "blocked:blocked:true",
+      "blocked:blocked:true",
+      "blocked:blocked:false",
+      "blocked:blocked:false",
+      "blocked:blocked:true",
+      "needs-choice:needs-choice:false",
+      "needs-choice:needs-choice:true",
+      "selected:selected:false",
+      "selected:selected:true",
+      "blocked:blocked:false",
+      "blocked:blocked:false",
+      "blocked:blocked:true",
+      "blocked:blocked:false",
+      "blocked:blocked:true",
+      "blocked:blocked:false",
+      "blocked:blocked:false",
+      "blocked:blocked:true",
+      "blocked:blocked:false",
+      "blocked:blocked:true",
+      "blocked:blocked:true",
+      "blocked:blocked:false",
+      "needs-choice:needs-choice:true",
+      "needs-choice:needs-choice:false",
+      "selected:selected:true",
+      "selected:selected:false",
+      "blocked:blocked:true",
+      "blocked:blocked:true",
+      "blocked:blocked:false",
+      "blocked:blocked:true"
+    ]
+  },
+  "actualChangedOriginalPaths": [
+    "coordinated/Admission.java",
+    "coordinated/Routing.java"
+  ],
+  "activationAuthorized": false,
+  "publicationAuthorized": false,
+  "limitations": "Two source-disjoint stored learned structural changes acquired separately; pure Java finite Boolean workflow, independently supplied comparator, native-generated tests not independently authored. No arbitrary Android or general repository engineering qualification."
+}

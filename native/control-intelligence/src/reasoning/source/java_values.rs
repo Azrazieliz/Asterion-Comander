@@ -348,8 +348,19 @@ impl<'a> Emitter<'a>{
         }
     }
 }
+/// A semantic infix replacement can change the lowered representation's
+/// field layout without changing the exact original operands. Preserve the
+/// witnessed operator token rather than reconstructing the whole declaration.
+fn binary_infix(node:&Value)->Option<(&'static str,&Vec<Value>)>{
+ match node["op"].as_str()?{
+  "and"|"or"=>Some((connective_token(&node["op"])?,node["items"].as_array().filter(|v|v.len()==2)?)),
+  "compare"=>Some((comparison_token(&node["operator"])?,node["args"].as_array().filter(|v|v.len()==2)?)),
+  _=>None
+ }
+}
 fn scalar_differences(before:&Value,after:&Value,path:&str,out:&mut Vec<(String,Value,Value)>)->bool{
  if before==after{return true;}
+ if before["op"]!=after["op"]{if let Some(((a,left),(b,right)))=binary_infix(before).zip(binary_infix(after)){if a!=b&&left==right{out.push((format!("{path}/infix-token"),json!(a),json!(b)));return true;}}}
  match(before,after){
   (Value::Object(a),Value::Object(b))if a.len()==b.len()&&a.keys().eq(b.keys())=>a.iter().all(|(k,v)|scalar_differences(v,&b[k],&format!("{path}/{}",k.replace('~',"~0").replace('/',"~1")),out)),
   (Value::Array(a),Value::Array(b))if a.len()==b.len()=>a.iter().zip(b).enumerate().all(|(i,(a,b))|scalar_differences(a,b,&format!("{path}/{i}"),out)),
@@ -381,6 +392,7 @@ pub(crate) fn emit_minimal(binding:&Value,source:&str,program:&Value,original:&V
   let Some((node,field))=path.rsplit_once('/')else{return Ok(None);};
   let Some(site)=sites.get(node)else{return Ok(None);};
   let tokens=match (site["kind"].as_str(),field){
+   (Some("comparison-operator"|"boolean-connective"),"infix-token")=>before.as_str().zip(after.as_str()),
    (Some("comparison-operator"),"operator")=>comparison_token(&before).zip(comparison_token(&after)),
    (Some("boolean-connective"),"op")=>connective_token(&before).zip(connective_token(&after)),
    (Some("boolean-literal"),"value")=>boolean_token(&before).zip(boolean_token(&after)),

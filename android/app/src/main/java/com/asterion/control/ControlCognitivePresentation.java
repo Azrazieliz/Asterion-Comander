@@ -408,7 +408,7 @@ public final class ControlCognitivePresentation {
                 message+=" Progress is saved in Native work.";
             if(established!=null)message+="\n"+established;
         }else if(INTERACTION.equals(result.opt("schema"))&&"answered".equals(result.opt("state"))&&"done".equals(result.opt("phase"))&&
-                answers!=null&&java.util.Set.of("source-social-act-answered","visual-topology-hypothesis","source-chart-estimate","attributed-event-comparison","visual-trajectory-comparison").contains(status)){
+                answers!=null&&java.util.Set.of("source-social-act-answered","visual-topology-hypothesis","source-chart-estimate","attributed-event-comparison","visual-trajectory-comparison","visual-scene-hypotheses-presented").contains(status)){
             JSONObject meaning=result.optJSONObject("meaning"),grounding=result.optJSONObject("grounding");
             boolean noEffects=meaning!=null&&grounding!=null&&Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"));
             boolean verified=false;
@@ -432,6 +432,10 @@ public final class ControlCognitivePresentation {
                 if(events!=null&&operands!=null)for(int i=0;i<events.length();i++){JSONObject event=events.optJSONObject(i);boolean matched=false;
                     if(event!=null)for(int j=0;j<operands.length();j++)matched|=event.optString("source").equals(operands.optString(j));
                     verified&=event!=null&&matched&&!event.optString("statement").isBlank()&&event.optJSONArray("factIds")!=null;}
+            }else if(noEffects&&"visual-scene-hypotheses-presented".equals(status)){
+                JSONArray operands=meaning.optJSONArray("operandSources");String source=answers.optString("sourceRoot");boolean matched=false;
+                if(operands!=null)for(int i=0;i<operands.length();i++)matched|=source.equals(operands.optString(i));
+                verified="visual-scene-hypothesis-query".equals(meaning.opt("act"))&&"automatic-consistent-source-scene/1".equals(meaning.opt("composition"))&&"asterion.control.visual-scene-hypothesis-query/1".equals(answers.opt("schema"))&&matched&&source.startsWith("reviewed-image:")&&answers.optString("sourceGraphWitness").startsWith(source+":")&&answers.optJSONArray("relationHypotheses")!=null&&Boolean.FALSE.equals(answers.opt("verifiedSceneTruthEstablished"));
             }else if(noEffects&&"visual-trajectory-comparison".equals(status)){
                 JSONArray operands=meaning.optJSONArray("operandSources"),series=answers.optJSONArray("series");String source=answers.optString("sourceRoot");boolean matched=false;
                 if(operands!=null)for(int i=0;i<operands.length();i++)matched|=source.equals(operands.optString(i));
@@ -517,6 +521,19 @@ public final class ControlCognitivePresentation {
             if(verified)for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i),c=coverage.optJSONObject(i);verified&=row!=null&&c!=null&&operands.optString(i).equals(row.optString("sourceRoot"))&&c.optString("sourceRoot").equals(row.optString("sourceRoot"));}
             if(verified&&"answered".equals(result.opt("state"))&&result.opt("answer") instanceof String text&&!text.isBlank())return new Reply(inertAnswer(text),"completed");
             message="The exact research source comparison could not be verified.";
+        }else if(java.util.Set.of("native-computation-skill-registered-draft","registered-native-skill-executed","registered-native-skill-suspended","registered-native-skill-blocked").contains(status)){
+            JSONObject meaning=result.optJSONObject("meaning"),plan=result.optJSONObject("plan"),args=meaning==null?null:meaning.optJSONObject("arguments");
+            String id=plan==null?"":plan.optString("skill_id");boolean verified=meaning!=null&&plan!=null&&args!=null&&!id.isBlank()&&id.equals(args.optString("skill_id"))&&"portable-native-skill-registry/1".equals(meaning.opt("composition"))&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"));
+            if(verified&&"native-computation-skill-registered-draft".equals(status)){
+                JSONObject draft=answers.optJSONObject("draft"),capsule=plan.optJSONObject("capsule");verified=draft!=null&&capsule!=null&&id.equals(draft.optString("id"))&&"draft".equals(draft.opt("state"))&&Boolean.TRUE.equals(draft.opt("owner_approval_required"))&&Boolean.FALSE.equals(draft.opt("nativeProgramExecutedByWorker"))&&capsule.optString("digest").equals(draft.optString("nativeCapsuleDigest"));
+                if(verified&&result.opt("answer") instanceof String text&&!text.isBlank())return new Reply(inertAnswer(text),"completed");
+            }else if(verified){JSONObject approval=answers.optJSONObject("approvalReceipt"),execution=answers.optJSONObject("execution");boolean completed="registered-native-skill-executed".equals(status),suspended="registered-native-skill-suspended".equals(status);
+                verified=approval!=null&&execution!=null&&id.equals(approval.optString("skillId"))&&"approved".equals(approval.opt("state"))&&Boolean.TRUE.equals(approval.opt("exactApprovedPortableDefinitionObserved"))&&Boolean.FALSE.equals(approval.opt("nativeProgramExecutedByWorker"))&&approval.optString("nativeCapsuleDigest").equals(execution.optString("skillDigest"))&&plan.optString("request_id").equals(execution.optString("requestId"))&&Boolean.FALSE.equals(execution.opt("externalEffectsAuthorized"));
+                if(verified&&completed&&"completed".equals(execution.opt("state"))&&Boolean.TRUE.equals(execution.opt("executionEstablished"))&&result.opt("answer") instanceof String text&&!text.isBlank())return new Reply(inertAnswer(text),"completed");
+                if(verified&&suspended&&"suspended".equals(execution.opt("state")))return new Reply(inertAnswer("The approved native skill is paused after its current compute grant. To continue, say: Resume registered native skill "+id+"."),"unresolved");
+                if(verified&&"blocked".equals(execution.opt("state")))return new Reply("The approved native skill did not complete; its blocker is retained.","unresolved");
+            }
+            message="The exact Skill Studio registration or execution receipt could not be verified.";
         }else if("native-computation-skill-executed".equals(status)||"native-computation-skill-blocked".equals(status)){
             JSONObject meaning=result.optJSONObject("meaning"),execution=answers==null?null:answers.optJSONObject("execution"),grounding=result.optJSONObject("grounding");boolean complete="native-computation-skill-executed".equals(status);
             if(meaning!=null&&execution!=null&&grounding!=null&&"run-native-computation-skill".equals(meaning.opt("act"))&&"portable-native-skill-execution/1".equals(meaning.opt("composition"))&&

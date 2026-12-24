@@ -542,8 +542,15 @@ pub(super) fn relative_query_first(s:&mut Interaction,grant:&Value,cancel:&Atomi
  let model=match embedded::model(memory){Ok(model)=>model,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};
  let available=memory.saturating_sub(newly_loaded);let baseline=control_language_structure::analyze(model,&s.text,available,cancel)?;
  let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,available/4,cancel)?;
- let mut lex=LexicalRecovery::new(available);let mut proposals=relative_conjunction(s,model,&baseline,0,available,cancel,&mut lex)?;
- for (i,row) in lattice["hypotheses"].as_array().into_iter().flatten().enumerate(){proposals.extend(relative_conjunction(s,model,&row["graph"],i+1,available,cancel,&mut lex)?);}
+ let mut lex=LexicalRecovery::new(available);let proposals=relative_candidates(s,model,&baseline,&lattice,available,cancel,&mut lex)?;
+ relative_admission(s,model,&baseline,&lattice,available,cancel,proposals)
+}
+fn relative_candidates(s:&Interaction,model:&control_language_structure::StructureModel,baseline:&Value,lattice:&Value,memory:u64,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{
+ let mut proposals=relative_conjunction(s,model,baseline,0,memory,cancel,lex)?;
+ for (i,row) in lattice["hypotheses"].as_array().into_iter().flatten().enumerate(){proposals.extend(relative_conjunction(s,model,&row["graph"],i+1,memory,cancel,lex)?);}
+ Ok(proposals)
+}
+fn relative_admission(s:&mut Interaction,model:&control_language_structure::StructureModel,baseline:&Value,lattice:&Value,available:u64,cancel:&AtomicBool,mut proposals:Vec<Value>)->Result<bool,String>{
  if proposals.is_empty(){return Ok(false);}
  proposals.sort_by_key(|r|r["structureRank"].as_u64().unwrap_or(u64::MAX));let mut seen=BTreeSet::new();proposals.retain(|p|seen.insert(p["meaning"].to_string()));
  if let [candidate]=proposals.as_slice(){if structurally_admitted(candidate){
@@ -552,7 +559,7 @@ pub(super) fn relative_query_first(s:&mut Interaction,grant:&Value,cancel:&Atomi
  }}
  // The ordinary recovery and clarification path already preserves all
  // distinct compatible source interpretations. Reuse it for ambiguity.
- recover(s,model,&baseline,&lattice,available,cancel)
+ recover(s,model,baseline,lattice,available,cancel)
 }
 
 /// Reuse the exact relation and interrogative role of an independently
@@ -560,6 +567,7 @@ pub(super) fn relative_query_first(s:&mut Interaction,grant:&Value,cancel:&Atomi
 /// entity; a new arbitrary topic is not silently treated as a referent.
 /// Works for either subject or object replacement, not a list of predicates.
 pub(super) fn elliptical_query(s:&mut Interaction)->Result<bool,String>{
+    if conjunctive_ellipsis::begin(s)?{return Ok(true);}
     if !registered_utterance(&s.source)||!s.meaning.is_null()||!s.discourse["independentFocus"].as_bool().unwrap_or(false){return Ok(false);}
     let prior=&s.discourse["meaning"];
     if prior["act"]!="query"||prior["composition"]!=SCHEMA{return Ok(false);}
@@ -686,6 +694,7 @@ pub(super) fn choose(s:&mut Interaction)->Result<bool,String>{
  s.interpretations=json!([{"meaning":s.meaning,"sourceOpenFrame":row,"ownerConfirmed":true}]);s.pending=None;s.phase="interpret".into();s.answers=Value::Null;s.blocker=Value::Null;clear(s);Ok(true)
 }
 pub(super) fn reply(s:&Interaction)->Option<String>{
+ if s.meaning["groundedDiscourseReferences"].is_array()&&s.answers["closureComplete"]==true&&s.answers["status"]=="unknown"{return Some("I know which earlier reference you mean, but I cannot establish the requested relationship.".into());}
  if s.meaning["composition"]!=SCHEMA||s.answers["closureComplete"]!=true||!s.answers["conflicts"].as_array().is_some_and(Vec::is_empty){return None;}
  let status=s.answers["status"].as_str()?;
  if s.meaning["act"]=="assert"&&status=="supported"{return s.meaning["openOriginalText"].as_str().map(|text|format!("Understood. {text}"));}
@@ -706,6 +715,7 @@ pub(super) fn reply(s:&Interaction)->Option<String>{
   if statements.is_empty(){return None;}
   return Some(format!("You told me: {}",statements.into_iter().collect::<Vec<_>>().join(" ")));
  }
+ if status=="unknown"{return Some("I could not establish that relationship from the information available.".into());}
  if status!="supported"{return None;}
  let mut values=BTreeSet::new();for row in s.answers["solutions"].as_array()?{if let Some(v)=row["bindings"]["answer"].as_str(){values.insert(v.to_owned());}}
  if values.is_empty(){return Some("Yes, based on the information you gave me.".into());}
@@ -715,4 +725,37 @@ pub(super) fn reply(s:&Interaction)->Option<String>{
 mod conditional_learning;
 pub(super) fn rule_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  conditional_learning::begin(s,grant,cancel)
+}
+
+mod conjunctive_ellipsis;
+
+mod propositional_scope;
+pub(super) fn scope_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{propositional_scope::begin(s,grant,cancel)}
+pub(super) fn scope_reply(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{propositional_scope::reply(s,grant,cancel)}
+
+pub(super) fn render_scoped_atom(s:&Interaction,atom:&Value,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{propositional_scope::render_content(s,atom,grant,cancel,0)}
+
+/// Competing structural scope readings share the same immutable original
+/// dependency lattice and lexical recovery bank. A relative clause and a
+/// finite attributed proposition may use the same connective; independently
+/// valid conflicting readings are surfaced rather than winning by route order.
+pub(super) fn structural_priority(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"){return Ok(false);}
+ let scoped=s.text.split_whitespace().any(|w|w.eq_ignore_ascii_case("that"));
+ let relative=s.text.trim_end().ends_with('?')&&s.text.split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).skip(1).any(|w|matches!(w.to_ascii_lowercase().as_str(),"that"|"who"|"whom"|"which"));
+ if !scoped&&!relative{return Ok(false);}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);use control_language_structure::embedded;
+ let newly_loaded=if embedded::loaded(){0}else{embedded::RESIDENT_BYTES};
+ let model=match embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};
+ let available=memory.saturating_sub(newly_loaded);
+ let baseline=control_language_structure::analyze(model,&s.text,available,cancel)?;
+ let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,available/4,cancel)?;
+ let mut lex=LexicalRecovery::new(available);
+ let scopes=if scoped{propositional_scope::candidates(s,model,&baseline,&lattice,available,cancel,&mut lex)?}else{vec![]};
+ let relatives=if relative{relative_candidates(s,model,&baseline,&lattice,available,cancel,&mut lex)?}else{vec![]};
+ if !scopes.is_empty()&&!relatives.is_empty(){
+  reject(s,"structural-scope-ambiguity",json!({"propositionalReadings":scopes.len(),"relativeReadings":relatives.len(),"originalUtterancePreserved":true}));return Ok(true);
+ }
+ if !scopes.is_empty(){return propositional_scope::admit(s,scopes);}
+ relative_admission(s,model,&baseline,&lattice,available,cancel,relatives)
 }

@@ -456,6 +456,9 @@ final class ControlReviewedEvidence {
         }
         imageSummary+="\n\n"+ControlVisualNarrativeEvidence.summary(analogues);
     }
+    void visualSceneGraph(JSONObject scene)throws Exception{
+        JSONObject reviewed=sources.getJSONObject(sources.length()-1);imageSummary+=ControlVisualSceneEvidence.appendToReviewedSource(reviewed,scene);
+    }
     /** Fork only temporary inert evidence. Failed local expansion leaves
      * the original reviewed result and its exact leases intact. */
     ControlReviewedEvidence forkForReadOnlyExpansion()throws Exception{

@@ -33,6 +33,8 @@ _EXACT = {
     ("POST", "/api/v1/v2/intelligence/read"),
     ("POST", "/api/v1/v2/intelligence/skills/draft"),
     ("POST", "/api/v1/v2/intelligence/skills/run"),
+    ("POST", "/api/v1/v2/intelligence/native-skills/draft"),
+    ("POST", "/api/v1/v2/intelligence/native-skills/load-approved"),
     ("POST", "/api/v1/phone/transfers"),
     ("POST", "/api/v1/phone/transfer-batches"),
     ("POST", "/api/v1/phone/exports/receive"),
