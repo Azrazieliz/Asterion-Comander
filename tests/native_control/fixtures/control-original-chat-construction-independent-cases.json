@@ -1,0 +1,20 @@
+{
+  "schema": "asterion.control.independently-authored-incremental-graph-cases/1",
+  "groups": [{
+    "objective": "Create a dependency graph. Every route has a weight and inputs. A route's score equals its weight plus (maximum of score among its inputs times 2) minus sum of score among its inputs. If there are no inputs, use zero for the aggregate. Reject missing references and cyclic dependencies. Only recalculate affected routes after updates, and retain state across restarts.",
+    "localField": "weight",
+    "dependencyField": "inputs",
+    "resultField": "score",
+    "initialLocals": [3,5,2,4,10],
+    "changedLocal": 6,
+    "initialValues": {"a":3,"b":8,"c":5,"d":7,"e":10},
+    "updatedValues": {"a":6,"b":11,"c":8,"d":7,"e":10}
+  }],
+  "independentRequirements": [
+    "An original goal typed into ordinary Chat constructs actual original source without a selected repository or manually selected invention mode.",
+    "Exact original role binding and same compositional program across generated Java, Python and browser JavaScript.",
+    "Check independently expected values, including an affected descendant whose recomputed value is unchanged.",
+    "Require persistent state, exact signed arithmetic and rejected invalid transactions, including overflow.",
+    "Exercise 4096 connected nodes and isolate a single tail recomputation."
+  ]
+}
