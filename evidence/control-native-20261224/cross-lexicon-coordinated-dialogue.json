@@ -1,0 +1,191 @@
+{
+  "schema": "asterion.control.cross-lexicon-coordinated-dialogue-evidence/1",
+  "originalUtterance": {
+    "act": "assert",
+    "atoms": [
+      {
+        "arguments": [
+          "mira",
+          "radios"
+        ],
+        "negative": false,
+        "predicate": "restore"
+      },
+      {
+        "arguments": [
+          "leon",
+          "clocks"
+        ],
+        "negative": false,
+        "predicate": "mend"
+      }
+    ],
+    "composition": "asterion.control.open-dialogue-frame/1",
+    "coordination": "conjunction"
+  },
+  "originalSourceCoverage": true,
+  "sourceSegmentation": "exact original coordinating tokens; all segments independently source-covered",
+  "sourceLexicalEvidence": [
+    {
+      "lemma": "restore",
+      "morphology": {
+        "basis": "source-learned morphology candidate checked against original lexical source",
+        "distinctOriginalLemmas": 2109,
+        "inOriginalMorphologyCorpusVocabulary": true,
+        "originalObservations": 8714,
+        "semanticRevision": "91d9b54cccfdc4d3240fa1d0c57f0f25121ce1b3e2af72b71413d02627b34167"
+      },
+      "originalSenseIds": [
+        "00168396-v",
+        "00261534-v",
+        "02315462-v",
+        "02431646-v",
+        "02558146-v"
+      ],
+      "sourceAttestedVerb": true
+    },
+    {
+      "lemma": "mend",
+      "morphology": {
+        "basis": "source-learned morphology candidate checked against original lexical source",
+        "distinctOriginalLemmas": 2109,
+        "inOriginalMorphologyCorpusVocabulary": false,
+        "originalObservations": 8714,
+        "semanticRevision": "91d9b54cccfdc4d3240fa1d0c57f0f25121ce1b3e2af72b71413d02627b34167"
+      },
+      "originalSenseIds": [
+        "00261534-v",
+        "00271360-v"
+      ],
+      "sourceAttestedVerb": true
+    }
+  ],
+  "actualConversation": [
+    {
+      "state": "unresolved",
+      "answer": "Did I understand the relationship correctly?\n1. mira \u2014 restore \u2014 radios AND leon \u2014 mend \u2014 clocks",
+      "meaning": null,
+      "status": "open-dialogue-clarification"
+    },
+    {
+      "state": "answered",
+      "answer": "Understood. Mira restores radios and Leon mends clocks.",
+      "meaning": {
+        "act": "assert",
+        "atoms": [
+          {
+            "arguments": [
+              "mira",
+              "radios"
+            ],
+            "negative": false,
+            "predicate": "restore"
+          },
+          {
+            "arguments": [
+              "leon",
+              "clocks"
+            ],
+            "negative": false,
+            "predicate": "mend"
+          }
+        ],
+        "clarifiedBy": {
+          "originalTextSha256": "9ba636a89318fc1a0b1bcbfdc73e3a7cec0a55e893defca997f7af71f4196578",
+          "referenceSources": [
+            "utterance:726716a5781c9690781fe9d8834926f9134f336f136c9f08cbc28f21459ba67d",
+            "utterance:70a37d8f972f2494837f9dba8364cbb418b203558cbe0166f69ae925bb544f2d"
+          ],
+          "schema": "asterion.control.open-dialogue-frame/1",
+          "source": "utterance:726716a5781c9690781fe9d8834926f9134f336f136c9f08cbc28f21459ba67d"
+        },
+        "composition": "asterion.control.open-dialogue-frame/1",
+        "coordination": "conjunction",
+        "openOriginalText": "Mira restores radios and Leon mends clocks."
+      },
+      "status": "supported"
+    },
+    {
+      "state": "answered",
+      "answer": "Radios.",
+      "meaning": {
+        "act": "query",
+        "atoms": [
+          {
+            "arguments": [
+              "mira",
+              {
+                "var": "answer"
+              }
+            ],
+            "negative": false,
+            "predicate": "restore"
+          }
+        ],
+        "composition": "asterion.control.open-dialogue-frame/1"
+      },
+      "status": "supported"
+    },
+    {
+      "state": "answered",
+      "answer": "Clocks.",
+      "meaning": {
+        "act": "query",
+        "atoms": [
+          {
+            "arguments": [
+              "leon",
+              {
+                "var": "answer"
+              }
+            ],
+            "negative": false,
+            "predicate": "mend"
+          }
+        ],
+        "composition": "asterion.control.open-dialogue-frame/1"
+      },
+      "status": "supported"
+    },
+    {
+      "state": "answered",
+      "answer": "Yes, based on the information you gave me.",
+      "meaning": {
+        "act": "query",
+        "atoms": [
+          {
+            "arguments": [
+              "mira",
+              "radios"
+            ],
+            "negative": false,
+            "predicate": "restore"
+          },
+          {
+            "arguments": [
+              "leon",
+              "clocks"
+            ],
+            "negative": false,
+            "predicate": "mend"
+          }
+        ],
+        "composition": "asterion.control.open-dialogue-frame/1",
+        "coordination": "conjunction"
+      },
+      "status": "supported"
+    }
+  ],
+  "actualTwoFactsRetained": 2,
+  "actualCombinedDirectQuerySupported": true,
+  "actualSeparateQueryOutputs": [
+    "Radios.",
+    "Clocks."
+  ],
+  "actualOriginalBaselineUnresolved": true,
+  "newUnknownLemmaSourceMorphologyCorpusMembership": false,
+  "originalUtteranceConfirmationRequired": true,
+  "independentGeneralConversationQualified": false,
+  "externalModel": false,
+  "ownerHandsetQualified": false
+}

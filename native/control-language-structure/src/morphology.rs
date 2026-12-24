@@ -41,6 +41,11 @@ impl Morphology{
     /// independently witnessed across multiple source lemmas. Returned
     /// evidence is a hypothesis; no word has been newly accepted.
     pub fn infer(&self,surface:&str,owned:&BTreeSet<String>,c:&AtomicBool)->Result<Vec<(String,u64,u64)>>{
+        self.infer_with_membership(surface,|candidate|owned.contains(candidate),c)
+    }
+    /// Reuse an existing original lexical index directly instead of copying
+    /// the entire vocabulary for each candidate surface.
+    pub fn infer_with_membership(&self,surface:&str,contains:impl Fn(&str)->bool,c:&AtomicBool)->Result<Vec<(String,u64,u64)>>{
         let form=surface.to_lowercase();let original=form.chars().collect::<Vec<_>>();
         let mut result=BTreeMap::<String,(u64,u64,usize)>::new();
         for suffix in [true,false]{cancelled(c)?;
@@ -49,7 +54,7 @@ impl Morphology{
                 let Some(rules)=self.rules.get(&(suffix,removed))else{continue;};let stem=&oriented[..common];
                 for(rule,diversity,count)in rules{let context=rule.context.chars().collect::<Vec<_>>();if !stem.ends_with(&context){continue;}
                     let mut candidate=stem.to_vec();candidate.extend(rule.added.chars());if !suffix{candidate.reverse();}
-                    let candidate=chars(&candidate);if !owned.contains(&candidate)||candidate==form{continue;}
+                    let candidate=chars(&candidate);if !contains(&candidate)||candidate==form{continue;}
                     let proposed=(*diversity,*count,context.len());let current=result.entry(candidate).or_insert(proposed);
                     if proposed>*current{*current=proposed;}
                 }
