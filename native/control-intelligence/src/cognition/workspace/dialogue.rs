@@ -1088,3 +1088,10 @@ pub(super) fn conversational_gap(s:&mut Interaction){
 mod scenario_reasoning;
 pub(super) fn scenario_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{scenario_reasoning::begin(s,grant,cancel)}
 pub(super) fn scenario_complete(s:&mut Interaction,result:&Value)->Option<String>{scenario_reasoning::complete(s,result)}
+
+mod pattern_discovery;
+pub(super) fn pattern_first(s:&mut Interaction)->Result<bool,String>{pattern_discovery::begin(s)}
+pub(super) fn pattern_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{pattern_discovery::finish(s,grant,cancel)}
+
+mod discourse_dependencies;
+pub(super) fn discourse_roots(s:&Interaction)->BTreeSet<String>{discourse_dependencies::roots(s)}

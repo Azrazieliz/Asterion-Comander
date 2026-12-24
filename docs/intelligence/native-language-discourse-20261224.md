@@ -112,3 +112,17 @@ Control independently parsed an original hypothetical, identified the exact fact
 The scenario scope, exact original source spans, replacement argument role, active original source witnesses and previous scenario identity were retained. All factual base and rule arrays remained unchanged through every alternative evaluation; native baseModified was false. Natural responses expressly distinguished hypothetical conclusions from observed outcomes. The full scenario host harness passed.
 
 This demonstrates transferable hypothetical reasoning and open evidence synthesis within the native relational architecture. It does not establish unrestricted causal inference, broad all-domain conversational competence, or Android device qualification.
+
+## Build 8 — source-disjoint relational hypothesis discovery, full PASS
+
+The native runtime did not receive a rule, paired training-example specification, expected answer, or externally generated pattern. It received earlier independently stated facts, then eight new natural-language observations establishing several distinct relational paths.
+
+For "What patterns can you infer?", Control independently constructed the candidate:
+
+When serve(X,Y) and host(Y,Z) both hold, support(X,Z) may follow.
+
+The mechanism selected the fit and validation entity partitions internally before candidate discovery, required independent source roots for held-out cases, retained exact witness atoms, and did not mistake unobserved cases for negative examples. The candidate had three distinct fit roots and an independently source-disjoint held-out match. It remained a hypothesis, not an activated factual rule.
+
+After the independent contrary statement "Lyra does not support Orion.", the next pattern inquiry re-examined the same candidate and marked it refuted using the actual contradictory source witness. The native graph scan evaluated six relational composition candidates across 19 eligible source facts and 50 paths, with 516 work units and no omitted fact, path or candidate rows. The complete independent discovery/falsification harness passed.
+
+This is a demonstrated, bounded native mechanism for inventing and independently evaluating relationship hypotheses from existing knowledge rather than requiring hand-authored rule programs. It does not imply unrestricted scientific reasoning, causal identification, autonomous model architecture invention, or frontier-level learning.

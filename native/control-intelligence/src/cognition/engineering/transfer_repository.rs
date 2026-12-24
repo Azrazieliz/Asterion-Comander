@@ -2,7 +2,7 @@
 //! exact original repository declarations. No general source code is rewritten
 //! just to fit a lowered program: the existing owned source emitter must
 //! re-link the precise isolated source set and reproduce the frozen candidate.
-use super::{digest,nonempty,repository,repository_objective_repair,resident_bytes,transfer_learning,transfer_portfolio,transfer_reference,transfer_composition};
+use super::{digest,nonempty,repository,repository_objective_repair,resident_bytes,transfer_learning,transfer_portfolio,transfer_reference,transfer_composition,transfer_joint};
 use crate::cognition::continuation;
 use serde_json::{json,Value};
 use std::sync::atomic::{AtomicBool,Ordering};
@@ -26,9 +26,11 @@ pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   effective_grant["steps"]=json!(remaining);effective_grant["primitiveWork"]=json!(remaining_native);
   (observed["selectionCases"].clone(),observed["evaluationCases"].clone(),Some(observed))
  }else{(q["selectionCases"].clone(),q["evaluationCases"].clone(),None)};
- let use_portfolio=q["portfolio"].is_object();let compose=q["composeLearnedRules"]==true||q["causalBundle"].is_object();
- if (use_portfolio||compose)&&q["rule"].is_object(){return Err("E_SCOPE: choose a learned repertoire or one explicitly supplied rule, not both".into());}
- let (evaluation,portfolio_outcome)=if compose{
+ let use_portfolio=q["portfolio"].is_object();let compose=q["composeLearnedRules"]==true||q["causalBundle"].is_object();let joint=q["jointBundle"].is_object();
+ if (use_portfolio||compose||joint)&&q["rule"].is_object()||joint&&(use_portfolio||compose||q["rules"].is_array()){return Err("E_SCOPE: choose one learned repertoire, one joint mechanism or one explicitly supplied rule".into());}
+ let (evaluation,portfolio_outcome)=if joint{
+  (transfer_joint::propose(&json!({"bundle":q["jointBundle"],"targetSourceRoot":root,"targetProgram":original["program"],"selectionCases":selection_cases,"evaluationCases":evaluation_cases,"grant":effective_grant}),cancel)?,None)
+ }else if compose{
   (transfer_composition::propose(&json!({"portfolio":q["portfolio"],"causalBundle":q["causalBundle"],"rules":q["rules"],"targetSourceRoot":root,"targetProgram":original["program"],"selectionCases":selection_cases,"evaluationCases":evaluation_cases,"grant":effective_grant}),cancel)?,None)
  }else if use_portfolio{
   let result=transfer_portfolio::propose(&json!({"portfolio":q["portfolio"],"originalObjective":nonempty(q,"originalObjective")?,"targetSourceRoot":root,"targetProgram":original["program"],"selectionCases":selection_cases,"evaluationCases":evaluation_cases,"grant":effective_grant}),cancel)?;

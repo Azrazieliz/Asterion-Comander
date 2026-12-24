@@ -1,0 +1,353 @@
+{
+  "capability": "Learn jointly necessary interacting source components as a single transferable mechanism, without claiming independent rules qualify",
+  "verification": "Actual shared build8 native control-kernel; independent real JVM comparison of original corrected source revisions and new native target patch",
+  "actualJointAcquisitionState": "candidate-joint-source-mechanism-acquired",
+  "actualSourcePairCount": 2,
+  "trainingCorrectedSourceExternallySupplied": true,
+  "sourceReferenceReceipts": [
+    {
+      "actuallyCompared": 32,
+      "blockedInputs": [],
+      "generatedUniqueInputs": 32,
+      "nativePrimitiveWork": 2080,
+      "nativeSteps": 1600,
+      "notEvaluatedDueToProbeGrant": 0
+    },
+    {
+      "actuallyCompared": 32,
+      "blockedInputs": [],
+      "generatedUniqueInputs": 32,
+      "nativePrimitiveWork": 2080,
+      "nativeSteps": 1712,
+      "notEvaluatedDueToProbeGrant": 0
+    }
+  ],
+  "actualJointInterventions": [
+    {
+      "sourceRoot": "original-joint-training:jointwarehouse",
+      "groups": [
+        {
+          "path": "/functions/java_b7d2061525d10a93918a25eaf498feb4c16f3a506ee8a40cdac53ebd7ec4be7d/body",
+          "group": "4eff0b3ae906a30e640e90ae40c8264ba16fb9b4ecc0c069816679889ac70ac9",
+          "leaveOneOutFailureCount": 2,
+          "interactingCaseCount": 4,
+          "relations": {
+            "overlapping-sufficiency": 4,
+            "other-component-effect": 8,
+            "isolated-sufficient-and-necessary": 2,
+            "preserved": 18
+          }
+        },
+        {
+          "path": "/functions/java_0644d944326463c5f37f0ababb7186164357c0c557bb36b523dc056e9b4b8f8b/body",
+          "group": "a53669b9ed6e8d6e1cf45cd5e2f3064d6324247fbc270cffda559036a1a87c91",
+          "leaveOneOutFailureCount": 8,
+          "interactingCaseCount": 4,
+          "relations": {
+            "overlapping-sufficiency": 4,
+            "isolated-sufficient-and-necessary": 8,
+            "other-component-effect": 2,
+            "preserved": 18
+          }
+        }
+      ]
+    },
+    {
+      "sourceRoot": "original-joint-training:jointstorage",
+      "groups": [
+        {
+          "path": "/functions/java_b0ddf73b7b2af4cf4be5165eac9a6a1503e525b7017846f05d96573a17692007/body",
+          "group": "4eff0b3ae906a30e640e90ae40c8264ba16fb9b4ecc0c069816679889ac70ac9",
+          "leaveOneOutFailureCount": 2,
+          "interactingCaseCount": 4,
+          "relations": {
+            "other-component-effect": 8,
+            "overlapping-sufficiency": 4,
+            "preserved": 18,
+            "isolated-sufficient-and-necessary": 2
+          }
+        },
+        {
+          "path": "/functions/java_1ce59c746960199b6189deefa37a7e3c67c2b273067f3c354fa70df66792c862/body",
+          "group": "a53669b9ed6e8d6e1cf45cd5e2f3064d6324247fbc270cffda559036a1a87c91",
+          "leaveOneOutFailureCount": 8,
+          "interactingCaseCount": 4,
+          "relations": {
+            "isolated-sufficient-and-necessary": 8,
+            "overlapping-sufficiency": 4,
+            "preserved": 18,
+            "other-component-effect": 2
+          }
+        }
+      ]
+    }
+  ],
+  "allComponentsNecessaryInEachObservedFullCorrection": true,
+  "independentComponentRulesQualified": false,
+  "actualJointAcquisitionReceipt": {
+    "candidateExecutionAuthority": "pure owned native program; no ambient effects",
+    "nativePrimitiveWork": 12880,
+    "nativeSteps": 11056
+  },
+  "bundleDigest": "e7b660837c61c4761f0b0f0be4d0bc97f548fdcb1a6116ada70fd2437e38fa3d",
+  "components": [
+    {
+      "group": "4eff0b3ae906a30e640e90ae40c8264ba16fb9b4ecc0c069816679889ac70ac9",
+      "componentDigest": "67c434bff338188a6e3042bc6d158b3162a6ddbd1ed33d3148ea6369aa5a4e89",
+      "holeCount": 2
+    },
+    {
+      "group": "a53669b9ed6e8d6e1cf45cd5e2f3064d6324247fbc270cffda559036a1a87c91",
+      "componentDigest": "3fa385e604e90f1ddcba8b0951f18eb56dc8593755283c47e0e3f90a2b4ecb7f",
+      "holeCount": 2
+    }
+  ],
+  "actualTrainingJvmComparisons": [
+    {
+      "repository": "jointwarehouse",
+      "actualJvm": {
+        "baseline": [
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:true",
+          "true:true",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:true",
+          "true:true",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false"
+        ],
+        "repaired": [
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "true:true",
+          "true:true",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "true:true",
+          "true:true",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false"
+        ]
+      }
+    },
+    {
+      "repository": "jointstorage",
+      "actualJvm": {
+        "baseline": [
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:true",
+          "true:true",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:false",
+          "true:true",
+          "true:true",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false"
+        ],
+        "repaired": [
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "true:true",
+          "true:true",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "true:true",
+          "true:true",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false"
+        ]
+      }
+    }
+  ],
+  "actualTargetTransferState": "learned-repository-transfer-source-proposed",
+  "actualTargetComparatorReceipt": {
+    "actuallyCompared": 32,
+    "blockedInputs": [],
+    "generatedUniqueInputs": 32,
+    "nativePrimitiveWork": 2080,
+    "nativeSteps": 1600,
+    "notEvaluatedDueToProbeGrant": 0
+  },
+  "candidateCount": 2,
+  "allJointComponentsRequired": true,
+  "uniqueCandidateFrozenBeforeHeldout": true,
+  "actualTargetOriginalSourceChanges": [
+    {
+      "afterSha256": "6fce47fd77df94046bdf2cf3d404a9c125d2c1330e5ae862a01fec649570bd2f",
+      "beforeSha256": "1bb1fd8ae07a3229b42cdf3a1e757ae0f47594a3c69d3e77d7e9f4febaf080ee",
+      "path": "jointmedia/Approval.java",
+      "replacementSource": "package jointmedia; public class Approval {public static boolean all(boolean rights,boolean approval) {return rights && approval;}}\n"
+    },
+    {
+      "afterSha256": "b2ae0ff8181b616eb9cc5b4c852e0198d17e3919d4e3b2365093ef95307e2103",
+      "beforeSha256": "be1da3f134baa458f0a5f6cce59993a69dc541295480f26ac449a9c1d6f97f68",
+      "path": "jointmedia/Route.java",
+      "replacementSource": "package jointmedia; public class Route {public static boolean exclusive(boolean local,boolean remote) {return local != remote;}}\n"
+    }
+  ],
+  "actualTargetSourceReproductionPassed": true,
+  "actualTargetJvmComparison": {
+    "baseline": [
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:true",
+      "true:true",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:true",
+      "true:true",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false"
+    ],
+    "repaired": [
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "true:true",
+      "true:true",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "true:true",
+      "true:true",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false"
+    ]
+  },
+  "activationAuthorized": false,
+  "publicationAuthorized": false,
+  "limitations": "Joint 2-component mechanism from distinct corrected source training with actual overlapping effects; supported original Java finite Boolean workflow and supplied comparator, no qualification of individual components or arbitrary joint algorithm invention. Own joint receipt route implemented but not exercised in this harness."
+}

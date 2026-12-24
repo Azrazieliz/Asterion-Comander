@@ -26,6 +26,7 @@ final class ControlNativeActions {
             case "integration-skill-draft":try{return ControlIntegrationServices.createSkillDraft(app,owner,result);}catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){return unresolved(result,"Live Skill Studio or exact workflow draft unavailable.");}
             case "native-computation-skill-registry-draft":try{return ControlIntegrationServices.draftNativeCapsule(app,owner,result,invoke);}catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){return unresolved(result,"Exact portable capsule or Skill Studio draft unavailable.");}
             case "native-computation-skill-registry-run":try{return ControlIntegrationServices.runNativeCapsule(app,owner,result,invoke);}catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){return unresolved(result,"Exact approved portable capsule or native execution unavailable.");}
+            case "hybrid-workflow-run":try{return ControlHybridWorkflow.run(app,owner,result,invoke);}catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){return unresolved(result,"Exact hybrid workflow or current authorized read unavailable.");}
             case "integration-read":try{return ControlIntegrationServices.finish(app,store,owner,result,invoke);}catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){return unresolved(result,"Live integration unavailable, changed, or did not return an authenticated observation.");}
             default:return result;
         }

@@ -1,0 +1,514 @@
+{
+  "submittedNodeOrder": [
+    "list",
+    "calc-version",
+    "health",
+    "calc-health",
+    "version"
+  ],
+  "independentlyDerivedDependencyFrontiers": [
+    [
+      "health",
+      "version"
+    ],
+    [
+      "calc-version",
+      "calc-health"
+    ],
+    [
+      "list"
+    ]
+  ],
+  "actualReadReceipts": [
+    {
+      "request": {
+        "capability": "skills.inspect",
+        "revision": "c47052a2966a52d585bf8e3ac8013c44f47e7f1555422c920fd08a24bf155a5f",
+        "request_id": "hybrid-0faea89048e604ea6a551fc675c098d0b204eb58",
+        "inputs": {
+          "skill_id": "native:branch-0"
+        }
+      },
+      "receipt": {
+        "schema": "asterion.control.integration-observation/1",
+        "requestId": "hybrid-0faea89048e604ea6a551fc675c098d0b204eb58",
+        "capability": "skills.inspect",
+        "revision": "c47052a2966a52d585bf8e3ac8013c44f47e7f1555422c920fd08a24bf155a5f",
+        "access": "local-read",
+        "payload": {
+          "ok": true,
+          "id": "native:branch-0",
+          "version": 2,
+          "sha256": "0e68c79c258543c1a4c993a1be83354b02c3254e6a7532d0c8ba2bcf25174909",
+          "definition": {
+            "artifactSha256": "f6aa5749015c29830b74420c1af263ab8a7c1ea3337500682912c81d3b5fb8c0",
+            "description": "Actual revision two",
+            "externalEffectsAuthorized": false,
+            "kind": "native-computation-capsule",
+            "linkCount": 1,
+            "nativeCapsuleDigest": "45817bb79c3151271e9dce4b3bb2ca23b211b4c53a279b51c39ba1e8c0c3fbae",
+            "nativeSemanticValidationEstablishedByWorker": false,
+            "schema_version": 3,
+            "stageCount": 2,
+            "stageProgramDigests": [
+              "cd498065191cc930b1fc6ebffa7526d6b4cc438c759020b125f694cb878ea8d2",
+              "2ba8f6eb7d0ea4face52253f9bc12f44d69ee1050331daa55e6c6969a6deda56"
+            ]
+          },
+          "state": "draft",
+          "created_ms": 1798136901274,
+          "approved_ms": 0,
+          "executions": 0,
+          "manual_execution_contract": "exact_version_approval_v1"
+        },
+        "payloadJson": "{\"approved_ms\":0,\"created_ms\":1798136901274,\"definition\":{\"artifactSha256\":\"f6aa5749015c29830b74420c1af263ab8a7c1ea3337500682912c81d3b5fb8c0\",\"description\":\"Actual revision two\",\"externalEffectsAuthorized\":false,\"kind\":\"native-computation-capsule\",\"linkCount\":1,\"nativeCapsuleDigest\":\"45817bb79c3151271e9dce4b3bb2ca23b211b4c53a279b51c39ba1e8c0c3fbae\",\"nativeSemanticValidationEstablishedByWorker\":false,\"schema_version\":3,\"stageCount\":2,\"stageProgramDigests\":[\"cd498065191cc930b1fc6ebffa7526d6b4cc438c759020b125f694cb878ea8d2\",\"2ba8f6eb7d0ea4face52253f9bc12f44d69ee1050331daa55e6c6969a6deda56\"]},\"executions\":0,\"id\":\"native:branch-0\",\"manual_execution_contract\":\"exact_version_approval_v1\",\"ok\":true,\"sha256\":\"0e68c79c258543c1a4c993a1be83354b02c3254e6a7532d0c8ba2bcf25174909\",\"state\":\"draft\",\"version\":2}",
+        "payloadSha256": "6a51b1ea8c4c82c7874dfdc4a99cb00b3d03d1dccd838ea60f681da98db2b481",
+        "observedOnly": true,
+        "generalTruthEstablished": false,
+        "externalEffectsAuthorized": false
+      }
+    },
+    {
+      "request": {
+        "capability": "device.health",
+        "revision": "0c728e168c83ab962bbc22a9d8fe608962dfcd5b20a8c1c60bcec033b3517ada",
+        "request_id": "hybrid-679807554af027aded67d7ad9d73e0d14d696862",
+        "inputs": {}
+      },
+      "receipt": {
+        "schema": "asterion.control.integration-observation/1",
+        "requestId": "hybrid-679807554af027aded67d7ad9d73e0d14d696862",
+        "capability": "device.health",
+        "revision": "0c728e168c83ab962bbc22a9d8fe608962dfcd5b20a8c1c60bcec033b3517ada",
+        "access": "local-read",
+        "payload": {
+          "sampledAt": 1798136902.986675,
+          "cpuPercent": 75.0,
+          "memory": {
+            "totalBytes": 10451402752,
+            "availableBytes": 4987322368,
+            "usedBytes": 5464080384,
+            "usedPercent": 52.3
+          },
+          "disk": {
+            "count": 9,
+            "observedFreeBytes": 144531333120,
+            "observedTotalBytes": 188617015296
+          },
+          "network": {
+            "bytes_sent": 0,
+            "bytes_recv": 0
+          },
+          "battery": null,
+          "thermal": {
+            "available": false,
+            "sensorCount": 0,
+            "pressure": "unknown"
+          },
+          "gpuAvailable": false,
+          "existingLocalHostObservation": true,
+          "worldEffectsExecuted": false
+        },
+        "payloadJson": "{\"battery\":null,\"cpuPercent\":75.0,\"disk\":{\"count\":9,\"observedFreeBytes\":144531333120,\"observedTotalBytes\":188617015296},\"existingLocalHostObservation\":true,\"gpuAvailable\":false,\"memory\":{\"availableBytes\":4987322368,\"totalBytes\":10451402752,\"usedBytes\":5464080384,\"usedPercent\":52.3},\"network\":{\"bytes_recv\":0,\"bytes_sent\":0},\"sampledAt\":1798136902.986675,\"thermal\":{\"available\":false,\"pressure\":\"unknown\",\"sensorCount\":0},\"worldEffectsExecuted\":false}",
+        "payloadSha256": "68b82426fe3c1fcb28ef773bc9be2c1d20098bf6b1a3616a47a40fc56f3edd91",
+        "observedOnly": true,
+        "generalTruthEstablished": false,
+        "externalEffectsAuthorized": false
+      }
+    },
+    {
+      "request": {
+        "capability": "skills.catalog",
+        "revision": "148e6643e5c9b4911a65d9080d563197ed937fd430594c33605b47a6f08a1ba3",
+        "request_id": "hybrid-ce364e44f8ae3369726fa24c05d0b938d42e7bb3",
+        "inputs": {
+          "limit": 22
+        }
+      },
+      "receipt": {
+        "schema": "asterion.control.integration-observation/1",
+        "requestId": "hybrid-ce364e44f8ae3369726fa24c05d0b938d42e7bb3",
+        "capability": "skills.catalog",
+        "revision": "148e6643e5c9b4911a65d9080d563197ed937fd430594c33605b47a6f08a1ba3",
+        "access": "local-read",
+        "payload": {
+          "ok": true,
+          "items": [
+            {
+              "id": "native:branch-0",
+              "version": 2,
+              "sha256": "0e68c79c258543c1a4c993a1be83354b02c3254e6a7532d0c8ba2bcf25174909",
+              "state": "draft",
+              "created_ms": 1798136901274,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:branch-24",
+              "version": 1,
+              "sha256": "88b325d298191a1235ac7163ebede505c74ab761f243839f863d8980497bfb51",
+              "state": "draft",
+              "created_ms": 1798136901272,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:branch-23",
+              "version": 1,
+              "sha256": "b2bd1f959a76f684e4f897559d96271d60a779a1b5ab6ffce2a8947cc8c32c39",
+              "state": "draft",
+              "created_ms": 1798136901269,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:branch-22",
+              "version": 1,
+              "sha256": "60c8462b94204772755c592a031496d0517018ef699bc8a2ad226ce1badb02cd",
+              "state": "draft",
+              "created_ms": 1798136901267,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:branch-21",
+              "version": 1,
+              "sha256": "13f8fe25f3fba773e26669f537d03df5aa6de828b8f4ec9f65dab20749e7ea3c",
+              "state": "draft",
+              "created_ms": 1798136901264,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:branch-20",
+              "version": 1,
+              "sha256": "9e47e40a9cc040383c14ce98dd22718fd01f072fea9e1d7a9c5aaf1c18e0a1cb",
+              "state": "draft",
+              "created_ms": 1798136901261,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:branch-19",
+              "version": 1,
+              "sha256": "6e73035160553fadb191bbcce80f6f9605651dc0bcca1b23a468376f6ba25724",
+              "state": "draft",
+              "created_ms": 1798136901259,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:branch-18",
+              "version": 1,
+              "sha256": "2d7d276faa6f7cfe98bae0c05c18da66a17d61a4aad089645407001baa31896b",
+              "state": "draft",
+              "created_ms": 1798136901254,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:branch-17",
+              "version": 1,
+              "sha256": "a736b5ea9c98198f4af2b21689f7bd53ff48a01a487a4c798f34b8a4e5a1ffea",
+              "state": "draft",
+              "created_ms": 1798136901250,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:branch-16",
+              "version": 1,
+              "sha256": "4afe4e5e598a559d7dee37b0893888a832aa547fd6a80c39e352a8396f17036f",
+              "state": "draft",
+              "created_ms": 1798136901247,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:branch-15",
+              "version": 1,
+              "sha256": "f3ecfbb378bf0cfba5d1e8aa14319090a36ba157607916ee4d8c75dbeb178973",
+              "state": "draft",
+              "created_ms": 1798136901245,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:branch-14",
+              "version": 1,
+              "sha256": "ae4647c5367f4d50a1f7869d967a9ed8b03dd7c821ab81dabab2bec2011cbcfd",
+              "state": "draft",
+              "created_ms": 1798136901242,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:branch-13",
+              "version": 1,
+              "sha256": "16938338a5d980d461cdfdb317d25eb72938d5c740fc3bdbeb6b21ee7a769220",
+              "state": "draft",
+              "created_ms": 1798136901240,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:branch-12",
+              "version": 1,
+              "sha256": "9adc7a4055916aaac610133a44a6c2a9823614ce72a79ebd2ebd5d4737e9e78d",
+              "state": "draft",
+              "created_ms": 1798136901237,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:branch-11",
+              "version": 1,
+              "sha256": "c91882c100f41ba9e34506d60388c504555359107c9f4045a5b52d704bf9ea12",
+              "state": "draft",
+              "created_ms": 1798136901234,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:branch-10",
+              "version": 1,
+              "sha256": "ee0f0eb2adbde9c47a75d5342f34a0a1cd76e780bdf5d818a56bf9dc98176fd4",
+              "state": "draft",
+              "created_ms": 1798136901232,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:branch-9",
+              "version": 1,
+              "sha256": "862f621d3aae4ebc0d4d569afc40605eb35ffff28c50ab2140a665e15a38731b",
+              "state": "draft",
+              "created_ms": 1798136901229,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:branch-8",
+              "version": 1,
+              "sha256": "07a7aadad66c9a387abd997f31f38e7003f22cde6f4cfe72c033d4183538dbea",
+              "state": "draft",
+              "created_ms": 1798136901226,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:branch-7",
+              "version": 1,
+              "sha256": "520e4b95edd7c25a0c83f97142405d54d510824dbbf2ecaac289f6ad6a94d6fe",
+              "state": "draft",
+              "created_ms": 1798136901224,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:branch-6",
+              "version": 1,
+              "sha256": "77d1af5e3614d6e579af3401924049a6c6ef67bccc7880e34ae8d82346dbb62f",
+              "state": "draft",
+              "created_ms": 1798136901220,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:branch-5",
+              "version": 1,
+              "sha256": "9faca33c73629a69dc28ba7b3801056d39ff179badb2ec89efbec1055034f787",
+              "state": "draft",
+              "created_ms": 1798136901218,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:branch-4",
+              "version": 1,
+              "sha256": "14613351175ac6d4cbcd81cccbdc4b39d23a4c591bc79f730f8343b890800a5d",
+              "state": "draft",
+              "created_ms": 1798136901214,
+              "approved_ms": 0,
+              "executions": 0
+            }
+          ]
+        },
+        "payloadJson": "{\"items\":[{\"approved_ms\":0,\"created_ms\":1798136901274,\"executions\":0,\"id\":\"native:branch-0\",\"sha256\":\"0e68c79c258543c1a4c993a1be83354b02c3254e6a7532d0c8ba2bcf25174909\",\"state\":\"draft\",\"version\":2},{\"approved_ms\":0,\"created_ms\":1798136901272,\"executions\":0,\"id\":\"native:branch-24\",\"sha256\":\"88b325d298191a1235ac7163ebede505c74ab761f243839f863d8980497bfb51\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136901269,\"executions\":0,\"id\":\"native:branch-23\",\"sha256\":\"b2bd1f959a76f684e4f897559d96271d60a779a1b5ab6ffce2a8947cc8c32c39\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136901267,\"executions\":0,\"id\":\"native:branch-22\",\"sha256\":\"60c8462b94204772755c592a031496d0517018ef699bc8a2ad226ce1badb02cd\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136901264,\"executions\":0,\"id\":\"native:branch-21\",\"sha256\":\"13f8fe25f3fba773e26669f537d03df5aa6de828b8f4ec9f65dab20749e7ea3c\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136901261,\"executions\":0,\"id\":\"native:branch-20\",\"sha256\":\"9e47e40a9cc040383c14ce98dd22718fd01f072fea9e1d7a9c5aaf1c18e0a1cb\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136901259,\"executions\":0,\"id\":\"native:branch-19\",\"sha256\":\"6e73035160553fadb191bbcce80f6f9605651dc0bcca1b23a468376f6ba25724\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136901254,\"executions\":0,\"id\":\"native:branch-18\",\"sha256\":\"2d7d276faa6f7cfe98bae0c05c18da66a17d61a4aad089645407001baa31896b\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136901250,\"executions\":0,\"id\":\"native:branch-17\",\"sha256\":\"a736b5ea9c98198f4af2b21689f7bd53ff48a01a487a4c798f34b8a4e5a1ffea\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136901247,\"executions\":0,\"id\":\"native:branch-16\",\"sha256\":\"4afe4e5e598a559d7dee37b0893888a832aa547fd6a80c39e352a8396f17036f\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136901245,\"executions\":0,\"id\":\"native:branch-15\",\"sha256\":\"f3ecfbb378bf0cfba5d1e8aa14319090a36ba157607916ee4d8c75dbeb178973\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136901242,\"executions\":0,\"id\":\"native:branch-14\",\"sha256\":\"ae4647c5367f4d50a1f7869d967a9ed8b03dd7c821ab81dabab2bec2011cbcfd\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136901240,\"executions\":0,\"id\":\"native:branch-13\",\"sha256\":\"16938338a5d980d461cdfdb317d25eb72938d5c740fc3bdbeb6b21ee7a769220\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136901237,\"executions\":0,\"id\":\"native:branch-12\",\"sha256\":\"9adc7a4055916aaac610133a44a6c2a9823614ce72a79ebd2ebd5d4737e9e78d\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136901234,\"executions\":0,\"id\":\"native:branch-11\",\"sha256\":\"c91882c100f41ba9e34506d60388c504555359107c9f4045a5b52d704bf9ea12\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136901232,\"executions\":0,\"id\":\"native:branch-10\",\"sha256\":\"ee0f0eb2adbde9c47a75d5342f34a0a1cd76e780bdf5d818a56bf9dc98176fd4\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136901229,\"executions\":0,\"id\":\"native:branch-9\",\"sha256\":\"862f621d3aae4ebc0d4d569afc40605eb35ffff28c50ab2140a665e15a38731b\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136901226,\"executions\":0,\"id\":\"native:branch-8\",\"sha256\":\"07a7aadad66c9a387abd997f31f38e7003f22cde6f4cfe72c033d4183538dbea\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136901224,\"executions\":0,\"id\":\"native:branch-7\",\"sha256\":\"520e4b95edd7c25a0c83f97142405d54d510824dbbf2ecaac289f6ad6a94d6fe\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136901220,\"executions\":0,\"id\":\"native:branch-6\",\"sha256\":\"77d1af5e3614d6e579af3401924049a6c6ef67bccc7880e34ae8d82346dbb62f\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136901218,\"executions\":0,\"id\":\"native:branch-5\",\"sha256\":\"9faca33c73629a69dc28ba7b3801056d39ff179badb2ec89efbec1055034f787\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136901214,\"executions\":0,\"id\":\"native:branch-4\",\"sha256\":\"14613351175ac6d4cbcd81cccbdc4b39d23a4c591bc79f730f8343b890800a5d\",\"state\":\"draft\",\"version\":1}],\"ok\":true}",
+        "payloadSha256": "6cbf4eace81343e966d529430e262585b8f9e65a6f6c556247dc31ae75de5f40",
+        "observedOnly": true,
+        "generalTruthEstablished": false,
+        "externalEffectsAuthorized": false
+      }
+    }
+  ],
+  "actualNativeExecutionReceipts": [
+    {
+      "inputDigest": "dede7b22769943d9d8e41ec961652febe1e85791428d9a5137427070b27a28c6",
+      "kind": "native",
+      "node": "calc-version",
+      "outputDigest": "a57b77b92fc1b3fcccfb8831821fb682ac0b3a47b799e4749e42ae8fa6a9f532",
+      "receipt": {
+        "executionEstablished": true,
+        "externalEffectsAuthorized": false,
+        "externalInputDigest": "f951159cdccfe387843148d3f5f35809c080a39161f7c2ddbbca356bda386889",
+        "independentQualificationEstablished": false,
+        "publicationAuthorized": false,
+        "requestId": "hybrid-66154df82cf46264fb7abb543d60531c1077c6d1",
+        "results": {
+          "step1": {
+            "stage1": 7,
+            "stage2": 11,
+            "stage3": 8
+          },
+          "step2": {
+            "stage1": 14,
+            "stage2": 17,
+            "stage3": 22
+          }
+        },
+        "schema": "asterion.control.native-computation-skill-execution/1",
+        "skillDigest": "45817bb79c3151271e9dce4b3bb2ca23b211b4c53a279b51c39ba1e8c0c3fbae",
+        "stageReceipts": [
+          {
+            "actualNativeExecutionReceipt": {
+              "independentProof": false,
+              "inputDigest": "66b98f883453d782e54c59f68c56b103f542a602281ccc89159973a046ade307",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 323,
+              "remainingFrames": 0,
+              "revision": 8,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "a79e58b6f9e1f256fd5bb38be687fb99695d05a8224277b079a5010f35661471",
+              "stepsThisGrant": 9,
+              "totalNativeWork": 4017,
+              "totalSteps": 170,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "inputDigest": "ec2e08a823a8d0486105ad5a2e87753610c88481ee436061aa807a9d87db60a3",
+            "outputDigest": "6c1a67c3f7f13fcb978c0fae734206bf3d142c7cb65044d24aac246ab608d912",
+            "programDigest": "cd498065191cc930b1fc6ebffa7526d6b4cc438c759020b125f694cb878ea8d2",
+            "sourceRoot": "utterance:f34cdb0a23df13d3c52f876454ea57beb86bbda7a2b099a4730490091380b5da",
+            "stageId": "step1"
+          },
+          {
+            "actualNativeExecutionReceipt": {
+              "independentProof": false,
+              "inputDigest": "5b5122cd8ca530a35473131b38029ce499ad91f9e86a1d07c19b9e9d73aa7c5c",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 368,
+              "remainingFrames": 0,
+              "revision": 8,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "a1118f5773ebe307f64e6d25e3cb02ff8ba2905b3fcfd20c39ca8a2db5545a86",
+              "stepsThisGrant": 18,
+              "totalNativeWork": 4017,
+              "totalSteps": 170,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "inputDigest": "f98dceb8167860804e95c273e23c6aa21263f0ce3e969215c37dc11463fb74a3",
+            "outputDigest": "07ce881a744efefe7102b8354aa48b25705ff1546539ff2769121a7872ba0c6e",
+            "programDigest": "2ba8f6eb7d0ea4face52253f9bc12f44d69ee1050331daa55e6c6969a6deda56",
+            "sourceRoot": "utterance:84ce4c83f45d7e0f2394f08982fbc18d8492df41f128a276223997f260e708eb",
+            "stageId": "step2"
+          }
+        ],
+        "state": "completed",
+        "stepsThisGrant": 18,
+        "totalSteps": 340
+      }
+    },
+    {
+      "inputDigest": "1ac69bb2d38713820e2ed0fbcfefd76a401f740964f2ba1e1c9d05ea2536fee7",
+      "kind": "native",
+      "node": "calc-health",
+      "outputDigest": "f89a3831acccd0d53cc436638ef22119194178e548549b43a7294ce9c69fedbf",
+      "receipt": {
+        "executionEstablished": true,
+        "externalEffectsAuthorized": false,
+        "externalInputDigest": "9c1db1b3f0f5e3cfe648e924abc036b3f1ba79c89c82c8273543fb70ade1e4d5",
+        "independentQualificationEstablished": false,
+        "publicationAuthorized": false,
+        "requestId": "hybrid-b098352d585875141e0f43f9238f3a3c151981a7",
+        "results": {
+          "step1": {
+            "stage1": 4987322373,
+            "stage2": 4987322377,
+            "stage3": 4987322374
+          },
+          "step2": {
+            "stage1": 4987322380,
+            "stage2": 4987322383,
+            "stage3": 4987322388
+          }
+        },
+        "schema": "asterion.control.native-computation-skill-execution/1",
+        "skillDigest": "45817bb79c3151271e9dce4b3bb2ca23b211b4c53a279b51c39ba1e8c0c3fbae",
+        "stageReceipts": [
+          {
+            "actualNativeExecutionReceipt": {
+              "independentProof": false,
+              "inputDigest": "19ba5d1471ad2eb8b886da06109c75eaf5d583f6f558cdbc08497acaa9e8755c",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 325,
+              "remainingFrames": 0,
+              "revision": 8,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "a79e58b6f9e1f256fd5bb38be687fb99695d05a8224277b079a5010f35661471",
+              "stepsThisGrant": 9,
+              "totalNativeWork": 4025,
+              "totalSteps": 170,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "inputDigest": "f634d4a2b021f46f0590282b052b2c306693c527bf9003d6fc8b1c4112fb1005",
+            "outputDigest": "32d3b16e950e8cb1202c21634609dbc9ea13d94facdd1139795f078c2e6442ee",
+            "programDigest": "cd498065191cc930b1fc6ebffa7526d6b4cc438c759020b125f694cb878ea8d2",
+            "sourceRoot": "utterance:f34cdb0a23df13d3c52f876454ea57beb86bbda7a2b099a4730490091380b5da",
+            "stageId": "step1"
+          },
+          {
+            "actualNativeExecutionReceipt": {
+              "independentProof": false,
+              "inputDigest": "29208be8bd883c0b801d76747e643a5b2404157952c2e0b21877700fcda48860",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 370,
+              "remainingFrames": 0,
+              "revision": 8,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "a1118f5773ebe307f64e6d25e3cb02ff8ba2905b3fcfd20c39ca8a2db5545a86",
+              "stepsThisGrant": 18,
+              "totalNativeWork": 4025,
+              "totalSteps": 170,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "inputDigest": "96874da81a6e9c69fb9a901399ebedddb6f391679638d1ee4b29a0b9ee8a2b7c",
+            "outputDigest": "751c676206da6434ab21639b7f3fadebd5d73a6f7037f7d60474a4f081303157",
+            "programDigest": "2ba8f6eb7d0ea4face52253f9bc12f44d69ee1050331daa55e6c6969a6deda56",
+            "sourceRoot": "utterance:84ce4c83f45d7e0f2394f08982fbc18d8492df41f128a276223997f260e708eb",
+            "stageId": "step2"
+          }
+        ],
+        "state": "completed",
+        "stepsThisGrant": 18,
+        "totalSteps": 340
+      }
+    }
+  ],
+  "finalActualItemCount": 22,
+  "completedIndependentBranchWasNotRepeated": true,
+  "freshProcessRecovery": true,
+  "cycleRejected": true,
+  "actualNativeWork": 680,
+  "physicalAndroidExecution": false,
+  "externalEffectsAuthorized": false,
+  "actualHostAssessmentSha256": "b91350f1377e59f3f58418dc770ab0c4fe536a3ecffae5f4364190a08dd0d30f",
+  "limits": [
+    "Actual existing local fixture worker, safe telemetry and Skill Studio read, native execution. Physical Android host transport not tested.",
+    "Independent reads can be admitted out of order; production Android host submits them individually within bounded quantum, not necessarily concurrent execution.",
+    "No new tool authority, public URL expansion or mutation."
+  ]
+}

@@ -1,0 +1,178 @@
+{
+  "actualChromiumRenderedBeforeAndAfter": true,
+  "independentDomColorAndBoundsBefore": {
+    "low": {
+      "bounds": [
+        50,
+        124,
+        390,
+        204
+      ],
+      "fg": "rgb(170, 170, 170)",
+      "bg": "rgb(231, 231, 231)"
+    },
+    "high": {
+      "bounds": [
+        430,
+        124,
+        770,
+        204
+      ],
+      "fg": "rgb(23, 23, 23)",
+      "bg": "rgb(231, 231, 231)"
+    }
+  },
+  "independentDomColorAndBoundsAfter": {
+    "low": {
+      "bounds": [
+        50,
+        124,
+        390,
+        204
+      ],
+      "fg": "rgb(104, 104, 104)",
+      "bg": "rgb(231, 231, 231)"
+    },
+    "high": {
+      "bounds": [
+        430,
+        124,
+        770,
+        204
+      ],
+      "fg": "rgb(23, 23, 23)",
+      "bg": "rgb(231, 231, 231)"
+    }
+  },
+  "actualOriginalLowContrast": {
+    "separatedForegroundColumnGroups": 11,
+    "sourceRoot": "reviewed-image:bf2cef2d12f0428f048f28da7dbeae2b518b892eff9f0811bae23d4feade79a7",
+    "actualTouchTargetEstablished": false,
+    "observedForeground": "#AAAAAA",
+    "foregroundPixelCount": 1230,
+    "observedBackground": "#E7E7E7",
+    "sampleBounds": [
+      143,
+      154,
+      297,
+      173
+    ],
+    "actualTextIdentityEstablished": false,
+    "belowReferenceContrast": true,
+    "candidate": "reviewed-image:bf2cef2d12f0428f048f28da7dbeae2b518b892eff9f0811bae23d4feade79a7:interface-raster-line:1",
+    "measuredContrast": 1.8786382337858567,
+    "proposedColorAlternative": {
+      "predictedContrast": 4.506158575715524,
+      "unchangedObservedBackground": "#E7E7E7",
+      "actualRevisedRenderObserved": false,
+      "model": "minimal discrete RGB interpolation toward black or white",
+      "proposedForeground": "#686868"
+    },
+    "observedSurfaceBounds": [
+      50,
+      124,
+      390,
+      204
+    ]
+  },
+  "actualOriginalHighContrast": {
+    "separatedForegroundColumnGroups": 8,
+    "sourceRoot": "reviewed-image:bf2cef2d12f0428f048f28da7dbeae2b518b892eff9f0811bae23d4feade79a7",
+    "actualTouchTargetEstablished": false,
+    "observedForeground": "#171717",
+    "foregroundPixelCount": 1477,
+    "observedBackground": "#E7E7E7",
+    "sampleBounds": [
+      518,
+      154,
+      682,
+      173
+    ],
+    "actualTextIdentityEstablished": false,
+    "belowReferenceContrast": false,
+    "candidate": "reviewed-image:bf2cef2d12f0428f048f28da7dbeae2b518b892eff9f0811bae23d4feade79a7:interface-raster-line:2",
+    "measuredContrast": 14.49769356717207,
+    "proposedColorAlternative": null,
+    "observedSurfaceBounds": [
+      430,
+      124,
+      770,
+      204
+    ]
+  },
+  "nativeSuggestedForegroundAppliedToIsolatedFixture": {
+    "predictedContrast": 4.506158575715524,
+    "unchangedObservedBackground": "#E7E7E7",
+    "actualRevisedRenderObserved": false,
+    "model": "minimal discrete RGB interpolation toward black or white",
+    "proposedForeground": "#686868"
+  },
+  "actualRevisedContrast": {
+    "separatedForegroundColumnGroups": 9,
+    "sourceRoot": "reviewed-image:a77396cc96b04532d9c2a49eafa935a72585ac6ef88f5632b36d4c3b7f84a55d",
+    "actualTouchTargetEstablished": false,
+    "observedForeground": "#696969",
+    "foregroundPixelCount": 1303,
+    "observedBackground": "#E7E7E7",
+    "sampleBounds": [
+      142,
+      154,
+      297,
+      173
+    ],
+    "actualTextIdentityEstablished": false,
+    "belowReferenceContrast": true,
+    "candidate": "reviewed-image:a77396cc96b04532d9c2a49eafa935a72585ac6ef88f5632b36d4c3b7f84a55d:interface-raster-line:1",
+    "measuredContrast": 4.439444354179187,
+    "proposedColorAlternative": {
+      "predictedContrast": 4.506158575715524,
+      "unchangedObservedBackground": "#E7E7E7",
+      "actualRevisedRenderObserved": false,
+      "model": "minimal discrete RGB interpolation toward black or white",
+      "proposedForeground": "#686868"
+    },
+    "observedSurfaceBounds": [
+      50,
+      124,
+      390,
+      204
+    ]
+  },
+  "nativeComparison": [
+    {
+      "afterCandidate": "reviewed-image:a77396cc96b04532d9c2a49eafa935a72585ac6ef88f5632b36d4c3b7f84a55d:interface-raster-line:1",
+      "afterContrast": 4.439444354179187,
+      "afterSource": "reviewed-image:a77396cc96b04532d9c2a49eafa935a72585ac6ef88f5632b36d4c3b7f84a55d",
+      "beforeCandidate": "reviewed-image:bf2cef2d12f0428f048f28da7dbeae2b518b892eff9f0811bae23d4feade79a7:interface-raster-line:1",
+      "beforeContrast": 1.8786382337858567,
+      "beforeSource": "reviewed-image:bf2cef2d12f0428f048f28da7dbeae2b518b892eff9f0811bae23d4feade79a7",
+      "contrastDelta": 2.5608061203933303,
+      "correspondence": "unique normalized position and similar observed shape",
+      "sameSemanticControlEstablished": false
+    },
+    {
+      "afterCandidate": "reviewed-image:a77396cc96b04532d9c2a49eafa935a72585ac6ef88f5632b36d4c3b7f84a55d:interface-raster-line:2",
+      "afterContrast": 14.49769356717207,
+      "afterSource": "reviewed-image:a77396cc96b04532d9c2a49eafa935a72585ac6ef88f5632b36d4c3b7f84a55d",
+      "beforeCandidate": "reviewed-image:bf2cef2d12f0428f048f28da7dbeae2b518b892eff9f0811bae23d4feade79a7:interface-raster-line:2",
+      "beforeContrast": 14.49769356717207,
+      "beforeSource": "reviewed-image:bf2cef2d12f0428f048f28da7dbeae2b518b892eff9f0811bae23d4feade79a7",
+      "contrastDelta": 0.0,
+      "correspondence": "unique normalized position and similar observed shape",
+      "sameSemanticControlEstablished": false
+    }
+  ],
+  "actualRevisedContrastMetReference": false,
+  "sameSharedElysiumVisualAndNativePipeline": true,
+  "actualUserFacingQualityEstablished": false,
+  "originalProjectSourceModified": false,
+  "physicalAndroidExecution": false,
+  "actualHostAssessmentSha256": "e6302c0913710ff15664016646a7968ba7f52781b3974aead4460d3f6636b839",
+  "actualBeforeRasterSha256": "2fc851acd3a45b640903f2270a8f4d012522ad68f10f6e55e0a7ac8dd478eed5",
+  "actualAfterRasterSha256": "0354a298ded1f9dc4b55acac76583a3f498c1f72d5620e65d288359fe250ab62",
+  "limits": [
+    "Actual Chromium-rendered isolated interface, actual production Elysium screen raster analysis with host platform capture fixture, actual native before/after feedback.",
+    "Actual contrast improved substantially, but second render remained below reference; native mathematical proposal did not establish post-raster conformance. Further feedback-derived conservative margin pending.",
+    "No original project source changes, no actual Android physical device or general user-facing quality qualification."
+  ]
+}

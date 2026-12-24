@@ -3,9 +3,11 @@
 //! observations, never opens a connector, authorizes a mutation or invents
 //! endpoint/credentials. All intermediate values flow from actual receipts.
 use serde_json::{json,Value};
-use std::collections::{BTreeMap,BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool,Ordering};
 use super::{engineering,integration,native_skill};
+#[path="hybrid_workflow_scheduling.rs"]
+mod hybrid_workflow_scheduling;
 const SCHEMA:&str="asterion.control.hybrid-native-workflow/1";
 fn pin(domain:&str,v:&Value)->Result<String,String>{asterion_store::operative::digest(domain,v).map_err(|e|e.to_string())}
 fn field<'a>(v:&'a Value,k:&str)->Result<&'a str,String>{v[k].as_str().filter(|s|!s.is_empty()).ok_or_else(||format!("E_TYPE: hybrid workflow {k}"))}
@@ -55,7 +57,11 @@ fn checked_graph(body:&Value)->Result<(),String>{
  if body["schema"]!=SCHEMA||body["externalEffectsAuthorized"]!=false||body["hostAuthorityGranted"]!=false{return Err("E_SCOPE: hybrid workflow authority boundary".into());}
  let ns=nodes(body)?;let mut pos=BTreeMap::new();
  for(i,n)in ns.iter().enumerate(){let name=field(n,"id")?;if !id(name)||pos.insert(name,i).is_some()||!n["inputs"].is_object(){return Err("E_TYPE: node identity or input contract".into());}match n["kind"].as_str(){Some("read")=>validate_descriptor(n)?,Some("native")=>native_skill::validate_capsule(&n["capsule"])?,_=>return Err("E_SCOPE: hybrid node is not pure or read-only".into())}}
- let edges=body["links"].as_array().filter(|v|v.len()<=128).ok_or("E_TYPE: hybrid links")?;let mut consumed=Vec::new();
+ let edges=body["links"].as_array().filter(|v|v.len()<=128).ok_or("E_TYPE: hybrid links")?;
+ let dependencies=hybrid_workflow_scheduling::dependencies(ns,edges)?;
+ for (node,parents) in dependencies{for parent in parents{if pos[parent.as_str()]>=pos[node.as_str()]{return Err("E_SCOPE: graph execution order contradicts dependency".into());}}}
+ if body.get("executionFrontiers").is_some(){let (ordered,frontiers)=hybrid_workflow_scheduling::schedule(ns.clone(),edges)?;if ordered!=*ns||frontiers!=body["executionFrontiers"]{return Err("E_INTEGRITY: graph execution frontiers changed".into());}}
+ let mut consumed=Vec::new();
  for e in edges{let a=field(e,"fromNode")?;let b=field(e,"toNode")?;let from=e["fromPath"].as_str().ok_or("E_TYPE: output path")?;let to=e["toPath"].as_str().ok_or("E_TYPE: input path")?;parts(from)?;parts(to)?;if to.is_empty(){return Err("E_TYPE: hybrid consumer must be a named input port".into());}
  if pos.get(a).zip(pos.get(b)).is_none_or(|(a,b)|a>=b){return Err("E_SCOPE: workflow dependencies must be acyclic and ordered".into());}
  if consumed.iter().any(|(node,p):&(&str,&str)|*node==b&&overlap(p,to)){return Err("E_SCOPE: overlapping workflow input producers".into());}consumed.push((b,to));
@@ -72,15 +78,17 @@ pub(crate) fn compile(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  // Reuse the native catalog verifier; metadata alone never grants invocation.
  integration::compose_catalog(&json!({"worker":cat,"partners":[]}))?;
  let rows=cat["descriptors"].as_array().ok_or("E_TYPE: live catalog")?;
- let mut nodes=Vec::new();for n in q["nodes"].as_array().ok_or("E_TYPE: requested hybrid workflow nodes")?{stop(cancel)?;let name=field(n,"id")?;let inputs=n.get("inputs").cloned().unwrap_or(json!({}));match n["kind"].as_str(){
- Some("native")=>{native_skill::validate_capsule(&n["capsule"])?;nodes.push(json!({"id":name,"kind":"native","capsule":n["capsule"],"inputs":inputs}));},
+ let mut nodes=Vec::new();for n in q["nodes"].as_array().ok_or("E_TYPE: requested hybrid workflow nodes")?{stop(cancel)?;let name=field(n,"id")?;let inputs=n.get("inputs").cloned().unwrap_or(json!({}));let after=n.get("after").cloned().unwrap_or(json!([]));if !after.is_array(){return Err("E_TYPE: hybrid explicit ordering dependency list".into());}match n["kind"].as_str(){
+ Some("native")=>{native_skill::validate_capsule(&n["capsule"])?;nodes.push(json!({"id":name,"kind":"native","capsule":n["capsule"],"inputs":inputs,"after":after}));},
  Some("read")=>{let selected=if let Some(cap)=n["capability"].as_str(){cap.to_owned()}else{
  let original=field(n,"objective")?;let e=integration::execute(&json!({"catalog":cat,"objective":original,"grant":q["grant"]}),cancel)?;let mut opts=e["options"].as_array().cloned().unwrap_or_default();opts.retain(|v|matches!(v["access"].as_str(),Some("local-read"|"public-source-read")));opts.sort_by(|a,b|b["score"].as_f64().unwrap_or(0.).total_cmp(&a["score"].as_f64().unwrap_or(0.)));
  let Some(best)=opts.first()else{return Ok(json!({"state":"workflow-capability-unresolved","clause":original,"alternatives":e,"externalEffectsAuthorized":false}));};if opts.get(1).is_some_and(|v|(best["score"].as_f64().unwrap_or(0.)-v["score"].as_f64().unwrap_or(0.)).abs()<0.1){return Ok(json!({"state":"workflow-capability-ambiguous","clause":original,"alternatives":e,"externalEffectsAuthorized":false}));}field(best,"capability")?.to_owned()
  };let d=rows.iter().find(|v|v["id"]==selected).ok_or("E_SCOPE: read capability absent from exact catalog")?;
- nodes.push(json!({"id":name,"kind":"read","descriptor":d,"inputs":inputs,"selectionEvidence":n.get("objective").unwrap_or(&Value::Null)}));},
+ nodes.push(json!({"id":name,"kind":"read","descriptor":d,"inputs":inputs,"after":after,"selectionEvidence":n.get("objective").unwrap_or(&Value::Null)}));},
  _=>return Err("E_SCOPE: unsupported workflow node".into())}}
- let links=q.get("links").cloned().unwrap_or(json!([]));let body=json!({"schema":SCHEMA,"objective":objective,"catalogRevision":cat["catalogRevision"],"nodes":nodes,"links":links,"hostAuthorityGranted":false,"externalEffectsAuthorized":false});checked_graph(&body)?;
+ let links=q.get("links").cloned().unwrap_or(json!([]));let edge_rows=links.as_array().ok_or("E_TYPE: hybrid links")?;
+ let (nodes,frontiers)=hybrid_workflow_scheduling::schedule(nodes,edge_rows)?;
+ let body=json!({"schema":SCHEMA,"objective":objective,"catalogRevision":cat["catalogRevision"],"nodes":nodes,"links":links,"executionFrontiers":frontiers,"hostAuthorityGranted":false,"externalEffectsAuthorized":false});checked_graph(&body)?;
  let definition=seal("control.hybrid-workflow.definition",body)?;Ok(json!({"state":"hybrid-workflow-constructed","definition":definition,"noConnectorExecuted":true,"externalEffectsAuthorized":false}))
 }
 fn input(body:&Value,outputs:&Value,node:&Value)->Result<Value,String>{let mut inputs=node["inputs"].clone();for e in body["links"].as_array().unwrap().iter().filter(|e|e["toNode"]==node["id"]){let source=field(e,"fromNode")?;let from=e["fromPath"].as_str().unwrap();let to=e["toPath"].as_str().unwrap();let value=outputs.get(source).and_then(|v|v.pointer(from)).ok_or("E_EVIDENCE: observed producer output field unavailable")?;let target=target_shape(node,to)?.ok_or("E_TYPE: target shape unavailable")?;if !accepts(value,target){return Err("E_TYPE: observed producer value violates target port type or limits".into());}insert(&mut inputs,&parts(to)?,value)?;}Ok(inputs)}
@@ -107,8 +115,34 @@ fn validate_cursor(v:&Value)->Result<(),String>{
 }
 pub(crate) fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  stop(cancel)?;let m=memory(q);bound(q,m)?;let mut v=verify("control.hybrid-workflow.cursor",&q["checkpoint"])?.clone();validate_cursor(&v)?;
- let body=v["definition"]["body"].clone();let ns=nodes(&body)?;let at=v["next"].as_u64().unwrap()as usize;if at==ns.len(){if !q["observation"].is_null(){return Err("E_SCOPE: no pending connector request".into());}return Ok(json!({"state":"completed","workflowDigest":v["definition"]["digest"],"requestId":v["run"],"outputs":v["outputs"],"receipts":v["receipts"],"totalNativeWork":v["totalNativeWork"],"externalEffectsAuthorized":false,"worldTruthIndependentlyEstablished":false}));}
- let node=&ns[at];let inputs=input(&body,&v["outputs"],node)?;let run=field(&v,"run")?.to_owned();if node["kind"]=="read"{
+ let body=v["definition"]["body"].clone();let ns=nodes(&body)?;let at=v["next"].as_u64().unwrap()as usize;if at==ns.len(){if !q["observation"].is_null()||!q["observations"].is_null(){return Err("E_SCOPE: no pending connector request".into());}return Ok(json!({"state":"completed","workflowDigest":v["definition"]["digest"],"requestId":v["run"],"outputs":v["outputs"],"receipts":v["receipts"],"totalNativeWork":v["totalNativeWork"],"externalEffectsAuthorized":false,"worldTruthIndependentlyEstablished":false}));}
+ let node=&ns[at];let inputs=input(&body,&v["outputs"],node)?;let run=field(&v,"run")?.to_owned();
+ if node["kind"]=="read"&&body.get("executionFrontiers").is_some(){
+  let ready=hybrid_workflow_scheduling::ready_reads(ns,body["links"].as_array().unwrap(),at,&v["outputs"])?;
+  if ready.len()>1||v["pending"]["kind"]=="read-batch"{
+   if !q["observation"].is_null()||!v["nativeCursor"].is_null(){return Err("E_SCOPE: branch frontier requires named actual receipt list".into());}
+   let mut requests=Vec::new();for n in &ready{requests.push(json!({"nodeId":n["id"],"request":planned_read(&run,n,input(&body,&v["outputs"],n)?)?}));}
+   if v["pending"].is_null(){if !q["observations"].is_null(){return Err("E_SCOPE: no pending frontier for read receipts".into());}v["pending"]=json!({"kind":"read-batch","requests":requests,"accepted":{}});}
+   if v["pending"]["kind"]!="read-batch"||v["pending"]["requests"]!=json!(requests){return Err("E_INTEGRITY: branch frontier request identity changed".into());}
+   let mut accepted=v["pending"]["accepted"].as_object().cloned().ok_or("E_TYPE: admitted branch observations")?;
+   for (rid,entry) in &accepted{let request=requests.iter().find(|r|r["request"]["request_id"]==rid.as_str()).ok_or("E_INTEGRITY: unexpected admitted branch observation")?;field(entry,"sourceRoot")?;valid_read(&request["request"],&entry["receipt"])?;}
+   if !q["observations"].is_null(){for entry in q["observations"].as_array().ok_or("E_TYPE: actual branch receipt list")?{
+     let receipt=&entry["receipt"];let rid=field(receipt,"requestId")?;field(entry,"sourceRoot")?;
+     let request=requests.iter().find(|r|r["request"]["request_id"]==rid).ok_or("E_EVIDENCE: branch observation is not a ready request")?;
+     valid_read(&request["request"],receipt)?;if accepted.insert(rid.into(),entry.clone()).is_some(){return Err("E_SCOPE: repeated completed branch observation".into());}
+   }}
+   let remaining=requests.iter().filter(|r|!accepted.contains_key(r["request"]["request_id"].as_str().unwrap())).cloned().collect::<Vec<_>>();
+   if !remaining.is_empty(){v["pending"]["accepted"]=json!(accepted);return Ok(json!({"state":"awaiting-reads","requests":remaining,"completedReadCount":accepted.len(),"checkpoint":checkpoint(v)?,"externalEffectsAuthorized":false}));}
+   // All independent receipts are now pinned. Commit them in the deterministic
+   // order of the dependency frontier, not the order of host arrival.
+   for (n,r) in ready.iter().zip(requests.iter()){let rid=field(&r["request"],"request_id")?;let e=accepted.get(rid).ok_or("E_INVARIANT: branch receipt disappeared")?;let inputs=input(&body,&v["outputs"],n)?;let output=valid_read(&r["request"],&e["receipt"])?;
+    completed(&mut v,n,&inputs,output,json!({"sourceRoot":e["sourceRoot"],"observation":e["receipt"]}))?;
+   }
+   return Ok(json!({"state":"suspended","checkpoint":checkpoint(v)?,"externalEffectsAuthorized":false}));
+  }
+ }
+ if !q["observations"].is_null(){return Err("E_SCOPE: no pending branch frontier".into());}
+ if node["kind"]=="read"{
  let plan=planned_read(&run,node,inputs.clone())?;
  if !v["nativeCursor"].is_null(){return Err("E_INTEGRITY: native cursor at read node".into());}
  if v["pending"].is_null(){if !q["observation"].is_null(){return Err("E_SCOPE: no pending read to admit".into());}v["pending"]=plan.clone();}

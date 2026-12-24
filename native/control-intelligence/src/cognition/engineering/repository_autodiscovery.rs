@@ -78,7 +78,7 @@ fn compact_start(s:&mut Value,q:&Value,c:&AtomicBool)->Result<(),String>{
 }
 fn pin(q:&Value)->Result<String,String>{
  let mut identity=json!({"snapshot":required(q,"snapshot")?,"probeObjective":required(q,"probeObjective")?});
- for key in ["diagnoseOnly","targetedObjectiveProbes"]{if let Some(value)=q.get(key){identity[key]=value.clone();}}
+ for key in ["diagnoseOnly","targetedObjectiveProbes","includeRepositoryAuthoredEvidence"]{if let Some(value)=q.get(key){identity[key]=value.clone();}}
  if let Some(index)=q.get("index"){identity["indexDigest"]=json!(digest("control.source.autodiscovered-repair.reused-index",index)?);}
  digest("control.source.autodiscovered-repair.input",&identity)
 }
@@ -252,7 +252,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
    }
   }
   Some("diagnose")=>{
-   let mut child=json!({"snapshot":q["snapshot"],"entries":s["selected"],"probeObjective":objective,"grant":grant,"targetedObjectiveProbes":q["targetedObjectiveProbes"]==true});
+   let mut child=json!({"snapshot":q["snapshot"],"entries":s["selected"],"probeObjective":objective,"grant":grant,"targetedObjectiveProbes":q["targetedObjectiveProbes"]==true,"includeRepositoryAuthoredEvidence":q["includeRepositoryAuthoredEvidence"]==true});
    if !s["child"].is_null(){child["checkpoint"]=s["child"].clone();}
    let mut result=super::repository_probes::run(&child,c)?;
    if result["complete"]==true{result["entryDiscovery"]=discovery(&s);result["ownerSuppliedEntryPoints"]=json!(false);result["diagnoseOnly"]=json!(true);result["originalSnapshotModified"]=json!(false);return Ok(result);}

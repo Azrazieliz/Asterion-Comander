@@ -369,6 +369,627 @@
   "limits": [
     "Actual native ordinary conversation plan, isolated live worker service and native kernel execution/recovery. Physical Android app execution not claimed.",
     "Owner provided graph objectives and explicit bindings, capability IDs derived from actual catalog.",
-    "No automatic mutations, external service action authority, production owner data access or public dynamic URL."
-  ]
+    "No automatic mutations, external service action authority, production owner data access or public dynamic URL.",
+    "Production ControlHybridWorkflow Java logic executed with real native kernel and isolated real worker service using platform/paired transport test doubles; not physical Android transport or UI."
+  ],
+  "actualProductionJavaHostFixture": {
+    "execution": {
+      "outputs": {
+        "list-budget": {
+          "ok": true,
+          "items": [
+            {
+              "approved_ms": 0,
+              "executions": 0,
+              "sha256": "6bb795225525fdb8b652c24dc621d15f2aba391f9167343384435905568864b9",
+              "id": "native:dialogue-0",
+              "state": "draft",
+              "version": 2,
+              "created_ms": 1798136724594
+            },
+            {
+              "approved_ms": 0,
+              "executions": 0,
+              "sha256": "980169837c4baa14936712625e222e8d71c085f696e9b26c72d4aa39b4ffff45",
+              "id": "native:dialogue-25",
+              "state": "draft",
+              "version": 1,
+              "created_ms": 1798136724592
+            },
+            {
+              "approved_ms": 0,
+              "executions": 0,
+              "sha256": "18cbdd1ca965ffed30eab5f8c87c62ccfbef0d868dc0e1360985d1ebdfd424bf",
+              "id": "native:dialogue-24",
+              "state": "draft",
+              "version": 1,
+              "created_ms": 1798136724591
+            },
+            {
+              "approved_ms": 0,
+              "executions": 0,
+              "sha256": "4873df8d164c474b16610aed1a3cfe9aa8492c849a43627037d7503e11ad8a51",
+              "id": "native:dialogue-23",
+              "state": "draft",
+              "version": 1,
+              "created_ms": 1798136724589
+            },
+            {
+              "approved_ms": 0,
+              "executions": 0,
+              "sha256": "9fb2f9d5cb51b5e3232a68a1d23946abcf668de5edb5dcc1893c62236618e30a",
+              "id": "native:dialogue-22",
+              "state": "draft",
+              "version": 1,
+              "created_ms": 1798136724587
+            },
+            {
+              "approved_ms": 0,
+              "executions": 0,
+              "sha256": "a475bd0c8d8923ef40025262adac01afd74d718bf442d8ac36683763b1a569ee",
+              "id": "native:dialogue-21",
+              "state": "draft",
+              "version": 1,
+              "created_ms": 1798136724585
+            },
+            {
+              "approved_ms": 0,
+              "executions": 0,
+              "sha256": "6a1bd5cb1627f8469719f88b4f360a0da73d699c07c6e36dca8493ec8d967da3",
+              "id": "native:dialogue-20",
+              "state": "draft",
+              "version": 1,
+              "created_ms": 1798136724583
+            },
+            {
+              "approved_ms": 0,
+              "executions": 0,
+              "sha256": "073c9d6f122a4146f6dd4dcd7476823b65bfc2e793f472b8191b439bbf412565",
+              "id": "native:dialogue-19",
+              "state": "draft",
+              "version": 1,
+              "created_ms": 1798136724581
+            },
+            {
+              "approved_ms": 0,
+              "executions": 0,
+              "sha256": "a897dd5a8817f91392ab0f22f4e274b7a2d7d16e5b595dea770f5031f29f00d3",
+              "id": "native:dialogue-18",
+              "state": "draft",
+              "version": 1,
+              "created_ms": 1798136724580
+            },
+            {
+              "approved_ms": 0,
+              "executions": 0,
+              "sha256": "dfefe41a052ae495b293eb0e4311cf749d2cf2bad32e3a1da91e30cc56139b1c",
+              "id": "native:dialogue-17",
+              "state": "draft",
+              "version": 1,
+              "created_ms": 1798136724578
+            },
+            {
+              "approved_ms": 0,
+              "executions": 0,
+              "sha256": "bcfa6481cb6dbd1ab56b4241f2a079b1aae049a663da676d2204c29c8a22276e",
+              "id": "native:dialogue-16",
+              "state": "draft",
+              "version": 1,
+              "created_ms": 1798136724576
+            },
+            {
+              "approved_ms": 0,
+              "executions": 0,
+              "sha256": "3951dbfb2274381f2b49fd92cb4fe0cb926286fd25a7e3a1a8be412e48b91e94",
+              "id": "native:dialogue-15",
+              "state": "draft",
+              "version": 1,
+              "created_ms": 1798136724574
+            },
+            {
+              "approved_ms": 0,
+              "executions": 0,
+              "sha256": "f48fa99190953b72e72de1918f175417727c8a92abd0286c7d5dcd611cecafa7",
+              "id": "native:dialogue-14",
+              "state": "draft",
+              "version": 1,
+              "created_ms": 1798136724573
+            },
+            {
+              "approved_ms": 0,
+              "executions": 0,
+              "sha256": "433a65838b4092ba12984497257d6d15f0207a15472002d035e494c574edd863",
+              "id": "native:dialogue-13",
+              "state": "draft",
+              "version": 1,
+              "created_ms": 1798136724571
+            },
+            {
+              "approved_ms": 0,
+              "executions": 0,
+              "sha256": "967ebf36199f887286004ddeade5cfcf10814e677d5738ca84001a3d28df5c0e",
+              "id": "native:dialogue-12",
+              "state": "draft",
+              "version": 1,
+              "created_ms": 1798136724569
+            },
+            {
+              "approved_ms": 0,
+              "executions": 0,
+              "sha256": "f846614d192380df11f04737f504bde6530ae39b3956fda65871f0b20dd82e5c",
+              "id": "native:dialogue-11",
+              "state": "draft",
+              "version": 1,
+              "created_ms": 1798136724568
+            },
+            {
+              "approved_ms": 0,
+              "executions": 0,
+              "sha256": "ea331120f6748caeccf75ea7493c1f75755ea7ce777905e2e30822c906e1c352",
+              "id": "native:dialogue-10",
+              "state": "draft",
+              "version": 1,
+              "created_ms": 1798136724566
+            },
+            {
+              "approved_ms": 0,
+              "executions": 0,
+              "sha256": "cc74acb0675482261f470abb528902296373e15eededc2ee487783c55d8a54bd",
+              "id": "native:dialogue-9",
+              "state": "draft",
+              "version": 1,
+              "created_ms": 1798136724564
+            },
+            {
+              "approved_ms": 0,
+              "executions": 0,
+              "sha256": "bb80c5a37db6a0a8e78053e0a91d017f6163e199378ba9b3cba9f19b784a072a",
+              "id": "native:dialogue-8",
+              "state": "draft",
+              "version": 1,
+              "created_ms": 1798136724563
+            },
+            {
+              "approved_ms": 0,
+              "executions": 0,
+              "sha256": "c76f5478ca17b9c6430b4d6c9bd2aa348e3e049de9ca8149582f03d2b75166e4",
+              "id": "native:dialogue-7",
+              "state": "draft",
+              "version": 1,
+              "created_ms": 1798136724561
+            },
+            {
+              "approved_ms": 0,
+              "executions": 0,
+              "sha256": "40fa16e6b22517c603f5c949582927ea0e4dfce2cf4db03cf2c6905d8d2629cd",
+              "id": "native:dialogue-6",
+              "state": "draft",
+              "version": 1,
+              "created_ms": 1798136724559
+            },
+            {
+              "approved_ms": 0,
+              "executions": 0,
+              "sha256": "f50a138b39b162cc2d91c7fe05e4049eeb6f9bc3410eb3ab4f9512e9a13f00d8",
+              "id": "native:dialogue-5",
+              "state": "draft",
+              "version": 1,
+              "created_ms": 1798136724558
+            }
+          ]
+        },
+        "observe-version": {
+          "approved_ms": 0,
+          "executions": 0,
+          "sha256": "6bb795225525fdb8b652c24dc621d15f2aba391f9167343384435905568864b9",
+          "manual_execution_contract": "exact_version_approval_v1",
+          "definition": {
+            "schema_version": 3,
+            "stageCount": 2,
+            "externalEffectsAuthorized": false,
+            "nativeCapsuleDigest": "9a533019cda937d24c82712e9eee1ec655976e37ee88e87356c769fa1bcc11d1",
+            "artifactSha256": "0e77b298e61a0a99612927e099a033dd0a2556332c86da805d121338799d6204",
+            "kind": "native-computation-capsule",
+            "linkCount": 1,
+            "nativeSemanticValidationEstablishedByWorker": false,
+            "description": "Actual revision two",
+            "stageProgramDigests": [
+              "cd498065191cc930b1fc6ebffa7526d6b4cc438c759020b125f694cb878ea8d2",
+              "2ba8f6eb7d0ea4face52253f9bc12f44d69ee1050331daa55e6c6969a6deda56"
+            ]
+          },
+          "id": "native:dialogue-0",
+          "state": "draft",
+          "ok": true,
+          "version": 2,
+          "created_ms": 1798136724594
+        },
+        "calculate-budget": {
+          "step2": {
+            "stage3": 22,
+            "stage2": 17,
+            "stage1": 14
+          },
+          "step1": {
+            "stage3": 8,
+            "stage2": 11,
+            "stage1": 7
+          }
+        }
+      },
+      "receipts": [
+        {
+          "node": "observe-version",
+          "inputDigest": "42fd01ebdc794449474521353ae9fc9518c90b599015406e5019716caea63f00",
+          "kind": "read",
+          "outputDigest": "00a4c705d27655eebac308da7aaf504588ab015cde5f8b50608307b3f86c3872",
+          "receipt": {
+            "sourceRoot": "hybrid-observation:hybrid-95aab6df627338430698b02b26390a7a035b96da",
+            "observation": {
+              "generalTruthEstablished": false,
+              "schema": "asterion.control.integration-observation/1",
+              "payloadJson": "{\"approved_ms\":0,\"created_ms\":1798136724594,\"definition\":{\"artifactSha256\":\"0e77b298e61a0a99612927e099a033dd0a2556332c86da805d121338799d6204\",\"description\":\"Actual revision two\",\"externalEffectsAuthorized\":false,\"kind\":\"native-computation-capsule\",\"linkCount\":1,\"nativeCapsuleDigest\":\"9a533019cda937d24c82712e9eee1ec655976e37ee88e87356c769fa1bcc11d1\",\"nativeSemanticValidationEstablishedByWorker\":false,\"schema_version\":3,\"stageCount\":2,\"stageProgramDigests\":[\"cd498065191cc930b1fc6ebffa7526d6b4cc438c759020b125f694cb878ea8d2\",\"2ba8f6eb7d0ea4face52253f9bc12f44d69ee1050331daa55e6c6969a6deda56\"]},\"executions\":0,\"id\":\"native:dialogue-0\",\"manual_execution_contract\":\"exact_version_approval_v1\",\"ok\":true,\"sha256\":\"6bb795225525fdb8b652c24dc621d15f2aba391f9167343384435905568864b9\",\"state\":\"draft\",\"version\":2}",
+              "capability": "skills.inspect",
+              "externalEffectsAuthorized": false,
+              "observedOnly": true,
+              "access": "local-read",
+              "payload": {
+                "approved_ms": 0,
+                "executions": 0,
+                "sha256": "6bb795225525fdb8b652c24dc621d15f2aba391f9167343384435905568864b9",
+                "manual_execution_contract": "exact_version_approval_v1",
+                "definition": {
+                  "schema_version": 3,
+                  "stageCount": 2,
+                  "externalEffectsAuthorized": false,
+                  "nativeCapsuleDigest": "9a533019cda937d24c82712e9eee1ec655976e37ee88e87356c769fa1bcc11d1",
+                  "artifactSha256": "0e77b298e61a0a99612927e099a033dd0a2556332c86da805d121338799d6204",
+                  "kind": "native-computation-capsule",
+                  "linkCount": 1,
+                  "nativeSemanticValidationEstablishedByWorker": false,
+                  "description": "Actual revision two",
+                  "stageProgramDigests": [
+                    "cd498065191cc930b1fc6ebffa7526d6b4cc438c759020b125f694cb878ea8d2",
+                    "2ba8f6eb7d0ea4face52253f9bc12f44d69ee1050331daa55e6c6969a6deda56"
+                  ]
+                },
+                "id": "native:dialogue-0",
+                "state": "draft",
+                "ok": true,
+                "version": 2,
+                "created_ms": 1798136724594
+              },
+              "requestId": "hybrid-95aab6df627338430698b02b26390a7a035b96da",
+              "payloadSha256": "cdec8f6adf526dbecc64f114acc76b937fa99bfc2f94f1dfa06e58660b60a065",
+              "revision": "c47052a2966a52d585bf8e3ac8013c44f47e7f1555422c920fd08a24bf155a5f"
+            }
+          }
+        },
+        {
+          "node": "calculate-budget",
+          "inputDigest": "dede7b22769943d9d8e41ec961652febe1e85791428d9a5137427070b27a28c6",
+          "kind": "native",
+          "outputDigest": "a57b77b92fc1b3fcccfb8831821fb682ac0b3a47b799e4749e42ae8fa6a9f532",
+          "receipt": {
+            "schema": "asterion.control.native-computation-skill-execution/1",
+            "publicationAuthorized": false,
+            "independentQualificationEstablished": false,
+            "totalSteps": 340,
+            "executionEstablished": true,
+            "stageReceipts": [
+              {
+                "programDigest": "cd498065191cc930b1fc6ebffa7526d6b4cc438c759020b125f694cb878ea8d2",
+                "sourceRoot": "utterance:f34cdb0a23df13d3c52f876454ea57beb86bbda7a2b099a4730490091380b5da",
+                "inputDigest": "ec2e08a823a8d0486105ad5a2e87753610c88481ee436061aa807a9d87db60a3",
+                "outputDigest": "6c1a67c3f7f13fcb978c0fae734206bf3d142c7cb65044d24aac246ab608d912",
+                "actualNativeExecutionReceipt": {
+                  "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+                  "inputDigest": "66b98f883453d782e54c59f68c56b103f542a602281ccc89159973a046ade307",
+                  "totalSteps": 170,
+                  "nativeWorkThisGrant": 413,
+                  "lifetimeAllowance": null,
+                  "stepsThisGrant": 20,
+                  "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+                  "revision": 7,
+                  "independentProof": false,
+                  "totalNativeWork": 4017,
+                  "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+                  "sourceProgramDigest": "a79e58b6f9e1f256fd5bb38be687fb99695d05a8224277b079a5010f35661471",
+                  "remainingFrames": 0
+                },
+                "stageId": "step1"
+              },
+              {
+                "programDigest": "2ba8f6eb7d0ea4face52253f9bc12f44d69ee1050331daa55e6c6969a6deda56",
+                "sourceRoot": "utterance:84ce4c83f45d7e0f2394f08982fbc18d8492df41f128a276223997f260e708eb",
+                "inputDigest": "f98dceb8167860804e95c273e23c6aa21263f0ce3e969215c37dc11463fb74a3",
+                "outputDigest": "07ce881a744efefe7102b8354aa48b25705ff1546539ff2769121a7872ba0c6e",
+                "actualNativeExecutionReceipt": {
+                  "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+                  "inputDigest": "5b5122cd8ca530a35473131b38029ce499ad91f9e86a1d07c19b9e9d73aa7c5c",
+                  "totalSteps": 170,
+                  "nativeWorkThisGrant": 368,
+                  "lifetimeAllowance": null,
+                  "stepsThisGrant": 15,
+                  "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+                  "revision": 8,
+                  "independentProof": false,
+                  "totalNativeWork": 4017,
+                  "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+                  "sourceProgramDigest": "a1118f5773ebe307f64e6d25e3cb02ff8ba2905b3fcfd20c39ca8a2db5545a86",
+                  "remainingFrames": 0
+                },
+                "stageId": "step2"
+              }
+            ],
+            "stepsThisGrant": 15,
+            "externalInputDigest": "f951159cdccfe387843148d3f5f35809c080a39161f7c2ddbbca356bda386889",
+            "externalEffectsAuthorized": false,
+            "skillDigest": "9a533019cda937d24c82712e9eee1ec655976e37ee88e87356c769fa1bcc11d1",
+            "requestId": "hybrid-56fcd8f6b48374d69acd275bc137c143b838c1cc",
+            "state": "completed",
+            "results": {
+              "step2": {
+                "stage3": 22,
+                "stage2": 17,
+                "stage1": 14
+              },
+              "step1": {
+                "stage3": 8,
+                "stage2": 11,
+                "stage1": 7
+              }
+            }
+          }
+        },
+        {
+          "node": "list-budget",
+          "inputDigest": "0bb9c8c90e2b6a787afc003264d6af369f840295baf004a20ffaba982a6a555d",
+          "kind": "read",
+          "outputDigest": "478fe058d8c58e313391d9807e264b44f49585e0721b121e1eb2080883b2ba38",
+          "receipt": {
+            "sourceRoot": "hybrid-observation:hybrid-9b538ffaa5013fbd50f77186c2a2d3ae22edf5d8",
+            "observation": {
+              "generalTruthEstablished": false,
+              "schema": "asterion.control.integration-observation/1",
+              "payloadJson": "{\"items\":[{\"approved_ms\":0,\"created_ms\":1798136724594,\"executions\":0,\"id\":\"native:dialogue-0\",\"sha256\":\"6bb795225525fdb8b652c24dc621d15f2aba391f9167343384435905568864b9\",\"state\":\"draft\",\"version\":2},{\"approved_ms\":0,\"created_ms\":1798136724592,\"executions\":0,\"id\":\"native:dialogue-25\",\"sha256\":\"980169837c4baa14936712625e222e8d71c085f696e9b26c72d4aa39b4ffff45\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136724591,\"executions\":0,\"id\":\"native:dialogue-24\",\"sha256\":\"18cbdd1ca965ffed30eab5f8c87c62ccfbef0d868dc0e1360985d1ebdfd424bf\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136724589,\"executions\":0,\"id\":\"native:dialogue-23\",\"sha256\":\"4873df8d164c474b16610aed1a3cfe9aa8492c849a43627037d7503e11ad8a51\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136724587,\"executions\":0,\"id\":\"native:dialogue-22\",\"sha256\":\"9fb2f9d5cb51b5e3232a68a1d23946abcf668de5edb5dcc1893c62236618e30a\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136724585,\"executions\":0,\"id\":\"native:dialogue-21\",\"sha256\":\"a475bd0c8d8923ef40025262adac01afd74d718bf442d8ac36683763b1a569ee\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136724583,\"executions\":0,\"id\":\"native:dialogue-20\",\"sha256\":\"6a1bd5cb1627f8469719f88b4f360a0da73d699c07c6e36dca8493ec8d967da3\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136724581,\"executions\":0,\"id\":\"native:dialogue-19\",\"sha256\":\"073c9d6f122a4146f6dd4dcd7476823b65bfc2e793f472b8191b439bbf412565\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136724580,\"executions\":0,\"id\":\"native:dialogue-18\",\"sha256\":\"a897dd5a8817f91392ab0f22f4e274b7a2d7d16e5b595dea770f5031f29f00d3\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136724578,\"executions\":0,\"id\":\"native:dialogue-17\",\"sha256\":\"dfefe41a052ae495b293eb0e4311cf749d2cf2bad32e3a1da91e30cc56139b1c\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136724576,\"executions\":0,\"id\":\"native:dialogue-16\",\"sha256\":\"bcfa6481cb6dbd1ab56b4241f2a079b1aae049a663da676d2204c29c8a22276e\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136724574,\"executions\":0,\"id\":\"native:dialogue-15\",\"sha256\":\"3951dbfb2274381f2b49fd92cb4fe0cb926286fd25a7e3a1a8be412e48b91e94\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136724573,\"executions\":0,\"id\":\"native:dialogue-14\",\"sha256\":\"f48fa99190953b72e72de1918f175417727c8a92abd0286c7d5dcd611cecafa7\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136724571,\"executions\":0,\"id\":\"native:dialogue-13\",\"sha256\":\"433a65838b4092ba12984497257d6d15f0207a15472002d035e494c574edd863\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136724569,\"executions\":0,\"id\":\"native:dialogue-12\",\"sha256\":\"967ebf36199f887286004ddeade5cfcf10814e677d5738ca84001a3d28df5c0e\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136724568,\"executions\":0,\"id\":\"native:dialogue-11\",\"sha256\":\"f846614d192380df11f04737f504bde6530ae39b3956fda65871f0b20dd82e5c\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136724566,\"executions\":0,\"id\":\"native:dialogue-10\",\"sha256\":\"ea331120f6748caeccf75ea7493c1f75755ea7ce777905e2e30822c906e1c352\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136724564,\"executions\":0,\"id\":\"native:dialogue-9\",\"sha256\":\"cc74acb0675482261f470abb528902296373e15eededc2ee487783c55d8a54bd\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136724563,\"executions\":0,\"id\":\"native:dialogue-8\",\"sha256\":\"bb80c5a37db6a0a8e78053e0a91d017f6163e199378ba9b3cba9f19b784a072a\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136724561,\"executions\":0,\"id\":\"native:dialogue-7\",\"sha256\":\"c76f5478ca17b9c6430b4d6c9bd2aa348e3e049de9ca8149582f03d2b75166e4\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136724559,\"executions\":0,\"id\":\"native:dialogue-6\",\"sha256\":\"40fa16e6b22517c603f5c949582927ea0e4dfce2cf4db03cf2c6905d8d2629cd\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798136724558,\"executions\":0,\"id\":\"native:dialogue-5\",\"sha256\":\"f50a138b39b162cc2d91c7fe05e4049eeb6f9bc3410eb3ab4f9512e9a13f00d8\",\"state\":\"draft\",\"version\":1}],\"ok\":true}",
+              "capability": "skills.catalog",
+              "externalEffectsAuthorized": false,
+              "observedOnly": true,
+              "access": "local-read",
+              "payload": {
+                "ok": true,
+                "items": [
+                  {
+                    "approved_ms": 0,
+                    "executions": 0,
+                    "sha256": "6bb795225525fdb8b652c24dc621d15f2aba391f9167343384435905568864b9",
+                    "id": "native:dialogue-0",
+                    "state": "draft",
+                    "version": 2,
+                    "created_ms": 1798136724594
+                  },
+                  {
+                    "approved_ms": 0,
+                    "executions": 0,
+                    "sha256": "980169837c4baa14936712625e222e8d71c085f696e9b26c72d4aa39b4ffff45",
+                    "id": "native:dialogue-25",
+                    "state": "draft",
+                    "version": 1,
+                    "created_ms": 1798136724592
+                  },
+                  {
+                    "approved_ms": 0,
+                    "executions": 0,
+                    "sha256": "18cbdd1ca965ffed30eab5f8c87c62ccfbef0d868dc0e1360985d1ebdfd424bf",
+                    "id": "native:dialogue-24",
+                    "state": "draft",
+                    "version": 1,
+                    "created_ms": 1798136724591
+                  },
+                  {
+                    "approved_ms": 0,
+                    "executions": 0,
+                    "sha256": "4873df8d164c474b16610aed1a3cfe9aa8492c849a43627037d7503e11ad8a51",
+                    "id": "native:dialogue-23",
+                    "state": "draft",
+                    "version": 1,
+                    "created_ms": 1798136724589
+                  },
+                  {
+                    "approved_ms": 0,
+                    "executions": 0,
+                    "sha256": "9fb2f9d5cb51b5e3232a68a1d23946abcf668de5edb5dcc1893c62236618e30a",
+                    "id": "native:dialogue-22",
+                    "state": "draft",
+                    "version": 1,
+                    "created_ms": 1798136724587
+                  },
+                  {
+                    "approved_ms": 0,
+                    "executions": 0,
+                    "sha256": "a475bd0c8d8923ef40025262adac01afd74d718bf442d8ac36683763b1a569ee",
+                    "id": "native:dialogue-21",
+                    "state": "draft",
+                    "version": 1,
+                    "created_ms": 1798136724585
+                  },
+                  {
+                    "approved_ms": 0,
+                    "executions": 0,
+                    "sha256": "6a1bd5cb1627f8469719f88b4f360a0da73d699c07c6e36dca8493ec8d967da3",
+                    "id": "native:dialogue-20",
+                    "state": "draft",
+                    "version": 1,
+                    "created_ms": 1798136724583
+                  },
+                  {
+                    "approved_ms": 0,
+                    "executions": 0,
+                    "sha256": "073c9d6f122a4146f6dd4dcd7476823b65bfc2e793f472b8191b439bbf412565",
+                    "id": "native:dialogue-19",
+                    "state": "draft",
+                    "version": 1,
+                    "created_ms": 1798136724581
+                  },
+                  {
+                    "approved_ms": 0,
+                    "executions": 0,
+                    "sha256": "a897dd5a8817f91392ab0f22f4e274b7a2d7d16e5b595dea770f5031f29f00d3",
+                    "id": "native:dialogue-18",
+                    "state": "draft",
+                    "version": 1,
+                    "created_ms": 1798136724580
+                  },
+                  {
+                    "approved_ms": 0,
+                    "executions": 0,
+                    "sha256": "dfefe41a052ae495b293eb0e4311cf749d2cf2bad32e3a1da91e30cc56139b1c",
+                    "id": "native:dialogue-17",
+                    "state": "draft",
+                    "version": 1,
+                    "created_ms": 1798136724578
+                  },
+                  {
+                    "approved_ms": 0,
+                    "executions": 0,
+                    "sha256": "bcfa6481cb6dbd1ab56b4241f2a079b1aae049a663da676d2204c29c8a22276e",
+                    "id": "native:dialogue-16",
+                    "state": "draft",
+                    "version": 1,
+                    "created_ms": 1798136724576
+                  },
+                  {
+                    "approved_ms": 0,
+                    "executions": 0,
+                    "sha256": "3951dbfb2274381f2b49fd92cb4fe0cb926286fd25a7e3a1a8be412e48b91e94",
+                    "id": "native:dialogue-15",
+                    "state": "draft",
+                    "version": 1,
+                    "created_ms": 1798136724574
+                  },
+                  {
+                    "approved_ms": 0,
+                    "executions": 0,
+                    "sha256": "f48fa99190953b72e72de1918f175417727c8a92abd0286c7d5dcd611cecafa7",
+                    "id": "native:dialogue-14",
+                    "state": "draft",
+                    "version": 1,
+                    "created_ms": 1798136724573
+                  },
+                  {
+                    "approved_ms": 0,
+                    "executions": 0,
+                    "sha256": "433a65838b4092ba12984497257d6d15f0207a15472002d035e494c574edd863",
+                    "id": "native:dialogue-13",
+                    "state": "draft",
+                    "version": 1,
+                    "created_ms": 1798136724571
+                  },
+                  {
+                    "approved_ms": 0,
+                    "executions": 0,
+                    "sha256": "967ebf36199f887286004ddeade5cfcf10814e677d5738ca84001a3d28df5c0e",
+                    "id": "native:dialogue-12",
+                    "state": "draft",
+                    "version": 1,
+                    "created_ms": 1798136724569
+                  },
+                  {
+                    "approved_ms": 0,
+                    "executions": 0,
+                    "sha256": "f846614d192380df11f04737f504bde6530ae39b3956fda65871f0b20dd82e5c",
+                    "id": "native:dialogue-11",
+                    "state": "draft",
+                    "version": 1,
+                    "created_ms": 1798136724568
+                  },
+                  {
+                    "approved_ms": 0,
+                    "executions": 0,
+                    "sha256": "ea331120f6748caeccf75ea7493c1f75755ea7ce777905e2e30822c906e1c352",
+                    "id": "native:dialogue-10",
+                    "state": "draft",
+                    "version": 1,
+                    "created_ms": 1798136724566
+                  },
+                  {
+                    "approved_ms": 0,
+                    "executions": 0,
+                    "sha256": "cc74acb0675482261f470abb528902296373e15eededc2ee487783c55d8a54bd",
+                    "id": "native:dialogue-9",
+                    "state": "draft",
+                    "version": 1,
+                    "created_ms": 1798136724564
+                  },
+                  {
+                    "approved_ms": 0,
+                    "executions": 0,
+                    "sha256": "bb80c5a37db6a0a8e78053e0a91d017f6163e199378ba9b3cba9f19b784a072a",
+                    "id": "native:dialogue-8",
+                    "state": "draft",
+                    "version": 1,
+                    "created_ms": 1798136724563
+                  },
+                  {
+                    "approved_ms": 0,
+                    "executions": 0,
+                    "sha256": "c76f5478ca17b9c6430b4d6c9bd2aa348e3e049de9ca8149582f03d2b75166e4",
+                    "id": "native:dialogue-7",
+                    "state": "draft",
+                    "version": 1,
+                    "created_ms": 1798136724561
+                  },
+                  {
+                    "approved_ms": 0,
+                    "executions": 0,
+                    "sha256": "40fa16e6b22517c603f5c949582927ea0e4dfce2cf4db03cf2c6905d8d2629cd",
+                    "id": "native:dialogue-6",
+                    "state": "draft",
+                    "version": 1,
+                    "created_ms": 1798136724559
+                  },
+                  {
+                    "approved_ms": 0,
+                    "executions": 0,
+                    "sha256": "f50a138b39b162cc2d91c7fe05e4049eeb6f9bc3410eb3ab4f9512e9a13f00d8",
+                    "id": "native:dialogue-5",
+                    "state": "draft",
+                    "version": 1,
+                    "created_ms": 1798136724558
+                  }
+                ]
+              },
+              "requestId": "hybrid-9b538ffaa5013fbd50f77186c2a2d3ae22edf5d8",
+              "payloadSha256": "7f6d07fa2f3a5db37851d571d71f90161c30756282959ab07f5ed20e55fc5b93",
+              "revision": "148e6643e5c9b4911a65d9080d563197ed937fd430594c33605b47a6f08a1ba3"
+            }
+          }
+        }
+      ],
+      "externalEffectsAuthorized": false,
+      "workflowDigest": "a570b93933d54c088122918b42fdce996654f915f71043f2aca91e0f7b1fd9bb",
+      "worldTruthIndependentlyEstablished": false,
+      "requestId": "hybrid-add3f2b2342533153ec79e44434f117e",
+      "totalNativeWork": 340,
+      "state": "completed"
+    },
+    "physicalAndroidExecution": false,
+    "externalEffectsAuthorized": false,
+    "wrongOwnerRequestRejected": true,
+    "actualNativeRunAndResumePlans": true,
+    "actualPairedWorkerServiceFixture": true,
+    "actualReadCount": 2,
+    "actualProductionJavaActionHostUsed": true,
+    "actualSuspendedAndResumed": true,
+    "freshNativeProcessResumeCount": 2
+  },
+  "actualJavaHostAssessmentSha256": "79a009779e9ae8b80eccb592d68701b12a4065c90e19b9ec472aed4701a858ae",
+  "actualProductionPresentationFixture": {
+    "actualCompletionDisplayed": true,
+    "actualSuspensionDisplayedWithResume": true,
+    "tamperedActualReadRevisionDidNotPresentCompletion": true,
+    "shippingJavaSourceUsed": true,
+    "physicalAndroidExecution": false
+  }
 }

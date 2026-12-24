@@ -27,6 +27,7 @@ pub(super) fn construct(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  ui["execution"]=json!("explicit HTTP job submission with typed input and durable exact request identity");
  ui["localPersistence"]=json!("draft, selected endpoint and last exact job identity/input");
  ui["serviceContract"]=service["serviceContract"].clone();
+ ui["outputVisualizations"]=super::output_visual_plan::derive(prior);
  let mut files=vec![];
  for f in service["generatedFiles"].as_array().ok_or("E_SOURCE: no service source")?{
   let name=f["path"].as_str().ok_or("E_SOURCE: invalid service source path")?;
@@ -63,10 +64,14 @@ pub(super) fn construct(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     "root.addView(heading(TITLE,27));root.addView(text(\"Connected workspace\",13,MUTED));\n        LinearLayout connection=new LinearLayout(this);endpoint=new EditText(this);endpoint.setSingleLine(true);endpoint.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);endpoint.setText(getPreferences(MODE_PRIVATE).getString(\"endpoint\",\"http://10.0.2.2:8765\"));endpoint.setContentDescription(\"Service origin\");connection.addView(endpoint,new LinearLayout.LayoutParams(0,-2,1));connect=button(\"Connect\",false);connection.addView(connect);root.addView(connection);connect.setOnClickListener(v->connect());")?;
    source=replace(&source,"run.setOnClickListener(v->execute());cancel.setOnClickListener(v->cancel());",
     "run.setOnClickListener(v->execute());cancel.setOnClickListener(v->cancel());\n        LinearLayout recovery=new LinearLayout(this);check=button(\"Check last job\",false);resend=button(\"Resend same job\",false);check.setEnabled(false);resend.setEnabled(false);recovery.addView(check,new LinearLayout.LayoutParams(0,-2,1));recovery.addView(resend,new LinearLayout.LayoutParams(0,-2,1));root.addView(recovery);check.setOnClickListener(v->recover(false));resend.setOnClickListener(v->recover(true));")?;
+   let result_start=source.find("    private void output(LinearLayout parent,Object value,String key){").ok_or("E_SOURCE: missing reusable result boundary")?;
    let begin=source.find("    private void execute(){").ok_or("E_SOURCE: missing reusable execution boundary")?;
-   source.truncate(begin);source.push_str(&include_str!("network_application_activity_tail.java").replace("@DIGEST@",&serde_json::to_string(pin).unwrap()));
+   if result_start>=begin{return Err("E_SOURCE: reordered reusable result boundary".into());}
+   source.truncate(result_start);source.push_str(include_str!("network_application_visuals_activity.java"));
+   source.push_str(&include_str!("network_application_activity_tail.java").replace("@DIGEST@",&serde_json::to_string(pin).unwrap()));
    let path=path.replace(&old_package.replace('.',"/"),&package.replace('.',"/"));file(&mut files,&path,source);
    file(&mut files,&path.replace("MainActivity.java","NativeServiceClient.java"),include_str!("network_application_client.java").replace("@PACKAGE@",&package));
+   file(&mut files,&path.replace("MainActivity.java","NativeResultViews.java"),include_str!("network_application_visuals.java").replace("@PACKAGE@",&package));
   }else if path.ends_with("AndroidManifest.xml"){
    source=replace(&source,"<application ","<uses-permission android:name=\"android.permission.INTERNET\"/><application android:networkSecurityConfig=\"@xml/network_security_config\" ")?;
    file(&mut files,path,source);

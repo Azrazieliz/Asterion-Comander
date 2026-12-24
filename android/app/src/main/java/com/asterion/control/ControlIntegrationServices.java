@@ -75,14 +75,14 @@ final class ControlIntegrationServices {
         try{
             Cached old=cached;String lower=original.toLowerCase(Locale.ROOT);
             boolean relevant=lower.matches("(?s).*\\b(skill[s]?|plug[- ]?in[s]?|connector[s]?|integrations?|laborator(y|ies)|labs?|crawl(er|ers|ing)?|research|experiment[s]?|sources?|website[s]?|capabilities)\\b.*")
-                ||lower.startsWith("integration ")||lower.startsWith("confirm integration");
+                ||lower.startsWith("integration ")||lower.startsWith("confirm integration")||lower.startsWith("build hybrid workflow ")||lower.startsWith("create hybrid workflow ")||lower.startsWith("complete hybrid workflow ")||lower.startsWith("continue hybrid workflow ");
             if(old==null&&!relevant)return null;
             if((lower.startsWith("integration ")||lower.startsWith("confirm integration"))&&recentCombined!=null&&pairing(app).equals(recentCombinedPairing)&&System.currentTimeMillis()-recentCombinedTime<60000)
                 return new JSONObject(recentCombined.toString());
             JSONObject worker=null;
             if(WindowsReverseRpc.currentSession()!=null||ControlPrivateVpn.pairedLanStillValid(app))try{worker=catalog(app,false);}catch(Exception unavailable){}
             JSONArray partners=new JSONArray();
-            boolean connectors=lower.matches("(?s).*\\b(plug[- ]?in[s]?|connector[s]?|integrations?|specialist[s]?|apps?)\\b.*")||lower.startsWith("integration ")||lower.startsWith("confirm integration");
+            boolean connectors=lower.matches("(?s).*\\b(plug[- ]?in[s]?|connector[s]?|integrations?|specialist[s]?|apps?)\\b.*")||lower.startsWith("integration ")||lower.startsWith("confirm integration")||lower.startsWith("build hybrid workflow ")||lower.startsWith("create hybrid workflow ")||lower.startsWith("complete hybrid workflow ")||lower.startsWith("continue hybrid workflow ");
             if(connectors)try{
                 JSONArray apps=AppBridge.list(app).getJSONArray("apps");
                 for(int i=0;i<apps.length();i++){JSONObject entry=apps.getJSONObject(i);if(!entry.optBoolean("approved"))continue;
@@ -266,14 +266,14 @@ final class ControlIntegrationServices {
         }
         boolean complete="completed".equals(run.opt("state"))&&Boolean.TRUE.equals(run.opt("executionEstablished"))&&digest.equals(run.opt("skillDigest"))&&plan.getString("request_id").equals(run.opt("requestId"));
         boolean suspended="suspended".equals(run.opt("state"));
-        JSONObject receipt=new JSONObject(admitted.toString());receipt.remove("capsule");
+        JSONObject receipt=new JSONObject(admitted.toString());receipt.remove("capsule");receipt.put("nativeCapsuleDigest",digest);
         if(suspended){
             String sourceRoot=resume?retained.getString("sourceRoot"):plan.getString("originalSource");
             continuations.put(id,new JSONObject().put("skillId",id).put("requestId",plan.getString("request_id")).put("sourceRoot",sourceRoot).put("approvalReceipt",receipt).put("checkpoint",run.getJSONObject("checkpoint")));
         }else continuations.remove(id);
         JSONObject answers=new JSONObject().put("status",complete?"registered-native-skill-executed":suspended?"registered-native-skill-suspended":"registered-native-skill-blocked").put("approvalReceipt",receipt).put("execution",run).put("externalEffectsAuthorized",false);
         if(complete)return result.put("state","answered").put("phase","done").put("blocker",JSONObject.NULL).put("blocked",false).put("objectiveComplete",true).put("answers",answers).put("answer","Executed approved native skill "+id+" locally. Results: "+run.getJSONObject("results"));
-        return result.put("state","unresolved").put("phase","blocked").put("blocked",true).put("objectiveComplete",false).put("answers",answers).put("blocker",new JSONObject().put("kind","native-computation-skill-execution").put("detail",suspended?"Native work grant exhausted; exact approved continuation retained. Explicitly resume registered native skill "+id+".":"Native execution did not complete.")).put("answer","The approved native skill did not finish in the current grant. No completed result was asserted.");
+        return result.put("state","unresolved").put("phase","blocked").put("blocked",true).put("objectiveComplete",false).put("answers",answers).put("blocker",new JSONObject().put("kind","native-computation-skill-execution").put("detail",suspended?"Native work grant exhausted; exact approved continuation retained. Explicitly resume registered native skill "+id+".":"Native execution did not complete.")).put("answer",suspended?"The approved native skill did not finish in this grant. Resume registered native skill "+id+" to continue the exact approved cursor.":"The approved native skill did not finish. No completed result was asserted.");
     }
     private static JSONObject admit(Context app,ControlCognitiveStore store,JSONObject owner,JSONObject result,ControlNativeCognition.Kernel invoke,JSONObject plan,JSONObject receipt)throws Exception{
         JSONObject context=result.optJSONObject("context");

@@ -69,6 +69,8 @@ final class ElysiumScreenUnderstanding {
                 try{layout=ControlVisualLayoutAsset.inspect(app,w,h,rgb,measurements,text,stop);}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
                 try{text=ControlImageTextRecognition.refineDiagramNodes(w,h,rgb,layout,text,stop);}catch(InterruptedException stopped){throw stopped;}catch(RuntimeException|OutOfMemoryError unavailable){}
                 JSONObject source=ControlImageEvidence.source(hex.toString(),originalWidth,originalHeight,w,h,measurements,text,icons,layout);
+                if(ControlVisualInterfaceEvidence.applicable(question))try{ControlVisualInterfaceEvidence.append(source,w,h,rgb,measurements,stop);}
+                catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
                 // The same observed scene graph as Chat supplies geometric
                 // relationships and bounded, source-attributed hypotheses.
                 if(ControlVisualSceneEvidence.applicable(layout,question))try{

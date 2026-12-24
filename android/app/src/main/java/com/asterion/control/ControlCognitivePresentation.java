@@ -408,7 +408,7 @@ public final class ControlCognitivePresentation {
                 message+=" Progress is saved in Native work.";
             if(established!=null)message+="\n"+established;
         }else if(INTERACTION.equals(result.opt("schema"))&&"answered".equals(result.opt("state"))&&"done".equals(result.opt("phase"))&&
-                answers!=null&&java.util.Set.of("source-social-act-answered","visual-topology-hypothesis","source-chart-estimate","attributed-event-comparison","visual-trajectory-comparison","visual-scene-hypotheses-presented").contains(status)){
+                answers!=null&&java.util.Set.of("source-social-act-answered","visual-topology-hypothesis","source-chart-estimate","attributed-event-comparison","visual-trajectory-comparison","visual-scene-hypotheses-presented","visual-interface-feedback").contains(status)){
             JSONObject meaning=result.optJSONObject("meaning"),grounding=result.optJSONObject("grounding");
             boolean noEffects=meaning!=null&&grounding!=null&&Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"));
             boolean verified=false;
@@ -436,6 +436,13 @@ public final class ControlCognitivePresentation {
                 JSONArray operands=meaning.optJSONArray("operandSources");String source=answers.optString("sourceRoot");boolean matched=false;
                 if(operands!=null)for(int i=0;i<operands.length();i++)matched|=source.equals(operands.optString(i));
                 verified="visual-scene-hypothesis-query".equals(meaning.opt("act"))&&"automatic-consistent-source-scene/1".equals(meaning.opt("composition"))&&"asterion.control.visual-scene-hypothesis-query/1".equals(answers.opt("schema"))&&matched&&source.startsWith("reviewed-image:")&&answers.optString("sourceGraphWitness").startsWith(source+":")&&answers.optJSONArray("relationHypotheses")!=null&&Boolean.FALSE.equals(answers.opt("verifiedSceneTruthEstablished"));
+            }else if(noEffects&&"visual-interface-feedback".equals(status)){
+                JSONArray operands=meaning.optJSONArray("operandSources"),roots=answers.optJSONArray("sourceRoots"),audits=answers.optJSONArray("sourceAudits");
+                verified="visual-interface-feedback".equals(meaning.opt("act"))&&"exact-raster-interface-review/1".equals(meaning.opt("composition"))&&"asterion.control.visual-interface-feedback/1".equals(answers.opt("schema"))&&
+                    operands!=null&&roots!=null&&audits!=null&&roots.length()==audits.length()&&roots.length()==operands.length()&&Boolean.TRUE.equals(answers.opt("actualRasterEvidenceObserved"))&&Boolean.FALSE.equals(answers.opt("verifiedDomLayout"))&&Boolean.FALSE.equals(answers.opt("touchTargetEstablished"))&&Boolean.FALSE.equals(answers.opt("userFacingQualityEstablished"))&&Boolean.FALSE.equals(answers.opt("actualRevisedRenderObserved"))&&answers.optJSONArray("comparisonCandidates")!=null;
+                if(roots!=null&&audits!=null&&operands!=null)for(int i=0;i<roots.length();i++){String root=roots.optString(i);JSONObject audit=audits.optJSONObject(i);boolean matched=false;for(int j=0;j<operands.length();j++)matched|=root.equals(operands.optString(j));
+                    verified&=root.startsWith("reviewed-image:")&&matched&&audit!=null&&root.equals(audit.optString("sourceRoot"))&&audit.optJSONArray("candidates")!=null;
+                }
             }else if(noEffects&&"visual-trajectory-comparison".equals(status)){
                 JSONArray operands=meaning.optJSONArray("operandSources"),series=answers.optJSONArray("series");String source=answers.optString("sourceRoot");boolean matched=false;
                 if(operands!=null)for(int i=0;i<operands.length();i++)matched|=source.equals(operands.optString(i));
@@ -521,6 +528,36 @@ public final class ControlCognitivePresentation {
             if(verified)for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i),c=coverage.optJSONObject(i);verified&=row!=null&&c!=null&&operands.optString(i).equals(row.optString("sourceRoot"))&&c.optString("sourceRoot").equals(row.optString("sourceRoot"));}
             if(verified&&"answered".equals(result.opt("state"))&&result.opt("answer") instanceof String text&&!text.isBlank())return new Reply(inertAnswer(text),"completed");
             message="The exact research source comparison could not be verified.";
+        }else if(java.util.Set.of("hybrid-workflow-constructed","hybrid-workflow-unresolved","hybrid-workflow-executed","hybrid-workflow-suspended","hybrid-workflow-blocked").contains(status)){
+            JSONObject meaning=result.optJSONObject("meaning"),grounding=result.optJSONObject("grounding"),plan=result.optJSONObject("plan");
+            boolean verified=meaning!=null&&grounding!=null&&answers!=null&&"owner-source-hybrid-workflow/1".equals(meaning.opt("composition"))&&Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"));
+            if(verified&&java.util.Set.of("hybrid-workflow-constructed","hybrid-workflow-unresolved").contains(status)){
+                JSONObject candidate=answers.optJSONObject("candidate");boolean completed="hybrid-workflow-constructed".equals(status);
+                verified="construct-hybrid-native-workflow".equals(meaning.opt("act"))&&candidate!=null&&Boolean.FALSE.equals(candidate.opt("externalEffectsAuthorized"));
+                if(verified&&completed){JSONObject definition=candidate.optJSONObject("definition"),body=definition==null?null:definition.optJSONObject("body");verified=definition!=null&&body!=null&&"hybrid-workflow-constructed".equals(candidate.opt("state"))&&Boolean.TRUE.equals(candidate.opt("noConnectorExecuted"))&&"asterion.control.hybrid-native-workflow/1".equals(body.opt("schema"))&&body.optJSONArray("nodes")!=null&&definition.optString("digest").matches("[0-9a-f]{64}");}
+                if(verified&&result.opt("answer") instanceof String text&&!text.isBlank())return new Reply(inertAnswer(text),completed?"completed":"unresolved");
+            }else if(verified){
+                JSONObject args=meaning.optJSONObject("arguments"),definition=plan==null?null:plan.optJSONObject("definition"),execution=answers.optJSONObject("execution");
+                String digest=definition==null?"":definition.optString("digest"),request=plan==null?"":plan.optString("request_id");
+                verified="invoke".equals(meaning.opt("act"))&&plan!=null&&args!=null&&definition!=null&&execution!=null&&"hybrid-workflow-run".equals(plan.opt("kind"))&&plan.optString("name").equals(args.optString("name"))&&digest.matches("[0-9a-f]{64}")&&digest.equals(answers.optString("workflowDigest"))&&request.equals(args.optString("request_id"))&&Boolean.FALSE.equals(execution.opt("externalEffectsAuthorized"));
+                if(verified&&"hybrid-workflow-executed".equals(status)){
+                    JSONArray nodes=definition.getJSONObject("body").optJSONArray("nodes"),receipts=execution.optJSONArray("receipts");JSONObject outputs=execution.optJSONObject("outputs");
+                    verified="completed".equals(execution.opt("state"))&&digest.equals(execution.optString("workflowDigest"))&&request.equals(execution.optString("requestId"))&&nodes!=null&&receipts!=null&&outputs!=null&&receipts.length()==nodes.length()&&outputs.length()==nodes.length()&&result.optBoolean("objectiveComplete");
+                    if(verified)for(int i=0;i<nodes.length();i++){
+                        JSONObject node=nodes.optJSONObject(i),row=receipts.optJSONObject(i),receipt=row==null?null:row.optJSONObject("receipt");String id=node==null?"":node.optString("id"),nodeKind=node==null?"":node.optString("kind");
+                        verified&=node!=null&&row!=null&&receipt!=null&&id.equals(row.optString("node"))&&nodeKind.equals(row.optString("kind"))&&outputs.has(id);
+                        if(verified&&"read".equals(nodeKind)){JSONObject actual=receipt.optJSONObject("observation"),descriptor=node.optJSONObject("descriptor");verified&=actual!=null&&descriptor!=null&&descriptor.optString("id").equals(actual.optString("capability"))&&descriptor.optString("revision").equals(actual.optString("revision"))&&Boolean.TRUE.equals(actual.opt("observedOnly"))&&Boolean.FALSE.equals(actual.opt("externalEffectsAuthorized"));}
+                        else if(verified&&"native".equals(nodeKind)){JSONObject capsule=node.optJSONObject("capsule");verified&=capsule!=null&&capsule.optString("digest").equals(receipt.optString("skillDigest"))&&"completed".equals(receipt.opt("state"))&&Boolean.TRUE.equals(receipt.opt("executionEstablished"))&&Boolean.FALSE.equals(receipt.opt("externalEffectsAuthorized"));}
+                        else verified=false;
+                    }
+                    if(verified&&result.opt("answer") instanceof String text&&!text.isBlank())return new Reply(inertAnswer(text),"completed");
+                }else if(verified&&"hybrid-workflow-suspended".equals(status)){
+                    JSONObject checkpoint=execution.optJSONObject("checkpoint"),body=checkpoint==null?null:checkpoint.optJSONObject("body"),saved=body==null?null:body.optJSONObject("definition");
+                    verified=java.util.Set.of("suspended","awaiting-read","awaiting-reads").contains(execution.optString("state"))&&saved!=null&&digest.equals(saved.optString("digest"))&&request.equals(body.optString("run"))&&!result.optBoolean("objectiveComplete");
+                    if(verified&&result.opt("answer") instanceof String text&&!text.isBlank())return new Reply(inertAnswer(text),"unresolved");
+                }else if(verified&&"hybrid-workflow-blocked".equals(status)&&"blocked".equals(execution.opt("state")))return new Reply("The hybrid workflow stopped before completion; its actual partial receipts are retained.","unresolved");
+            }
+            message="The exact hybrid workflow plan or execution receipt could not be verified.";
         }else if(java.util.Set.of("native-computation-skill-registered-draft","registered-native-skill-executed","registered-native-skill-suspended","registered-native-skill-blocked").contains(status)){
             JSONObject meaning=result.optJSONObject("meaning"),plan=result.optJSONObject("plan"),args=meaning==null?null:meaning.optJSONObject("arguments");
             String id=plan==null?"":plan.optString("skill_id");boolean verified=meaning!=null&&plan!=null&&args!=null&&!id.isBlank()&&id.equals(args.optString("skill_id"))&&"portable-native-skill-registry/1".equals(meaning.opt("composition"))&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"));

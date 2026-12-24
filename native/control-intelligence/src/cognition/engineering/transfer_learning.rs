@@ -192,3 +192,21 @@ pub(super) fn structural_edits(sealed:&Value,program:&Value,budget:&mut Budget,c
  }
  Ok(out)
 }
+/// Unqualified structural component of a more complex joint mechanism. This
+/// is deliberately NOT a sealed independent rule: only the enclosing joint
+/// cross-project evidence can authorize it as a candidate construction.
+pub(super) fn joint_pattern(before:&[Value],after:&[Value])->Result<Value,String>{
+ if before.len()<2||before.len()!=after.len(){return Err("E_EVIDENCE: distinct source component pairs required".into());}let op=nonempty(&before[0],"op")?;if before.iter().any(|v|v["op"]!=op){return Err("E_EVIDENCE: inconsistent original component operation".into());}
+ let mut holes=vec![];let a=pattern(&before.iter().collect::<Vec<_>>(),&mut holes,false,None)?;let b=pattern(&after.iter().collect::<Vec<_>>(),&mut holes,true,None)?;
+ if holes.is_empty()||a==b{return Err("E_EVIDENCE: jointly learned component has no transferable source variation".into());}
+ for (x,y) in before.iter().zip(after){let mut bindings=BTreeMap::new();if !bind(&a,x,&mut bindings)||instantiate(&b,&bindings)?!=*y{return Err("E_EVIDENCE: learned structural component does not reconstruct original observed replacement".into());}}
+ let body=json!({"schema":"asterion.control.joint-source-pattern/1","before":encode(&a)?,"after":encode(&b)?,"holeCount":holes.len(),"rootOperation":op});Ok(json!({"digest":digest("control.engineering.joint-source-pattern",&body)?,"body":body,"independentRuleQualified":false}))
+}
+pub(super) fn joint_edits(sealed:&Value,program:&Value,budget:&mut Budget,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+ let body=&sealed["body"];if body["schema"]!="asterion.control.joint-source-pattern/1"||sealed["digest"]!=digest("control.engineering.joint-source-pattern",body)?||sealed["independentRuleQualified"]!=false{return Err("E_INTEGRITY: unqualified joint source component".into());}
+ let a:Pattern=serde_json::from_value(body["before"].clone()).map_err(|e|format!("E_TYPE: joint source pattern {e}"))?;let b:Pattern=serde_json::from_value(body["after"].clone()).map_err(|e|format!("E_TYPE: joint source pattern {e}"))?;
+ let mut ah=BTreeMap::new();let mut bh=BTreeMap::new();let(mut ac,mut bc)=(0,0);holes_of(&a,&mut ah,&mut ac)?;holes_of(&b,&mut bh,&mut bc)?;
+ if ah.is_empty()||ah.len() as u64!=body["holeCount"].as_u64().unwrap_or(0)||ah.keys().copied().ne(0..ah.len())||bh.iter().any(|(i,s)|ah.get(i)!=Some(s))||ac==0||bc==0||a==b{return Err("E_EVIDENCE: invalid shared structural component".into());}
+ let op=nonempty(body,"rootOperation")?;let (nodes,_)=analysis::inspect_nodes(program,None)?;let mut result=vec![];
+ for node in nodes{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: joint source pattern extraction".into());}if node.operation!=op{continue;}budget.spend(1,0)?;let Some(source)=program.pointer(&node.path)else{continue;};let mut bindings=BTreeMap::new();if bind(&a,source,&mut bindings){let replacement=instantiate(&b,&bindings)?;if replacement!=*source{result.push(json!({"path":node.path,"before":source,"after":replacement,"componentDigest":sealed["digest"]}));}}}Ok(result)
+}

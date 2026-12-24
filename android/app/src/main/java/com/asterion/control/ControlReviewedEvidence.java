@@ -456,6 +456,13 @@ final class ControlReviewedEvidence {
         }
         imageSummary+="\n\n"+ControlVisualNarrativeEvidence.summary(analogues);
     }
+    void visualInterfaceFeedback(OnDeviceVisionImage frame,ControlImageMeasurements.Result measurements,String objective,
+                                 java.util.function.BooleanSupplier cancelled)throws Exception{
+        if(!ControlVisualInterfaceEvidence.applicable(objective))return;
+        JSONObject reviewed=sources.getJSONObject(sources.length()-1);
+        if(!("reviewed-image:"+frame.sha256).equals(reviewed.opt("sourceRoot")))throw new SecurityException("visual_interface_requires_exact_reviewed_image");
+        ControlVisualInterfaceEvidence.append(reviewed,frame.width,frame.height,frame.rgb,measurements,cancelled);
+    }
     void visualSceneGraph(JSONObject scene)throws Exception{
         JSONObject reviewed=sources.getJSONObject(sources.length()-1);imageSummary+=ControlVisualSceneEvidence.appendToReviewedSource(reviewed,scene);
     }

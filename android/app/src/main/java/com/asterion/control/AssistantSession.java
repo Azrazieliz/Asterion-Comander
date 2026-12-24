@@ -606,6 +606,8 @@ final class AssistantSession {
                             catch(OutOfMemoryError unavailable){/* Preserve original global recognition. */}
                             catch(RuntimeException unavailable){/* Preserve original global recognition. */}
                             evidence.image(frame,measurement,recognition,icons,layout);
+                            try{evidence.visualInterfaceFeedback(frame,measurement,admittedPrompt,request::isCancelled);}
+                            catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Preserve other exact image evidence. */}
                             try{evidence.visualNarrativeAnalogues(ControlVisualNarrativeEvidence.inspect(frame.width,frame.height,frame.rgb,admittedPrompt,request::isCancelled));}
                             catch(InterruptedException stopped){throw stopped;}
                             catch(OutOfMemoryError unavailable){/* Preserve measured evidence without learned analogue retrieval. */}

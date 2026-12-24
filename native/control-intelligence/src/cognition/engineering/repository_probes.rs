@@ -6,7 +6,7 @@
 use super::{analysis,digest,repository,required,resident_bytes};
 use crate::cognition::continuation;
 use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
-fn pin(q:&Value)->Result<String,String>{let mut identity=json!({"snapshot":required(q,"snapshot")?,"entries":required(q,"entries")?});if let Some(value)=q.get("targetedObjectiveProbes"){identity["targetedObjectiveProbes"]=value.clone();}if q["probeObjective"].as_str().is_some_and(|s|!s.trim().is_empty()){identity["probeObjective"]=q["probeObjective"].clone();}digest("control.repository.probe.source-input",&identity)}
+fn pin(q:&Value)->Result<String,String>{let mut identity=json!({"snapshot":required(q,"snapshot")?,"entries":required(q,"entries")?});for key in ["targetedObjectiveProbes","includeRepositoryAuthoredEvidence"]{if let Some(value)=q.get(key){identity[key]=value.clone();}}if q["probeObjective"].as_str().is_some_and(|s|!s.trim().is_empty()){identity["probeObjective"]=q["probeObjective"].clone();}digest("control.repository.probe.source-input",&identity)}
 fn suspended(state:&Value,blocker:Value)->Result<Value,String>{Ok(json!({"schema":"asterion.control.original-source-behavior-probes/1","state":"suspended","complete":false,"objectiveComplete":false,
 "checkpoint":{"state":state,"digest":digest("control.repository.probe.cursor",state)?},"blocker":blocker,"progress":{"entry":state["index"],"input":state["at"],"stage":state["phase"],"observedEntries":state["reports"].as_array().map_or(0,Vec::len)},"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
 fn distinct(rows:&mut Vec<Value>,seen:&mut BTreeSet<String>,v:Value){if seen.insert(v.to_string()){rows.push(v);}}
@@ -255,7 +255,7 @@ fn finish_entry(state:&mut Value,status:&str)->Result<(),String>{
   for row in current["results"].as_array().into_iter().flatten(){for eval in row["objectiveAssessment"].as_array().into_iter().flatten(){if eval["contractId"]==*id{covered+=1;if eval["matched"]==false{violations+=1;}}}}
   assessments.push(json!({"contract":contract,"coveredCases":covered,"observedContradictions":violations,"allCoveredCasesMatched":covered>0&&violations==0,"fullIntendedCorrectnessEstablished":false}));
  }}
- let report=json!({"objectiveAssessments":assessments,"entry":current["identity"]["entry"],"identity":current["identity"],"inputProjection":current["projection"],"nominalOriginalInputProjection":current["nominalProjection"],"sourceAccessWitnessAuthority":current["sourceAccessWitnessAuthority"],"status":status,"cases":current["results"],"probeFailure":current["probeFailure"],"sourceScalarLiterals":current["sourceScalarLiterals"],"objectiveScalarBoundaries":current["objectiveScalarBoundaries"],"caseOrigin":"typed original input domain and linked source scalar boundary probes executed against exact source, not expected original requirements","independentlyAuthored":false});
+ let report=json!({"objectiveAssessments":assessments,"entry":current["identity"]["entry"],"identity":current["identity"],"inputProjection":current["projection"],"nominalOriginalInputProjection":current["nominalProjection"],"sourceAccessWitnessAuthority":current["sourceAccessWitnessAuthority"],"repositoryAuthoredExtraction":current["repositoryAuthoredExtraction"],"status":status,"cases":current["results"],"probeFailure":current["probeFailure"],"sourceScalarLiterals":current["sourceScalarLiterals"],"objectiveScalarBoundaries":current["objectiveScalarBoundaries"],"caseOrigin":"typed original input domain and linked source scalar boundary probes executed against exact source, not expected original requirements","independentlyAuthored":false});
  state["reports"].as_array_mut().ok_or("E_CHECKPOINT: source probe reports")?.push(report);
  let index=state["index"].as_u64().unwrap_or(0);state["index"]=json!(index+1);state["at"]=json!(0);state["phase"]=json!("link");Ok(())
 }
@@ -289,7 +289,10 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let mut contracts=0usize;let mut covered=0usize;let mut contradictions=0usize;
   for report in reports{for row in report["objectiveAssessments"].as_array().into_iter().flatten(){contracts+=1;covered+=row["coveredCases"].as_u64().unwrap_or(0)as usize;contradictions+=row["observedContradictions"].as_u64().unwrap_or(0)as usize;}}
   let objective_status=if contradictions>0{"observed-contradiction-to-explicit-objective"}else if covered>0{"conformance-on-covered-explicit-conditions"}else{"intended-behavior-not-established"};
-  return Ok(json!({"explicitObjectiveContractCount":contracts,"objectiveCoveredCases":covered,"objectiveContradictions":contradictions,"objectiveAssessmentStatus":objective_status,"fullObjectiveInterpretationEstablished":false,"schema":"asterion.control.original-source-behavior-probes/1","state":"source-probes-observed","complete":true,"objectiveComplete":false,"sourceEntries":reports,"targetedObjectiveProbes":q["targetedObjectiveProbes"]==true,"explicitlyDeclaredExceptionalObservations":reports.iter().flat_map(|r|r["cases"].as_array().into_iter().flatten()).filter(|row|super::repository_probe_objective::source_declared_exception(row).is_some()).count(),
+  let authored=reports.iter().flat_map(|r|r["cases"].as_array().into_iter().flatten()).filter(|row|row["repositoryAuthoredEvidence"].is_object()).collect::<Vec<_>>();
+  let authored_matched=authored.iter().filter(|row|row["repositoryAuthoredAssessment"]["matched"]==true).count();
+  let authored_contradictions=authored.iter().filter(|row|row["repositoryAuthoredAssessment"]["matched"]==false).count();
+  return Ok(json!({"repositoryAuthoredEvidenceCaseCount":authored.len(),"repositoryAuthoredEvidenceMatched":authored_matched,"repositoryAuthoredEvidenceContradictions":authored_contradictions,"repositoryAuthoredEvidenceUnqualified":authored.len().saturating_sub(authored_matched+authored_contradictions),"repositoryAuthoredEvidenceProfile":"original static Python literal fixtures and assertions; author identity and complete host test execution not established","repositoryAuthoredEvidenceRequested":q["includeRepositoryAuthoredEvidence"]==true,"explicitObjectiveContractCount":contracts,"objectiveCoveredCases":covered,"objectiveContradictions":contradictions,"objectiveAssessmentStatus":objective_status,"fullObjectiveInterpretationEstablished":false,"schema":"asterion.control.original-source-behavior-probes/1","state":"source-probes-observed","complete":true,"objectiveComplete":false,"sourceEntries":reports,"targetedObjectiveProbes":q["targetedObjectiveProbes"]==true,"explicitlyDeclaredExceptionalObservations":reports.iter().flat_map(|r|r["cases"].as_array().into_iter().flatten()).filter(|row|super::repository_probe_objective::source_declared_exception(row).is_some()).count(),
    "typeCompatibleCompositionHypotheses":links,"originalComputationObservations":observed,"observedOutputsEstablishIntendedCorrectness":false,"independentlyAuthored":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"ambientCodeExecuted":false,"generalEngineeringQualified":false}));
  }
  let entry=&entries[index];
@@ -323,7 +326,15 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
    return Err(error);
   }
   if targeted{rows.retain(|row|contracts.iter().any(|rule|super::repository_probe_objective::covers(rule,&row["input"])));}
-  state["current"]=json!({"identity":ident,"projection":projection,"nominalProjection":if entry["language"]=="python"{linked["originalEntryBinding"]["inputProjection"].clone()}else{projection.clone()},"sourceAccessWitnessAuthority":linked["originalEntryBinding"]["originalDeclaredValueSignature"]["sourceAccessWitnessAuthority"],"program":linked["program"],"probes":rows,"objectiveContracts":contracts,"sourceScalarLiterals":literals,"objectiveScalarBoundaries":boundaries,"returnProjection":linked["originalEntryBinding"]["returnProjection"],"results":[],"vm":null});state["phase"]=json!("execute");return suspended(&state,Value::Null);
+  let mut authored_extraction=Value::Null;
+  if q["includeRepositoryAuthoredEvidence"]==true{
+   let (authored,report)=match super::repository_authored_evidence::discover(&q["snapshot"],entry,&linked["originalEntryBinding"],available,c){
+    Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>return Err(error)
+   };
+   authored_extraction=report;
+   for case in authored{let evidence=&case["evidence"];rows.push(json!({"id":case["id"],"input":evidence["input"],"partition":"repository-authored-read-only","originalProspectivePartition":"original-repository-test-source","repositoryAuthoredEvidence":evidence,"independentlyAuthored":false,"independentOfCurrentNativeObjectiveGeneration":true,"observedOriginalSource":true}));}
+  }
+  state["current"]=json!({"identity":ident,"projection":projection,"nominalProjection":if entry["language"]=="python"{linked["originalEntryBinding"]["inputProjection"].clone()}else{projection.clone()},"sourceAccessWitnessAuthority":linked["originalEntryBinding"]["originalDeclaredValueSignature"]["sourceAccessWitnessAuthority"],"repositoryAuthoredExtraction":authored_extraction,"program":linked["program"],"probes":rows,"objectiveContracts":contracts,"sourceScalarLiterals":literals,"objectiveScalarBoundaries":boundaries,"returnProjection":linked["originalEntryBinding"]["returnProjection"],"results":[],"vm":null});state["phase"]=json!("execute");return suspended(&state,Value::Null);
  }
  // Process multiple original cases per native grant, retaining exactly
  // one cursor per interrupted or exhausted quantum instead of rewriting
@@ -338,8 +349,20 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let at=state["at"].as_u64().unwrap_or(0)as usize;
   let Some(probe)=state["current"]["probes"].get(at).cloned()else{finish_entry(&mut state,"observed")?;return suspended(&state,Value::Null);};
   if state["current"]["vm"].is_null(){
-   if !super::source_projection::matches(&state["current"]["projection"],&probe["input"])?{return Err("E_INTEGRITY: generated probe incompatible with original input projection".into());}
-   if !state["current"]["nominalProjection"].is_null()&&!super::source_projection::matches(&state["current"]["nominalProjection"],&probe["input"])?{return Err("E_INTEGRITY: generated witness incompatible with nominal original declaration".into());}
+   let authored=probe.get("repositoryAuthoredEvidence");
+   let nominal=&state["current"]["nominalProjection"];
+   let nominal_matches=nominal.is_null()||super::source_projection::matches(nominal,&probe["input"])?;
+   if let Some(evidence)=authored{
+    // An original authored negative test may deliberately supply a JSON
+    // value outside the annotation's nominal domain. Its isolated native
+    // computation is admissible only as an expected-rejection observation.
+    if !nominal_matches&&evidence["expected"]["kind"]!="source-declared-exception"{
+     let mut row=probe;row["state"]=json!("unqualified-original-authored-input");row["repositoryAuthoredAssessment"]=json!({"matched":null,"status":"nominal-original-source-projection-mismatch","actualOriginalHostTestExecuted":false});state["current"]["results"].as_array_mut().ok_or("E_CHECKPOINT: source probe results")?.push(row);state["current"]["probes"][at]=Value::Null;state["at"]=json!(at+1);left-=1;continue;
+    }
+   }else{
+    if !super::source_projection::matches(&state["current"]["projection"],&probe["input"])?{return Err("E_INTEGRITY: generated probe incompatible with original input projection".into());}
+    if !nominal_matches{return Err("E_INTEGRITY: generated witness incompatible with nominal original declaration".into());}
+   }
    state["current"]["vm"]=continuation::start(&state["current"]["program"],&probe["input"])?;left-=1;
    if left==0{return suspended(&state,Value::Null);}
   }
@@ -354,8 +377,13 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   row["state"]=json!(if result["state"]=="completed"&&scalar_compatible{"observed-completion"}else{"observed-noncompletion"});
   row["output"]=result["result"].clone();row["blocker"]=if !scalar_compatible&&result["state"]=="completed"{json!({"kind":"original-return-projection","detail":"native result differs from original Rust boolean return declaration"})}else{result["blocker"].clone()};
   row["nativeExecutionReceipt"]=json!({"sourceProgramDigest":result["receipt"]["sourceProgramDigest"],"inputDigest":result["receipt"]["inputDigest"],"totalSteps":result["receipt"]["totalSteps"],"totalNativeWork":result["receipt"]["totalNativeWork"],"wp09Revision":result["receipt"]["wp09Revision"]});
-  let assessment=super::repository_probe_objective::assess(state["current"]["objectiveContracts"].as_array().map(Vec::as_slice).unwrap_or(&[]),&row);
-  if !assessment.is_empty(){row["objectiveAssessment"]=json!(assessment);}
+  if let Some(evidence)=row.get("repositoryAuthoredEvidence"){
+   let assessment=super::repository_authored_evidence::assess(evidence,&row);
+   row["repositoryAuthoredAssessment"]=assessment;
+  }else{
+   let assessment=super::repository_probe_objective::assess(state["current"]["objectiveContracts"].as_array().map(Vec::as_slice).unwrap_or(&[]),&row);
+   if !assessment.is_empty(){row["objectiveAssessment"]=json!(assessment);}
+  }
   state["current"]["results"].as_array_mut().ok_or("E_CHECKPOINT: source probe results")?.push(row);state["current"]["vm"]=Value::Null;state["current"]["probes"][at]=Value::Null;state["at"]=json!(at+1);
   if primitive==0{return suspended(&state,Value::Null);}
  }

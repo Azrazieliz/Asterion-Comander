@@ -22,6 +22,7 @@ mod repository_execution;
 mod repository_contracts;
 mod repository_probes;
 mod repository_probe_objective;
+mod repository_authored_evidence;
 mod repository_objective_repair;
 mod repository_autodiscovery;
 mod repository_investigation;
@@ -65,6 +66,9 @@ mod event_workspace;
 mod network_application;
 mod constrained_scheduler;
 mod integrated_product;
+mod product_decomposition;
+mod output_visual_plan;
+mod transfer_joint;
 mod source_alias_proof;
 mod transfer_composition;
 mod transfer_causal_learning;
@@ -308,6 +312,10 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.source.lexical_equivalence" => source_alias_proof::run(request,cancel),
         "cognition.engineering.project.constrained-scheduler" => constrained_scheduler::construct(request,cancel),
         "cognition.engineering.transfer.compose" => transfer_composition::propose(request,cancel),
+        "cognition.engineering.transfer.learn_joint" => transfer_joint::learn(request,cancel),
+        "cognition.engineering.transfer.learn_joint_source_pairs" => transfer_joint::learn_source_pairs(request,cancel),
+        "cognition.engineering.transfer.learn_joint_repository_repairs" => transfer_joint::learn_repository(request,cancel),
+        "cognition.engineering.transfer.propose_joint" => transfer_joint::propose(request,cancel),
         "cognition.engineering.transfer.learn_causal" => transfer_causal_learning::learn(request,cancel),
         "cognition.engineering.transfer.learn_causal_repository_repairs" => transfer_causal_learning::learn_repository(request,cancel),
         "cognition.engineering.transfer.learn_causal_source_pairs" => transfer_causal_learning::learn_source_pairs(request,cancel),

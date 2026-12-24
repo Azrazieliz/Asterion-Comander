@@ -15,6 +15,9 @@ pub(super) fn probe(original:&str,root:&str,memory:u64,cancel:&AtomicBool)->Resu
  let mut lines=original.lines();let Some(heading)=lines.next()else{return Ok(None)};let heading=heading.trim().trim_end_matches(['.','!']).to_ascii_lowercase();
  if !heading.starts_with("build an integrated ")&&!heading.starts_with("create an integrated "){return Ok(None);}
  let networked=heading.contains("networked android");if !networked&&!heading.contains("product")&&!heading.contains("application"){return Ok(None);}
+ let body=original.split_once('\n').map(|(_,body)|body).unwrap_or("");
+ let named=body.lines().any(boundary);
+ let components=if named{
  let mut sections=Vec::<(String,String)>::new();for line in lines{let line=line.trim();if line.is_empty(){continue;}
   if boundary(line){let Some((name,body))=line[10..].split_once(':')else{return Ok(None)};let name=name.trim().to_ascii_lowercase();if !item_name(&name)||sections.iter().any(|(x,_)|x==&name){return Ok(None);}sections.push((name,body.trim().to_owned()));}
   else if let Some((_,body))=sections.last_mut(){body.push('\n');body.push_str(line);}else{return Ok(None);}
@@ -30,7 +33,11 @@ pub(super) fn probe(original:&str,root:&str,memory:u64,cancel:&AtomicBool)->Resu
   if admission["contract"]["complete"]!=true{return Ok(None);}
   components.push(json!({"name":name,"originalObjective":objective,"sourceRoot":source,"operation":admission["operation"],"contract":admission["contract"]}));
  }
- Ok(Some(json!({"schema":"asterion.control.integrated-product-contract/1","complete":true,"originalObjective":original,"sourceRoot":root,"components":components,"networkedAndroidRequested":networked,"architectureDirective":"infer complete source-observed component connections and shared inputs; no original wiring explicitly supplied","publicationAuthorized":false,"externalEffectsAuthorized":false})))
+ components
+ }else{let Some(discovered)=super::product_decomposition::discover(body,root,memory,cancel)?else{return Ok(None);};discovered};
+ let mut contract=json!({"schema":"asterion.control.integrated-product-contract/1","complete":true,"originalObjective":original,"sourceRoot":root,"components":components,"networkedAndroidRequested":networked,"architectureDirective":"infer complete source-observed component connections and shared inputs; no original wiring explicitly supplied","publicationAuthorized":false,"externalEffectsAuthorized":false});
+ if !named{contract["featureBoundariesInferred"]=json!(true);contract["featureBodySourceOffset"]=json!(original.len()-body.len());}
+ Ok(Some(contract))
 }
 fn strip_shape(s:&Value)->Value{match s["kind"].as_str(){
  Some("record")=>json!({"kind":"record","fields":s["fields"].as_object().into_iter().flatten().map(|(k,v)|(k.clone(),strip_shape(v))).collect::<BTreeMap<_,_>>(),"optional":s["optional"].as_bool().unwrap_or(false),"nullable":s["nullable"].as_bool().unwrap_or(false)}),

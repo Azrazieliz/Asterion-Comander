@@ -8,7 +8,7 @@ const DOMAIN:&str="control.engineering.causal-acquired-rule-bundle";
 fn diff(a:&Value,b:&Value,path:&str,out:&mut Vec<String>){if a==b{return;}match(a,b){
  (Value::Object(a),Value::Object(b)) if a.keys().eq(b.keys())=>for(k,v)in a{diff(v,&b[k],&format!("{path}/{}",analysis::escape(k)),out);},
  (Value::Array(a),Value::Array(b)) if a.len()==b.len()=>for(i,(a,b))in a.iter().zip(b).enumerate(){diff(a,b,&format!("{path}/{i}"),out);},_=>out.push(path.into())}}
-fn edit_groups(before:&Value,after:&Value)->Result<BTreeMap<String,Value>,String>{
+pub(super) fn edit_groups(before:&Value,after:&Value)->Result<BTreeMap<String,Value>,String>{
  analysis::pure_closed(before)?;analysis::pure_closed(after)?;let mut changes=vec![];diff(before,after,"",&mut changes);let (nodes,_)=analysis::inspect_nodes(before,None)?;let mut paths=BTreeSet::<String>::new();
  for change in changes{let path=nodes.iter().filter(|n|transfer_learning::prefix(&n.path,&change)&&after.pointer(&n.path).is_some_and(|v|v.get("op").and_then(Value::as_str).is_some())).max_by_key(|n|n.path.len()).ok_or("E_UNSUPPORTED: changed declaration has no original expression correspondence")?.path.clone();paths.insert(path);}
  let paths=paths.iter().filter(|p|!paths.iter().any(|q|q!=*p&&transfer_learning::prefix(q,p))).cloned().collect::<Vec<_>>();let mut groups=BTreeMap::new();
@@ -69,7 +69,7 @@ pub(super) fn learn_repository(q:&Value,cancel:&AtomicBool)->Result<Value,String
 /// Learn from distinct original source revisions, retaining the native
 /// compiler's exact reached-declaration correspondence. The reference source
 /// generates observations independently of the supplied corrected revision.
-pub(super) fn learn_source_pairs(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub(super) fn source_pair_examples(q:&Value,cancel:&AtomicBool)->Result<(Vec<Value>,Vec<Value>,Value),String>{
  let rows=q["examples"].as_array().filter(|v|v.len()>=2&&v.len()<=16).ok_or("E_EVIDENCE: distinct source revision pairs")?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);let mut grant=q["grant"].as_object().cloned().map(Value::Object).unwrap_or(json!({}));let mut steps=grant["steps"].as_u64().unwrap_or(100000);let mut work=grant["primitiveWork"].as_u64().unwrap_or(10000000);let mut examples=vec![];let mut provenance=vec![];let mut repos=BTreeSet::new();
  for row in rows{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: causal original source revision learning".into());}let before=&row["originalSnapshot"];let after=&row["correctedSnapshot"];let entry=&row["entry"];let repo=nonempty(before,"repositoryId")?;if !repos.insert(repo.clone())||after["repositoryId"]!=repo||before["revision"]==after["revision"]{return Err("E_PROVENANCE: distinct original repository and separate corrected revision required".into());}
   for snapshot in [before,after]{if snapshot["files"].as_array().ok_or("E_SCOPE: original revision bytes required")?.iter().any(|f|f.get("syntax").is_some()){return Err("E_SCOPE: causal learning requires exact native original source bytes".into());}}
@@ -80,6 +80,9 @@ pub(super) fn learn_source_pairs(q:&Value,cancel:&AtomicBool)->Result<Value,Stri
   steps=steps.checked_sub(expected["receipt"]["nativeSteps"].as_u64().ok_or("E_EVIDENCE: original source comparator steps")?).filter(|v|*v>0).ok_or("E_RESOURCE: causal comparator exhausted native steps")?;work=work.checked_sub(expected["receipt"]["nativePrimitiveWork"].as_u64().ok_or("E_EVIDENCE: original source comparator work")?).filter(|v|*v>0).ok_or("E_RESOURCE: causal comparator exhausted native work")?;
   let mut cases=expected["selectionCases"].as_array().unwrap().clone();cases.extend(expected["evaluationCases"].as_array().unwrap().clone());examples.push(json!({"sourceRoot":row["sourceRoot"],"beforeProgram":original["program"],"afterProgram":aligned,"cases":cases}));provenance.push(json!({"repositoryId":repo,"originalSnapshotDigest":original["snapshotDigest"],"correctedSnapshotDigest":corrected["snapshotDigest"],"originalProgramDigest":original["programDigest"],"correctedRelinkedProgramDigest":corrected["programDigest"],"actualIndependentReferenceEvidence":expected}));
  }
- grant["steps"]=json!(steps);grant["primitiveWork"]=json!(work);let result=learn(&json!({"examples":examples,"grant":grant}),cancel)?;
+ grant["steps"]=json!(steps);grant["primitiveWork"]=json!(work);Ok((examples,provenance,grant))
+}
+pub(super) fn learn_source_pairs(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ let (examples,provenance,grant)=source_pair_examples(q,cancel)?;let result=learn(&json!({"examples":examples,"grant":grant}),cancel)?;
  Ok(json!({"schema":"asterion.control.causal-source-revision-acquisition/1","state":result["state"],"sourceRevisionEvidence":provenance,"actualCausalAcquisition":result,"bundle":result["bundle"],"externallySuppliedCorrectedSource":true,"originalSnapshotModified":false,"activationAuthorized":false,"publicationAuthorized":false}))
 }

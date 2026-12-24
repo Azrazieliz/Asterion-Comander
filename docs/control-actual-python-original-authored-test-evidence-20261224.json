@@ -1,0 +1,484 @@
+{
+  "schema": "asterion.control.actual-python-original-authored-test-evidence/1",
+  "originalSourcePath": "asterion_remote/native_phone_rpc.py",
+  "originalTestSourcePath": "tests/test_screen_pixel_transport.py",
+  "originalTestSourceSha256": "9ca1557bd38a9baa32fc0b06e8383690b2b62ae0880d253209beb1347be6cb6d",
+  "actualSourceFileCount": 72,
+  "nativeObjectiveGeneratedCaseCount": 1,
+  "existingRepositoryAuthoredSourceCaseCount": 5,
+  "nativeMatchedOriginalAuthoredAssertions": 5,
+  "nativeContradictedOriginalAuthoredAssertions": 0,
+  "nativeUnqualifiedOriginalAuthoredAssertions": 0,
+  "sourceExtractionReport": {
+    "actualOriginalHostTestExecutedByNativeInference": false,
+    "completeOriginalTestSuiteCoverageEstablished": false,
+    "originalLiteralAssertionRows": 5,
+    "otherTestFunctionsNotQualified": 5,
+    "sourceParseUnavailable": 0,
+    "state": "original-source-literal-evidence-extracted",
+    "strictStaticTargetTestProfilesAdmitted": 1,
+    "syntacticallyParsedTestSourceFiles": 1,
+    "testFunctionsSeen": 6,
+    "testSourceFilesSeen": 1
+  },
+  "sourceAuthoredCasesIndependentlyHostCompared": [
+    {
+      "originalFixture": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "sourceEvidence": {
+        "actualOriginalHostTestExecutedByNativeInference": false,
+        "assertionLine": 149,
+        "authorIdentityVerified": false,
+        "expectationEvidenceLines": [
+          149,
+          151,
+          152
+        ],
+        "expected": {
+          "constructor": "HTTPException",
+          "kind": "source-declared-exception",
+          "qualifiedFields": [
+            {
+              "operator": "Eq",
+              "path": [
+                "status_code"
+              ],
+              "value": 422
+            },
+            {
+              "operator": "Is",
+              "path": [
+                "detail",
+                "dispatched"
+              ],
+              "value": false
+            }
+          ]
+        },
+        "independentOfCurrentNativeObjectiveGeneration": true,
+        "input": {
+          "height": 1,
+          "left": 0,
+          "top": 0,
+          "width": 0
+        },
+        "literalFixtureBindings": {
+          "bounds": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "originalRepositoryAuthoredEvidence": true,
+        "sourcePath": "tests/test_screen_pixel_transport.py",
+        "sourceSha256": "9ca1557bd38a9baa32fc0b06e8383690b2b62ae0880d253209beb1347be6cb6d",
+        "targetModule": "asterion_remote.native_phone_rpc",
+        "targetSymbol": "screen_detail_path",
+        "testLine": 147,
+        "testSymbol": "test_detail_rejects_invalid_native_bounds_before_dispatch"
+      },
+      "nativeAuthoredAssessment": {
+        "actualOriginalHostTestExecuted": false,
+        "expectedOriginalSourceAssertion": {
+          "constructor": "HTTPException",
+          "kind": "source-declared-exception",
+          "qualifiedFields": [
+            {
+              "operator": "Eq",
+              "path": [
+                "status_code"
+              ],
+              "value": 422
+            },
+            {
+              "operator": "Is",
+              "path": [
+                "detail",
+                "dispatched"
+              ],
+              "value": false
+            }
+          ]
+        },
+        "independentOfCurrentNativeObjectiveGeneration": true,
+        "matched": true,
+        "qualifiedOriginalAssertionOnly": true,
+        "runtimeExceptionIdentityEstablished": false,
+        "status": "matched-static-original-assertion"
+      },
+      "independentHostExceptionStatus": 422
+    },
+    {
+      "originalFixture": [
+        0,
+        0,
+        400,
+        400
+      ],
+      "sourceEvidence": {
+        "actualOriginalHostTestExecutedByNativeInference": false,
+        "assertionLine": 149,
+        "authorIdentityVerified": false,
+        "expectationEvidenceLines": [
+          149,
+          151,
+          152
+        ],
+        "expected": {
+          "constructor": "HTTPException",
+          "kind": "source-declared-exception",
+          "qualifiedFields": [
+            {
+              "operator": "Eq",
+              "path": [
+                "status_code"
+              ],
+              "value": 422
+            },
+            {
+              "operator": "Is",
+              "path": [
+                "detail",
+                "dispatched"
+              ],
+              "value": false
+            }
+          ]
+        },
+        "independentOfCurrentNativeObjectiveGeneration": true,
+        "input": {
+          "height": 400,
+          "left": 0,
+          "top": 0,
+          "width": 400
+        },
+        "literalFixtureBindings": {
+          "bounds": [
+            0,
+            0,
+            400,
+            400
+          ]
+        },
+        "originalRepositoryAuthoredEvidence": true,
+        "sourcePath": "tests/test_screen_pixel_transport.py",
+        "sourceSha256": "9ca1557bd38a9baa32fc0b06e8383690b2b62ae0880d253209beb1347be6cb6d",
+        "targetModule": "asterion_remote.native_phone_rpc",
+        "targetSymbol": "screen_detail_path",
+        "testLine": 147,
+        "testSymbol": "test_detail_rejects_invalid_native_bounds_before_dispatch"
+      },
+      "nativeAuthoredAssessment": {
+        "actualOriginalHostTestExecuted": false,
+        "expectedOriginalSourceAssertion": {
+          "constructor": "HTTPException",
+          "kind": "source-declared-exception",
+          "qualifiedFields": [
+            {
+              "operator": "Eq",
+              "path": [
+                "status_code"
+              ],
+              "value": 422
+            },
+            {
+              "operator": "Is",
+              "path": [
+                "detail",
+                "dispatched"
+              ],
+              "value": false
+            }
+          ]
+        },
+        "independentOfCurrentNativeObjectiveGeneration": true,
+        "matched": true,
+        "qualifiedOriginalAssertionOnly": true,
+        "runtimeExceptionIdentityEstablished": false,
+        "status": "matched-static-original-assertion"
+      },
+      "independentHostExceptionStatus": 422
+    },
+    {
+      "originalFixture": [
+        8190,
+        0,
+        3,
+        1
+      ],
+      "sourceEvidence": {
+        "actualOriginalHostTestExecutedByNativeInference": false,
+        "assertionLine": 149,
+        "authorIdentityVerified": false,
+        "expectationEvidenceLines": [
+          149,
+          151,
+          152
+        ],
+        "expected": {
+          "constructor": "HTTPException",
+          "kind": "source-declared-exception",
+          "qualifiedFields": [
+            {
+              "operator": "Eq",
+              "path": [
+                "status_code"
+              ],
+              "value": 422
+            },
+            {
+              "operator": "Is",
+              "path": [
+                "detail",
+                "dispatched"
+              ],
+              "value": false
+            }
+          ]
+        },
+        "independentOfCurrentNativeObjectiveGeneration": true,
+        "input": {
+          "height": 1,
+          "left": 8190,
+          "top": 0,
+          "width": 3
+        },
+        "literalFixtureBindings": {
+          "bounds": [
+            8190,
+            0,
+            3,
+            1
+          ]
+        },
+        "originalRepositoryAuthoredEvidence": true,
+        "sourcePath": "tests/test_screen_pixel_transport.py",
+        "sourceSha256": "9ca1557bd38a9baa32fc0b06e8383690b2b62ae0880d253209beb1347be6cb6d",
+        "targetModule": "asterion_remote.native_phone_rpc",
+        "targetSymbol": "screen_detail_path",
+        "testLine": 147,
+        "testSymbol": "test_detail_rejects_invalid_native_bounds_before_dispatch"
+      },
+      "nativeAuthoredAssessment": {
+        "actualOriginalHostTestExecuted": false,
+        "expectedOriginalSourceAssertion": {
+          "constructor": "HTTPException",
+          "kind": "source-declared-exception",
+          "qualifiedFields": [
+            {
+              "operator": "Eq",
+              "path": [
+                "status_code"
+              ],
+              "value": 422
+            },
+            {
+              "operator": "Is",
+              "path": [
+                "detail",
+                "dispatched"
+              ],
+              "value": false
+            }
+          ]
+        },
+        "independentOfCurrentNativeObjectiveGeneration": true,
+        "matched": true,
+        "qualifiedOriginalAssertionOnly": true,
+        "runtimeExceptionIdentityEstablished": false,
+        "status": "matched-static-original-assertion"
+      },
+      "independentHostExceptionStatus": 422
+    },
+    {
+      "originalFixture": [
+        -1,
+        0,
+        1,
+        1
+      ],
+      "sourceEvidence": {
+        "actualOriginalHostTestExecutedByNativeInference": false,
+        "assertionLine": 149,
+        "authorIdentityVerified": false,
+        "expectationEvidenceLines": [
+          149,
+          151,
+          152
+        ],
+        "expected": {
+          "constructor": "HTTPException",
+          "kind": "source-declared-exception",
+          "qualifiedFields": [
+            {
+              "operator": "Eq",
+              "path": [
+                "status_code"
+              ],
+              "value": 422
+            },
+            {
+              "operator": "Is",
+              "path": [
+                "detail",
+                "dispatched"
+              ],
+              "value": false
+            }
+          ]
+        },
+        "independentOfCurrentNativeObjectiveGeneration": true,
+        "input": {
+          "height": 1,
+          "left": -1,
+          "top": 0,
+          "width": 1
+        },
+        "literalFixtureBindings": {
+          "bounds": [
+            -1,
+            0,
+            1,
+            1
+          ]
+        },
+        "originalRepositoryAuthoredEvidence": true,
+        "sourcePath": "tests/test_screen_pixel_transport.py",
+        "sourceSha256": "9ca1557bd38a9baa32fc0b06e8383690b2b62ae0880d253209beb1347be6cb6d",
+        "targetModule": "asterion_remote.native_phone_rpc",
+        "targetSymbol": "screen_detail_path",
+        "testLine": 147,
+        "testSymbol": "test_detail_rejects_invalid_native_bounds_before_dispatch"
+      },
+      "nativeAuthoredAssessment": {
+        "actualOriginalHostTestExecuted": false,
+        "expectedOriginalSourceAssertion": {
+          "constructor": "HTTPException",
+          "kind": "source-declared-exception",
+          "qualifiedFields": [
+            {
+              "operator": "Eq",
+              "path": [
+                "status_code"
+              ],
+              "value": 422
+            },
+            {
+              "operator": "Is",
+              "path": [
+                "detail",
+                "dispatched"
+              ],
+              "value": false
+            }
+          ]
+        },
+        "independentOfCurrentNativeObjectiveGeneration": true,
+        "matched": true,
+        "qualifiedOriginalAssertionOnly": true,
+        "runtimeExceptionIdentityEstablished": false,
+        "status": "matched-static-original-assertion"
+      },
+      "independentHostExceptionStatus": 422
+    },
+    {
+      "originalFixture": [
+        0,
+        0,
+        true,
+        1
+      ],
+      "sourceEvidence": {
+        "actualOriginalHostTestExecutedByNativeInference": false,
+        "assertionLine": 149,
+        "authorIdentityVerified": false,
+        "expectationEvidenceLines": [
+          149,
+          151,
+          152
+        ],
+        "expected": {
+          "constructor": "HTTPException",
+          "kind": "source-declared-exception",
+          "qualifiedFields": [
+            {
+              "operator": "Eq",
+              "path": [
+                "status_code"
+              ],
+              "value": 422
+            },
+            {
+              "operator": "Is",
+              "path": [
+                "detail",
+                "dispatched"
+              ],
+              "value": false
+            }
+          ]
+        },
+        "independentOfCurrentNativeObjectiveGeneration": true,
+        "input": {
+          "height": 1,
+          "left": 0,
+          "top": 0,
+          "width": true
+        },
+        "literalFixtureBindings": {
+          "bounds": [
+            0,
+            0,
+            true,
+            1
+          ]
+        },
+        "originalRepositoryAuthoredEvidence": true,
+        "sourcePath": "tests/test_screen_pixel_transport.py",
+        "sourceSha256": "9ca1557bd38a9baa32fc0b06e8383690b2b62ae0880d253209beb1347be6cb6d",
+        "targetModule": "asterion_remote.native_phone_rpc",
+        "targetSymbol": "screen_detail_path",
+        "testLine": 147,
+        "testSymbol": "test_detail_rejects_invalid_native_bounds_before_dispatch"
+      },
+      "nativeAuthoredAssessment": {
+        "actualOriginalHostTestExecuted": false,
+        "expectedOriginalSourceAssertion": {
+          "constructor": "HTTPException",
+          "kind": "source-declared-exception",
+          "qualifiedFields": [
+            {
+              "operator": "Eq",
+              "path": [
+                "status_code"
+              ],
+              "value": 422
+            },
+            {
+              "operator": "Is",
+              "path": [
+                "detail",
+                "dispatched"
+              ],
+              "value": false
+            }
+          ]
+        },
+        "independentOfCurrentNativeObjectiveGeneration": true,
+        "matched": true,
+        "qualifiedOriginalAssertionOnly": true,
+        "runtimeExceptionIdentityEstablished": false,
+        "status": "matched-static-original-assertion"
+      },
+      "independentHostExceptionStatus": 422
+    }
+  ],
+  "originalHostTestModuleExecuted": false,
+  "nativeNoSuppliedEntryPoints": true,
+  "scope": "Qualified original static pytest parametrize/raises assertions independently of current native objective generation, actual original source compared separately. No general test execution, authorship identity, or complete suite coverage claim."
+}
