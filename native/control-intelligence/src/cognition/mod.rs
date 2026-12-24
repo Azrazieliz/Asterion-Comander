@@ -31,6 +31,8 @@ use std::sync::atomic::AtomicBool;
 
 pub(crate) mod integration;
 mod integration_report;
+mod native_skill;
+mod native_skill_observation;
 pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let op=request["operation"].as_str().ok_or("E_TYPE: cognitive operation")?;
     if op=="cognition.inspect"{
@@ -89,6 +91,9 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.integration.report"{return integration_report::create(request,cancel);}
     if op=="cognition.integration.document.read"{return integration_report::read_document(request,cancel);}
     if op=="cognition.integration.skill.create"{return integration::create_skill(request,cancel);}
+    if op=="cognition.integration.native_skill.bind_observations"{return native_skill_observation::bind(request,cancel);}
+    if op=="cognition.integration.native_skill.start_observed"{return native_skill_observation::start(request,cancel);}
+    if op.starts_with("cognition.integration.native_skill."){return native_skill::execute(request,cancel);}
     if op=="cognition.interact"{return workspace::execute_cancelable(request,cancel);}
     Err(format!("E_UNSUPPORTED: native cognitive operation {op}"))
 }

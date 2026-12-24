@@ -58,6 +58,62 @@ pub(crate) fn java(binding:&Value)->Result<Value,String>{
     let profile=json!({"schema":"asterion.control.source-input-projection/1","sourceLanguage":"java","shape":{"kind":"record","fields":fields,"additional":false}});validate(&profile)?;Ok(profile)
 }
 
+/// Python's annotation syntax is source evidence of an intended value domain,
+/// not a proof of runtime enforcement. Admit only finite JSON-valued shapes
+/// expressed explicitly using ordinary builtin/typing syntax. Unknown aliases,
+/// arbitrary class annotations, call expressions and mutable ambient types never
+/// become a manufactured typed objective domain.
+fn python_annotation(node:&Value,depth:usize)->Option<Value>{
+    if depth>64{return None;}
+    let next=|n:&Value|python_annotation(n,depth+1);
+    fn named(n:&Value)->Option<&str>{
+        if n["_type"]=="Name"{n["id"].as_str()}else if n["_type"]=="Attribute"&&n["value"]["_type"]=="Name"&&n["value"]["id"]=="typing"{n["attr"].as_str()}else{None}
+    }
+    if let Some(name)=named(node){return match name{
+        "str"=>Some(json!({"kind":"string"})),"bool"=>Some(json!({"kind":"boolean"})),
+        "int"=>Some(json!({"kind":"integer"})),"float"=>Some(json!({"kind":"number"})),
+        _=>None,
+    };}
+    if node["_type"]=="Constant"&&node.get("value").is_some_and(Value::is_null){return Some(json!({"kind":"null"}));}
+    let union=|mut variants:Vec<Value>|->Option<Value>{
+        let mut unique=Vec::new();for v in variants.drain(..){if !unique.contains(&v){unique.push(v);}}
+        if unique.is_empty(){None}else if unique.len()==1{unique.pop()}else{Some(json!({"kind":"union","options":unique}))}
+    };
+    if node["_type"]=="BinOp"&&node["op"]["_type"]=="BitOr"{return union(vec![next(&node["left"])?,next(&node["right"])?]);}
+    if node["_type"]=="Subscript"{let base=named(&node["value"])?;let arg=&node["slice"];
+        return match base{
+            "list"|"List"=>Some(json!({"kind":"array","items":next(arg)?})),
+            "Optional"=>union(vec![next(arg)?,json!({"kind":"null"})]),
+            "Union" if arg["_type"]=="Tuple"=>union(arg["elts"].as_array()?.iter().map(next).collect::<Option<Vec<_>>>()?),
+            _=>None,
+        };
+    }None
+}
+/// Exact AST declaration metadata used by both compact discovery and the
+/// independently linked executable input boundary. A candidate is admitted
+/// only when every formal has an explicit supported annotation and capture
+/// conventions do not require a separate vararg/ellipsis adapter.
+pub(crate) fn python_declared_signature(definition:&Value)->Option<Value>{
+    if definition["_type"]!="FunctionDef"||definition["decorator_list"].as_array().is_none_or(|v|!v.is_empty())||
+        definition["type_params"].as_array().is_some_and(|v|!v.is_empty()){return None;}
+    let args=&definition["args"];
+    if !args["vararg"].is_null()||!args["kwarg"].is_null(){return None;}
+    if ["defaults","kw_defaults"].iter().any(|k|args[*k].as_array().into_iter().flatten().any(|v|v["_type"]=="Constant"&&v["value"]["_unsupportedPythonConstant"]=="ellipsis")){return None;}
+    // Keys come from formal declarations; no inferred sibling names or input
+    // values are needed. All parameters are explicit in the native execution
+    // input record, including Python formals that have ordinary defaults.
+    let mut fields=serde_json::Map::new();let mut parameters=Vec::new();
+    for key in ["posonlyargs","args","kwonlyargs"]{for formal in args[key].as_array()?{
+        let name=formal["arg"].as_str()?;let shape=python_annotation(&formal["annotation"],0)?;
+        if fields.insert(name.to_owned(),shape.clone()).is_some(){return None;}
+        parameters.push(json!({"name":name,"shape":shape,"annotation":formal["annotation"]}));
+    }}
+    let projection=json!({"schema":"asterion.control.source-input-projection/1","sourceLanguage":"python","shape":{"kind":"record","fields":fields,"additional":false}});
+    validate(&projection).ok()?;
+    let returns=python_annotation(&definition["returns"],0).map(|shape|json!({"shape":shape,"annotation":definition["returns"]}));
+    Some(json!({"schema":"asterion.control.python-declared-value-signature/1","parameters":parameters,"inputProjection":projection,"returnProjection":returns,"annotationAuthority":"original source declaration, not runtime type enforcement or a proof of behavior"}))
+}
+
 pub(crate) fn rust(profile:&Value)->Result<Value,String>{
     let params=profile["parameters"].as_object().ok_or("E_TYPE: original Rust parameter profile")?;let mut fields=serde_json::Map::new();
     for(name,ty)in params{let shape=match ty.as_str(){

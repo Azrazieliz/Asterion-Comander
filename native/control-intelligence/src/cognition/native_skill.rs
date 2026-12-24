@@ -1,0 +1,228 @@
+//! Portable native computation skills. A skill is an immutable executable
+//! graph of closed source programs, not a prompt, remote inference endpoint,
+//! or a name for a one-off conversation. The host retains any durable files;
+//! content digests bind bytes but do not grant provenance or action authority.
+use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use super::{continuation, engineering};
+
+const CAPSULE: &str = "asterion.control.native-computation-skill/1";
+const CURSOR: &str = "asterion.control.native-computation-skill-cursor/1";
+fn pin(domain: &str, value: &Value) -> Result<String, String> {
+    asterion_store::operative::digest(domain, value).map_err(|e| e.to_string())
+}
+fn object<'a>(v: &'a Value, label: &str) -> Result<&'a Map<String, Value>, String> {
+    v.as_object().ok_or_else(|| format!("E_TYPE: {label} must be a record"))
+}
+fn str_field<'a>(v: &'a Value, key: &str) -> Result<&'a str, String> {
+    v[key].as_str().filter(|s| !s.trim().is_empty()).ok_or_else(|| format!("E_TYPE: missing {key}"))
+}
+fn bound_size(v: &Value, memory: u64) -> Result<(), String> {
+    let n=engineering::resident_bytes(v)?.saturating_mul(2);
+    if n>memory {return Err(format!("E_RESOURCE: native skill requires at least {n} bytes"));} Ok(())
+}
+fn cancelled(c: &AtomicBool) -> Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native computation skill".into())}else{Ok(())}}
+fn key_name(s:&str)->bool{!s.is_empty()&&s.len()<=72&&s.chars().all(|c|c.is_ascii_alphanumeric()||matches!(c,'-'|'_'|':'))}
+fn esc(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
+fn pointer(path:&str)->Result<Vec<String>,String>{
+    if path.is_empty(){return Ok(vec![]);} if !path.starts_with('/') {return Err("E_TYPE: skill binding requires a JSON pointer".into());}
+    path[1..].split('/').map(|v|{let mut chars=v.chars();let mut decoded=String::new();while let Some(c)=chars.next(){if c!='~'{decoded.push(c);continue;}match chars.next(){Some('0')=>decoded.push('~'),Some('1')=>decoded.push('/'),_=>return Err("E_TYPE: invalid JSON pointer escape".into())}}Ok(decoded)}).collect()
+}
+fn join(prefix:&str,name:&str)->String{format!("{prefix}/{}",esc(name))}
+fn overlap(a:&str,b:&str)->bool{a.is_empty()||b.is_empty()||a==b||a.starts_with(&(b.to_owned()+"/"))||b.starts_with(&(a.to_owned()+"/"))}
+fn shape(values:&[&Value])->Result<Value,String>{
+    if values.is_empty(){return Ok(json!({"kind":"unobserved"}));}
+    let kinds=values.iter().map(|v|match v{Value::Null=>"null",Value::Bool(_)=>"boolean",Value::String(_)=>"string",Value::Number(n)if n.as_i64().is_some()=>"integer",Value::Number(_)=>"number",Value::Array(_)=>"array",Value::Object(_)=>"record"}).collect::<BTreeSet<_>>();
+    if kinds.contains("null")&&kinds.len()>1{let vals=values.iter().copied().filter(|v|!v.is_null()).collect::<Vec<_>>();let mut s=shape(&vals)?;s["nullable"]=json!(true);return Ok(s);}
+    let kind=if kinds.len()==2&&kinds.contains("number")&&kinds.contains("integer"){"number"}else if kinds.len()==1{*kinds.first().unwrap()}else{return Err(format!("E_TYPE: inconsistent observed skill shape {kinds:?}"));};
+    match kind{
+        "array"=>{let items=values.iter().flat_map(|v|v.as_array().unwrap().iter()).collect::<Vec<_>>();Ok(json!({"kind":"array","item":shape(&items)?}))},
+        "record"=>{let keys=values.iter().flat_map(|v|v.as_object().unwrap().keys()).cloned().collect::<BTreeSet<_>>();let mut fields=Map::new();for k in keys{let observed=values.iter().filter_map(|v|v.get(&k)).collect::<Vec<_>>();let mut s=shape(&observed)?;if observed.len()!=values.len(){s["optional"]=json!(true);}fields.insert(k,s);}Ok(json!({"kind":"record","fields":fields}))},
+        _=>Ok(json!({"kind":kind}))
+    }
+}
+fn projected<'a>(s:&'a Value,path:&str)->Result<Option<&'a Value>,String>{let mut s=s;for part in pointer(path)?{if s["kind"]!="record"{return Ok(None);}let Some(next)=s["fields"].get(&part)else{return Ok(None)};s=next;}Ok(Some(s))}
+fn total_path<'a>(s:&'a Value,path:&str)->Result<Option<&'a Value>,String>{let mut s=s;if s["optional"]==true||s["nullable"]==true{return Ok(None);}for part in pointer(path)?{if s["kind"]!="record"{return Ok(None);}let Some(next)=s["fields"].get(&part)else{return Ok(None)};if next["optional"]==true||next["nullable"]==true{return Ok(None);}s=next;}Ok(Some(s))}
+/// A link must prove that every value in the observed producer port shape
+/// is admitted by the consumer port, not merely overlap on one sample.
+fn compatible(source:&Value,target:&Value)->bool{
+    if source["kind"]=="unobserved"||target["kind"]=="unobserved"||source["optional"]==true{return false;}
+    if source["nullable"]==true&&target["nullable"]!=true{return false;}
+    if source["kind"]=="integer"&&target["kind"]=="number"{return true;}
+    if source["kind"]!=target["kind"]{return false;}
+    match source["kind"].as_str(){Some("record")=>target["fields"].as_object().is_some_and(|fields|fields.iter().all(|(k,t)|source["fields"].get(k).map(|s|compatible(s,t)||t["optional"]==true&&s["optional"]==true&&s["kind"]==t["kind"]).unwrap_or(t["optional"]==true))),Some("array")=>compatible(&source["item"],&target["item"]),Some(_)=>true,None=>false}
+}
+fn validate_value(v:&Value,s:&Value,path:&str)->Result<(),String>{
+    if v.is_null()&&s["nullable"]==true{return Ok(());} let ok=match s["kind"].as_str(){Some("null")=>v.is_null(),Some("boolean")=>v.is_boolean(),Some("string")=>v.is_string(),Some("integer")=>v.as_i64().is_some(),Some("number")=>v.is_number(),Some("unobserved")=>true,Some("array")=>{if let Some(a)=v.as_array(){for (i,x) in a.iter().enumerate(){validate_value(x,&s["item"],&join(path,&i.to_string()))?;}true}else{false}},Some("record")=>{if let Some(m)=v.as_object(){for(k,t)in object(&s["fields"],"shape fields")?{if let Some(x)=m.get(k){validate_value(x,t,&join(path,k))?;}else if t["optional"]!=true{return Err(format!("E_INPUT: required native skill input {}",join(path,k)));}}true}else{false}},_=>false};
+    if ok{Ok(())}else{Err(format!("E_TYPE: native skill port {path} expects {}",s["kind"]))}
+}
+fn input_paths(node:&Value,paths:&mut BTreeSet<String>){match node{Value::Object(v)=>{if v.get("op").and_then(Value::as_str)==Some("input"){paths.insert(v.get("path").and_then(Value::as_str).unwrap_or("").into());}for x in v.values(){input_paths(x,paths);}},Value::Array(v)=>for x in v{input_paths(x,paths);},_=>{}}}
+fn stage_from_candidate(c:&Value,stage:&str,remaining:&mut u64,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
+    if c["complete"]!=true||c["externalEffectsAuthorized"]!=false||c["publicationAuthorized"]!=false{return Err("E_EVIDENCE: exact complete source candidate required for native skill".into());}
+    let program=&c["program"];engineering::validate_owned_execution(program)?;
+    let source=str_field(c,"sourceRoot")?;let original=str_field(c,"originalObjective")?;
+    let rows=c["prospectiveEvaluation"].as_array().ok_or("E_EVIDENCE: prospective source examples absent")?;
+    let mut paths=BTreeSet::new();input_paths(program,&mut paths);
+    let wrapped=paths.iter().filter(|p|!p.is_empty()).all(|p|p=="/problem"||p.starts_with("/problem/"))&&paths.iter().any(|p|!p.is_empty());
+    let mut examples=Vec::new();
+    for r in rows{
+        if r["matched"]!=true{continue;}
+        let Some(input)=r.get("input") else{continue;};let Some(actual)=r.get("actual").or_else(||r.get("fusedNativeExecution")).or_else(||r.get("nativeResult")).or_else(||r.get("result"))else{continue;};
+        if let Some(expected)=r.get("expected"){if expected!=actual{continue;}}
+        let input=if wrapped&&input.get("problem").is_none(){json!({"problem":input})}else{input.clone()};
+        examples.push(json!({"input":input,"output":actual,"sourceRowDigest":pin("control.native-skill.source-example",r)?,"evidenceKind":"original-matched-source-observation"}));
+    }
+    let mut replayed=0u64;
+    if examples.len()<2{
+        // Some real native construction mechanisms retain an expected
+        // behavior case and a separate execution receipt, not the complete
+        // successful output. Re-execute their own exact source programs
+        // under the actual renewable work grant to recover output evidence.
+        // Do not infer the result shape from an expected value alone.
+        examples.clear();
+        for r in rows{
+            cancelled(cancel)?;let Some(raw)=r.get("input")else{continue;};
+            if *remaining==0{return Err("E_RESOURCE: native skill source observations require a larger creation work grant".into());}
+            let input=if wrapped&&raw.get("problem").is_none(){json!({"problem":raw})}else{raw.clone()};
+            let actual=continuation::run(program,&input,&json!({"steps":*remaining,"memoryBytes":memory}),cancel)?;
+            let used=actual["receipt"]["stepsThisGrant"].as_u64().ok_or("E_EVIDENCE: replayed skill source observation work receipt absent")?;
+            if used>*remaining{return Err("E_RESOURCE: source observation exceeded native skill creation grant".into());}*remaining-=used;
+            if actual["state"]!="completed"{return Err(format!("E_RESOURCE: source observation did not complete during native skill creation ({})",actual["blocker"]));}
+            let result=&actual["result"];
+            if r.get("expected").is_some_and(|expected|expected!=result)||r["expectedSatisfiable"].as_bool().is_some_and(|v|result["ok"].as_bool()!=Some(v)){return Err("E_EVIDENCE: replayed native source program contradicted its original prospective objective".into());}
+            examples.push(json!({"input":input,"output":result,"sourceRowDigest":pin("control.native-skill.source-example",r)?,"evidenceKind":"replayed-exact-source-program","actualReplayReceipt":actual["receipt"]}));replayed+=1;
+        }
+    }
+    if examples.len()<2{return Err("E_EVIDENCE: at least two actual matched source observations are required for a native computation skill".into());}
+    let input=shape(&examples.iter().map(|e|&e["input"]).collect::<Vec<_>>())?;
+    let output=shape(&examples.iter().map(|e|&e["output"]).collect::<Vec<_>>())?;
+    let digest=pin("control.target-source-program",program)?;
+    Ok(json!({"id":stage,"sourceRoot":source,"sourceObjective":original,"sourceCandidateDigest":pin("control.native-skill.candidate",c)?,"program":program,"programDigest":digest,"inputShape":input,"outputShape":output,"sourceInputPaths":paths,"sourceExamples":examples,"sourceExamplesReplayed":replayed,"independentQualificationEstablished":false}))
+}
+fn collect_ports(shape:&Value,path:&str,out:&mut Vec<(String,Value)>){
+    if shape["optional"]==true||shape["nullable"]==true{return;}
+    if !path.is_empty(){out.push((path.to_owned(),shape.clone()));}
+    if shape["kind"]=="record"{if let Some(fields)=shape["fields"].as_object(){for(k,v)in fields{collect_ports(v,&join(path,k),out);}}}
+}
+fn port_leaf(path:&str)->String{pointer(path).ok().and_then(|p|p.last().cloned()).unwrap_or_default().to_ascii_lowercase()}
+fn index(stages:&[Value],name:&str)->Option<usize>{stages.iter().position(|v|v["id"]==name)}
+fn link_record(stages:&[Value],row:&Value,origin:&str)->Result<Value,String>{
+    let from=str_field(row,"fromStage")?;let to=str_field(row,"toStage")?;
+    let from_path=row["fromPath"].as_str().ok_or("E_TYPE: fromPath must be JSON pointer")?;let to_path=row["toPath"].as_str().ok_or("E_TYPE: toPath must be JSON pointer")?;
+    let a=index(stages,from).ok_or("E_INPUT: unknown producer stage")?;let b=index(stages,to).ok_or("E_INPUT: unknown consumer stage")?;
+    if a>=b{return Err("E_SCOPE: native skill links only from a prior stage to a later stage".into());}
+    let src=total_path(&stages[a]["outputShape"],from_path)?.ok_or("E_TYPE: producer port absent, optional, or nullable in original evidence")?;
+    let dst=projected(&stages[b]["inputShape"],to_path)?.ok_or("E_TYPE: consumer port absent from original evidence")?;
+    if !compatible(src,dst){return Err("E_TYPE: native skill producer/consumer port shapes not demonstrably compatible".into());}
+    if !stages[b]["sourceInputPaths"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|p|overlap(p,to_path)) {return Err("E_SCOPE: consumer port is not read by native source program".into());}
+    Ok(json!({"fromStage":from,"fromPath":from_path,"toStage":to,"toPath":to_path,"producerShape":src,"consumerShape":dst,"bindingOrigin":origin}))
+}
+/// Automatic links are allowed only after an explicit request to connect
+/// equally named output/input ports and only when a unique earlier port
+/// matches the observed type. Ambiguous names never select a tool or wire.
+fn infer_links(stages:&[Value],prior:&[Value])->Result<(Vec<Value>,Vec<Value>),String>{
+    let mut links=prior.to_vec();let mut ambiguity=Vec::new();
+    for b in 1..stages.len(){let mut targets=Vec::new();collect_ports(&stages[b]["inputShape"],"",&mut targets);let mut producers=Vec::new();for a in 0..b{let mut fields=Vec::new();collect_ports(&stages[a]["outputShape"],"",&mut fields);for(p,s)in fields{producers.push((a,p,s));}}
+        for(target,ty)in targets{if links.iter().any(|l|l["toStage"]==stages[b]["id"]&&l["toPath"].as_str().is_some_and(|p|overlap(p,&target))){continue;}
+            if !stages[b]["sourceInputPaths"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|p|overlap(p,&target)){continue;}
+            let matches=producers.iter().filter(|(_,path,s)|port_leaf(path)==port_leaf(&target)&&compatible(s,&ty)).collect::<Vec<_>>();
+            if let [(a,path,_)]=matches.as_slice(){let row=json!({"fromStage":stages[*a]["id"],"fromPath":path,"toStage":stages[b]["id"],"toPath":target});links.push(link_record(stages,&row,"unique-observed-name-and-shape")?);}
+            else if matches.len()>1{ambiguity.push(json!({"toStage":stages[b]["id"],"toPath":target,"candidates":matches.iter().map(|(a,p,_)|json!({"stage":stages[*a]["id"],"path":p})).collect::<Vec<_>>()}));}
+        }
+    }Ok((links,ambiguity))
+}
+fn omit_linked(shape:&mut Value,parts:&[String])->Result<(),String>{if parts.is_empty(){*shape=json!({"kind":"supplied-by-upstream","optional":true});return Ok(());}let Some(fields)=shape["fields"].as_object_mut()else{return Err("E_INVARIANT: linked native skill input shape changed".into());};let Some(child)=fields.get_mut(&parts[0])else{return Err("E_INVARIANT: linked native skill field disappeared".into());};omit_linked(child,&parts[1..])?;Ok(())}
+fn derived_inputs(stages:&[Value],links:&[Value])->Result<Value,String>{let mut fields=Map::new();for stage in stages{let id=str_field(stage,"id")?;let mut shape=stage["inputShape"].clone();for l in links.iter().filter(|l|l["toStage"]==id){omit_linked(&mut shape,&pointer(l["toPath"].as_str().unwrap_or(""))?)?;}fields.insert(id.into(),shape);}Ok(json!({"kind":"record","fields":fields}))}
+fn validate_links(stages:&[Value],links:&[Value])->Result<(),String>{for (i,l) in links.iter().enumerate(){let origin=str_field(l,"bindingOrigin")?;if !matches!(origin,"explicit-owner-link"|"unique-observed-name-and-shape"){return Err("E_EVIDENCE: unrecognized native skill binding origin".into());}if link_record(stages,l,origin)?!=*l{return Err("E_INTEGRITY: native skill link contract changed".into());}if links[..i].iter().any(|p|p["toStage"]==l["toStage"]&&overlap(p["toPath"].as_str().unwrap_or(""),l["toPath"].as_str().unwrap_or(""))){return Err("E_SCOPE: overlapping native skill consumers".into());}}Ok(())}
+pub(crate) fn create(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    cancelled(cancel)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);bound_size(q,memory)?;
+    let name=str_field(q,"name")?;if !key_name(name){return Err("E_INPUT: native skill name must be an identifier".into());}
+    let objective=str_field(q,"objective")?;let source=str_field(q,"sourceRoot")?;
+    let candidates=q["candidates"].as_array().filter(|v|!v.is_empty()&&v.len()<=32).ok_or("E_INPUT: one to 32 ordered source projects required")?;
+    let mut stages=Vec::new();let mut remaining=q["grant"]["steps"].as_u64().or_else(||q["grant"]["work"].as_u64()).unwrap_or(10000);let initial_remaining=remaining;for (i,c) in candidates.iter().enumerate(){cancelled(cancel)?;stages.push(stage_from_candidate(c,&format!("step{}",i+1),&mut remaining,memory,cancel)?);}
+    let mut links=Vec::new();for row in q["links"].as_array().into_iter().flatten(){links.push(link_record(&stages,row,"explicit-owner-link")?);}validate_links(&stages,&links)?;
+    let infer=q["inferMatchingPorts"]==true;let (links,ambiguity)=if infer{infer_links(&stages,&links)?}else{(links,vec![])};
+    if !ambiguity.is_empty(){return Ok(json!({"state":"skill-binding-ambiguous","candidateBindings":links,"unresolvedPorts":ambiguity,"externalEffectsAuthorized":false,"publicationAuthorized":false}));}
+    validate_links(&stages,&links)?;let input_contract=derived_inputs(&stages,&links)?;
+    let output_contract=json!({"kind":"record","fields":stages.iter().map(|s|(s["id"].as_str().unwrap().to_owned(),s["outputShape"].clone())).collect::<BTreeMap<_,_>>()});
+    let body=json!({"schema":CAPSULE,"name":name,"originalObjective":objective,"creationSource":source,"stages":stages,"links":links,"externalInputShape":input_contract,"outputShape":output_contract,"portableStandaloneExecution":true,"ambientCapabilitiesAllowed":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"independentQualificationEstablished":false});
+    let cap=json!({"body":body,"digest":pin("control.native-skill.capsule",&body)?});bound_size(&cap,memory)?;
+    Ok(json!({"state":"native-computation-skill-created","capsule":cap,"skillDigest":cap["digest"],"executionEstablished":false,"actualCreationReplaySteps":initial_remaining-remaining,"externalEffectsAuthorized":false,"publicationAuthorized":false}))
+}
+pub(crate) fn validate_capsule(cap:&Value)->Result<(),String>{
+    let b=&cap["body"];if b["schema"]!=CAPSULE||cap["digest"]!=pin("control.native-skill.capsule",b)?||b["ambientCapabilitiesAllowed"]!=false||b["externalEffectsAuthorized"]!=false||b["publicationAuthorized"]!=false||b["independentQualificationEstablished"]!=false{return Err("E_INTEGRITY: native skill capsule identity or authority".into());}
+    if !key_name(str_field(b,"name")?){return Err("E_TYPE: native skill name".into());}str_field(b,"creationSource")?;str_field(b,"originalObjective")?;
+    let stages=b["stages"].as_array().filter(|a|!a.is_empty()&&a.len()<=32).ok_or("E_TYPE: native skill stages")?;
+    let mut ids=BTreeSet::new();for (i,s) in stages.iter().enumerate(){let id=str_field(s,"id")?;if id!=format!("step{}",i+1)||!ids.insert(id){return Err("E_TYPE: native skill ordered stage identity".into());}str_field(s,"sourceRoot")?;str_field(s,"sourceCandidateDigest")?;str_field(s,"sourceObjective")?;engineering::validate_owned_execution(&s["program"])?;if s["programDigest"]!=pin("control.target-source-program",&s["program"])?||s["independentQualificationEstablished"]!=false{return Err("E_INTEGRITY: native skill source program identity".into());}
+        let rows=s["sourceExamples"].as_array().filter(|v|v.len()>=2).ok_or("E_EVIDENCE: native skill source examples")?;
+        if rows.iter().any(|r|r.get("input").is_none()||r.get("output").is_none()||r["sourceRowDigest"].as_str().is_none_or(|v|v.len()!=64)){return Err("E_EVIDENCE: incomplete skill source row".into());}
+        if s["inputShape"]!=shape(&rows.iter().map(|e|&e["input"]).collect::<Vec<_>>())?||s["outputShape"]!=shape(&rows.iter().map(|e|&e["output"]).collect::<Vec<_>>())?{return Err("E_INTEGRITY: native skill evidence shape changed".into());}
+        let mut paths=BTreeSet::new();input_paths(&s["program"],&mut paths);if s["sourceInputPaths"]!=json!(paths){return Err("E_INTEGRITY: native skill source input paths changed".into());}
+    }
+    let links=b["links"].as_array().ok_or("E_TYPE: native skill links")?;validate_links(stages,links)?;
+    if b["externalInputShape"]!=derived_inputs(stages,links)?||b["outputShape"]!=json!({"kind":"record","fields":stages.iter().map(|s|(s["id"].as_str().unwrap().to_owned(),s["outputShape"].clone())).collect::<BTreeMap<_,_>>()}){return Err("E_INTEGRITY: native skill derived input/output contract changed".into());}
+    Ok(())
+}
+fn insert_port(dst:&mut Value,parts:&[String],input:&Value)->Result<(),String>{
+    if parts.is_empty(){if dst!=input{return Err("E_INPUT: external native skill input conflicts with upstream output".into());}return Ok(());}
+    if dst.is_null(){*dst=json!({});}
+    let target=dst.as_object_mut().ok_or("E_TYPE: native skill consumer parent is not a record")?;
+    if parts.len()==1{match target.get(&parts[0]){Some(existing)if existing!=input=>return Err(format!("E_INPUT: linked native skill port {} was also supplied with a conflicting external value",parts[0])),Some(_)=>{},None=>{target.insert(parts[0].clone(),input.clone());}}return Ok(());}
+    let v=target.entry(parts[0].clone()).or_insert_with(||json!({}));insert_port(v,&parts[1..],input)
+}
+fn stage_input(body:&Value,inputs:&Value,results:&Value,i:usize)->Result<Value,String>{
+    let stage=&body["stages"][i];let id=str_field(stage,"id")?;let links=body["links"].as_array().unwrap();let mut value=inputs.get(id).cloned().unwrap_or(Value::Null);let supplied=inputs.get(id).is_some();
+    for link in links.iter().filter(|r|r["toStage"]==id){let from=str_field(link,"fromStage")?;let from_path=link["fromPath"].as_str().unwrap();let to_path=link["toPath"].as_str().unwrap();let result=results.get(from).ok_or("E_INVARIANT: producer stage incomplete")?;let v=result.pointer(from_path).ok_or("E_SCOPE: actual upstream output omitted linked port")?;
+        validate_value(v,&link["producerShape"],from_path)?;validate_value(v,&link["consumerShape"],to_path)?;
+        if to_path.is_empty()&&!supplied{value=v.clone();}else{insert_port(&mut value,&pointer(to_path)?,v)?;}
+    }
+    if value.is_null()&&!supplied&&stage["inputShape"]["kind"]=="record"{value=json!({});}validate_value(&value,&stage["inputShape"],id)?;Ok(value)
+}
+fn seal(value:Value)->Result<Value,String>{Ok(json!({"value":value,"digest":pin("control.native-skill.cursor",&value)?}))}
+pub(crate) fn start(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    cancelled(cancel)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);bound_size(q,memory)?;let cap=&q["capsule"];validate_capsule(cap)?;let input=object(&q["inputs"],"native skill inputs")?;
+    let id=str_field(q,"requestId")?;if !key_name(id){return Err("E_INPUT: native skill request identity must be an identifier".into());}
+    if input.keys().any(|k|index(cap["body"]["stages"].as_array().unwrap(),k).is_none()){return Err("E_INPUT: unknown external native skill stage input".into());}
+    let body=json!({"schema":CURSOR,"capsule":cap,"requestId":id,"externalInputs":q["inputs"],"externalInputDigest":pin("control.native-skill.inputs",&q["inputs"] )?,"nextStage":0,"results":{},"stageReceipts":[],"child":null,"childInputDigest":null,"totalSteps":0});
+    Ok(json!({"state":"suspended","checkpoint":seal(body)?,"requestId":id,"externalEffectsAuthorized":false}))
+}
+fn cursor_valid(v:&Value)->Result<(),String>{
+    if v["schema"]!=CURSOR||v["externalInputDigest"]!=pin("control.native-skill.inputs",&v["externalInputs"])?{return Err("E_INTEGRITY: native skill input checkpoint changed".into());}validate_capsule(&v["capsule"])?;
+    let stages=v["capsule"]["body"]["stages"].as_array().unwrap();let at=v["nextStage"].as_u64().ok_or("E_TYPE: native skill cursor stage")? as usize;let receipts=v["stageReceipts"].as_array().ok_or("E_TYPE: native skill stage receipts")?;
+    let results=object(&v["results"],"native skill results")?;if at>stages.len()||receipts.len()!=at||results.len()!=at{return Err("E_INTEGRITY: native skill stage cursor mismatch".into());}
+    for (i,s) in stages[..at].iter().enumerate(){let id=str_field(s,"id")?;let r=&receipts[i];let output=results.get(id).ok_or("E_INTEGRITY: retained stage output absent")?;let input=stage_input(&v["capsule"]["body"],&v["externalInputs"],&v["results"],i)?;
+        if r["stageId"]!=id||r["programDigest"]!=s["programDigest"]||r["inputDigest"]!=pin("control.native-skill.stage-input",&input)?||r["outputDigest"]!=pin("control.native-skill.stage-output",output)?{return Err("E_INTEGRITY: retained native skill stage receipt changed".into());}}
+    if v["child"].is_null()!=v["childInputDigest"].is_null(){return Err("E_INTEGRITY: native skill child continuation mismatch".into());}Ok(())
+}
+pub(crate) fn resume(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let grant=q["grant"]["steps"].as_u64().or_else(||q["grant"]["work"].as_u64()).unwrap_or(10000);let cp=&q["checkpoint"];
+    if cp["digest"]!=pin("control.native-skill.cursor",&cp["value"])?{return Err("E_INTEGRITY: native skill execution checkpoint".into());}bound_size(cp,memory)?;
+    let mut v=cp["value"].clone();cursor_valid(&v)?;
+    let mut used=0u64;let mut blocker=Value::Null;
+    loop{
+        let at=v["nextStage"].as_u64().unwrap() as usize;let count=v["capsule"]["body"]["stages"].as_array().unwrap().len();
+        if at==count{return Ok(json!({"schema":"asterion.control.native-computation-skill-execution/1","state":"completed","requestId":v["requestId"],"skillDigest":v["capsule"]["digest"],"externalInputDigest":v["externalInputDigest"],"results":v["results"],"stageReceipts":v["stageReceipts"],"totalSteps":v["totalSteps"],"stepsThisGrant":used,"executionEstablished":true,"independentQualificationEstablished":false,"externalEffectsAuthorized":false,"publicationAuthorized":false}));}
+        if cancel.load(Ordering::Acquire){blocker=json!({"kind":"cancelled"});break;} if used>=grant{blocker=json!({"kind":"work-grant"});break;}
+        let input=stage_input(&v["capsule"]["body"],&v["externalInputs"],&v["results"],at)?;let input_digest=pin("control.native-skill.stage-input",&input)?;
+        let stage=v["capsule"]["body"]["stages"][at].clone();let id=str_field(&stage,"id")?;
+        if v["child"].is_null(){v["child"]=continuation::start(&stage["program"],&input)?;v["childInputDigest"]=json!(input_digest);}else if v["childInputDigest"]!=input_digest{return Err("E_INTEGRITY: native skill child input changed".into());}
+        let held=engineering::resident_bytes(&v)?.saturating_mul(2);let Some(available)=memory.checked_sub(held).filter(|n|*n>0)else{blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});break;};
+        let child=continuation::resume(&v["child"],&json!({"steps":grant-used,"memoryBytes":available}),cancel)?;
+        let work=child["receipt"]["stepsThisGrant"].as_u64().ok_or("E_EVIDENCE: native skill execution work receipt")?;if work>grant-used{return Err("E_RESOURCE: native skill child exceeded work grant".into());}used=used.saturating_add(work);v["totalSteps"]=json!(v["totalSteps"].as_u64().unwrap_or(0).saturating_add(work));
+        match child["state"].as_str(){
+            Some("completed")=>{let result=child["result"].clone();validate_value(&result,&stage["outputShape"],id)?;let r=json!({"stageId":id,"sourceRoot":stage["sourceRoot"],"programDigest":stage["programDigest"],"inputDigest":input_digest,"outputDigest":pin("control.native-skill.stage-output",&result)?,"actualNativeExecutionReceipt":child["receipt"]});v["results"][id]=result;v["stageReceipts"].as_array_mut().unwrap().push(r);v["child"]=Value::Null;v["childInputDigest"]=Value::Null;v["nextStage"]=json!(at+1);}
+            Some("suspended")=>{v["child"]=child["checkpoint"].clone();blocker=child["blocker"].clone();engineering::include_parent_memory(&mut blocker,held);break;}
+            Some("blocked")=>return Ok(json!({"state":"blocked","requestId":v["requestId"],"skillDigest":v["capsule"]["digest"],"stageId":id,"completedStageReceipts":v["stageReceipts"],"blocker":child["blocker"],"stepsThisGrant":used,"executionEstablished":false,"externalEffectsAuthorized":false})),
+            _=>return Err("E_INVARIANT: native skill child execution state".into())
+        }
+    }
+    Ok(json!({"state":"suspended","requestId":v["requestId"],"checkpoint":seal(v.clone())?,"completedStageCount":v["nextStage"],"stepsThisGrant":used,"blocker":blocker,"externalEffectsAuthorized":false}))
+}
+
+pub(crate) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{match q["operation"].as_str(){
+    Some("cognition.integration.native_skill.create")=>create(q,cancel),
+    Some("cognition.integration.native_skill.inspect")=>{validate_capsule(&q["capsule"])?;Ok(json!({"state":"valid-portable-native-computation-skill","skillDigest":q["capsule"]["digest"],"definition":q["capsule"]["body"],"externalEffectsAuthorized":false,"independentQualificationEstablished":false}))},
+    Some("cognition.integration.native_skill.start")=>start(q,cancel),
+    Some("cognition.integration.native_skill.resume")=>resume(q,cancel),
+    _=>Err("E_UNSUPPORTED: native computation skill operation".into())}}

@@ -86,6 +86,7 @@ fn render(node:&Value,parameters:&BTreeSet<String>,scope:&BTreeMap<String,String
 pub(crate) fn emit(request:&Value)->Result<Value,String>{
     let source=required(request,"source")?.as_str().ok_or("E_TYPE: exact original Python source")?;let binding=required(request,"binding")?;
     if binding["schema"]!="asterion.control.python-source-binding/1"||binding["sourceSha256"]!=raw_digest(source){return Err("E_REVISION: original Python source changed since semantic import".into());}
+    if binding["sourceDeclaredExceptionOutcomes"]==true{return Err("E_UNSUPPORTED: exact Python exception reconstruction has not been independently qualified; original source remains unchanged".into());}
     let source_program=required(request,"program")?;analysis::pure_closed(source_program)?;
     let parameters:BTreeSet<String>=serde_json::from_value(binding["parameters"].clone()).map_err(|e|format!("E_TYPE: imported Python signature: {e}"))?;
     let rendered=if binding["signature"]["vararg"].is_string()||binding["signature"]["ellipsisParameters"].as_array().is_some_and(|v|!v.is_empty()){Err("E_UNSUPPORTED: entry signature requires explicit value projection".into())}else{render(&source_program["body"],&parameters,&BTreeMap::new(),&source_program["functions"],&mut BTreeSet::new(),0)};

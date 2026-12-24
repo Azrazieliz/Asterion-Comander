@@ -31,6 +31,7 @@ mod semantic_choice;
 mod joint_meaning;
 mod product_dialogue;
 mod integration_dialogue;
+mod native_skill_dialogue;
 mod research_compare;
 mod original_construction;
 mod paraphrase_feedback;
@@ -77,7 +78,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     if let Some(cp)=q.get("checkpoint"){
         if cp["digest"]!=digest("control.interaction.checkpoint",&cp["value"])?{return Err("E_INTEGRITY: interaction checkpoint".into());}
         let s:Interaction=decode(&cp["value"],"interaction checkpoint")?;
-        if s.schema!=SCHEMA||!compound::valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"original-native-construction"|"original-native-program-execution"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||!compound::valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized"]{
@@ -160,6 +161,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     sources.extend(work_results::roots(s).map(str::to_owned));
     if let Some(root)=s.discourse["lastOriginalConstruction"]["sourceRoot"].as_str(){sources.insert(root.to_owned());}
     sources.extend(original_construction::roots(s).map(str::to_owned));
+    sources.extend(native_skill_dialogue::roots(s).map(str::to_owned));
     sources.extend(integration_dialogue::roots(s).map(str::to_owned));
 
     for roots in [&s.meaning["operandSources"],&s.discourse["lastValueSources"],&s.discourse["lastGroundedValue"]["body"]["sourceDependencies"]]{
@@ -219,6 +221,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     s.pending=None;s.interpretations=Value::Null;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.experiences.clear();
     s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;semantic_choice::clear(s);joint_meaning::clear(s);open_dialogue::clear(s);product_dialogue::clear(s);objective_understanding::clear(s);integration_dialogue::clear(s);s.integration_catalog=Value::Null;s.objective_parent=None;
     original_construction::retract(s,&removed);
+    native_skill_dialogue::retract(s,&removed);
     if s.discourse["lastOriginalConstruction"]["sourceRoot"].as_str().is_some_and(|root|removed.contains(root)){
         if let Some(body)=s.discourse.as_object_mut(){body.remove("lastOriginalConstruction");}
     }
@@ -869,6 +872,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         "objective-understand"=>objective_understanding::advance(s,grant,cancel)?,
         "original-native-construction"=>original_construction::advance(s,grant,cancel)?,
         "original-native-program-execution"=>original_construction::advance_run(s,grant,cancel)?,
+        "native-computation-skill-execution"=>native_skill_dialogue::advance(s,grant,cancel)?,
         "research-claim-comparison"=>research_compare::advance(s,grant,cancel)?,
         "original-native-acquisition"=>original_construction::advance_acquisition(s,grant,cancel)?,
         "joint-context-adapt"=>joint_meaning::advance_learning(s,grant,cancel)?,
@@ -913,6 +917,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&product_dialogue::choose(s)?{return Ok(()); }
             if s.pending.is_none()&&product_dialogue::example(s)?{return Ok(());}
             if s.pending.is_none()&&integration_dialogue::report(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&native_skill_dialogue::begin(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&integration_dialogue::run_skill(s)?{return Ok(());}
             if s.pending.is_none()&&integration_dialogue::create_skill(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&original_construction::begin(s,grant,cancel)?{return Ok(());}
@@ -2056,7 +2061,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if let Some(candidate)=s.discourse.get("originalConstructionAcquisition"){body.entry("originalConstructionAcquisition").or_insert_with(||candidate.clone());}
         // Ordinary conversation must never erase the owned project or its
         // separately acquired source history when the immediate focus changes.
-        for field in ["originalConstructionProjectCatalog","lastOriginalSourceProgram","lastIntegrationObservation","pendingIntegrationIntent","lastIntegrationSkillRun","lastEvidenceObservationKind"]{if let Some(candidate)=s.discourse.get(field){body.entry(field).or_insert_with(||candidate.clone());}}
+        for field in ["originalConstructionProjectCatalog","lastOriginalSourceProgram","lastIntegrationObservation","pendingIntegrationIntent","lastIntegrationSkillRun","lastEvidenceObservationKind","nativeComputationSkillCatalog"]{if let Some(candidate)=s.discourse.get(field){body.entry(field).or_insert_with(||candidate.clone());}}
         if let Some(confirmed)=s.discourse.get("confirmedContextualReferences"){
             body.entry("confirmedContextualReferences").or_insert_with(||confirmed.clone());
         }

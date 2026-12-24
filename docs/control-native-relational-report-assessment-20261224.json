@@ -1,0 +1,1686 @@
+{
+  "originalObjective": "Build a relational reporting system. Customers have customer_id string, region string. Customers key is customer_id. Orders have order_id string, customer_id string, status string. Orders key is order_id. Lines have line_id string, order_id string, quantity integer. Lines key is line_id. Orders customer_id references Customers customer_id. Lines order_id references Orders order_id. Report Lines. Group by Customers region and Orders status. Sum Lines quantity as units. Count Lines as entries. Minimum Lines quantity as smallest. Maximum Lines quantity as largest. Filter Lines quantity at least -10.",
+  "nativeContract": {
+    "complete": true,
+    "entities": {
+      "customers": {
+        "fields": {
+          "customer_id": "string",
+          "region": "string"
+        },
+        "key": "customer_id",
+        "keySourceClause": "d700467aeee5173645fc6f3360de77279d4db4a66c175c63d607fd9442d94dee",
+        "sourceClause": "8c5d4a495e9d534a8bcb88130b6b6e13732250b683c9c3d17161dc095d030976"
+      },
+      "lines": {
+        "fields": {
+          "line_id": "string",
+          "order_id": "string",
+          "quantity": "integer"
+        },
+        "key": "line_id",
+        "keySourceClause": "83c2a2ad7c8dcbda75da1e8400d81ce55e08f14c5aaa968ec48f723fa949aa74",
+        "sourceClause": "fc80c9a8b9d64213892ade6a083232636a2d82b91dcbf3b513a8d32badefa0da"
+      },
+      "orders": {
+        "fields": {
+          "customer_id": "string",
+          "order_id": "string",
+          "status": "string"
+        },
+        "key": "order_id",
+        "keySourceClause": "d2894bc6c76978d8a2174b3b4683ed07a8f70b5d529515ad5934e978096e50bb",
+        "sourceClause": "b7718aa6975579190bd63258464da1cdd0c48fa008eda1876bb66ead588f2a80"
+      }
+    },
+    "externalEffectsAuthorized": false,
+    "filters": [
+      {
+        "entity": "lines",
+        "field": "quantity",
+        "operator": "ge",
+        "sourceClause": "4b966f0fbfa82dc9785bac8c91bad606625a1c502009e41bc1a26b646940d0a7",
+        "sourceComparator": "at least",
+        "value": -10
+      }
+    ],
+    "groups": [
+      {
+        "entity": "customers",
+        "field": "region",
+        "name": "customers_region",
+        "sourceClause": "653f4f4dba747153b646bd4012aa9a6136d21fc515c28c984bd872c7f3bf1ebb"
+      },
+      {
+        "entity": "orders",
+        "field": "status",
+        "name": "orders_status",
+        "sourceClause": "653f4f4dba747153b646bd4012aa9a6136d21fc515c28c984bd872c7f3bf1ebb"
+      }
+    ],
+    "inferredJoinPlan": [
+      {
+        "fromEntity": "lines",
+        "fromField": "order_id",
+        "sourceClause": "a5e0af1d1a002b97d0d2f150ebb2ae801d709968ced3a25375b1f0364a53a275",
+        "toEntity": "orders",
+        "toField": "order_id"
+      },
+      {
+        "fromEntity": "orders",
+        "fromField": "customer_id",
+        "sourceClause": "fa2d8caab56fbb2da1d6289047545e70d4a7bc45c230991f1aa6e8b4bb49472e",
+        "toEntity": "customers",
+        "toField": "customer_id"
+      }
+    ],
+    "joinedEntities": [
+      "customers",
+      "lines",
+      "orders"
+    ],
+    "metrics": [
+      {
+        "entity": "lines",
+        "field": "quantity",
+        "name": "units",
+        "operation": "sum",
+        "sourceClause": "0733c9467afbbaa2f0c19b2a2e8f8ef093a8612fea5e85ac0f2d56526bde6e16"
+      },
+      {
+        "entity": "lines",
+        "field": null,
+        "name": "entries",
+        "operation": "count",
+        "sourceClause": "9343f06cb21a8c571e0dd367821f5d01ee966f859eea7a67f87c1104cce623af"
+      },
+      {
+        "entity": "lines",
+        "field": "quantity",
+        "name": "smallest",
+        "operation": "minimum",
+        "sourceClause": "03bb5c6e77d632f236e6cc3163b079c785e0eb908619960148dd0355b204ff4f"
+      },
+      {
+        "entity": "lines",
+        "field": "quantity",
+        "name": "largest",
+        "operation": "maximum",
+        "sourceClause": "1bc4d738378942c951c927f9f9894add42812853d3da7c2059329331c260e064"
+      }
+    ],
+    "originalObjective": "Build a relational reporting system. Customers have customer_id string, region string. Customers key is customer_id. Orders have order_id string, customer_id string, status string. Orders key is order_id. Lines have line_id string, order_id string, quantity integer. Lines key is line_id. Orders customer_id references Customers customer_id. Lines order_id references Orders order_id. Report Lines. Group by Customers region and Orders status. Sum Lines quantity as units. Count Lines as entries. Minimum Lines quantity as smallest. Maximum Lines quantity as largest. Filter Lines quantity at least -10.",
+    "publicationAuthorized": false,
+    "relations": [
+      {
+        "fromEntity": "orders",
+        "fromField": "customer_id",
+        "sourceClause": "fa2d8caab56fbb2da1d6289047545e70d4a7bc45c230991f1aa6e8b4bb49472e",
+        "toEntity": "customers",
+        "toField": "customer_id"
+      },
+      {
+        "fromEntity": "lines",
+        "fromField": "order_id",
+        "sourceClause": "a5e0af1d1a002b97d0d2f150ebb2ae801d709968ced3a25375b1f0364a53a275",
+        "toEntity": "orders",
+        "toField": "order_id"
+      }
+    ],
+    "reportRoot": "lines",
+    "rowSemantics": "one root identity per admitted row; unique referenced identity required; missing or duplicate match reports visible error; initial group order follows original row order",
+    "schema": "asterion.control.relational-report-contract/1",
+    "sourceClauses": [
+      {
+        "id": "fb022a2377ba818a5d2363d8bb71e24cb26b8dd9689950046b431c0b145c48d8",
+        "source": {
+          "sourceRoot": "utterance:4bc16ed412f67c111e0c6bf4f3867cc704cf32747e03b220191a3ea6bf7d70b1",
+          "span": [
+            0,
+            35
+          ],
+          "text": "Build a relational reporting system"
+        }
+      },
+      {
+        "id": "8c5d4a495e9d534a8bcb88130b6b6e13732250b683c9c3d17161dc095d030976",
+        "source": {
+          "sourceRoot": "utterance:4bc16ed412f67c111e0c6bf4f3867cc704cf32747e03b220191a3ea6bf7d70b1",
+          "span": [
+            36,
+            85
+          ],
+          "text": " Customers have customer_id string, region string"
+        }
+      },
+      {
+        "id": "d700467aeee5173645fc6f3360de77279d4db4a66c175c63d607fd9442d94dee",
+        "source": {
+          "sourceRoot": "utterance:4bc16ed412f67c111e0c6bf4f3867cc704cf32747e03b220191a3ea6bf7d70b1",
+          "span": [
+            86,
+            115
+          ],
+          "text": " Customers key is customer_id"
+        }
+      },
+      {
+        "id": "b7718aa6975579190bd63258464da1cdd0c48fa008eda1876bb66ead588f2a80",
+        "source": {
+          "sourceRoot": "utterance:4bc16ed412f67c111e0c6bf4f3867cc704cf32747e03b220191a3ea6bf7d70b1",
+          "span": [
+            116,
+            179
+          ],
+          "text": " Orders have order_id string, customer_id string, status string"
+        }
+      },
+      {
+        "id": "d2894bc6c76978d8a2174b3b4683ed07a8f70b5d529515ad5934e978096e50bb",
+        "source": {
+          "sourceRoot": "utterance:4bc16ed412f67c111e0c6bf4f3867cc704cf32747e03b220191a3ea6bf7d70b1",
+          "span": [
+            180,
+            203
+          ],
+          "text": " Orders key is order_id"
+        }
+      },
+      {
+        "id": "fc80c9a8b9d64213892ade6a083232636a2d82b91dcbf3b513a8d32badefa0da",
+        "source": {
+          "sourceRoot": "utterance:4bc16ed412f67c111e0c6bf4f3867cc704cf32747e03b220191a3ea6bf7d70b1",
+          "span": [
+            204,
+            265
+          ],
+          "text": " Lines have line_id string, order_id string, quantity integer"
+        }
+      },
+      {
+        "id": "83c2a2ad7c8dcbda75da1e8400d81ce55e08f14c5aaa968ec48f723fa949aa74",
+        "source": {
+          "sourceRoot": "utterance:4bc16ed412f67c111e0c6bf4f3867cc704cf32747e03b220191a3ea6bf7d70b1",
+          "span": [
+            266,
+            287
+          ],
+          "text": " Lines key is line_id"
+        }
+      },
+      {
+        "id": "fa2d8caab56fbb2da1d6289047545e70d4a7bc45c230991f1aa6e8b4bb49472e",
+        "source": {
+          "sourceRoot": "utterance:4bc16ed412f67c111e0c6bf4f3867cc704cf32747e03b220191a3ea6bf7d70b1",
+          "span": [
+            288,
+            340
+          ],
+          "text": " Orders customer_id references Customers customer_id"
+        }
+      },
+      {
+        "id": "a5e0af1d1a002b97d0d2f150ebb2ae801d709968ced3a25375b1f0364a53a275",
+        "source": {
+          "sourceRoot": "utterance:4bc16ed412f67c111e0c6bf4f3867cc704cf32747e03b220191a3ea6bf7d70b1",
+          "span": [
+            341,
+            383
+          ],
+          "text": " Lines order_id references Orders order_id"
+        }
+      },
+      {
+        "id": "415e0a74ea2cb270ae1cb8d7abc6de8b55b44d2fcb5e007c3fe7b99d6af0f17c",
+        "source": {
+          "sourceRoot": "utterance:4bc16ed412f67c111e0c6bf4f3867cc704cf32747e03b220191a3ea6bf7d70b1",
+          "span": [
+            384,
+            397
+          ],
+          "text": " Report Lines"
+        }
+      },
+      {
+        "id": "653f4f4dba747153b646bd4012aa9a6136d21fc515c28c984bd872c7f3bf1ebb",
+        "source": {
+          "sourceRoot": "utterance:4bc16ed412f67c111e0c6bf4f3867cc704cf32747e03b220191a3ea6bf7d70b1",
+          "span": [
+            398,
+            442
+          ],
+          "text": " Group by Customers region and Orders status"
+        }
+      },
+      {
+        "id": "0733c9467afbbaa2f0c19b2a2e8f8ef093a8612fea5e85ac0f2d56526bde6e16",
+        "source": {
+          "sourceRoot": "utterance:4bc16ed412f67c111e0c6bf4f3867cc704cf32747e03b220191a3ea6bf7d70b1",
+          "span": [
+            443,
+            471
+          ],
+          "text": " Sum Lines quantity as units"
+        }
+      },
+      {
+        "id": "9343f06cb21a8c571e0dd367821f5d01ee966f859eea7a67f87c1104cce623af",
+        "source": {
+          "sourceRoot": "utterance:4bc16ed412f67c111e0c6bf4f3867cc704cf32747e03b220191a3ea6bf7d70b1",
+          "span": [
+            472,
+            495
+          ],
+          "text": " Count Lines as entries"
+        }
+      },
+      {
+        "id": "03bb5c6e77d632f236e6cc3163b079c785e0eb908619960148dd0355b204ff4f",
+        "source": {
+          "sourceRoot": "utterance:4bc16ed412f67c111e0c6bf4f3867cc704cf32747e03b220191a3ea6bf7d70b1",
+          "span": [
+            496,
+            531
+          ],
+          "text": " Minimum Lines quantity as smallest"
+        }
+      },
+      {
+        "id": "1bc4d738378942c951c927f9f9894add42812853d3da7c2059329331c260e064",
+        "source": {
+          "sourceRoot": "utterance:4bc16ed412f67c111e0c6bf4f3867cc704cf32747e03b220191a3ea6bf7d70b1",
+          "span": [
+            532,
+            566
+          ],
+          "text": " Maximum Lines quantity as largest"
+        }
+      },
+      {
+        "id": "4b966f0fbfa82dc9785bac8c91bad606625a1c502009e41bc1a26b646940d0a7",
+        "source": {
+          "sourceRoot": "utterance:4bc16ed412f67c111e0c6bf4f3867cc704cf32747e03b220191a3ea6bf7d70b1",
+          "span": [
+            567,
+            602
+          ],
+          "text": " Filter Lines quantity at least -10"
+        }
+      }
+    ],
+    "sourceRoot": "utterance:4bc16ed412f67c111e0c6bf4f3867cc704cf32747e03b220191a3ea6bf7d70b1"
+  },
+  "nativeProspectiveCount": 6,
+  "actualSqlOracleCases": 6,
+  "actualPythonSourceCompiledAndExecuted": true,
+  "actualJavaCompiledAndExecuted": true,
+  "actualIndependentCases": [
+    {
+      "input": {
+        "problem": {
+          "customers": [
+            {
+              "customer_id": "c-a",
+              "region": "north"
+            },
+            {
+              "customer_id": "c-b",
+              "region": "west"
+            },
+            {
+              "customer_id": "c-c",
+              "region": "north"
+            }
+          ],
+          "orders": [
+            {
+              "order_id": "o-a",
+              "customer_id": "c-a",
+              "status": "open"
+            },
+            {
+              "order_id": "o-b",
+              "customer_id": "c-b",
+              "status": "paid"
+            },
+            {
+              "order_id": "o-c",
+              "customer_id": "c-c",
+              "status": "open"
+            },
+            {
+              "order_id": "o-d",
+              "customer_id": "c-a",
+              "status": "paid"
+            }
+          ],
+          "lines": [
+            {
+              "line_id": "l-0",
+              "order_id": "o-a",
+              "quantity": 50
+            },
+            {
+              "line_id": "l-1",
+              "order_id": "o-b",
+              "quantity": 10
+            },
+            {
+              "line_id": "l-2",
+              "order_id": "o-c",
+              "quantity": -5
+            },
+            {
+              "line_id": "l-3",
+              "order_id": "o-a",
+              "quantity": 34
+            },
+            {
+              "line_id": "l-4",
+              "order_id": "o-d",
+              "quantity": 8
+            },
+            {
+              "line_id": "l-5",
+              "order_id": "o-c",
+              "quantity": -11
+            },
+            {
+              "line_id": "l-6",
+              "order_id": "o-d",
+              "quantity": 1000000
+            },
+            {
+              "line_id": "l-7",
+              "order_id": "o-b",
+              "quantity": 9
+            }
+          ]
+        }
+      },
+      "independentlyAuthoredSqlExpected": {
+        "groups": [
+          {
+            "key": {
+              "customers_region": "north",
+              "orders_status": "open"
+            },
+            "metrics": {
+              "units": 79,
+              "entries": 3,
+              "smallest": -5,
+              "largest": 50
+            }
+          },
+          {
+            "key": {
+              "customers_region": "west",
+              "orders_status": "paid"
+            },
+            "metrics": {
+              "units": 19,
+              "entries": 2,
+              "smallest": 9,
+              "largest": 10
+            }
+          },
+          {
+            "key": {
+              "customers_region": "north",
+              "orders_status": "paid"
+            },
+            "metrics": {
+              "units": 1000008,
+              "entries": 2,
+              "smallest": 8,
+              "largest": 1000000
+            }
+          }
+        ],
+        "errors": [],
+        "matchedRows": 7,
+        "filteredRows": 1
+      },
+      "actualPython": {
+        "errors": [],
+        "filteredRows": 1,
+        "groups": [
+          {
+            "key": {
+              "customers_region": "north",
+              "orders_status": "open"
+            },
+            "metrics": {
+              "entries": 3,
+              "largest": 50,
+              "smallest": -5,
+              "units": 79
+            }
+          },
+          {
+            "key": {
+              "customers_region": "west",
+              "orders_status": "paid"
+            },
+            "metrics": {
+              "entries": 2,
+              "largest": 10,
+              "smallest": 9,
+              "units": 19
+            }
+          },
+          {
+            "key": {
+              "customers_region": "north",
+              "orders_status": "paid"
+            },
+            "metrics": {
+              "entries": 2,
+              "largest": 1000000,
+              "smallest": 8,
+              "units": 1000008
+            }
+          }
+        ],
+        "matchedRows": 7
+      },
+      "actualJava": {
+        "filteredRows": 1,
+        "groups": [
+          {
+            "metrics": {
+              "largest": 50,
+              "entries": 3,
+              "smallest": -5,
+              "units": 79
+            },
+            "key": {
+              "customers_region": "north",
+              "orders_status": "open"
+            }
+          },
+          {
+            "metrics": {
+              "largest": 10,
+              "entries": 2,
+              "smallest": 9,
+              "units": 19
+            },
+            "key": {
+              "customers_region": "west",
+              "orders_status": "paid"
+            }
+          },
+          {
+            "metrics": {
+              "largest": 1000000,
+              "entries": 2,
+              "smallest": 8,
+              "units": 1000008
+            },
+            "key": {
+              "customers_region": "north",
+              "orders_status": "paid"
+            }
+          }
+        ],
+        "matchedRows": 7,
+        "errors": []
+      }
+    },
+    {
+      "input": {
+        "problem": {
+          "customers": [
+            {
+              "customer_id": "c-a",
+              "region": "north"
+            },
+            {
+              "customer_id": "c-b",
+              "region": "west"
+            },
+            {
+              "customer_id": "c-c",
+              "region": "north"
+            }
+          ],
+          "orders": [
+            {
+              "order_id": "o-a",
+              "customer_id": "c-a",
+              "status": "open"
+            },
+            {
+              "order_id": "o-b",
+              "customer_id": "c-b",
+              "status": "paid"
+            },
+            {
+              "order_id": "o-c",
+              "customer_id": "c-c",
+              "status": "open"
+            },
+            {
+              "order_id": "o-d",
+              "customer_id": "c-a",
+              "status": "paid"
+            },
+            {
+              "order_id": "o-orphan",
+              "customer_id": "never",
+              "status": "open"
+            }
+          ],
+          "lines": [
+            {
+              "line_id": "l-0",
+              "order_id": "o-a",
+              "quantity": 50
+            },
+            {
+              "line_id": "l-1",
+              "order_id": "o-b",
+              "quantity": 10
+            },
+            {
+              "line_id": "l-2",
+              "order_id": "o-c",
+              "quantity": -5
+            },
+            {
+              "line_id": "l-3",
+              "order_id": "o-a",
+              "quantity": 34
+            },
+            {
+              "line_id": "l-4",
+              "order_id": "o-d",
+              "quantity": 8
+            },
+            {
+              "line_id": "l-5",
+              "order_id": "o-c",
+              "quantity": -11
+            },
+            {
+              "line_id": "l-6",
+              "order_id": "o-d",
+              "quantity": 1000000
+            },
+            {
+              "line_id": "l-7",
+              "order_id": "o-b",
+              "quantity": 9
+            },
+            {
+              "line_id": "oops-a",
+              "order_id": "o-orphan",
+              "quantity": 200
+            },
+            {
+              "line_id": "oops-b",
+              "order_id": "never",
+              "quantity": 200
+            }
+          ]
+        }
+      },
+      "independentlyAuthoredSqlExpected": {
+        "groups": [
+          {
+            "key": {
+              "customers_region": "north",
+              "orders_status": "open"
+            },
+            "metrics": {
+              "units": 79,
+              "entries": 3,
+              "smallest": -5,
+              "largest": 50
+            }
+          },
+          {
+            "key": {
+              "customers_region": "west",
+              "orders_status": "paid"
+            },
+            "metrics": {
+              "units": 19,
+              "entries": 2,
+              "smallest": 9,
+              "largest": 10
+            }
+          },
+          {
+            "key": {
+              "customers_region": "north",
+              "orders_status": "paid"
+            },
+            "metrics": {
+              "units": 1000008,
+              "entries": 2,
+              "smallest": 8,
+              "largest": 1000000
+            }
+          }
+        ],
+        "errors": [
+          {
+            "rootKey": "oops-a",
+            "problem": {
+              "code": "missing-reference",
+              "entity": "orders",
+              "field": "customer_id",
+              "value": "never"
+            }
+          },
+          {
+            "rootKey": "oops-b",
+            "problem": {
+              "code": "missing-reference",
+              "entity": "lines",
+              "field": "order_id",
+              "value": "never"
+            }
+          }
+        ],
+        "matchedRows": 7,
+        "filteredRows": 1
+      },
+      "actualPython": {
+        "errors": [
+          {
+            "problem": {
+              "code": "missing-reference",
+              "entity": "orders",
+              "field": "customer_id",
+              "value": "never"
+            },
+            "rootKey": "oops-a"
+          },
+          {
+            "problem": {
+              "code": "missing-reference",
+              "entity": "lines",
+              "field": "order_id",
+              "value": "never"
+            },
+            "rootKey": "oops-b"
+          }
+        ],
+        "filteredRows": 1,
+        "groups": [
+          {
+            "key": {
+              "customers_region": "north",
+              "orders_status": "open"
+            },
+            "metrics": {
+              "entries": 3,
+              "largest": 50,
+              "smallest": -5,
+              "units": 79
+            }
+          },
+          {
+            "key": {
+              "customers_region": "west",
+              "orders_status": "paid"
+            },
+            "metrics": {
+              "entries": 2,
+              "largest": 10,
+              "smallest": 9,
+              "units": 19
+            }
+          },
+          {
+            "key": {
+              "customers_region": "north",
+              "orders_status": "paid"
+            },
+            "metrics": {
+              "entries": 2,
+              "largest": 1000000,
+              "smallest": 8,
+              "units": 1000008
+            }
+          }
+        ],
+        "matchedRows": 7
+      },
+      "actualJava": {
+        "filteredRows": 1,
+        "groups": [
+          {
+            "metrics": {
+              "largest": 50,
+              "entries": 3,
+              "smallest": -5,
+              "units": 79
+            },
+            "key": {
+              "customers_region": "north",
+              "orders_status": "open"
+            }
+          },
+          {
+            "metrics": {
+              "largest": 10,
+              "entries": 2,
+              "smallest": 9,
+              "units": 19
+            },
+            "key": {
+              "customers_region": "west",
+              "orders_status": "paid"
+            }
+          },
+          {
+            "metrics": {
+              "largest": 1000000,
+              "entries": 2,
+              "smallest": 8,
+              "units": 1000008
+            },
+            "key": {
+              "customers_region": "north",
+              "orders_status": "paid"
+            }
+          }
+        ],
+        "matchedRows": 7,
+        "errors": [
+          {
+            "problem": {
+              "code": "missing-reference",
+              "field": "customer_id",
+              "value": "never",
+              "entity": "orders"
+            },
+            "rootKey": "oops-a"
+          },
+          {
+            "problem": {
+              "code": "missing-reference",
+              "field": "order_id",
+              "value": "never",
+              "entity": "lines"
+            },
+            "rootKey": "oops-b"
+          }
+        ]
+      }
+    },
+    {
+      "input": {
+        "problem": {
+          "customers": [
+            {
+              "customer_id": "c-a",
+              "region": "north"
+            },
+            {
+              "customer_id": "c-b",
+              "region": "west"
+            },
+            {
+              "customer_id": "c-c",
+              "region": "north"
+            },
+            {
+              "customer_id": "c-b",
+              "region": "west"
+            }
+          ],
+          "orders": [
+            {
+              "order_id": "o-a",
+              "customer_id": "c-a",
+              "status": "open"
+            },
+            {
+              "order_id": "o-b",
+              "customer_id": "c-b",
+              "status": "paid"
+            },
+            {
+              "order_id": "o-c",
+              "customer_id": "c-c",
+              "status": "open"
+            },
+            {
+              "order_id": "o-d",
+              "customer_id": "c-a",
+              "status": "paid"
+            },
+            {
+              "order_id": "o-a",
+              "customer_id": "c-a",
+              "status": "open"
+            }
+          ],
+          "lines": [
+            {
+              "line_id": "l-0",
+              "order_id": "o-a",
+              "quantity": 50
+            },
+            {
+              "line_id": "l-1",
+              "order_id": "o-b",
+              "quantity": 10
+            },
+            {
+              "line_id": "l-2",
+              "order_id": "o-c",
+              "quantity": -5
+            },
+            {
+              "line_id": "l-3",
+              "order_id": "o-a",
+              "quantity": 34
+            },
+            {
+              "line_id": "l-4",
+              "order_id": "o-d",
+              "quantity": 8
+            },
+            {
+              "line_id": "l-5",
+              "order_id": "o-c",
+              "quantity": -11
+            },
+            {
+              "line_id": "l-6",
+              "order_id": "o-d",
+              "quantity": 1000000
+            },
+            {
+              "line_id": "l-7",
+              "order_id": "o-b",
+              "quantity": 9
+            }
+          ]
+        }
+      },
+      "independentlyAuthoredSqlExpected": {
+        "groups": [
+          {
+            "key": {
+              "customers_region": "north",
+              "orders_status": "open"
+            },
+            "metrics": {
+              "units": -5,
+              "entries": 1,
+              "smallest": -5,
+              "largest": -5
+            }
+          },
+          {
+            "key": {
+              "customers_region": "north",
+              "orders_status": "paid"
+            },
+            "metrics": {
+              "units": 1000008,
+              "entries": 2,
+              "smallest": 8,
+              "largest": 1000000
+            }
+          }
+        ],
+        "errors": [
+          {
+            "rootKey": "l-0",
+            "problem": {
+              "code": "ambiguous-reference",
+              "entity": "lines",
+              "field": "order_id",
+              "value": "o-a"
+            }
+          },
+          {
+            "rootKey": "l-1",
+            "problem": {
+              "code": "ambiguous-reference",
+              "entity": "orders",
+              "field": "customer_id",
+              "value": "c-b"
+            }
+          },
+          {
+            "rootKey": "l-3",
+            "problem": {
+              "code": "ambiguous-reference",
+              "entity": "lines",
+              "field": "order_id",
+              "value": "o-a"
+            }
+          },
+          {
+            "rootKey": "l-7",
+            "problem": {
+              "code": "ambiguous-reference",
+              "entity": "orders",
+              "field": "customer_id",
+              "value": "c-b"
+            }
+          }
+        ],
+        "matchedRows": 3,
+        "filteredRows": 1
+      },
+      "actualPython": {
+        "errors": [
+          {
+            "problem": {
+              "code": "ambiguous-reference",
+              "entity": "lines",
+              "field": "order_id",
+              "value": "o-a"
+            },
+            "rootKey": "l-0"
+          },
+          {
+            "problem": {
+              "code": "ambiguous-reference",
+              "entity": "orders",
+              "field": "customer_id",
+              "value": "c-b"
+            },
+            "rootKey": "l-1"
+          },
+          {
+            "problem": {
+              "code": "ambiguous-reference",
+              "entity": "lines",
+              "field": "order_id",
+              "value": "o-a"
+            },
+            "rootKey": "l-3"
+          },
+          {
+            "problem": {
+              "code": "ambiguous-reference",
+              "entity": "orders",
+              "field": "customer_id",
+              "value": "c-b"
+            },
+            "rootKey": "l-7"
+          }
+        ],
+        "filteredRows": 1,
+        "groups": [
+          {
+            "key": {
+              "customers_region": "north",
+              "orders_status": "open"
+            },
+            "metrics": {
+              "entries": 1,
+              "largest": -5,
+              "smallest": -5,
+              "units": -5
+            }
+          },
+          {
+            "key": {
+              "customers_region": "north",
+              "orders_status": "paid"
+            },
+            "metrics": {
+              "entries": 2,
+              "largest": 1000000,
+              "smallest": 8,
+              "units": 1000008
+            }
+          }
+        ],
+        "matchedRows": 3
+      },
+      "actualJava": {
+        "filteredRows": 1,
+        "groups": [
+          {
+            "metrics": {
+              "largest": -5,
+              "entries": 1,
+              "smallest": -5,
+              "units": -5
+            },
+            "key": {
+              "customers_region": "north",
+              "orders_status": "open"
+            }
+          },
+          {
+            "metrics": {
+              "largest": 1000000,
+              "entries": 2,
+              "smallest": 8,
+              "units": 1000008
+            },
+            "key": {
+              "customers_region": "north",
+              "orders_status": "paid"
+            }
+          }
+        ],
+        "matchedRows": 3,
+        "errors": [
+          {
+            "problem": {
+              "code": "ambiguous-reference",
+              "field": "order_id",
+              "value": "o-a",
+              "entity": "lines"
+            },
+            "rootKey": "l-0"
+          },
+          {
+            "problem": {
+              "code": "ambiguous-reference",
+              "field": "customer_id",
+              "value": "c-b",
+              "entity": "orders"
+            },
+            "rootKey": "l-1"
+          },
+          {
+            "problem": {
+              "code": "ambiguous-reference",
+              "field": "order_id",
+              "value": "o-a",
+              "entity": "lines"
+            },
+            "rootKey": "l-3"
+          },
+          {
+            "problem": {
+              "code": "ambiguous-reference",
+              "field": "customer_id",
+              "value": "c-b",
+              "entity": "orders"
+            },
+            "rootKey": "l-7"
+          }
+        ]
+      }
+    },
+    {
+      "input": {
+        "problem": {
+          "customers": [
+            {
+              "customer_id": "c-a",
+              "region": "north"
+            },
+            {
+              "customer_id": "c-b",
+              "region": "west"
+            },
+            {
+              "customer_id": "c-c",
+              "region": "north"
+            }
+          ],
+          "orders": [
+            {
+              "order_id": "o-a",
+              "customer_id": "c-a",
+              "status": "open"
+            },
+            {
+              "order_id": "o-b",
+              "customer_id": "c-b",
+              "status": "paid"
+            },
+            {
+              "order_id": "o-c",
+              "customer_id": "c-c",
+              "status": "open"
+            },
+            {
+              "order_id": "o-d",
+              "customer_id": "c-a",
+              "status": "paid"
+            }
+          ],
+          "lines": [
+            {
+              "line_id": "l-0",
+              "order_id": "o-a",
+              "quantity": 50
+            },
+            {
+              "line_id": "l-1",
+              "order_id": "o-b",
+              "quantity": 10
+            },
+            {
+              "line_id": "l-2",
+              "order_id": "o-c",
+              "quantity": -5
+            },
+            {
+              "line_id": "l-3",
+              "order_id": "o-a",
+              "quantity": 34
+            },
+            {
+              "line_id": "l-4",
+              "order_id": "o-d",
+              "quantity": 8
+            },
+            {
+              "line_id": "l-5",
+              "order_id": "o-c",
+              "quantity": -11
+            },
+            {
+              "line_id": "l-6",
+              "order_id": "o-d",
+              "quantity": 1000000
+            },
+            {
+              "line_id": "l-7",
+              "order_id": "o-b",
+              "quantity": 9
+            },
+            {
+              "line_id": "l-1",
+              "order_id": "o-b",
+              "quantity": 10
+            }
+          ]
+        }
+      },
+      "independentlyAuthoredSqlExpected": {
+        "groups": [
+          {
+            "key": {
+              "customers_region": "north",
+              "orders_status": "open"
+            },
+            "metrics": {
+              "units": 79,
+              "entries": 3,
+              "smallest": -5,
+              "largest": 50
+            }
+          },
+          {
+            "key": {
+              "customers_region": "north",
+              "orders_status": "paid"
+            },
+            "metrics": {
+              "units": 1000008,
+              "entries": 2,
+              "smallest": 8,
+              "largest": 1000000
+            }
+          },
+          {
+            "key": {
+              "customers_region": "west",
+              "orders_status": "paid"
+            },
+            "metrics": {
+              "units": 9,
+              "entries": 1,
+              "smallest": 9,
+              "largest": 9
+            }
+          }
+        ],
+        "errors": [
+          {
+            "rootKey": "l-1",
+            "problem": {
+              "code": "duplicate-root-key",
+              "entity": "lines",
+              "field": "line_id",
+              "value": "l-1"
+            }
+          },
+          {
+            "rootKey": "l-1",
+            "problem": {
+              "code": "duplicate-root-key",
+              "entity": "lines",
+              "field": "line_id",
+              "value": "l-1"
+            }
+          }
+        ],
+        "matchedRows": 6,
+        "filteredRows": 1
+      },
+      "actualPython": {
+        "errors": [
+          {
+            "problem": {
+              "code": "duplicate-root-key",
+              "entity": "lines",
+              "field": "line_id",
+              "value": "l-1"
+            },
+            "rootKey": "l-1"
+          },
+          {
+            "problem": {
+              "code": "duplicate-root-key",
+              "entity": "lines",
+              "field": "line_id",
+              "value": "l-1"
+            },
+            "rootKey": "l-1"
+          }
+        ],
+        "filteredRows": 1,
+        "groups": [
+          {
+            "key": {
+              "customers_region": "north",
+              "orders_status": "open"
+            },
+            "metrics": {
+              "entries": 3,
+              "largest": 50,
+              "smallest": -5,
+              "units": 79
+            }
+          },
+          {
+            "key": {
+              "customers_region": "north",
+              "orders_status": "paid"
+            },
+            "metrics": {
+              "entries": 2,
+              "largest": 1000000,
+              "smallest": 8,
+              "units": 1000008
+            }
+          },
+          {
+            "key": {
+              "customers_region": "west",
+              "orders_status": "paid"
+            },
+            "metrics": {
+              "entries": 1,
+              "largest": 9,
+              "smallest": 9,
+              "units": 9
+            }
+          }
+        ],
+        "matchedRows": 6
+      },
+      "actualJava": {
+        "filteredRows": 1,
+        "groups": [
+          {
+            "metrics": {
+              "largest": 50,
+              "entries": 3,
+              "smallest": -5,
+              "units": 79
+            },
+            "key": {
+              "customers_region": "north",
+              "orders_status": "open"
+            }
+          },
+          {
+            "metrics": {
+              "largest": 1000000,
+              "entries": 2,
+              "smallest": 8,
+              "units": 1000008
+            },
+            "key": {
+              "customers_region": "north",
+              "orders_status": "paid"
+            }
+          },
+          {
+            "metrics": {
+              "largest": 9,
+              "entries": 1,
+              "smallest": 9,
+              "units": 9
+            },
+            "key": {
+              "customers_region": "west",
+              "orders_status": "paid"
+            }
+          }
+        ],
+        "matchedRows": 6,
+        "errors": [
+          {
+            "problem": {
+              "code": "duplicate-root-key",
+              "field": "line_id",
+              "value": "l-1",
+              "entity": "lines"
+            },
+            "rootKey": "l-1"
+          },
+          {
+            "problem": {
+              "code": "duplicate-root-key",
+              "field": "line_id",
+              "value": "l-1",
+              "entity": "lines"
+            },
+            "rootKey": "l-1"
+          }
+        ]
+      }
+    },
+    {
+      "input": {
+        "problem": {
+          "customers": [
+            {
+              "customer_id": "c-a",
+              "region": "north"
+            },
+            {
+              "customer_id": "c-b",
+              "region": "west"
+            },
+            {
+              "customer_id": "c-c",
+              "region": "north"
+            }
+          ],
+          "orders": [
+            {
+              "order_id": "o-a",
+              "customer_id": "c-a",
+              "status": "open"
+            },
+            {
+              "order_id": "o-b",
+              "customer_id": "c-b",
+              "status": "paid"
+            },
+            {
+              "order_id": "o-c",
+              "customer_id": "c-c",
+              "status": "open"
+            },
+            {
+              "order_id": "o-d",
+              "customer_id": "c-a",
+              "status": "paid"
+            }
+          ],
+          "lines": []
+        }
+      },
+      "independentlyAuthoredSqlExpected": {
+        "groups": [],
+        "errors": [],
+        "matchedRows": 0,
+        "filteredRows": 0
+      },
+      "actualPython": {
+        "errors": [],
+        "filteredRows": 0,
+        "groups": [],
+        "matchedRows": 0
+      },
+      "actualJava": {
+        "filteredRows": 0,
+        "groups": [],
+        "matchedRows": 0,
+        "errors": []
+      }
+    },
+    {
+      "input": {
+        "problem": {
+          "customers": [
+            {
+              "customer_id": "c-c",
+              "region": "north"
+            },
+            {
+              "customer_id": "c-b",
+              "region": "west"
+            },
+            {
+              "customer_id": "c-a",
+              "region": "north"
+            }
+          ],
+          "orders": [
+            {
+              "order_id": "o-d",
+              "customer_id": "c-a",
+              "status": "paid"
+            },
+            {
+              "order_id": "o-c",
+              "customer_id": "c-c",
+              "status": "open"
+            },
+            {
+              "order_id": "o-b",
+              "customer_id": "c-b",
+              "status": "paid"
+            },
+            {
+              "order_id": "o-a",
+              "customer_id": "c-a",
+              "status": "open"
+            }
+          ],
+          "lines": [
+            {
+              "line_id": "l-7",
+              "order_id": "o-b",
+              "quantity": 9
+            },
+            {
+              "line_id": "l-6",
+              "order_id": "o-d",
+              "quantity": 1000000
+            },
+            {
+              "line_id": "l-5",
+              "order_id": "o-c",
+              "quantity": -11
+            },
+            {
+              "line_id": "l-4",
+              "order_id": "o-d",
+              "quantity": 8
+            },
+            {
+              "line_id": "l-3",
+              "order_id": "o-a",
+              "quantity": 34
+            },
+            {
+              "line_id": "l-2",
+              "order_id": "o-c",
+              "quantity": -5
+            },
+            {
+              "line_id": "l-1",
+              "order_id": "o-b",
+              "quantity": 10
+            },
+            {
+              "line_id": "l-0",
+              "order_id": "o-a",
+              "quantity": 50
+            }
+          ]
+        }
+      },
+      "independentlyAuthoredSqlExpected": {
+        "groups": [
+          {
+            "key": {
+              "customers_region": "west",
+              "orders_status": "paid"
+            },
+            "metrics": {
+              "units": 19,
+              "entries": 2,
+              "smallest": 9,
+              "largest": 10
+            }
+          },
+          {
+            "key": {
+              "customers_region": "north",
+              "orders_status": "paid"
+            },
+            "metrics": {
+              "units": 1000008,
+              "entries": 2,
+              "smallest": 8,
+              "largest": 1000000
+            }
+          },
+          {
+            "key": {
+              "customers_region": "north",
+              "orders_status": "open"
+            },
+            "metrics": {
+              "units": 79,
+              "entries": 3,
+              "smallest": -5,
+              "largest": 50
+            }
+          }
+        ],
+        "errors": [],
+        "matchedRows": 7,
+        "filteredRows": 1
+      },
+      "actualPython": {
+        "errors": [],
+        "filteredRows": 1,
+        "groups": [
+          {
+            "key": {
+              "customers_region": "west",
+              "orders_status": "paid"
+            },
+            "metrics": {
+              "entries": 2,
+              "largest": 10,
+              "smallest": 9,
+              "units": 19
+            }
+          },
+          {
+            "key": {
+              "customers_region": "north",
+              "orders_status": "paid"
+            },
+            "metrics": {
+              "entries": 2,
+              "largest": 1000000,
+              "smallest": 8,
+              "units": 1000008
+            }
+          },
+          {
+            "key": {
+              "customers_region": "north",
+              "orders_status": "open"
+            },
+            "metrics": {
+              "entries": 3,
+              "largest": 50,
+              "smallest": -5,
+              "units": 79
+            }
+          }
+        ],
+        "matchedRows": 7
+      },
+      "actualJava": {
+        "filteredRows": 1,
+        "groups": [
+          {
+            "metrics": {
+              "largest": 10,
+              "entries": 2,
+              "smallest": 9,
+              "units": 19
+            },
+            "key": {
+              "customers_region": "west",
+              "orders_status": "paid"
+            }
+          },
+          {
+            "metrics": {
+              "largest": 1000000,
+              "entries": 2,
+              "smallest": 8,
+              "units": 1000008
+            },
+            "key": {
+              "customers_region": "north",
+              "orders_status": "paid"
+            }
+          },
+          {
+            "metrics": {
+              "largest": 50,
+              "entries": 3,
+              "smallest": -5,
+              "units": 79
+            },
+            "key": {
+              "customers_region": "north",
+              "orders_status": "open"
+            }
+          }
+        ],
+        "matchedRows": 7,
+        "errors": []
+      }
+    }
+  ],
+  "actualGeneratedFiles": [
+    {
+      "path": "source_program.py",
+      "sha256": "acc896d3a3f542f48bed5b4c0a404aa391f9435a7f09c6a59cc9151977af5eef",
+      "language": "python"
+    },
+    {
+      "path": "SourceProgram896ae4dad6fd.java",
+      "sha256": "56e0c97fef83f550ebd0dc1cb99e54bd8af7e26e191b71f5a5f3b0afb789a8d0",
+      "language": "java"
+    },
+    {
+      "path": "source_program.js",
+      "sha256": "529a7ed1e1cb10c6a3c68ce1545200a2e92f61fc31a8267a235a9b588bb993af",
+      "language": "javascript"
+    },
+    {
+      "path": "relational-contract.json",
+      "sha256": "351cacd7a72915a1304e7de752ddc805e07796be752c22bc3cf638c8918f8ecd",
+      "language": "json"
+    }
+  ],
+  "externalEffectsAuthorized": false
+}

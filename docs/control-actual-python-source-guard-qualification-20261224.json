@@ -1,0 +1,507 @@
+{
+  "schema": "asterion.control.actual-python-source-guard-qualification/1",
+  "originalSourcePath": "asterion_remote/native_phone_rpc.py",
+  "originalSourceSha256": "d0d412c3711137770cc29a4b2e1353c09adb2e6322d9807bd1ed0e55a6349b26",
+  "originalSourceSpan": "def screen_detail_path(left: int, top: int, width: int, height: int) -> str:\n    fields=(left,top,width,height)\n    if (any(type(v) is not int or not 0<=v<=8192 for v in fields) or\n        not 0<width*height<=131072 or left+width>8192 or top+height>8192):\n        raise HTTPException(422,detail={\"state\":\"invalid_native_pixel_bounds\",\"dispatched\":False})\n    return f\"/screen/detail/{left}/{top}/{width}/{height}\"",
+  "actualSourceFileCount": 69,
+  "actualNativeLinkage": "linked",
+  "actualManifestSources": 69,
+  "actuallyReachedSourceUnits": 1,
+  "actualNativeProgramDigest": "f28c324233469f5300b633a91c0732b10edd29c0fd091d7af576278c18de46a8",
+  "ambientPythonExecutedByNativeInference": false,
+  "actualIndependentHostCases": 23,
+  "cases": [
+    {
+      "input": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "actualHostOutcome": {
+        "state": "completed",
+        "result": "/screen/detail/0/0/1/1"
+      },
+      "nativeOutcome": {
+        "state": "completed",
+        "result": "/screen/detail/0/0/1/1",
+        "blocker": null
+      }
+    },
+    {
+      "input": [
+        3,
+        17,
+        200,
+        100
+      ],
+      "actualHostOutcome": {
+        "state": "completed",
+        "result": "/screen/detail/3/17/200/100"
+      },
+      "nativeOutcome": {
+        "state": "completed",
+        "result": "/screen/detail/3/17/200/100",
+        "blocker": null
+      }
+    },
+    {
+      "input": [
+        8000,
+        7900,
+        192,
+        292
+      ],
+      "actualHostOutcome": {
+        "state": "completed",
+        "result": "/screen/detail/8000/7900/192/292"
+      },
+      "nativeOutcome": {
+        "state": "completed",
+        "result": "/screen/detail/8000/7900/192/292",
+        "blocker": null
+      }
+    },
+    {
+      "input": [
+        0,
+        0,
+        256,
+        512
+      ],
+      "actualHostOutcome": {
+        "state": "completed",
+        "result": "/screen/detail/0/0/256/512"
+      },
+      "nativeOutcome": {
+        "state": "completed",
+        "result": "/screen/detail/0/0/256/512",
+        "blocker": null
+      }
+    },
+    {
+      "input": [
+        8191,
+        8191,
+        1,
+        1
+      ],
+      "actualHostOutcome": {
+        "state": "completed",
+        "result": "/screen/detail/8191/8191/1/1"
+      },
+      "nativeOutcome": {
+        "state": "completed",
+        "result": "/screen/detail/8191/8191/1/1",
+        "blocker": null
+      }
+    },
+    {
+      "input": [
+        8192,
+        0,
+        1,
+        1
+      ],
+      "actualHostOutcome": {
+        "state": "source-declared-exception",
+        "status": 422,
+        "detail": {
+          "state": "invalid_native_pixel_bounds",
+          "dispatched": false
+        }
+      },
+      "nativeOutcome": {
+        "state": "blocked",
+        "result": null,
+        "blocker": {
+          "detail": "E_PREDICATE: PYTHON_DECLARED_RAISE:{\"ambientConstructorExecuted\":false,\"arguments\":[422],\"constructor\":\"HTTPException\",\"keywords\":{\"detail\":{\"dispatched\":false,\"state\":\"invalid_native_pixel_bounds\"}},\"sourceDeclaredExceptionalExit\":true}",
+          "kind": "program"
+        }
+      }
+    },
+    {
+      "input": [
+        -1,
+        0,
+        1,
+        1
+      ],
+      "actualHostOutcome": {
+        "state": "source-declared-exception",
+        "status": 422,
+        "detail": {
+          "state": "invalid_native_pixel_bounds",
+          "dispatched": false
+        }
+      },
+      "nativeOutcome": {
+        "state": "blocked",
+        "result": null,
+        "blocker": {
+          "detail": "E_PREDICATE: PYTHON_DECLARED_RAISE:{\"ambientConstructorExecuted\":false,\"arguments\":[422],\"constructor\":\"HTTPException\",\"keywords\":{\"detail\":{\"dispatched\":false,\"state\":\"invalid_native_pixel_bounds\"}},\"sourceDeclaredExceptionalExit\":true}",
+          "kind": "program"
+        }
+      }
+    },
+    {
+      "input": [
+        0,
+        -1,
+        1,
+        1
+      ],
+      "actualHostOutcome": {
+        "state": "source-declared-exception",
+        "status": 422,
+        "detail": {
+          "state": "invalid_native_pixel_bounds",
+          "dispatched": false
+        }
+      },
+      "nativeOutcome": {
+        "state": "blocked",
+        "result": null,
+        "blocker": {
+          "detail": "E_PREDICATE: PYTHON_DECLARED_RAISE:{\"ambientConstructorExecuted\":false,\"arguments\":[422],\"constructor\":\"HTTPException\",\"keywords\":{\"detail\":{\"dispatched\":false,\"state\":\"invalid_native_pixel_bounds\"}},\"sourceDeclaredExceptionalExit\":true}",
+          "kind": "program"
+        }
+      }
+    },
+    {
+      "input": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "actualHostOutcome": {
+        "state": "source-declared-exception",
+        "status": 422,
+        "detail": {
+          "state": "invalid_native_pixel_bounds",
+          "dispatched": false
+        }
+      },
+      "nativeOutcome": {
+        "state": "blocked",
+        "result": null,
+        "blocker": {
+          "detail": "E_PREDICATE: PYTHON_DECLARED_RAISE:{\"ambientConstructorExecuted\":false,\"arguments\":[422],\"constructor\":\"HTTPException\",\"keywords\":{\"detail\":{\"dispatched\":false,\"state\":\"invalid_native_pixel_bounds\"}},\"sourceDeclaredExceptionalExit\":true}",
+          "kind": "program"
+        }
+      }
+    },
+    {
+      "input": [
+        0,
+        0,
+        1,
+        0
+      ],
+      "actualHostOutcome": {
+        "state": "source-declared-exception",
+        "status": 422,
+        "detail": {
+          "state": "invalid_native_pixel_bounds",
+          "dispatched": false
+        }
+      },
+      "nativeOutcome": {
+        "state": "blocked",
+        "result": null,
+        "blocker": {
+          "detail": "E_PREDICATE: PYTHON_DECLARED_RAISE:{\"ambientConstructorExecuted\":false,\"arguments\":[422],\"constructor\":\"HTTPException\",\"keywords\":{\"detail\":{\"dispatched\":false,\"state\":\"invalid_native_pixel_bounds\"}},\"sourceDeclaredExceptionalExit\":true}",
+          "kind": "program"
+        }
+      }
+    },
+    {
+      "input": [
+        0,
+        0,
+        257,
+        512
+      ],
+      "actualHostOutcome": {
+        "state": "source-declared-exception",
+        "status": 422,
+        "detail": {
+          "state": "invalid_native_pixel_bounds",
+          "dispatched": false
+        }
+      },
+      "nativeOutcome": {
+        "state": "blocked",
+        "result": null,
+        "blocker": {
+          "detail": "E_PREDICATE: PYTHON_DECLARED_RAISE:{\"ambientConstructorExecuted\":false,\"arguments\":[422],\"constructor\":\"HTTPException\",\"keywords\":{\"detail\":{\"dispatched\":false,\"state\":\"invalid_native_pixel_bounds\"}},\"sourceDeclaredExceptionalExit\":true}",
+          "kind": "program"
+        }
+      }
+    },
+    {
+      "input": [
+        0,
+        0,
+        8193,
+        1
+      ],
+      "actualHostOutcome": {
+        "state": "source-declared-exception",
+        "status": 422,
+        "detail": {
+          "state": "invalid_native_pixel_bounds",
+          "dispatched": false
+        }
+      },
+      "nativeOutcome": {
+        "state": "blocked",
+        "result": null,
+        "blocker": {
+          "detail": "E_PREDICATE: PYTHON_DECLARED_RAISE:{\"ambientConstructorExecuted\":false,\"arguments\":[422],\"constructor\":\"HTTPException\",\"keywords\":{\"detail\":{\"dispatched\":false,\"state\":\"invalid_native_pixel_bounds\"}},\"sourceDeclaredExceptionalExit\":true}",
+          "kind": "program"
+        }
+      }
+    },
+    {
+      "input": [
+        0,
+        0,
+        -1,
+        1
+      ],
+      "actualHostOutcome": {
+        "state": "source-declared-exception",
+        "status": 422,
+        "detail": {
+          "state": "invalid_native_pixel_bounds",
+          "dispatched": false
+        }
+      },
+      "nativeOutcome": {
+        "state": "blocked",
+        "result": null,
+        "blocker": {
+          "detail": "E_PREDICATE: PYTHON_DECLARED_RAISE:{\"ambientConstructorExecuted\":false,\"arguments\":[422],\"constructor\":\"HTTPException\",\"keywords\":{\"detail\":{\"dispatched\":false,\"state\":\"invalid_native_pixel_bounds\"}},\"sourceDeclaredExceptionalExit\":true}",
+          "kind": "program"
+        }
+      }
+    },
+    {
+      "input": [
+        1,
+        1,
+        8192,
+        1
+      ],
+      "actualHostOutcome": {
+        "state": "source-declared-exception",
+        "status": 422,
+        "detail": {
+          "state": "invalid_native_pixel_bounds",
+          "dispatched": false
+        }
+      },
+      "nativeOutcome": {
+        "state": "blocked",
+        "result": null,
+        "blocker": {
+          "detail": "E_PREDICATE: PYTHON_DECLARED_RAISE:{\"ambientConstructorExecuted\":false,\"arguments\":[422],\"constructor\":\"HTTPException\",\"keywords\":{\"detail\":{\"dispatched\":false,\"state\":\"invalid_native_pixel_bounds\"}},\"sourceDeclaredExceptionalExit\":true}",
+          "kind": "program"
+        }
+      }
+    },
+    {
+      "input": [
+        1,
+        1,
+        1,
+        8192
+      ],
+      "actualHostOutcome": {
+        "state": "source-declared-exception",
+        "status": 422,
+        "detail": {
+          "state": "invalid_native_pixel_bounds",
+          "dispatched": false
+        }
+      },
+      "nativeOutcome": {
+        "state": "blocked",
+        "result": null,
+        "blocker": {
+          "detail": "E_PREDICATE: PYTHON_DECLARED_RAISE:{\"ambientConstructorExecuted\":false,\"arguments\":[422],\"constructor\":\"HTTPException\",\"keywords\":{\"detail\":{\"dispatched\":false,\"state\":\"invalid_native_pixel_bounds\"}},\"sourceDeclaredExceptionalExit\":true}",
+          "kind": "program"
+        }
+      }
+    },
+    {
+      "input": [
+        true,
+        0,
+        1,
+        1
+      ],
+      "actualHostOutcome": {
+        "state": "source-declared-exception",
+        "status": 422,
+        "detail": {
+          "state": "invalid_native_pixel_bounds",
+          "dispatched": false
+        }
+      },
+      "nativeOutcome": {
+        "state": "blocked",
+        "result": null,
+        "blocker": {
+          "detail": "E_PREDICATE: PYTHON_DECLARED_RAISE:{\"ambientConstructorExecuted\":false,\"arguments\":[422],\"constructor\":\"HTTPException\",\"keywords\":{\"detail\":{\"dispatched\":false,\"state\":\"invalid_native_pixel_bounds\"}},\"sourceDeclaredExceptionalExit\":true}",
+          "kind": "program"
+        }
+      }
+    },
+    {
+      "input": [
+        0,
+        0,
+        1.0,
+        1
+      ],
+      "actualHostOutcome": {
+        "state": "source-declared-exception",
+        "status": 422,
+        "detail": {
+          "state": "invalid_native_pixel_bounds",
+          "dispatched": false
+        }
+      },
+      "nativeOutcome": {
+        "state": "blocked",
+        "result": null,
+        "blocker": {
+          "detail": "E_PREDICATE: PYTHON_DECLARED_RAISE:{\"ambientConstructorExecuted\":false,\"arguments\":[422],\"constructor\":\"HTTPException\",\"keywords\":{\"detail\":{\"dispatched\":false,\"state\":\"invalid_native_pixel_bounds\"}},\"sourceDeclaredExceptionalExit\":true}",
+          "kind": "program"
+        }
+      }
+    },
+    {
+      "input": [
+        0,
+        0,
+        1,
+        false
+      ],
+      "actualHostOutcome": {
+        "state": "source-declared-exception",
+        "status": 422,
+        "detail": {
+          "state": "invalid_native_pixel_bounds",
+          "dispatched": false
+        }
+      },
+      "nativeOutcome": {
+        "state": "blocked",
+        "result": null,
+        "blocker": {
+          "detail": "E_PREDICATE: PYTHON_DECLARED_RAISE:{\"ambientConstructorExecuted\":false,\"arguments\":[422],\"constructor\":\"HTTPException\",\"keywords\":{\"detail\":{\"dispatched\":false,\"state\":\"invalid_native_pixel_bounds\"}},\"sourceDeclaredExceptionalExit\":true}",
+          "kind": "program"
+        }
+      }
+    },
+    {
+      "input": [
+        0,
+        0,
+        100,
+        100
+      ],
+      "actualHostOutcome": {
+        "state": "completed",
+        "result": "/screen/detail/0/0/100/100"
+      },
+      "nativeOutcome": {
+        "state": "completed",
+        "result": "/screen/detail/0/0/100/100",
+        "blocker": null
+      }
+    },
+    {
+      "input": [
+        100,
+        200,
+        300,
+        400
+      ],
+      "actualHostOutcome": {
+        "state": "completed",
+        "result": "/screen/detail/100/200/300/400"
+      },
+      "nativeOutcome": {
+        "state": "completed",
+        "result": "/screen/detail/100/200/300/400",
+        "blocker": null
+      }
+    },
+    {
+      "input": [
+        0,
+        0,
+        512,
+        256
+      ],
+      "actualHostOutcome": {
+        "state": "completed",
+        "result": "/screen/detail/0/0/512/256"
+      },
+      "nativeOutcome": {
+        "state": "completed",
+        "result": "/screen/detail/0/0/512/256",
+        "blocker": null
+      }
+    },
+    {
+      "input": [
+        8180,
+        8188,
+        12,
+        4
+      ],
+      "actualHostOutcome": {
+        "state": "completed",
+        "result": "/screen/detail/8180/8188/12/4"
+      },
+      "nativeOutcome": {
+        "state": "completed",
+        "result": "/screen/detail/8180/8188/12/4",
+        "blocker": null
+      }
+    },
+    {
+      "input": [
+        -9223372036854775808,
+        0,
+        1,
+        1
+      ],
+      "actualHostOutcome": {
+        "state": "source-declared-exception",
+        "status": 422,
+        "detail": {
+          "state": "invalid_native_pixel_bounds",
+          "dispatched": false
+        }
+      },
+      "nativeOutcome": {
+        "state": "blocked",
+        "result": null,
+        "blocker": {
+          "detail": "E_PREDICATE: PYTHON_DECLARED_RAISE:{\"ambientConstructorExecuted\":false,\"arguments\":[422],\"constructor\":\"HTTPException\",\"keywords\":{\"detail\":{\"dispatched\":false,\"state\":\"invalid_native_pixel_bounds\"}},\"sourceDeclaredExceptionalExit\":true}",
+          "kind": "program"
+        }
+      }
+    }
+  ],
+  "ordinarySourceNotModified": true,
+  "actualHostFastAPIExceptionConstructorOnlyInIndependentVerification": true,
+  "qualification": "Exact original source guards, finite generator, type identity, formatted path, and source-declared exceptional exit. No claim unrestricted Python execution or faithful exception re-emission."
+}

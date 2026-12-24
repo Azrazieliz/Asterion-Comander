@@ -24,10 +24,14 @@ fn unit_candidates(unit:&Value)->(Vec<Value>,usize){
    let mut entry=match lang{
     "kotlin" if symbol["kotlinTopLevel"]==true&&kotlin_signature["topLevel"]==true&&kotlin_signature["parameterTypes"].is_array()=>json!({"language":lang,"path":path,"symbol":name,"parameterTypes":kotlin_signature["parameterTypes"]}),
     "java" if symbol["javaValueSignature"]["parameterTypes"].is_array()&&symbol["javaOwner"].is_string()=>{role.extend(words(symbol["javaOwner"].as_str().unwrap()));json!({"language":lang,"path":path,"type":symbol["javaOwner"],"symbol":name,"parameterTypes":symbol["javaValueSignature"]["parameterTypes"]})},
+    "python" if symbol["pythonValueSignature"]["inputProjection"].is_object()&&symbol["parent"].is_null()=>{
+      let Some(module)=unit["module"].as_str().map(str::to_owned).or_else(||repository::implicit_python_module(path))else{unsupported+=1;continue;};
+      role.extend(words(&module));json!({"language":lang,"path":path,"module":module,"symbol":name,"moduleIdentityEvidence":if unit["module"].is_string(){"explicit source manifest"}else{"canonical repository-relative Python path"}})
+    },
     _=>{unsupported+=1;continue}
    };
    entry["discoveredSourceRoleTokens"]=json!(role);
-   let declaration=if lang=="java"{Some(&symbol["javaValueSignature"])}else if lang=="kotlin"{Some(kotlin_signature)}else{None};
+   let declaration=if lang=="java"{Some(&symbol["javaValueSignature"])}else if lang=="kotlin"{Some(kotlin_signature)}else if lang=="python"{Some(&symbol["pythonValueSignature"])}else{None};
    out.push(json!({"entry":entry,"originalSourceSha256":unit["sourceSha256"],"sourceDeclaration":symbol["id"],"sourceSpan":[symbol["byte_start"],symbol["byte_end"]],"declarationTypeQualification":if lang=="kotlin"&&symbol["kotlinValueSignature"].is_null(){"requires-original-record-linkage"}else{"native-value-signature"},"declaredValueSignature":declaration}));
   }
  (out,unsupported)
@@ -55,7 +59,13 @@ fn compact_start(s:&mut Value,q:&Value,c:&AtomicBool)->Result<(),String>{
   repository::validate_completed_index(&q["snapshot"],index,c)?;
   let impact=super::repository_investigation::impact(index,q["probeObjective"].as_str().unwrap_or(""),c)?;
   let priorities=impact["rankedSourceSlice"].as_array().into_iter().flatten().filter_map(|r|Some((r["path"].as_str()?.to_owned(),r["priority"].as_u64()?))).collect::<BTreeMap<_,_>>();
-  for (unit,pin) in index["units"].as_array().ok_or("E_REVISION: completed source units")?.iter().zip(&manifest){retain_unit(s,unit,pin)?;scanned+=1;}
+  let indexed_units=index["units"].as_array().ok_or("E_REVISION: completed source units")?;
+  if indexed_units.iter().any(|u|u["status"]=="indexed"&&u["language"]=="python"&&u["file"]["pythonValueProfile"]!=1){
+   // Earlier completed indexes predate declaration projections. Exact source
+   // identity and call-impact ranking remain usable, but rescan original bytes
+   // rather than claim Python declarations from an old structural profile.
+   s["declarationProfileMigrationRequired"]=json!(true);
+  }else{for (unit,pin) in indexed_units.iter().zip(&manifest){retain_unit(s,unit,pin)?;scanned+=1;}}
   s["sourceImpactInvestigation"]=json!({"snapshotDigest":impact["originalSnapshotDigest"],"rankedPriorities":priorities,"impactedSourceFiles":impact["impactedSourceFiles"],"ambiguousRelevantLinks":impact["ambiguousRelevantLinks"],"runtimeBindingEstablished":false});
  }else if !child.is_null(){
   let st=&child["state"];
@@ -118,7 +128,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
     let source=ordered[path]["source"].as_str().unwrap();
     // Discovery only needs typed function declarations. Non-JVM source
     // remains in the exact original manifest for later linkage.
-    if !matches!(language,"java"|"kotlin"){
+    if !matches!(language,"java"|"kotlin"|"python"){
      s["unresolvedSourceUnits"].as_array_mut().unwrap().push(json!({"path":path,"status":"outside-native-declaration-discovery-profile"}));
     }else{
      let current=resident_bytes(q)?.saturating_mul(2).saturating_add(resident_bytes(&s)?.saturating_mul(2));
@@ -158,7 +168,15 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
     // Java's original named primitive/String parameter projection is
     // determined by the exact declaration. Reject impossible condition
     // bindings before parsing a potentially large linked repository.
-    if entry["language"]=="java"{
+    if entry["language"]=="python"{
+     let signature=&record["declaredValueSignature"];let projection=&signature["inputProjection"];
+     if super::source_projection::validate(projection).is_ok(){
+      let mut contracts=repository_probe_objective::derive(objective,entry,projection)?;
+      if let Some(shape)=signature["returnProjection"].get("shape"){contracts.retain(|rule|repository_probe_objective::expected_matches_shape(rule,shape));}
+      let original_bound_count=bounds.len();bounds.retain(|bound|contracts.iter().any(|r|r["contract"]["sourceSpan"]==bound["sourceSpan"]));
+      assessed["declarationTypedScopeRejected"]=json!(original_bound_count.saturating_sub(bounds.len()));
+     }
+    }else if entry["language"]=="java"{
      let signature=&record["declaredValueSignature"];
      if let Ok(p)=super::source_projection::java(signature){
       let mut contracts=repository_probe_objective::derive(objective,entry,&p)?;

@@ -517,6 +517,12 @@ public final class ControlCognitivePresentation {
             if(verified)for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i),c=coverage.optJSONObject(i);verified&=row!=null&&c!=null&&operands.optString(i).equals(row.optString("sourceRoot"))&&c.optString("sourceRoot").equals(row.optString("sourceRoot"));}
             if(verified&&"answered".equals(result.opt("state"))&&result.opt("answer") instanceof String text&&!text.isBlank())return new Reply(inertAnswer(text),"completed");
             message="The exact research source comparison could not be verified.";
+        }else if("native-computation-skill-executed".equals(status)||"native-computation-skill-blocked".equals(status)){
+            JSONObject meaning=result.optJSONObject("meaning"),execution=answers==null?null:answers.optJSONObject("execution"),grounding=result.optJSONObject("grounding");boolean complete="native-computation-skill-executed".equals(status);
+            if(meaning!=null&&execution!=null&&grounding!=null&&"run-native-computation-skill".equals(meaning.opt("act"))&&"portable-native-skill-execution/1".equals(meaning.opt("composition"))&&
+                meaning.optString("skillDigest").equals(execution.optString("skillDigest"))&&meaning.optString("skillDigest").equals(answers.optString("skillDigest"))&&Boolean.FALSE.equals(execution.opt("externalEffectsAuthorized"))&&Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))&&Boolean.valueOf(complete).equals(execution.opt("executionEstablished"))&&
+                (!complete||execution.optJSONArray("stageReceipts")!=null&&execution.optJSONObject("results")!=null)&&"answered".equals(result.opt("state"))&&result.opt("answer") instanceof String text&&!text.isBlank())return new Reply(inertAnswer(text),"completed");
+            message="The exact native skill execution receipt could not be verified.";
         }else if("owned-program-executed".equals(status)||"owned-program-execution-unresolved".equals(status)){
             JSONObject meaning=result.optJSONObject("meaning"),receipt=answers==null?null:answers.optJSONObject("nativeExecutionReceipt"),grounding=result.optJSONObject("grounding");
             boolean complete="owned-program-executed".equals(status);

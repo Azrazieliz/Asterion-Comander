@@ -57,6 +57,8 @@ mod program_service;
 mod project_dataflow;
 mod event_project;
 mod transfer_learning;
+mod transfer_portfolio;
+mod relational_report;
 mod interface_revision;
 mod repository_maintenance;
 mod repository_assembly;
@@ -118,6 +120,7 @@ pub(crate) fn probe_event_project(original:&str,root:&str,projects:&Value)->Resu
 pub(crate) fn probe_project_dataflow(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{project_dataflow::probe(original,root,projects)}
 pub(crate) fn probe_conditional_project(original:&str,root:&str,projects:&Value,grammar:&Value)->Result<Option<Value>,String>{conditional_project::probe(original,root,projects,grammar)}
 pub(crate) fn probe_original_construction(original:&str,root:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ if let Some(contract)=relational_report::probe(original,root)?{return Ok(Some(json!({"operation":"cognition.engineering.project.relational-report","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
  if let Some(contract)=mechanism_graph::probe(original,root)?{
   return Ok(Some(json!({"operation":"cognition.engineering.mechanism.compose","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));
  }
@@ -279,6 +282,10 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.project.events" => event_project::construct(request,cancel),
         "cognition.engineering.transfer.learn" => transfer_learning::learn(request,cancel),
         "cognition.engineering.transfer.propose" => transfer_learning::propose(request,cancel),
+        "cognition.engineering.transfer.portfolio.create" => transfer_portfolio::create(request,cancel),
+        "cognition.engineering.transfer.portfolio.observe" => transfer_portfolio::observe(request,cancel),
+        "cognition.engineering.transfer.portfolio.propose" => transfer_portfolio::propose(request,cancel),
+        "cognition.engineering.project.relational-report" => relational_report::construct(request,cancel),
         "cognition.engineering.program.application" => program_application::plan(request,cancel),
         "cognition.engineering.program.service" => program_service::plan(request,cancel),
         "cognition.engineering.interface.invent" => interface_invention::invent(request,cancel),

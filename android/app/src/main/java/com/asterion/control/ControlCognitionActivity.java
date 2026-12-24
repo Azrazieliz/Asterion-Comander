@@ -2921,7 +2921,9 @@ public final class ControlCognitionActivity extends Activity {
         if("asterion.control.native-program-application/1".equals(result.opt("schema"))&&"native-program-android-source-proposed".equals(result.opt("state"))||
             "asterion.control.native-project-dataflow/1".equals(result.opt("schema"))&&"native-source-project-dataflow-proposed".equals(result.opt("state"))||
             "asterion.control.native-program-service/1".equals(result.opt("schema"))&&"native-program-service-source-proposed".equals(result.opt("state"))||
-            "asterion.control.native-event-project/1".equals(result.opt("schema"))&&"native-event-project-source-proposed".equals(result.opt("state"))){
+            "asterion.control.native-event-project/1".equals(result.opt("schema"))&&"native-event-project-source-proposed".equals(result.opt("state"))||
+            "asterion.control.native-relational-report/1".equals(result.opt("schema"))&&"native-relational-report-source-proposed".equals(result.opt("state"))||
+            "asterion.control.portable-native-skill-source/1".equals(result.opt("schema"))&&"native-skill-capsule-source-proposed".equals(result.opt("state"))){
             if(!Boolean.TRUE.equals(result.opt("complete"))||!Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))return null;
             return result.optJSONArray("generatedFiles");
         }

@@ -99,6 +99,14 @@ fn source_name(node: &Value) -> Option<&str> {
 fn module_name(value: &str) -> bool {
     !value.is_empty() && value.split('.').all(|v| identifier(&json!(v)).is_ok())
 }
+/// Canonical repository-relative Python package source identity. Explicit module
+/// identities always win; no heuristic stripping of src/ or guessing import
+/// aliases. A path with a nonidentifier component remains unmapped.
+pub(super) fn implicit_python_module(path:&str)->Option<String>{
+    if !path_ok(path){return None;}let stem=path.strip_suffix(".py").or_else(||path.strip_suffix(".pyw"))?;
+    let mut components=stem.split('/').collect::<Vec<_>>();if components.last()==Some(&"__init__"){components.pop();}
+    let module=components.join(".");module_name(&module).then_some(module)
+}
 pub(super) fn resolve_module(current: &str, path: &str, module: &str, level: u64) -> Result<String, String> {
     if level == 0 {
         return Ok(module.into());
@@ -217,12 +225,12 @@ fn module_bindings(node: &Value, names: &mut Vec<String>) {
         }
     }
 }
-fn admit_unit<'source>(row: &'source Value, native_syntax: &'source OnceCell<Result<Value,String>>, syntax_memory: &'source Cell<u64>) -> Result<(String, Unit<'source>), String> {
+fn admit_unit<'source>(row: &'source Value, implicit_module: Option<String>, native_syntax: &'source OnceCell<Result<Value,String>>, syntax_memory: &'source Cell<u64>) -> Result<(String, Unit<'source>), String> {
     let path = nonempty(row, "path")?;
     if !path_ok(&path) {
         return Err("E_SCOPE: repository source path must be relative and canonical".into());
     }
-    let module = nonempty(row, "module")?;
+    let module = if let Some(module)=implicit_module{module}else{nonempty(row, "module")?};
     if !module_name(&module) {
         return Err("E_TYPE: explicit Python module identity".into());
     }
@@ -686,6 +694,12 @@ impl<'a, 'source> Linker<'a, 'source> {
         if kind(node) == "Constant" {
             return Ok(());
         }
+        if kind(node)=="Raise"{
+            // Deliberate exceptional exit is retained as explicit source
+            // evidence rather than attempting to resolve/run an imported
+            // exception constructor. Only static literal descriptors qualify.
+            super::python_frontend::declared_raise(node)?;return Ok(());
+        }
         if kind(node) == "Lambda" || kind(node) == "FunctionDef" {
             for key in ["defaults", "kw_defaults"] {
                 self.rewrite(&mut node["args"][key], module, locals, depth + 1)?;
@@ -832,7 +846,10 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
         // Mixed-language and unmapped source units retain their exact
         // identity in the repository manifest without entering a Python
         // execution closure. An unmapped dependency must still fail closed.
-        if row.get("module").is_none(){
+        let implicit_module=if request["entry"]["language"]=="python"&&row.get("module").is_none_or(Value::is_null)&&row["language"].as_str().is_none_or(|l|l.eq_ignore_ascii_case("python")){
+            row["path"].as_str().and_then(implicit_python_module)
+        }else{None};
+        if row.get("module").is_none_or(Value::is_null)&&implicit_module.is_none(){
             let path=nonempty(row,"path")?;
             if !path_ok(&path)||!paths.insert(path.clone()){return Err("E_SOURCE: duplicate or invalid original repository path".into());}
             let source=required(row,"source")?.as_str().ok_or("E_TYPE: exact repository source bytes")?;
@@ -841,7 +858,7 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
             identity_only.insert(path.clone(),json!({"path":path,"sourceSha256":sha,"module":Value::Null}));
             continue;
         }
-        let (module, unit) = admit_unit(row,parsed,&syntax_memory)?;
+        let (module, unit) = admit_unit(row,implicit_module,parsed,&syntax_memory)?;
         if !paths.insert(unit.path.clone()) || units.insert(module, unit).is_some() {
             return Err("E_SOURCE: duplicate original repository unit identity".into());
         }
