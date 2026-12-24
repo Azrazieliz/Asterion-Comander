@@ -1,0 +1,642 @@
+{
+  "scope": "Ordinary native source-only dialogue, without manually supplied event frames or clarification. Six turns, actual built host CLI.",
+  "cases": [
+    {
+      "utterance": "Mira delivered a radio to Leon in Paris.",
+      "answer": "Understood. Mira delivered a radio to Leon in Paris.",
+      "observedSupported": true,
+      "meaning": {
+        "act": "assert",
+        "atoms": [
+          {
+            "arguments": [
+              "event:d8373604d82472fdeacf80b775e3fb0dedcde1bab395a003d03dc4d88c4e55a5",
+              "deliver"
+            ],
+            "negative": false,
+            "predicate": "event_relation"
+          },
+          {
+            "arguments": [
+              "event:d8373604d82472fdeacf80b775e3fb0dedcde1bab395a003d03dc4d88c4e55a5",
+              "past"
+            ],
+            "negative": false,
+            "predicate": "event_grammatical_tense"
+          },
+          {
+            "arguments": [
+              "event:d8373604d82472fdeacf80b775e3fb0dedcde1bab395a003d03dc4d88c4e55a5",
+              "subject",
+              "mira"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              "event:d8373604d82472fdeacf80b775e3fb0dedcde1bab395a003d03dc4d88c4e55a5",
+              "object",
+              "radio"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              "event:d8373604d82472fdeacf80b775e3fb0dedcde1bab395a003d03dc4d88c4e55a5",
+              "oblique:to",
+              "leon"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              "event:d8373604d82472fdeacf80b775e3fb0dedcde1bab395a003d03dc4d88c4e55a5",
+              "oblique:in",
+              "paris"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              "mira",
+              "radio"
+            ],
+            "negative": false,
+            "predicate": "deliver"
+          }
+        ],
+        "composition": "asterion.control.open-dialogue-frame/1",
+        "openEventFrame": {
+          "event": "event:d8373604d82472fdeacf80b775e3fb0dedcde1bab395a003d03dc4d88c4e55a5",
+          "grammaticalTense": "past",
+          "predicate": "deliver",
+          "roles": [
+            {
+              "grammaticalRelation": "nsubj",
+              "originalSourceText": "Mira",
+              "role": "subject",
+              "sourceCaseTokens": [],
+              "sourceSpan": [
+                0,
+                4
+              ],
+              "value": "mira"
+            },
+            {
+              "grammaticalRelation": "obj",
+              "originalSourceText": "a radio",
+              "role": "object",
+              "sourceCaseTokens": [],
+              "sourceSpan": [
+                15,
+                22
+              ],
+              "value": "radio"
+            },
+            {
+              "grammaticalRelation": "obl",
+              "originalSourceText": "Leon",
+              "role": "oblique:to",
+              "sourceCaseTokens": [
+                5
+              ],
+              "sourceSpan": [
+                26,
+                30
+              ],
+              "value": "leon"
+            },
+            {
+              "grammaticalRelation": "obl",
+              "originalSourceText": "Paris",
+              "role": "oblique:in",
+              "sourceCaseTokens": [
+                7
+              ],
+              "sourceSpan": [
+                34,
+                39
+              ],
+              "value": "paris"
+            }
+          ]
+        },
+        "openOriginalText": "Mira delivered a radio to Leon in Paris.",
+        "openSourceAdmission": {
+          "completeSourceCoverage": true,
+          "externalEffectsAuthorized": false,
+          "independentStructuralWitness": true,
+          "originalUtteranceSource": "utterance:bbb4b73880b3d7256ba8228fe0906f72e5e795d960269ddb2a6b18bd1bc006e6",
+          "ownerStatementAttributed": true,
+          "uniqueInterpretableProposition": true
+        }
+      },
+      "actualResultSha256": "511d38d828f39a239dc724f293c07395de31d476d498ddfeeb92726ef6f559f3"
+    },
+    {
+      "utterance": "To whom did Mira deliver a radio in Paris?",
+      "answer": "Leon.",
+      "observedSupported": true,
+      "meaning": {
+        "act": "query",
+        "atoms": [
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "deliver"
+            ],
+            "negative": false,
+            "predicate": "event_relation"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "past"
+            ],
+            "negative": false,
+            "predicate": "event_grammatical_tense"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "oblique:to",
+              {
+                "var": "answer"
+              }
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "subject",
+              "mira"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "object",
+              "radio"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "oblique:in",
+              "paris"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          }
+        ],
+        "composition": "asterion.control.open-dialogue-frame/1",
+        "openEventFrame": {
+          "event": {
+            "var": "event"
+          },
+          "grammaticalTense": "past",
+          "predicate": "deliver",
+          "roles": [
+            {
+              "grammaticalRelation": "obl",
+              "originalSourceText": "whom",
+              "role": "oblique:to",
+              "sourceCaseTokens": [
+                1
+              ],
+              "sourceSpan": [
+                3,
+                7
+              ],
+              "value": {
+                "var": "answer"
+              }
+            },
+            {
+              "grammaticalRelation": "nsubj",
+              "originalSourceText": "Mira",
+              "role": "subject",
+              "sourceCaseTokens": [],
+              "sourceSpan": [
+                12,
+                16
+              ],
+              "value": "mira"
+            },
+            {
+              "grammaticalRelation": "obj",
+              "originalSourceText": "a radio",
+              "role": "object",
+              "sourceCaseTokens": [],
+              "sourceSpan": [
+                25,
+                32
+              ],
+              "value": "radio"
+            },
+            {
+              "grammaticalRelation": "obl",
+              "originalSourceText": "Paris",
+              "role": "oblique:in",
+              "sourceCaseTokens": [
+                8
+              ],
+              "sourceSpan": [
+                36,
+                41
+              ],
+              "value": "paris"
+            }
+          ]
+        },
+        "openSourceAdmission": {
+          "completeSourceCoverage": true,
+          "externalEffectsAuthorized": false,
+          "independentStructuralWitness": true,
+          "originalUtteranceSource": "utterance:af4e22f3825d3895a81f04e7a01fd34e0357eb8bc3863b91c4a6521c1036b7e7",
+          "ownerStatementAttributed": false,
+          "uniqueInterpretableProposition": true
+        }
+      },
+      "actualResultSha256": "526b1522841c40a28e48aebe1bb02169a86f8ae0c84ac31a68244e2562fe1755"
+    },
+    {
+      "utterance": "What did Mira deliver to Leon in Paris?",
+      "answer": "Radio.",
+      "observedSupported": true,
+      "meaning": {
+        "act": "query",
+        "atoms": [
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "deliver"
+            ],
+            "negative": false,
+            "predicate": "event_relation"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "past"
+            ],
+            "negative": false,
+            "predicate": "event_grammatical_tense"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "object",
+              {
+                "var": "answer"
+              }
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "subject",
+              "mira"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "oblique:to",
+              "leon"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "oblique:in",
+              "paris"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          }
+        ],
+        "composition": "asterion.control.open-dialogue-frame/1",
+        "openEventFrame": {
+          "event": {
+            "var": "event"
+          },
+          "grammaticalTense": "past",
+          "predicate": "deliver",
+          "roles": [
+            {
+              "grammaticalRelation": "obj",
+              "originalSourceText": "What",
+              "role": "object",
+              "sourceCaseTokens": [],
+              "sourceSpan": [
+                0,
+                4
+              ],
+              "value": {
+                "var": "answer"
+              }
+            },
+            {
+              "grammaticalRelation": "nsubj",
+              "originalSourceText": "Mira",
+              "role": "subject",
+              "sourceCaseTokens": [],
+              "sourceSpan": [
+                9,
+                13
+              ],
+              "value": "mira"
+            },
+            {
+              "grammaticalRelation": "obl",
+              "originalSourceText": "Leon",
+              "role": "oblique:to",
+              "sourceCaseTokens": [
+                5
+              ],
+              "sourceSpan": [
+                25,
+                29
+              ],
+              "value": "leon"
+            },
+            {
+              "grammaticalRelation": "obl",
+              "originalSourceText": "Paris",
+              "role": "oblique:in",
+              "sourceCaseTokens": [
+                7
+              ],
+              "sourceSpan": [
+                33,
+                38
+              ],
+              "value": "paris"
+            }
+          ]
+        },
+        "openSourceAdmission": {
+          "completeSourceCoverage": true,
+          "externalEffectsAuthorized": false,
+          "independentStructuralWitness": true,
+          "originalUtteranceSource": "utterance:05d96282cfe3a65400c133cb9b94fb147aceb6354d096df40f43d8e75ad93a82",
+          "ownerStatementAttributed": false,
+          "uniqueInterpretableProposition": true
+        }
+      },
+      "actualResultSha256": "e18c255d5e742d88a19bccb6ba109ee05ddc745a8a82e4940b4052cbfa575154"
+    },
+    {
+      "utterance": "Who delivered a radio to Leon in Paris?",
+      "answer": "Mira.",
+      "observedSupported": true,
+      "meaning": {
+        "act": "query",
+        "atoms": [
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "deliver"
+            ],
+            "negative": false,
+            "predicate": "event_relation"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "past"
+            ],
+            "negative": false,
+            "predicate": "event_grammatical_tense"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "subject",
+              {
+                "var": "answer"
+              }
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "object",
+              "radio"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "oblique:to",
+              "leon"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              {
+                "var": "event"
+              },
+              "oblique:in",
+              "paris"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          }
+        ],
+        "composition": "asterion.control.open-dialogue-frame/1",
+        "openEventFrame": {
+          "event": {
+            "var": "event"
+          },
+          "grammaticalTense": "past",
+          "predicate": "deliver",
+          "roles": [
+            {
+              "grammaticalRelation": "nsubj",
+              "originalSourceText": "Who",
+              "role": "subject",
+              "sourceCaseTokens": [],
+              "sourceSpan": [
+                0,
+                3
+              ],
+              "value": {
+                "var": "answer"
+              }
+            },
+            {
+              "grammaticalRelation": "obj",
+              "originalSourceText": "a radio",
+              "role": "object",
+              "sourceCaseTokens": [],
+              "sourceSpan": [
+                14,
+                21
+              ],
+              "value": "radio"
+            },
+            {
+              "grammaticalRelation": "obl",
+              "originalSourceText": "Leon",
+              "role": "oblique:to",
+              "sourceCaseTokens": [
+                5
+              ],
+              "sourceSpan": [
+                25,
+                29
+              ],
+              "value": "leon"
+            },
+            {
+              "grammaticalRelation": "obl",
+              "originalSourceText": "Paris",
+              "role": "oblique:in",
+              "sourceCaseTokens": [
+                7
+              ],
+              "sourceSpan": [
+                33,
+                38
+              ],
+              "value": "paris"
+            }
+          ]
+        },
+        "openSourceAdmission": {
+          "completeSourceCoverage": true,
+          "externalEffectsAuthorized": false,
+          "independentStructuralWitness": true,
+          "originalUtteranceSource": "utterance:a95fe704d6e94ef1f32bcd4e473b0f17da1d3f1f56bc535a7acfcb299532d4a6",
+          "ownerStatementAttributed": false,
+          "uniqueInterpretableProposition": true
+        }
+      },
+      "actualResultSha256": "70d0f7f07bf065618ea126995d2c46170f80b92ce14dac2b8ff8b14b806f172a"
+    },
+    {
+      "utterance": "Mira restores radios.",
+      "answer": "Understood. Mira restores radios.",
+      "observedSupported": true,
+      "meaning": {
+        "act": "assert",
+        "atoms": [
+          {
+            "arguments": [
+              "mira",
+              "radios"
+            ],
+            "negative": false,
+            "predicate": "restore"
+          }
+        ],
+        "composition": "asterion.control.open-dialogue-frame/1",
+        "openOriginalText": "Mira restores radios.",
+        "openSourceAdmission": {
+          "completeSourceCoverage": true,
+          "externalEffectsAuthorized": false,
+          "independentStructuralWitness": true,
+          "originalUtteranceSource": "utterance:7f2e779db04a279db3ea75545760217e7c2dc31482779b03675931131b2bb7be",
+          "ownerStatementAttributed": true,
+          "uniqueInterpretableProposition": true
+        }
+      },
+      "actualResultSha256": "a0fab570feccbda45895af397d32a36fd10f0ae5227473f8e1cad2911e030c33"
+    },
+    {
+      "utterance": "What does Mira restore?",
+      "answer": "Radios.",
+      "observedSupported": true,
+      "meaning": {
+        "act": "query",
+        "atoms": [
+          {
+            "arguments": [
+              "mira",
+              {
+                "var": "answer"
+              }
+            ],
+            "negative": false,
+            "predicate": "restore"
+          }
+        ],
+        "composition": "asterion.control.open-dialogue-frame/1",
+        "openSourceAdmission": {
+          "completeSourceCoverage": true,
+          "externalEffectsAuthorized": false,
+          "independentStructuralWitness": true,
+          "originalUtteranceSource": "utterance:99ac282a3eee336230f0fff0c6aec64d8ab319474c88a4dd26c10f5c17638135",
+          "ownerStatementAttributed": false,
+          "uniqueInterpretableProposition": true
+        }
+      },
+      "actualResultSha256": "4d9e7d4d96b5b539a7a9b00500ce4de5925ef2f0094c68acc3c263a0a93e7bc2"
+    }
+  ],
+  "manualInfrastructure": "generic source-covered event identity and role joins, contextual adjunct attachment grounded in exact previous event, source-attested inflection, punctuation normalization, unique structural witness admission",
+  "limitations": [
+    "not general open conversation qualification",
+    "no Android device execution",
+    "ambiguous unsupported source attachment remains unresolved",
+    "event semantic role equivalence beyond explicit grammatical roles not established"
+  ]
+}
