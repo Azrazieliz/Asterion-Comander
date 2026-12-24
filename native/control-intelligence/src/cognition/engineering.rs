@@ -26,6 +26,7 @@ mod repository_objective_repair;
 mod mechanism_invention;
 mod mechanism_linker;
 mod mechanism_owned_predicate;
+mod mechanism_semantic_expression;
 mod mechanism_java;
 mod mechanism_javascript;
 mod interface_invention;

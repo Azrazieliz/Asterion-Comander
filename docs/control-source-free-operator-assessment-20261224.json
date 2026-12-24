@@ -1,0 +1,2327 @@
+{
+  "actualCompiledHost": {
+    "androidDeviceExecuted": false,
+    "developerAuthoredHeldSha256": "b76c6ca4b1ebf548963c680c1808cc1a283a656297abfbfa47f7d9cbe2799230",
+    "generalEngineeringQualified": false,
+    "hostExecutionObserved": true,
+    "independentApplicationQualityEstablished": false,
+    "results": [
+      {
+        "autoCases": 10,
+        "checks": [
+          {
+            "id": "b96536d0981eef637f906810e4ff36fc04ef58f7ba607ac02702e9a70e941cf4",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "78d3070c4f85b3f567ff2874fd94ee76444e8ab43eece8db880a864548861cbe",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "89a547219a4a9ffdcc0a97ccb2fcb911c58c204740be74d102322546206bd5ea",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "a201b1c78f538ad365d3d0483636dd947040ae81d1345823e9d0779a562f1945",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "ea1fe5f231905c6d5c902b259646c97965e3d5088bd22bf4503bbef5e3fd11eb",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "1ff1dcd26514deb3f419f94c703b6aab6dc5de61530cada2534b2254b31b0a18",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "462e9270b2c43798dbe00c40b43b3316d209a20e25199494a291f7a07f51cd53",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "04b8adabd1b4c67b54e2e573183685506f5a22f5a5801f0381f74cd9a32901c0",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "e277085d9f66f017ac52b19524a5b1e78dd3fb120f0f47394ec68b04f6d4be42",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "a1739669d17f71ea6034bab7f41fd0ed368814882bb68f3fb835234229805fc6",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "three-orders-distinct-numeric-requirements",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "minimum-incompatible-with-budget",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "two-distinct-conjunctive-rows-for-one-member",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "negative-source-value-not-silently-excluded",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "typed-relation-unknown-variable",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "no-allowed-candidate",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "zero-variables-and-relations",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          }
+        ],
+        "domainMode": "explicit-domains",
+        "independentCases": 7,
+        "javaCompiled": true,
+        "mechanismDigest": "2f5f04ee7ef52fa4adb3eac8f3dcfe81864c744ad17e00b3a2ee4182b2951ed0",
+        "originalObjective": "Assign every order an allowed quantity. Each assignment is valid when assigned value times price plus fee is at most budget and assigned value is at least minimum. Return a valid assignment or report that none exists.",
+        "pythonCompiled": true,
+        "sourcePins": {
+          "Mechanism2f5f04ee7ef5.java": "53712b47b14c9f2788858dcee699499db54b9c76dedd5e3979b557522d813b0a",
+          "mechanism.py": "540a643cd1edbc9c21667ddbb657188cc1b4ce853da1ddb3fcb5c0a689709921"
+        }
+      },
+      {
+        "autoCases": 10,
+        "checks": [
+          {
+            "id": "ffde8ba6bca781cb8047a1ca64cbae10f0929f949e0cfb5253ea7dae904a80bc",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "6bd4a54b34142017ac5873dc6daafef6ee866e36ce29a7096a907f919235ce62",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "c0c2e7d29fd88bbda8eda5709d68a8eed2e0a9e0229ed4d8411fd9494750b0bd",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "3f9d203c3eab745b2e4ec444ace29b1f0715c772959e75d18006f2804696dd1f",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "3f54e34bdb777e9416a3265d22b7ceace1313055be58f50b67dc7282d34677dd",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "30b5e91fedf67e633f365ed5975b5b25941837bb722e3b86b1055efefdd5693d",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "99e0a24b11dd2116bd1e8796c608c13edd4135b115ab1f968eedfc0ae56a335d",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "75c345f4f669cc8ade43db0db6c98dbdff485dfd3cb3c8d670435ea9ffd934f6",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "262a76d6bfad42112b62f7d0a5f61d539c8f7418ae5a80a0bbec892a0036cee4",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "532fa2e5cc458ced8ec28de1f780769a958437bddbd231ff831c1a7a41452ba5",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "first-disjunct-alone",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "second-disjunct-alone",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "both-disjuncts-false",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "different-disjuncts-on-different-members",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "second-typed-relation-unknown-variable",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "empty-alternatives",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          }
+        ],
+        "domainMode": "explicit-domains",
+        "independentCases": 6,
+        "javaCompiled": true,
+        "mechanismDigest": "0111bd09064bd37e581372b842e805b85bd1e932072cd51c333cf366d7961d2e",
+        "originalObjective": "Assign every sample an allowed number. Each assignment is valid when assigned value minus offset is at least threshold or assigned value times factor is at most ceiling. Return a valid assignment or report that none exists.",
+        "pythonCompiled": true,
+        "sourcePins": {
+          "Mechanism0111bd09064b.java": "3b4403b32812ea328b8515f68f2ea2a5c8ec7efcd2e056c82f4ec3be9334dc5e",
+          "mechanism.py": "fc81602bd607ee504097169e0c96d918e4fca5536a58bd7ddbb9d4a376c9b2b2"
+        }
+      }
+    ],
+    "schema": "asterion.control.cross-language-mechanism-host-assessment/1",
+    "sourceWorkSha256": "f312ee6bd3d293bfed206486472d29bf29db4ec893204f3339eb8c1fdd57d558"
+  },
+  "actualNativeRenderRevision": {
+    "checks": 5,
+    "sourcesUnchangedDuringExecution": true
+  },
+  "actualNativeWork": {
+    "actualOriginalObjectives": [
+      {
+        "argumentBindings": [
+          {
+            "kind": "assigned-value",
+            "parameter": "assigned_value",
+            "variableField": "id"
+          },
+          {
+            "field": "budget",
+            "kind": "row-value",
+            "parameter": "budget"
+          },
+          {
+            "field": "fee",
+            "kind": "row-value",
+            "parameter": "fee"
+          },
+          {
+            "field": "minimum",
+            "kind": "row-value",
+            "parameter": "minimum"
+          },
+          {
+            "field": "price",
+            "kind": "row-value",
+            "parameter": "price"
+          }
+        ],
+        "generatedOperatorProgram": {
+          "body": {
+            "items": [
+              {
+                "args": [
+                  {
+                    "args": [
+                      {
+                        "args": [
+                          {
+                            "op": "input",
+                            "path": "/assigned_value"
+                          },
+                          {
+                            "op": "input",
+                            "path": "/price"
+                          }
+                        ],
+                        "op": "integer",
+                        "operator": "mul"
+                      },
+                      {
+                        "op": "input",
+                        "path": "/fee"
+                      }
+                    ],
+                    "op": "integer",
+                    "operator": "add"
+                  },
+                  {
+                    "op": "input",
+                    "path": "/budget"
+                  }
+                ],
+                "op": "compare",
+                "operator": "le"
+              },
+              {
+                "args": [
+                  {
+                    "op": "input",
+                    "path": "/assigned_value"
+                  },
+                  {
+                    "op": "input",
+                    "path": "/minimum"
+                  }
+                ],
+                "op": "compare",
+                "operator": "ge"
+              }
+            ],
+            "op": "and"
+          },
+          "functions": {},
+          "numericPolicy": "strict-reference-v1",
+          "schema": "asterion.program/1"
+        },
+        "mechanismDigest": "2f5f04ee7ef52fa4adb3eac8f3dcfe81864c744ad17e00b3a2ee4182b2951ed0",
+        "nativeProspectiveAssessment": {
+          "allSelectedProspectiveCasesPassed": true,
+          "candidateStrategies": [
+            {
+              "allCandidateCasesPassed": true,
+              "index": 0,
+              "observedCostDominance": false,
+              "programDigest": "2b8379a1aa5daeed392ec68cdd90aab8052d242c83df99e568d14d06030e6874",
+              "semanticFailureEstablished": false,
+              "strategy": "constraint-propagating",
+              "totalObservedSteps": 21176,
+              "worstObservedSteps": 9736
+            },
+            {
+              "allCandidateCasesPassed": true,
+              "index": 1,
+              "observedCostDominance": false,
+              "programDigest": "62068719c311edde541787e5eec48a5a523addf2b9058803952bd3fbb4721ba2",
+              "semanticFailureEstablished": false,
+              "strategy": "complete-enumerative",
+              "totalObservedSteps": 7490,
+              "worstObservedSteps": 2842
+            }
+          ],
+          "independentSourceQualificationEstablished": false,
+          "observedTrials": [
+            {
+              "caseId": "b96536d0981eef637f906810e4ff36fc04ef58f7ba607ac02702e9a70e941cf4",
+              "matched": true,
+              "nativeSteps": 1984,
+              "nativeWork": 42589,
+              "observedFailure": null,
+              "partition": "fit",
+              "strategy": "constraint-propagating"
+            },
+            {
+              "caseId": "78d3070c4f85b3f567ff2874fd94ee76444e8ab43eece8db880a864548861cbe",
+              "matched": true,
+              "nativeSteps": 2680,
+              "nativeWork": 57736,
+              "observedFailure": null,
+              "partition": "fit",
+              "strategy": "constraint-propagating"
+            },
+            {
+              "caseId": "89a547219a4a9ffdcc0a97ccb2fcb911c58c204740be74d102322546206bd5ea",
+              "matched": true,
+              "nativeSteps": 493,
+              "nativeWork": 10982,
+              "observedFailure": null,
+              "partition": "fit",
+              "strategy": "constraint-propagating"
+            },
+            {
+              "caseId": "a201b1c78f538ad365d3d0483636dd947040ae81d1345823e9d0779a562f1945",
+              "matched": true,
+              "nativeSteps": 2788,
+              "nativeWork": 60021,
+              "observedFailure": null,
+              "partition": "fit",
+              "strategy": "constraint-propagating"
+            },
+            {
+              "caseId": "ea1fe5f231905c6d5c902b259646c97965e3d5088bd22bf4503bbef5e3fd11eb",
+              "matched": true,
+              "nativeSteps": 483,
+              "nativeWork": 10704,
+              "observedFailure": null,
+              "partition": "candidate-selection",
+              "strategy": "constraint-propagating"
+            },
+            {
+              "caseId": "1ff1dcd26514deb3f419f94c703b6aab6dc5de61530cada2534b2254b31b0a18",
+              "matched": true,
+              "nativeSteps": 3012,
+              "nativeWork": 64638,
+              "observedFailure": null,
+              "partition": "candidate-selection",
+              "strategy": "constraint-propagating"
+            },
+            {
+              "caseId": "e277085d9f66f017ac52b19524a5b1e78dd3fb120f0f47394ec68b04f6d4be42",
+              "matched": true,
+              "nativeSteps": 9736,
+              "nativeWork": 223146,
+              "observedFailure": null,
+              "partition": "candidate-selection",
+              "strategy": "constraint-propagating"
+            },
+            {
+              "caseId": "b96536d0981eef637f906810e4ff36fc04ef58f7ba607ac02702e9a70e941cf4",
+              "matched": true,
+              "nativeSteps": 973,
+              "nativeWork": 20928,
+              "observedFailure": null,
+              "partition": "fit",
+              "strategy": "complete-enumerative"
+            },
+            {
+              "caseId": "78d3070c4f85b3f567ff2874fd94ee76444e8ab43eece8db880a864548861cbe",
+              "matched": true,
+              "nativeSteps": 997,
+              "nativeWork": 21081,
+              "observedFailure": null,
+              "partition": "fit",
+              "strategy": "complete-enumerative"
+            },
+            {
+              "caseId": "89a547219a4a9ffdcc0a97ccb2fcb911c58c204740be74d102322546206bd5ea",
+              "matched": true,
+              "nativeSteps": 338,
+              "nativeWork": 7302,
+              "observedFailure": null,
+              "partition": "fit",
+              "strategy": "complete-enumerative"
+            },
+            {
+              "caseId": "a201b1c78f538ad365d3d0483636dd947040ae81d1345823e9d0779a562f1945",
+              "matched": true,
+              "nativeSteps": 997,
+              "nativeWork": 21081,
+              "observedFailure": null,
+              "partition": "fit",
+              "strategy": "complete-enumerative"
+            },
+            {
+              "caseId": "ea1fe5f231905c6d5c902b259646c97965e3d5088bd22bf4503bbef5e3fd11eb",
+              "matched": true,
+              "nativeSteps": 338,
+              "nativeWork": 7302,
+              "observedFailure": null,
+              "partition": "candidate-selection",
+              "strategy": "complete-enumerative"
+            },
+            {
+              "caseId": "1ff1dcd26514deb3f419f94c703b6aab6dc5de61530cada2534b2254b31b0a18",
+              "matched": true,
+              "nativeSteps": 1005,
+              "nativeWork": 21132,
+              "observedFailure": null,
+              "partition": "candidate-selection",
+              "strategy": "complete-enumerative"
+            },
+            {
+              "caseId": "e277085d9f66f017ac52b19524a5b1e78dd3fb120f0f47394ec68b04f6d4be42",
+              "matched": true,
+              "nativeSteps": 2842,
+              "nativeWork": 60126,
+              "observedFailure": null,
+              "partition": "candidate-selection",
+              "strategy": "complete-enumerative"
+            },
+            {
+              "caseId": "462e9270b2c43798dbe00c40b43b3316d209a20e25199494a291f7a07f51cd53",
+              "matched": true,
+              "nativeSteps": 144,
+              "nativeWork": 3037,
+              "observedFailure": null,
+              "partition": "final-evaluation",
+              "strategy": "complete-enumerative"
+            },
+            {
+              "caseId": "04b8adabd1b4c67b54e2e573183685506f5a22f5a5801f0381f74cd9a32901c0",
+              "matched": true,
+              "nativeSteps": 328,
+              "nativeWork": 7024,
+              "observedFailure": null,
+              "partition": "final-evaluation",
+              "strategy": "complete-enumerative"
+            },
+            {
+              "caseId": "a1739669d17f71ea6034bab7f41fd0ed368814882bb68f3fb835234229805fc6",
+              "matched": true,
+              "nativeSteps": 2834,
+              "nativeWork": 60075,
+              "observedFailure": null,
+              "partition": "final-evaluation",
+              "strategy": "complete-enumerative"
+            }
+          ],
+          "selectedBeforeFinalEvaluation": true,
+          "selectedStrategy": {
+            "allCandidateCasesPassed": true,
+            "index": 1,
+            "observedCostDominance": false,
+            "programDigest": "62068719c311edde541787e5eec48a5a523addf2b9058803952bd3fbb4721ba2",
+            "semanticFailureEstablished": false,
+            "strategy": "complete-enumerative",
+            "totalObservedSteps": 7490,
+            "worstObservedSteps": 2842
+          }
+        },
+        "objective": "Assign every order an allowed quantity. Each assignment is valid when assigned value times price plus fee is at most budget and assigned value is at least minimum. Return a valid assignment or report that none exists.",
+        "originalSemanticExpression": {
+          "items": [
+            {
+              "kind": "comparison",
+              "left": {
+                "kind": "arithmetic",
+                "left": {
+                  "kind": "arithmetic",
+                  "left": {
+                    "kind": "field",
+                    "name": "assigned_value"
+                  },
+                  "operator": "mul",
+                  "right": {
+                    "kind": "field",
+                    "name": "price"
+                  }
+                },
+                "operator": "add",
+                "right": {
+                  "kind": "field",
+                  "name": "fee"
+                }
+              },
+              "operator": "le",
+              "right": {
+                "kind": "field",
+                "name": "budget"
+              }
+            },
+            {
+              "kind": "comparison",
+              "left": {
+                "kind": "field",
+                "name": "assigned_value"
+              },
+              "operator": "ge",
+              "right": {
+                "kind": "field",
+                "name": "minimum"
+              }
+            }
+          ],
+          "kind": "all"
+        },
+        "provenance": {
+          "algorithmProvidedByOwner": false,
+          "androidDeviceExecuted": false,
+          "automaticCasesIndependentlyAuthored": false,
+          "domainSpecificImplementationTemplateCopied": false,
+          "generatedMechanism": "native derivation of relational contract, named owned functions, actual strategy comparison, selected recursive control/data flow and complete Python/Java source for this objective",
+          "hostExecutionObserved": false,
+          "predefinedApplicationFrameworkUsed": false,
+          "predicateDerivedFromOriginalObjective": true,
+          "reusedInfrastructure": "manually implemented generic constructive search alternatives, primitive WP09 interpreter and generic source backends",
+          "sourcePredicateAcquiredNotInvented": false
+        }
+      },
+      {
+        "argumentBindings": [
+          {
+            "kind": "assigned-value",
+            "parameter": "assigned_value",
+            "variableField": "id"
+          },
+          {
+            "field": "ceiling",
+            "kind": "row-value",
+            "parameter": "ceiling"
+          },
+          {
+            "field": "factor",
+            "kind": "row-value",
+            "parameter": "factor"
+          },
+          {
+            "field": "offset",
+            "kind": "row-value",
+            "parameter": "offset"
+          },
+          {
+            "field": "threshold",
+            "kind": "row-value",
+            "parameter": "threshold"
+          }
+        ],
+        "generatedOperatorProgram": {
+          "body": {
+            "items": [
+              {
+                "args": [
+                  {
+                    "args": [
+                      {
+                        "op": "input",
+                        "path": "/assigned_value"
+                      },
+                      {
+                        "op": "input",
+                        "path": "/offset"
+                      }
+                    ],
+                    "op": "integer",
+                    "operator": "sub"
+                  },
+                  {
+                    "op": "input",
+                    "path": "/threshold"
+                  }
+                ],
+                "op": "compare",
+                "operator": "ge"
+              },
+              {
+                "args": [
+                  {
+                    "args": [
+                      {
+                        "op": "input",
+                        "path": "/assigned_value"
+                      },
+                      {
+                        "op": "input",
+                        "path": "/factor"
+                      }
+                    ],
+                    "op": "integer",
+                    "operator": "mul"
+                  },
+                  {
+                    "op": "input",
+                    "path": "/ceiling"
+                  }
+                ],
+                "op": "compare",
+                "operator": "le"
+              }
+            ],
+            "op": "or"
+          },
+          "functions": {},
+          "numericPolicy": "strict-reference-v1",
+          "schema": "asterion.program/1"
+        },
+        "mechanismDigest": "0111bd09064bd37e581372b842e805b85bd1e932072cd51c333cf366d7961d2e",
+        "nativeProspectiveAssessment": {
+          "allSelectedProspectiveCasesPassed": true,
+          "candidateStrategies": [
+            {
+              "allCandidateCasesPassed": true,
+              "index": 0,
+              "observedCostDominance": false,
+              "programDigest": "b470872590bedcdba73542550eec7c4f75355b9aafd01c2fce637842cc4f1acb",
+              "semanticFailureEstablished": false,
+              "strategy": "constraint-propagating",
+              "totalObservedSteps": 19512,
+              "worstObservedSteps": 9578
+            },
+            {
+              "allCandidateCasesPassed": true,
+              "index": 1,
+              "observedCostDominance": false,
+              "programDigest": "df902498f15b1acdf8a3038ed77eace7215694ffe6df36318c0c5d5f1cd21709",
+              "semanticFailureEstablished": false,
+              "strategy": "complete-enumerative",
+              "totalObservedSteps": 7090,
+              "worstObservedSteps": 2610
+            }
+          ],
+          "independentSourceQualificationEstablished": false,
+          "observedTrials": [
+            {
+              "caseId": "ffde8ba6bca781cb8047a1ca64cbae10f0929f949e0cfb5253ea7dae904a80bc",
+              "matched": true,
+              "nativeSteps": 1808,
+              "nativeWork": 38648,
+              "observedFailure": null,
+              "partition": "fit",
+              "strategy": "constraint-propagating"
+            },
+            {
+              "caseId": "6bd4a54b34142017ac5873dc6daafef6ee866e36ce29a7096a907f919235ce62",
+              "matched": true,
+              "nativeSteps": 2296,
+              "nativeWork": 48681,
+              "observedFailure": null,
+              "partition": "fit",
+              "strategy": "constraint-propagating"
+            },
+            {
+              "caseId": "c0c2e7d29fd88bbda8eda5709d68a8eed2e0a9e0229ed4d8411fd9494750b0bd",
+              "matched": true,
+              "nativeSteps": 493,
+              "nativeWork": 10993,
+              "observedFailure": null,
+              "partition": "fit",
+              "strategy": "constraint-propagating"
+            },
+            {
+              "caseId": "3f9d203c3eab745b2e4ec444ace29b1f0715c772959e75d18006f2804696dd1f",
+              "matched": true,
+              "nativeSteps": 2500,
+              "nativeWork": 53142,
+              "observedFailure": null,
+              "partition": "fit",
+              "strategy": "constraint-propagating"
+            },
+            {
+              "caseId": "3f54e34bdb777e9416a3265d22b7ceace1313055be58f50b67dc7282d34677dd",
+              "matched": true,
+              "nativeSteps": 493,
+              "nativeWork": 10993,
+              "observedFailure": null,
+              "partition": "candidate-selection",
+              "strategy": "constraint-propagating"
+            },
+            {
+              "caseId": "30b5e91fedf67e633f365ed5975b5b25941837bb722e3b86b1055efefdd5693d",
+              "matched": true,
+              "nativeSteps": 2344,
+              "nativeWork": 49767,
+              "observedFailure": null,
+              "partition": "candidate-selection",
+              "strategy": "constraint-propagating"
+            },
+            {
+              "caseId": "262a76d6bfad42112b62f7d0a5f61d539c8f7418ae5a80a0bbec892a0036cee4",
+              "matched": true,
+              "nativeSteps": 9578,
+              "nativeWork": 219526,
+              "observedFailure": null,
+              "partition": "candidate-selection",
+              "strategy": "constraint-propagating"
+            },
+            {
+              "caseId": "ffde8ba6bca781cb8047a1ca64cbae10f0929f949e0cfb5253ea7dae904a80bc",
+              "matched": true,
+              "nativeSteps": 893,
+              "nativeWork": 19135,
+              "observedFailure": null,
+              "partition": "fit",
+              "strategy": "complete-enumerative"
+            },
+            {
+              "caseId": "6bd4a54b34142017ac5873dc6daafef6ee866e36ce29a7096a907f919235ce62",
+              "matched": true,
+              "nativeSteps": 949,
+              "nativeWork": 20012,
+              "observedFailure": null,
+              "partition": "fit",
+              "strategy": "complete-enumerative"
+            },
+            {
+              "caseId": "c0c2e7d29fd88bbda8eda5709d68a8eed2e0a9e0229ed4d8411fd9494750b0bd",
+              "matched": true,
+              "nativeSteps": 338,
+              "nativeWork": 7309,
+              "observedFailure": null,
+              "partition": "fit",
+              "strategy": "complete-enumerative"
+            },
+            {
+              "caseId": "3f9d203c3eab745b2e4ec444ace29b1f0715c772959e75d18006f2804696dd1f",
+              "matched": true,
+              "nativeSteps": 997,
+              "nativeWork": 21098,
+              "observedFailure": null,
+              "partition": "fit",
+              "strategy": "complete-enumerative"
+            },
+            {
+              "caseId": "3f54e34bdb777e9416a3265d22b7ceace1313055be58f50b67dc7282d34677dd",
+              "matched": true,
+              "nativeSteps": 338,
+              "nativeWork": 7309,
+              "observedFailure": null,
+              "partition": "candidate-selection",
+              "strategy": "complete-enumerative"
+            },
+            {
+              "caseId": "30b5e91fedf67e633f365ed5975b5b25941837bb722e3b86b1055efefdd5693d",
+              "matched": true,
+              "nativeSteps": 965,
+              "nativeWork": 20374,
+              "observedFailure": null,
+              "partition": "candidate-selection",
+              "strategy": "complete-enumerative"
+            },
+            {
+              "caseId": "262a76d6bfad42112b62f7d0a5f61d539c8f7418ae5a80a0bbec892a0036cee4",
+              "matched": true,
+              "nativeSteps": 2610,
+              "nativeWork": 55062,
+              "observedFailure": null,
+              "partition": "candidate-selection",
+              "strategy": "complete-enumerative"
+            },
+            {
+              "caseId": "99e0a24b11dd2116bd1e8796c608c13edd4135b115ab1f968eedfc0ae56a335d",
+              "matched": true,
+              "nativeSteps": 144,
+              "nativeWork": 3042,
+              "observedFailure": null,
+              "partition": "final-evaluation",
+              "strategy": "complete-enumerative"
+            },
+            {
+              "caseId": "75c345f4f669cc8ade43db0db6c98dbdff485dfd3cb3c8d670435ea9ffd934f6",
+              "matched": true,
+              "nativeSteps": 338,
+              "nativeWork": 7309,
+              "observedFailure": null,
+              "partition": "final-evaluation",
+              "strategy": "complete-enumerative"
+            },
+            {
+              "caseId": "532fa2e5cc458ced8ec28de1f780769a958437bddbd231ff831c1a7a41452ba5",
+              "matched": true,
+              "nativeSteps": 2618,
+              "nativeWork": 55113,
+              "observedFailure": null,
+              "partition": "final-evaluation",
+              "strategy": "complete-enumerative"
+            }
+          ],
+          "selectedBeforeFinalEvaluation": true,
+          "selectedStrategy": {
+            "allCandidateCasesPassed": true,
+            "index": 1,
+            "observedCostDominance": false,
+            "programDigest": "df902498f15b1acdf8a3038ed77eace7215694ffe6df36318c0c5d5f1cd21709",
+            "semanticFailureEstablished": false,
+            "strategy": "complete-enumerative",
+            "totalObservedSteps": 7090,
+            "worstObservedSteps": 2610
+          }
+        },
+        "objective": "Assign every sample an allowed number. Each assignment is valid when assigned value minus offset is at least threshold or assigned value times factor is at most ceiling. Return a valid assignment or report that none exists.",
+        "originalSemanticExpression": {
+          "items": [
+            {
+              "kind": "comparison",
+              "left": {
+                "kind": "arithmetic",
+                "left": {
+                  "kind": "field",
+                  "name": "assigned_value"
+                },
+                "operator": "sub",
+                "right": {
+                  "kind": "field",
+                  "name": "offset"
+                }
+              },
+              "operator": "ge",
+              "right": {
+                "kind": "field",
+                "name": "threshold"
+              }
+            },
+            {
+              "kind": "comparison",
+              "left": {
+                "kind": "arithmetic",
+                "left": {
+                  "kind": "field",
+                  "name": "assigned_value"
+                },
+                "operator": "mul",
+                "right": {
+                  "kind": "field",
+                  "name": "factor"
+                }
+              },
+              "operator": "le",
+              "right": {
+                "kind": "field",
+                "name": "ceiling"
+              }
+            }
+          ],
+          "kind": "any"
+        },
+        "provenance": {
+          "algorithmProvidedByOwner": false,
+          "androidDeviceExecuted": false,
+          "automaticCasesIndependentlyAuthored": false,
+          "domainSpecificImplementationTemplateCopied": false,
+          "generatedMechanism": "native derivation of relational contract, named owned functions, actual strategy comparison, selected recursive control/data flow and complete Python/Java source for this objective",
+          "hostExecutionObserved": false,
+          "predefinedApplicationFrameworkUsed": false,
+          "predicateDerivedFromOriginalObjective": true,
+          "reusedInfrastructure": "manually implemented generic constructive search alternatives, primitive WP09 interpreter and generic source backends",
+          "sourcePredicateAcquiredNotInvented": false
+        }
+      }
+    ],
+    "checks": 25,
+    "sourcesUnchangedDuringExecution": true
+  },
+  "initialTypedInterfaceRendering": {
+    "actualChromiumRendered": true,
+    "androidDeviceExecuted": false,
+    "developerAuthoredHeldSha256": "b76c6ca4b1ebf548963c680c1808cc1a283a656297abfbfa47f7d9cbe2799230",
+    "results": [
+      {
+        "actualAsyncComputationObserved": true,
+        "actualChromiumRendered": true,
+        "desktop": {
+          "contrastRatio": 6.795074742028836,
+          "controls": [
+            {
+              "height": 44,
+              "id": "Define order",
+              "width": 132
+            },
+            {
+              "height": 44,
+              "id": "Relationships",
+              "width": 140
+            },
+            {
+              "height": 46,
+              "id": "relation-type",
+              "width": 688
+            },
+            {
+              "height": 46,
+              "id": "id",
+              "width": 688
+            },
+            {
+              "height": 44,
+              "id": "budget",
+              "width": 688
+            },
+            {
+              "height": 44,
+              "id": "fee",
+              "width": 688
+            },
+            {
+              "height": 44,
+              "id": "minimum",
+              "width": 688
+            },
+            {
+              "height": 44,
+              "id": "price",
+              "width": 688
+            },
+            {
+              "height": 44,
+              "id": "add-relation",
+              "width": 688
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship Original numeric constraint \u00b7 Select order: a \u00b7 Budget: 7 \u00b7 Fee: 1 \u00b7 Minimum: 2 \u00b7 Price: 3",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship Original numeric constraint \u00b7 Select order: b \u00b7 Budget: 15 \u00b7 Fee: 2 \u00b7 Minimum: 3 \u00b7 Price: 4",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship Original numeric constraint \u00b7 Select order: c \u00b7 Budget: 0 \u00b7 Fee: 0 \u00b7 Minimum: 4 \u00b7 Price: 0",
+              "width": 88
+            },
+            {
+              "height": 66,
+              "id": "solve",
+              "width": 164
+            }
+          ],
+          "documentWidth": 1280,
+          "heading": "Order allocation",
+          "labels": true,
+          "layout": "focused-stages-plus-result",
+          "overflowPx": 0,
+          "primaryBackground": "rgb(143, 40, 175)",
+          "primaryColor": "rgb(255, 255, 255)",
+          "primaryVisibleInitial": true,
+          "smallControls": [],
+          "viewport": {
+            "height": 900,
+            "width": 1280
+          }
+        },
+        "feasibleIndependentCase": "three-orders-distinct-numeric-requirements",
+        "infeasibleIndependentCase": "minimum-incompatible-with-budget",
+        "initial": {
+          "contrastRatio": 6.795074742028836,
+          "controls": [
+            {
+              "height": 44,
+              "id": "Define order",
+              "width": 132
+            },
+            {
+              "height": 44,
+              "id": "Relationships",
+              "width": 140
+            },
+            {
+              "height": 44,
+              "id": "member-name",
+              "width": 688
+            },
+            {
+              "height": 44,
+              "id": "member-domain",
+              "width": 688
+            },
+            {
+              "height": 44,
+              "id": "add-member",
+              "width": 688
+            },
+            {
+              "height": 66,
+              "id": "solve",
+              "width": 164
+            }
+          ],
+          "documentWidth": 1280,
+          "heading": "Order allocation",
+          "labels": true,
+          "layout": "focused-stages-plus-result",
+          "overflowPx": 0,
+          "primaryBackground": "rgb(143, 40, 175)",
+          "primaryColor": "rgb(255, 255, 255)",
+          "primaryVisibleInitial": true,
+          "smallControls": [],
+          "viewport": {
+            "height": 900,
+            "width": 1280
+          }
+        },
+        "layout": "focused-stages-plus-result",
+        "mechanismDigest": "2f5f04ee7ef52fa4adb3eac8f3dcfe81864c744ad17e00b3a2ee4182b2951ed0",
+        "mobile": {
+          "contrastRatio": 6.795074742028836,
+          "controls": [
+            {
+              "height": 44,
+              "id": "Define order",
+              "width": 132
+            },
+            {
+              "height": 44,
+              "id": "Relationships",
+              "width": 140
+            },
+            {
+              "height": 44,
+              "id": "member-name",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "member-domain",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "add-member",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "Remove a",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove b",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove c",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "solve",
+              "width": 189
+            }
+          ],
+          "documentWidth": 390,
+          "heading": "Order allocation",
+          "labels": true,
+          "layout": "focused-stages-plus-result",
+          "overflowPx": 0,
+          "primaryBackground": "rgb(143, 40, 175)",
+          "primaryColor": "rgb(255, 255, 255)",
+          "primaryVisibleInitial": false,
+          "smallControls": [],
+          "viewport": {
+            "height": 844,
+            "width": 390
+          }
+        },
+        "mobileAfterSolve": {
+          "contrastRatio": 6.795074742028836,
+          "controls": [
+            {
+              "height": 44,
+              "id": "Define order",
+              "width": 132
+            },
+            {
+              "height": 44,
+              "id": "Relationships",
+              "width": 140
+            },
+            {
+              "height": 44,
+              "id": "member-name",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "member-domain",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "add-member",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "Remove a",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove b",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove c",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "solve",
+              "width": 189
+            }
+          ],
+          "documentWidth": 390,
+          "heading": "Order allocation",
+          "labels": true,
+          "layout": "focused-stages-plus-result",
+          "overflowPx": 0,
+          "primaryBackground": "rgb(143, 40, 175)",
+          "primaryColor": "rgb(255, 255, 255)",
+          "primaryVisibleInitial": true,
+          "smallControls": [],
+          "viewport": {
+            "height": 844,
+            "width": 390
+          }
+        },
+        "persistenceObserved": true,
+        "screenshots": {
+          "desktop": {
+            "path": "2f5f04ee7ef5-desktop.png",
+            "sha256": "7fe123e6ec2ac189bc7068bba0cb1328f1d97c44f32746dbf45b7c69b49a3942"
+          },
+          "mobile": {
+            "path": "2f5f04ee7ef5-mobile.png",
+            "sha256": "f452999593aa8bb56750fc86bceec035964004041a0f0f064b4f37fa59601aab"
+          }
+        },
+        "sourcePins": {
+          "Mechanism2f5f04ee7ef5.java": "53712b47b14c9f2788858dcee699499db54b9c76dedd5e3979b557522d813b0a",
+          "index.html": "730f12d1c187c300d4ec9736246ebcdb9ddb52dbd9033988ab1656d1369efce8",
+          "interface.css": "ccf3398fb2116a32a14bd88626f3b920b9f76c538393189390d2b5bbf2f491ad",
+          "interface.js": "9c196b1ffd8712b2a785980915d63e01316b926a8544780eb5010a4fa7e1e07f",
+          "mechanism-worker.js": "684372335170696c06b604df1db31cbdba7f3d569fcd0287716bc2146e2426d6",
+          "mechanism.js": "aff8420b81e2694e9781619657c13cf2e22e155965bdb011dedead768862899b",
+          "mechanism.py": "540a643cd1edbc9c21667ddbb657188cc1b4ce853da1ddb3fcb5c0a689709921"
+        },
+        "title": "Order allocation"
+      }
+    ],
+    "schema": "asterion.control.interface-render-assessment/1",
+    "sourceWorkSha256": "f35f95580e742f81bd77b55682be57c5682eec9f76c97400d6392c655100bad7",
+    "userFacingQualityEstablished": false
+  },
+  "limits": {
+    "actualNativeTypedFieldComposition": true,
+    "androidDeviceExecuted": false,
+    "completeProductQualified": false,
+    "generalArbitraryAlgorithmInventionQualified": false,
+    "genericInterfaceComponentLoweringManuallyImplemented": true,
+    "genericPrimitiveExpressionParserManuallyImplemented": true,
+    "independentAuthorCasesSuppliedAfterConstruction": true,
+    "nativeCompoundOperatorDerivedFromOriginalWords": true,
+    "originalRequirementCasesAutomaticallyDerived": true,
+    "professionalAndroidInterfaceQualityQualified": false,
+    "sourcePredicateAcquiredNotInvented": false
+  },
+  "nativeTests": {
+    "failed": 0,
+    "ignored": 4,
+    "passed": 192
+  },
+  "originalLayoutRegression": {
+    "actualNativeWorkChecks": 9,
+    "renderAssessment": {
+      "actualChromiumRendered": true,
+      "androidDeviceExecuted": false,
+      "developerAuthoredHeldSha256": "aa20b00e236124c51514e8a33866490e1ef80e0e62d2efd082709fdf51ea4fbe",
+      "results": [
+        {
+          "actualAsyncComputationObserved": true,
+          "actualChromiumRendered": true,
+          "desktop": {
+            "contrastRatio": 9.073333036344966,
+            "controls": [
+              {
+                "height": 44,
+                "id": "member-name",
+                "width": 314
+              },
+              {
+                "height": 44,
+                "id": "add-member",
+                "width": 63
+              },
+              {
+                "height": 44,
+                "id": "Remove publish",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove unpack",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove fetch-manifest",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove verify-hash",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove index",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove cache",
+                "width": 88
+              },
+              {
+                "height": 46,
+                "id": "relation-type",
+                "width": 385
+              },
+              {
+                "height": 46,
+                "id": "left",
+                "width": 385
+              },
+              {
+                "height": 46,
+                "id": "right",
+                "width": 385
+              },
+              {
+                "height": 44,
+                "id": "add-relation",
+                "width": 385
+              },
+              {
+                "height": 44,
+                "id": "Remove relationship fetch-manifest before verify-hash",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove relationship verify-hash before unpack",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove relationship unpack before index",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove relationship index before publish",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove relationship cache before publish",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "solve",
+                "width": 139
+              }
+            ],
+            "documentWidth": 1280,
+            "heading": "Deployment steps planning",
+            "labels": true,
+            "layout": "persistent-split-workspace",
+            "overflowPx": 0,
+            "primaryBackground": "rgb(40, 58, 175)",
+            "primaryColor": "rgb(255, 255, 255)",
+            "primaryVisibleInitial": true,
+            "smallControls": [],
+            "viewport": {
+              "height": 900,
+              "width": 1280
+            }
+          },
+          "feasibleIndependentCase": "deployment-realistic-shared-prerequisites",
+          "infeasibleIndependentCase": "deployment-three-node-cycle",
+          "initial": {
+            "contrastRatio": 9.073333036344966,
+            "controls": [
+              {
+                "height": 44,
+                "id": "member-name",
+                "width": 314
+              },
+              {
+                "height": 44,
+                "id": "add-member",
+                "width": 63
+              },
+              {
+                "height": 46,
+                "id": "relation-type",
+                "width": 385
+              },
+              {
+                "height": 46,
+                "id": "left",
+                "width": 385
+              },
+              {
+                "height": 46,
+                "id": "right",
+                "width": 385
+              },
+              {
+                "height": 44,
+                "id": "add-relation",
+                "width": 385
+              },
+              {
+                "height": 44,
+                "id": "solve",
+                "width": 139
+              }
+            ],
+            "documentWidth": 1280,
+            "heading": "Deployment steps planning",
+            "labels": true,
+            "layout": "persistent-split-workspace",
+            "overflowPx": 0,
+            "primaryBackground": "rgb(40, 58, 175)",
+            "primaryColor": "rgb(255, 255, 255)",
+            "primaryVisibleInitial": true,
+            "smallControls": [],
+            "viewport": {
+              "height": 900,
+              "width": 1280
+            }
+          },
+          "layout": "persistent-split-workspace",
+          "mechanismDigest": "b09fdeb41c760647024e9a253ea0738604ef84e7fa0cfde948374c430d6c80cc",
+          "mobile": {
+            "contrastRatio": 9.073333036344966,
+            "controls": [
+              {
+                "height": 44,
+                "id": "member-name",
+                "width": 255
+              },
+              {
+                "height": 44,
+                "id": "add-member",
+                "width": 63
+              },
+              {
+                "height": 44,
+                "id": "Remove publish",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove unpack",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove fetch-manifest",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove verify-hash",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove index",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove cache",
+                "width": 88
+              },
+              {
+                "height": 46,
+                "id": "relation-type",
+                "width": 326
+              },
+              {
+                "height": 46,
+                "id": "left",
+                "width": 326
+              },
+              {
+                "height": 46,
+                "id": "right",
+                "width": 326
+              },
+              {
+                "height": 44,
+                "id": "add-relation",
+                "width": 326
+              },
+              {
+                "height": 44,
+                "id": "Remove relationship fetch-manifest before verify-hash",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove relationship verify-hash before unpack",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove relationship unpack before index",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove relationship index before publish",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove relationship cache before publish",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "solve",
+                "width": 139
+              }
+            ],
+            "documentWidth": 390,
+            "heading": "Deployment steps planning",
+            "labels": true,
+            "layout": "persistent-split-workspace",
+            "overflowPx": 0,
+            "primaryBackground": "rgb(40, 58, 175)",
+            "primaryColor": "rgb(255, 255, 255)",
+            "primaryVisibleInitial": false,
+            "smallControls": [],
+            "viewport": {
+              "height": 844,
+              "width": 390
+            }
+          },
+          "mobileAfterSolve": {
+            "contrastRatio": 9.073333036344966,
+            "controls": [
+              {
+                "height": 44,
+                "id": "member-name",
+                "width": 255
+              },
+              {
+                "height": 44,
+                "id": "add-member",
+                "width": 63
+              },
+              {
+                "height": 44,
+                "id": "Remove publish",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove unpack",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove fetch-manifest",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove verify-hash",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove index",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove cache",
+                "width": 88
+              },
+              {
+                "height": 46,
+                "id": "relation-type",
+                "width": 326
+              },
+              {
+                "height": 46,
+                "id": "left",
+                "width": 326
+              },
+              {
+                "height": 46,
+                "id": "right",
+                "width": 326
+              },
+              {
+                "height": 44,
+                "id": "add-relation",
+                "width": 326
+              },
+              {
+                "height": 44,
+                "id": "Remove relationship fetch-manifest before verify-hash",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove relationship verify-hash before unpack",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove relationship unpack before index",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove relationship index before publish",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove relationship cache before publish",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "solve",
+                "width": 139
+              }
+            ],
+            "documentWidth": 390,
+            "heading": "Deployment steps planning",
+            "labels": true,
+            "layout": "persistent-split-workspace",
+            "overflowPx": 0,
+            "primaryBackground": "rgb(40, 58, 175)",
+            "primaryColor": "rgb(255, 255, 255)",
+            "primaryVisibleInitial": true,
+            "smallControls": [],
+            "viewport": {
+              "height": 844,
+              "width": 390
+            }
+          },
+          "persistenceObserved": true,
+          "screenshots": {
+            "desktop": {
+              "path": "b09fdeb41c76-desktop.png",
+              "sha256": "d171356fa6626a44016071b4a42b8b9698d694d0e75e2f1630029313ff50e142"
+            },
+            "mobile": {
+              "path": "b09fdeb41c76-mobile.png",
+              "sha256": "391661c4367d973ea8c4e22624fe0a7d5ab3e5dc3f08150afa8ad7958c510f8c"
+            }
+          },
+          "sourcePins": {
+            "Mechanismb09fdeb41c76.java": "1ccfa8907f856c630ca4309aa873dca3d3aabd84c9802e66decbb95cf42426a1",
+            "index.html": "46717c383cb2e894214697e4d01fc92a9924f51b7e26e4d4431c7dd2dee224af",
+            "interface.css": "baa6fe0e84ee7ea38ad5940344c66266cff4a57c5d6f922b06f02fe2dffe67bf",
+            "interface.js": "9a6115415e2803b91c5f49b3991180d04d8a9080a07e8707e503c6f66e3c16c5",
+            "mechanism-worker.js": "684372335170696c06b604df1db31cbdba7f3d569fcd0287716bc2146e2426d6",
+            "mechanism.js": "e8b7566405b251030a6925a129e333b1fb6cae8ecde4cf5be1c0fea358ecd742",
+            "mechanism.py": "8d9e159b11160c6c27d2d4a6c6dc87e3bc55f618cfa62e04e7892047b99b11a5"
+          },
+          "title": "Deployment steps planning"
+        },
+        {
+          "actualAsyncComputationObserved": true,
+          "actualChromiumRendered": true,
+          "desktop": {
+            "contrastRatio": 8.20151974501326,
+            "controls": [
+              {
+                "height": 44,
+                "id": "Define region",
+                "width": 140
+              },
+              {
+                "height": 44,
+                "id": "Relationships",
+                "width": 140
+              },
+              {
+                "height": 46,
+                "id": "relation-type",
+                "width": 688
+              },
+              {
+                "height": 46,
+                "id": "left",
+                "width": 688
+              },
+              {
+                "height": 46,
+                "id": "right",
+                "width": 688
+              },
+              {
+                "height": 44,
+                "id": "add-relation",
+                "width": 688
+              },
+              {
+                "height": 44,
+                "id": "Remove relationship north different from east",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove relationship east different from south",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove relationship south different from west",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove relationship west different from central",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove relationship central different from north",
+                "width": 88
+              },
+              {
+                "height": 66,
+                "id": "solve",
+                "width": 164
+              }
+            ],
+            "documentWidth": 1280,
+            "heading": "Region allocation",
+            "labels": true,
+            "layout": "focused-stages-plus-result",
+            "overflowPx": 0,
+            "primaryBackground": "rgb(40, 69, 175)",
+            "primaryColor": "rgb(255, 255, 255)",
+            "primaryVisibleInitial": true,
+            "smallControls": [],
+            "viewport": {
+              "height": 900,
+              "width": 1280
+            }
+          },
+          "feasibleIndependentCase": "color-odd-cycle-three-colors",
+          "infeasibleIndependentCase": "color-odd-cycle-two-colors",
+          "initial": {
+            "contrastRatio": 8.20151974501326,
+            "controls": [
+              {
+                "height": 44,
+                "id": "Define region",
+                "width": 140
+              },
+              {
+                "height": 44,
+                "id": "Relationships",
+                "width": 140
+              },
+              {
+                "height": 44,
+                "id": "member-name",
+                "width": 688
+              },
+              {
+                "height": 44,
+                "id": "member-domain",
+                "width": 688
+              },
+              {
+                "height": 44,
+                "id": "add-member",
+                "width": 688
+              },
+              {
+                "height": 66,
+                "id": "solve",
+                "width": 164
+              }
+            ],
+            "documentWidth": 1280,
+            "heading": "Region allocation",
+            "labels": true,
+            "layout": "focused-stages-plus-result",
+            "overflowPx": 0,
+            "primaryBackground": "rgb(40, 69, 175)",
+            "primaryColor": "rgb(255, 255, 255)",
+            "primaryVisibleInitial": true,
+            "smallControls": [],
+            "viewport": {
+              "height": 900,
+              "width": 1280
+            }
+          },
+          "layout": "focused-stages-plus-result",
+          "mechanismDigest": "3d2d29f5b213cc3fb3f632d1ee36b975e223391ca4f00cf4ed76239ddcc9e020",
+          "mobile": {
+            "contrastRatio": 8.20151974501326,
+            "controls": [
+              {
+                "height": 44,
+                "id": "Define region",
+                "width": 140
+              },
+              {
+                "height": 44,
+                "id": "Relationships",
+                "width": 140
+              },
+              {
+                "height": 44,
+                "id": "member-name",
+                "width": 326
+              },
+              {
+                "height": 44,
+                "id": "member-domain",
+                "width": 326
+              },
+              {
+                "height": 44,
+                "id": "add-member",
+                "width": 326
+              },
+              {
+                "height": 44,
+                "id": "Remove north",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove east",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove south",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove west",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove central",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "solve",
+                "width": 189
+              }
+            ],
+            "documentWidth": 390,
+            "heading": "Region allocation",
+            "labels": true,
+            "layout": "focused-stages-plus-result",
+            "overflowPx": 0,
+            "primaryBackground": "rgb(40, 69, 175)",
+            "primaryColor": "rgb(255, 255, 255)",
+            "primaryVisibleInitial": false,
+            "smallControls": [],
+            "viewport": {
+              "height": 844,
+              "width": 390
+            }
+          },
+          "mobileAfterSolve": {
+            "contrastRatio": 8.20151974501326,
+            "controls": [
+              {
+                "height": 44,
+                "id": "Define region",
+                "width": 140
+              },
+              {
+                "height": 44,
+                "id": "Relationships",
+                "width": 140
+              },
+              {
+                "height": 44,
+                "id": "member-name",
+                "width": 326
+              },
+              {
+                "height": 44,
+                "id": "member-domain",
+                "width": 326
+              },
+              {
+                "height": 44,
+                "id": "add-member",
+                "width": 326
+              },
+              {
+                "height": 44,
+                "id": "Remove north",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove east",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove south",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove west",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "Remove central",
+                "width": 88
+              },
+              {
+                "height": 44,
+                "id": "solve",
+                "width": 189
+              }
+            ],
+            "documentWidth": 390,
+            "heading": "Region allocation",
+            "labels": true,
+            "layout": "focused-stages-plus-result",
+            "overflowPx": 0,
+            "primaryBackground": "rgb(40, 69, 175)",
+            "primaryColor": "rgb(255, 255, 255)",
+            "primaryVisibleInitial": true,
+            "smallControls": [],
+            "viewport": {
+              "height": 844,
+              "width": 390
+            }
+          },
+          "persistenceObserved": true,
+          "screenshots": {
+            "desktop": {
+              "path": "3d2d29f5b213-desktop.png",
+              "sha256": "721bc63524b079faff007807d9b08d1a6098c7aac60e4d4c1d03aed250cec9ef"
+            },
+            "mobile": {
+              "path": "3d2d29f5b213-mobile.png",
+              "sha256": "06e09ed4919ddc0e327c7f43b1f6bfdd6bf6d30ce2f16f6d985ecab3895e6424"
+            }
+          },
+          "sourcePins": {
+            "Mechanism3d2d29f5b213.java": "54b42c7a4766010a0c1202d4d7dd83b10a61c76a0fc4eb7e7e96a846229604fd",
+            "index.html": "f521f5aafe705521901645b1d3733b433ff60e5d45894f9f853cf3663d5e2d21",
+            "interface.css": "014519e94f19168826a560411e55e3ab6a8abd6b12f5a2627896da6b9b7c0f96",
+            "interface.js": "3d59c625aa541c83b2decf64da04625627946cdb9717d8cceda48629fdb913f0",
+            "mechanism-worker.js": "684372335170696c06b604df1db31cbdba7f3d569fcd0287716bc2146e2426d6",
+            "mechanism.js": "cc7a2afbe31cab81729263459931d8cba2424615eb7295f635def699b8ee3220",
+            "mechanism.py": "43c5072a3b9211e41dfd6bba35d3ca5a7d338565f6b6fb853215ca80161f5149"
+          },
+          "title": "Region allocation"
+        }
+      ],
+      "schema": "asterion.control.interface-render-assessment/1",
+      "sourceWorkSha256": "fd618f64cb09cad5a892564f8af7aa07637cae51cd9b245b0b8ce2498afbbb40",
+      "userFacingQualityEstablished": false
+    },
+    "sourcesUnchangedDuringExecution": true
+  },
+  "revisedTypedInterfaceRendering": {
+    "actualChromiumRendered": true,
+    "androidDeviceExecuted": false,
+    "developerAuthoredHeldSha256": "b76c6ca4b1ebf548963c680c1808cc1a283a656297abfbfa47f7d9cbe2799230",
+    "results": [
+      {
+        "actualAsyncComputationObserved": true,
+        "actualChromiumRendered": true,
+        "desktop": {
+          "contrastRatio": 6.795074742028836,
+          "controls": [
+            {
+              "height": 44,
+              "id": "Define order",
+              "width": 132
+            },
+            {
+              "height": 44,
+              "id": "Relationships",
+              "width": 140
+            },
+            {
+              "height": 46,
+              "id": "relation-type",
+              "width": 688
+            },
+            {
+              "height": 46,
+              "id": "id",
+              "width": 688
+            },
+            {
+              "height": 44,
+              "id": "budget",
+              "width": 688
+            },
+            {
+              "height": 44,
+              "id": "fee",
+              "width": 688
+            },
+            {
+              "height": 44,
+              "id": "minimum",
+              "width": 688
+            },
+            {
+              "height": 44,
+              "id": "price",
+              "width": 688
+            },
+            {
+              "height": 44,
+              "id": "add-relation",
+              "width": 688
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship Original numeric constraint \u00b7 Select order: a \u00b7 Budget: 7 \u00b7 Fee: 1 \u00b7 Minimum: 2 \u00b7 Price: 3",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship Original numeric constraint \u00b7 Select order: b \u00b7 Budget: 15 \u00b7 Fee: 2 \u00b7 Minimum: 3 \u00b7 Price: 4",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship Original numeric constraint \u00b7 Select order: c \u00b7 Budget: 0 \u00b7 Fee: 0 \u00b7 Minimum: 4 \u00b7 Price: 0",
+              "width": 88
+            },
+            {
+              "height": 66,
+              "id": "solve",
+              "width": 164
+            }
+          ],
+          "documentWidth": 1280,
+          "heading": "Order allocation",
+          "labels": true,
+          "layout": "focused-stages-plus-result",
+          "overflowPx": 0,
+          "primaryBackground": "rgb(143, 40, 175)",
+          "primaryColor": "rgb(255, 255, 255)",
+          "primaryVisibleInitial": true,
+          "smallControls": [],
+          "viewport": {
+            "height": 900,
+            "width": 1280
+          }
+        },
+        "feasibleIndependentCase": "three-orders-distinct-numeric-requirements",
+        "infeasibleIndependentCase": "minimum-incompatible-with-budget",
+        "initial": {
+          "contrastRatio": 6.795074742028836,
+          "controls": [
+            {
+              "height": 44,
+              "id": "Define order",
+              "width": 132
+            },
+            {
+              "height": 44,
+              "id": "Relationships",
+              "width": 140
+            },
+            {
+              "height": 44,
+              "id": "member-name",
+              "width": 688
+            },
+            {
+              "height": 44,
+              "id": "member-domain",
+              "width": 688
+            },
+            {
+              "height": 44,
+              "id": "add-member",
+              "width": 688
+            },
+            {
+              "height": 66,
+              "id": "solve",
+              "width": 164
+            }
+          ],
+          "documentWidth": 1280,
+          "heading": "Order allocation",
+          "labels": true,
+          "layout": "focused-stages-plus-result",
+          "overflowPx": 0,
+          "primaryBackground": "rgb(143, 40, 175)",
+          "primaryColor": "rgb(255, 255, 255)",
+          "primaryVisibleInitial": true,
+          "smallControls": [],
+          "viewport": {
+            "height": 900,
+            "width": 1280
+          }
+        },
+        "layout": "focused-stages-plus-result",
+        "mechanismDigest": "2f5f04ee7ef52fa4adb3eac8f3dcfe81864c744ad17e00b3a2ee4182b2951ed0",
+        "mobile": {
+          "contrastRatio": 6.795074742028836,
+          "controls": [
+            {
+              "height": 44,
+              "id": "Define order",
+              "width": 132
+            },
+            {
+              "height": 44,
+              "id": "Relationships",
+              "width": 140
+            },
+            {
+              "height": 44,
+              "id": "member-name",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "member-domain",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "add-member",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "Remove a",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove b",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove c",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "solve",
+              "width": 340
+            }
+          ],
+          "documentWidth": 390,
+          "heading": "Order allocation",
+          "labels": true,
+          "layout": "focused-stages-plus-result",
+          "overflowPx": 0,
+          "primaryBackground": "rgb(143, 40, 175)",
+          "primaryColor": "rgb(255, 255, 255)",
+          "primaryVisibleInitial": true,
+          "smallControls": [],
+          "viewport": {
+            "height": 844,
+            "width": 390
+          }
+        },
+        "mobileAfterSolve": {
+          "contrastRatio": 6.795074742028836,
+          "controls": [
+            {
+              "height": 44,
+              "id": "Define order",
+              "width": 132
+            },
+            {
+              "height": 44,
+              "id": "Relationships",
+              "width": 140
+            },
+            {
+              "height": 44,
+              "id": "member-name",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "member-domain",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "add-member",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "Remove a",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove b",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove c",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "solve",
+              "width": 340
+            }
+          ],
+          "documentWidth": 390,
+          "heading": "Order allocation",
+          "labels": true,
+          "layout": "focused-stages-plus-result",
+          "overflowPx": 0,
+          "primaryBackground": "rgb(143, 40, 175)",
+          "primaryColor": "rgb(255, 255, 255)",
+          "primaryVisibleInitial": true,
+          "smallControls": [],
+          "viewport": {
+            "height": 844,
+            "width": 390
+          }
+        },
+        "persistenceObserved": true,
+        "screenshots": {
+          "desktop": {
+            "path": "2f5f04ee7ef5-desktop.png",
+            "sha256": "7fe123e6ec2ac189bc7068bba0cb1328f1d97c44f32746dbf45b7c69b49a3942"
+          },
+          "mobile": {
+            "path": "2f5f04ee7ef5-mobile.png",
+            "sha256": "c03847dca8c0a498f6f4110a6c60433a19fcc2166b1a80c28f370ce89eb91765"
+          }
+        },
+        "sourcePins": {
+          "Mechanism2f5f04ee7ef5.java": "53712b47b14c9f2788858dcee699499db54b9c76dedd5e3979b557522d813b0a",
+          "index.html": "730f12d1c187c300d4ec9736246ebcdb9ddb52dbd9033988ab1656d1369efce8",
+          "interface.css": "a9c4832806b35b6dfb717ca124a7ca4f06e36a1aef7b7b0853f1f973c0978cc9",
+          "interface.js": "9c196b1ffd8712b2a785980915d63e01316b926a8544780eb5010a4fa7e1e07f",
+          "mechanism-worker.js": "684372335170696c06b604df1db31cbdba7f3d569fcd0287716bc2146e2426d6",
+          "mechanism.js": "aff8420b81e2694e9781619657c13cf2e22e155965bdb011dedead768862899b",
+          "mechanism.py": "540a643cd1edbc9c21667ddbb657188cc1b4ce853da1ddb3fcb5c0a689709921"
+        },
+        "title": "Order allocation"
+      }
+    ],
+    "schema": "asterion.control.interface-render-assessment/1",
+    "sourceWorkSha256": "953cf744ab3d0a1678dc7f2160d212adfdb4f0fc81e97f9dd79eae26a9aa0df0",
+    "userFacingQualityEstablished": false
+  },
+  "schema": "asterion.control.source-free-operator-and-typed-interface-assessment/1",
+  "testedSourceCommit": "30faf3c2b6f7e7e2924a3822682d37962d88971e",
+  "testedSourceTree": "37d377eb048e21e339ebf5c3ada1145b3d164d4a"
+}

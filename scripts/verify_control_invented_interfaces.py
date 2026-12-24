@@ -3,6 +3,7 @@
 Independent author cases are loaded after generation. No external service."""
 import argparse,functools,hashlib,http.server,json,pathlib,re,tempfile,threading,os
 from playwright.sync_api import sync_playwright
+from verify_control_invented_mechanisms import check as independent_check
 def sha(x):return hashlib.sha256(x).hexdigest()
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self,*a):pass
@@ -30,8 +31,13 @@ def add_problem(page,plan,case):
     if page.locator('[data-nav="relations"]').count():page.locator('[data-nav="relations"]').click()
     for rel in plan['relations']:
         for edge in p[rel['field']]:
-            page.locator('#left').select_option(edge['left']);page.locator('#relation-type').select_option(rel['field']);page.locator('#right').select_option(edge['right']);page.locator('#add-relation').click()
-def result_check(page,plan,case):
+            page.locator('#relation-type').select_option(rel['field'])
+            for spec in rel['arguments']:
+                control=page.locator('#'+spec['field']);value=edge[spec['field']]
+                if spec['kind']=='member-id' or spec['valueKind']=='boolean':control.select_option(str(value).lower() if isinstance(value,bool) else str(value))
+                else:control.fill(str(value))
+            page.locator('#add-relation').click()
+def result_check(page,plan,case,contract):
     expected=case['expectedSatisfiable'];p=case['problem'];kind=plan['informationStructure']
     page.locator('#solve').click()
     if expected is False:
@@ -45,17 +51,25 @@ def result_check(page,plan,case):
         for edge in p['before']:assert order.index(edge['left'])<order.index(edge['right'])
     else:
         rows=page.locator('.assignment-card').all()
-        assignment={r.locator('b').inner_text():r.locator('.assigned').inner_text() for r in rows}
-        assert set(assignment)=={r['id'] for r in p['variables']}
-        for row in p['variables']:assert assignment[row['id']] in row['domain']
-        for edge in p['different']:assert assignment[edge['left']]!=assignment[edge['right']]
+        def decode(value):
+            if plan.get('memberDomainKind') in ('integer','unsignedInteger'):return int(value)
+            if plan.get('memberDomainKind')=='number':return float(value)
+            if plan.get('memberDomainKind')=='boolean':return value=='true'
+            return value
+        generated={'ok':True,'assignment':[{'id':r.locator('b').inner_text(),'value':decode(r.locator('.assigned').inner_text())}for r in rows]}
+        independent_check(contract,case,generated)
 def main():
     a=argparse.ArgumentParser();a.add_argument('work',type=pathlib.Path);a.add_argument('held',type=pathlib.Path);a.add_argument('--report',type=pathlib.Path,required=True);a.add_argument('--screens',type=pathlib.Path,required=True);args=a.parse_args()
     args.screens.mkdir(parents=True,exist_ok=True);data=json.loads(args.work.read_text());held=json.loads(args.held.read_text());results=[]
     with sync_playwright() as pw:
         browser=pw.chromium.launch(executable_path=os.environ.get('CONTROL_CHROMIUM_BINARY','/usr/bin/chromium'),args=['--no-sandbox','--disable-dev-shm-usage','--disable-background-networking'])
         for generated in data:
-            plan=generated['interfacePlan'];mode=generated['mechanismContract']['domainMode'];cases=next(g['cases'] for g in held['groups'] if g['domainMode']==mode)
+            plan=generated['interfacePlan'];contract=generated['mechanismContract'];mode=contract['domainMode']
+            symbol=next((p['sourceIdentity']['entry']['symbol']for p in contract['predicates']if p['quantifier']=='owned-program-relation'),None)
+            group=next(g for g in held['groups']if g['domainMode']==mode and g.get('predicateSourceSymbol')==symbol and (g.get('objective') is None or g['objective']==generated['originalObjective']));cases=json.loads(json.dumps(group['cases']))
+            if group.get('relationPlaceholder'):
+                field=next(p['relationField']for p in contract['predicates']if p['quantifier']=='owned-program-relation')
+                for case in cases:case['problem'][field]=case['problem'].pop(group['relationPlaceholder'])
             good=next(c for c in cases if c['expectedSatisfiable'] is True);bad=next(c for c in cases if c['expectedSatisfiable'] is False)
             with tempfile.TemporaryDirectory(prefix='control-interface-') as tmp:
                 directory=pathlib.Path(tmp)
@@ -68,17 +82,17 @@ def main():
                 context=browser.new_context(viewport={'width':1280,'height':900})
                 page=context.new_page();page.on('pageerror',lambda e:error.append(str(e)))
                 page.goto(url);page.locator('#member-name').wait_for()
-                initial=inspect(page);add_problem(page,plan,good);result_check(page,plan,good)
+                initial=inspect(page);add_problem(page,plan,good);result_check(page,plan,good,contract)
                 desktop=inspect(page)
                 stem=generated['originalMechanismDigest'][:12];screenshot=args.screens/(stem+'-desktop.png');page.screenshot(path=str(screenshot),full_page=True)
                 count=page.locator('#member-count').inner_text()
                 page.reload();page.locator('#member-name').wait_for();assert page.locator('#member-count').inner_text()==count
                 page.set_viewport_size({'width':390,'height':844});page.reload();page.locator('#member-name').wait_for()
-                mobile=inspect(page);result_check(page,plan,good);mobile_result=inspect(page)
+                mobile=inspect(page);result_check(page,plan,good,contract);mobile_result=inspect(page)
                 shot_mobile=args.screens/(stem+'-mobile.png');page.screenshot(path=str(shot_mobile),full_page=True)
                 context.close()
                 context=browser.new_context(viewport={'width':390,'height':844});page=context.new_page();page.on('pageerror',lambda e:error.append(str(e)))
-                page.goto(url);page.locator('#member-name').wait_for();add_problem(page,plan,bad);result_check(page,plan,bad)
+                page.goto(url);page.locator('#member-name').wait_for();add_problem(page,plan,bad);result_check(page,plan,bad,contract)
                 context.close();server.shutdown();server.server_close()
                 for metrics in [initial,desktop,mobile,mobile_result]:
                     metrics['contrastRatio']=contrast(metrics['primaryColor'],metrics['primaryBackground'])

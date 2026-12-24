@@ -1983,3 +1983,29 @@ fn original_objective_repair_composes_two_typed_edits_after_single_edit_frontier
     assert!(revised.contains(">= 0")&&revised.contains("<= 10"),"{revised}");
     assert!(revised.contains("fun message(value: Int): String = if (validRange(value)) \"accepted\" else \"rejected\""));
 }
+#[test]
+fn original_compound_objective_invents_new_typed_predicate_without_domain_specific_operator(){
+    let objective="Assign every order an allowed quantity. Each assignment is valid when assigned value times price plus fee is at most budget and assigned value is at least minimum. Return a valid assignment or report that none exists.";
+    let mut q=json!({"operation":"cognition.engineering.mechanism.invent","objective":objective,"sourceRoot":"original-owner-quantity-requirement","grant":{"memoryBytes":128<<20,"steps":65536}});
+    let result=loop{let r=execute_cancelable(&q,&stop()).unwrap();if r["state"]!="suspended"{break r;}q["checkpoint"]=r["checkpoint"].clone();};
+    assert_eq!(result["state"],"constraint-derived-mechanism-source-proposed","{result}");
+    assert_eq!(result["provenance"]["predicateDerivedFromOriginalObjective"],true);assert_eq!(result["provenance"]["sourcePredicateAcquiredNotInvented"],false);
+    let pred=&result["contract"]["predicates"][0];let field=pred["relationField"].as_str().unwrap();
+    assert_eq!(pred["originalSemanticExpression"]["kind"],"all");assert_eq!(pred["argumentBindings"].as_array().unwrap().len(),5);
+    let problem=json!({"variables":[{"id":"a","domain":[0,2,4]},{"id":"b","domain":[1,3,7]},{"id":"c","domain":[1,4,8]}],(field):[
+        {"id":"a","price":3,"fee":1,"budget":7,"minimum":2},{"id":"b","price":4,"fee":2,"budget":15,"minimum":3},{"id":"c","price":0,"fee":0,"budget":0,"minimum":4}]});
+    let mut cursor=crate::cognition::continuation::start(&result["program"],&json!({"problem":problem})).unwrap();
+    let output=loop{let r=crate::cognition::continuation::resume(&cursor,&json!({"steps":16384,"memoryBytes":128<<20}),&stop()).unwrap();if r["state"]=="completed"{break r["result"].clone();}cursor=r["checkpoint"].clone();};
+    assert_eq!(output["ok"],true);assert!(super::mechanism_invention::validates(&result["contract"],&problem,&output,&stop()).unwrap());
+    assert!(output["assignment"].as_array().unwrap().iter().any(|r|r["id"]=="a"&&r["value"]==2));
+    assert!(output["assignment"].as_array().unwrap().iter().any(|r|r["id"]=="b"&&r["value"]==3));
+    let interface=super::interface_invention::plan(&result,128<<20,&stop()).unwrap();assert_eq!(interface["state"],"native-interface-composition-source-proposed");
+    assert_eq!(interface["interfacePlan"]["memberDomainKind"],"integer");assert_eq!(interface["interfacePlan"]["relations"][0]["arguments"].as_array().unwrap().len(),5);
+    // Transfer a materially different expression structure without a new
+    // domain generator or authored source function.
+    let other="Assign every sample an allowed number. Each assignment is valid when assigned value minus offset is at least threshold or assigned value times factor is at most ceiling. Return a valid assignment or report that none exists.";
+    let derived=super::mechanism_semantic_expression::derive(other,"original-second-objective",128<<20,&stop()).unwrap().unwrap();
+    assert_eq!(derived["predicates"][0]["originalSemanticExpression"]["kind"],"any");
+    assert!(super::mechanism_owned_predicate::evaluate(&derived["predicates"][0],&json!({"assigned_value":4,"offset":1,"threshold":3,"factor":10,"ceiling":1}),&stop()).unwrap());
+    assert!(!super::mechanism_owned_predicate::evaluate(&derived["predicates"][0],&json!({"assigned_value":1,"offset":1,"threshold":3,"factor":10,"ceiling":1}),&stop()).unwrap());
+}

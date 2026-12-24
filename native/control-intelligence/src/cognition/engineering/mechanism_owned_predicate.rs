@@ -55,6 +55,11 @@ pub(super) fn original_predicate(program:&Value,input:&Value,cancel:&AtomicBool)
     _=>return Err("E_SOURCE: original predicate computation unresolved".into())}
  }
 }
+pub(super) fn evaluate(predicate:&Value,input:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: original predicate evaluation".into());}
+ if let Some(expression)=predicate.get("originalSemanticExpression"){super::mechanism_semantic_expression::evaluate(expression,input)}
+ else{original_predicate(&predicate["program"],input,cancel)}
+}
 pub(super) fn bound_input(predicate:&Value,row:&Value,assignment:&BTreeMap<String,Value>)->Result<Value,String>{
  let mut input=serde_json::Map::new();for binding in predicate["argumentBindings"].as_array().ok_or("E_SOURCE: original typed argument binding")?{
   let name=binding["parameter"].as_str().ok_or("E_SOURCE: original named parameter")?;
@@ -74,7 +79,7 @@ pub(super) fn prospective(contract:&Value,cancel:&AtomicBool)->Result<Vec<Value>
  let mut positives=vec![];let mut negatives=vec![];
  for input in samples{
   if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: source-specific prospective mechanism cases".into());}
-  let observed=original_predicate(&predicate["program"],input,cancel)?;
+  let observed=evaluate(predicate,input,cancel)?;
   if observed{positives.push(input.clone());}else{negatives.push(input.clone());}
  }
  if positives.is_empty()||negatives.is_empty(){return Err("E_EVIDENCE: original Boolean relation did not cover both observed outcomes".into());}
@@ -94,7 +99,7 @@ pub(super) fn prospective(contract:&Value,cancel:&AtomicBool)->Result<Vec<Value>
   if ordinal==6{rows[0]["id"]=json!("unbound-source-variable");}
   let problem=json!({"variables":variables,(field):rows});
   let expected=super::mechanism_invention::oracle(contract,&problem,cancel)?;
-  result.push(json!({"id":digest("control.mechanism.owned-predicate-case",&json!({"source":predicate["sourceIdentity"],"ordinal":ordinal,"problem":problem}))?,"input":problem,"expectedSatisfiable":expected,"partition":if matches!(ordinal,0|1|2|3){"fit"}else if matches!(ordinal,4|5|8){"candidate-selection"}else{"final-evaluation"},"origin":"automatically composed actual source-observed typed predicate inputs; not independently authored original intent","independentlyAuthored":false}));
+  result.push(json!({"id":digest("control.mechanism.owned-predicate-case",&json!({"source":predicate["sourceIdentity"],"ordinal":ordinal,"problem":problem}))?,"input":problem,"expectedSatisfiable":expected,"partition":if matches!(ordinal,0|1|2|3){"fit"}else if matches!(ordinal,4|5|8){"candidate-selection"}else{"final-evaluation"},"origin":if predicate.get("originalSemanticExpression").is_some(){"automatically derived original typed expression input cases assessed by separate semantic evaluator; not independently authored original intent"}else{"automatically composed actual source-observed typed predicate inputs; not independently authored original intent"},"independentlyAuthored":false}));
  }
  Ok(result)
 }

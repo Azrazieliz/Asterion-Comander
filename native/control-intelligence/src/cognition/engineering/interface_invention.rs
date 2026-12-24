@@ -36,6 +36,36 @@ const mk=(tag,text,klass)=>{let e=document.createElement(tag);if(text!==undefine
 const mode=PLAN.informationStructure;
 const variableField=PLAN.variableField;
 const relations=PLAN.relations;
+const relationSpec=()=>relations.find(r=>r.field===($('relation-type')?.value));
+function decodeValue(raw,kind){
+ if(kind==='integer'||kind==='unsignedInteger'){
+  if(!/^-?\d+$/.test(raw))throw Error('Enter a whole number.');
+  const value=Number(raw);if(!Number.isSafeInteger(value)||(kind==='unsignedInteger'&&value<0))throw Error('Enter a number in the exact browser integer range.');return value;
+ }
+ if(kind==='number'){const value=Number(raw);if(!Number.isFinite(value))throw Error('Enter a finite number.');return value;}
+ if(kind==='boolean'){if(raw==='true')return true;if(raw==='false')return false;throw Error('Choose true or false.');}
+ if(!raw)throw Error('Enter the required value.');return raw;
+}
+function renderRelationFields(preserve=true){
+ const fields=$('relation-fields'),rel=relationSpec();if(!fields||!rel)return;
+ const prior={};if(preserve)for(const e of fields.querySelectorAll('input,select'))prior[e.id]=e.value;
+ fields.replaceChildren();
+ for(const spec of rel.arguments){
+  const label=mk('label',spec.label);label.htmlFor=spec.field;let element;
+  if(spec.kind==='member-id'||spec.valueKind==='boolean'){
+   element=mk('select');const choices=spec.kind==='member-id'?ids():['true','false'];
+   for(const name of choices){const option=mk('option',name);option.value=name;element.append(option);}
+  }else{
+   element=mk('input');element.type=['integer','unsignedInteger','number'].includes(spec.valueKind)?'number':'text';
+   if(element.type==='number')element.step=spec.valueKind==='number'?'any':'1';element.autocomplete='off';
+  }
+  element.id=spec.field;if(prior[spec.field]!==undefined)element.value=prior[spec.field];fields.append(label,element);
+ }
+}
+function relationText(rel,row){
+ if(rel.arguments.length===2&&rel.arguments.every(a=>a.kind==='member-id'))return row.left+' '+rel.label+' '+row.right;
+ return rel.label+' · '+rel.arguments.map(a=>a.label+': '+String(row[a.field])).join(' · ');
+}
 const STORAGE='asterion-invented-interface-'+PLAN.mechanismDigest;
 function blank(){let p={[variableField]:[]};for(let rel of relations)p[rel.field]=[];return p;}
 function valid(p){return p&&Array.isArray(p[variableField])&&relations.every(r=>Array.isArray(p[r.field]));}
@@ -51,21 +81,18 @@ function renderMembers(){
   const item=mk('div',undefined,mode==='ordered-sequence'?'row':'domain-card');
   if(mode==='ordered-sequence')item.append(mk('span',id));else{item.append(mk('h3',id));const chips=mk('div',undefined,'chips');for(let value of row.domain)chips.append(mk('span',String(value),'chip'));item.append(chips);}
   const remove=mk('button','Remove');remove.type='button';remove.setAttribute('aria-label','Remove '+id);
-  remove.addEventListener('click',()=>{problem[variableField].splice(i,1);for(let r of relations)problem[r.field]=problem[r.field].filter(e=>e.left!==id&&e.right!==id);render();});
+  remove.addEventListener('click',()=>{problem[variableField].splice(i,1);for(let r of relations)problem[r.field]=problem[r.field].filter(e=>!r.arguments.some(a=>a.kind==='member-id'&&e[a.field]===id));render();});
   if(mode==='ordered-sequence')item.append(remove);else{let actions=mk('div',undefined,'row');actions.append(remove);item.append(actions);}
   area.append(item);
  }
  $('member-count').textContent=String(ids().length);
- for(const id of ['left','right']){
-  const select=$(id);if(!select)continue;const prior=select.value;select.replaceChildren();
-  for(let name of ids()){const option=mk('option',name);option.value=name;select.append(option);}if(ids().includes(prior))select.value=prior;
- }
+ renderRelationFields();
 }
 function renderRelations(){
  const area=$('relation-list');area.replaceChildren();let count=0;if(!relations.length)return;
  for(let r of relations)for(let [i,e] of problem[r.field].entries()){
-  count++;const row=mk('div',undefined,'row');row.append(mk('span',e.left+' '+r.label+' '+e.right));
-  const remove=mk('button','Remove');remove.setAttribute('aria-label','Remove relationship '+e.left+' '+e.right);remove.addEventListener('click',()=>{problem[r.field].splice(i,1);render();});row.append(remove);area.append(row);
+  count++;const row=mk('div',undefined,'row');row.append(mk('span',relationText(r,e)));
+  const remove=mk('button','Remove');remove.setAttribute('aria-label','Remove relationship '+relationText(r,e));remove.addEventListener('click',()=>{problem[r.field].splice(i,1);render();});row.append(remove);area.append(row);
  }
  if(!count)area.append(mk('div','No relationships yet. Add the dependencies or constraints that matter.','empty'));$('relation-count').textContent=String(count);
 }
@@ -75,16 +102,20 @@ $('add-member').addEventListener('click',()=>{
  const field=$('member-name'),name=field.value.trim();
  if(!name||ids().includes(name)){showStatus('Enter a distinct '+PLAN.memberLabel+' name.','error');return;}
  if(mode==='ordered-sequence')problem[variableField].push(name);else{
-  const domain=$('member-domain').value.split(',').map(s=>s.trim()).filter(Boolean);if(!domain.length){showStatus('Enter at least one allowed value.','error');return;}
+  let domain;try{domain=$('member-domain').value.split(',').map(s=>s.trim()).filter(Boolean).map(s=>decodeValue(s,PLAN.memberDomainKind));}catch(e){showStatus(e.message,'error');return;}if(!domain.length){showStatus('Enter at least one allowed value.','error');return;}
   problem[variableField].push({id:name,domain:[...new Set(domain)]});$('member-domain').value='';
  }field.value='';render();
 });
 if($('add-relation'))$('add-relation').addEventListener('click',()=>{
- const left=$('left').value,right=$('right').value,field=$('relation-type').value;if(!left||!right){showStatus('Add items before creating a relationship.','error');return;}
- if(!relations.some(r=>r.field===field))return;
- if(problem[field].some(r=>r.left===left&&r.right===right)){showStatus('That relationship is already present.','error');return;}
- problem[field].push({left,right});render();
+ const rel=relationSpec();if(!rel)return;const row={};
+ try{for(const spec of rel.arguments){const value=$(spec.field).value.trim();
+  if(spec.kind==='member-id'){if(!ids().includes(value))throw Error('Add the required member before creating a relationship.');row[spec.field]=value;}
+  else row[spec.field]=decodeValue(value,spec.valueKind);
+ }}catch(e){showStatus(e.message,'error');return;}
+ if(problem[rel.field].some(r=>JSON.stringify(r)===JSON.stringify(row))){showStatus('That relationship is already present.','error');return;}
+ problem[rel.field].push(row);render();
 });
+if($('relation-type'))$('relation-type').addEventListener('change',()=>renderRelationFields(false));
 function showSolution(result){
  const container=$('solution');container.replaceChildren();
  if(!result.ok){container.append(mk('div',result.error?'Check input identities and relationships.':'No solution satisfies all current constraints.','empty'));showStatus(result.error?'The input contains an invalid identity or relation.':'No feasible solution found. Review the constraints or available values.','error');return;}
@@ -123,7 +154,28 @@ pub(super) fn plan(mechanism:&Value,memory:u64,cancel:&AtomicBool)->Result<Value
  let variables=if mode=="positional"{"items"}else{"variables"};
  let title_text=if kind=="ordered-sequence"{format!("{} planning",title(raw))}else{format!("{} allocation",title(raw))};
  let action=if kind=="ordered-sequence"{"Find an order"}else{"Find an assignment"};
- let relations=contract["predicates"].as_array().ok_or("E_UI: original relations")?.iter().filter_map(|p|p["relationField"].as_str().map(|f|json!({"field":f,"label":match p["operator"].as_str(){Some("lt")=>"before",Some("eq")=>"same as",_=>"different from"},"sourceRequirement":p["sourceRequirement"]}))).collect::<Vec<_>>();
+ let mut relations=vec![];let mut domain_kinds=std::collections::BTreeSet::new();
+ for p in contract["predicates"].as_array().ok_or("E_UI: original relations")?{
+  let Some(field)=p["relationField"].as_str()else{continue;};
+  if p["quantifier"]=="owned-program-relation"{
+   let mut args=vec![];
+   for b in p["argumentBindings"].as_array().ok_or("E_UI: typed original relation bindings")?{
+    let param=b["parameter"].as_str().ok_or("E_UI: named original relation parameter")?;
+    let shape=&p["inputProjection"]["shape"]["fields"][param];let value_kind=shape["kind"].as_str().ok_or("E_UI: original typed relation parameter")?;
+    if !matches!(value_kind,"integer"|"unsignedInteger"|"number"|"string"|"boolean"){return Ok(json!({"state":"native-interface-typed-form-unresolved","complete":true,"objectiveComplete":false,"reason":"original relation needs a non-scalar component editor","parameter":param,"shape":shape}));}
+    let member=b["kind"]=="assigned-value";
+    let key=if member{domain_kinds.insert(value_kind.to_owned());b["variableField"].as_str()}else{b["field"].as_str()}.ok_or("E_UI: original relation row field")?;
+    let human=if member{format!("Select {label}")}else{title(&param.replace('_'," "))};
+    args.push(json!({"field":key,"kind":if member{"member-id"}else{"value"},"valueKind":value_kind,"label":human,"parameter":param}));
+   }
+   let relation_label=if p.get("originalSemanticExpression").is_some(){"Original numeric constraint".to_owned()}else{title(&p["sourceIdentity"]["entry"]["symbol"].as_str().unwrap_or("original source relation").replace('_'," "))};
+   relations.push(json!({"field":field,"label":relation_label,"arguments":args,"sourceRequirement":p["sourceRequirement"],"typedOriginalRelation":true}));
+  }else{
+   relations.push(json!({"field":field,"label":match p["operator"].as_str(){Some("lt")=>"before",Some("eq")=>"same as",_=>"different from"},"sourceRequirement":p["sourceRequirement"],"arguments":[{"field":"left","kind":"member-id","valueKind":"string","label":format!("First {label}")},{"field":"right","kind":"member-id","valueKind":"string","label":format!("Second {label}")}]}));
+  }
+ }
+ if domain_kinds.len()>1{return Ok(json!({"state":"native-interface-typed-form-unresolved","complete":true,"objectiveComplete":false,"reason":"incompatible assigned value projections require distinct variable groups"}));}
+ let member_domain_kind=domain_kinds.into_iter().next().unwrap_or_else(||"string".into());
  // Score actual information requirements against candidate viewport
  // allocations and workflow transitions; names/domains do not select a
  // screen template. Small-screen candidates collapse without losing actions.
@@ -146,7 +198,7 @@ pub(super) fn plan(mechanism:&Value,memory:u64,cancel:&AtomicBool)->Result<Value
  let fingerprint=mechanism["mechanismDigest"].as_str().unwrap();
  let(hue,saturation,lightness,contrast,tone)=palette(fingerprint,mechanism["originalObjective"].as_str().unwrap_or(""));
  let plan=json!({"schema":"asterion.control.constraint-mechanism-interface-plan/1","mechanismDigest":fingerprint,"originalObjective":mechanism["originalObjective"],"domainLabel":raw,"memberLabel":label,
- "informationStructure":kind,"variableField":variables,"relations":relations,"title":title_text,"primaryAction":action,"layout":layout,"candidateCompositions":candidates,
+ "informationStructure":kind,"variableField":variables,"memberDomainKind":member_domain_kind,"relations":relations,"title":title_text,"primaryAction":action,"layout":layout,"candidateCompositions":candidates,
  "interactionGraph":[{"id":"members","responsibility":"define original input members and their values"},{"id":"constraints","responsibility":"edit original relationship constraints","dependsOn":["members"]},{"id":"solution","responsibility":"execute generated mechanism and inspect witness","dependsOn":["members","constraints"]}],
  "resultRepresentation":if kind=="ordered-sequence"{"ordered-timeline"}else{"assignment-cards-and-allowed-value-matrix"},"visualIdentity":{"hue":hue,"saturation":saturation,"lightness":lightness,"accentWhiteContrast":contrast,"toneProposal":tone,"ownerStyleEstablished":false},"executionArchitecture":{"mode":"local asynchronous worker","basis":"generated recursive search may occupy the event loop; separate the user interface and allow cancellation","externalService":false},"deviceLayout":{"responsiveWidths":[390,1280],"minimumTouchTargetPx":44},"provenance":{"genericVisualGrammarAndBindingRuntimeManuallyImplemented":true,"layoutAndInteractionCompositionFromNativeInformationStructure":true,"applicationSpecificUserQualityEstablished":false}});
  let domain=escape(raw);let person=escape(label);let head=escape(&title_text);
@@ -156,7 +208,7 @@ pub(super) fn plan(mechanism:&Value,memory:u64,cancel:&AtomicBool)->Result<Value
  let members=format!("<section class=\"panel\" id=\"members\"><h2>{}</h2><p class=\"desc\">Define the original members{}.</p>{member_input}</section>",escape(&title(raw)),if kind=="ordered-sequence"{""}else{" and their available alternatives"});
  let relation_options=relations.iter().map(|r|format!("<option value=\"{}\">{}</option>",escape(r["field"].as_str().unwrap()),escape(r["label"].as_str().unwrap()))).collect::<Vec<_>>().join("");
  let rel_section=if relations.is_empty(){"<section class=\"panel\" id=\"constraints\"><h2>Constraints</h2><p>No separate relation rows are required.</p><div id=\"relation-list\"></div></section>".into()}else{
- format!("<section class=\"panel\" id=\"constraints\"><h2>Relationships</h2><p class=\"desc\">Link members using the original behavioral relationships.</p><label for=\"left\">First {person}</label><select id=\"left\"></select><label for=\"relation-type\">Relationship</label><select id=\"relation-type\">{relation_options}</select><label for=\"right\">Second {person}</label><select id=\"right\"></select><button id=\"add-relation\" style=\"width:100%;margin-top:12px\">Add relationship</button><div id=\"relation-list\" class=\"list\"></div></section>")};
+ format!("<section class=\"panel\" id=\"constraints\"><h2>Relationships</h2><p class=\"desc\">Link members using the original behavioral relationships.</p><label for=\"relation-type\">Relationship</label><select id=\"relation-type\">{relation_options}</select><div id=\"relation-fields\"></div><button id=\"add-relation\" style=\"width:100%;margin-top:12px\">Add relationship</button><div id=\"relation-list\" class=\"list\"></div></section>")};
  let result_title=if kind=="ordered-sequence"{"Proposed sequence"}else{"Assignment result"};
  let result=format!("<section id=\"result-panel\" class=\"panel {}\"><div class=\"surface-heading\"><div><h2>{result_title}</h2><p class=\"desc\">Calculated from the actual entered constraints.</p></div>{primary}</div><div class=\"count-row\"><div class=\"count\"><strong id=\"member-count\">0</strong> {domain}</div><div class=\"count\"><strong id=\"relation-count\">0</strong> relationships</div></div><div id=\"solution\"></div><div id=\"status\" class=\"status\" role=\"status\" aria-live=\"polite\"></div></section>",if kind=="ordered-sequence"{"sequence-surface"}else{"side-result"});
  let body=if layout=="persistent-split-workspace"{format!("<div class=\"workspace\"><aside class=\"editor-rail\">{members}{rel_section}</aside><main>{result}</main></div>")}else{

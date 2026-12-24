@@ -578,6 +578,48 @@ public final class ControlRepositoryAcquisitionJniTest {
         }
         String out=System.getenv("CONTROL_JNI_INTERFACE_REVISION_OUTPUT");if(out==null||out.isBlank())throw new IllegalArgumentException("interface revision source output required");Files.writeString(java.nio.file.Path.of(out),outputs.toString());
     }
+    private static void retainedSemanticExpressionMechanism(ControlCognitionRuntime runtime)throws Exception{
+        String[] objectives={
+            "Assign every order an allowed quantity. Each assignment is valid when assigned value times price plus fee is at most budget and assigned value is at least minimum. Return a valid assignment or report that none exists.",
+            "Assign every sample an allowed number. Each assignment is valid when assigned value minus offset is at least threshold or assigned value times factor is at most ceiling. Return a valid assignment or report that none exists."
+        };
+        JSONArray generatedMechanisms=new JSONArray();
+        for(String objective:objectives){
+            JSONObject task=await(tasks(runtime),runtime.submitInventedMechanism(objective)),result=task.getJSONObject("result");
+            check("constraint-derived-mechanism-source-proposed".equals(result.opt("state")),"Actual original expression objective did not invent a typed mechanism: "+result.opt("contract"));
+            JSONObject contract=result.getJSONObject("contract"),predicate=contract.getJSONArray("predicates").getJSONObject(0),provenance=result.getJSONObject("provenance");
+            check(provenance.getBoolean("predicateDerivedFromOriginalObjective")&&!provenance.getBoolean("sourcePredicateAcquiredNotInvented")&&!provenance.getBoolean("domainSpecificImplementationTemplateCopied"),"Source-free inferred operator misrepresented as acquired or domain template");
+            check(predicate.getJSONArray("argumentBindings").length()==5&&result.getJSONObject("nativeProspectiveAssessment").getBoolean("allSelectedProspectiveCasesPassed"),"Native compound arithmetic and Boolean relation was not composed and evaluated");
+            generatedMechanisms.put(result);
+        }
+        check(!generatedMechanisms.getJSONObject(0).getJSONObject("contract").getJSONArray("predicates").getJSONObject(0).getJSONObject("originalSemanticExpression").toString().equals(generatedMechanisms.getJSONObject(1).getJSONObject("contract").getJSONArray("predicates").getJSONObject(0).getJSONObject("originalSemanticExpression").toString()),"Unfamiliar original expression transfer did not generate distinct operator semantics");
+        // Open independent author cases only after both source mechanisms exist.
+        JSONObject held=new JSONObject(Files.readString(java.nio.file.Path.of("tests/native_control/fixtures/control-semantic-expression-independent-cases.json")));
+        JSONArray groups=held.getJSONArray("groups");JSONObject allNative=new JSONObject();
+        JSONObject grant=new JSONObject().put("steps",65536).put("memoryBytes",128L<<20).put("primitiveWork",5000000);
+        for(int m=0;m<generatedMechanisms.length();m++){
+            JSONObject result=generatedMechanisms.getJSONObject(m),predicate=result.getJSONObject("contract").getJSONArray("predicates").getJSONObject(0);
+            JSONObject group=null;for(int g=0;g<groups.length();g++)if(result.getString("originalObjective").equals(groups.getJSONObject(g).opt("objective")))group=groups.getJSONObject(g);
+            check(group!=null,"Independent original expression assessment missing");JSONArray cases=group.getJSONArray("cases");JSONObject nativeResults=new JSONObject();
+            for(int i=0;i<cases.length();i++){
+                JSONObject row=cases.getJSONObject(i),problem=new JSONObject(row.getJSONObject("problem").toString());
+                problem.put(predicate.getString("relationField"),problem.remove(group.getString("relationPlaceholder")));
+                JSONObject r=NativeControlKernel.call(new JSONObject().put("operation","cognition.program.run").put("requestId","semantic-expression-independent-"+m+"-"+i).put("program",result.getJSONObject("program")).put("input",new JSONObject().put("problem",problem)).put("grant",grant));
+                while("suspended".equals(r.opt("state")))r=NativeControlKernel.callAuthenticatedContinuation(new JSONObject().put("operation","cognition.program.resume").put("requestId","semantic-expression-independent-"+m+"-"+i).put("checkpoint",r.getJSONObject("checkpoint")).put("grant",grant));
+                check("completed".equals(r.opt("state")),"Native generated predicate did not execute on independent objective case "+row.opt("id"));
+                nativeResults.put(row.getString("id"),r.get("result"));
+            }
+            allNative.put(result.getString("mechanismDigest"),nativeResults);
+        }
+        String out=System.getenv("CONTROL_JNI_SEMANTIC_EXPRESSION_OUTPUT");if(out==null||out.isBlank())throw new IllegalArgumentException("semantic mechanism output required");
+        Files.writeString(java.nio.file.Path.of(out),new JSONObject().put("mechanisms",generatedMechanisms).put("nativeHeld",allNative).toString());
+        JSONObject interfaceTask=await(tasks(runtime),runtime.submitInventedInterface(objectives[0])),generated=interfaceTask.getJSONObject("result");
+        check("native-interactive-source-proposed".equals(generated.opt("state"))&&generated.getJSONObject("interfacePlan").getString("memberDomainKind").equals("integer")&&generated.getJSONObject("interfacePlan").getJSONArray("relations").getJSONObject(0).getJSONArray("arguments").length()==5,"Native interface did not derive typed input components for previously unavailable predicate");
+        JSONObject visible=new JSONObject().put("tasks",new JSONArray().put(interfaceTask));ElysiumInitiative.Proposal initiative=ElysiumInitiative.select(visible,null,false);
+        check(initiative!=null&&initiative.current(visible)&&initiative.title().contains("interactive application"),"Elysium did not surface actual inferred interface");
+        String interfaceOut=System.getenv("CONTROL_JNI_SEMANTIC_EXPRESSION_INTERFACE_OUTPUT");if(interfaceOut==null||interfaceOut.isBlank())throw new IllegalArgumentException("semantic interface output required");
+        Files.writeString(java.nio.file.Path.of(interfaceOut),new JSONArray().put(generated).toString());
+    }
     private static void retainedInventedInterfaces(ControlCognitionRuntime runtime)throws Exception{
         String[] objectives={"Arrange all deployment steps so each prerequisite appears before its dependent. Return a valid order or report that none exists.","Assign every region an allowed color. Adjacent regions must have different colors. Return a valid assignment or report that none exists."};
         JSONArray outputs=new JSONArray();java.util.Set<String> layouts=new java.util.HashSet<>();
@@ -1391,6 +1433,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         if("1".equals(System.getenv("CONTROL_JNI_SYSTEM_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_WORKFLOW_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_INFERRED_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_ANALYTICS_ONLY"))){completeSystemSourceWorkshop(runtime,"1".equals(System.getenv("CONTROL_JNI_SYSTEM_WORKFLOW_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_ANALYTICS_ONLY")),"1".equals(System.getenv("CONTROL_JNI_SYSTEM_INFERRED_SOURCE_ONLY")));System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","natural-language interconnected system contract and isolated Android source construction"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_OWNED_MECHANISM_ONLY"))){retainedOwnedMechanism(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","objective-driven acquisition and composition of original Control source mechanism"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_INTERFACE_REVISION_ONLY"))){reviseActualRenderedInterfaces();System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","native source revision from actual measured browser render evidence"));return;}
+        if("1".equals(System.getenv("CONTROL_JNI_SEMANTIC_EXPRESSION_ONLY"))){retainedSemanticExpressionMechanism(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","native source-free semantic operator invention and typed interface composition"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_INVENTED_INTERFACES_ONLY"))){retainedInventedInterfaces(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","native objective-specific interface composition and worker source Work"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_INVENTED_MECHANISMS_ONLY"))){retainedInventedMechanisms(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","natural objective to original non-framework native programs and cross-language source Work"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_OWN_SOURCE_ONLY"))){retainedOwnControlSourceAudit(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original Control Rust source and actual native asymmetric compatibility behavior"));return;}

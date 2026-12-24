@@ -192,7 +192,7 @@ fn satisfies(predicates:&[Value],problem:&Value,assignment:&BTreeMap<String,Valu
    let field=p["relationField"].as_str().ok_or("E_MECHANISM: original source relation field")?;
    for row in problem[field].as_array().ok_or("E_MECHANISM: original source relationship rows")?{
     let input=super::mechanism_owned_predicate::bound_input(p,row,assignment)?;
-    if !super::mechanism_owned_predicate::original_predicate(&p["program"],&input,cancel)?{return Ok(false);}
+    if !super::mechanism_owned_predicate::evaluate(p,&input,cancel)?{return Ok(false);}
    }
    continue;
   }
@@ -245,7 +245,7 @@ fn source_result(state:&Value,memory:u64,held:u64)->Result<Value,String>{
   "originalObjective":original,"sourceRoot":source,"contract":contract,"program":program,"mechanismDigest":fingerprint,"prospectiveEvaluation":state["scenarios"],
   "nativeProspectiveAssessment":{"candidateStrategies":state["strategies"],"selectedStrategy":state["selected"],"observedTrials":state["receipts"],"selectedBeforeFinalEvaluation":true,"allSelectedProspectiveCasesPassed":true,"independentSourceQualificationEstablished":false},
   "generatedFiles":[{"path":"mechanism.py","source":python,"sha256":asterion_store::persistence::hash(python.as_bytes()),"language":"python"},{"path":format!("{class}.java"),"source":java,"sha256":asterion_store::persistence::hash(java.as_bytes()),"language":"java"}],
-  "provenance":{"reusedInfrastructure":"manually implemented generic constructive search alternatives, primitive WP09 interpreter and generic source backends","generatedMechanism":"native derivation of relational contract, named owned functions, actual strategy comparison, selected recursive control/data flow and complete Python/Java source for this objective","algorithmProvidedByOwner":false,"sourcePredicateAcquiredNotInvented":contract["sourcePredicateAcquiredNotInvented"]==true,"predefinedApplicationFrameworkUsed":false,"domainSpecificImplementationTemplateCopied":false,"automaticCasesIndependentlyAuthored":false,"hostExecutionObserved":false,"androidDeviceExecuted":false},
+  "provenance":{"reusedInfrastructure":"manually implemented generic constructive search alternatives, primitive WP09 interpreter and generic source backends","generatedMechanism":"native derivation of relational contract, named owned functions, actual strategy comparison, selected recursive control/data flow and complete Python/Java source for this objective","algorithmProvidedByOwner":false,"sourcePredicateAcquiredNotInvented":contract["sourcePredicateAcquiredNotInvented"]==true,"predicateDerivedFromOriginalObjective":contract["predicateDerivedFromOriginalObjective"]==true,"predefinedApplicationFrameworkUsed":false,"domainSpecificImplementationTemplateCopied":false,"automaticCasesIndependentlyAuthored":false,"hostExecutionObserved":false,"androidDeviceExecuted":false},
   "originalSnapshotModified":false,"independentApplicationQualityEstablished":false,"generalEngineeringQualified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});
  let required=resident_bytes(&result)?.saturating_mul(2);if required>memory{return suspended(state,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(required)}));}Ok(result)
 }
@@ -254,9 +254,12 @@ pub(super) fn invent(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let mut state=if let Some(cursor)=q.get("checkpoint"){
   let s=&cursor["state"];if cursor["digest"]!=digest("control.mechanism.invention.cursor",s)?||s["inputDigest"]!=identity{return Err("E_REVISION: original mechanism objective or cursor changed".into());}s.clone()
  }else{
-  let mut contract=if q["operation"]=="cognition.engineering.mechanism.invent_from_source"{super::mechanism_owned_predicate::derive(q,memory,cancel)?}else{derive(&original,&source)?};
+  let mut contract=if q["operation"]=="cognition.engineering.mechanism.invent_from_source"{super::mechanism_owned_predicate::derive(q,memory,cancel)?}else{
+   let base=derive(&original,&source)?;
+   if base["complete"]==true{base}else{super::mechanism_semantic_expression::derive(&original,&source,memory,cancel)?.unwrap_or(base)}
+  };
   if contract["complete"]!=true{return Ok(json!({"schema":"asterion.control.mechanism-invention/1","state":"mechanism-contract-unresolved","contract":contract,"generalEngineeringQualified":false,"publicationAuthorized":false}));}
-  let scenarios=if contract["sourcePredicateAcquiredNotInvented"]==true{
+  let scenarios=if contract["sourcePredicateAcquiredNotInvented"]==true||contract["predicateDerivedFromOriginalObjective"]==true{
     let rows=super::mechanism_owned_predicate::prospective(&contract,cancel)?;
     let samples=contract["sourceInputSamples"].take();contract["sourceInputSamplesDigest"]=json!(digest("control.mechanism.source-input-samples",&samples)?);contract["sourceInputSamplesCount"]=json!(samples.as_array().map_or(0,Vec::len));contract.as_object_mut().unwrap().remove("sourceInputSamples");rows
   }else{prospective(&contract,cancel)?};

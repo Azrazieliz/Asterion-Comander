@@ -54,9 +54,18 @@ def check(contract,case,result):
                 # Independent author expectation for the actual reviewed Control
                 # source compatibility relation; this evaluation-only oracle
                 # is never supplied to generation or its runtime.
-                assert p['sourceIdentity']['entry']['symbol']=='compatible'
-                expected,actual=edge['expected'],assignment[edge['id']]
-                assert expected=='any' or actual=='any' or expected==actual or (expected=='number' and actual=='integer'),(case,result)
+                symbol=p['sourceIdentity']['entry']['symbol'];actual=assignment[edge['id']]
+                if symbol=='compatible':
+                    expected=edge['expected'];assert expected=='any' or actual=='any' or expected==actual or (expected=='number' and actual=='integer'),(case,result)
+                elif symbol=='native_inferred_expression':
+                    # Independent author interpretation of the original
+                    # quantity/price/fee/budget/minimum objective.
+                    if contract['originalDomainLabel']=='order':
+                        assert actual*edge['price']+edge['fee']<=edge['budget'] and actual>=edge['minimum'],(case,result)
+                    elif contract['originalDomainLabel']=='sample':
+                        assert actual-edge['offset']>=edge['threshold'] or actual*edge['factor']<=edge['ceiling'],(case,result)
+                    else:raise AssertionError('No independent semantic-expression objective oracle')
+                else:raise AssertionError('No independently authored oracle for this original predicate')
                 continue
             a,b=assignment[edge['left']],assignment[edge['right']]
             assert {'lt':lambda:a<b,'ne':lambda:a!=b,'eq':lambda:a==b}[p['operator']](),(case,result)
@@ -70,7 +79,11 @@ def main():
         assert mechanism['state']=='constraint-derived-mechanism-source-proposed' and not mechanism['provenance']['predefinedApplicationFrameworkUsed']
         contract=mechanism['contract'];mode=contract['domainMode']
         symbol=next((p['sourceIdentity']['entry']['symbol'] for p in contract['predicates'] if p['quantifier']=='owned-program-relation'),None)
-        cases=next(g['cases'] for g in held['groups'] if g['domainMode']==mode and g.get('predicateSourceSymbol')==symbol)
+        group=next(g for g in held['groups'] if g['domainMode']==mode and g.get('predicateSourceSymbol')==symbol and (g.get('objective') is None or g['objective']==mechanism['originalObjective']))
+        cases=json.loads(json.dumps(group['cases']))
+        if group.get('relationPlaceholder'):
+            field=next(p['relationField'] for p in contract['predicates'] if p['quantifier']=='owned-program-relation')
+            for case in cases:case['problem'][field]=case['problem'].pop(group['relationPlaceholder'])
         # Native automatically generated cases and independent developer-authored
         # cases are separately counted, not pooled as if independent.
         auto=[{'id':x['id'],'problem':x['input'],'expectedSatisfiable':x['expectedSatisfiable']} for x in mechanism['prospectiveEvaluation']]
