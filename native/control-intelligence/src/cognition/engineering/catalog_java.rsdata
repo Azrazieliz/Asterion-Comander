@@ -1,0 +1,85 @@
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.*;
+
+public final class __CLASS__ {
+    public static final String[] FIELDS = __FIELDS__;
+    public static final boolean[] MANY = __MANY__;
+    public static final Set<String> SEARCH = Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList(__SEARCH__)));
+    private static final boolean INDEXED = __INDEXED__;
+    private static final byte[] MAGIC = "ASTERION-RECORD-INDEX-1\n".getBytes(StandardCharsets.UTF_8);
+    private final NavigableMap<String,Map<String,List<String>>> rows = new TreeMap<>();
+    private final Map<String,NavigableSet<String>> inverted = new TreeMap<>();
+
+    private static Set<String> tokens(String text) {
+        Set<String> result = new TreeSet<>(); StringBuilder word=new StringBuilder();
+        text.toLowerCase(Locale.ROOT).codePoints().forEach(cp -> {
+            if(Character.isLetterOrDigit(cp)) word.appendCodePoint(cp);
+            else if(word.length()>0){result.add(word.toString());word.setLength(0);}
+        });
+        if(word.length()>0)result.add(word.toString());
+        return result;
+    }
+    private static Set<String> terms(Map<String,List<String>> record) {
+        Set<String> result=new TreeSet<>();
+        for(String field:SEARCH)for(String text:record.get(field))result.addAll(tokens(text));
+        return result;
+    }
+    private static Map<String,List<String>> canonical(Map<String,List<String>> input) {
+        if(input.size()!=FIELDS.length)throw new IllegalArgumentException("Unexpected record fields");
+        Map<String,List<String>> out=new LinkedHashMap<>();
+        for(int i=0;i<FIELDS.length;i++){
+            List<String> values=input.get(FIELDS[i]);
+            if(values==null||(!MANY[i]&&values.size()!=1)||values.stream().anyMatch(Objects::isNull))throw new IllegalArgumentException("Invalid field: "+FIELDS[i]);
+            out.put(FIELDS[i],Collections.unmodifiableList(new ArrayList<>(values)));
+        }
+        return Collections.unmodifiableMap(out);
+    }
+    private void index(String id,Map<String,List<String>> row) {
+        if(INDEXED)for(String term:terms(row))inverted.computeIfAbsent(term,k->new TreeSet<>()).add(id);
+    }
+    private void unindex(String id,Map<String,List<String>> row) {
+        if(INDEXED)for(String term:terms(row)){NavigableSet<String> ids=inverted.get(term);if(ids!=null){ids.remove(id);if(ids.isEmpty())inverted.remove(term);}}
+    }
+    public synchronized void put(String id,Map<String,List<String>> input) {
+        if(id==null||id.isEmpty())throw new IllegalArgumentException("Record identity is required");
+        Map<String,List<String>> row=canonical(input),old=rows.get(id);
+        if(old!=null)unindex(id,old);rows.put(id,row);index(id,row);
+    }
+    public synchronized boolean remove(String id) {Map<String,List<String>> old=rows.remove(id);if(old==null)return false;unindex(id,old);return true;}
+    public synchronized Map<String,List<String>> get(String id) {return rows.get(id);}
+    public synchronized NavigableMap<String,Map<String,List<String>>> search(String text) {
+        Set<String> query=tokens(text);NavigableMap<String,Map<String,List<String>>> out=new TreeMap<>();
+        if(query.isEmpty()){out.putAll(rows);return out;}
+        if(!INDEXED){for(var e:rows.entrySet())if(terms(e.getValue()).containsAll(query))out.put(e.getKey(),e.getValue());return out;}
+        List<NavigableSet<String>> sets=new ArrayList<>();
+        for(String term:query){NavigableSet<String> set=inverted.get(term);if(set==null)return out;sets.add(set);}
+        sets.sort(Comparator.comparingInt(Set::size));for(String id:sets.get(0)){boolean matches=true;for(int i=1;i<sets.size();i++)if(!sets.get(i).contains(id)){matches=false;break;}if(matches)out.put(id,rows.get(id));}
+        return out;
+    }
+    private static void string(DataOutputStream out,String value)throws IOException {byte[] bytes=value.getBytes(StandardCharsets.UTF_8);out.writeInt(bytes.length);out.write(bytes);}
+    private static String string(DataInputStream in)throws IOException {int n=in.readInt();if(n<0||n>in.available())throw new IOException("Invalid stored string length");byte[] b=new byte[n];in.readFully(b);return new String(b,StandardCharsets.UTF_8);}
+    private static int count(DataInputStream in)throws IOException {int n=in.readInt();if(n<0||n>in.available()/4)throw new IOException("Invalid stored record extent");return n;}
+    public synchronized void save(Path path)throws IOException {
+        Path target=path.toAbsolutePath(),parent=target.getParent();if(parent==null)throw new IOException("No storage parent");
+        Files.createDirectories(parent);Path temp=Files.createTempFile(parent,".catalog-", ".tmp");
+        try{
+            try(FileOutputStream file=new FileOutputStream(temp.toFile());DataOutputStream out=new DataOutputStream(new BufferedOutputStream(file))){
+                out.write(MAGIC);out.writeInt(FIELDS.length);for(int i=0;i<FIELDS.length;i++){string(out,FIELDS[i]);out.writeBoolean(MANY[i]);}
+                out.writeInt(rows.size());for(var item:rows.entrySet()){string(out,item.getKey());for(String f:FIELDS){List<String> values=item.getValue().get(f);out.writeInt(values.size());for(String v:values)string(out,v);}}out.flush();file.getFD().sync();
+            }
+            Files.move(temp,target,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+        }finally{Files.deleteIfExists(temp);}
+    }
+    public static __CLASS__ open(Path path)throws IOException {
+        __CLASS__ result=new __CLASS__();if(!Files.exists(path))return result;
+        try(DataInputStream in=new DataInputStream(new BufferedInputStream(Files.newInputStream(path)))){
+            byte[] magic=new byte[MAGIC.length];in.readFully(magic);if(!Arrays.equals(magic,MAGIC)||in.readInt()!=FIELDS.length)throw new IOException("Unknown catalog schema");
+            for(int i=0;i<FIELDS.length;i++)if(!FIELDS[i].equals(string(in))||MANY[i]!=in.readBoolean())throw new IOException("Catalog field changed");
+            int n=count(in);for(int i=0;i<n;i++){String key=string(in);if(result.rows.containsKey(key))throw new IOException("Duplicate record identity");Map<String,List<String>> row=new LinkedHashMap<>();for(String f:FIELDS){int k=count(in);List<String> values=new ArrayList<>();for(int j=0;j<k;j++)values.add(string(in));row.put(f,values);}result.put(key,row);}
+            if(in.read()!=-1)throw new IOException("Unexpected trailing catalog bytes");
+        }catch(IllegalArgumentException ex){throw new IOException("Invalid stored record",ex);}
+        return result;
+    }
+}

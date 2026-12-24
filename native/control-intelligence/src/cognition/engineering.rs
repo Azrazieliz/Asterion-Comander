@@ -29,6 +29,7 @@ mod source_role_learning;
 mod mechanism_invention;
 mod lifecycle_invention;
 mod graph_recurrence_invention;
+mod index_invention;
 mod graph_formula;
 mod lifecycle_interface;
 mod resource_pipeline_sources;
@@ -94,6 +95,9 @@ pub(crate) fn program(body: Value, functions: &BTreeMap<String, Value>) -> Value
 /// selection or a special UI mode. A typed source-derived contract is the
 /// admission evidence; no external effects or publication are requested.
 pub(crate) fn probe_original_construction(original:&str,root:&str)->Result<Option<Value>,String>{
+ if let Some(contract)=index_invention::conversational_contract(original,root)?{
+  return Ok(Some(json!({"operation":"cognition.engineering.mechanism.invent","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));
+ }
  if let Some(contract)=graph_recurrence_invention::conversational_contract(original,root)?{
   return Ok(Some(json!({"operation":"cognition.engineering.mechanism.invent","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));
  }

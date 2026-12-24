@@ -1,0 +1,95 @@
+"""Generated original typed persistent record mechanism."""
+import os,struct,tempfile,unicodedata
+FIELDS=__FIELDS__
+MANY=__MANY__
+SEARCH=__SEARCH__
+INDEXED=__INDEXED__
+MAGIC=b"ASTERION-RECORD-INDEX-1\n"
+def tokens(text):
+    words=set();word=[]
+    for ch in text.lower():
+        if unicodedata.category(ch).startswith("L") or unicodedata.category(ch)=="Nd":word.append(ch)
+        elif word:words.add("".join(word));word=[]
+    if word:words.add("".join(word))
+    return words
+def terms(row):return set().union(*(tokens(v)for f in SEARCH for v in row[f]))
+class Catalog:
+    def __init__(self):self.rows={};self.inverted={}
+    def _index(self,key,row):
+        if INDEXED:
+            for term in terms(row):self.inverted.setdefault(term,set()).add(key)
+    def _unindex(self,key,row):
+        if INDEXED:
+            for term in terms(row):
+                ids=self.inverted.get(term)
+                if ids is not None:
+                    ids.discard(key)
+                    if not ids:self.inverted.pop(term)
+    def put(self,key,row):
+        if not isinstance(key,str)or not key or set(row)!=set(FIELDS):raise ValueError("Invalid record identity or fields")
+        out={}
+        for f,many in zip(FIELDS,MANY):
+            values=row[f]
+            if not isinstance(values,(list,tuple))or (not many and len(values)!=1)or any(not isinstance(v,str)for v in values):raise ValueError("Invalid field: "+f)
+            out[f]=tuple(values)
+        if key in self.rows:self._unindex(key,self.rows[key])
+        self.rows[key]=out;self._index(key,out)
+    def remove(self,key):
+        row=self.rows.pop(key,None)
+        if row is None:return False
+        self._unindex(key,row);return True
+    def search(self,text):
+        query=tokens(text)
+        if not query:return {k:self.rows[k]for k in sorted(self.rows)}
+        if not INDEXED:return {k:self.rows[k]for k in sorted(self.rows)if query<=terms(self.rows[k])}
+        sets=[self.inverted.get(t,set())for t in query]
+        if any(not s for s in sets):return {}
+        sets.sort(key=len);ids=[k for k in sets[0]if all(k in s for s in sets[1:])]
+        return {k:self.rows[k]for k in sorted(ids)}
+    def save(self,path):
+        path=os.path.abspath(path);parent=os.path.dirname(path);os.makedirs(parent,exist_ok=True)
+        fd,temp=tempfile.mkstemp(prefix=".catalog-",suffix=".tmp",dir=parent)
+        try:
+            with os.fdopen(fd,"wb")as f:
+                def number(n):f.write(struct.pack(">I",n))
+                def string(v):
+                    b=v.encode("utf-8");number(len(b));f.write(b)
+                f.write(MAGIC);number(len(FIELDS))
+                for field,many in zip(FIELDS,MANY):string(field);f.write(bytes([int(many)]))
+                number(len(self.rows))
+                for key in sorted(self.rows):
+                    string(key)
+                    for field in FIELDS:
+                        values=self.rows[key][field];number(len(values))
+                        for v in values:string(v)
+                f.flush();os.fsync(f.fileno())
+            os.replace(temp,path)
+        finally:
+            if os.path.exists(temp):os.unlink(temp)
+    @classmethod
+    def open(cls,path):
+        result=cls()
+        if not os.path.exists(path):return result
+        with open(path,"rb")as f:
+            length=os.fstat(f.fileno()).st_size
+            def take(n):
+                if n<0 or n>length-f.tell():raise ValueError("Invalid stored extent")
+                data=f.read(n)
+                if len(data)!=n:raise ValueError("Truncated record")
+                return data
+            def number():return struct.unpack(">I",take(4))[0]
+            def count():
+                n=number()
+                if n>(length-f.tell())//4:raise ValueError("Invalid record count")
+                return n
+            def string():return take(number()).decode("utf-8")
+            if take(len(MAGIC))!=MAGIC or number()!=len(FIELDS):raise ValueError("Unknown schema")
+            for field,many in zip(FIELDS,MANY):
+                if string()!=field or take(1)!=bytes([int(many)]):raise ValueError("Changed field")
+            for _ in range(count()):
+                key=string()
+                if key in result.rows:raise ValueError("Duplicate identity")
+                row={field:[string()for _ in range(count())]for field in FIELDS}
+                result.put(key,row)
+            if f.read(1):raise ValueError("Trailing bytes")
+        return result

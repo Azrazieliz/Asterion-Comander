@@ -1,0 +1,28 @@
+{
+  "schema": "asterion.control.original-record-index-independent-transfer-plan/1",
+  "originalObjectives": {
+    "media": "Build a persistent multimedia library. Each media record has title, creator, tags as multiple text values, and path. Search title, creator and tags by words. Add, update and remove records. Retain records across restarts. Show a gallery with record details.",
+    "project": "Build a persistent project archive. Each document record has subject, project, summary, labels as multiple text values, and location. Search subject, project and labels by words. Add, update and remove records. Retain records across restarts. Show a compact list with record details."
+  },
+  "originalFixtureFieldIdentities": {
+    "media": [
+      "title",
+      "creator",
+      "tags",
+      "path"
+    ],
+    "project": [
+      "subject",
+      "project",
+      "summary",
+      "labels",
+      "location"
+    ]
+  },
+  "independentDriverSha256": "762733b9e7d8df60f67e278a82b8e7b6e1d9cd718a47d35fdacc02b1b590da17",
+  "prospectiveNativeInputs": "original written objectives only; no source architecture, evaluation cases, interface composition, generated code or expected strategy supplied",
+  "independentHostEvaluation": "1200 separately authored records, replacement/removal, query oracle, exact cross-language restart, real local server and responsive browser interactions, actual javac/D8/AAPT2 source compilation",
+  "scope": "Metadata/reference record libraries with exact word search and durable stores; no multimedia playback, file content extraction, semantic retrieval, or unrestricted application invention.",
+  "androidDeviceExecuted": false,
+  "heldNativeOutcomeOpened": false
+}
