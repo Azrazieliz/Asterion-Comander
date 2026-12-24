@@ -3037,6 +3037,15 @@ StringBuilder digest=new StringBuilder(64);
             ("objective-derived-isolated-repair-proposed".equals(result.opt("state"))||"objective-derived-isolated-repair-needs-evidence".equals(result.opt("state")))&&
             Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("originalSnapshotModified"))){
             JSONObject proposal=result.optJSONObject("candidate");
+            JSONArray sourceSet=proposal==null?null:proposal.optJSONArray("sourceEdits");
+            if(sourceSet!=null&&"asterion.control.interprocedural-source-set/1".equals(proposal.opt("schema"))&&Boolean.TRUE.equals(proposal.opt("nativeAuthoredSource"))&&Boolean.FALSE.equals(proposal.opt("publicationAuthorized"))&&Boolean.TRUE.equals(proposal.opt("actualCallerRelinkAlphaEquivalent"))){
+                try{JSONArray changes=new JSONArray();java.util.HashSet<String> paths=new java.util.HashSet<>();
+                    for(int i=0;i<sourceSet.length();i++){JSONObject source=sourceSet.getJSONObject(i);String path=source.getString("path"),before=source.getString("beforeSha256"),after=source.getString("afterSha256");
+                        if(path.isBlank()||!paths.add(path)||!before.matches("[a-f0-9]{64}")||!after.matches("[a-f0-9]{64}")||before.equals(after))return null;
+                        changes.put(new JSONObject().put("path",path).put("beforeSha256",before).put("afterSha256",after).put("replacementSource",source.getString("replacementSource")));}
+                    return changes.length()==0?null:changes;
+                }catch(Exception invalid){return null;}
+            }
             if(proposal!=null&&proposal.optString("afterSha256","").matches("[a-f0-9]{64}")&&proposal.opt("replacementSource") instanceof String&&proposal.opt("sourcePath") instanceof String){
                 try{return new JSONArray().put(new JSONObject().put("path",proposal.getString("sourcePath")).put("replacementSource",proposal.getString("replacementSource")).put("afterSha256",proposal.getString("afterSha256")));}
                 catch(Exception invalid){return null;}

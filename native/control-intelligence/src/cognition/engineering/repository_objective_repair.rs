@@ -311,25 +311,49 @@ fn emit_program(snapshot:&Value,entry:&Value,linked:&Value,program:&Value,allow_
 /// original declaration, not inlined into the public caller. Re-import the
 /// helper as its own entry to obtain exact source coordinates and preserve
 /// all other callers. The outer caller is then independently re-linked.
+fn symbol_signature(row:&Value)->String{json!({"path":row["path"],"type":row["type"],"symbol":row["symbol"],"parameterTypes":row["parameterTypes"],"returnType":row["returnType"],"receiverOwner":row["receiverOwner"]}).to_string()}
+fn remap_callable_names(value:&mut Value,rename:&std::collections::BTreeMap<String,String>)->bool{match value{
+ Value::Object(node)=>{if node.get("op").and_then(Value::as_str)==Some("call"){let Some(name)=node.get("name").and_then(Value::as_str).and_then(|id|rename.get(id))else{return false;};node.insert("name".into(),json!(name));}node.values_mut().all(|v|remap_callable_names(v,rename))},
+ Value::Array(values)=>values.iter_mut().all(|v|remap_callable_names(v,rename)),_=>true}}
 fn emit_interprocedural(snapshot:&Value,entry:&Value,original:&Value,program:&Value,memory:u64,c:&AtomicBool)->Result<Option<(Value,Value)>,String>{
  let root=original["program"]["body"]["name"].as_str().unwrap_or("");
  let old=original["program"]["functions"].as_object().ok_or("E_SCOPE: linked source functions")?;let new=program["functions"].as_object().ok_or("E_SCOPE: candidate linked source functions")?;
  if old.len()!=new.len()||old.keys().ne(new.keys()){return Ok(None);}
  let changed=old.iter().filter(|(k,v)|new.get(*k)!=Some(*v)).map(|(k,_)|k.as_str()).collect::<Vec<_>>();
  if changed.iter().all(|v|*v==root){return Ok(None);}
- if changed.len()!=1||program["body"]!=original["program"]["body"]{return Err("E_UNSUPPORTED: interprocedural repair requires an exact single changed source declaration".into());}
- let id=changed[0];let Some(symbol)=original["resolvedSymbols"].as_array().into_iter().flatten().find(|r|r["qualifiedSymbol"]==id)else{return Err("E_EVIDENCE: original helper declaration identity unavailable".into());};
- let language=entry["language"].as_str().unwrap_or("python");let helper=match language{
-  "java"=>json!({"language":"java","path":symbol["path"],"type":symbol["type"],"symbol":symbol["symbol"],"parameterTypes":symbol["parameterTypes"]}),
-  "kotlin" if symbol["receiverOwner"].is_null()=>json!({"language":"kotlin","path":symbol["path"],"symbol":symbol["symbol"],"parameterTypes":symbol["parameterTypes"]}),
-  "python"=>json!({"module":symbol["module"],"symbol":symbol["symbol"],"language":"python"}),
-  _=>return Err("E_UNSUPPORTED: original helper source declaration cannot be addressed".into())};
- let linked=link(snapshot,&helper,memory,c)?;let mut helper_program=linked["program"].clone();
- if helper_program["body"]["name"]!=id||helper_program["functions"][id]!=original["program"]["functions"][id]{return Err("E_EVIDENCE: independently linked helper differs from original reached declaration".into());}
- helper_program["functions"][id]=program["functions"][id].clone();analysis::pure_closed(&helper_program)?;
- let (revised,mut proposal)=emit_program(snapshot,&helper,&linked,&helper_program,true)?;
- proposal["interproceduralExactHelperEdit"]=json!(true);proposal["originalPublicEntry"]=entry.clone();proposal["originalReachedHelper"]=symbol.clone();proposal["callerSourceReconstructionUsed"]=json!(false);
- Ok(Some((revised,proposal)))
+ if program["body"]!=original["program"]["body"]{return Err("E_UNSUPPORTED: interprocedural candidate changed original public entry binding".into());}
+ let symbols=original["resolvedSymbols"].as_array().ok_or("E_EVIDENCE: original reached declarations")?;
+ let mut old_by_signature=std::collections::BTreeMap::<String,String>::new();for row in symbols{let id=row["qualifiedSymbol"].as_str().ok_or("E_EVIDENCE: original declaration identity")?;if old_by_signature.insert(symbol_signature(row),id.into()).is_some(){return Err("E_EVIDENCE: ambiguous original callable identity".into());}}
+ let caller_changed=changed.iter().any(|id|*id==root);let mut revised=snapshot.clone();let mut proposals=vec![];
+ // A preceding token edit can relocate a later method. Re-link each
+ // declaration against current isolated source bytes, then translate call
+ // identities by complete path/signature witnesses, never by string guess.
+ for id in changed{
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: interprocedural repair emission".into());}
+  let Some(symbol)=symbols.iter().find(|r|r["qualifiedSymbol"]==id)else{return Err("E_EVIDENCE: original helper declaration identity unavailable".into());};
+  let language=entry["language"].as_str().unwrap_or("python");let helper=if id==root{entry.clone()}else{match language{
+   "java"=>json!({"language":"java","path":symbol["path"],"type":symbol["type"],"symbol":symbol["symbol"],"parameterTypes":symbol["parameterTypes"]}),
+   "kotlin" if symbol["receiverOwner"].is_null()=>json!({"language":"kotlin","path":symbol["path"],"symbol":symbol["symbol"],"parameterTypes":symbol["parameterTypes"]}),
+   "python"=>json!({"module":symbol["module"],"symbol":symbol["symbol"],"language":"python"}),
+   _=>return Err("E_UNSUPPORTED: original helper source declaration cannot be addressed".into())}};
+  let linked=link(&revised,&helper,memory,c)?;let mut helper_program=linked["program"].clone();
+  let mut rename=std::collections::BTreeMap::<String,String>::new();for row in linked["resolvedSymbols"].as_array().ok_or("E_EVIDENCE: current isolated reached declarations")?{let current=row["qualifiedSymbol"].as_str().ok_or("E_EVIDENCE: current isolated declaration identity")?;let prior=old_by_signature.get(&symbol_signature(row)).ok_or("E_EVIDENCE: current source declaration absent from original closure")?;if rename.insert(prior.clone(),current.into()).is_some(){return Err("E_EVIDENCE: ambiguous relocated callable".into());}}
+  let current=rename.get(id).ok_or("E_EVIDENCE: helper declaration was not re-linked")?;
+  if helper_program["body"]["name"]!=current.as_str(){return Err("E_EVIDENCE: re-linked helper target identity changed".into());}
+  let mut expected=original["program"]["functions"][id].clone();if !remap_callable_names(&mut expected,&rename)||helper_program["functions"][current]!=expected{return Err("E_EVIDENCE: independently linked helper differs from original reached declaration".into());}
+  let mut replacement=program["functions"][id].clone();if !remap_callable_names(&mut replacement,&rename){return Err("E_EVIDENCE: candidate invokes an unlinked source callable".into());}
+  helper_program["functions"][current]=replacement;analysis::pure_closed(&helper_program)?;
+  let (next,mut proposal)=emit_program(&revised,&helper,&linked,&helper_program,true)?;revised=next;
+  proposal["originalReachedHelper"]=symbol.clone();proposal["originalCallableIdentity"]=json!(id);proposal["currentCallableIdentity"]=json!(current);proposals.push(proposal);
+ }
+ let mut proposal=if proposals.len()==1{proposals.pop().unwrap()}else{
+  let before=snapshot["files"].as_array().ok_or("E_SOURCE: original source units")?;let after=revised["files"].as_array().ok_or("E_SOURCE: isolated revised source units")?;
+  let mut edits=vec![];for original in before{let path=original["path"].as_str().ok_or("E_SOURCE: original file path")?;let Some(updated)=after.iter().find(|f|f["path"]==path)else{return Err("E_SOURCE: isolated candidate removed source unit".into());};if updated["source"]!=original["source"]{
+   let old=original["source"].as_str().ok_or("E_SOURCE: original exact bytes")?;let new=updated["source"].as_str().ok_or("E_SOURCE: revised exact bytes")?;edits.push(json!({"path":path,"beforeSha256":asterion_store::persistence::hash(old.as_bytes()),"afterSha256":asterion_store::persistence::hash(new.as_bytes()),"replacementSource":new}));}}
+  if edits.is_empty(){return Err("E_EVIDENCE: interprocedural candidate made no source changes".into());}
+  json!({"state":"source-proposed","schema":"asterion.control.interprocedural-source-set/1","sourceEdits":edits,"individualDeclarationProposals":proposals,"nativeAuthoredSource":true,"publicationAuthorized":false,"originalSnapshotModified":false})
+ };
+ proposal["interproceduralExactHelperEdit"]=json!(true);proposal["originalPublicEntry"]=entry.clone();proposal["callerSourceReconstructionUsed"]=json!(caller_changed);Ok(Some((revised,proposal)))
 }
 fn reject(state:&mut Value,stage:&str,detail:Value){
  if !state["candidateRejections"].is_array(){state["candidateRejections"]=json!([]);}

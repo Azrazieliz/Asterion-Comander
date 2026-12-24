@@ -1,0 +1,963 @@
+{
+  "schema": "asterion.control.coordinated-multi-source-repair-assessment/1",
+  "scope": "Unfamiliar independently authored five-file Java fixture with two separate faulty dependencies shared by two public callers. Only natural-language public behavior requirements and repository source supplied; no function target or test supplied. Native independently discovered entry points, generated probes, searched multiple linked declaration edits, re-linked exact caller semantics and constructed isolated two-file source set. Actual separately authored host Java baseline/candidate compilation and 12 independent input cases established change.",
+  "ownerSuppliedEntryPoints": false,
+  "entryDiscovery": {
+    "admittedTypedEntries": 5,
+    "ambiguousSourceSpans": [],
+    "compactDeclarationDiscovery": true,
+    "evaluatedEntryCandidates": [
+      {
+        "contracts": [
+          {
+            "contract": {
+              "conditions": [
+                {
+                  "operator": "eq",
+                  "path": [
+                    "balance"
+                  ],
+                  "sourceSpan": [
+                    5,
+                    17
+                  ],
+                  "value": 0
+                }
+              ],
+              "entry": {
+                "discoveredSourceRoleTokens": [
+                  "buy",
+                  "can",
+                  "java",
+                  "order",
+                  "pkg"
+                ],
+                "language": "java",
+                "parameterTypes": [
+                  "int"
+                ],
+                "path": "pkg/Order.java",
+                "symbol": "canBuy",
+                "type": "pkg.Order"
+              },
+              "expectedOutput": true,
+              "expectedOutputOrigin": "explicit original objective consequent",
+              "independentlyAuthoredTestCases": false,
+              "originalRequirement": "When balance is 0, canBuy must return true",
+              "sourceObjectiveSha256": "546dbc712e694fbb7061ec28696fba37dd1e6f5f3ab68a9b270387064d89af7d",
+              "sourceSpan": [
+                0,
+                42
+              ]
+            },
+            "id": "ce24bb8414892fef2ecfef4bef6b0ad4ec16f2a7a8221dcaf1b1e76b70e63826"
+          },
+          {
+            "contract": {
+              "conditions": [
+                {
+                  "operator": "eq",
+                  "path": [
+                    "balance"
+                  ],
+                  "sourceSpan": [
+                    49,
+                    62
+                  ],
+                  "value": 10
+                }
+              ],
+              "entry": {
+                "discoveredSourceRoleTokens": [
+                  "buy",
+                  "can",
+                  "java",
+                  "order",
+                  "pkg"
+                ],
+                "language": "java",
+                "parameterTypes": [
+                  "int"
+                ],
+                "path": "pkg/Order.java",
+                "symbol": "canBuy",
+                "type": "pkg.Order"
+              },
+              "expectedOutput": true,
+              "expectedOutputOrigin": "explicit original objective consequent",
+              "independentlyAuthoredTestCases": false,
+              "originalRequirement": "When balance is 10, canBuy must return true",
+              "sourceObjectiveSha256": "546dbc712e694fbb7061ec28696fba37dd1e6f5f3ab68a9b270387064d89af7d",
+              "sourceSpan": [
+                44,
+                87
+              ]
+            },
+            "id": "a7dd2c3e92f26d4de8542a6d5e3b788205a79b17708382e9b455a0ea7b863a26"
+          },
+          {
+            "contract": {
+              "conditions": [
+                {
+                  "operator": "lt",
+                  "path": [
+                    "balance"
+                  ],
+                  "sourceSpan": [
+                    94,
+                    116
+                  ],
+                  "value": 0
+                }
+              ],
+              "entry": {
+                "discoveredSourceRoleTokens": [
+                  "buy",
+                  "can",
+                  "java",
+                  "order",
+                  "pkg"
+                ],
+                "language": "java",
+                "parameterTypes": [
+                  "int"
+                ],
+                "path": "pkg/Order.java",
+                "symbol": "canBuy",
+                "type": "pkg.Order"
+              },
+              "expectedOutput": false,
+              "expectedOutputOrigin": "explicit original objective consequent",
+              "independentlyAuthoredTestCases": false,
+              "originalRequirement": "When balance is less than 0, canBuy must return false",
+              "sourceObjectiveSha256": "546dbc712e694fbb7061ec28696fba37dd1e6f5f3ab68a9b270387064d89af7d",
+              "sourceSpan": [
+                89,
+                142
+              ]
+            },
+            "id": "a33c76ac7af2156fe146370cbfca015650206ecdb85503658c848ec3bbb7195e"
+          },
+          {
+            "contract": {
+              "conditions": [
+                {
+                  "operator": "gt",
+                  "path": [
+                    "balance"
+                  ],
+                  "sourceSpan": [
+                    149,
+                    175
+                  ],
+                  "value": 10
+                }
+              ],
+              "entry": {
+                "discoveredSourceRoleTokens": [
+                  "buy",
+                  "can",
+                  "java",
+                  "order",
+                  "pkg"
+                ],
+                "language": "java",
+                "parameterTypes": [
+                  "int"
+                ],
+                "path": "pkg/Order.java",
+                "symbol": "canBuy",
+                "type": "pkg.Order"
+              },
+              "expectedOutput": false,
+              "expectedOutputOrigin": "explicit original objective consequent",
+              "independentlyAuthoredTestCases": false,
+              "originalRequirement": "When balance is greater than 10, canBuy must return false",
+              "sourceObjectiveSha256": "546dbc712e694fbb7061ec28696fba37dd1e6f5f3ab68a9b270387064d89af7d",
+              "sourceSpan": [
+                144,
+                201
+              ]
+            },
+            "id": "0c925d2f492db24a181e8993732555777fddadafb9f092d7a1d21ee28e9120ec"
+          }
+        ],
+        "declarationTypeQualification": "native-value-signature",
+        "declarationTypedScopeRejected": 0,
+        "declaredValueSignature": {
+          "bodyLowered": false,
+          "owner": "pkg.Order",
+          "parameterTypes": [
+            "int"
+          ],
+          "parameters": [
+            {
+              "name": "balance",
+              "type": "int"
+            }
+          ],
+          "returnType": "boolean"
+        },
+        "entry": {
+          "discoveredSourceRoleTokens": [
+            "buy",
+            "can",
+            "java",
+            "order",
+            "pkg"
+          ],
+          "language": "java",
+          "parameterTypes": [
+            "int"
+          ],
+          "path": "pkg/Order.java",
+          "symbol": "canBuy",
+          "type": "pkg.Order"
+        },
+        "originalSourceOrder": 1,
+        "originalSourceSha256": "751c44daba52a5830faff9a799c875de1a3fc040d08649f3e811904452feb892",
+        "roleUpperBounds": [
+          {
+            "score": [
+              1000001,
+              0
+            ],
+            "sourceSpan": [
+              0,
+              42
+            ]
+          },
+          {
+            "score": [
+              1000001,
+              0
+            ],
+            "sourceSpan": [
+              44,
+              87
+            ]
+          },
+          {
+            "score": [
+              1000001,
+              0
+            ],
+            "sourceSpan": [
+              89,
+              142
+            ]
+          },
+          {
+            "score": [
+              1000001,
+              0
+            ],
+            "sourceSpan": [
+              144,
+              201
+            ]
+          }
+        ],
+        "sourceClosureDigest": "66fa9dd7627c92fd31d42ee6b27b960c77b9e58b0233b70de204ddf38dce1509",
+        "sourceDeclaration": "9d368de441b5502a316238f1509bc79c64802c8521c7abd9e9007b6510ae7671",
+        "sourceSpan": [
+          56,
+          136
+        ],
+        "status": "source-role-candidate"
+      },
+      {
+        "contracts": [
+          {
+            "contract": {
+              "conditions": [
+                {
+                  "operator": "eq",
+                  "path": [
+                    "balance"
+                  ],
+                  "sourceSpan": [
+                    208,
+                    220
+                  ],
+                  "value": 0
+                }
+              ],
+              "entry": {
+                "discoveredSourceRoleTokens": [
+                  "can",
+                  "java",
+                  "pkg",
+                  "renew",
+                  "renewal"
+                ],
+                "language": "java",
+                "parameterTypes": [
+                  "int"
+                ],
+                "path": "pkg/Renewal.java",
+                "symbol": "canRenew",
+                "type": "pkg.Renewal"
+              },
+              "expectedOutput": true,
+              "expectedOutputOrigin": "explicit original objective consequent",
+              "independentlyAuthoredTestCases": false,
+              "originalRequirement": "When balance is 0, canRenew must return true",
+              "sourceObjectiveSha256": "546dbc712e694fbb7061ec28696fba37dd1e6f5f3ab68a9b270387064d89af7d",
+              "sourceSpan": [
+                203,
+                247
+              ]
+            },
+            "id": "d64bae18ece27e3238366310b33437daab17f440c99c7d4f62aae0954df419c9"
+          },
+          {
+            "contract": {
+              "conditions": [
+                {
+                  "operator": "eq",
+                  "path": [
+                    "balance"
+                  ],
+                  "sourceSpan": [
+                    254,
+                    267
+                  ],
+                  "value": 10
+                }
+              ],
+              "entry": {
+                "discoveredSourceRoleTokens": [
+                  "can",
+                  "java",
+                  "pkg",
+                  "renew",
+                  "renewal"
+                ],
+                "language": "java",
+                "parameterTypes": [
+                  "int"
+                ],
+                "path": "pkg/Renewal.java",
+                "symbol": "canRenew",
+                "type": "pkg.Renewal"
+              },
+              "expectedOutput": true,
+              "expectedOutputOrigin": "explicit original objective consequent",
+              "independentlyAuthoredTestCases": false,
+              "originalRequirement": "When balance is 10, canRenew must return true",
+              "sourceObjectiveSha256": "546dbc712e694fbb7061ec28696fba37dd1e6f5f3ab68a9b270387064d89af7d",
+              "sourceSpan": [
+                249,
+                294
+              ]
+            },
+            "id": "a802c6c20c9c84f5a70a1faae07dc387022fbf9f019ec52b55d9e70e0ecf235d"
+          },
+          {
+            "contract": {
+              "conditions": [
+                {
+                  "operator": "lt",
+                  "path": [
+                    "balance"
+                  ],
+                  "sourceSpan": [
+                    301,
+                    323
+                  ],
+                  "value": 0
+                }
+              ],
+              "entry": {
+                "discoveredSourceRoleTokens": [
+                  "can",
+                  "java",
+                  "pkg",
+                  "renew",
+                  "renewal"
+                ],
+                "language": "java",
+                "parameterTypes": [
+                  "int"
+                ],
+                "path": "pkg/Renewal.java",
+                "symbol": "canRenew",
+                "type": "pkg.Renewal"
+              },
+              "expectedOutput": false,
+              "expectedOutputOrigin": "explicit original objective consequent",
+              "independentlyAuthoredTestCases": false,
+              "originalRequirement": "When balance is less than 0, canRenew must return false",
+              "sourceObjectiveSha256": "546dbc712e694fbb7061ec28696fba37dd1e6f5f3ab68a9b270387064d89af7d",
+              "sourceSpan": [
+                296,
+                351
+              ]
+            },
+            "id": "b8f41c31aeb51446582e1fe80fe55300efcd5df8d3481e3ece2a5dfaf96cddb5"
+          },
+          {
+            "contract": {
+              "conditions": [
+                {
+                  "operator": "gt",
+                  "path": [
+                    "balance"
+                  ],
+                  "sourceSpan": [
+                    358,
+                    384
+                  ],
+                  "value": 10
+                }
+              ],
+              "entry": {
+                "discoveredSourceRoleTokens": [
+                  "can",
+                  "java",
+                  "pkg",
+                  "renew",
+                  "renewal"
+                ],
+                "language": "java",
+                "parameterTypes": [
+                  "int"
+                ],
+                "path": "pkg/Renewal.java",
+                "symbol": "canRenew",
+                "type": "pkg.Renewal"
+              },
+              "expectedOutput": false,
+              "expectedOutputOrigin": "explicit original objective consequent",
+              "independentlyAuthoredTestCases": false,
+              "originalRequirement": "When balance is greater than 10, canRenew must return false",
+              "sourceObjectiveSha256": "546dbc712e694fbb7061ec28696fba37dd1e6f5f3ab68a9b270387064d89af7d",
+              "sourceSpan": [
+                353,
+                412
+              ]
+            },
+            "id": "bb29e3b6c8149169716360ef610fa29d966783e005edf4dc310aa8112823f864"
+          }
+        ],
+        "declarationTypeQualification": "native-value-signature",
+        "declarationTypedScopeRejected": 0,
+        "declaredValueSignature": {
+          "bodyLowered": false,
+          "owner": "pkg.Renewal",
+          "parameterTypes": [
+            "int"
+          ],
+          "parameters": [
+            {
+              "name": "balance",
+              "type": "int"
+            }
+          ],
+          "returnType": "boolean"
+        },
+        "entry": {
+          "discoveredSourceRoleTokens": [
+            "can",
+            "java",
+            "pkg",
+            "renew",
+            "renewal"
+          ],
+          "language": "java",
+          "parameterTypes": [
+            "int"
+          ],
+          "path": "pkg/Renewal.java",
+          "symbol": "canRenew",
+          "type": "pkg.Renewal"
+        },
+        "originalSourceOrder": 3,
+        "originalSourceSha256": "76d8fdae8419a96d3f973868e478f55cd7de76d70e2e70fe1eca52cc4de98890",
+        "roleUpperBounds": [
+          {
+            "score": [
+              1000001,
+              0
+            ],
+            "sourceSpan": [
+              203,
+              247
+            ]
+          },
+          {
+            "score": [
+              1000001,
+              0
+            ],
+            "sourceSpan": [
+              249,
+              294
+            ]
+          },
+          {
+            "score": [
+              1000001,
+              0
+            ],
+            "sourceSpan": [
+              296,
+              351
+            ]
+          },
+          {
+            "score": [
+              1000001,
+              0
+            ],
+            "sourceSpan": [
+              353,
+              412
+            ]
+          }
+        ],
+        "sourceClosureDigest": "2a9793b07894fffdf09fd3b71091756cb7e45b01636e9a52d0584ffdec8d576e",
+        "sourceDeclaration": "51141175e929af93dd7fbc7b939d8262404b0f6f3dd22047260074272ebf3254",
+        "sourceSpan": [
+          58,
+          140
+        ],
+        "status": "source-role-candidate"
+      },
+      {
+        "declarationTypeQualification": "native-value-signature",
+        "declarationTypedScopeRejected": 0,
+        "declaredValueSignature": {
+          "bodyLowered": false,
+          "owner": "pkg.Lower",
+          "parameterTypes": [
+            "int"
+          ],
+          "parameters": [
+            {
+              "name": "balance",
+              "type": "int"
+            }
+          ],
+          "returnType": "boolean"
+        },
+        "entry": {
+          "discoveredSourceRoleTokens": [
+            "allowed",
+            "java",
+            "lower",
+            "pkg"
+          ],
+          "language": "java",
+          "parameterTypes": [
+            "int"
+          ],
+          "path": "pkg/Lower.java",
+          "symbol": "allowed",
+          "type": "pkg.Lower"
+        },
+        "originalSourceOrder": 0,
+        "originalSourceSha256": "bfc9e73d1be6a200b80075bf26b2a1824b696264ee9dc51bc10ed38bb56d3b5b",
+        "roleUpperBounds": [],
+        "sourceDeclaration": "4f1050f377da38df61c8044c68bf92409a8359a8d7bc4315747de851bb71f939",
+        "sourceSpan": [
+          56,
+          100
+        ],
+        "status": "no-explicit-source-role-scope"
+      },
+      {
+        "declarationTypeQualification": "native-value-signature",
+        "declarationTypedScopeRejected": 0,
+        "declaredValueSignature": {
+          "bodyLowered": false,
+          "owner": "pkg.Other",
+          "parameterTypes": [
+            "int"
+          ],
+          "parameters": [
+            {
+              "name": "points",
+              "type": "int"
+            }
+          ],
+          "returnType": "boolean"
+        },
+        "entry": {
+          "discoveredSourceRoleTokens": [
+            "java",
+            "other",
+            "pkg",
+            "unrelated"
+          ],
+          "language": "java",
+          "parameterTypes": [
+            "int"
+          ],
+          "path": "pkg/Other.java",
+          "symbol": "unrelated",
+          "type": "pkg.Other"
+        },
+        "originalSourceOrder": 2,
+        "originalSourceSha256": "266bcabee3f4e07e1e5e31ed2152eedafa7278f94aac247b7e6b412a6a2a8486",
+        "roleUpperBounds": [],
+        "sourceDeclaration": "35f3aca7e7477d6a4438281c43783ee819ee9888dec0cdcaf45b521cdca1d8ce",
+        "sourceSpan": [
+          56,
+          100
+        ],
+        "status": "no-explicit-source-role-scope"
+      },
+      {
+        "declarationTypeQualification": "native-value-signature",
+        "declarationTypedScopeRejected": 0,
+        "declaredValueSignature": {
+          "bodyLowered": false,
+          "owner": "pkg.Upper",
+          "parameterTypes": [
+            "int"
+          ],
+          "parameters": [
+            {
+              "name": "balance",
+              "type": "int"
+            }
+          ],
+          "returnType": "boolean"
+        },
+        "entry": {
+          "discoveredSourceRoleTokens": [
+            "allowed",
+            "java",
+            "pkg",
+            "upper"
+          ],
+          "language": "java",
+          "parameterTypes": [
+            "int"
+          ],
+          "path": "pkg/Upper.java",
+          "symbol": "allowed",
+          "type": "pkg.Upper"
+        },
+        "originalSourceOrder": 4,
+        "originalSourceSha256": "194fd9603fa0461ddc5499c93e2fe288634a821dc9c04f25912f018d2af05866",
+        "roleUpperBounds": [],
+        "sourceDeclaration": "922a1524fdf6b65a9f450ba1c13c3ff213552d00d915ca0ede84c885c57ca9af",
+        "sourceSpan": [
+          56,
+          101
+        ],
+        "status": "no-explicit-source-role-scope"
+      }
+    ],
+    "globalCallGraphRetainedForDiscovery": false,
+    "independentSourceEvaluationEstablished": false,
+    "indexedSourceUnits": 5,
+    "ownerSuppliedEntryPoints": false,
+    "retiredDeepIndexUnits": 0,
+    "selectedEntries": [
+      {
+        "discoveredSourceRoleTokens": [
+          "buy",
+          "can",
+          "java",
+          "order",
+          "pkg"
+        ],
+        "language": "java",
+        "parameterTypes": [
+          "int"
+        ],
+        "path": "pkg/Order.java",
+        "symbol": "canBuy",
+        "type": "pkg.Order"
+      },
+      {
+        "discoveredSourceRoleTokens": [
+          "can",
+          "java",
+          "pkg",
+          "renew",
+          "renewal"
+        ],
+        "language": "java",
+        "parameterTypes": [
+          "int"
+        ],
+        "path": "pkg/Renewal.java",
+        "symbol": "canRenew",
+        "type": "pkg.Renewal"
+      }
+    ],
+    "sourceImpactInvestigation": null,
+    "sourceIndexDigest": "753de19f90c12f810495b25d94cdda99b44f1f36dbf9715971a5ba5097fd81bc",
+    "sourceManifestEntries": 5,
+    "strictRoleDominancePreservesAllEqualOrBetterCandidates": true,
+    "unadmittedFunctionDeclarations": 0,
+    "unresolvedSourceUnits": []
+  },
+  "actualNativeState": "objective-derived-isolated-repair-proposed",
+  "actualSourceCandidate": {
+    "actualCallerIdentityRelocations": 0,
+    "actualCallerRelinkAlphaEquivalent": true,
+    "actualCallerRelinkExactProgramDigest": true,
+    "actualCallerRelinkedProgramDigest": "83f9660d5836cdbbd38b818c8fe0b670cb7ba17344b21e6ca55fd4bbfa6efcae",
+    "callerSourceReconstructionUsed": false,
+    "individualDeclarationProposals": [
+      {
+        "afterSha256": "03911ded55a0471145ad1da71cf37c452682b6330a116c4fe0b5264d7d88d697",
+        "beforeSha256": "bfc9e73d1be6a200b80075bf26b2a1824b696264ee9dc51bc10ed38bb56d3b5b",
+        "currentCallableIdentity": "java_35d45473ac8b7f4474223081b3a24d9e336c33ac925c43106df717ffb11b8302",
+        "entry": "allowed",
+        "generalJavaEngineeringQualified": false,
+        "helperInsertion": null,
+        "importsAdded": false,
+        "language": "java",
+        "minimalSourceTokenEdits": true,
+        "nativeAuthoredSource": true,
+        "originalCallableIdentity": "java_35d45473ac8b7f4474223081b3a24d9e336c33ac925c43106df717ffb11b8302",
+        "originalReachedHelper": {
+          "definitionStartByte": 56,
+          "parameterTypes": [
+            "int"
+          ],
+          "path": "pkg/Lower.java",
+          "qualifiedSymbol": "java_35d45473ac8b7f4474223081b3a24d9e336c33ac925c43106df717ffb11b8302",
+          "returnType": "boolean",
+          "sourceSha256": "bfc9e73d1be6a200b80075bf26b2a1824b696264ee9dc51bc10ed38bb56d3b5b",
+          "sourceSymbol": "4f1050f377da38df61c8044c68bf92409a8359a8d7bc4315747de851bb71f939",
+          "symbol": "allowed",
+          "type": "pkg.Lower"
+        },
+        "patch": {
+          "after": ">=",
+          "before": ">",
+          "endByte": 95,
+          "startByte": 94
+        },
+        "programDigest": "6b8477c8ac3d38f119cd49b26d9c2b0210156b142a704af23e8ed0e698033287",
+        "publicationAuthorized": false,
+        "replacementSource": "package pkg;\npublic class Lower { public static boolean allowed(int balance) { return balance >= 0; } }\n",
+        "retainedSignature": {
+          "parameters": [
+            {
+              "name": "balance",
+              "type": "int"
+            }
+          ],
+          "returnType": "boolean",
+          "symbol": "allowed",
+          "type": "pkg.Lower"
+        },
+        "sourcePath": "pkg/Lower.java",
+        "sourceTokenPatches": [
+          {
+            "after": ">=",
+            "before": ">",
+            "endByte": 95,
+            "semanticFieldPath": "/functions/java_35d45473ac8b7f4474223081b3a24d9e336c33ac925c43106df717ffb11b8302/body/operator",
+            "startByte": 94
+          }
+        ],
+        "state": "source-proposed",
+        "verificationRequired": [
+          "exact intended program digest after source relinking",
+          "independent behavioral replay",
+          "original downstream source retention"
+        ],
+        "written": false
+      },
+      {
+        "afterSha256": "a069497b55c95e843f36bd624a8e6575280034910a732ddfc2ee44d26c3df702",
+        "beforeSha256": "194fd9603fa0461ddc5499c93e2fe288634a821dc9c04f25912f018d2af05866",
+        "currentCallableIdentity": "java_48310986fbd60c4616aeb1a8e38c722626b6ebcb1d8f54d84b09cc677f9ca0d2",
+        "entry": "allowed",
+        "generalJavaEngineeringQualified": false,
+        "helperInsertion": null,
+        "importsAdded": false,
+        "language": "java",
+        "minimalSourceTokenEdits": true,
+        "nativeAuthoredSource": true,
+        "originalCallableIdentity": "java_48310986fbd60c4616aeb1a8e38c722626b6ebcb1d8f54d84b09cc677f9ca0d2",
+        "originalReachedHelper": {
+          "definitionStartByte": 56,
+          "parameterTypes": [
+            "int"
+          ],
+          "path": "pkg/Upper.java",
+          "qualifiedSymbol": "java_48310986fbd60c4616aeb1a8e38c722626b6ebcb1d8f54d84b09cc677f9ca0d2",
+          "returnType": "boolean",
+          "sourceSha256": "194fd9603fa0461ddc5499c93e2fe288634a821dc9c04f25912f018d2af05866",
+          "sourceSymbol": "922a1524fdf6b65a9f450ba1c13c3ff213552d00d915ca0ede84c885c57ca9af",
+          "symbol": "allowed",
+          "type": "pkg.Upper"
+        },
+        "patch": {
+          "after": "<=",
+          "before": "<",
+          "endByte": 95,
+          "startByte": 94
+        },
+        "programDigest": "025318710106b56955f15d13c75da668e945d33193d682c59583b49066fb9a4d",
+        "publicationAuthorized": false,
+        "replacementSource": "package pkg;\npublic class Upper { public static boolean allowed(int balance) { return balance <= 10; } }\n",
+        "retainedSignature": {
+          "parameters": [
+            {
+              "name": "balance",
+              "type": "int"
+            }
+          ],
+          "returnType": "boolean",
+          "symbol": "allowed",
+          "type": "pkg.Upper"
+        },
+        "sourcePath": "pkg/Upper.java",
+        "sourceTokenPatches": [
+          {
+            "after": "<=",
+            "before": "<",
+            "endByte": 95,
+            "semanticFieldPath": "/functions/java_48310986fbd60c4616aeb1a8e38c722626b6ebcb1d8f54d84b09cc677f9ca0d2/body/operator",
+            "startByte": 94
+          }
+        ],
+        "state": "source-proposed",
+        "verificationRequired": [
+          "exact intended program digest after source relinking",
+          "independent behavioral replay",
+          "original downstream source retention"
+        ],
+        "written": false
+      }
+    ],
+    "interproceduralExactHelperEdit": true,
+    "nativeAuthoredSource": true,
+    "originalPublicEntry": {
+      "discoveredSourceRoleTokens": [
+        "buy",
+        "can",
+        "java",
+        "order",
+        "pkg"
+      ],
+      "language": "java",
+      "parameterTypes": [
+        "int"
+      ],
+      "path": "pkg/Order.java",
+      "symbol": "canBuy",
+      "type": "pkg.Order"
+    },
+    "originalSnapshotModified": false,
+    "publicationAuthorized": false,
+    "schema": "asterion.control.interprocedural-source-set/1",
+    "sourceEdits": [
+      {
+        "afterSha256": "03911ded55a0471145ad1da71cf37c452682b6330a116c4fe0b5264d7d88d697",
+        "beforeSha256": "bfc9e73d1be6a200b80075bf26b2a1824b696264ee9dc51bc10ed38bb56d3b5b",
+        "path": "pkg/Lower.java",
+        "replacementSource": "package pkg;\npublic class Lower { public static boolean allowed(int balance) { return balance >= 0; } }\n"
+      },
+      {
+        "afterSha256": "a069497b55c95e843f36bd624a8e6575280034910a732ddfc2ee44d26c3df702",
+        "beforeSha256": "194fd9603fa0461ddc5499c93e2fe288634a821dc9c04f25912f018d2af05866",
+        "path": "pkg/Upper.java",
+        "replacementSource": "package pkg;\npublic class Upper { public static boolean allowed(int balance) { return balance <= 10; } }\n"
+      }
+    ],
+    "state": "source-proposed"
+  },
+  "actualSelectedEdits": [
+    {
+      "after": "ge",
+      "before": "gt",
+      "field": "operator",
+      "path": "/functions/java_35d45473ac8b7f4474223081b3a24d9e336c33ac925c43106df717ffb11b8302/body",
+      "resultType": "boolean",
+      "sourceNodeOperation": "compare"
+    },
+    {
+      "after": "le",
+      "before": "lt",
+      "field": "operator",
+      "path": "/functions/java_48310986fbd60c4616aeb1a8e38c722626b6ebcb1d8f54d84b09cc677f9ca0d2/body",
+      "resultType": "boolean",
+      "sourceNodeOperation": "compare"
+    }
+  ],
+  "selectedEditCount": 2,
+  "actualIndependentHostCases": 12,
+  "baselineExecution": [
+    "-2147483648:false:false:false",
+    "-900:false:false:false",
+    "-3:false:false:false",
+    "-1:false:false:false",
+    "0:false:false:false",
+    "1:true:true:false",
+    "7:true:true:true",
+    "9:true:true:true",
+    "10:false:false:true",
+    "11:false:false:true",
+    "500:false:false:true",
+    "2147483647:false:false:true"
+  ],
+  "repairedExecution": [
+    "-2147483648:false:false:false",
+    "-900:false:false:false",
+    "-3:false:false:false",
+    "-1:false:false:false",
+    "0:true:true:false",
+    "1:true:true:false",
+    "7:true:true:true",
+    "9:true:true:true",
+    "10:true:true:true",
+    "11:false:false:true",
+    "500:false:false:true",
+    "2147483647:false:false:true"
+  ],
+  "actualSourceFileIdentities": [
+    {
+      "path": "pkg/Upper.java",
+      "baselineSha256": "194fd9603fa0461ddc5499c93e2fe288634a821dc9c04f25912f018d2af05866",
+      "repairedSha256": "a069497b55c95e843f36bd624a8e6575280034910a732ddfc2ee44d26c3df702",
+      "unchanged": false
+    },
+    {
+      "path": "pkg/Order.java",
+      "baselineSha256": "751c44daba52a5830faff9a799c875de1a3fc040d08649f3e811904452feb892",
+      "repairedSha256": "751c44daba52a5830faff9a799c875de1a3fc040d08649f3e811904452feb892",
+      "unchanged": true
+    },
+    {
+      "path": "pkg/Lower.java",
+      "baselineSha256": "bfc9e73d1be6a200b80075bf26b2a1824b696264ee9dc51bc10ed38bb56d3b5b",
+      "repairedSha256": "03911ded55a0471145ad1da71cf37c452682b6330a116c4fe0b5264d7d88d697",
+      "unchanged": false
+    },
+    {
+      "path": "pkg/Renewal.java",
+      "baselineSha256": "76d8fdae8419a96d3f973868e478f55cd7de76d70e2e70fe1eca52cc4de98890",
+      "repairedSha256": "76d8fdae8419a96d3f973868e478f55cd7de76d70e2e70fe1eca52cc4de98890",
+      "unchanged": true
+    },
+    {
+      "path": "pkg/Other.java",
+      "baselineSha256": "266bcabee3f4e07e1e5e31ed2152eedafa7278f94aac247b7e6b412a6a2a8486",
+      "repairedSha256": "266bcabee3f4e07e1e5e31ed2152eedafa7278f94aac247b7e6b412a6a2a8486",
+      "unchanged": true
+    }
+  ],
+  "actualHostJavaCompilation": true,
+  "nativeProspectiveFailures": 0,
+  "unresolvedDownstreamBehaviorChanges": 0,
+  "androidJavaSourcesCompiled": 240,
+  "nativeReceiptSha256": "88857bdd262110c79688ad77e1dcbbd3b025bf3fdc9e880586c79d69d8a0d21c",
+  "limitations": [
+    "Original source-only typed frontier still bounded; this does not establish unrestricted repository repair or professional software invention.",
+    "Actual host Java execution, not deployed app or physical handset."
+  ],
+  "externalEffectsAuthorized": false
+}
