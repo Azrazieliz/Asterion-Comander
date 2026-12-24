@@ -1,0 +1,1042 @@
+{
+  "actualCandidateStatuses": {
+    "no-explicit-source-role-scope": 146,
+    "no-explicit-typed-objective-binding": 4,
+    "original-linkage-unavailable": 3,
+    "source-role-candidate": 1,
+    "strictly-dominated-by-typed-role-evidence": 81
+  },
+  "actualCompactMigratedPreviouslyIndexedUnits": 97,
+  "actualDetailedAssessmentSha256": "2634724b79894711b29e899a707200f387c9388157847ee47604415d5e20d786",
+  "actualIndependentJavaOriginalSourceCompilerAndDriver": {
+    "actualIndependentDriverChecks": 32,
+    "compiled": true,
+    "driverNotProvidedToNative": true,
+    "executed": true,
+    "failures": 0,
+    "independentDriverSha256": "a5d91aa4a26ded4dd5543a671f408970c2219cea0c063ebbcd6edfc5c1328306",
+    "sourceModified": false,
+    "sourcePath": "android/app/src/main/java/com/asterion/control/VoiceTransportPolicy.java",
+    "sourceRevision": "fa42d711fc6e3f71e3c620c0c93639d8268877fd",
+    "sourceSha256": "1b40a09c883d213a17f55b165812a9fc0b4f3848a5ada2b5c38a732fef14e02c"
+  },
+  "actualNativeCliJniIdentityVerifiedBeforeExecution": true,
+  "actualNativeCoveredObjectiveCases": 2,
+  "actualNativeDiscoverySourceCommit": "f744c6e4153e7050407f114b7a31e44aeee2ab01",
+  "actualNativeDiscoverySourceTree": "95e232d5e0bd0b0799f56c716c2eed8e91a0df12",
+  "actualNativeObservedContradictions": 0,
+  "actualNativeOriginalBehaviorObservations": 34,
+  "actualNativeQuantaAfterMigration": 245,
+  "actualNativeResultState": "objective-repair-not-supported",
+  "actualOriginalObjective": "When phase is \"speaking\" and began is true and completed is false, the voice transport policy must return true. When phase is \"speaking\" and began is true and completed is true, the voice transport policy must return false. When phase is \"speaking\" and began is false and completed is false, the voice transport policy must return false.",
+  "actualOriginalSourceFilesIndexed": 237,
+  "actualSelectedEntries": [
+    {
+      "discoveredSourceRoleTokens": [
+        "android",
+        "app",
+        "asterion",
+        "com",
+        "control",
+        "java",
+        "main",
+        "playing",
+        "policy",
+        "speaker",
+        "src",
+        "transport",
+        "voice"
+      ],
+      "language": "java",
+      "parameterTypes": [
+        "String",
+        "boolean",
+        "boolean"
+      ],
+      "path": "android/app/src/main/java/com/asterion/control/VoiceTransportPolicy.java",
+      "symbol": "speakerPlaying",
+      "type": "com.asterion.control.VoiceTransportPolicy"
+    }
+  ],
+  "actualTypedCandidateDeclarations": 235,
+  "actualWallSecondsAfterMigration": 640.5365145619999,
+  "androidDeviceExecuted": false,
+  "finalProductQualified": false,
+  "generalEngineeringQualified": false,
+  "originalSnapshotIndexDigest": "443c1ac6052b681255f2aed69d5f41a50ef185adb2a69b6e83d8466511d8b727",
+  "originalSourceBytes": 4751327,
+  "originalSourceFiles": 237,
+  "originalSourceManifest": [
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AgentService.java",
+      "sha256": "e9c1b867e7db2412fcfb305882569e3c1911e746414463c5c1b98e1503f80fa0"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AndroidMcp.java",
+      "sha256": "c7bc1171e0a34d871f14ccd15e91f641769915df1484837661aa5ee28c40deb5"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AppBridge.java",
+      "sha256": "fcc20d51064acaa80cb80cc2b59ca848a1d551314309bc7357d7aaac6a397c95"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AppCatalog.java",
+      "sha256": "26c4c47c410c9aa260d23b0262786b84b2765d3543d837ba240bd328b9be44a2"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AppIntentFastPath.java",
+      "sha256": "3a5b2dfe22d43e2c1eca9bb6cbf490ba5a7f2b84808b14fce38b963093b01823"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AppObservation.java",
+      "sha256": "7c99ddd9dba8536ede96a349443c3b3166d11f8145be741bbd89b201b54d579a"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantActionRecord.java",
+      "sha256": "0f15d6c101e8b57bdc957eae49e09869da7b3b546fbd6781184822596b964004"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantActivity.java",
+      "sha256": "f51679967a0db489667fbb8663c3985aa98426336747d325be8092599ebe5559"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantAnswerSpeech.java",
+      "sha256": "ef285681f6b404141fe8d8bd66679e2a534965a192f0e59380b68705150807ea"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantArtifact.java",
+      "sha256": "463cded4c435103e7d64cd76cf90df9c50a04826ff410dc455ac5c4d4a9c41db"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantArtifactExport.java",
+      "sha256": "45a721f32ef7e7865f01a63051cc8f3b1c9b8bc8f85b2fda4b6edf7b327f2935"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantCalculator.java",
+      "sha256": "7dbef4a0b8af9b2b389887551bffd34c1aecf1b9bf4fab8621adcbd4ea2c632b"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantCapabilities.java",
+      "sha256": "9aeb8bd0b050630ac16b85163f53068631291d9a948070958ebb0e986aa4bba6"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantChatStartup.java",
+      "sha256": "a5ba68a98ccf5b0b9f03f04c74b26d0e1234852b8e9fc8afcd0116a6b01c1931"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantCompute.java",
+      "sha256": "4d94a8680cbc771e644382d12a83b062ab4c0e08b07422c9eca36badf4ee449f"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantConversation.java",
+      "sha256": "ff8ebbf39e12dff03d1a31a99e37431c8d57b613cf6af70d87b4c6d3f7d38932"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantDictation.java",
+      "sha256": "50b41bc27aedf455b5248758d60bd017df573c03f0f2f76dbafd4a61922b99f3"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantInterface.java",
+      "sha256": "4e2293feb2faf161ad9c78ee02272f34221cd3514506b65bc0f3fe2fa9938f6a"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantInterfaceState.java",
+      "sha256": "8ea24350e9df6d31d4dbfe98ed4d0c3b8505e73f9ff375bedb4dc4d36eb3e4cb"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantInterfaceView.java",
+      "sha256": "d9e27145c05f24a5b5a34813d55b81d239bb935bde7222431864e4418851d2df"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantLocalContext.java",
+      "sha256": "0a76059056498eb57dc41c6a2f97a617ca29647bd37df506b2f14756faacbaf3"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantMarkdown.java",
+      "sha256": "1c2906f90f31fd0f5b33f69a1049a51039acce3105f37a2fa571edd9c697fc42"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantMemorySearch.java",
+      "sha256": "be78ea651c01804ab1978902fb3efd0b4bbd6922fea4bc5fabba0a0468de96b6"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantOutput.java",
+      "sha256": "9ce0b12a1d876dbd4d1294d772cf0a9bdad2b59173f28defedf8e917c4456fbe"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantPartnerEvidence.java",
+      "sha256": "3fa081f8a1f90b01586e6adec77aedf63341241717867b22a538308d7369339f"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantPdfExtractionService.java",
+      "sha256": "f5fdd9f42b5fe3d7311d96c4a852a5e6cf9ae1a3daf8a98bb50cb17032402ec5"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantPdfImport.java",
+      "sha256": "7dd949b4636b944cd032e79f0eda7c37f4eef5071125fa1ad8260c3bf0961d17"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantPdfTextStream.java",
+      "sha256": "69c65991ad9330eb14e0d831df7c6326f11bc4c6759275fec46af5261c12399b"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantProjectSelection.java",
+      "sha256": "52b282ce0565fafc72e65df1249679c32692a017d13cbdfe74d59bf3ee1a218b"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantRequirements.java",
+      "sha256": "f91f3e55345ba5329bd5bb3e389907bec7e0a96c079d235b2022c9b8df94f52f"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantResearchPlan.java",
+      "sha256": "293a9b4cc371840f7045ac75e44d652fa31605251ef0293e305011b892e8e393"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantResearchSelection.java",
+      "sha256": "5a9a3b682d58707d758fd2d24a80ceafb23a1bf76941d2e1055a9451e0546efd"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantScheduleAdmission.java",
+      "sha256": "4b12299a5c50684abef855fe51e0e03ee1153e06befc63ebb216c03004bb84d6"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantSchedulePlan.java",
+      "sha256": "d3c98ad70c95c05c63953262395e94a60fc885590836e894eb9a588d27f69aae"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantScheduleUi.java",
+      "sha256": "029d9ed9dbf17f7c965a165d91607d2306247cb9f2ec066b74ad3f4cde065a45"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantSchedules.java",
+      "sha256": "6a384f92320729cbb235bdd14917f16cdcda384566bc534cda35cdc20e9d3857"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantSession.java",
+      "sha256": "18ba9714b7b807715783d6e989e23e7490af21186bf7f8f3cc135b063abdb149"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantSourceIntake.java",
+      "sha256": "314af140e116bcaeef15ccd1290f2d1b81730503d481badddf8a000797110555"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantStructured.java",
+      "sha256": "7063beadd2d00c89835321183e4d4ff84d1daf6d4232e0e0884aee54db929ca6"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantStructuredView.java",
+      "sha256": "07a96dcfa27f7170f9ca6148819f32759701b69ef8cbb15e5539a83325e9de77"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/AssistantTextAttachment.java",
+      "sha256": "b171d9e94e07ac64e2468790bde3ec1cfe8ea0fc096aed06809bab203a5a2de7"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/BrowserActivity.java",
+      "sha256": "cd11935ce5f7df081c67ea2dd9a0cebb672c1a42922ec0ba5b6770bf58d877c9"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/BrowserCosmeticFilters.java",
+      "sha256": "8571b82d01c36e86afe034a8378cf15bc08869a9ea70985d4110c45db0d519a3"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/BrowserDownloadContract.java",
+      "sha256": "8c06c051edbd55e13be895addb98811303c7fd6364966c2176797566c943e3bf"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/BrowserDownloadPanel.java",
+      "sha256": "b545765f303557c3a4902dfbc0fc0993460a2a6c7d7a34b4be9ed98f8e34d803"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/BrowserDownloadProvider.java",
+      "sha256": "195748f418fc19ad70f00ad869d8cbd7e33d7eafdd8b6cdb8b08ba3498694482"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/BrowserDownloadReceipts.java",
+      "sha256": "d225f8f26e472430213ba1e8e99c411ecdb7e41aaf7bfee4af10802f7ed3d044"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/BrowserFilterBundle.java",
+      "sha256": "1be0159d7f3d0d1db8949528ac05406375be793f35f043be9e0a1baf5750692a"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/BrowserFilterCacheStore.java",
+      "sha256": "fc81a5a1c6bb21840afb1402661ed850ee9105d3e4903252e0e2b7e372e44725"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/BrowserManagedDownloadJournal.java",
+      "sha256": "622d4de8748a268cdeea2d7e1f01db79b13b77505a200d6463ac80ce1fb4544d"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/BrowserNavigationPolicy.java",
+      "sha256": "ef4b1416b260f249e5dec5710df1d388bc55253eb96aed93d3594e158dd2b948"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/BrowserNetworkRules.java",
+      "sha256": "050f206fcd432663eca0b361481716bc3ed7307fffe5c5ba166dd21b6a224e31"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/BrowserOriginDownload.java",
+      "sha256": "11155ea3cb6a764e697fb6916e43f78b02083b15269aae9c5d0880ecbb05fa3d"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/BrowserOwnerSiteRules.java",
+      "sha256": "170f35c3613a51147cb30d012edea5be924ec355dfcc73ecc354b3702231fb8c"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/BrowserPrivateProfiles.java",
+      "sha256": "c89f366846bc6a6bbfca9283f349b6441edb70dd13f230bbf47203aba7c3638c"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/BrowserProtection.java",
+      "sha256": "d7629f49ff1618830bedabe92faf0134cc2b9fb880c2bcc3e0344e8ff3a5d000"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/BrowserResearchActivity.java",
+      "sha256": "72da09b75ea451a7d446fe70b204b22a326aa5d3b273e27eb4f20d7f75023534"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/BrowserResearchText.java",
+      "sha256": "15e4ccc022e82b02aa8632b39557ee87efa7d99d23d7351cf0a453ea53ec63f9"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/BrowserSavedFileReview.java",
+      "sha256": "3bf2afcea54303c7923a43a4e6f9dbde1da0c680f58790ecd09334315201fce8"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/BrowserSiteBoundary.java",
+      "sha256": "cb9e67e1963d9cb1289e57f47712a4b7bd70e4b9aa59ba25f1fcc7aad8446ae8"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/BrowserWorkerShield.java",
+      "sha256": "e3a7025ae54ec7a384268477fc29ade3d6d9b6d9b88e182c35fd7991808e374d"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/CaptureService.java",
+      "sha256": "89769c18272f227d9f0d9a947bb152a0654f6a509b2be50f1b2d31f04632ca9e"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/CellularEndpoint.java",
+      "sha256": "1392d65700c3e539f5eb7869f8c4384cfd264f051b6290e2f4e30fe200307a42"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ConditionalScheduleRule.java",
+      "sha256": "1725a3ece4137b6ed3c98d7b0dabc198e282b35c21a895d68598a96b1f6c89c8"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ConnectionDiagnostics.java",
+      "sha256": "47e0463aab5040c5e83f25b88dafb77e88233468689e19e74989105adca0e683"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ContinuationCycle.java",
+      "sha256": "88d01e9d66ec790b06ddcaff50f7692d22c826aab427d1278a5787f4a9e8f717"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ContinuationLedger.java",
+      "sha256": "c5e5d71bbef2f4308ff10204c3885091de85f2176ecf291c5db83c67acf404de"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlAccessibilityService.java",
+      "sha256": "b94a61109213ea1adbaf9534806fe79ab1f1f261e11abb6410c67c3a0d77f470"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlAffect.java",
+      "sha256": "7d5f686455591f71874afe05a0a18eb7bc23725ab52ca51aae6bc654924a72e6"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlApplication.java",
+      "sha256": "d4cb928ed19e83848bd52667d58f8a0bd188a7d8573774e5dde4c62d8bf6e91a"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlAssistantMemory.java",
+      "sha256": "891a43302e5faf3f17128799e655707c156714e82b411d7bbb328e9b4c5b48f8"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlAssistantPreferences.java",
+      "sha256": "1f246991368f526f8ed53d5131cdb78b12a42afd818432521df338b3a6c6783b"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java",
+      "sha256": "ff5835761092014e3bc9dee62d9a0f81a20ea870585b6d810b6f3332a7929cd6"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlAutofillService.java",
+      "sha256": "1ab6ef2eb924594f95644c1577dc43628ada2fdfd1e18020ad0a53a030bd15ce"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlCameraCaptureLease.java",
+      "sha256": "375c7b94c805b57225aeff9d145ec1e6affbc33f8c4b3a1222757b174e6cc708"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlCameraCaptureProvider.java",
+      "sha256": "cb2be6cd2f66a776834b43a8763d0376690fd7fe52c41f3f68bd00ec5f2eeb1f"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlCapabilityReadout.java",
+      "sha256": "565c9289d92d0ed60708339cc11d7874dd39b7b918eaa447f02cae5100fdfeb9"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java",
+      "sha256": "d90305efd9e2e5b4977b1747d7367b3233a36ea57dfecde329bff2c3a1041100"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+      "sha256": "96480195de22aae62cf94576637c99781f328f137e5ecba6219b4113f79434c8"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlCognitivePresentation.java",
+      "sha256": "3caf5944075fb79d17dd8f3379729298c42d305c28d1b9363287bca97f36d68e"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlCognitiveResult.java",
+      "sha256": "3ed7af29bdb62434bda9483ad24e76e5b4f85d8ec34b1d2e2673c2ce0cd1ba9e"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java",
+      "sha256": "f78c0062332b31a84c55eeeb50a5c0e595c513cff5af3358f96bf96dc198c3a2"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+      "sha256": "8dbccca20cc7a8d0feab2f7c5931cb2ca32d2f210fc9877741599db5f557b2fc"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlConnectionEvidence.java",
+      "sha256": "ef5345b83fbbfc2be2f5e6209b796dc63c59c6fda095dd66a12694f2494e4ee1"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlConversationAntecedents.java",
+      "sha256": "5025d0156f6648f14f10e63333a49c257435c1dd7311f70c12603fe1af991ad6"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlCorpusAcquisition.java",
+      "sha256": "86462ee200d4b7c88999476697854259af5b27f0fd75378bc44c1c7bbacd3816"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlCrashDiagnostics.java",
+      "sha256": "fd4d08a1de8616b1fb69d082c5cb799cf5ff89ed10ef7bb0c269c9a06fa99d30"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlCrashRecorder.java",
+      "sha256": "dd1a925711d00a66bb5171449582f13258db57e7d9ccd01b0553501433666ae1"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlDocumentAcquisition.java",
+      "sha256": "d8e4b2d87524b1c89ffb56d0cb344cf64de4319b4372b9d6977c134f63c68684"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlEventJournal.java",
+      "sha256": "fc0c53f9d7cf3cf1aeb2f43d21f2090e22ae5f4916ee9ff440259b40c43509ad"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlFreeVpnProvisioner.java",
+      "sha256": "c3153091359a067bb8f3019f01604a80b8852abded4c210dc8e6f9999c47cdb7"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlImageEvidence.java",
+      "sha256": "ae0388c0d356e5d0a0342da975dfa394c726bff2657cf5293480d3e35860e24e"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlImageMeasurements.java",
+      "sha256": "5b6cb86df8d8e5b8a0cb541715363c3251e160ad68b901577e538a4f70afd71f"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlImageTextRecognition.java",
+      "sha256": "f9bf50c6ee6c06f1eaa71fd318d823b4fee9f089fabd028006e03da29bc00efa"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlInstalledIdentity.java",
+      "sha256": "8fa3b1292e7ca7a5bc568dbc94808854c041da273661e454005be9e43c94c14e"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlLanguageTrial.java",
+      "sha256": "ff24aa3cc0dd4cdc9edee4ad488c9cfe7cfa53d68071b1f9c14a2e0da3384545"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlLanguageWorkPreview.java",
+      "sha256": "35a4d7d9c866516dab2f99523b483228f46bf3f08b41cca0100e02e981ef0900"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlNativeActions.java",
+      "sha256": "04edc5cd213599595369dcef2116d095d9550c80ee95e6eab082c650cdc73a15"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlNativeCognition.java",
+      "sha256": "018a13f716c0904c6a31f89e0a8e7622896c17d86e7ccefae1069e2757ef7f6c"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlPasswordVault.java",
+      "sha256": "5f97a720727cb0afe1233a42371b72b6d4c63121d3a777ca68eebf92e5efb1d1"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlPermissionMatrix.java",
+      "sha256": "0d78ec4316e31bbbceccac40dd691ea0e7eeaab3b289196e34eb6104f08ffa1f"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlPrivateVpn.java",
+      "sha256": "bb99f8a4991ffa4f5a7ae87c1f874455d7f1c0d8c8cefc270631859a85822210"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlProjectKnowledge.java",
+      "sha256": "86ffc201cb3130ab56f06a849f5af80acc2f660ec66b68d2622a3968c8006a59"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlRepositoryAcquisition.java",
+      "sha256": "816592d0370ab6d463f22e390d4cbabc3eed6ee277cd3dfebbecc1c7073da075"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlRepositoryEvidence.java",
+      "sha256": "654f855142258cd7d201552309cb296bf939d5e59aff6d5f35b512dc9dcabf4b"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlRepositoryFocus.java",
+      "sha256": "7f37107f25456da577423814ebf2b5b73a35a275fd02e0a85c7dbd68ba95c892"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlRetainedSkill.java",
+      "sha256": "ecd1bc40e18d825d6a55cdbd5b8d90a87f5e0b4e91b6eea139ed4ab9577362ce"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlReviewedContinuation.java",
+      "sha256": "bd712e7decb3c071fbc946f027fae665fdaff2a37f8293df060e3a43cfbad2bc"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlReviewedEvidence.java",
+      "sha256": "ba549c2d54242fd94c6f81c162c6b7a577321be3169ca6de41a3271b6033dcac"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlReviewedLocalWork.java",
+      "sha256": "b5017cb5f3415ef91367ef8407feeb6b2dbb2e48e6fc09ff094aa9808701e3fe"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlReviewedWorkProgress.java",
+      "sha256": "4dba9ccd73567db910cb0714065bd44ed85fb58a32ff3619db2cea8fea1c77d3"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlReviewedWorkflowLearning.java",
+      "sha256": "b849fafcc4d3447674edbca304f4c2969cdfcb444b7f0c7c6fe3ea820db6a900"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlScreenContext.java",
+      "sha256": "0f480d565dfc20021eadcefc9e3c5bdc45fdfe7b04df45e4ca25d485370466f7"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlScreenTranslation.java",
+      "sha256": "567f13ee718508c963161e2f41d16a966a7bee1cb43e3cdcb8c5a539ad9ba3bd"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlSecurityPolicy.java",
+      "sha256": "afdd6db812453fa3186b7e5dbd6775173cd8990dc02a878373e25dfb1d8905a4"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlSelfSource.java",
+      "sha256": "c79bfa2b14396cab23e48b6440c5d96442308fa45792bbafa557a5015aee5577"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlTaskIdentity.java",
+      "sha256": "e78de58e600e6fe9b086fc8ec65bdea94a89f498a0353a76b68cefde58d2c738"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlTorRoute.java",
+      "sha256": "ff7cc76cc94e37f6a330d586563f129579ecc95b762cc6eb6afdd2e947b0300b"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlVisualChartAnalysis.java",
+      "sha256": "58791252d6e0e77d9d149792ee809e68e5efd89a17561021536cdc0917ffe358"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlVisualDiagramAnalysis.java",
+      "sha256": "70555e614b0e52c05df3e3a6e6f7f3b7d4b170b573de75486af478edf16d3e87"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlVisualDiagramPaths.java",
+      "sha256": "fd5aac66880f5d944503c6fc09537d3666f8f7810da9a9113b36f5811e06dd9b"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlVisualGlyphModel.java",
+      "sha256": "e4389cae47d79fa03db68e7330c328d8a5abc3638a12a098f6398278100fff3b"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlVisualIconAsset.java",
+      "sha256": "216ede085e2497ed434b1732936b9986ef19c911277b192458d79152a5e55384"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlVisualIconRecognition.java",
+      "sha256": "4d2c1943e45288a83936019d5498aa961935759fc1862e909bc71c1bf069c0a1"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlVisualLayoutAsset.java",
+      "sha256": "89e62f4dd556416392c242fd20cfc35e527e6d99193f63df81afe5fcfc8e8d0a"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlVisualLayoutModel.java",
+      "sha256": "f334f7d4464d4cedb30a872898e1ea84bf8bfdbe609c5aba2467c705a8c50187"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlVisualNarrativeEvidence.java",
+      "sha256": "05efaceacf6337d91ea8a4ebe79c402524e1ae6d8d7eece07d07871d197482f6"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlVisualRaster.java",
+      "sha256": "354f77fd76663ca43362c3462fafb2265c40c6a548ffa4b832053cb7c798fe0c"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlVisualTextLines.java",
+      "sha256": "7621a753a9724682bbab1e3fbb3536863b17e28940405cfc6ad4288d266ea0da"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlVpnVerification.java",
+      "sha256": "9f3085a9767912f5640db8a27fc67de0b54887116fa223894b8c13f0303aa987"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlWorkEvidence.java",
+      "sha256": "e96e9f7c6c5fcc0a1c9237a58a7c464716996640f22e4446cf4e6e16cf6e901d"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/CycleRecoveryPolicy.java",
+      "sha256": "0627da27b88d47516c59e1cb846b9d210d070b23b1ae01de7dc4511abd46641b"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/DesignSystem.java",
+      "sha256": "216f7d5715cb9321a7730cff2fcddb705e1450cb8b1bf82aa6a3f512e732c9fe"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/DesktopReconnectPolicy.java",
+      "sha256": "dfe6f4f4a1616cee8d36ad915a858b4c9e19da50a1baf1039f836aedccfdc038"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/DesktopTextDraft.java",
+      "sha256": "e7457086d9b7fc4fd8213be6f4f79ced832e893a46364963ac40b5864d749a6a"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/DesktopViewport.java",
+      "sha256": "735ccab8f164b7af7c1f036b7bbe9d058ba9c23fdad316040b7accc5954f7875"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/DirectWireHealth.java",
+      "sha256": "09673ca3146a25777f006a0f4d763ef6a618ed403b77f9ce1f582c0d10de6e44"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/DocumentEvidence.java",
+      "sha256": "c734a5aca7f1366311416db7d92395776e8e86ecb2e16aa785aa2b27767eb4ef"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/DocumentLookup.java",
+      "sha256": "241ff3f308e043dcf653fedc96582d2c6fcb10931d7c808c60fcfd7f31f17b4a"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ElysiumCharacter.java",
+      "sha256": "fe39ddccca0ad92f9e0d5d0fc930af8781cd138dc458dca467043e5caf9d2d17"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ElysiumCharacterMotion.java",
+      "sha256": "29ba389ae1488eda485557db7e57ef9fc9fea6c8e11c82facd4bfdaac31ae2b1"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ElysiumCharacterPicker.java",
+      "sha256": "ab50192c8cd01b1ba04f577b9ef6836a4adc7df7ddcc42a8917956cef6416bad"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ElysiumFloatingCharacter.java",
+      "sha256": "19b43da9eb330cba840324c6299e7b846a927fbb8f8d73f926934e98d6db21d8"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ElysiumFloatingMotion.java",
+      "sha256": "a9f5657c6658f02fcf97cd8a6117b1c6bd16246fe6dfefde2af0f80f947f909a"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ElysiumFloatingView.java",
+      "sha256": "84e8f149eaa149e4dcac061090ca8d71830a99e120aa7f33e5b3de5e8923f8ce"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ElysiumInitiative.java",
+      "sha256": "dedebc5b07c2a5378ab82feaa0ea215e85c5d2a94a9be5c0823c6e7cff63b67a"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ElysiumOverlayInput.java",
+      "sha256": "b92ee31d74ae88423333750388166d1d4cd0b2f5633cfc66da77d5012a4f93ac"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ElysiumOverlayService.java",
+      "sha256": "187f1f9ca5bddd156ed60b0c604a67d2a8645b1040ded4c183380b709a587808"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ElysiumPlacement.java",
+      "sha256": "b47b86443d4a022c09f4b41b24aca665e2dcb758fd3dacf94f2f6a57a144cea5"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ElysiumPlaybackClock.java",
+      "sha256": "c3038fca0fa5f35faf9828c2244f671620d1e7b9c25a83e012a26c7784941214"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ElysiumPresenceView.java",
+      "sha256": "20e96a1208e27dff058a07b06302f76556de6b59d4ecbbe7907c20e41eecbe02"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ElysiumWindowContext.java",
+      "sha256": "54b82f3fc926320d83fa5f6b95a2e4f85d31472944f6a5cd59687f5f3a6a6b91"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/FolderBundle.java",
+      "sha256": "a8a6f2077da09999f828567b79171f5345f02d638ff8bc0e8f3caac58ba47916"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/FolderDocuments.java",
+      "sha256": "4f6606f09b74759586b52630c73d940d8bee635179ddd9a0bd260d7fe8ac47a3"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/FolderLocalOperation.java",
+      "sha256": "c061425128188c7f5e5fb21e566be50e475fe6c1661fde7b11566a420bd13094"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/InferenceGate.java",
+      "sha256": "26a0b23946626db1e0b539bb6b996172755e6a3629b1597dede84883e5691dae"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/InferenceResourceGuard.java",
+      "sha256": "d2e1c5a18fc761d99c44964e10a3e7578011baf54a37f55bd5312e9e9d5178a9"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/LanRenewalProof.java",
+      "sha256": "e9ce4bd18421c946338fbcd263f1fcba1cc92633d411e2dddbebe6b4883c39c7"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/MainActivity.java",
+      "sha256": "4dbb097a8eed542fe157bb3ae19d3d4133a0d423ba32fa2ccfd1b3350b21e58b"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ManagedRegionalProvisioner.java",
+      "sha256": "f6330338fee9eb02917f726d27f024ec988a21506a929941d282dfbc4f7e6df7"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ModelMemoryPolicy.java",
+      "sha256": "40e409788282238a58452c46d608d69cd6b940958d94423e8ccf0760891301e9"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ModelPackDocuments.java",
+      "sha256": "01654a98b1d8ca15fcd5836cb9790764fd4d82dd4eddae089e9b892f50515801"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ModelStatusWorkspace.java",
+      "sha256": "68d4e2a3b7248f623b5096412753293645d6229fe924a324d74bf3d57441cb74"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/NativeControlKernel.java",
+      "sha256": "90949132dc04898529ce9edd631cf49ba8708f39f7e6acd9800508432ad957bd"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/NativeReadbackText.java",
+      "sha256": "1fbb088ba5ad32c747d103b59e70ae2a72ff2e0751b1fcafc03980bd4a8ac643"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/NativeRequestInput.java",
+      "sha256": "79df95e246933888e170411d1e672e530a20ffcdc42622795ce258c5332b5ba0"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/NativeRoutePolicy.java",
+      "sha256": "120b3b573632f86d503e715666d0c84a2b68a086e0303fe6ad0b704ec06979cb"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/NativeVoiceAudioTrack.java",
+      "sha256": "a70bc45a559fcc65dcf80d8b0c99f62513ccc470e3738118382ee309ca066ad7"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/NativeVoiceContinuity.java",
+      "sha256": "8e2a5ff86cf794a2003a2fc3e53ec6b85382531d900a136d15356788f65964f6"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/NativeVoiceControl.java",
+      "sha256": "7c2e82d6bd5296110cef9414ddb39c3ee8b233fc110c1a976babace741792a67"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/NativeVoiceInputPump.java",
+      "sha256": "2cf13f22e508f1b23091c672a7d2859b99d07e985e23ddfd120089a86c338bc4"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/NativeVoiceKernelEngine.java",
+      "sha256": "78d67e7ef1df7369ffac8525b09f48ee8b053bca1267b1fdc763ef9e2d997e9d"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/NativeVoiceMicrophone.java",
+      "sha256": "4c0261cb36ddde9cdbf19aed745d3d7d312c344327080a89fbeabce969466d1b"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/NativeVoicePlayback.java",
+      "sha256": "982a3faf1625b6807e71cf5e9312b3c7f1a51dabd1dec5f85575b8e3cb3bbf01"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/NativeVoiceReplyMotion.java",
+      "sha256": "3135f78ab0b87abc1774aced4f0cd25ecaa32098351469a3c4aec6ba5b951962"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/NativeVoiceRuntime.java",
+      "sha256": "3c3283e8d3cfece80dfa68e0a30714f16b2e94e4562112a6e64909220a3c05cc"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/NativeVoiceTurnPanel.java",
+      "sha256": "563d5d2746d403181ac711ee15c470df6cd66cd420643091b8869a2bbec390cd"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/NativeWakeGate.java",
+      "sha256": "3907976d7f045453e70f86c3325f2881bbc3680f0b84163128ee278a7c8c070b"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/NexusLibraryClient.java",
+      "sha256": "aef5242667856a1652d975b4e72f3346ee7bf58519b1582d94c0c589a0990719"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/NexusLibraryProtocol.java",
+      "sha256": "a0afb4e567fac97fcc2e894f40281a681b16724ac4c72809b8d9a6ffe6c6a0f3"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/NexusVerifiedStream.java",
+      "sha256": "bbcbfebe40404fd5d519ec4cc715c042f5a79b315553b57c1acaac318041ebc2"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/OnDeviceAiJobs.java",
+      "sha256": "951ead01c4365215a98e1418384116221efe872af01efa7a556bc09a971c5725"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/OnDeviceLlm.java",
+      "sha256": "f9b8f80bb65445baea262acdfd3b7ac627d8722e30ab261d17ca31faf6ddd1be"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/OnDeviceModelProfile.java",
+      "sha256": "707565b579b4855cea729a4b66e101b6660ae1ac36264b7630698e6ba3e67068"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/OnDeviceModelResources.java",
+      "sha256": "d9358b94df6b7c421af6c2385fb8299aa10989183e478497a070a641cf1b81ec"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/OnDeviceVisionImage.java",
+      "sha256": "735217f051f2fde7e4b4d63e258a39460152ac84316c0c44e74b736aa8bfa4de"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/OnDeviceVisionProfile.java",
+      "sha256": "68f560a2b40b03b6ce583b88979226335e27f76dad8f9ec36629981465c0a76e"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/OwnerWorkspace.java",
+      "sha256": "8c204c97a5bf037d98ce8b2fb30ddd604fc67f080f002faa3aaa749c53d1889e"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/PairedLanRefresh.java",
+      "sha256": "575b9a653600b48f091544cf599a6dee834587ace518cf087ded94e45eb6f4be"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/PartnerDispatchPolicy.java",
+      "sha256": "aa39e2d91286ed893613dfc2780990234607c2f56c11c95333414a2101e211e2"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/PendingVoiceStore.java",
+      "sha256": "967b3ac252e7ce7a4b231e4613b868e62b2ab5c3a1f5b561181bc8d306dc7709"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/PerformanceManager.java",
+      "sha256": "a5dcbf5c8e624d8a2636b46627f98ceb385c895723d38a048385612609b83a8a"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/PerformancePolicy.java",
+      "sha256": "e07c9670c34de2d6b9a2a3c9859af879cb4f271462bda910de5bda5fb748083c"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/PhoneDirectMcp.java",
+      "sha256": "cd70dea31dbbf670bdc8f842067f0ca6acda0908efc8df2e62d8e925e68d5b86"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/PhoneDisplayPolicy.java",
+      "sha256": "2804601101341c6b87fcd057ac98a034e798a45074de22cf174dada817a5d848"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/PhoneDisplayRelay.java",
+      "sha256": "7670030e23fefbaa003bb690886f9f7279cdce9f3bf201f68c0b19455741ef51"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/PhoneExportStore.java",
+      "sha256": "5a9dc2a943591c014b860ea24ee67653ccaa23753907d911927c8123be994185"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/PhoneGitBridge.java",
+      "sha256": "18c13c3f79f8f32cfa7d74769d79011710948e11dee409f57d3a5ce86c4d3de5"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ProjectSourceIndex.java",
+      "sha256": "69ae1a5d18f3f2d5e4bf49d678d0f653b9b7b8e2ad904d89fbd972a24a036021"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ProjectSourceText.java",
+      "sha256": "7e2b214021cfabc21295fcfce98879decc8b052b315178a7705f769ae4762ad1"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ReminderAlarmReceiver.java",
+      "sha256": "865d070087eebd5e6d5d29aa2f3e990f659a934b4dcc4f44050bd8e5b7d8d11d"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/RemoteCapabilityPolicy.java",
+      "sha256": "40e4c615a06c9a99eb27b668f4764079a24b3f16f8c991cc0121de6d9c318982"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/RemoteInputTicket.java",
+      "sha256": "feba12d15955cf5827692aeb562ab56bbbe45e29066d2d3ae594e4691bc643d1"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/RemoteMonitorGeometry.java",
+      "sha256": "7651975b059fd829592e00d13e0cc5ced04282173bc5f83ea004d5c99f74701c"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/RepositoryFolderIntake.java",
+      "sha256": "189d365969408f398ac6d81e2371d6b0b3f869152fc6cecdd6796d6f2d8d5d88"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/RestoreReceiver.java",
+      "sha256": "68400b1e0591e2b8fbe73b01323864e04c9afb75ae15e8a79e1d3c93dee5794e"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ScreenGesturePolicy.java",
+      "sha256": "0dda7650c80fcf25161ead8d2b32d77b688a8948ae5cd61705be3f1ef44f3f7f"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/SourceStructureLookup.java",
+      "sha256": "8cbb93f64de91623719b7eec28dedc9eda37de230a6b4e3cfe3c08970bde2156"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/TargetedInputPolicy.java",
+      "sha256": "d8716f7bd493be7fa2854479d264bee7b61cc93baf007fc988a26bd67b509824"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/TorActivity.java",
+      "sha256": "4b722172418b472f0a5091a4fa376caea83cce3333f8eca1ecd8cc80d76db411"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/TorAddressPolicy.java",
+      "sha256": "1f0cff3d45a7f0e744860d1cf83dff88d57eaf87bb770b0c7a6d987250f52f38"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/TorProofPolicy.java",
+      "sha256": "30622b441b9a60c074d129d1583364ce0a7f6e270a5b881af986fae62061d058"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/TorRoutePolicy.java",
+      "sha256": "c607fd36e2dbc969f9e4380f590c447d28b00d954bc617d0c4359a0d31ff210f"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/TransferCapacityPolicy.java",
+      "sha256": "0c4fc23b7b1d6397fac3245f776193c880b93c39947260308c5394f865fbecc6"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/TransferReceiptCodec.java",
+      "sha256": "fb40bc9cdc27cae5bbd7e2d47c786ea50705617d4778577fea3eeebc32cba6b9"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/TransferStore.java",
+      "sha256": "8238094152848570e519762225439a3062d7ba3c5e87ca49ceb983e3235117f3"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/TransferTextPin.java",
+      "sha256": "985207bc7dceb5d285aac2d9c39cb1e6a0f8706333e0e31e067d78c641af05a3"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/TransportConnectivity.java",
+      "sha256": "3e4f35f5e381832db269c794d9d24af21edec1840a891bc259960b57138a0bc9"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/UpdateManager.java",
+      "sha256": "1ed68fc28df385b2ee578eb5da69977eb65361ec2bb7f5b63a6c69373a3be629"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/VaultArchive.java",
+      "sha256": "71a6298a6f25530afa67cb0981e180744c9d300f589f1733cc30d88dfe77c515"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/VoiceDialogueService.java",
+      "sha256": "5599f30fea9884c48929b27d347a8014da9e4e5153b94069cdae6ac8ce36520a"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/VoiceLanguageSettings.java",
+      "sha256": "4da2a7983d29cb310e9fff44337f459d354bfd3b28153d79eb0ef83ad7ede274"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/VoiceNativeAssistant.java",
+      "sha256": "4570eec29dd918ef2e352356608bda10bb455cade378d180e3332c32ceed24cb"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/VoicePackReadiness.java",
+      "sha256": "de9f20021b69d4303ee5eef87eae19d29f066d9705f83b778d87142dd7451f22"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/VoiceReplyPolicy.java",
+      "sha256": "d5ec84118582c5708d3646838e03b92ef5b9f16a6613c3e784d1dec1b156cb16"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/VoiceSessionTrace.java",
+      "sha256": "43fc4a3c846f964b3a790fd68acdcab2e80092ac4849a7953adb37676fc6f0b1"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/VoiceTransportPolicy.java",
+      "sha256": "1b40a09c883d213a17f55b165812a9fc0b4f3848a5ada2b5c38a732fef14e02c"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/VoiceWakeWords.java",
+      "sha256": "09e243681541c27688de51f82f3d8932a56985abf99c37c4f76f237fd3315983"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/VpnDnsObservation.java",
+      "sha256": "eb057b68da117f878e520ee4406679d1e3f6952a67ac11e01deed8e0b80c326f"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/VpnEvidencePolicy.java",
+      "sha256": "1ed362a5a38c639d73030ee2ab6837468ca520fbcb769d02df77634b625cfe4c"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/VpnFamilyTrace.java",
+      "sha256": "55824e4d7618d4bff1f68419cfe8aad16f4dc63a3c49e8ce2c3a760ee27d0376"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/VpnProviderDocument.java",
+      "sha256": "86e0a14bf6bdeb85cc9f2d7a1e644ca7999b611e5a851fa6eed903823aca543b"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/VpnRouteScope.java",
+      "sha256": "959aad74b50d897f9e8865659a41829c1ad555eb8e90cbef83da7f85a7fd92da"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/VpnUploadObservation.java",
+      "sha256": "bb100cc391e3404677b88e4779d0fb7d0685902539fc540c9dff58e9a93e2947"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/WindowsRemoteActivity.java",
+      "sha256": "3662090cd6dec29e9ef221596435541c44670e1c547dde4291bae49e91a5e33b"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/WindowsReverseRpc.java",
+      "sha256": "298eee0ab21becb4bf0d31333cca814662da56199edc2af405305a067c7623ea"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/WorkflowRunnerUi.java",
+      "sha256": "55fd6d2288f80089982ff8016f99521a1f84fa8114ef0af9f890be86e8f62c04"
+    }
+  ],
+  "originalSourceModified": false,
+  "originalSourcePublicationAuthorized": false,
+  "originalSourceRevision": "fa42d711fc6e3f71e3c620c0c93639d8268877fd",
+  "ownerSuppliedEntryPoints": false,
+  "previousFullIndexPhysicalAdmission": {
+    "actualPreviouslyScannedSourceUnits": 97,
+    "initialBlocker": {
+      "kind": "memory",
+      "minimumMemoryBytes": 795169868
+    },
+    "initialGrantBytes": 805306368,
+    "renewedBlocker": {
+      "kind": "memory",
+      "minimumMemoryBytes": 1614516996
+    },
+    "renewedGrantBytes": 1610612736,
+    "retainedCursorSerializedBytes": 28082075,
+    "retainedCursorSha256": "d6725cb72a876e5d8bad5cf6aced56867b6602e54d250c368b7329751e1cbffe"
+  },
+  "remaining": "Exact full source scope, but only 235 admitted pure value declarations out of 4806 original function declarations. Actual role selection is a hypothesis supported by exact source linkage and separately inspected original behavior. Only two explicit observations covered; the independent host driver establishes its own finite cases, not general repository correctness. No genuine defect was observed in the covered original source objective. General engineering and device qualification unresolved.",
+  "schema": "asterion.control.whole-original-java-repository-source-role-assessment/1",
+  "unadmittedFunctionDeclarations": 4571,
+  "unresolvedSourceUnits": []
+}

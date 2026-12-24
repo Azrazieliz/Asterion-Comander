@@ -1,0 +1,176 @@
+{
+  "actualFocusedNativeTestsPassed": 5,
+  "actualNativeIdentityVerified": true,
+  "actualNativeSourceCommit": "c0dcd83575c0e9bb1d0257f1bfc72df9ea327e03",
+  "actualNativeSourceTree": "441e2a9ea94b49450a1d4b7c4ffd941810aa67ed",
+  "androidDeviceExecuted": false,
+  "baselineWholeRepository": {
+    "actualContradictions": 0,
+    "actualCoveredObjectiveObservations": 2,
+    "actualOriginalObservations": 34,
+    "actualOriginalProgramDigest": "55043096ce41e6e59e3ecf02d489a16c02fe38822b2e518953c598e74bb7c850",
+    "candidateStatuses": {
+      "no-explicit-source-role-scope": 146,
+      "no-explicit-typed-objective-binding": 4,
+      "original-linkage-unavailable": 3,
+      "source-role-candidate": 1,
+      "strictly-dominated-by-typed-role-evidence": 81
+    },
+    "elapsedSeconds": 640.5365145619999,
+    "indexedOriginalSourceUnits": 237,
+    "nativeQuanta": 245,
+    "retiredPreviouslyIndexedSourceUnits": 97,
+    "selectedEntries": [
+      {
+        "discoveredSourceRoleTokens": [
+          "android",
+          "app",
+          "asterion",
+          "com",
+          "control",
+          "java",
+          "main",
+          "playing",
+          "policy",
+          "speaker",
+          "src",
+          "transport",
+          "voice"
+        ],
+        "language": "java",
+        "parameterTypes": [
+          "String",
+          "boolean",
+          "boolean"
+        ],
+        "path": "android/app/src/main/java/com/asterion/control/VoiceTransportPolicy.java",
+        "symbol": "speakerPlaying",
+        "type": "com.asterion.control.VoiceTransportPolicy"
+      }
+    ],
+    "sourceIndexDigest": "443c1ac6052b681255f2aed69d5f41a50ef185adb2a69b6e83d8466511d8b727",
+    "state": "objective-repair-not-supported",
+    "typedCandidateDeclarations": 235,
+    "unadmittedFunctionDeclarations": 4571
+  },
+  "batchedWholeRepository": {
+    "actualContradictions": 0,
+    "actualCoveredObjectiveObservations": 2,
+    "actualOriginalObservations": 34,
+    "actualOriginalProgramDigest": "55043096ce41e6e59e3ecf02d489a16c02fe38822b2e518953c598e74bb7c850",
+    "candidateStatuses": {
+      "no-explicit-source-role-scope": 146,
+      "no-typed-objective-at-exact-declaration": 88,
+      "source-role-candidate": 1
+    },
+    "elapsedSeconds": 78.058872298001,
+    "indexedOriginalSourceUnits": 237,
+    "nativeQuanta": 18,
+    "retiredPreviouslyIndexedSourceUnits": 97,
+    "selectedEntries": [
+      {
+        "discoveredSourceRoleTokens": [
+          "android",
+          "app",
+          "asterion",
+          "com",
+          "control",
+          "java",
+          "main",
+          "playing",
+          "policy",
+          "speaker",
+          "src",
+          "transport",
+          "voice"
+        ],
+        "language": "java",
+        "parameterTypes": [
+          "String",
+          "boolean",
+          "boolean"
+        ],
+        "path": "android/app/src/main/java/com/asterion/control/VoiceTransportPolicy.java",
+        "symbol": "speakerPlaying",
+        "type": "com.asterion.control.VoiceTransportPolicy"
+      }
+    ],
+    "sourceIndexDigest": "443c1ac6052b681255f2aed69d5f41a50ef185adb2a69b6e83d8466511d8b727",
+    "state": "objective-repair-not-supported",
+    "typedCandidateDeclarations": 235,
+    "unadmittedFunctionDeclarations": 4571
+  },
+  "detailedBatchedReportSha256": "9486c577401cb9d99cb5b45e56ba3c136a2613e94932bdc3f5af3c6d00d6e7b0",
+  "developmentImplemented": "Compact same-source cursor handling, exact declaration input/return constraints, strict lexical role dominance and physical work-slice batching; skipped candidates retain their source identity and precise reason.",
+  "finalProductQualified": false,
+  "generalEngineeringQualified": false,
+  "nativeQuantumImprovementFactor": 13.61111111111111,
+  "original15FileIndependentFixture": {
+    "actualIndependentCompiler": {
+      "nativeCandidate": {
+        "checks": 32,
+        "compiled": true,
+        "executed": true,
+        "failures": 0,
+        "sourcePins": {
+          "admission/ReservationBoundary.java": "30a3f0285d472b3dffe4098dcafbf424862542f569dbc5e50e7e7a392981f3f8",
+          "service/ReservationDispatch.java": "3f0d16346ed357671dfb609a1fff6d1640e1851e727eee51aa14bdfd2deeeae3",
+          "support/ReservationArchive.java": "fdf94055f41ca36fa70a528e9a99b090e41f80bb6db8b0c2d157f430cdc54c8a",
+          "support/ReservationAudit.java": "15ce68553f15c8744272635ee463086546c5d5901df78c0007e405865ca643f2",
+          "support/ReservationCache.java": "15d90db8c7aa659562b678678d579e94ac0ffb2a54b42efd21045353eb9e4935",
+          "support/ReservationDisplay.java": "ff4fd09fc662943ce28992cacac8249e478744fed308a599437a9836ffb6a378",
+          "support/ReservationExport.java": "1d70eb7437494440cbce1c35f9d6e579f2c4ee11fb3cdd5f9976383ec0fe5304",
+          "support/ReservationHistory.java": "1f6ea47b59910bf30ddf7983049f14c2415788562c0e73da27108281e63e2ba7",
+          "support/ReservationLabels.java": "4b33e71c0963542dd1efa00cb5671ebf89e08ba0bc5d48badebfd21127ab6db1",
+          "support/ReservationLocal.java": "be3c24ec6842008dc8ba1f1bdd513c6c2bfdd4b239de51e0782a756e12e6910a",
+          "support/ReservationPreview.java": "8c8d254ab3fdbe738640bb819856df3e296e6f744647394355b7c7085bb1253c",
+          "support/ReservationReport.java": "9fe4cf7657ef1ddde770fb92a6277d20aaf2eb53b5b75c29a717151fd4a58b6d",
+          "support/ReservationStatistics.java": "b1e092b336631e8b559c166129797374ff89ef04babea800bd65005a9b6b95eb",
+          "support/ReservationTrace.java": "3da8423bffe0b4d01a285b9a316218df3531bd488cf9701a595a66861a2f1ddd",
+          "ui/ReservationLabel.java": "4c74c404be52c792aaea2d6d0844e8bb0e9cadfd1730d8ef9985b4cabddcc9d9"
+        }
+      },
+      "original": {
+        "checks": 32,
+        "compiled": true,
+        "executed": true,
+        "failures": 18,
+        "sourcePins": {
+          "admission/ReservationBoundary.java": "e676e7d3c4ad067c879b32f8d4aeecfca5c249beb7dd40928c11f6531a29a8bd",
+          "service/ReservationDispatch.java": "3f0d16346ed357671dfb609a1fff6d1640e1851e727eee51aa14bdfd2deeeae3",
+          "support/ReservationArchive.java": "fdf94055f41ca36fa70a528e9a99b090e41f80bb6db8b0c2d157f430cdc54c8a",
+          "support/ReservationAudit.java": "15ce68553f15c8744272635ee463086546c5d5901df78c0007e405865ca643f2",
+          "support/ReservationCache.java": "15d90db8c7aa659562b678678d579e94ac0ffb2a54b42efd21045353eb9e4935",
+          "support/ReservationDisplay.java": "ff4fd09fc662943ce28992cacac8249e478744fed308a599437a9836ffb6a378",
+          "support/ReservationExport.java": "1d70eb7437494440cbce1c35f9d6e579f2c4ee11fb3cdd5f9976383ec0fe5304",
+          "support/ReservationHistory.java": "1f6ea47b59910bf30ddf7983049f14c2415788562c0e73da27108281e63e2ba7",
+          "support/ReservationLabels.java": "4b33e71c0963542dd1efa00cb5671ebf89e08ba0bc5d48badebfd21127ab6db1",
+          "support/ReservationLocal.java": "be3c24ec6842008dc8ba1f1bdd513c6c2bfdd4b239de51e0782a756e12e6910a",
+          "support/ReservationPreview.java": "8c8d254ab3fdbe738640bb819856df3e296e6f744647394355b7c7085bb1253c",
+          "support/ReservationReport.java": "9fe4cf7657ef1ddde770fb92a6277d20aaf2eb53b5b75c29a717151fd4a58b6d",
+          "support/ReservationStatistics.java": "b1e092b336631e8b559c166129797374ff89ef04babea800bd65005a9b6b95eb",
+          "support/ReservationTrace.java": "3da8423bffe0b4d01a285b9a316218df3531bd488cf9701a595a66861a2f1ddd",
+          "ui/ReservationLabel.java": "4c74c404be52c792aaea2d6d0844e8bb0e9cadfd1730d8ef9985b4cabddcc9d9"
+        }
+      }
+    },
+    "ambiguousNewQuanta": 5,
+    "ambiguousPreviousQuanta": 55,
+    "ambiguousStillUnresolved": true,
+    "newQuanta": 52,
+    "previousQuanta": 102,
+    "sameNativeReplacementSourceSha256": "30a3f0285d472b3dffe4098dcafbf424862542f569dbc5e50e7e7a392981f3f8"
+  },
+  "originalSourceRevision": "fa42d711fc6e3f71e3c620c0c93639d8268877fd",
+  "remaining": "Only the supported pure typed value source declarations can be linked; no broad Java repository diagnosis or all-source semantics claim. Native source role remains hypothesis, independent driver scope is separate.",
+  "sameOriginalNativeProgramDigest": true,
+  "sameOriginalObjective": true,
+  "sameOriginalObservationCount": true,
+  "sameOriginalSaved97UnitCursor": true,
+  "sameOriginalSourceManifest": true,
+  "samePhysicalGrantBytes": 1610612736,
+  "sameRoleDiscoveryWorkPerGrant": 32,
+  "sameSelectedEntry": true,
+  "schema": "asterion.control.whole-source-discovery-batch-assessment/1",
+  "wallTimeImprovementFactor": 8.20581307037923
+}

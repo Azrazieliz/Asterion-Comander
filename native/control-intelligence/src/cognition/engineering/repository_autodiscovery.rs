@@ -129,10 +129,19 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
    return suspended(&s,Value::Null);
   }
   Some("bind")=>{
+   let start=s["at"].as_u64().unwrap_or(0);
+   let work=grant["work"].as_u64().unwrap_or(32);
+   if work==0{return Err("E_RESOURCE: positive renewable source role discovery grant required".into());}
+   loop{
+   if c.load(Ordering::Acquire){return suspended(&s,json!({"kind":"interrupted"}));}
    let at=s["at"].as_u64().unwrap_or(0) as usize;
+   if (at as u64).saturating_sub(start)>=work{return suspended(&s,Value::Null);}
+   let held=resident_bytes(q)?.saturating_mul(2).saturating_add(resident_bytes(&s)?.saturating_mul(2));
+   let Some(available)=memory.checked_sub(held).filter(|v|*v>0)else{return suspended(&s,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)}));};
+   grant["memoryBytes"]=json!(available);
    if let Some(record)=s["candidates"].get(at).cloned(){
     let entry=&record["entry"];
-    let mut assessed=record.clone();
+    let mut assessed=record.clone();let mut linked_this_quantum=false;
     let mut bounds=repository_probe_objective::role_upper_bounds(objective,entry)?;
     // Java's original named primitive/String parameter projection is
     // determined by the exact declaration. Reject impossible condition
@@ -156,6 +165,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
      assessed["status"]=json!("strictly-dominated-by-typed-role-evidence");
      assessed["dominanceWitnesses"]=json!(bounds.iter().map(|b|{let best=known[&b["sourceSpan"].to_string()];json!({"sourceSpan":b["sourceSpan"],"candidateUpperBound":b["score"],"establishedTypedRoleScore":[best.0,best.1]})}).collect::<Vec<_>>());
     }else{
+     linked_this_quantum=true;
      let linked=repository::import(&json!({"snapshot":q["snapshot"],"entry":entry,"grant":grant}),c);
      match linked{
       Err(e) if e.starts_with("E_RESOURCE")=>return suspended(&s,json!({"kind":"memory","requestedMemoryBytes":memory.saturating_mul(2),"detail":e})),
@@ -180,7 +190,13 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
       }
      }
     }
-    s["evaluated"].as_array_mut().unwrap().push(assessed);s["at"]=json!(at+1);return suspended(&s,Value::Null)
+    s["evaluated"].as_array_mut().unwrap().push(assessed);s["at"]=json!(at+1);
+    // Expensive original linkage is a separate renewable quantum. Exact
+    // declaration failures and strict dominance need no linkage, so use
+    // the remaining physical work grant before serializing the same
+    // complete original repository and cursor again.
+    if linked_this_quantum{return suspended(&s,Value::Null);}
+    continue;
    }
    let mut spans=BTreeMap::<String,Vec<(usize,(u64,u64))>>::new();
    for (i,row) in s["evaluated"].as_array().unwrap().iter().enumerate(){for rule in row["contracts"].as_array().into_iter().flatten(){
@@ -197,6 +213,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
    if !s["ambiguity"].as_array().unwrap().is_empty(){return finish(&s,"Multiple original source entries have equally supported objective role bindings.")}
    let entries=chosen.iter().map(|&i|s["evaluated"][i]["entry"].clone()).collect::<Vec<_>>();
    s["selected"]=json!(entries);s["candidates"]=Value::Null;s["phase"]=json!("repair");return suspended(&s,Value::Null)
+   }
   }
   Some("repair")=>{
    let mut child=json!({"snapshot":q["snapshot"],"entries":s["selected"],"probeObjective":objective,"grant":grant});
