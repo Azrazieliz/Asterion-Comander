@@ -213,6 +213,16 @@ public final class BrowserNavigationPolicyTest {
         for(int mask=0;mask<8;mask++){
             equal(mask==7,BrowserNavigationPolicy.allowPopup((mask&1)!=0,(mask&2)!=0,(mask&4)!=0));
         }
+        equal(false,BrowserNavigationPolicy.allowPopupIntent(true,true,true,true,false,null));
+        equal(false,BrowserNavigationPolicy.allowPopupIntent(false,true,true,true,true,"https://login.example/"));
+        equal(true,BrowserNavigationPolicy.allowPopupIntent(true,true,true,true,false,"https://login.example/"));
+        equal(true,BrowserNavigationPolicy.allowPopupIntent(true,true,true,true,true,null));
+        equal(true,BrowserNavigationPolicy.allowPopupIntent(true,true,true,false,false,null));
+        equal(false,BrowserNavigationPolicy.allowPopupIntent(true,true,false,true,true,null));
+        equal(false,BrowserNavigationPolicy.allowPopupIntent(true,true,true,true,false,"javascript:alert(1)"));
+        equal(true,BrowserNavigationPolicy.samePopupDestination("https://login.example:443/a?q=1#top","https://LOGIN.example/a?q=1#other"));
+        equal(false,BrowserNavigationPolicy.samePopupDestination("https://reader.example/article","https://advertiser.example/"));
+        equal(false,BrowserNavigationPolicy.samePopupDestination("https://reader.example/article?q=1","https://reader.example/article?q=2"));
         equal(true,BrowserNavigationPolicy.sameDocument("https://example.com/","https://example.com/"));
         equal(false,BrowserNavigationPolicy.sameDocument("https://example.com/","https://example.com/login"));
         equal(false,BrowserNavigationPolicy.sameDocument("https://example.com/",home));

@@ -567,7 +567,17 @@ public final class BrowserActivity extends Activity {
         view.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onCreateWindow(WebView web,boolean isDialog,
                     boolean isUserGesture,android.os.Message resultMsg) {
-                if(!BrowserNavigationPolicy.allowPopup(isUserGesture,current()==tab&&tab.web.getParent()==viewport,tabs.size()<MAX_TABS)){
+                boolean shieldActive=protection.isEnabled()&&!protection.isAllowedSite(tab.pageUrl);
+                boolean committedOpener=BrowserNavigationPolicy.sameDocument(tab.committedUrl,tab.pageUrl)&&
+                    tab.committedUrl.equals(web.getUrl());
+                boolean scriptedAllowed=committedOpener&&tab.privateProfile==null&&protection.scriptedPopupAllowed(tab.committedUrl);
+                WebView.HitTestResult hit=web.getHitTestResult();
+                String clickedLink=null;
+                if(committedOpener&&hit!=null&&(hit.getType()==WebView.HitTestResult.SRC_ANCHOR_TYPE||
+                    hit.getType()==WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE)&&
+                    BrowserNavigationPolicy.isWeb(hit.getExtra()))clickedLink=hit.getExtra();
+                if(!BrowserNavigationPolicy.allowPopupIntent(isUserGesture,current()==tab&&tab.web.getParent()==viewport,
+                    tabs.size()<MAX_TABS,shieldActive,scriptedAllowed,clickedLink)){
                     tab.popups.incrementAndGet();
                     if(current()==tab)notice("Popup blocked");
                     return false;
@@ -576,6 +586,7 @@ public final class BrowserActivity extends Activity {
                 try{addTab(START,false,tab.privateProfile);}catch(RuntimeException failure){notice("New window unavailable");return false;}
                 BrowserTab child=tabs.get(tabs.size()-1);
                 child.popup=true;
+                child.popupLinkedDestination=shieldActive&&!scriptedAllowed?clickedLink:null;
                 child.popupOpener=new java.lang.ref.WeakReference<>(tab);
                 ((WebView.WebViewTransport)resultMsg.obj).setWebView(child.web);
                 child.popupStart=BrowserNavigationPolicy.PopupStart.from(tab.committedUrl,tab.pageUrl,
@@ -902,8 +913,10 @@ public final class BrowserActivity extends Activity {
         String url=request.getUrl().toString();
         String source=start.take(url,request.isRedirect(),opener.committedUrl,opener.pageUrl,
             opener.navigationEpoch,child.navigationEpoch);
+        boolean unrelated=source!=null&&child.popupLinkedDestination!=null&&
+            !BrowserNavigationPolicy.samePopupDestination(child.popupLinkedDestination,url);
         if(source==null||!"GET".equals(request.getMethod())||
-            !protection.blocksInitialPopup(url,source,request.getRequestHeaders())){
+            (!unrelated&&!protection.blocksInitialPopup(url,source,request.getRequestHeaders()))){
             if(!start.pending())child.popupStart=null;
             return false;
         }
@@ -3236,6 +3249,14 @@ public final class BrowserActivity extends Activity {
                 catch(Exception error){notice("Site exception unavailable");}
             });
             if(!privateSite&&BrowserNavigationPolicy.isWeb(currentUrl)){
+                boolean scripted=protection.scriptedPopupAllowed(currentUrl);
+                page.row("globe",scripted?"Block scripted popups":"Allow scripted popups",
+                    "For legitimate sign-in or new-window buttons on this site; automatic popups remain blocked",()->{
+                    if(current()!=tab||!currentUrl.equals(tab.committedUrl)||!currentUrl.equals(tab.web.getUrl())){
+                        page.dialog.dismiss();notice("The page changed. Open Shields again.");return;
+                    }
+                    protection.allowScriptedPopup(currentUrl,!scripted);
+                });
                 page.heading("Custom site rules");
                 if(!protection.ownerSiteRulesReadable()){
                     page.add(page.body,page.text("Saved custom rules could not be read. They have not been overwritten.",13,DesignSystem.WARNING,false));
@@ -3672,6 +3693,7 @@ public final class BrowserActivity extends Activity {
         final BrowserNavigationPolicy.DocumentTitle title=new BrowserNavigationPolicy.DocumentTitle();
         final String mobileUserAgent,privateProfile;
         boolean desktop,popup;
+        String popupLinkedDestination;
         // A child may outlive its opener. Do not retain a closed WebView.
         java.lang.ref.WeakReference<BrowserTab> popupOpener;
         BrowserNavigationPolicy.PopupStart popupStart; // ephemeral; never restored

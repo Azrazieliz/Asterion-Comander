@@ -375,6 +375,26 @@ final class BrowserNavigationPolicy {
     static boolean allowPopup(boolean gesture,boolean foreground,boolean hasRoom){
         return gesture&&foreground&&hasRoom;
     }
+    /** A click anywhere is not consent to an unrelated new window. With
+     * shielding active admit only a native hit-tested web link or an exact
+     * site exception for deliberately initiated scripted windows. */
+    static boolean allowPopupIntent(boolean gesture,boolean foreground,boolean hasRoom,
+            boolean shieldActive,boolean scriptedSiteAllowed,String clickedLink){
+        return allowPopup(gesture,foreground,hasRoom)&&
+            (!shieldActive||scriptedSiteAllowed||isWeb(clickedLink));
+    }
+    static boolean samePopupDestination(String link,String target){
+        if(!isWeb(link)||!isWeb(target))return false;
+        try{
+            java.net.URI a=java.net.URI.create(link).normalize(),b=java.net.URI.create(target).normalize();
+            String ap=a.getRawPath(),bp=b.getRawPath();
+            if(ap==null||ap.isEmpty())ap="/";if(bp==null||bp.isEmpty())bp="/";
+            int aport=a.getPort()<0?("https".equalsIgnoreCase(a.getScheme())?443:80):a.getPort();
+            int bport=b.getPort()<0?("https".equalsIgnoreCase(b.getScheme())?443:80):b.getPort();
+            return a.getScheme().equalsIgnoreCase(b.getScheme())&&a.getHost().equalsIgnoreCase(b.getHost())&&
+                aport==bport&&ap.equals(bp)&&java.util.Objects.equals(a.getRawQuery(),b.getRawQuery());
+        }catch(RuntimeException invalid){return false;}
+    }
     /** A permission prompt approves one exact displayed route in one
      * navigation generation, not all pages served by that origin. */
     static boolean samePermissionDocument(String reviewed,String visible,long reviewedEpoch,long visibleEpoch){

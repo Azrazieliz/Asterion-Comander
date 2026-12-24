@@ -240,6 +240,15 @@ final class BrowserProtection {
         pref.edit().putBoolean("allow:"+h,value).apply();
         stateChanged();
     }
+    boolean scriptedPopupAllowed(String page){
+        String h=host(page);return !h.isEmpty()&&pref.getBoolean("scripted_popup:"+h,false);
+    }
+    void allowScriptedPopup(String page,boolean allow){
+        String h=host(page);
+        if(h.isEmpty()||h.length()>253)throw new IllegalArgumentException("Invalid popup site");
+        pref.edit().putBoolean("scripted_popup:"+h,allow).apply();
+        stateChanged();
+    }
     boolean ownerSiteRulesReadable(){return ownerRulesReadable;}
     List<BrowserOwnerSiteRules.Rule> ownerSiteRules(String page){return ownerRules.forSite(host(page));}
     synchronized void changeOwnerSiteRule(String page,String destination,int decision){
