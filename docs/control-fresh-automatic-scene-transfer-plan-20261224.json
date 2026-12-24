@@ -1,0 +1,29 @@
+{
+  "annotationLabelsSentToNative": false,
+  "annotationPlanSha256": "c76a09694a6bbe9d158fd8d9ee2fbfd70d58f7e29d25d3dfb461e614a060238e",
+  "classPresentationChoices": 3,
+  "edgeEvaluationBudgets": [
+    64,
+    256,
+    512
+  ],
+  "edgePresentationBudget": 512,
+  "excludedPreviouslyUsedSourceImageGroups": 2652,
+  "externalModel": false,
+  "freshEligibleOriginalPhotos": 1257,
+  "freshSelectedPhotos": 64,
+  "heldParametersUpdated": false,
+  "metricFrozenSelectionSha256": "fef0df293f458ea5244d102709c1d56f92dcb8fa405d04b8dc9f097f6d994347",
+  "metricModelDigest": "e13ce99028114092d1f4a41bdbd96e9a9cde0de460bc04c703d8dacb8fcdc339",
+  "metricModelSha256": "46f333f2aca95955c5fddfbc7db2cb469aed3af1fb30f5e4b9b3b3adb760c0e4",
+  "originalAnnotatedRelations": 206,
+  "originalFullRasterSize": 384,
+  "originalSource": "https://storage.googleapis.com/openimages/web/download_v7.html",
+  "originalSourceAnnotationSha256": "418a1e22a6da1fd2fdcffb53cb92fdc796cc41d7ca0c3311cfd298f1639c9ef6",
+  "originalSourceImageMetadataSha256": "de55c6b8cbda32a79f4a20f28572d54e9c49d527a4006725675764074a51a36d",
+  "proposalWeight": 0.75,
+  "rawSourceRedistributed": false,
+  "regionPresentationBudget": 24,
+  "schema": "asterion.control.fresh-automatic-native-scene-transfer-plan/1",
+  "sourceSelection": "frozen deterministic SHA order among previously unseen original official test CC BY photographs with enrolled annotated endpoints and at least two relation rows"
+}

@@ -246,6 +246,93 @@ fn joint_region_graph(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
   "regionRasterSuppliedNotDetected":true,"candidateRelationPairsSuppliedNotDetected":true,"conditionalOnCandidateRelationshipExistence":true,
   "relationshipExistsEstablished":false,"objectDetectionEstablished":false,"verifiedSceneTruthEstablished":false,"causalMeaningEstablished":false,"externalModel":false,"generalVisualQualified":false}))
 }
+// Full-image hypothesized scene graph. The original source raster is the
+// only perceptual input. Proposal geometry, crop transport, source-trained
+// region ranking and conditional relationship ranking are composed natively.
+// None of the source labels or relationship annotations enter prediction.
+fn axis_sample(start:f64,end:f64,extent:usize,out:usize)->Vec<Vec<(usize,f64)>>{
+ let scale=(end-start)/out as f64;
+ (0..out).map(|i|{
+  if scale>=1.{
+   let a=start+i as f64*scale;let b=a+scale;let lo=a.floor().max(0.)as usize;let hi=(b.ceil()as usize).min(extent);
+   (lo..hi).filter_map(|j|{let overlap=(b.min(j as f64+1.)-a.max(j as f64)).max(0.);(overlap>0.).then_some((j,overlap/scale))}).collect::<Vec<_>>()
+  }else{
+   let center=(start+(i as f64+0.5)*scale-0.5).clamp(0.,extent.saturating_sub(1)as f64);let lo=center.floor()as usize;let hi=(lo+1).min(extent-1);let f=center-lo as f64;
+   if lo==hi{vec![(lo,1.)]}else{vec![(lo,1.-f),(hi,f)]}
+  }
+ }).collect()
+}
+fn resize_scene_region(rgb:&[u8],width:usize,height:usize,b:[f64;4],c:&AtomicBool)->Result<Vec<u8>,String>{
+ if !valid_box(&b)||width==0||height==0||width.checked_mul(height).and_then(|v|v.checked_mul(3))!=Some(rgb.len()){return Err("E_VISUAL_INPUT: original complete RGB raster extent".into());}
+ let x=axis_sample(b[0]*width as f64,b[2]*width as f64,width,96);let y=axis_sample(b[1]*height as f64,b[3]*height as f64,height,96);let mut out=vec![0u8;96*96*3];
+ for(i,rows)in y.iter().enumerate(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: native scene raster resizing".into());}
+  for(j,cols)in x.iter().enumerate(){let mut color=[0f64;3];for&(ry,wy)in rows{for&(cx,wx)in cols{let p=(ry*width+cx)*3;for k in 0..3{color[k]+=rgb[p+k]as f64*wy*wx;}}}
+   for k in 0..3{out[(i*96+j)*3+k]=color[k].round().clamp(0.,255.)as u8;}
+  }
+ }Ok(out)
+}
+fn overlap_ratio(a:[f64;4],b:[f64;4])->f64{
+ let inter=(a[2].min(b[2])-a[0].max(b[0])).max(0.)*(a[3].min(b[3])-a[1].max(b[1])).max(0.);
+ inter/((a[2]-a[0])*(a[3]-a[1])+(b[2]-b[0])*(b[3]-b[1])-inter).max(1e-12)
+}
+#[derive(Clone,Serialize)]
+#[serde(rename_all="camelCase")]
+struct SceneTriple{subject_region:usize,object_region:usize,subject_source_class:String,object_source_class:String,relation:String,relative_log_score:f64,fit_pair_count:u64}
+impl Ord for SceneTriple{fn cmp(&self,o:&Self)->std::cmp::Ordering{o.relative_log_score.total_cmp(&self.relative_log_score).then(self.subject_region.cmp(&o.subject_region)).then(self.object_region.cmp(&o.object_region)).then(self.subject_source_class.cmp(&o.subject_source_class)).then(self.object_source_class.cmp(&o.object_source_class)).then(self.relation.cmp(&o.relation))}}
+impl PartialOrd for SceneTriple{fn partial_cmp(&self,o:&Self)->Option<std::cmp::Ordering>{Some(self.cmp(o))}}
+impl PartialEq for SceneTriple{fn eq(&self,o:&Self)->bool{self.cmp(o)==std::cmp::Ordering::Equal}}impl Eq for SceneTriple{}
+fn retain_scene(heap:&mut std::collections::BinaryHeap<SceneTriple>,v:SceneTriple,limit:usize){
+ if heap.len()<limit{heap.push(v);}else if heap.peek().is_some_and(|worst|v.cmp(worst)==std::cmp::Ordering::Less){heap.pop();heap.push(v);}
+}
+pub fn automatic_scene_rgb(ranker:&super::vision_metric::MetricRanker,rgb:&[u8],width:usize,height:usize,proposal_weight:f64,region_limit:usize,class_choices:usize,edge_limit:usize,memory:u64,c:&AtomicBool)->Result<Value,String>{
+ if region_limit==0||class_choices==0||edge_limit==0||!proposal_weight.is_finite()||!(0.0..=1.0).contains(&proposal_weight){return Err("E_VISUAL_INPUT: original scene ranking presentation extent".into());}
+ let relation_memory=((MODEL.len()+ASSESSMENT.len()+SOURCE.len()+MANIFEST.len())as u64).saturating_mul(8).saturating_add(1<<20);
+ let resident=(rgb.len()as u64).saturating_mul(2).saturating_add((region_limit as u64).saturating_mul(40*512)).saturating_add((edge_limit as u64).saturating_mul(3*1024)).saturating_add(relation_memory).saturating_add(16<<20);
+ let available=memory.checked_sub(resident).filter(|v|*v>0).ok_or_else(||format!("E_RESOURCE: native complete raster scene requires {resident} bytes before region descriptor access"))?;
+ let proposal_raster=resize_scene_region(rgb,width,height,[0.,0.,1.,1.],c)?;
+ let proposals=super::vision_proposals::query(&json!({"rgb96":proposal_raster,"weights":[proposal_weight],"limit":region_limit,"grant":{"memoryBytes":available}}),c)?;
+ let bank=embedded(relation_memory)?;
+ let mut regions=vec![];let mut boxes=vec![];let mut source_classes=vec![];let mut baseline_classes=vec![];let mut class_scores=0u64;let mut metric_digest=Value::Null;
+ for proposal in proposals["profiles"][0]["regions"].as_array().ok_or("E_INTEGRITY: native proposed region set")?{
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: complete photograph scene hypotheses".into());}
+  let b:[f64;4]=serde_json::from_value(proposal["box"].clone()).map_err(|_|"E_VISUAL_INPUT: native proposed box")?;
+  let crop=resize_scene_region(rgb,width,height,b,c)?;let rank=ranker.rank_rgb(&crop,available,c)?;
+  class_scores+=rank["allEnrolledClassesScored"].as_u64().unwrap_or(0);metric_digest=rank["modelDigest"].clone();
+  let labels=rank["rankedRegionHypotheses"].as_array().ok_or("E_INTEGRITY: native metric hypotheses")?.iter().take(class_choices).map(|v|v["sourceClassId"].as_str().ok_or("E_INTEGRITY: original class identity").map(str::to_owned)).collect::<Result<Vec<_>,_>>()?;
+  let baseline=rank["baselineRankedSourceClasses"].get(0).and_then(Value::as_str).ok_or("E_INTEGRITY: original baseline class")?.to_owned();
+  if labels.is_empty()||labels.iter().chain(std::iter::once(&baseline)).any(|l|label(&bank.source,l).is_none()){return Err("E_INTEGRITY: source relation class vocabulary differs".into());}
+  regions.push(json!({"regionOrdinal":regions.len(),"box":b,"proposalEvidence":proposal,"rawCropSha256":hash(&crop),"classCandidates":labels,"separateBaselineClass":baseline}));
+  boxes.push(b);source_classes.push(labels);baseline_classes.push(baseline);
+ }
+ let mut joint=std::collections::BinaryHeap::new();let mut independent=std::collections::BinaryHeap::new();let mut baseline=std::collections::BinaryHeap::new();
+ let mut pairs=0u64;let mut skipped=0u64;let mut triple_scores=0u64;let mut baseline_scores=0u64;
+ for i in 0..boxes.len(){for j in 0..boxes.len(){
+  if i==j{continue;}if overlap_ratio(boxes[i],boxes[j])>=0.85{skipped+=1;continue;}
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: native complete-photo relation lattice".into());}
+  pairs+=1;let prior=-0.5*((i as f64+1.).ln()+(j as f64+1.).ln());
+  let raw=predict_raw(&bank.model,&Example{label1:baseline_classes[i].clone(),label2:baseline_classes[j].clone(),box1:boxes[i],box2:boxes[j]},bank.params);
+  let first=raw.first().ok_or("E_INTEGRITY: original baseline relation score")?;let norm=first.score+raw.iter().map(|r|(r.score-first.score).exp()).sum::<f64>().ln();baseline_scores+=raw.len()as u64;
+  retain_scene(&mut baseline,SceneTriple{subject_region:i,object_region:j,subject_source_class:baseline_classes[i].clone(),object_source_class:baseline_classes[j].clone(),relation:first.relation.into(),relative_log_score:prior+first.score-norm,fit_pair_count:first.fit_pair_count},edge_limit);
+  for(a,l)in source_classes[i].iter().enumerate(){for(b,r)in source_classes[j].iter().enumerate(){
+   let rows=predict_raw(&bank.model,&Example{label1:l.clone(),label2:r.clone(),box1:boxes[i],box2:boxes[j]},bank.params);let first=rows.first().ok_or("E_INTEGRITY: original scene conditional relation scores")?;
+   let norm=first.score+rows.iter().map(|x|(x.score-first.score).exp()).sum::<f64>().ln();let rank_prior=prior-(a as f64+1.).ln()-(b as f64+1.).ln();triple_scores+=rows.len()as u64;
+   for(k,v)in rows.iter().enumerate(){
+    let t=SceneTriple{subject_region:i,object_region:j,subject_source_class:l.clone(),object_source_class:r.clone(),relation:v.relation.into(),relative_log_score:rank_prior+v.score-norm,fit_pair_count:v.fit_pair_count};
+    if a==0&&b==0&&k==0{retain_scene(&mut independent,t.clone(),edge_limit);}retain_scene(&mut joint,t,edge_limit);
+   }
+  }}
+ }}
+ Ok(json!({"schema":"asterion.control.automatic-original-scene-hypotheses/1","state":"ranked","originalRasterSha256":hash(rgb),"originalRasterExtent":[width,height],"nativeRasterResampling":"area-weighted reduction and bilinear expansion of original pixels","proposalRastersSuppliedByHost":false,"candidatePairIdentitiesSupplied":false,"modelDigest":metric_digest,"relationModelSha256":bank.manifest["modelSha256"],"proposalWeight":proposal_weight,"regionPresentationBudget":region_limit,"objectClassPresentationChoices":class_choices,"relationPresentationBudget":edge_limit,"nativeClassScores":class_scores,"nativeDirectedRegionPairs":pairs,"nearIdenticalRegionPairsExcluded":skipped,"nativeConditionalTripleScores":triple_scores,"nativeBaselineRelationScores":baseline_scores,"regions":regions,"rankedJointTripleHypotheses":joint.into_sorted_vec(),"rankedSeparateMetricTripleHypotheses":independent.into_sorted_vec(),"rankedSeparateBaselineTripleHypotheses":baseline.into_sorted_vec(),"rankingScope":"ordinal region and class ranks plus normalized conditional relation score; no calibrated scene probability or confirmed relation existence","objectDetectionEstablished":false,"relationshipExistsEstablished":false,"verifiedSceneTruthEstablished":false,"causalMeaningEstablished":false,"candidateActivated":false,"generalVisualQualified":false,"externalModel":false}))
+}
+pub(super) fn automatic_scene_query(q:&Value,c:&AtomicBool)->Result<Value,String>{
+ let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
+ let held=super::engineering::resident_bytes(q)?.saturating_mul(2);let available=memory.checked_sub(held).filter(|v|*v>0).ok_or("E_RESOURCE: original scene and model input physical admission")?;
+ let ranker=super::vision_metric::MetricRanker::new(&q["model"],q["modelDigest"].as_str().ok_or("E_INPUT: original metric source digest")?,&q["profile"])?;
+ let rgb:Vec<u8>=serde_json::from_value(q["rgb"].clone()).map_err(|_|"E_VISUAL_INPUT: original complete photograph pixels")?;
+ let number=|key:&str|q[key].as_u64().and_then(|v|usize::try_from(v).ok()).ok_or(format!("E_VISUAL_INPUT: {key}"));
+ automatic_scene_rgb(&ranker,&rgb,number("width")?,number("height")?,q["proposalWeight"].as_f64().ok_or("E_VISUAL_INPUT: original proposal profile")?,number("regionLimit")?,number("classChoices")?,number("edgeLimit")?,available,c)
+}
+
 pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
  if request["operation"]=="cognition.vision.joint_region_graph"{return joint_region_graph(request,cancel);}
  if request["operation"]=="cognition.vision.joint_region_relationships"{return joint_region_relationships(request,cancel);}
@@ -254,6 +341,16 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
  let b1:[f64;4]=serde_json::from_value(request["subjectBox"].clone()).map_err(|e|format!("E_VISUAL_INPUT: subject box: {e}"))?;
  let b2:[f64;4]=serde_json::from_value(request["objectBox"].clone()).map_err(|e|format!("E_VISUAL_INPUT: object box: {e}"))?;
  rank(text("subject")?,text("object")?,b1,b2,request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20),cancel)
+}
+#[cfg(test)]mod native_scene_raster_tests{
+ use super::*;
+ #[test]fn complete_raster_crop_and_heap_prior_preserve_exact_uniform_original_pixels(){
+  let c=AtomicBool::new(false);let mut rgb=vec![0u8;192*192*3];for p in rgb.chunks_exact_mut(3){p.copy_from_slice(&[21,94,183]);}
+  for box_ in [[0.,0.,1.,1.],[0.2,0.2,0.3,0.3]]{let out=resize_scene_region(&rgb,192,192,box_,&c).unwrap();assert!(out.chunks_exact(3).all(|p|p==[21,94,183]));}
+  assert!(resize_scene_region(&rgb,192,191,[0.,0.,1.,1.],&c).is_err());
+  let mut heap=std::collections::BinaryHeap::new();for score in [0.,1.,-1.,2.]{retain_scene(&mut heap,SceneTriple{subject_region:0,object_region:1,subject_source_class:"a".into(),object_source_class:"b".into(),relation:"x".into(),relative_log_score:score,fit_pair_count:1},2);}
+  assert_eq!(heap.into_sorted_vec().iter().map(|r|r.relative_log_score).collect::<Vec<_>>(),vec![2.,1.]);
+ }
 }
 #[cfg(test)]
 mod joint_tests{

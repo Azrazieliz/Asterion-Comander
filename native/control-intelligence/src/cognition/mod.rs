@@ -8,6 +8,7 @@ pub mod feature_learning;
 pub mod acquisition;
 pub mod language;
 pub mod language_pair_learning;
+mod neural_pair_query;
 pub mod science;
 pub mod semantic;
 mod factor_graph;
@@ -45,7 +46,9 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.vision.metric_fit"{return vision_metric::fit(request,cancel);}
     if op=="cognition.vision.metric_assess"{return vision_metric::assess(request,cancel);}
     if op=="cognition.vision.metric_rank"{return vision_metric::rank_query(request,cancel);}
+    if op=="cognition.vision.automatic_scene_hypotheses"{return vision::automatic_scene_query(request,cancel);}
     if op.starts_with("cognition.vision."){return vision::execute_cancelable(request,cancel);}
+    if op=="cognition.language.neural_pair.rank"{return neural_pair_query::query(request,cancel);}
     if op=="cognition.language.context_reference"{return context_reference::execute_cancelable(request,cancel);}
     if op=="cognition.language.context_copy_edit"{return context_copy_edit::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.language."){return language::execute_cancelable(request,cancel);}
