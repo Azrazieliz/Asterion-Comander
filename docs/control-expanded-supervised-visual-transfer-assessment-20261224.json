@@ -1,0 +1,1002 @@
+{
+  "actualFitManifest": {
+    "classIds": [
+      "/m/014y4n",
+      "/m/017ftj",
+      "/m/0199g",
+      "/m/01b638",
+      "/m/01bl7v",
+      "/m/01mzpv",
+      "/m/01y9k5",
+      "/m/025rp__",
+      "/m/026t6",
+      "/m/02_n6y",
+      "/m/02fq_6",
+      "/m/02p3w7d",
+      "/m/02p5f1q",
+      "/m/02vqfm",
+      "/m/02wbtzl",
+      "/m/0342h",
+      "/m/03bt1vf",
+      "/m/03fp41",
+      "/m/03m3pdh",
+      "/m/03nfch",
+      "/m/03p3bw",
+      "/m/03ssj5",
+      "/m/04bcr3",
+      "/m/04dr76w",
+      "/m/04yx4",
+      "/m/05r5c",
+      "/m/05r655",
+      "/m/06k2mb",
+      "/m/078n6m",
+      "/m/07clx",
+      "/m/07fbm7",
+      "/m/07gql",
+      "/m/07y_7",
+      "/m/080hkjn",
+      "/m/09tvcd",
+      "/m/0bt9lr",
+      "/m/0fm3zh",
+      "/m/0jyfg",
+      "/m/0k4j",
+      "/m/0qmmr"
+    ],
+    "externalModel": false,
+    "oldSourceManifestSha256": "836d03f2c73652729fc262e50d2d8b8cca3c1d2246d0bd54c4e02aee750290f4",
+    "originalBaselineHeadSha256": "492e9c864c0147829310c944ebcac6d7151fabdbd70e6710a1617d3368ca7080",
+    "originalFitMetadataSha256": "7045f44e7426fc242d2bd1216cc9a9b3e21f0ffbc26d82ee48496354d3b57150",
+    "originalFitRasterBytesSha256": "415ccdccab458628ad75e08a444584f816af380f99e3ec8bc6ebd7e64522abd6",
+    "originalSourceReceiptSha256": "8fd5a1f5edb2476ae0a078984b3af87758e2067b95720e5014c9b8d23e90477e",
+    "partitions": {
+      "fit": {
+        "imageGroups": 2391,
+        "rows": 2391,
+        "sha256": "f4c947133ab442aa37c422e1a41d6f16b92472adbc09cb2994f4e7326341605d"
+      },
+      "selection": {
+        "imageGroups": 795,
+        "rows": 795,
+        "sha256": "a7bac707a6fd76f77467be7ce66d67e7968c7fdc33039038185264520e6ade7c"
+      }
+    },
+    "schema": "asterion.control.expanded-original-photo-source/1",
+    "sourcePhotoFailures": 14
+  },
+  "actualMetricHeld": {
+    "candidateActivated": false,
+    "complexVisualMeaningEstablished": false,
+    "externalModel": false,
+    "manifest": {
+      "classIds": [
+        "/m/014y4n",
+        "/m/017ftj",
+        "/m/0199g",
+        "/m/01b638",
+        "/m/01bl7v",
+        "/m/01mzpv",
+        "/m/01y9k5",
+        "/m/025rp__",
+        "/m/026t6",
+        "/m/02_n6y",
+        "/m/02fq_6",
+        "/m/02p3w7d",
+        "/m/02p5f1q",
+        "/m/02vqfm",
+        "/m/02wbtzl",
+        "/m/0342h",
+        "/m/03bt1vf",
+        "/m/03fp41",
+        "/m/03m3pdh",
+        "/m/03nfch",
+        "/m/03p3bw",
+        "/m/03ssj5",
+        "/m/04bcr3",
+        "/m/04dr76w",
+        "/m/04yx4",
+        "/m/05r5c",
+        "/m/05r655",
+        "/m/06k2mb",
+        "/m/078n6m",
+        "/m/07clx",
+        "/m/07fbm7",
+        "/m/07gql",
+        "/m/07y_7",
+        "/m/080hkjn",
+        "/m/09tvcd",
+        "/m/0bt9lr",
+        "/m/0fm3zh",
+        "/m/0jyfg",
+        "/m/0k4j",
+        "/m/0qmmr"
+      ],
+      "failedPhotos": 9,
+      "originalBaselineHeadSha256": "492e9c864c0147829310c944ebcac6d7151fabdbd70e6710a1617d3368ca7080",
+      "originalPhotoMetadataSha256": "7c4b6d18f0243b4bb30bcafc032fa98418d1cf83119d0ecebc49879220d87e64",
+      "partitions": {
+        "held": {
+          "imageGroups": 791,
+          "rows": 791,
+          "sha256": "652c03e3507c5ffcb6b4b80745ca3afa98992aed7a114df3e8625dfdc70e2b4b"
+        }
+      }
+    },
+    "nativeActual": {
+      "expanded": {
+        "actualImageGroups": 791,
+        "actualOriginalCropRows": 791,
+        "allEnrolledClassesScored": 40,
+        "baseline": {
+          "macroTop1": 0.1884348739495798,
+          "representedClasses": 40,
+          "rows": 791,
+          "top1": 148,
+          "top10": 562,
+          "top3": 307,
+          "top5": 415
+        },
+        "candidateActivated": false,
+        "externalModel": false,
+        "generalVisualQualified": false,
+        "heldParametersUpdated": false,
+        "objectDetectionEstablished": false,
+        "profiles": [
+          {
+            "localWeight": 0.75,
+            "macroTop1": 0.23552521008403357,
+            "prototypes": 4,
+            "representedClasses": 40,
+            "rows": 791,
+            "top1": 186,
+            "top10": 551,
+            "top3": 347,
+            "top5": 430
+          }
+        ],
+        "schema": "asterion.control.original-photo-metric-assessment/1",
+        "state": "assessed"
+      },
+      "prior": {
+        "actualImageGroups": 791,
+        "actualOriginalCropRows": 791,
+        "allEnrolledClassesScored": 40,
+        "baseline": {
+          "macroTop1": 0.1884348739495798,
+          "representedClasses": 40,
+          "rows": 791,
+          "top1": 148,
+          "top10": 562,
+          "top3": 307,
+          "top5": 415
+        },
+        "candidateActivated": false,
+        "externalModel": false,
+        "generalVisualQualified": false,
+        "heldParametersUpdated": false,
+        "objectDetectionEstablished": false,
+        "profiles": [
+          {
+            "localWeight": 0.75,
+            "macroTop1": 0.21789915966386558,
+            "prototypes": 8,
+            "representedClasses": 40,
+            "rows": 791,
+            "top1": 172,
+            "top10": 546,
+            "top3": 321,
+            "top5": 420
+          }
+        ],
+        "schema": "asterion.control.original-photo-metric-assessment/1",
+        "state": "assessed"
+      }
+    },
+    "objectDetectionEstablished": false,
+    "originalSource": {
+      "originalBoxRows": 937327,
+      "originalBoxSha256": "fe22e579b9453875601576859d14ef3304058165de139c66b725e599202bd7b1",
+      "selectedByClass": {
+        "/m/014y4n": 20,
+        "/m/017ftj": 20,
+        "/m/0199g": 20,
+        "/m/01b638": 20,
+        "/m/01bl7v": 20,
+        "/m/01mzpv": 20,
+        "/m/01y9k5": 20,
+        "/m/025rp__": 20,
+        "/m/026t6": 20,
+        "/m/02_n6y": 20,
+        "/m/02fq_6": 20,
+        "/m/02p3w7d": 20,
+        "/m/02p5f1q": 20,
+        "/m/02vqfm": 20,
+        "/m/02wbtzl": 20,
+        "/m/0342h": 20,
+        "/m/03bt1vf": 20,
+        "/m/03fp41": 20,
+        "/m/03m3pdh": 20,
+        "/m/03nfch": 20,
+        "/m/03p3bw": 20,
+        "/m/03ssj5": 20,
+        "/m/04bcr3": 20,
+        "/m/04dr76w": 20,
+        "/m/04yx4": 20,
+        "/m/05r5c": 20,
+        "/m/05r655": 20,
+        "/m/06k2mb": 20,
+        "/m/078n6m": 20,
+        "/m/07clx": 20,
+        "/m/07fbm7": 20,
+        "/m/07gql": 20,
+        "/m/07y_7": 20,
+        "/m/080hkjn": 20,
+        "/m/09tvcd": 20,
+        "/m/0bt9lr": 20,
+        "/m/0fm3zh": 20,
+        "/m/0jyfg": 20,
+        "/m/0k4j": 20,
+        "/m/0qmmr": 20
+      },
+      "selectedRows": 800,
+      "selectedSha256": "4c69723bb99f56825815cfeaee98612ca73a63635a2d14d6ecaa50b2e50984e0"
+    },
+    "plan": {
+      "externalModel": false,
+      "frozenModels": {
+        "expanded": {
+          "modelDigest": "b780f8e867b3473279157a3731a0312d31a20cff5d020599b7b8a50c8bbc00c6",
+          "modelSha256": "ecafad4ef8f1aef6424333cb1355498a2eeacfd64cee2757e7c974e6a726a90c",
+          "selectedProfile": {
+            "localWeight": 0.75,
+            "prototypes": 4
+          },
+          "selectionSha256": "2595caa79324b4c691c844722ea627f6fb520fe2dcef05167c063e9e5978a791"
+        },
+        "prior": {
+          "modelDigest": "e13ce99028114092d1f4a41bdbd96e9a9cde0de460bc04c703d8dacb8fcdc339",
+          "modelSha256": "46f333f2aca95955c5fddfbc7db2cb469aed3af1fb30f5e4b9b3b3adb760c0e4",
+          "selectedProfile": {
+            "localWeight": 0.75,
+            "prototypes": 8
+          },
+          "selectionSha256": "fef0df293f458ea5244d102709c1d56f92dcb8fa405d04b8dc9f097f6d994347"
+        }
+      },
+      "heldParametersUpdated": false,
+      "originalMetadataSha256": "de55c6b8cbda32a79f4a20f28572d54e9c49d527a4006725675764074a51a36d",
+      "originalSource": "https://storage.googleapis.com/openimages/v5/test-annotations-bbox.csv",
+      "priorGroupCount": 5966,
+      "priorGroupSha256": "e6bf37caa223a263b69dbc063a5bc50ff8902037f32f1123deb06d8d1ffcdab4",
+      "quotaPerEnrolledClass": 20,
+      "schema": "asterion.control.expanded-visual-independent-box-transfer-plan/1",
+      "sourceSelection": "deterministic SHA among original CC BY test photographs; exclude all prior groups; one distinct group globally; no group, depiction, inside boxes",
+      "supervisedFitSha256": "30ac3d17a84fcd8559f998b1e3b6e80b79c3e26d38337edb79d969b487b90c0d"
+    },
+    "schema": "asterion.control.expanded-visual-independent-box-transfer-assessment/1",
+    "suppliedOriginalCropLabelsOnlyForIndependentAssessment": true
+  },
+  "actualMetricSelection": {
+    "candidateActivated": false,
+    "fitGroupsDisjointFromSelection": true,
+    "fitRows": 5300,
+    "freshHeldOpened": false,
+    "heldParametersUpdated": false,
+    "modelDigest": "b780f8e867b3473279157a3731a0312d31a20cff5d020599b7b8a50c8bbc00c6",
+    "modelSha256": "ecafad4ef8f1aef6424333cb1355498a2eeacfd64cee2757e7c974e6a726a90c",
+    "selectedProfile": {
+      "localWeight": 0.75,
+      "prototypes": 4
+    },
+    "selectionRows": 1472,
+    "selectionSha256": "d88ba6fd74a376a60a38d48d803720da865f764d60dd98c32042a62ea490edeb"
+  },
+  "actualSupervisedHeld": {
+    "actualHeldRows": 791,
+    "actualNativeAssessment": true,
+    "candidateActivated": false,
+    "externalModel": false,
+    "fitHeldGroupsDisjoint": true,
+    "generalVisualQualified": false,
+    "heldParametersUpdated": false,
+    "metrics": {
+      "meanCrossEntropy": 2.686308659801084,
+      "native": {
+        "macroTop1": 0.324905462184874,
+        "representedClasses": 40,
+        "rows": 791,
+        "top1": 257,
+        "top5": 557
+      },
+      "originalBaseline": {
+        "macroTop1": 0.1884348739495798,
+        "representedClasses": 40,
+        "rows": 791,
+        "top1": 148,
+        "top5": 415
+      }
+    },
+    "modelSha256": "30ac3d17a84fcd8559f998b1e3b6e80b79c3e26d38337edb79d969b487b90c0d",
+    "objectDetectionEstablished": false,
+    "originalHeldPackedSha256": "e212021df475cebc905d3d47ab00dbc023b14566fd3ec9e80444aaba953457ba",
+    "schema": "asterion.control.native-supervised-visual-assessment/1"
+  },
+  "actualSupervisedSelection": {
+    "actualNativeFit": true,
+    "candidateActivated": false,
+    "classCount": 40,
+    "externalModel": false,
+    "fitRows": 5300,
+    "fitSelectionGroupsDisjoint": true,
+    "heldOpened": false,
+    "heldParametersUpdated": false,
+    "nativeTrials": [
+      {
+        "actualTrainingRows": 5300,
+        "epoch": 1,
+        "onlineMeanCrossEntropy": 2.953025973595677,
+        "profile": "pooled-local",
+        "selection": {
+          "meanCrossEntropy": 2.6970282518243,
+          "native": {
+            "macroTop1": 0.26226291888697584,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 366,
+            "top5": 932
+          },
+          "originalBaseline": {
+            "macroTop1": 0.19116750807195818,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 282,
+            "top5": 773
+          }
+        }
+      },
+      {
+        "actualTrainingRows": 5300,
+        "epoch": 2,
+        "onlineMeanCrossEntropy": 2.0774971465967864,
+        "profile": "pooled-local",
+        "selection": {
+          "meanCrossEntropy": 2.528998692315287,
+          "native": {
+            "macroTop1": 0.2937128283842304,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 432,
+            "top5": 1000
+          },
+          "originalBaseline": {
+            "macroTop1": 0.19116750807195818,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 282,
+            "top5": 773
+          }
+        }
+      },
+      {
+        "actualTrainingRows": 5300,
+        "epoch": 3,
+        "onlineMeanCrossEntropy": 1.6783378507006574,
+        "profile": "pooled-local",
+        "selection": {
+          "meanCrossEntropy": 2.5155750115424347,
+          "native": {
+            "macroTop1": 0.30534252761924635,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 438,
+            "top5": 1019
+          },
+          "originalBaseline": {
+            "macroTop1": 0.19116750807195818,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 282,
+            "top5": 773
+          }
+        }
+      },
+      {
+        "actualTrainingRows": 5300,
+        "epoch": 4,
+        "onlineMeanCrossEntropy": 1.4194805581072198,
+        "profile": "pooled-local",
+        "selection": {
+          "meanCrossEntropy": 2.516395678367031,
+          "native": {
+            "macroTop1": 0.3202990870288245,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 462,
+            "top5": 1035
+          },
+          "originalBaseline": {
+            "macroTop1": 0.19116750807195818,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 282,
+            "top5": 773
+          }
+        }
+      },
+      {
+        "actualTrainingRows": 5300,
+        "epoch": 5,
+        "onlineMeanCrossEntropy": 1.211421255362137,
+        "profile": "pooled-local",
+        "selection": {
+          "meanCrossEntropy": 2.5942202876781466,
+          "native": {
+            "macroTop1": 0.31582435318191276,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 447,
+            "top5": 1043
+          },
+          "originalBaseline": {
+            "macroTop1": 0.19116750807195818,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 282,
+            "top5": 773
+          }
+        }
+      },
+      {
+        "actualTrainingRows": 5300,
+        "epoch": 6,
+        "onlineMeanCrossEntropy": 1.057518028220831,
+        "profile": "pooled-local",
+        "selection": {
+          "meanCrossEntropy": 2.597016576062802,
+          "native": {
+            "macroTop1": 0.3252790873920046,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 469,
+            "top5": 1051
+          },
+          "originalBaseline": {
+            "macroTop1": 0.19116750807195818,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 282,
+            "top5": 773
+          }
+        }
+      },
+      {
+        "actualTrainingRows": 5300,
+        "epoch": 7,
+        "onlineMeanCrossEntropy": 0.932460557506106,
+        "profile": "pooled-local",
+        "selection": {
+          "meanCrossEntropy": 2.684447259897198,
+          "native": {
+            "macroTop1": 0.3224824558198664,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 465,
+            "top5": 1046
+          },
+          "originalBaseline": {
+            "macroTop1": 0.19116750807195818,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 282,
+            "top5": 773
+          }
+        }
+      },
+      {
+        "actualTrainingRows": 5300,
+        "epoch": 8,
+        "onlineMeanCrossEntropy": 0.8341624081287842,
+        "profile": "pooled-local",
+        "selection": {
+          "meanCrossEntropy": 2.724572389230873,
+          "native": {
+            "macroTop1": 0.32087985583896367,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 465,
+            "top5": 1026
+          },
+          "originalBaseline": {
+            "macroTop1": 0.19116750807195818,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 282,
+            "top5": 773
+          }
+        }
+      },
+      {
+        "actualTrainingRows": 5300,
+        "epoch": 9,
+        "onlineMeanCrossEntropy": 0.7510325760495254,
+        "profile": "pooled-local",
+        "selection": {
+          "meanCrossEntropy": 2.7800675523325795,
+          "native": {
+            "macroTop1": 0.32441351049744416,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 477,
+            "top5": 1036
+          },
+          "originalBaseline": {
+            "macroTop1": 0.19116750807195818,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 282,
+            "top5": 773
+          }
+        }
+      },
+      {
+        "actualTrainingRows": 5300,
+        "epoch": 10,
+        "onlineMeanCrossEntropy": 0.6856463011998791,
+        "profile": "pooled-local",
+        "selection": {
+          "meanCrossEntropy": 2.8353183194539784,
+          "native": {
+            "macroTop1": 0.31465551511559997,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 457,
+            "top5": 1026
+          },
+          "originalBaseline": {
+            "macroTop1": 0.19116750807195818,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 282,
+            "top5": 773
+          }
+        }
+      },
+      {
+        "actualTrainingRows": 5300,
+        "epoch": 11,
+        "onlineMeanCrossEntropy": 0.6299940350355606,
+        "profile": "pooled-local",
+        "selection": {
+          "meanCrossEntropy": 2.87875334767945,
+          "native": {
+            "macroTop1": 0.320792523795964,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 473,
+            "top5": 1020
+          },
+          "originalBaseline": {
+            "macroTop1": 0.19116750807195818,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 282,
+            "top5": 773
+          }
+        }
+      },
+      {
+        "actualTrainingRows": 5300,
+        "epoch": 12,
+        "onlineMeanCrossEntropy": 0.5812081243637891,
+        "profile": "pooled-local",
+        "selection": {
+          "meanCrossEntropy": 2.9267670088127526,
+          "native": {
+            "macroTop1": 0.3065232349793451,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 451,
+            "top5": 1024
+          },
+          "originalBaseline": {
+            "macroTop1": 0.19116750807195818,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 282,
+            "top5": 773
+          }
+        }
+      },
+      {
+        "actualTrainingRows": 5300,
+        "epoch": 1,
+        "onlineMeanCrossEntropy": 2.946100336505355,
+        "profile": "pooled-local-original-head",
+        "selection": {
+          "meanCrossEntropy": 2.707787160612972,
+          "native": {
+            "macroTop1": 0.253348697390057,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 349,
+            "top5": 906
+          },
+          "originalBaseline": {
+            "macroTop1": 0.19116750807195818,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 282,
+            "top5": 773
+          }
+        }
+      },
+      {
+        "actualTrainingRows": 5300,
+        "epoch": 2,
+        "onlineMeanCrossEntropy": 2.0843158344442534,
+        "profile": "pooled-local-original-head",
+        "selection": {
+          "meanCrossEntropy": 2.4984126237787954,
+          "native": {
+            "macroTop1": 0.28678898023990496,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 421,
+            "top5": 994
+          },
+          "originalBaseline": {
+            "macroTop1": 0.19116750807195818,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 282,
+            "top5": 773
+          }
+        }
+      },
+      {
+        "actualTrainingRows": 5300,
+        "epoch": 3,
+        "onlineMeanCrossEntropy": 1.700968153399255,
+        "profile": "pooled-local-original-head",
+        "selection": {
+          "meanCrossEntropy": 2.5134334627936488,
+          "native": {
+            "macroTop1": 0.3136060748689272,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 451,
+            "top5": 1019
+          },
+          "originalBaseline": {
+            "macroTop1": 0.19116750807195818,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 282,
+            "top5": 773
+          }
+        }
+      },
+      {
+        "actualTrainingRows": 5300,
+        "epoch": 4,
+        "onlineMeanCrossEntropy": 1.4353473218960824,
+        "profile": "pooled-local-original-head",
+        "selection": {
+          "meanCrossEntropy": 2.570244402537988,
+          "native": {
+            "macroTop1": 0.30442259954427414,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 429,
+            "top5": 1014
+          },
+          "originalBaseline": {
+            "macroTop1": 0.19116750807195818,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 282,
+            "top5": 773
+          }
+        }
+      },
+      {
+        "actualTrainingRows": 5300,
+        "epoch": 5,
+        "onlineMeanCrossEntropy": 1.2349109225394623,
+        "profile": "pooled-local-original-head",
+        "selection": {
+          "meanCrossEntropy": 2.6021670520958256,
+          "native": {
+            "macroTop1": 0.30860943487315756,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 446,
+            "top5": 1036
+          },
+          "originalBaseline": {
+            "macroTop1": 0.19116750807195818,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 282,
+            "top5": 773
+          }
+        }
+      },
+      {
+        "actualTrainingRows": 5300,
+        "epoch": 6,
+        "onlineMeanCrossEntropy": 1.065333754582016,
+        "profile": "pooled-local-original-head",
+        "selection": {
+          "meanCrossEntropy": 2.660930608245231,
+          "native": {
+            "macroTop1": 0.31368788295235756,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 451,
+            "top5": 1019
+          },
+          "originalBaseline": {
+            "macroTop1": 0.19116750807195818,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 282,
+            "top5": 773
+          }
+        }
+      },
+      {
+        "actualTrainingRows": 5300,
+        "epoch": 7,
+        "onlineMeanCrossEntropy": 0.943585300765979,
+        "profile": "pooled-local-original-head",
+        "selection": {
+          "meanCrossEntropy": 2.7001450073879742,
+          "native": {
+            "macroTop1": 0.31534291357969385,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 456,
+            "top5": 1013
+          },
+          "originalBaseline": {
+            "macroTop1": 0.19116750807195818,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 282,
+            "top5": 773
+          }
+        }
+      },
+      {
+        "actualTrainingRows": 5300,
+        "epoch": 8,
+        "onlineMeanCrossEntropy": 0.8433458338476196,
+        "profile": "pooled-local-original-head",
+        "selection": {
+          "meanCrossEntropy": 2.7530495818086225,
+          "native": {
+            "macroTop1": 0.3140303688331503,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 452,
+            "top5": 1038
+          },
+          "originalBaseline": {
+            "macroTop1": 0.19116750807195818,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 282,
+            "top5": 773
+          }
+        }
+      },
+      {
+        "actualTrainingRows": 5300,
+        "epoch": 9,
+        "onlineMeanCrossEntropy": 0.7596477924629246,
+        "profile": "pooled-local-original-head",
+        "selection": {
+          "meanCrossEntropy": 2.8014407970649304,
+          "native": {
+            "macroTop1": 0.3118351212698484,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 456,
+            "top5": 1017
+          },
+          "originalBaseline": {
+            "macroTop1": 0.19116750807195818,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 282,
+            "top5": 773
+          }
+        }
+      },
+      {
+        "actualTrainingRows": 5300,
+        "epoch": 10,
+        "onlineMeanCrossEntropy": 0.6943270091508893,
+        "profile": "pooled-local-original-head",
+        "selection": {
+          "meanCrossEntropy": 2.881862862408955,
+          "native": {
+            "macroTop1": 0.311393148971029,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 447,
+            "top5": 1006
+          },
+          "originalBaseline": {
+            "macroTop1": 0.19116750807195818,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 282,
+            "top5": 773
+          }
+        }
+      },
+      {
+        "actualTrainingRows": 5300,
+        "epoch": 11,
+        "onlineMeanCrossEntropy": 0.6371313933355006,
+        "profile": "pooled-local-original-head",
+        "selection": {
+          "meanCrossEntropy": 2.904040690482003,
+          "native": {
+            "macroTop1": 0.3115009246202017,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 450,
+            "top5": 1023
+          },
+          "originalBaseline": {
+            "macroTop1": 0.19116750807195818,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 282,
+            "top5": 773
+          }
+        }
+      },
+      {
+        "actualTrainingRows": 5300,
+        "epoch": 12,
+        "onlineMeanCrossEntropy": 0.5854897291490452,
+        "profile": "pooled-local-original-head",
+        "selection": {
+          "meanCrossEntropy": 2.9435664686378686,
+          "native": {
+            "macroTop1": 0.3135002933534823,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 458,
+            "top5": 1018
+          },
+          "originalBaseline": {
+            "macroTop1": 0.19116750807195818,
+            "representedClasses": 40,
+            "rows": 1472,
+            "top1": 282,
+            "top5": 773
+          }
+        }
+      }
+    ],
+    "originalFitDescriptorSourceSha256": "3bad473e404615801c9d08ba3b4b575f9c622b4e07ed5a2ebe7110b06fbbb705",
+    "originalSelectionDescriptorSourceSha256": "0d2fba89b9cc0e1b1a28e6a7f83c04172b0e5e9ebc3ce7e7ef44c3b0ee8f9639",
+    "schema": "asterion.control.native-supervised-visual-fit/1",
+    "selectionRows": 1472
+  },
+  "candidateActivated": false,
+  "complexVisualMeaningEstablished": false,
+  "freshHeldOpenedAfterBothModelsFrozen": true,
+  "schema": "asterion.control.original-expanded-visual-classification-assessment/1",
+  "sourceAcquisition": {
+    "actualSelected": 3200,
+    "boxes": {
+      "bytes": 2258447590,
+      "rows": 14610229,
+      "sha256": "dfc9637907a6b105f87e435bac91a5ee9b29af3ff8391168f86c1d63879786b6",
+      "source": "https://storage.googleapis.com/openimages/v6/oidv6-train-annotations-bbox.csv"
+    },
+    "counts": {
+      "fit": {
+        "/m/014y4n": 60,
+        "/m/017ftj": 60,
+        "/m/0199g": 60,
+        "/m/01b638": 60,
+        "/m/01bl7v": 60,
+        "/m/01mzpv": 60,
+        "/m/01y9k5": 60,
+        "/m/025rp__": 60,
+        "/m/026t6": 60,
+        "/m/02_n6y": 60,
+        "/m/02fq_6": 60,
+        "/m/02p3w7d": 60,
+        "/m/02p5f1q": 60,
+        "/m/02vqfm": 60,
+        "/m/02wbtzl": 60,
+        "/m/0342h": 60,
+        "/m/03bt1vf": 60,
+        "/m/03fp41": 60,
+        "/m/03m3pdh": 60,
+        "/m/03nfch": 60,
+        "/m/03p3bw": 60,
+        "/m/03ssj5": 60,
+        "/m/04bcr3": 60,
+        "/m/04dr76w": 60,
+        "/m/04yx4": 60,
+        "/m/05r5c": 60,
+        "/m/05r655": 60,
+        "/m/06k2mb": 60,
+        "/m/078n6m": 60,
+        "/m/07clx": 60,
+        "/m/07fbm7": 60,
+        "/m/07gql": 60,
+        "/m/07y_7": 60,
+        "/m/080hkjn": 60,
+        "/m/09tvcd": 60,
+        "/m/0bt9lr": 60,
+        "/m/0fm3zh": 60,
+        "/m/0jyfg": 60,
+        "/m/0k4j": 60,
+        "/m/0qmmr": 60
+      },
+      "selection": {
+        "/m/014y4n": 20,
+        "/m/017ftj": 20,
+        "/m/0199g": 20,
+        "/m/01b638": 20,
+        "/m/01bl7v": 20,
+        "/m/01mzpv": 20,
+        "/m/01y9k5": 20,
+        "/m/025rp__": 20,
+        "/m/026t6": 20,
+        "/m/02_n6y": 20,
+        "/m/02fq_6": 20,
+        "/m/02p3w7d": 20,
+        "/m/02p5f1q": 20,
+        "/m/02vqfm": 20,
+        "/m/02wbtzl": 20,
+        "/m/0342h": 20,
+        "/m/03bt1vf": 20,
+        "/m/03fp41": 20,
+        "/m/03m3pdh": 20,
+        "/m/03nfch": 20,
+        "/m/03p3bw": 20,
+        "/m/03ssj5": 20,
+        "/m/04bcr3": 20,
+        "/m/04dr76w": 20,
+        "/m/04yx4": 20,
+        "/m/05r5c": 20,
+        "/m/05r655": 20,
+        "/m/06k2mb": 20,
+        "/m/078n6m": 20,
+        "/m/07clx": 20,
+        "/m/07fbm7": 20,
+        "/m/07gql": 20,
+        "/m/07y_7": 20,
+        "/m/080hkjn": 20,
+        "/m/09tvcd": 20,
+        "/m/0bt9lr": 20,
+        "/m/0fm3zh": 20,
+        "/m/0jyfg": 20,
+        "/m/0k4j": 20,
+        "/m/0qmmr": 20
+      }
+    },
+    "eligibleLicenseGroups": 34333,
+    "metadata": {
+      "bytes": 638407721,
+      "rows": 1743042,
+      "sha256": "05f3d68dbbb03728d1a37e51479f4f35c062b871e1a6cae8c4cefbe0e0c80ed0",
+      "source": "https://storage.googleapis.com/openimages/2018_04/train/train-images-boxable-with-rotation.csv"
+    },
+    "selectedSha256": "f02796f7bb8119a5bc3c0afdca91a175e8ec2e3c537957d12ecf68d82b3787b7"
+  },
+  "sourceImageGroupsDisjoint": true,
+  "supervisedModelSha256": "30ac3d17a84fcd8559f998b1e3b6e80b79c3e26d38337edb79d969b487b90c0d",
+  "trainingNativeBinarySha256": "09d85d588a446d2ba112ffc756328be6a92ffc2b88a2038e7f9fdc3eb734a697",
+  "userFacingFinalQualified": false
+}

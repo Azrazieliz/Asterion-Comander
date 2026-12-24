@@ -111,6 +111,12 @@ final class ElysiumInitiative {
             Boolean.FALSE.equals(result.opt("candidateCompilerReexecutionObserved"))){
             title="I constructed a candidate source correction from compiler feedback";
             detail="The candidate follows the observed dependency signatures and source diagnostics. It has not been applied or independently recompiled yet.";
+        }else if(ControlRepositoryAcquisition.OBJECTIVE_REPAIR_OPERATION.equals(operation)&&"objective-compiler-exception-frontier-proposed".equals(state)&&
+            "asterion.control.original-exception-boundary-frontier/1".equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("complete"))&&
+            Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))&&
+            Boolean.FALSE.equals(result.opt("originalSnapshotModified"))&&result.optJSONObject("plan")!=null&&Boolean.FALSE.equals(result.optJSONObject("plan").opt("candidateCompileOrExecutionObserved"))){
+            title="I constructed exception-boundary source alternatives";
+            detail="The native engine traced the reported behavior through original reachable calls and constructed prospective repairs. Actual interpreter observations and independent full package evaluation remain separate.";
         }else if(ControlRepositoryAcquisition.OBJECTIVE_REPAIR_OPERATION.equals(operation)&&"objective-compiler-behavioral-frontier-proposed".equals(state)&&
             "asterion.control.original-behavioral-compiler-frontier/1".equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("complete"))&&
             Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))&&

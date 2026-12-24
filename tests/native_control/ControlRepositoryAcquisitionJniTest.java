@@ -6,6 +6,7 @@ import org.json.JSONObject;
 import java.nio.file.Files;
 import java.security.Security;
 import java.util.List;
+import java.util.ArrayList;
 import java.util.concurrent.TimeUnit;
 
 /** Actual native repository indexing through the encrypted source/task stores.
@@ -844,6 +845,25 @@ public final class ControlRepositoryAcquisitionJniTest {
         }
         String out=System.getenv("CONTROL_JNI_INVENTED_MECHANISMS_OUTPUT");if(out==null||out.isBlank())throw new IllegalArgumentException("mechanism source output required");
         Files.writeString(java.nio.file.Path.of(out),new JSONObject().put("mechanisms",outputs).put("nativeHeld",nativeHeld).toString());
+    }
+    private static void retainedOriginalPythonExceptionFrontier(ControlCognitionRuntime runtime)throws Exception{
+        String root=System.getenv("CONTROL_JNI_PYTHON_EXCEPTION_SOURCE");if(root==null)throw new IllegalArgumentException("original package source required");
+        var dir=java.nio.file.Path.of(root);List<ControlRepositoryAcquisition.Selection> sources=new ArrayList<>();
+        for(String path:List.of("more_itertools/__init__.py","more_itertools/more.py","more_itertools/recipes.py")){
+            String module=path.endsWith("__init__.py")?"more_itertools":path.replace('/','.').replace(".py","");
+            sources.add(source(runtime,path,module,Files.readString(dir.resolve(path))));
+        }
+        ControlCognitiveTasks work=tasks(runtime);String index=runtime.submitRetainedRepository("Repository integration","original/more-itertools","historical-source-only",sources);
+        JSONObject indexed=await(work,index);String digest=indexed.getJSONObject("result").getString("snapshotDigest");
+        String goal="Both modes should propagate the original input iterator exception instead of translating a valid index failure.\nfrom more_itertools import extract\nclass RecordError(ValueError):\n    pass\ndef records():\n    yield \"first\"\n    raise RecordError(\"record decoding failed\")\nfor monotonic in (False, True):\n    list(extract(records(), [1], monotonic=monotonic))\n";
+        JSONObject task=await(work,runtime.submitRepositoryObjectiveRepair(index,digest,goal)),result=task.getJSONObject("result");
+        check(!task.getJSONObject("request").has("entries")&&"objective-compiler-exception-frontier-proposed".equals(result.opt("state")),"Actual original Python package objective did not establish source frontier: "+result.opt("state"));
+        JSONObject plan=result.getJSONObject("plan");check("extract".equals(plan.getJSONObject("entry").opt("symbol"))&&plan.getJSONArray("inferredReachableFunctions").length()==3&&plan.getJSONArray("candidateEdits").length()==4&&plan.getJSONArray("probes").length()==50,"Original source lexical and candidate frontier identity lost");
+        check(!result.getBoolean("originalSnapshotModified")&&!result.getBoolean("publicationAuthorized")&&!result.getBoolean("externalEffectsAuthorized")&&!plan.getBoolean("candidateCompileOrExecutionObserved"),"Exception frontier overstated actual execution");
+        check(ControlCognitivePresentation.repositoryRepairPreview(result,1024).contains("authorized interpreter host"),"Work presentation lost original exception source frontier");
+        JSONObject visible=new JSONObject().put("tasks",new JSONArray().put(task));ElysiumInitiative.Proposal initiative=ElysiumInitiative.select(visible,null,false);
+        check(initiative!=null&&initiative.current(visible)&&initiative.title().contains("exception-boundary"),"Elysium did not recognize retained original Python source frontier");
+        String out=System.getenv("CONTROL_JNI_PYTHON_EXCEPTION_OUTPUT");if(out!=null)Files.writeString(java.nio.file.Path.of(out),result.toString());
     }
     private static void retainedOriginalBehavioralCompilerFrontier(ControlCognitionRuntime runtime)throws Exception{
         String raw="package measurement; public final class MeasureParser { public static boolean isParsable(String value){if(value.length()==0){return false;} if(value.charAt(value.length()-1)=='.'){return false;} return Character.isDigit(value.charAt(0));} }";
@@ -1736,6 +1756,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         if("1".equals(System.getenv("CONTROL_JNI_INVENTED_INTERFACES_ONLY"))){retainedInventedInterfaces(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","native objective-specific interface composition and worker source Work"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_INVENTED_MECHANISMS_ONLY"))){retainedInventedMechanisms(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","natural objective to original non-framework native programs and cross-language source Work"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_OWN_SOURCE_ONLY"))){retainedOwnControlSourceAudit(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original Control Rust source and actual native asymmetric compatibility behavior"));return;}
+        if("1".equals(System.getenv("CONTROL_JNI_PYTHON_EXCEPTION_ONLY"))){retainedOriginalPythonExceptionFrontier(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","original full Python package retained Work and Elysium exception frontier"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_BEHAVIORAL_COMPILER_ONLY"))){retainedOriginalBehavioralCompilerFrontier(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original reported behavior to native compiler-backed source frontier and Elysium presentation"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_SOURCE_COMPOSITION_REPAIR_ONLY"))){retainedOriginalOutputComposition(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original document objective and native construction of missing typed output composition"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_SOURCE_DATAFLOW_REPAIR_ONLY"))){retainedInputDependentSourceCorrection(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original document dataflow objective and native typed lexical reference correction"));return;}

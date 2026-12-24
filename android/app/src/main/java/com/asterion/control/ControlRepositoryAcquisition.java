@@ -263,18 +263,20 @@ final class ControlRepositoryAcquisition {
         JSONObject parent=requireObjectiveSourceSelection(tasks,store,indexId,digest,false),prior=parent.getJSONObject("request");
         boolean partial=!"indexed".equals(parent.getJSONObject("result").opt("state"));
         JSONArray units=parent.getJSONObject("result").optJSONArray("units");
-        boolean jvmSource=false,explicitLegacyEntry=false;
+        boolean jvmSource=false,pythonSource=false,explicitLegacyEntry=false;
         if(partial){
             JSONArray refs=prior.getJSONArray("repositoryReferences");
             for(int i=0;i<refs.length();i++){
                 String path=refs.getJSONObject(i).getString("path").toLowerCase(java.util.Locale.ROOT);
                 if(path.endsWith(".java")||path.endsWith(".kt")||path.endsWith(".kts"))jvmSource=true;
+                if(path.endsWith(".py"))pythonSource=true;
             }
         }
         for(int i=0;units!=null&&i<units.length();i++){
             JSONObject unit=units.getJSONObject(i);String language=unit.optString("language");
             if("java".equals(language)||"kotlin".equals(language))jvmSource=true;
             else if("python".equals(language)||"rust".equals(language)){
+                if("python".equals(language))pythonSource=true;
                 JSONArray mapped=mappedEntriesForUnit(unit,false);
                 for(int j=0;j<mapped.length();j++){
                     String symbol=mapped.getJSONObject(j).getString("symbol");
@@ -282,12 +284,13 @@ final class ControlRepositoryAcquisition {
                 }
             }
         }
-        // Keep the existing explicit legacy source route until its typed
-        // source frontends support native role discovery. For JVM source,
-        // let the native mechanism itself index and bind the original
-        // objective; do not constrain it with a host-selected entry list.
-        if(partial&&!jvmSource)throw new IllegalArgumentException("Compact native source discovery currently requires original Java or Kotlin source");
-        if(!jvmSource||explicitLegacyEntry)return probeRequest(tasks,store,indexId,digest,objective).put("operation",OBJECTIVE_REPAIR_OPERATION);
+        // An immutable partial Python source manifest can now support a
+        // native source-derived exception frontier independently of a
+        // complete typed Python index. Preserve exact owner and source
+        // identity checks, and retain the established fully indexed legacy
+        // path for other Python/Rust typed objectives.
+        if(partial&&!jvmSource&&!pythonSource)throw new IllegalArgumentException("Compact native source discovery currently requires original Java, Kotlin or Python source");
+        if(!partial&&(!jvmSource||explicitLegacyEntry))return probeRequest(tasks,store,indexId,digest,objective).put("operation",OBJECTIVE_REPAIR_OPERATION);
         JSONObject request=new JSONObject();
         for(String field:new String[]{"retainedRepository","ownerRepositoryPermission","project","repositoryId","repositoryRevision","repositoryReferences","repositoryBytes","largestRepositorySourceBytes","sourceDependencies"})request.put(field,prior.get(field));
         copyDraftPins(prior,request);

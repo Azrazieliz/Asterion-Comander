@@ -1,0 +1,52 @@
+{
+  "actualNativeHostRepairReference": "docs/control-real-python-exception-repair-assessment-20261224.json",
+  "actualRetainedWorkJni": {
+    "actualNativeKernel": true,
+    "androidDeviceExecuted": false,
+    "checks": 6,
+    "ok": true,
+    "scope": "original full Python package retained Work and Elysium exception frontier"
+  },
+  "androidDeviceExecuted": false,
+  "androidSourceCompile": {
+    "androidApi": "37.2",
+    "androidExecuted": false,
+    "apkAssembled": false,
+    "compiledClasses": 937,
+    "compiledFlatMembers": 29,
+    "gitCommit": "bcf25b60d38657049a54de41a8373eec93c6ccb9",
+    "inputSha256": {
+      "aapt2-linux.jar": "f5bebd466ecf14d341fd465f2756a16d86052f29eb4532003d5ff7bcffd08de5",
+      "android.jar": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+      "annotation.jar": "9aab326d9492800991854360ac248f493ce7f7c3183519309b78ace9e240f6f6",
+      "jtorctl.jar": "51bbed22de9fe0028095223ceeb4694d8731eda2fc01edee07b8c0c8a46681c3",
+      "kotlin-stdlib.jar": "9c67cc79efd6b9215b49d2a4308f5f3433537376c7c88e89bdd6729bd096e61a",
+      "tor.aar": "9ffd3a8dab490733e1b29c7966922a9078989cd4ee386201a57d6c39d1403ddc",
+      "tunnel.aar": "2b9c16db026496123e4db695d26d03d1958a201096c7c4c89b21077dc70f3119",
+      "webkit.aar": "001c836ea612e835991288a7a66877f25288e4cf5ec89729ee7ae066e3491a35"
+    },
+    "installed": false,
+    "javaCompiler": "javac 25.0.5.1",
+    "javaFiles": 237,
+    "javaRelease": 17,
+    "nativeFilesJava": 1,
+    "resourceCompiler": "Android Asset Packaging Tool (aapt) 2.20-15978811",
+    "resourceFiles": 29,
+    "schema": "asterion.control.android-source-compile/1",
+    "signed": false,
+    "sourceTreeSha256": "cd331013b0e7320bbc68d309cafbfa3754b9d8f26878ddd81ae16c75b922b160",
+    "wp09IntegrationManifestSha256": "c2a19727f16e3068c8d55a05a4f07e29b0ad29e3f9dd08e02ff93402abb81722",
+    "wp09JavaAdapters": 38
+  },
+  "finalProductQualified": false,
+  "javaSourceCommit": "bcf25b60",
+  "nativePartialSourceAdmission": "Original Python source index was partial. Exact retained source manifest remained owner authorized and unchanged; full native exception frontier derived without host-selected entries.",
+  "nativeSourceIdentity": {
+    "kernelSha256": "ed33e71cfeb0ddc67e2eb5ed580d7ec828c22d4df8698005a8207bad144f8fec",
+    "nativeFocusedTests": 1,
+    "sourceCommit": "e3e9f1b103db1b0ea00251fc988386999d8ef23e",
+    "sourceTree": "bbbfd5f0427640643e2c8b948cda803eb1a8845a"
+  },
+  "retainedWorkResultSha256": "0db8ab68f9e3556f61c22619a147a6a414f0919ef3198844659749aede2e327d",
+  "schema": "asterion.control.real-python-exception-work-assessment/1"
+}

@@ -103,6 +103,15 @@ public final class ControlCognitivePresentation {
     }
     static String repositoryRepairPreview(JSONObject result,int budget){
         if(result==null)return null;
+        if("asterion.control.original-exception-boundary-frontier/1".equals(result.opt("schema"))&&
+            "objective-compiler-exception-frontier-proposed".equals(result.opt("state"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&
+            Boolean.FALSE.equals(result.opt("originalSnapshotModified"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))){
+            JSONObject plan=result.optJSONObject("plan");
+            if(plan==null||!Boolean.FALSE.equals(plan.opt("candidateCompileOrExecutionObserved")))return null;
+            JSONArray edits=plan.optJSONArray("candidateEdits"),probes=plan.optJSONArray("probes");
+            return limitText("I traced the reported exception mismatch through reachable original source and constructed "+(edits==null?0:edits.length())+
+                " isolated exception-boundary alternatives and "+(probes==null?0:probes.length())+" prospective probes. An authorized interpreter host must execute them before selection. No original source changed.",budget);
+        }
         if("asterion.control.original-behavioral-compiler-frontier/1".equals(result.opt("schema"))&&
             "objective-compiler-behavioral-frontier-proposed".equals(result.opt("state"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&
             Boolean.FALSE.equals(result.opt("originalSnapshotModified"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))){
