@@ -1,0 +1,78 @@
+{
+  "binarySha256": "d44c13fb5f2ee99713a50ca2b489100a03395fc4d2799afe0521e0e8eff4b1a0",
+  "candidateActivated": false,
+  "externalModel": false,
+  "freshBreakingNLI": {
+    "actualRowsSha256": "c64bf28a6414fc86fd7a996689cc58a65b0a4f436da30e1a2cb0b524f080418b",
+    "nativeErrors": 0,
+    "profiles": {
+      "contextual": {
+        "correct": 2,
+        "false": 0,
+        "resolved": 2,
+        "unresolved": 6754
+      },
+      "strict": {
+        "correct": 2,
+        "false": 0,
+        "resolved": 2,
+        "unresolved": 6754
+      }
+    },
+    "rows": 6756
+  },
+  "freshSource": {
+    "archiveSha256": "b209e8d4ab15bcd8a5fc76be1c70452e4e253a92eaccb1c66c0b1b973e445371",
+    "excludedExactPriorPremiseRows": 1437,
+    "freshSha256": "164734d31359204bd4d33bc0addd62c7de9c21d4bb9bb52b5d97b717fb37c51c",
+    "labels": {
+      "contradiction": 5946,
+      "entailment": 773,
+      "neutral": 37
+    },
+    "originalRows": 8193,
+    "priorGroups": 87274,
+    "rows": 6756
+  },
+  "generalLanguageQualified": false,
+  "historicalMED": {
+    "actualRowsSha256": "5f682308249cd7ae7010bb494e12cbae57cf1445f4283f3ffd9e1374ccafce7c",
+    "nativeErrors": 0,
+    "profiles": {
+      "contextual": {
+        "correct": 1,
+        "false": 1,
+        "resolved": 2,
+        "unresolved": 4066
+      },
+      "strict": {
+        "correct": 1,
+        "false": 0,
+        "resolved": 1,
+        "unresolved": 4067
+      }
+    },
+    "rows": 4068
+  },
+  "independentTechnical": {
+    "actualRowsSha256": "317b987db63f14a355a103eb91838ee57ee5c6b1768bf33b10e840e2a1d1c984",
+    "nativeErrors": 0,
+    "profiles": {
+      "contextual": {
+        "correct": 4,
+        "false": 0,
+        "resolved": 4,
+        "unresolved": 8
+      },
+      "strict": {
+        "correct": 4,
+        "false": 0,
+        "resolved": 4,
+        "unresolved": 8
+      }
+    },
+    "rows": 12
+  },
+  "planSha256": "f102804225743af03c7e8bfec83fdd264b4a96395863982e924b35b39baecf61",
+  "schema": "asterion.control.source-backed-lexical-entailment-assessment/1"
+}

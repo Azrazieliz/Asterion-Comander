@@ -106,6 +106,36 @@ impl Bank{
             result.entry(label.to_owned()).and_modify(|prior:&mut usize|*prior=(*prior).min(ordinal)).or_insert(ordinal);
         }Ok(result)
     }
+    /// Original noun synset ancestry. All-senses and context-ranked
+    /// hypotheses are kept distinct; a contextual rank is not a proof of
+    /// referent identity. Traverse only exact source hypernym edges.
+    pub fn noun_entailment(&mut self,source:&str,target:&str,context:&str,cancel:&AtomicBool)->Result<Value>{
+        let senses=|entry:&Value|entry["senses"].as_array().into_iter().flatten().filter(|r|r["pos"]=="n").filter_map(|r|r["synset"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+        let source_ids=senses(&self.lexical(&norm(source),cancel)?);let target_ids=senses(&self.lexical(&norm(target),cancel)?);
+        if source_ids.is_empty()||target_ids.is_empty(){return Ok(json!({"allOriginalSensesCovered":false,"contextRankedSenseCovered":false,"originalPaths":[]}));}
+        let mut paths=Vec::new();let mut covered=BTreeSet::new();
+        for start in &source_ids{
+            cancelled(cancel)?;let mut queue=std::collections::VecDeque::from([start.clone()]);let mut parents=BTreeMap::<String,Option<String>>::from([(start.clone(),None)]);
+            let found=loop{
+                let Some(current)=queue.pop_front()else{break None;};cancelled(cancel)?;
+                if target_ids.contains(&current){break Some(current);}
+                let original=self.concept(&current,cancel)?;
+                if original["partOfSpeech"]!="n"{continue;}
+                for field in ["hypernym","instance_hypernym"]{
+                    for next in original[field].as_array().into_iter().flatten().filter_map(Value::as_str){
+                        if !parents.contains_key(next){parents.insert(next.into(),Some(current.clone()));queue.push_back(next.into());}
+                    }
+                }
+                if (parents.len()as u64).saturating_mul(512)>self.memory/4{return Err("E_RESOURCE: original lexical ancestry traversal".into());}
+            };
+            if let Some(mut found)=found{let mut path=vec![found.clone()];while let Some(Some(prior))=parents.get(&found){found=prior.clone();path.push(found.clone());}path.reverse();covered.insert(start.clone());paths.push(path);}
+        }
+        let context_ranked=if covered.len()==source_ids.len(){true}else if covered.is_empty(){false}else{
+            let rank=self.lookup(source,Some("NOUN"),context,cancel)?;
+            rank["uniqueContextRank"]==true&&rank["senses"][0]["lexicalSense"]["synset"].as_str().is_some_and(|s|covered.contains(s))
+        };
+        Ok(json!({"allOriginalSensesCovered":covered.len()==source_ids.len(),"contextRankedSenseCovered":context_ranked,"originalPaths":paths,"originalSourceSenseCount":source_ids.len(),"originalTargetSenseCount":target_ids.len(),"originalCoveredSenseCount":covered.len(),"originalSourceRoot":SOURCE_ROOT,"meaningEstablished":false,"externalModel":false}))
+    }
     pub fn verify_synonym(&mut self,lemma:&str,member:&str,synset:&str,cancel:&AtomicBool)->Result<bool>{
         let entry=self.lexical(&norm(lemma),cancel)?;let member=norm(member);
         let source_member=entry["senses"].as_array().is_some_and(|rows|rows.iter().any(|r|r["pos"]=="v"&&r["synset"]==synset));
