@@ -25,3 +25,11 @@ BrowserEasyPrivacy.gzip
 https://easylist.to/easylist/easyprivacy.txt
 Original bytes: 1530354
 Original SHA-256: a9a67fd6bd41e39520b1d8445be10cade446987823449686265675719a99327c
+
+HaGeZi Multi PRO mini, unmodified public Adblock domain list, GPL-3.0.
+Source: https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.mini.txt
+Homepage/source project: https://github.com/hagezi/dns-blocklists
+License: HaGeZi-LICENSE.txt
+Version: 2026.1224.0752.08; 124273 entries.
+Raw SHA-256: 298aafa4930fe0af02d780a977cf49054400f8a598f93db5d8286848953a474b
+Gzip SHA-256: b52ae842231a88b89fee4078b36872ea30cfdf0a02afd2720165c60f9ed72078

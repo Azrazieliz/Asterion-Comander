@@ -444,6 +444,19 @@ final class BrowserNetworkRules {
         // empty scope sets, a wildcard object and a per-host list each.
         private final Set<String> allHosts=new HashSet<>(),thirdHosts=new HashSet<>();
         private final Set<String> badAll=new HashSet<>(),badThird=new HashSet<>();
+        private final Set<String> supplemental=new HashSet<>();
+        private static final int MAX_SUPPLEMENTAL=200000;
+        int supplementalCount(){return supplemental.size();}
+        void acceptSupplemental(String line)throws java.io.IOException{
+            if(line.isEmpty()||line.startsWith("!")||line.equals("[Adblock Plus]"))return;
+            if(!line.startsWith("||")||!line.endsWith("^")||line.length()>257)
+                throw new java.io.IOException("Unexpected supplemental domain rule");
+            String raw=line.substring(2,line.length()-1);
+            if(!raw.equals(scopeHost(raw)))throw new java.io.IOException("Invalid supplemental domain");
+            if(supplemental.size()>=MAX_SUPPLEMENTAL&&!supplemental.contains(raw))
+                throw new java.io.IOException("Supplemental domain capacity exceeded");
+            supplemental.add(raw);
+        }
         private int count=0,targetIndexEntries=0;
         private boolean overflow;
         boolean overflowed(){return overflow;}
@@ -520,8 +533,10 @@ final class BrowserNetworkRules {
             for(Map.Entry<String,List<Rule>> entry:h.entrySet())
                 for(Rule r:entry.getValue())if(r.primaryHost.equals(entry.getKey()))total++;
             Set<String> all=new HashSet<>(allHosts),third=new HashSet<>(thirdHosts);
+            Set<String> extra=new HashSet<>(supplemental);
+            extra.removeAll(all);extra.removeAll(third);extra.removeAll(badAll);extra.removeAll(badThird);
             all.removeAll(badAll);third.removeAll(badThird);
-            return new Book(h,g,total+all.size()+third.size(),sites,all,third);
+            return new Book(h,g,total+all.size()+third.size()+extra.size(),sites,all,third,extra);
         }
         private Map<String,List<Rule>> withoutDisabled(Map<String,List<Rule>> source){
             Map<String,List<Rule>> result=new HashMap<>();
@@ -538,7 +553,7 @@ final class BrowserNetworkRules {
         private final int count;
         private final BrowserSiteBoundary sites;
         private final boolean threeGrams,fourGrams;
-        private final Set<String> allHosts,thirdHosts;
+        private final Set<String> allHosts,thirdHosts,supplementalHosts;
         // Document exceptions are evaluated for every resource of the same
         // page. Reuse the result in memory; no page URL is persisted here.
         private final Map<String,Integer> policyCache=Collections.synchronizedMap(
@@ -554,8 +569,9 @@ final class BrowserNetworkRules {
                 }
             });
         Book(Map<String,List<Rule>> h,Map<String,List<Rule>> g,int n,BrowserSiteBoundary sites,
-                Set<String> all,Set<String> third){
+                Set<String> all,Set<String> third,Set<String> supplemental){
             allHosts=Collections.unmodifiableSet(all);thirdHosts=Collections.unmodifiableSet(third);
+            supplementalHosts=Collections.unmodifiableSet(supplemental);
             hosts=copy(h);grams=copy(g);count=n;this.sites=sites;
             threeGrams=grams.keySet().stream().anyMatch(k->k.length()==3);
             fourGrams=grams.keySet().stream().anyMatch(k->k.length()==4);
@@ -629,9 +645,9 @@ final class BrowserNetworkRules {
             for(String possible:TYPES)if(!possible.equals("popup")&&r.applies(a,o,possible,false,assumed))return true;
             return false;
         }
-        private boolean hostBlock(String host,boolean third){
+        private boolean hostBlock(String host,boolean third,boolean navigation){
             for(String suffix=host;;){
-                if(allHosts.contains(suffix)||(third&&thirdHosts.contains(suffix)))return true;
+                if(allHosts.contains(suffix)||(third&&(thirdHosts.contains(suffix)||(!navigation&&supplementalHosts.contains(suffix)))))return true;
                 int dot=suffix.indexOf('.');
                 if(dot<0)return false;
                 suffix=suffix.substring(dot+1);
@@ -652,7 +668,7 @@ final class BrowserNetworkRules {
             boolean third=relationship==BrowserSiteBoundary.Party.THIRD;
             // Host-only matches are generic, not final decisions. Preserve all
             // document policies, exceptions and important-rule precedence.
-            boolean blocked=!popup&&!skipGenericBlocks&&(!navigation||third)&&hostBlock(a.host,third);
+            boolean blocked=!popup&&!skipGenericBlocks&&(!navigation||third)&&hostBlock(a.host,third,navigation);
             boolean excepted=false;
             for(Rule r:candidates){
                 if(r.documentPolicy!=0||(popup&&!r.types.contains("popup")))continue;

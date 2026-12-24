@@ -36,8 +36,10 @@ final class BrowserProtection {
     private static final String PREF="asterion_browser_filters_v1";
     private static final String[] SOURCES={
         "https://easylist.to/easylist/easylist.txt",
-        "https://easylist.to/easylist/easyprivacy.txt"};
-    private static final String[] CACHE={"easylist.txt","easyprivacy.txt"};
+        "https://easylist.to/easylist/easyprivacy.txt",
+        "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.mini.txt"};
+    private static final String[] LEGACY_CACHE={"easylist.txt","easyprivacy.txt"};
+    private static final String[] CACHE={"easylist.txt","easyprivacy.txt","hagezi-pro-mini.txt"};
     private static final int MAX_SOURCE=10*1024*1024;
     private static final int MIN_RULES=1200;
     // The pinned sources each contain over 47k simple host filters alone.
@@ -100,12 +102,12 @@ final class BrowserProtection {
     /** Matcher and its receipt must always refer to the same generation. */
     private static final class Rules {
         final Origin origin;
-        final long version,updated;
+        final long version,domainVersion,updated;
         final String digest;
         final BrowserNetworkRules.Book network;
         final BrowserCosmeticFilters.Book cosmetic;
-        Rules(Origin origin,long version,long updated,String digest,Builder input){
-            this.origin=origin;this.version=version;this.updated=updated;this.digest=digest;
+        Rules(Origin origin,long version,long domainVersion,long updated,String digest,Builder input){
+            this.origin=origin;this.version=version;this.domainVersion=domainVersion;this.updated=updated;this.digest=digest;
             network=input.network.build();cosmetic=input.cosmetics.build();
         }
     }
@@ -160,7 +162,7 @@ final class BrowserProtection {
         try{restored=BrowserOwnerSiteRules.decode(pref.getString(OWNER_RULES,""));readable=true;}
         catch(RuntimeException invalid){restored=BrowserOwnerSiteRules.empty();readable=false;}
         ownerRules=restored;ownerRulesReadable=readable;
-        active=new AtomicReference<>(new Rules(Origin.BASIC,0,0,"",new Builder(sites)));
+        active=new AtomicReference<>(new Rules(Origin.BASIC,0,0,0,"",new Builder(sites)));
         enabled=pref.getBoolean("enabled",true);
         if(assets==null){
             // Preserve the synchronous cache-only constructor used by the
@@ -196,7 +198,7 @@ final class BrowserProtection {
     boolean isUpdating(){return updating;}
     boolean subscriptionsLoaded(){return active.get().origin!=Origin.BASIC;}
     boolean usingBundle(){return active.get().origin==Origin.BUNDLE;}
-    boolean limited(){return !subscriptionsLoaded()||!sites.isLoaded();}
+    boolean limited(){return !subscriptionsLoaded()||!sites.isLoaded()||active.get().domainVersion==0;}
     int domainRules(){return active.get().network.count()+SEED.size();}
     int subscriptionRules(){return active.get().network.count();}
     long lastUpdated(){return active.get().updated;}
@@ -204,6 +206,7 @@ final class BrowserProtection {
     String sourceDigest(){return active.get().digest;}
     String updateError(){
         if(preparing())return "";
+        if(active.get().domainVersion==0&&subscriptionsLoaded())return "Extended domain protection is not loaded. Update the lists.";
         if(!sites.isLoaded())return "Some filters can’t tell which site a request comes from.";
         return pref.getString("update_error","").isEmpty()?"":"The last update didn’t finish. Tap Update to try again.";
     }
@@ -325,7 +328,10 @@ final class BrowserProtection {
         if(!blocks(req.getUrl().toString(),rulePage,tabPage,type,false))return null;
         return new WebResourceResponse("text/plain","UTF-8",403,
             "Blocked by Asterion Browser",
-            Collections.singletonMap("Cache-Control","no-store"),
+            // Do not return an apparently successful opaque cross-origin
+            // resource to a no-cors fetch. Chromium enforces the response
+            // boundary while the intercepted request never reaches its server.
+            Map.of("Cache-Control","no-store","Cross-Origin-Resource-Policy","same-origin"),
             new ByteArrayInputStream(new byte[0]));
     }
     /** Hide visual ad containers using the same verified filter subscriptions.
@@ -441,11 +447,11 @@ final class BrowserProtection {
      * are checked for the right subscription, a usable count in EACH, and
      * version rollback before the existing atomic cache transaction. */
     private Rules readPair(File[] files,BrowserFilterBundle.Source assets,Origin origin,
-                           long floor,boolean requireHeaders)throws IOException{
+                           long floor,long domainFloor,boolean requireHeaders)throws IOException{
         Builder builder=new Builder(sites);
         MessageDigest hash=BrowserFilterBundle.sha();
         long oldest=Long.MAX_VALUE;
-        for(int i=0;i<CACHE.length;i++){
+        for(int i=0;i<2;i++){
             int previous=builder.parsed,number=0;
             long version=0;
             boolean title=false,header=false;
@@ -475,11 +481,37 @@ final class BrowserProtection {
                 throw new IOException("Incomplete filter list");
             oldest=Math.min(oldest,version);
         }
+        long domainVersion=0;
+        if(files==null||files.length==3){
+            boolean title=false,header=false;
+            int number=0,declared=0;
+            try(InputStream source=files==null?BrowserFilterBundle.open(assets,2):new FileInputStream(files[2]);
+                BufferedReader reader=new BufferedReader(new InputStreamReader(
+                    new DigestInputStream(source,hash),StandardCharsets.UTF_8.newDecoder()))){
+                for(String line;(line=reader.readLine())!=null;){
+                    if(++number==1)header=line.equals("[Adblock Plus]");
+                    if(number<=32){
+                        if(line.startsWith("! Title: HaGeZi's Multi PRO mini"))title=true;
+                        if(line.startsWith("! Version: ")){
+                            String v=line.substring(11).trim();
+                            if(!v.matches("[0-9]{4}\\.[0-9]{4}\\.[0-9]{4}\\.[0-9]{2}"))
+                                throw new IOException("Malformed domain list version");
+                            domainVersion=Long.parseLong(v.substring(0,14).replace(".",""));
+                        }
+                        if(line.startsWith("! Number of entries: "))declared=Integer.parseInt(line.substring(21).trim());
+                    }
+                    builder.network.acceptSupplemental(line.trim());
+                }
+            }
+            if(!header||!title||domainVersion==0||domainVersion<domainFloor||
+                declared!=builder.network.supplementalCount()||declared<100000)
+                throw new IOException("Incomplete extended domain list");
+        }
         String digest=BrowserFilterBundle.hex(hash.digest());
         long date=origin==Origin.DOWNLOADED?System.currentTimeMillis():
             origin==Origin.RECOVERED?files[0].getParentFile().lastModified():
             origin==Origin.CACHE&&digest.equals(pref.getString("lists_sha256",""))?pref.getLong("updated_ms",0):0;
-        Rules rules=new Rules(origin,oldest,date,digest,builder);
+        Rules rules=new Rules(origin,oldest,domainVersion,date,digest,builder);
         if(rules.network.count()<(requireHeaders?2*MIN_SUBSCRIPTION:MIN_RULES))
             throw new IOException("Too few usable filters");
         return rules;
@@ -504,18 +536,31 @@ final class BrowserProtection {
         }
         if(pair!=null){
             try{
-                active.set(readPair(pair,null,origin,assets==null?0:BrowserFilterBundle.VERSION,assets!=null));
+                active.set(readPair(pair,null,origin,assets==null?0:BrowserFilterBundle.VERSION,assets==null?0:BrowserFilterBundle.DOMAIN_VERSION,assets!=null));
                 return;
             }catch(IOException|RuntimeException invalid){/* A newer bundle may be available. */}
         }
         if(assets!=null){
             try{
-                active.set(readPair(null,assets,Origin.BUNDLE,BrowserFilterBundle.VERSION,true));
+                active.set(readPair(null,assets,Origin.BUNDLE,BrowserFilterBundle.VERSION,BrowserFilterBundle.DOMAIN_VERSION,true));
                 return;
             }catch(IOException|RuntimeException damaged){/* Retain a verified older pair when possible. */}
             if(pair!=null)try{
-                active.set(readPair(pair,null,Origin.RECOVERED,0,true));
-            }catch(IOException|RuntimeException invalid){/* Basic protection remains; do not claim readiness. */}
+                active.set(readPair(pair,null,Origin.RECOVERED,0,0,true));
+                return;
+            }catch(IOException|RuntimeException invalid){/* Try the verified legacy pair only. */}
+        }
+        // Old installations retain their verified pair only if the new
+        // three-source bundle/cache cannot load. Status explicitly stays limited.
+        try{
+            File[] legacy=BrowserFilterCacheStore.recoverVerifiedFiles(folder,LEGACY_CACHE,MAX_SOURCE);
+            active.set(readPair(legacy,null,Origin.RECOVERED,0,0,true));
+        }catch(IOException|RuntimeException invalid){
+            if(assets==null)try{
+                File[] legacy=BrowserFilterCacheStore.activeFiles(folder,LEGACY_CACHE,MAX_SOURCE);
+                active.set(readPair(legacy,null,Origin.CACHE,0,0,false));
+            }catch(IOException|RuntimeException unavailable){/* Basic protection. */}
+
         }
     }
     void refresh(boolean force,Listener callback){
@@ -539,7 +584,7 @@ final class BrowserProtection {
                 Rules current=active.get();
                 long age=System.currentTimeMillis()-current.updated;
                 if(!force&&(current.origin==Origin.CACHE||current.origin==Origin.DOWNLOADED)&&
-                   current.updated>0&&age>=0&&age<REFRESH_MS){
+                   current.domainVersion>0&&current.updated>0&&age>=0&&age<REFRESH_MS){
                     reason="Lists already current";
                     return;
                 }
@@ -570,7 +615,7 @@ final class BrowserProtection {
                         if(length<30000||(expected>=0&&length!=expected))throw new IOException("Incomplete filter download");
                     }finally{http.disconnect();}
                 }
-                Rules verified=readPair(staging,null,Origin.DOWNLOADED,active.get().version,true);
+                Rules verified=readPair(staging,null,Origin.DOWNLOADED,active.get().version,Math.max(BrowserFilterBundle.DOMAIN_VERSION,active.get().domainVersion),true);
                 // Publish one atomic generation pointer only after both
                 // complete lists have been downloaded and parsed. A failed
                 // refresh leaves the previous pair active across app restarts.

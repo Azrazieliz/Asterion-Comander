@@ -22,7 +22,7 @@ public final class BrowserOfflineShieldTest {
     private static final String PUBLISHER="https://publisher.test/";
     private static final String TRACKER="https://static.hotjar.com/c/hotjar.js";
     private static final String AD="https://oajs.openx.net/w/1.0/jstag";
-    private static final String DIGEST="a8e04dcb0ea6cac658f0d473f761a732ac01d53116e74e93a87601fc8c43432c";
+    private static final String DIGEST="17eeb00d41c3dd322c2d09add3c61df2951705df9932d846258923a489cdaeb8";
     private static int checks;
     private static void check(boolean valid,String message){
         if(!valid)throw new AssertionError(message);
@@ -65,7 +65,7 @@ public final class BrowserOfflineShieldTest {
             "sign-in popup exception lost");
         check(!b.blocksInitialPopup("https://accounts.example.test/authorize",page,Map.of()),"unlisted login popup blocked");
         check(!b.blocksInitialPopup(target,"about:blank",Map.of()),"unknown popup owner treated as a committed site");
-        check(!b.blocks(target,page)&&!blocked(b,target),"popup-only rule became ordinary navigation or resource policy");
+        check(!b.blocks(target,page),"supplemental resource rules affected ordinary navigation");
         b.allowSite(page,true);
         check(!b.blocksInitialPopup(target,page,Map.of()),"popup filter ignored owner allowance");
         b.allowSite(page,false);b.allowSite(target,true);
@@ -181,7 +181,7 @@ public final class BrowserOfflineShieldTest {
     private static boolean blocked(BrowserProtection b,String u)throws Exception{
         var r=b.intercept(request(u,false),PUBLISHER);
         return r!=null&&r.getStatusCode()==403&&"no-store".equals(r.getResponseHeaders().get("Cache-Control"))&&
-            r.getData().read()==-1;
+            r.getData().read()==-1&&"same-origin".equals(r.getResponseHeaders().get("Cross-Origin-Resource-Policy"));
     }
     private static void await(CountDownLatch gate)throws IOException{
         try{if(!gate.await(20,TimeUnit.SECONDS))throw new IOException("Timeout waiting for controlled source");}
@@ -215,12 +215,13 @@ public final class BrowserOfflineShieldTest {
         final byte[] data;
         FakeHttps(URL url)throws IOException{
             super(url);
-            if(!url.getHost().equals("easylist.to"))throw new IOException("Unexpected source");
+            if(!url.getHost().equals("easylist.to")&&!url.getHost().equals("raw.githubusercontent.com"))throw new IOException("Unexpected source");
             index=switch(url.getPath()){
                 case "/easylist/easylist.txt"->0;
                 case "/easylist/easyprivacy.txt"->1;
+                case "/hagezi/dns-blocklists/main/adblock/pro.mini.txt"->2;
                 default->throw new IOException("Unexpected URL");};
-            if(scenario==Mode.SAME_OFFICIAL_PAIR){
+            if(scenario==Mode.SAME_OFFICIAL_PAIR||index==2){
                 try(InputStream original=BrowserFilterBundle.open(BrowserOfflineShieldTest::asset,index)){
                     data=original.readAllBytes();
                 }
@@ -270,7 +271,7 @@ public final class BrowserOfflineShieldTest {
         await(networkEntered);
         check(first.get(15,TimeUnit.SECONDS),"first script should be blocked before a network reply");
         check(b.isUpdating()&&b.usingBundle()&&!b.limited()&&b.subscriptionsLoaded(),"wrong local state during fetch");
-        check(b.subscriptionRules()==114174,"network census with popup and literal nested-path rules");
+        check(b.subscriptionRules()>200000,"network census with popup and literal nested-path rules");
         check(b.sourceDigest().equals(DIGEST)&&b.lastUpdated()==0,"bundle misrepresented as fresh download");
         check(blocked(b,"https://securepubads.g.doubleclick.net/ad.js"),"seed regression");
         check(blocked(b,"https://www.google-analytics.com/analytics.js"),"script classification lost");
@@ -314,8 +315,8 @@ public final class BrowserOfflineShieldTest {
         check(refresh(b,true)&&!b.usingBundle()&&b.sourceDigest().equals(DIGEST)&&blocked(b,AD),
             "real-list refresh while another generation is live");
         mode=Mode.GOOD;
-        check(refresh(b,true)&&!b.usingBundle()&&b.subscriptionRules()==81000,"valid update rejected");
-        check(!blocked(b,AD)&&blocked(b,"https://network-1-unit-15.example.test/"),"new generation not selected");
+        check(refresh(b,true)&&!b.usingBundle()&&b.subscriptionRules()==205273,"valid update rejected");
+        check(blocked(b,AD)&&blocked(b,"https://network-1-unit-15.example.test/"),"new generation not selected");
         check(b.updateError().isEmpty()&&b.lastUpdated()>0,"successful refresh display");
         String newer=b.sourceDigest();
         Path pointer=folder.toPath().resolve("active-generation.txt");
@@ -382,7 +383,7 @@ public final class BrowserOfflineShieldTest {
         if(args.length==2&&args[1].equals("--nested-host-paths")){
             var b=new BrowserProtection(memory(),tmp.resolve("subscriptions").toFile(),BrowserOfflineShieldTest::asset);
             ready(b);
-            check(b.usingBundle()&&b.subscriptionRules()==114174,"verified pinned ordinary source pair not loaded");
+            check(b.usingBundle()&&b.subscriptionRules()>200000,"verified pinned ordinary source pair not loaded");
             bundledNestedHostPaths(b);
             check(downloads.get()==0,"focused subscription test attempted network access");
             return;

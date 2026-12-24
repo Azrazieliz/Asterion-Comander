@@ -32,13 +32,13 @@ final class BrowserFilterCacheStore {
     private static final String POINTER = "active-generation.txt";
     private static final String PREFIX = "generation-";
     private static final String STAGE = "filter-stage-";
-    private static final String[] EXPECTED = {"easylist.txt", "easyprivacy.txt"};
+    private static final String[] EXPECTED = {"easylist.txt", "easyprivacy.txt", "hagezi-pro-mini.txt"};
     private BrowserFilterCacheStore() {}
 
     private static void validateNames(String[] names) throws IOException {
-        if (names == null || names.length != EXPECTED.length)
+        if (names == null || (names.length != 2 && names.length != EXPECTED.length))
             throw new IOException("Browser subscription pair required");
-        for (int i = 0; i < EXPECTED.length; i++)
+        for (int i = 0; i < names.length; i++)
             if (!EXPECTED[i].equals(names[i]))
                 throw new IOException("Unknown browser subscription file");
     }

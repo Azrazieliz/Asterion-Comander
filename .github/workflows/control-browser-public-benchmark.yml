@@ -1,0 +1,67 @@
+name: Control Browser Turtlecute public benchmark
+on:
+  push:
+    branches: [dot/control-native-ai-20261219]
+    paths:
+      - 'android/app/src/main/java/com/asterion/control/Browser*.java'
+      - 'android/app/src/browserData/assets/browser/**'
+      - '.github/workflows/control-browser-public-benchmark.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  turtlecute:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.6.0'
+      - name: Enable emulator KVM access
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Compile isolated Android debug and instrumentation APKs
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          if [ ! -f "$SDK/platforms/android-37.2/android.jar" ]; then
+            "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --channel=0 'platforms;android-37.2' </dev/null
+          fi
+          test -s "$SDK/platforms/android-37.2/android.jar"
+          cd android
+          gradle --no-daemon --console=plain -PcontrolPublicBrowserBenchmark=true :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Measure real Control browser on Turtlecute with shield off and on
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            bash scripts/run_control_browser_benchmark.sh
+            python - <<'PY'
+            import json
+            from pathlib import Path
+            d=json.loads(Path('evidence/browser-public-benchmark/control-browser-turtlecute.json').read_text())
+            assert d['status']=='both_runs_measured' and d['full_subscriptions_active'], d['status']
+            m=d['shield_on']['site']['metrics']
+            print(f"Actual Turtlecute result: {100*m['blocked']/m['total']:.2f}%")
+            assert m['blocked']*100>=90*m['total'], m
+            PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: control-browser-turtlecute-evidence
+          path: evidence/browser-public-benchmark/
+          if-no-files-found: warn
+          retention-days: 14

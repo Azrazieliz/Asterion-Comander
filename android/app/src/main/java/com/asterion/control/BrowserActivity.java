@@ -3251,7 +3251,7 @@ public final class BrowserActivity extends Activity {
             if(!loading&&protection.isUpdating())
                 page.add(page.body,page.text("Checking for updates…",13,DesignSystem.PURPLE,true));
             page.gap(10);page.add(page.body,page.text("Shields protects this browser, not other apps. Some ads can still appear, including ads built into videos.",12,DesignSystem.MUTED,false));
-            page.row("info","About these filters","EasyList and EasyPrivacy",()->
+            page.row("info","About these filters","EasyList, EasyPrivacy and HaGeZi",()->
                 new AlertDialog.Builder(this).setTitle("Filter credits")
                     .setMessage(BrowserFilterBundle.CREDIT).setPositiveButton("Close",null).show());
         };
