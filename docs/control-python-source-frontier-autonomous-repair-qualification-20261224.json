@@ -1,0 +1,2392 @@
+{
+  "schema": "asterion.control.python-repository-intelligence-assessment/1",
+  "originalObjective": "When credit is 0 and approved is true and active is true, reservation_allowed must return true. When credit is less than 0, reservation_allowed must return false. When approved is false, reservation_allowed must return false. When active is false, reservation_allowed must return false. When credit is greater than 0 and approved is true and active is true, reservation_allowed must return true.",
+  "actualSourceFileCount": 14,
+  "authenticAsterionSourceUnits": [
+    "asterion_remote/context_requirements.py",
+    "asterion_remote/native_phone_rpc.py"
+  ],
+  "originalSourceIdentity": {
+    "orderflow/__init__.py": "975de0b30eb5f16ee6182bd7b68ea0ce8e1dd153bc1ece30e07546dd8cc980fb",
+    "orderflow/rules/__init__.py": "01dcb1f0476bc8aaeed91f2c3895a783e0234dca81755f48ff158044451431cb",
+    "orderflow/rules/eligibility.py": "9ec827c57d7a6d578c947f31e99f06d637e6c0b6912b02b53ca598165463a18f",
+    "orderflow/rules/delivery.py": "d5f55cf2d6ba5e9cc92c708339861878c90d75a094087639d699a2d9d6d16c7e",
+    "orderflow/rules/billing.py": "76509e22b725b32a41a029fb4724fb4b1905805a810c3e6c389ea91a8446357d",
+    "orderflow/rules/recovery.py": "d245bf2545aa504bfb59982b47a807b0a804e2f5767d4d1e49d1820e073bddf0",
+    "orderflow/rules/inventory.py": "131279b80d7952d807affa6257f878e05f7d2ca9f2c76579b6baca031b619f0c",
+    "orderflow/rules/priority.py": "152f7f21f888c508bdc9eb5e4a89fc193685f0e224a9fe16961387bf8b3a94c8",
+    "orderflow/app.py": "f7b60bb25b26ce7e32cf3385f2d219c5ee9c5f0e3811efb827717f61ea3a30cd",
+    "orderflow/customer.py": "8b507afa3ab714359d165e0a299b61ca03b592336225e05f1879b6a6489bb111",
+    "orderflow/queue.py": "3dca4d8992326fc009a1cdea958b2ab57040f5a4f810e9de2900d8d5cd9b2a50",
+    "orderflow/report.py": "78195fb34914b8245e20e6bdc11af788ab918b45669a5895438ad0cd39383032",
+    "asterion_remote/context_requirements.py": "98f3da8a4366501f9e59679466c1f15b088e03de4133e88115e46b77dcbdfb0b",
+    "asterion_remote/native_phone_rpc.py": "d0d412c3711137770cc29a4b2e1353c09adb2e6322d9807bd1ed0e55a6349b26"
+  },
+  "ownerSuppliedEntryPoints": false,
+  "actualSelectedSource": "orderflow/rules/eligibility.py",
+  "actualCandidate": {
+    "afterSha256": "8b3005230d0792c9cd8ca39f90f6103736ae0d2b9aaef8fd7902f8cd09fae7d4",
+    "beforeSha256": "9ec827c57d7a6d578c947f31e99f06d637e6c0b6912b02b53ca598165463a18f",
+    "entry": "reservation_allowed",
+    "generalPythonEngineeringQualified": false,
+    "language": "python",
+    "minimalSourceActualRelinkedProgramDigest": "005e5079d3a2278d6127bdd2536618153ebe3a28937991d1d97e24c0f5b4a318",
+    "minimalSourceIdentityRelocations": 0,
+    "minimalSourceIndependentNativeReparseExactProgram": true,
+    "minimalSourceRelinkAlphaEquivalent": true,
+    "minimalSourceRelinkExactProgramDigest": true,
+    "minimalSourceTokenEdits": true,
+    "nativeAuthoredSource": true,
+    "patch": {
+      "after": ">=",
+      "before": ">",
+      "endByte": 95,
+      "startByte": 94
+    },
+    "programDigest": "005e5079d3a2278d6127bdd2536618153ebe3a28937991d1d97e24c0f5b4a318",
+    "publicationAuthorized": false,
+    "replacementSource": "def reservation_allowed(credit: int, approved: bool, active: bool) -> bool:\n    return credit >= 0 and approved and active\n",
+    "sourceConstruction": {
+      "genericRuntimePrelude": "not required",
+      "targetCorrectionTemplateSupplied": false,
+      "targetSpecificExpressions": "native typed scalar edit reconstructed at exact original Python source token sites"
+    },
+    "sourcePath": "orderflow/rules/eligibility.py",
+    "state": "source-proposed",
+    "tokenPatches": [
+      {
+        "after": ">=",
+        "before": ">",
+        "endByte": 95,
+        "semanticFieldPath": "/body/bindings/0/value/body/body/condition/operator",
+        "startByte": 94
+      }
+    ],
+    "written": false
+  },
+  "nativeSelectedSourceEdit": {
+    "after": "ge",
+    "before": "gt",
+    "field": "operator",
+    "path": "/body/bindings/0/value/body/body/condition",
+    "sourceNodeOperation": "exact-python-source-token-reparse",
+    "sourceProgramDerived": true,
+    "sourceTokenWitness": {
+      "after": ">=",
+      "before": ">",
+      "candidateNativeProgramDigest": "005e5079d3a2278d6127bdd2536618153ebe3a28937991d1d97e24c0f5b4a318",
+      "endByte": 95,
+      "sourcePath": "orderflow/rules/eligibility.py",
+      "sourceReparsedWithoutExecution": true,
+      "startByte": 94
+    }
+  },
+  "actualRejectedCandidates": 0,
+  "nativeProspectiveCaseCount": 44,
+  "nativeAutonomousContinuationTransitions": 20,
+  "actualNativeState": "objective-derived-isolated-repair-proposed",
+  "actualEntryDiscovery": {
+    "admittedTypedEntries": 12,
+    "ambiguousSourceSpans": [],
+    "compactDeclarationDiscovery": true,
+    "evaluatedEntryCandidates": [
+      {
+        "contracts": [
+          {
+            "contract": {
+              "conditions": [
+                {
+                  "operator": "eq",
+                  "path": [
+                    "credit"
+                  ],
+                  "sourceSpan": [
+                    5,
+                    16
+                  ],
+                  "value": 0
+                },
+                {
+                  "operator": "eq",
+                  "path": [
+                    "approved"
+                  ],
+                  "sourceSpan": [
+                    21,
+                    37
+                  ],
+                  "value": true
+                },
+                {
+                  "operator": "eq",
+                  "path": [
+                    "active"
+                  ],
+                  "sourceSpan": [
+                    42,
+                    56
+                  ],
+                  "value": true
+                }
+              ],
+              "entry": {
+                "discoveredSourceRoleTokens": [
+                  "allowed",
+                  "eligibility",
+                  "orderflow",
+                  "py",
+                  "reservation",
+                  "rules"
+                ],
+                "language": "python",
+                "module": "orderflow.rules.eligibility",
+                "moduleIdentityEvidence": "canonical repository-relative Python path",
+                "path": "orderflow/rules/eligibility.py",
+                "symbol": "reservation_allowed"
+              },
+              "expectedOutput": true,
+              "expectedOutputOrigin": "explicit original objective consequent",
+              "independentlyAuthoredTestCases": false,
+              "originalRequirement": "When credit is 0 and approved is true and active is true, reservation_allowed must return true",
+              "sourceObjectiveSha256": "b5e67489b50739887dd7a53c4e4af27fa7cb4ca32c6dc680aeee8cfa61ad6f2e",
+              "sourceSpan": [
+                0,
+                94
+              ]
+            },
+            "id": "04d0bd37dc4296ca2a1edc2de5c46a5b140db839bcf98adcd408ce88e1f0463a"
+          },
+          {
+            "contract": {
+              "conditions": [
+                {
+                  "operator": "lt",
+                  "path": [
+                    "credit"
+                  ],
+                  "sourceSpan": [
+                    101,
+                    122
+                  ],
+                  "value": 0
+                }
+              ],
+              "entry": {
+                "discoveredSourceRoleTokens": [
+                  "allowed",
+                  "eligibility",
+                  "orderflow",
+                  "py",
+                  "reservation",
+                  "rules"
+                ],
+                "language": "python",
+                "module": "orderflow.rules.eligibility",
+                "moduleIdentityEvidence": "canonical repository-relative Python path",
+                "path": "orderflow/rules/eligibility.py",
+                "symbol": "reservation_allowed"
+              },
+              "expectedOutput": false,
+              "expectedOutputOrigin": "explicit original objective consequent",
+              "independentlyAuthoredTestCases": false,
+              "originalRequirement": "When credit is less than 0, reservation_allowed must return false",
+              "sourceObjectiveSha256": "b5e67489b50739887dd7a53c4e4af27fa7cb4ca32c6dc680aeee8cfa61ad6f2e",
+              "sourceSpan": [
+                96,
+                161
+              ]
+            },
+            "id": "534499be24465bb9e1ed2763b415082f76830e2371a03b6ac4bc42c6eb9e8829"
+          },
+          {
+            "contract": {
+              "conditions": [
+                {
+                  "operator": "eq",
+                  "path": [
+                    "approved"
+                  ],
+                  "sourceSpan": [
+                    168,
+                    185
+                  ],
+                  "value": false
+                }
+              ],
+              "entry": {
+                "discoveredSourceRoleTokens": [
+                  "allowed",
+                  "eligibility",
+                  "orderflow",
+                  "py",
+                  "reservation",
+                  "rules"
+                ],
+                "language": "python",
+                "module": "orderflow.rules.eligibility",
+                "moduleIdentityEvidence": "canonical repository-relative Python path",
+                "path": "orderflow/rules/eligibility.py",
+                "symbol": "reservation_allowed"
+              },
+              "expectedOutput": false,
+              "expectedOutputOrigin": "explicit original objective consequent",
+              "independentlyAuthoredTestCases": false,
+              "originalRequirement": "When approved is false, reservation_allowed must return false",
+              "sourceObjectiveSha256": "b5e67489b50739887dd7a53c4e4af27fa7cb4ca32c6dc680aeee8cfa61ad6f2e",
+              "sourceSpan": [
+                163,
+                224
+              ]
+            },
+            "id": "77cb0a944beebe32a61d025bfbbe960b1485a96700e9c99404f1b84499ff9efb"
+          },
+          {
+            "contract": {
+              "conditions": [
+                {
+                  "operator": "eq",
+                  "path": [
+                    "active"
+                  ],
+                  "sourceSpan": [
+                    231,
+                    246
+                  ],
+                  "value": false
+                }
+              ],
+              "entry": {
+                "discoveredSourceRoleTokens": [
+                  "allowed",
+                  "eligibility",
+                  "orderflow",
+                  "py",
+                  "reservation",
+                  "rules"
+                ],
+                "language": "python",
+                "module": "orderflow.rules.eligibility",
+                "moduleIdentityEvidence": "canonical repository-relative Python path",
+                "path": "orderflow/rules/eligibility.py",
+                "symbol": "reservation_allowed"
+              },
+              "expectedOutput": false,
+              "expectedOutputOrigin": "explicit original objective consequent",
+              "independentlyAuthoredTestCases": false,
+              "originalRequirement": "When active is false, reservation_allowed must return false",
+              "sourceObjectiveSha256": "b5e67489b50739887dd7a53c4e4af27fa7cb4ca32c6dc680aeee8cfa61ad6f2e",
+              "sourceSpan": [
+                226,
+                285
+              ]
+            },
+            "id": "0b9b9b2d8ad08e967bb7b0b9ae6867d1c69b84c818fbe098e9f313a429628ea7"
+          },
+          {
+            "contract": {
+              "conditions": [
+                {
+                  "operator": "gt",
+                  "path": [
+                    "credit"
+                  ],
+                  "sourceSpan": [
+                    292,
+                    316
+                  ],
+                  "value": 0
+                },
+                {
+                  "operator": "eq",
+                  "path": [
+                    "approved"
+                  ],
+                  "sourceSpan": [
+                    321,
+                    337
+                  ],
+                  "value": true
+                },
+                {
+                  "operator": "eq",
+                  "path": [
+                    "active"
+                  ],
+                  "sourceSpan": [
+                    342,
+                    356
+                  ],
+                  "value": true
+                }
+              ],
+              "entry": {
+                "discoveredSourceRoleTokens": [
+                  "allowed",
+                  "eligibility",
+                  "orderflow",
+                  "py",
+                  "reservation",
+                  "rules"
+                ],
+                "language": "python",
+                "module": "orderflow.rules.eligibility",
+                "moduleIdentityEvidence": "canonical repository-relative Python path",
+                "path": "orderflow/rules/eligibility.py",
+                "symbol": "reservation_allowed"
+              },
+              "expectedOutput": true,
+              "expectedOutputOrigin": "explicit original objective consequent",
+              "independentlyAuthoredTestCases": false,
+              "originalRequirement": "When credit is greater than 0 and approved is true and active is true, reservation_allowed must return true",
+              "sourceObjectiveSha256": "b5e67489b50739887dd7a53c4e4af27fa7cb4ca32c6dc680aeee8cfa61ad6f2e",
+              "sourceSpan": [
+                287,
+                394
+              ]
+            },
+            "id": "3e7c3ba6a054a85e0441b2fec530df60b5781c37ffff8c368d3ba05490c0b394"
+          }
+        ],
+        "declarationTypeQualification": "native-value-signature",
+        "declarationTypedScopeRejected": 0,
+        "declaredValueSignature": {
+          "annotationAuthority": "original source declaration, not runtime type enforcement or a proof of behavior",
+          "inputProjection": {
+            "schema": "asterion.control.source-input-projection/1",
+            "shape": {
+              "additional": false,
+              "fields": {
+                "active": {
+                  "kind": "boolean"
+                },
+                "approved": {
+                  "kind": "boolean"
+                },
+                "credit": {
+                  "kind": "integer"
+                }
+              },
+              "kind": "record"
+            },
+            "sourceLanguage": "python"
+          },
+          "parameters": [
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 32,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 35,
+                "end_lineno": 1,
+                "id": "int",
+                "lineno": 1
+              },
+              "name": "credit",
+              "shape": {
+                "kind": "integer"
+              }
+            },
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 47,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 51,
+                "end_lineno": 1,
+                "id": "bool",
+                "lineno": 1
+              },
+              "name": "approved",
+              "shape": {
+                "kind": "boolean"
+              }
+            },
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 61,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 65,
+                "end_lineno": 1,
+                "id": "bool",
+                "lineno": 1
+              },
+              "name": "active",
+              "shape": {
+                "kind": "boolean"
+              }
+            }
+          ],
+          "returnProjection": {
+            "annotation": {
+              "_type": "Name",
+              "col_offset": 70,
+              "ctx": {
+                "_type": "Load"
+              },
+              "end_col_offset": 74,
+              "end_lineno": 1,
+              "id": "bool",
+              "lineno": 1
+            },
+            "shape": {
+              "kind": "boolean"
+            }
+          },
+          "schema": "asterion.control.python-declared-value-signature/1"
+        },
+        "entry": {
+          "discoveredSourceRoleTokens": [
+            "allowed",
+            "eligibility",
+            "orderflow",
+            "py",
+            "reservation",
+            "rules"
+          ],
+          "language": "python",
+          "module": "orderflow.rules.eligibility",
+          "moduleIdentityEvidence": "canonical repository-relative Python path",
+          "path": "orderflow/rules/eligibility.py",
+          "symbol": "reservation_allowed"
+        },
+        "originalSourceOrder": 8,
+        "originalSourceSha256": "9ec827c57d7a6d578c947f31e99f06d637e6c0b6912b02b53ca598165463a18f",
+        "roleUpperBounds": [
+          {
+            "score": [
+              1000001,
+              0
+            ],
+            "sourceSpan": [
+              0,
+              94
+            ]
+          },
+          {
+            "score": [
+              1000001,
+              0
+            ],
+            "sourceSpan": [
+              96,
+              161
+            ]
+          },
+          {
+            "score": [
+              1000001,
+              0
+            ],
+            "sourceSpan": [
+              163,
+              224
+            ]
+          },
+          {
+            "score": [
+              1000001,
+              0
+            ],
+            "sourceSpan": [
+              226,
+              285
+            ]
+          },
+          {
+            "score": [
+              1000001,
+              0
+            ],
+            "sourceSpan": [
+              287,
+              394
+            ]
+          }
+        ],
+        "sourceClosureDigest": "cdd52e1361a2aceef492a71b145a0a8583e4e3b315d50cc45b29aa349be1bafd",
+        "sourceDeclaration": "orderflow/rules/eligibility.py:0:reservation_allowed",
+        "sourceSpan": [
+          0,
+          121
+        ],
+        "status": "source-role-candidate"
+      },
+      {
+        "declarationTypeQualification": "native-value-signature",
+        "declarationTypedScopeRejected": 0,
+        "declaredValueSignature": {
+          "annotationAuthority": "original source declaration, not runtime type enforcement or a proof of behavior",
+          "inputProjection": {
+            "schema": "asterion.control.source-input-projection/1",
+            "shape": {
+              "additional": false,
+              "fields": {
+                "height": {
+                  "kind": "integer"
+                },
+                "left": {
+                  "kind": "integer"
+                },
+                "top": {
+                  "kind": "integer"
+                },
+                "width": {
+                  "kind": "integer"
+                }
+              },
+              "kind": "record"
+            },
+            "sourceLanguage": "python"
+          },
+          "parameters": [
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 29,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 32,
+                "end_lineno": 139,
+                "id": "int",
+                "lineno": 139
+              },
+              "name": "left",
+              "shape": {
+                "kind": "integer"
+              }
+            },
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 39,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 42,
+                "end_lineno": 139,
+                "id": "int",
+                "lineno": 139
+              },
+              "name": "top",
+              "shape": {
+                "kind": "integer"
+              }
+            },
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 51,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 54,
+                "end_lineno": 139,
+                "id": "int",
+                "lineno": 139
+              },
+              "name": "width",
+              "shape": {
+                "kind": "integer"
+              }
+            },
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 64,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 67,
+                "end_lineno": 139,
+                "id": "int",
+                "lineno": 139
+              },
+              "name": "height",
+              "shape": {
+                "kind": "integer"
+              }
+            }
+          ],
+          "returnProjection": {
+            "annotation": {
+              "_type": "Name",
+              "col_offset": 72,
+              "ctx": {
+                "_type": "Load"
+              },
+              "end_col_offset": 75,
+              "end_lineno": 139,
+              "id": "str",
+              "lineno": 139
+            },
+            "shape": {
+              "kind": "string"
+            }
+          },
+          "schema": "asterion.control.python-declared-value-signature/1"
+        },
+        "entry": {
+          "discoveredSourceRoleTokens": [
+            "asterion",
+            "detail",
+            "native",
+            "path",
+            "phone",
+            "py",
+            "remote",
+            "rpc",
+            "screen"
+          ],
+          "language": "python",
+          "module": "asterion_remote.native_phone_rpc",
+          "moduleIdentityEvidence": "canonical repository-relative Python path",
+          "path": "asterion_remote/native_phone_rpc.py",
+          "symbol": "screen_detail_path"
+        },
+        "originalSourceOrder": 0,
+        "originalSourceSha256": "d0d412c3711137770cc29a4b2e1353c09adb2e6322d9807bd1ed0e55a6349b26",
+        "roleUpperBounds": [],
+        "sourceDeclaration": "asterion_remote/native_phone_rpc.py:7125:screen_detail_path",
+        "sourceSpan": [
+          7125,
+          7538
+        ],
+        "status": "no-explicit-source-role-scope"
+      },
+      {
+        "declarationTypeQualification": "native-value-signature",
+        "declarationTypedScopeRejected": 0,
+        "declaredValueSignature": {
+          "annotationAuthority": "original source declaration, not runtime type enforcement or a proof of behavior",
+          "inputProjection": {
+            "schema": "asterion.control.source-input-projection/1",
+            "shape": {
+              "additional": false,
+              "fields": {
+                "active": {
+                  "kind": "boolean"
+                },
+                "approved": {
+                  "kind": "boolean"
+                },
+                "available": {
+                  "kind": "integer"
+                },
+                "credit": {
+                  "kind": "integer"
+                },
+                "destination": {
+                  "kind": "string"
+                },
+                "packed": {
+                  "kind": "boolean"
+                },
+                "quantity": {
+                  "kind": "integer"
+                }
+              },
+              "kind": "record"
+            },
+            "sourceLanguage": "python"
+          },
+          "parameters": [
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 24,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 27,
+                "end_lineno": 5,
+                "id": "int",
+                "lineno": 5
+              },
+              "name": "credit",
+              "shape": {
+                "kind": "integer"
+              }
+            },
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 39,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 43,
+                "end_lineno": 5,
+                "id": "bool",
+                "lineno": 5
+              },
+              "name": "approved",
+              "shape": {
+                "kind": "boolean"
+              }
+            },
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 53,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 57,
+                "end_lineno": 5,
+                "id": "bool",
+                "lineno": 5
+              },
+              "name": "active",
+              "shape": {
+                "kind": "boolean"
+              }
+            },
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 70,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 73,
+                "end_lineno": 5,
+                "id": "int",
+                "lineno": 5
+              },
+              "name": "available",
+              "shape": {
+                "kind": "integer"
+              }
+            },
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 85,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 88,
+                "end_lineno": 5,
+                "id": "int",
+                "lineno": 5
+              },
+              "name": "quantity",
+              "shape": {
+                "kind": "integer"
+              }
+            },
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 98,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 102,
+                "end_lineno": 5,
+                "id": "bool",
+                "lineno": 5
+              },
+              "name": "packed",
+              "shape": {
+                "kind": "boolean"
+              }
+            },
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 117,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 120,
+                "end_lineno": 5,
+                "id": "str",
+                "lineno": 5
+              },
+              "name": "destination",
+              "shape": {
+                "kind": "string"
+              }
+            }
+          ],
+          "returnProjection": {
+            "annotation": {
+              "_type": "Name",
+              "col_offset": 125,
+              "ctx": {
+                "_type": "Load"
+              },
+              "end_col_offset": 129,
+              "end_lineno": 5,
+              "id": "bool",
+              "lineno": 5
+            },
+            "shape": {
+              "kind": "boolean"
+            }
+          },
+          "schema": "asterion.control.python-declared-value-signature/1"
+        },
+        "entry": {
+          "discoveredSourceRoleTokens": [
+            "app",
+            "order",
+            "orderflow",
+            "py",
+            "ready"
+          ],
+          "language": "python",
+          "module": "orderflow.app",
+          "moduleIdentityEvidence": "canonical repository-relative Python path",
+          "path": "orderflow/app.py",
+          "symbol": "order_ready"
+        },
+        "originalSourceOrder": 1,
+        "originalSourceSha256": "f7b60bb25b26ce7e32cf3385f2d219c5ee9c5f0e3811efb827717f61ea3a30cd",
+        "roleUpperBounds": [],
+        "sourceDeclaration": "orderflow/app.py:145:order_ready",
+        "sourceSpan": [
+          145,
+          415
+        ],
+        "status": "no-explicit-source-role-scope"
+      },
+      {
+        "declarationTypeQualification": "native-value-signature",
+        "declarationTypedScopeRejected": 0,
+        "declaredValueSignature": {
+          "annotationAuthority": "original source declaration, not runtime type enforcement or a proof of behavior",
+          "inputProjection": {
+            "schema": "asterion.control.source-input-projection/1",
+            "shape": {
+              "additional": false,
+              "fields": {
+                "active": {
+                  "kind": "boolean"
+                },
+                "approved": {
+                  "kind": "boolean"
+                },
+                "credit": {
+                  "kind": "integer"
+                },
+                "paid": {
+                  "kind": "integer"
+                },
+                "total": {
+                  "kind": "integer"
+                }
+              },
+              "kind": "record"
+            },
+            "sourceLanguage": "python"
+          },
+          "parameters": [
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 33,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 36,
+                "end_lineno": 4,
+                "id": "int",
+                "lineno": 4
+              },
+              "name": "credit",
+              "shape": {
+                "kind": "integer"
+              }
+            },
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 48,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 52,
+                "end_lineno": 4,
+                "id": "bool",
+                "lineno": 4
+              },
+              "name": "approved",
+              "shape": {
+                "kind": "boolean"
+              }
+            },
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 62,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 66,
+                "end_lineno": 4,
+                "id": "bool",
+                "lineno": 4
+              },
+              "name": "active",
+              "shape": {
+                "kind": "boolean"
+              }
+            },
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 75,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 78,
+                "end_lineno": 4,
+                "id": "int",
+                "lineno": 4
+              },
+              "name": "total",
+              "shape": {
+                "kind": "integer"
+              }
+            },
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 86,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 89,
+                "end_lineno": 4,
+                "id": "int",
+                "lineno": 4
+              },
+              "name": "paid",
+              "shape": {
+                "kind": "integer"
+              }
+            }
+          ],
+          "returnProjection": {
+            "annotation": {
+              "_type": "Name",
+              "col_offset": 94,
+              "ctx": {
+                "_type": "Load"
+              },
+              "end_col_offset": 98,
+              "end_lineno": 4,
+              "id": "bool",
+              "lineno": 4
+            },
+            "shape": {
+              "kind": "boolean"
+            }
+          },
+          "schema": "asterion.control.python-declared-value-signature/1"
+        },
+        "entry": {
+          "discoveredSourceRoleTokens": [
+            "customer",
+            "order",
+            "orderflow",
+            "py",
+            "state"
+          ],
+          "language": "python",
+          "module": "orderflow.customer",
+          "moduleIdentityEvidence": "canonical repository-relative Python path",
+          "path": "orderflow/customer.py",
+          "symbol": "customer_order_state"
+        },
+        "originalSourceOrder": 2,
+        "originalSourceSha256": "8b507afa3ab714359d165e0a299b61ca03b592336225e05f1879b6a6489bb111",
+        "roleUpperBounds": [],
+        "sourceDeclaration": "orderflow/customer.py:91:customer_order_state",
+        "sourceSpan": [
+          91,
+          276
+        ],
+        "status": "no-explicit-source-role-scope"
+      },
+      {
+        "declarationTypeQualification": "native-value-signature",
+        "declarationTypedScopeRejected": 0,
+        "declaredValueSignature": {
+          "annotationAuthority": "original source declaration, not runtime type enforcement or a proof of behavior",
+          "inputProjection": {
+            "schema": "asterion.control.source-input-projection/1",
+            "shape": {
+              "additional": false,
+              "fields": {
+                "available": {
+                  "kind": "integer"
+                },
+                "priority": {
+                  "kind": "integer"
+                },
+                "quantity": {
+                  "kind": "integer"
+                },
+                "ready": {
+                  "kind": "boolean"
+                }
+              },
+              "kind": "record"
+            },
+            "sourceLanguage": "python"
+          },
+          "parameters": [
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 29,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 32,
+                "end_lineno": 4,
+                "id": "int",
+                "lineno": 4
+              },
+              "name": "priority",
+              "shape": {
+                "kind": "integer"
+              }
+            },
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 45,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 48,
+                "end_lineno": 4,
+                "id": "int",
+                "lineno": 4
+              },
+              "name": "available",
+              "shape": {
+                "kind": "integer"
+              }
+            },
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 60,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 63,
+                "end_lineno": 4,
+                "id": "int",
+                "lineno": 4
+              },
+              "name": "quantity",
+              "shape": {
+                "kind": "integer"
+              }
+            },
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 72,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 76,
+                "end_lineno": 4,
+                "id": "bool",
+                "lineno": 4
+              },
+              "name": "ready",
+              "shape": {
+                "kind": "boolean"
+              }
+            }
+          ],
+          "returnProjection": {
+            "annotation": {
+              "_type": "Name",
+              "col_offset": 81,
+              "ctx": {
+                "_type": "Load"
+              },
+              "end_col_offset": 85,
+              "end_lineno": 4,
+              "id": "bool",
+              "lineno": 4
+            },
+            "shape": {
+              "kind": "boolean"
+            }
+          },
+          "schema": "asterion.control.python-declared-value-signature/1"
+        },
+        "entry": {
+          "discoveredSourceRoleTokens": [
+            "dispatch",
+            "orderflow",
+            "py",
+            "queue",
+            "ready"
+          ],
+          "language": "python",
+          "module": "orderflow.queue",
+          "moduleIdentityEvidence": "canonical repository-relative Python path",
+          "path": "orderflow/queue.py",
+          "symbol": "dispatch_ready"
+        },
+        "originalSourceOrder": 3,
+        "originalSourceSha256": "3dca4d8992326fc009a1cdea958b2ab57040f5a4f810e9de2900d8d5cd9b2a50",
+        "roleUpperBounds": [],
+        "sourceDeclaration": "orderflow/queue.py:91:dispatch_ready",
+        "sourceSpan": [
+          91,
+          263
+        ],
+        "status": "no-explicit-source-role-scope"
+      },
+      {
+        "declarationTypeQualification": "native-value-signature",
+        "declarationTypedScopeRejected": 0,
+        "declaredValueSignature": {
+          "annotationAuthority": "original source declaration, not runtime type enforcement or a proof of behavior",
+          "inputProjection": {
+            "schema": "asterion.control.source-input-projection/1",
+            "shape": {
+              "additional": false,
+              "fields": {
+                "orders": {
+                  "items": {
+                    "kind": "string"
+                  },
+                  "kind": "array"
+                }
+              },
+              "kind": "record"
+            },
+            "sourceLanguage": "python"
+          },
+          "parameters": [
+            {
+              "annotation": {
+                "_type": "Subscript",
+                "col_offset": 29,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 38,
+                "end_lineno": 1,
+                "lineno": 1,
+                "slice": {
+                  "_type": "Name",
+                  "col_offset": 34,
+                  "ctx": {
+                    "_type": "Load"
+                  },
+                  "end_col_offset": 37,
+                  "end_lineno": 1,
+                  "id": "str",
+                  "lineno": 1
+                },
+                "value": {
+                  "_type": "Name",
+                  "col_offset": 29,
+                  "ctx": {
+                    "_type": "Load"
+                  },
+                  "end_col_offset": 33,
+                  "end_lineno": 1,
+                  "id": "list",
+                  "lineno": 1
+                }
+              },
+              "name": "orders",
+              "shape": {
+                "items": {
+                  "kind": "string"
+                },
+                "kind": "array"
+              }
+            }
+          ],
+          "returnProjection": {
+            "annotation": {
+              "_type": "Name",
+              "col_offset": 43,
+              "ctx": {
+                "_type": "Load"
+              },
+              "end_col_offset": 47,
+              "end_lineno": 1,
+              "id": "bool",
+              "lineno": 1
+            },
+            "shape": {
+              "kind": "boolean"
+            }
+          },
+          "schema": "asterion.control.python-declared-value-signature/1"
+        },
+        "entry": {
+          "discoveredSourceRoleTokens": [
+            "batch",
+            "has",
+            "orderflow",
+            "orders",
+            "py",
+            "report"
+          ],
+          "language": "python",
+          "module": "orderflow.report",
+          "moduleIdentityEvidence": "canonical repository-relative Python path",
+          "path": "orderflow/report.py",
+          "symbol": "batch_has_orders"
+        },
+        "originalSourceOrder": 4,
+        "originalSourceSha256": "78195fb34914b8245e20e6bdc11af788ab918b45669a5895438ad0cd39383032",
+        "roleUpperBounds": [],
+        "sourceDeclaration": "orderflow/report.py:0:batch_has_orders",
+        "sourceSpan": [
+          0,
+          75
+        ],
+        "status": "no-explicit-source-role-scope"
+      },
+      {
+        "declarationTypeQualification": "native-value-signature",
+        "declarationTypedScopeRejected": 0,
+        "declaredValueSignature": {
+          "annotationAuthority": "original source declaration, not runtime type enforcement or a proof of behavior",
+          "inputProjection": {
+            "schema": "asterion.control.source-input-projection/1",
+            "shape": {
+              "additional": false,
+              "fields": {
+                "note": {
+                  "kind": "union",
+                  "options": [
+                    {
+                      "kind": "string"
+                    },
+                    {
+                      "kind": "null"
+                    }
+                  ]
+                }
+              },
+              "kind": "record"
+            },
+            "sourceLanguage": "python"
+          },
+          "parameters": [
+            {
+              "annotation": {
+                "_type": "BinOp",
+                "col_offset": 24,
+                "end_col_offset": 34,
+                "end_lineno": 4,
+                "left": {
+                  "_type": "Name",
+                  "col_offset": 24,
+                  "ctx": {
+                    "_type": "Load"
+                  },
+                  "end_col_offset": 27,
+                  "end_lineno": 4,
+                  "id": "str",
+                  "lineno": 4
+                },
+                "lineno": 4,
+                "op": {
+                  "_type": "BitOr"
+                },
+                "right": {
+                  "_type": "Constant",
+                  "col_offset": 30,
+                  "end_col_offset": 34,
+                  "end_lineno": 4,
+                  "kind": null,
+                  "lineno": 4,
+                  "value": null
+                }
+              },
+              "name": "note",
+              "shape": {
+                "kind": "union",
+                "options": [
+                  {
+                    "kind": "string"
+                  },
+                  {
+                    "kind": "null"
+                  }
+                ]
+              }
+            }
+          ],
+          "returnProjection": {
+            "annotation": {
+              "_type": "Name",
+              "col_offset": 39,
+              "ctx": {
+                "_type": "Load"
+              },
+              "end_col_offset": 43,
+              "end_lineno": 4,
+              "id": "bool",
+              "lineno": 4
+            },
+            "shape": {
+              "kind": "boolean"
+            }
+          },
+          "schema": "asterion.control.python-declared-value-signature/1"
+        },
+        "entry": {
+          "discoveredSourceRoleTokens": [
+            "note",
+            "optional",
+            "orderflow",
+            "py",
+            "report"
+          ],
+          "language": "python",
+          "module": "orderflow.report",
+          "moduleIdentityEvidence": "canonical repository-relative Python path",
+          "path": "orderflow/report.py",
+          "symbol": "optional_note"
+        },
+        "originalSourceOrder": 5,
+        "originalSourceSha256": "78195fb34914b8245e20e6bdc11af788ab918b45669a5895438ad0cd39383032",
+        "roleUpperBounds": [],
+        "sourceDeclaration": "orderflow/report.py:77:optional_note",
+        "sourceSpan": [
+          77,
+          149
+        ],
+        "status": "no-explicit-source-role-scope"
+      },
+      {
+        "declarationTypeQualification": "native-value-signature",
+        "declarationTypedScopeRejected": 0,
+        "declaredValueSignature": {
+          "annotationAuthority": "original source declaration, not runtime type enforcement or a proof of behavior",
+          "inputProjection": {
+            "schema": "asterion.control.source-input-projection/1",
+            "shape": {
+              "additional": false,
+              "fields": {
+                "paid": {
+                  "kind": "integer"
+                },
+                "total": {
+                  "kind": "integer"
+                }
+              },
+              "kind": "record"
+            },
+            "sourceLanguage": "python"
+          },
+          "parameters": [
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 23,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 26,
+                "end_lineno": 1,
+                "id": "int",
+                "lineno": 1
+              },
+              "name": "total",
+              "shape": {
+                "kind": "integer"
+              }
+            },
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 34,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 37,
+                "end_lineno": 1,
+                "id": "int",
+                "lineno": 1
+              },
+              "name": "paid",
+              "shape": {
+                "kind": "integer"
+              }
+            }
+          ],
+          "returnProjection": {
+            "annotation": {
+              "_type": "Name",
+              "col_offset": 42,
+              "ctx": {
+                "_type": "Load"
+              },
+              "end_col_offset": 46,
+              "end_lineno": 1,
+              "id": "bool",
+              "lineno": 1
+            },
+            "shape": {
+              "kind": "boolean"
+            }
+          },
+          "schema": "asterion.control.python-declared-value-signature/1"
+        },
+        "entry": {
+          "discoveredSourceRoleTokens": [
+            "billing",
+            "due",
+            "invoice",
+            "orderflow",
+            "py",
+            "rules"
+          ],
+          "language": "python",
+          "module": "orderflow.rules.billing",
+          "moduleIdentityEvidence": "canonical repository-relative Python path",
+          "path": "orderflow/rules/billing.py",
+          "symbol": "invoice_due"
+        },
+        "originalSourceOrder": 6,
+        "originalSourceSha256": "76509e22b725b32a41a029fb4724fb4b1905805a810c3e6c389ea91a8446357d",
+        "roleUpperBounds": [],
+        "sourceDeclaration": "orderflow/rules/billing.py:0:invoice_due",
+        "sourceSpan": [
+          0,
+          71
+        ],
+        "status": "no-explicit-source-role-scope"
+      },
+      {
+        "declarationTypeQualification": "native-value-signature",
+        "declarationTypedScopeRejected": 0,
+        "declaredValueSignature": {
+          "annotationAuthority": "original source declaration, not runtime type enforcement or a proof of behavior",
+          "inputProjection": {
+            "schema": "asterion.control.source-input-projection/1",
+            "shape": {
+              "additional": false,
+              "fields": {
+                "destination": {
+                  "kind": "string"
+                },
+                "packed": {
+                  "kind": "boolean"
+                },
+                "reserved": {
+                  "kind": "boolean"
+                }
+              },
+              "kind": "record"
+            },
+            "sourceLanguage": "python"
+          },
+          "parameters": [
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 29,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 33,
+                "end_lineno": 1,
+                "id": "bool",
+                "lineno": 1
+              },
+              "name": "reserved",
+              "shape": {
+                "kind": "boolean"
+              }
+            },
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 43,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 47,
+                "end_lineno": 1,
+                "id": "bool",
+                "lineno": 1
+              },
+              "name": "packed",
+              "shape": {
+                "kind": "boolean"
+              }
+            },
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 62,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 65,
+                "end_lineno": 1,
+                "id": "str",
+                "lineno": 1
+              },
+              "name": "destination",
+              "shape": {
+                "kind": "string"
+              }
+            }
+          ],
+          "returnProjection": {
+            "annotation": {
+              "_type": "Name",
+              "col_offset": 70,
+              "ctx": {
+                "_type": "Load"
+              },
+              "end_col_offset": 74,
+              "end_lineno": 1,
+              "id": "bool",
+              "lineno": 1
+            },
+            "shape": {
+              "kind": "boolean"
+            }
+          },
+          "schema": "asterion.control.python-declared-value-signature/1"
+        },
+        "entry": {
+          "discoveredSourceRoleTokens": [
+            "delivery",
+            "orderflow",
+            "py",
+            "ready",
+            "rules",
+            "shipment"
+          ],
+          "language": "python",
+          "module": "orderflow.rules.delivery",
+          "moduleIdentityEvidence": "canonical repository-relative Python path",
+          "path": "orderflow/rules/delivery.py",
+          "symbol": "shipment_ready"
+        },
+        "originalSourceOrder": 7,
+        "originalSourceSha256": "d5f55cf2d6ba5e9cc92c708339861878c90d75a094087639d699a2d9d6d16c7e",
+        "roleUpperBounds": [],
+        "sourceDeclaration": "orderflow/rules/delivery.py:0:shipment_ready",
+        "sourceSpan": [
+          0,
+          128
+        ],
+        "status": "no-explicit-source-role-scope"
+      },
+      {
+        "declarationTypeQualification": "native-value-signature",
+        "declarationTypedScopeRejected": 0,
+        "declaredValueSignature": {
+          "annotationAuthority": "original source declaration, not runtime type enforcement or a proof of behavior",
+          "inputProjection": {
+            "schema": "asterion.control.source-input-projection/1",
+            "shape": {
+              "additional": false,
+              "fields": {
+                "available": {
+                  "kind": "integer"
+                },
+                "quantity": {
+                  "kind": "integer"
+                }
+              },
+              "kind": "record"
+            },
+            "sourceLanguage": "python"
+          },
+          "parameters": [
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 36,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 39,
+                "end_lineno": 1,
+                "id": "int",
+                "lineno": 1
+              },
+              "name": "available",
+              "shape": {
+                "kind": "integer"
+              }
+            },
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 51,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 54,
+                "end_lineno": 1,
+                "id": "int",
+                "lineno": 1
+              },
+              "name": "quantity",
+              "shape": {
+                "kind": "integer"
+              }
+            }
+          ],
+          "returnProjection": {
+            "annotation": {
+              "_type": "Name",
+              "col_offset": 59,
+              "ctx": {
+                "_type": "Load"
+              },
+              "end_col_offset": 63,
+              "end_lineno": 1,
+              "id": "bool",
+              "lineno": 1
+            },
+            "shape": {
+              "kind": "boolean"
+            }
+          },
+          "schema": "asterion.control.python-declared-value-signature/1"
+        },
+        "entry": {
+          "discoveredSourceRoleTokens": [
+            "inventory",
+            "orderflow",
+            "py",
+            "rules",
+            "sufficient"
+          ],
+          "language": "python",
+          "module": "orderflow.rules.inventory",
+          "moduleIdentityEvidence": "canonical repository-relative Python path",
+          "path": "orderflow/rules/inventory.py",
+          "symbol": "inventory_sufficient"
+        },
+        "originalSourceOrder": 9,
+        "originalSourceSha256": "131279b80d7952d807affa6257f878e05f7d2ca9f2c76579b6baca031b619f0c",
+        "roleUpperBounds": [],
+        "sourceDeclaration": "orderflow/rules/inventory.py:0:inventory_sufficient",
+        "sourceSpan": [
+          0,
+          114
+        ],
+        "status": "no-explicit-source-role-scope"
+      },
+      {
+        "declarationTypeQualification": "native-value-signature",
+        "declarationTypedScopeRejected": 0,
+        "declaredValueSignature": {
+          "annotationAuthority": "original source declaration, not runtime type enforcement or a proof of behavior",
+          "inputProjection": {
+            "schema": "asterion.control.source-input-projection/1",
+            "shape": {
+              "additional": false,
+              "fields": {
+                "priority": {
+                  "kind": "integer"
+                },
+                "ready": {
+                  "kind": "boolean"
+                }
+              },
+              "kind": "record"
+            },
+            "sourceLanguage": "python"
+          },
+          "parameters": [
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 26,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 29,
+                "end_lineno": 1,
+                "id": "int",
+                "lineno": 1
+              },
+              "name": "priority",
+              "shape": {
+                "kind": "integer"
+              }
+            },
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 38,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 42,
+                "end_lineno": 1,
+                "id": "bool",
+                "lineno": 1
+              },
+              "name": "ready",
+              "shape": {
+                "kind": "boolean"
+              }
+            }
+          ],
+          "returnProjection": {
+            "annotation": {
+              "_type": "Name",
+              "col_offset": 47,
+              "ctx": {
+                "_type": "Load"
+              },
+              "end_col_offset": 51,
+              "end_lineno": 1,
+              "id": "bool",
+              "lineno": 1
+            },
+            "shape": {
+              "kind": "boolean"
+            }
+          },
+          "schema": "asterion.control.python-declared-value-signature/1"
+        },
+        "entry": {
+          "discoveredSourceRoleTokens": [
+            "orderflow",
+            "prioritized",
+            "priority",
+            "py",
+            "rules"
+          ],
+          "language": "python",
+          "module": "orderflow.rules.priority",
+          "moduleIdentityEvidence": "canonical repository-relative Python path",
+          "path": "orderflow/rules/priority.py",
+          "symbol": "prioritized"
+        },
+        "originalSourceOrder": 10,
+        "originalSourceSha256": "152f7f21f888c508bdc9eb5e4a89fc193685f0e224a9fe16961387bf8b3a94c8",
+        "roleUpperBounds": [],
+        "sourceDeclaration": "orderflow/rules/priority.py:0:prioritized",
+        "sourceSpan": [
+          0,
+          87
+        ],
+        "status": "no-explicit-source-role-scope"
+      },
+      {
+        "declarationTypeQualification": "native-value-signature",
+        "declarationTypedScopeRejected": 0,
+        "declaredValueSignature": {
+          "annotationAuthority": "original source declaration, not runtime type enforcement or a proof of behavior",
+          "inputProjection": {
+            "schema": "asterion.control.source-input-projection/1",
+            "shape": {
+              "additional": false,
+              "fields": {
+                "cancelled": {
+                  "kind": "boolean"
+                },
+                "paid": {
+                  "kind": "boolean"
+                },
+                "returned": {
+                  "kind": "boolean"
+                }
+              },
+              "kind": "record"
+            },
+            "sourceLanguage": "python"
+          },
+          "parameters": [
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 27,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 31,
+                "end_lineno": 1,
+                "id": "bool",
+                "lineno": 1
+              },
+              "name": "paid",
+              "shape": {
+                "kind": "boolean"
+              }
+            },
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 43,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 47,
+                "end_lineno": 1,
+                "id": "bool",
+                "lineno": 1
+              },
+              "name": "returned",
+              "shape": {
+                "kind": "boolean"
+              }
+            },
+            {
+              "annotation": {
+                "_type": "Name",
+                "col_offset": 60,
+                "ctx": {
+                  "_type": "Load"
+                },
+                "end_col_offset": 64,
+                "end_lineno": 1,
+                "id": "bool",
+                "lineno": 1
+              },
+              "name": "cancelled",
+              "shape": {
+                "kind": "boolean"
+              }
+            }
+          ],
+          "returnProjection": {
+            "annotation": {
+              "_type": "Name",
+              "col_offset": 69,
+              "ctx": {
+                "_type": "Load"
+              },
+              "end_col_offset": 73,
+              "end_lineno": 1,
+              "id": "bool",
+              "lineno": 1
+            },
+            "shape": {
+              "kind": "boolean"
+            }
+          },
+          "schema": "asterion.control.python-declared-value-signature/1"
+        },
+        "entry": {
+          "discoveredSourceRoleTokens": [
+            "available",
+            "orderflow",
+            "py",
+            "recovery",
+            "refund",
+            "rules"
+          ],
+          "language": "python",
+          "module": "orderflow.rules.recovery",
+          "moduleIdentityEvidence": "canonical repository-relative Python path",
+          "path": "orderflow/rules/recovery.py",
+          "symbol": "refund_available"
+        },
+        "originalSourceOrder": 11,
+        "originalSourceSha256": "d245bf2545aa504bfb59982b47a807b0a804e2f5767d4d1e49d1820e073bddf0",
+        "roleUpperBounds": [],
+        "sourceDeclaration": "orderflow/rules/recovery.py:0:refund_available",
+        "sourceSpan": [
+          0,
+          118
+        ],
+        "status": "no-explicit-source-role-scope"
+      }
+    ],
+    "globalCallGraphRetainedForDiscovery": false,
+    "independentSourceEvaluationEstablished": false,
+    "indexedSourceUnits": 14,
+    "ownerSuppliedEntryPoints": false,
+    "retiredDeepIndexUnits": 0,
+    "selectedEntries": [
+      {
+        "discoveredSourceRoleTokens": [
+          "allowed",
+          "eligibility",
+          "orderflow",
+          "py",
+          "reservation",
+          "rules"
+        ],
+        "language": "python",
+        "module": "orderflow.rules.eligibility",
+        "moduleIdentityEvidence": "canonical repository-relative Python path",
+        "path": "orderflow/rules/eligibility.py",
+        "symbol": "reservation_allowed"
+      }
+    ],
+    "sourceImpactInvestigation": null,
+    "sourceIndexDigest": "697bc13343c3ad4c216c4e883dd0631c76592395def8b188ec1b6217f3a68e24",
+    "sourceManifestEntries": 14,
+    "strictRoleDominancePreservesAllEqualOrBetterCandidates": true,
+    "unadmittedFunctionDeclarations": 9,
+    "unresolvedSourceUnits": []
+  },
+  "actualIndependentHostInputs": 24,
+  "actualIndependentBaselineAndCandidate": {
+    "baseline": [
+      [
+        -200,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        -200,
+        false,
+        true,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        -200,
+        true,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        -200,
+        true,
+        true,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        -1,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        -1,
+        false,
+        true,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        -1,
+        true,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        -1,
+        true,
+        true,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        0,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        0,
+        false,
+        true,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        0,
+        true,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        0,
+        true,
+        true,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        1,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        1,
+        false,
+        true,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        1,
+        true,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        1,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      [
+        7,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        7,
+        false,
+        true,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        7,
+        true,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        7,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      [
+        250,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        250,
+        false,
+        true,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        250,
+        true,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        250,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    ],
+    "repaired": [
+      [
+        -200,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        -200,
+        false,
+        true,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        -200,
+        true,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        -200,
+        true,
+        true,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        -1,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        -1,
+        false,
+        true,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        -1,
+        true,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        -1,
+        true,
+        true,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        0,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        0,
+        false,
+        true,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        0,
+        true,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        0,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      [
+        1,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        1,
+        false,
+        true,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        1,
+        true,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        1,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      [
+        7,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        7,
+        false,
+        true,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        7,
+        true,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        7,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      [
+        250,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        250,
+        false,
+        true,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        250,
+        true,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        250,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    ]
+  },
+  "actualPythonInterpreterExecuted": true,
+  "ambientPythonExecutedByNativeInference": false,
+  "qualification": "Native typed Python declaration discovery, linkage, objective-derived behavioral probing, isolated source reconstruction; independent host runtime assessment. Not general unrestricted Python comprehension."
+}

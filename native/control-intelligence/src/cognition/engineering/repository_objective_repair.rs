@@ -255,8 +255,17 @@ fn guarded_output_mutation(program:&Value,binding:&Value,report:&Value)->Option<
  if after==*before{return None;}
  Some(json!({"path":format!("/functions/{}/body",escape(root)),"field":"$expression","before":before,"after":after,"sourceNodeOperation":"original-objective-guarded-construction","resultType":return_type,"sourceContractIds":guards.iter().map(|r|r.3.clone()).collect::<Vec<_>>(),"guardedFallbackPreservesOriginalComputation":true,"guardOverlapEvidence":"exact equality or integer difference-constraint contradiction or identical consequent","existingOperationSubstitutionOnly":false}))
 }
-fn seed_frontier(program:&Value,binding:&Value,report:&Value,c:&AtomicBool)->Result<(Vec<Value>,Vec<String>),String>{
+fn seed_frontier(program:&Value,binding:&Value,report:&Value,snapshot:&Value,linked:&Value,c:&AtomicBool)->Result<(Vec<Value>,Vec<String>),String>{
  let mut seen=vec![digest("control.objective.repair.program",program)?];let mut candidates=vec![];
+ // Exact source-spelling opportunities are re-lowered before joining the
+ // ordinary prospective evidence assessor. Synthetic IR variants remain
+ // available without displacing independently reconstructed source edits.
+ if binding["schema"]=="asterion.control.python-source-binding/1"{
+  for chain in super::python_source::source_token_frontier(snapshot,linked,c)?{
+   let chain=json!(chain);let changed=materialize(program,&chain)?;let id=digest("control.objective.repair.program",&changed)?;
+   if !seen.contains(&id){seen.push(id.clone());candidates.push(json!({"edits":chain,"programDigest":id}));}
+  }
+ }
  let mut alternatives=variants(program,binding,c)?;if let Some(construction)=composed_output_mutation(program,binding,report){alternatives.push(construction);}
  if let Some(construction)=guarded_output_mutation(program,binding,report){alternatives.push(construction);}
  for mutation in alternatives{
@@ -367,7 +376,7 @@ fn link(snapshot:&Value,entry:&Value,memory:u64,c:&AtomicBool)->Result<Value,Str
 // shift later declarations without changing their exact callable identity.
 // Only a complete one-to-one signature/path correspondence permits an
 // alpha comparison; no source body or callable substitution is accepted.
-fn alpha_relinked_program(original:&Value,linked:&Value)->Result<Option<(Value,usize)>,String>{
+pub(super) fn alpha_relinked_program(original:&Value,linked:&Value)->Result<Option<(Value,usize)>,String>{
  fn signatures(linked:&Value)->Option<std::collections::BTreeMap<String,String>>{
   let mut out=std::collections::BTreeMap::new();
   for row in linked["resolvedSymbols"].as_array()?{
@@ -498,7 +507,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let target=state["target"].as_u64().unwrap_or(0)as usize;let entry=&state["report"]["sourceEntries"][target]["entry"];
   let original=match link(&q["snapshot"],entry,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>return finish(&state,"objective-repair-not-supported",json!({"reason":"original target cannot be re-linked","detail":error}))};
   if original["programDigest"]!=state["report"]["sourceEntries"][target]["identity"]["programDigest"]{return Err("E_REVISION: original probed program identity changed".into());}
-  let (frontier,seen)=seed_frontier(&original["program"],&original["originalEntryBinding"],&state["report"]["sourceEntries"][target],c)?;state["frontier"]=json!(frontier);state["seen"]=json!(seen);state["depth"]=json!(1);state["original"]=original;state["phase"]=json!("candidate");return suspended(&state,Value::Null);
+  let (frontier,seen)=seed_frontier(&original["program"],&original["originalEntryBinding"],&state["report"]["sourceEntries"][target],&q["snapshot"],&original,c)?;state["frontier"]=json!(frontier);state["seen"]=json!(seen);state["depth"]=json!(1);state["original"]=original;state["phase"]=json!("candidate");return suspended(&state,Value::Null);
  },
  "expand-frontier"=>{
   let at=state["expandAt"].as_u64().unwrap_or(0)as usize;

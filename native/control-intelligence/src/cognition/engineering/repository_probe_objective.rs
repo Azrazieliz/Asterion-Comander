@@ -94,7 +94,21 @@ pub(super) fn derive(objective:&str,entry:&Value,projection:&Value)->Result<Vec<
 }
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum LogicalScope{Positive,Necessary,Equivalent,Unless}
-struct SourceScope{condition_start:usize,condition_end:usize,expected_start:usize,expected_end:usize,native_role:Option<Value>,logical_scope:LogicalScope}
+struct SourceScope{condition_start:usize,condition_end:usize,expected_start:usize,expected_end:usize,native_role:Option<Value>,logical_scope:LogicalScope,source_exception:Option<Value>}
+/// Exceptional requirements are admitted only for explicit read-only source
+/// diagnosis. A bare arbitrary native failure is not a match for a deliberate
+/// source-declared reject/raise, and repair fitting is not silently changed.
+fn expected_scope(w:&[Token],at:usize,end:usize,entry:&Value)->Option<(usize,Option<Value>)>{
+ let verb=w.get(at)?.word.as_str();
+ if matches!(verb,"return"|"returns")&&at+1<end{return Some((at+1,None));}
+ if entry["diagnosticExceptionalContracts"]!=true{return None;}
+ if matches!(verb,"reject"|"rejects")&&at+1==end{return Some((end,Some(json!({"kind":"source-declared-exception"}))));}
+ if matches!(verb,"raise"|"raises")&&at+1<end{
+  let constructor=&w[at+1].word;let mut expected=json!({"kind":"source-declared-exception","constructor":constructor});
+  if at+2!=end{if at+4!=end||w[at+2].word!="status"{return None;}expected["status"]=literal(&w[at+3]).filter(Value::is_i64)?;}
+  return Some((end,Some(expected)));
+ }None
+}
 fn inferred_role(role:&[Token],entry:&Value)->Option<Value>{
  let tokens=entry["discoveredSourceRoleTokens"].as_array()?;
  let words=role.iter().map(|t|t.word.as_str()).filter(|t|!matches!(*t,"the"|"a"|"an"|"function"|"method"|"result"|"decision")).collect::<BTreeSet<_>>();
@@ -113,8 +127,8 @@ fn source_scope(w:&[Token],symbol:&str,entry:&Value,original:&str)->Option<Sourc
    (j,Some(inferred_role(&w[..j],entry)?))
   };
   let mut j=at;if w.get(j).is_some_and(|t|matches!(t.word.as_str(),"must"|"should"|"shall")){j+=1;}
-  if !w.get(j).is_some_and(|t|matches!(t.word.as_str(),"return"|"returns"))||j+1>=w.len(){return None;}
-  return Some(SourceScope{condition_start:w.len(),condition_end:w.len(),expected_start:j+1,expected_end:w.len(),native_role,logical_scope:LogicalScope::Positive});
+  let (expected_start,source_exception)=expected_scope(w,j,w.len(),entry)?;
+  return Some(SourceScope{condition_start:w.len(),condition_end:w.len(),expected_start,expected_end:w.len(),native_role,logical_scope:LogicalScope::Positive,source_exception});
  };
  let mut native_role=None;
  let (mut condition_start,condition_end,mut result_end,at)=if let Some(at)=direct{
@@ -148,9 +162,9 @@ fn source_scope(w:&[Token],symbol:&str,entry:&Value,original:&str)->Option<Sourc
   }
  }
  let mut j=at;if w.get(j).is_some_and(|t|matches!(t.word.as_str(),"must"|"should"|"shall")){j+=1;}
- if !w.get(j).is_some_and(|t|matches!(t.word.as_str(),"return"|"returns"))||j+1>=result_end{return None;}
- if condition_start>=condition_end{return None;}
- Some(SourceScope{condition_start,condition_end,expected_start:j+1,expected_end:result_end,native_role,logical_scope})
+ let (expected_start,source_exception)=expected_scope(w,j,result_end,entry)?;
+ if condition_start>=condition_end||source_exception.is_some()&&logical_scope!=LogicalScope::Positive{return None;}
+ Some(SourceScope{condition_start,condition_end,expected_start,expected_end:result_end,native_role,logical_scope,source_exception})
 }
 pub(super) fn role_score(role:&Value)->(u64,u64){
  if role.is_null(){(1_000_001,0)}else{let matched=role["matchedTokens"].as_u64().unwrap_or(0);let total=role["roleTokenCount"].as_u64().unwrap_or(1).max(1);(matched.saturating_mul(1_000_000)/total,matched)}
@@ -192,9 +206,9 @@ fn output_expression(w:&[Token],start:usize,end:usize,projection:&Value)->Option
 }
 fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Value,original:&str)->Result<Vec<Value>,String>{
  let mut w=tokens(clause);for t in &mut w{t.start+=offset;t.end+=offset;}
- let Some(SourceScope{condition_start,condition_end,expected_start,expected_end,native_role,logical_scope})=source_scope(&w,symbol,entry,original)else{return Ok(vec![]);};
- let literal_result=if expected_end==expected_start+1{literal(&w[expected_start])}else{None};
- let relation=if literal_result.is_none(){
+ let Some(SourceScope{condition_start,condition_end,expected_start,expected_end,native_role,logical_scope,source_exception})=source_scope(&w,symbol,entry,original)else{return Ok(vec![]);};
+ let literal_result=if source_exception.is_none()&&expected_end==expected_start+1{literal(&w[expected_start])}else{None};
+ let relation=if source_exception.is_none()&&literal_result.is_none(){
   let Some(expression)=output_expression(&w,expected_start,expected_end,projection)else{return Ok(vec![]);};Some(expression)
  }else{None};
  let expected=literal_result.unwrap_or(Value::Null);
@@ -229,6 +243,7 @@ fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Valu
  for (conditions,expected,origin) in forms{
   let mut body=json!({"sourceObjectiveSha256":root,"sourceSpan":[a,b],"originalRequirement":source,"entry":entry,"conditions":conditions,"expectedOutput":expected,"expectedOutputOrigin":origin,"independentlyAuthoredTestCases":false});
   if let Some(expression)=&relation{body.as_object_mut().unwrap().remove("expectedOutput");body["expectedOutputExpression"]=expression.clone();body["expectedOutputOrigin"]=json!(if expression["op"]=="concat"{"explicit original typed output composition"}else{"explicit original input field relation"});}
+  if let Some(exception)=&source_exception{body.as_object_mut().unwrap().remove("expectedOutput");body["expectedSourceException"]=exception.clone();body["expectedOutputOrigin"]=json!("explicit original source-declared exceptional outcome requirement");}
   if let Some(role)=&native_role{body["inferredSourceRole"]=role.clone();}
   if logical_scope!=LogicalScope::Positive{
    body["logicalScope"]=json!(match logical_scope{LogicalScope::Necessary=>"necessary-not-sufficient",LogicalScope::Equivalent=>"biconditional",LogicalScope::Unless=>"unless-negated-condition",LogicalScope::Positive=>"sufficient"});
@@ -241,6 +256,7 @@ fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Valu
 }
 pub(super) fn expected_matches_shape(rule:&Value,shape:&Value)->bool{
  let body=&rule["contract"];
+ if body.get("expectedSourceException").is_some(){return body["entry"]["diagnosticExceptionalContracts"]==true;}
  if let Some(expression)=body.get("expectedOutputExpression"){
   matches!(expression["op"].as_str(),Some("input-field"|"concat"|"literal"))&&expression["shape"]==*shape
  }else{source_projection::matches_value_shape(shape,&body["expectedOutput"]).unwrap_or(false)}
@@ -272,10 +288,23 @@ pub(super) fn condition_covers(row:&Value,input:&Value)->bool{
 pub(super) fn covers(rule:&Value,input:&Value)->bool{
  rule["contract"]["conditions"].as_array().is_some_and(|conditions|conditions.iter().all(|p|condition_covers(p,input)))
 }
+pub(super) fn source_declared_exception(probe:&Value)->Option<Value>{
+ if probe["state"]!="observed-noncompletion"{return None;}
+ let detail=probe["blocker"]["detail"].as_str()?;let code=detail.strip_prefix("E_PREDICATE: PYTHON_DECLARED_RAISE:")?;
+ let descriptor:Value=serde_json::from_str(code).ok()?;
+ if descriptor["sourceDeclaredExceptionalExit"]!=true||descriptor["ambientConstructorExecuted"]!=false{return None;}Some(descriptor)
+}
 pub(super) fn assess(rules:&[Value],probe:&Value)->Vec<Value>{
  let mut observed=vec![];
  for rule in rules{
   if covers(rule,&probe["input"]){
+   if let Some(expected)=rule["contract"].get("expectedSourceException"){
+    let actual=source_declared_exception(probe);let matched=actual.as_ref().is_some_and(|a|{
+     let constructor=expected["constructor"].as_str().is_none_or(|name|a["constructor"].as_str().is_some_and(|v|v.eq_ignore_ascii_case(name)));
+     let status=expected["status"].as_i64().is_none_or(|value|a["arguments"][0].as_i64().or_else(||a["keywords"]["status_code"].as_i64())==Some(value));constructor&&status
+    });
+    observed.push(json!({"contractId":rule["id"],"expectedSourceException":expected,"observedSourceException":actual,"nativeOutcomeState":probe["state"],"matched":matched,"sourceRequirementDerived":true,"independentRuntimeExceptionIdentityEstablished":false}));continue;
+   }
    let Some(expected)=expected_for_input(rule,&probe["input"])else{continue;};
    let matched=probe["state"]=="observed-completion"&&probe["output"]==expected;
    observed.push(json!({"contractId":rule["id"],"expected":expected,"observed":probe["output"],"matched":matched,"sourceRequirementDerived":true,"inputDependentExpectedValue":rule["contract"].get("expectedOutputExpression").is_some()}));

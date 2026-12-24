@@ -1,0 +1,1393 @@
+{
+  "schema": "asterion.control.own-repair-experience-transfer-assessment/1",
+  "originalObjective": "Acquire a reusable native mechanism directly from Control\u2019s own earlier autonomous exact source repairs rather than requiring externally prepared fixed programs.",
+  "scope": "In two independent original three-file Java repositories, Control independently discovers public entry points from natural behavioral requirements, localizes original dependency errors and synthesizes exact helper source patches with no corrected implementation or function target supplied. Separately authored reference implementations generate 4+8 native differential cases and real JVM compilation/execution confirms both original repairs. Native repair learning then reconstructs isolated corrected source snapshots from its own exact prior source repair receipts, independently imports original and corrected source, checks source hashes and actual caller linkage, aligns exact callable identities, re-executes actual source-disjoint generated reference evidence and induces a two-binding structural transfer rule. On a new separate three-file original project, no repaired source or defect target provided, native generates 16 original/reference differential cases, applies its acquired rule, freezes unique candidate before heldout, reifies exact original dependency source, relinks and replays all heldout. Separate real JVM baseline and candidate compile/execution validate all 16 actual comparator cases.",
+  "actualPriorOwnRepairsHostValidation": [
+    {
+      "sourceRoot": "native-repair-experience:repairdelivery",
+      "caseCount": 4,
+      "actualJvmExecutions": {
+        "baseline": [
+          "true:false",
+          "true:true",
+          "true:false",
+          "false:false"
+        ],
+        "repaired": [
+          "false:false",
+          "true:true",
+          "false:false",
+          "false:false"
+        ]
+      },
+      "sourcePath": "repairdelivery/Dependency.java",
+      "nativeCandidateFoundWithoutEntryPoints": true
+    },
+    {
+      "sourceRoot": "native-repair-experience:repairarchive",
+      "caseCount": 8,
+      "actualJvmExecutions": {
+        "baseline": [
+          "true:false",
+          "true:false",
+          "true:true",
+          "true:true",
+          "true:false",
+          "true:false",
+          "false:false",
+          "false:false"
+        ],
+        "repaired": [
+          "false:false",
+          "false:false",
+          "true:true",
+          "true:true",
+          "false:false",
+          "false:false",
+          "false:false",
+          "false:false"
+        ]
+      },
+      "sourcePath": "repairarchive/Dependency.java",
+      "nativeCandidateFoundWithoutEntryPoints": true
+    }
+  ],
+  "actualSourceRepairProvenance": [
+    {
+      "actualRelinkedCorrectedDigest": "5225c8a9b1f7d63c782e6ef5a91a7eeee568676ebf2c4c929f24e7d07e3e3c4d",
+      "correctedSnapshotDigest": "5ae326398dc06df97946ecea6b53dea85bd22fa7725ce88fa8b516ab52e7feb1",
+      "exactNativeRepairReceiptDigest": "45f13514068709642e645254b12f9d4825973f415cf23037861a22ed3ad3d305",
+      "nativeAuthoredSourceProposal": true,
+      "normalizedCorrectedProgramDigest": "5225c8a9b1f7d63c782e6ef5a91a7eeee568676ebf2c4c929f24e7d07e3e3c4d",
+      "originalProgramDigest": "7fcf5dd8c6a66dae2daefd0a05a40c357c6e0526c5d4cd7a7cd5045a040e060d",
+      "originalRepositoryId": "fixture/repairdelivery",
+      "originalSnapshotDigest": "fc434b75526f5b10bc576bf33c558b883cf73a1bab0975a06c74784e0ef3ab99",
+      "originalSnapshotModified": false,
+      "sourceReplacements": [
+        {
+          "afterSha256": "e975ae9f315636700f78ff0a97a7a78a44242e995174d0e9ed2bfd24cf5ff805",
+          "beforeSha256": "4d9e9383155566eca92c8ed28d4f37631e81e094036903bdc639e7312b26a97a",
+          "path": "repairdelivery/Dependency.java"
+        }
+      ],
+      "sourceRoot": "native-repair-experience:repairdelivery"
+    },
+    {
+      "actualRelinkedCorrectedDigest": "c0d820d59a01e42e874e8023cdae6675b7ad61c70f9b4cf7e50827d753f0f696",
+      "correctedSnapshotDigest": "21fa7dc19374abb48c7d1805093f6408c738643f4afb32a899591af8d9a02889",
+      "exactNativeRepairReceiptDigest": "f1dcd6912335ccaecce6a96586f60f447092a5ca8bcff99573f6300295ad3828",
+      "nativeAuthoredSourceProposal": true,
+      "normalizedCorrectedProgramDigest": "c0d820d59a01e42e874e8023cdae6675b7ad61c70f9b4cf7e50827d753f0f696",
+      "originalProgramDigest": "3d11110f7bf3c1738f2db1c4e33334d3dd5ce1bea9ed80ee292c0ac06a75377e",
+      "originalRepositoryId": "fixture/repairarchive",
+      "originalSnapshotDigest": "eed2028cd8b22c055817badf44c2dfb767883f6c5a4920257eb5c7e90ff5a272",
+      "originalSnapshotModified": false,
+      "sourceReplacements": [
+        {
+          "afterSha256": "0e50e912d61574e286c138bbe0b4874cb8e99f3a7af3fa576f55a0a7f417d16e",
+          "beforeSha256": "db11a1a7828dbe23497b9c3f6671c7c599e35c040e414a85d93f4cae9fd3e3c8",
+          "path": "repairarchive/Dependency.java"
+        }
+      ],
+      "sourceRoot": "native-repair-experience:repairarchive"
+    }
+  ],
+  "actualRuleDigest": "e4332dbf4b20a0fa8f9432250bd164b49cf92c11533eadff3bf9d505f24a9e4d",
+  "actualRule": {
+    "after": {
+      "kind": "object",
+      "value": {
+        "items": {
+          "kind": "array",
+          "value": [
+            {
+              "kind": "object",
+              "value": {
+                "name": {
+                  "kind": "hole",
+                  "value": {
+                    "id": 0,
+                    "shape": "string"
+                  }
+                },
+                "op": {
+                  "kind": "literal",
+                  "value": "var"
+                }
+              }
+            },
+            {
+              "kind": "object",
+              "value": {
+                "name": {
+                  "kind": "hole",
+                  "value": {
+                    "id": 1,
+                    "shape": "string"
+                  }
+                },
+                "op": {
+                  "kind": "literal",
+                  "value": "var"
+                }
+              }
+            }
+          ]
+        },
+        "op": {
+          "kind": "literal",
+          "value": "and"
+        }
+      }
+    },
+    "before": {
+      "kind": "object",
+      "value": {
+        "items": {
+          "kind": "array",
+          "value": [
+            {
+              "kind": "object",
+              "value": {
+                "name": {
+                  "kind": "hole",
+                  "value": {
+                    "id": 0,
+                    "shape": "string"
+                  }
+                },
+                "op": {
+                  "kind": "literal",
+                  "value": "var"
+                }
+              }
+            },
+            {
+              "kind": "object",
+              "value": {
+                "name": {
+                  "kind": "hole",
+                  "value": {
+                    "id": 1,
+                    "shape": "string"
+                  }
+                },
+                "op": {
+                  "kind": "literal",
+                  "value": "var"
+                }
+              }
+            }
+          ]
+        },
+        "op": {
+          "kind": "literal",
+          "value": "or"
+        }
+      }
+    },
+    "contextLevels": 0,
+    "holeCount": 2,
+    "programDigests": [
+      "3d11110f7bf3c1738f2db1c4e33334d3dd5ce1bea9ed80ee292c0ac06a75377e",
+      "5225c8a9b1f7d63c782e6ef5a91a7eeee568676ebf2c4c929f24e7d07e3e3c4d",
+      "7fcf5dd8c6a66dae2daefd0a05a40c357c6e0526c5d4cd7a7cd5045a040e060d",
+      "c0d820d59a01e42e874e8023cdae6675b7ad61c70f9b4cf7e50827d753f0f696"
+    ],
+    "rootOperation": "or",
+    "schema": "asterion.control.source-transfer-rule/1",
+    "sourceRoots": [
+      "native-repair-experience:repairarchive",
+      "native-repair-experience:repairdelivery",
+      "reference-observation:0c77f343519979d8fef9c149f4b5ca7ed63a182bad7c74ae6b317c63d06e9e37",
+      "reference-observation:33c890100e0ee44b6ce6b16cd6f1344088fda0bbdffc9d9d81a4dea6b4606dbe",
+      "reference-observation:61626dbe540baef4091b77563d23aeb0710a2d384a3ad966dbe75782db90234e",
+      "reference-observation:786f8a372fe248a266e2cd80fb5a535810ecaf1a1305ca60870d23fa0ccd81af",
+      "reference-observation:977a461f2752994c75afe2d7e27f47d22e36fcbbe6566410bae084b1f8fe1db6",
+      "reference-observation:a3dec4f35d6b9598f459eac3b0a7f18b6b550cfa16469cea1217653becbec392",
+      "reference-observation:b01d92054b3b32afdfbd7c2627877337080cdd014e3aeab9452e05e8b2825cf0",
+      "reference-observation:bd1d08b9875216a08675e8b81dfea96a9e4d328c23b3d1367dcad24352b18470",
+      "reference-observation:cdae2aad96358bc5c81f7373a18716ce694f8fc9fb3ba140edefa460d55d72b5",
+      "reference-observation:dbb93c58410be43fe7471edea4ee4129e7261bc2caa00bbdb2c1504d9b74e81a",
+      "reference-observation:dbf813ccef7c795f01a381a0e2b4ed43852aac56f28fc0c5a4a84f3524d1e1b5",
+      "reference-observation:e2511ba802f3dd6e8ccca1031263e246c1864ac16929d215dc4d4379f00a7b09"
+    ],
+    "support": [
+      {
+        "actualEvidence": [
+          {
+            "baselineMatched": false,
+            "baselineOutput": true,
+            "baselineReceipt": {
+              "independentProof": false,
+              "inputDigest": "7603480af31f4915ded6c974e8b128d266494b39de93496392af8e6f17e1c0f4",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 0,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "ce948f470581436d10c18900dd347d0199ca63d8a9030ca8ffe6821cca798f8f",
+              "stepsThisGrant": 13,
+              "totalNativeWork": 0,
+              "totalSteps": 13,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "candidateMatched": true,
+            "candidateOutput": false,
+            "candidateReceipt": {
+              "independentProof": false,
+              "inputDigest": "7603480af31f4915ded6c974e8b128d266494b39de93496392af8e6f17e1c0f4",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 0,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "489b31dfdd34bc2fb957112b56ee4562311dd79d733f22787d3703ca78ad7c9c",
+              "stepsThisGrant": 15,
+              "totalNativeWork": 0,
+              "totalSteps": 15,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "expected": false,
+            "inputDigest": "f4b734bc1ba98ab19371782f5261e0e8e7a454533dea62f6e95509470e0f75b3",
+            "sourceRoot": "reference-observation:b01d92054b3b32afdfbd7c2627877337080cdd014e3aeab9452e05e8b2825cf0"
+          },
+          {
+            "baselineMatched": true,
+            "baselineOutput": true,
+            "baselineReceipt": {
+              "independentProof": false,
+              "inputDigest": "6cfe383b490a25bfbe0679a837830c458d72e399672693459f58fb61962844eb",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 0,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "ce948f470581436d10c18900dd347d0199ca63d8a9030ca8ffe6821cca798f8f",
+              "stepsThisGrant": 13,
+              "totalNativeWork": 0,
+              "totalSteps": 13,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "candidateMatched": true,
+            "candidateOutput": true,
+            "candidateReceipt": {
+              "independentProof": false,
+              "inputDigest": "6cfe383b490a25bfbe0679a837830c458d72e399672693459f58fb61962844eb",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 0,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "489b31dfdd34bc2fb957112b56ee4562311dd79d733f22787d3703ca78ad7c9c",
+              "stepsThisGrant": 15,
+              "totalNativeWork": 0,
+              "totalSteps": 15,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "expected": true,
+            "inputDigest": "a706dd24a7ada3febe0428b41827f189852df84607f722b03ad9a9a587615712",
+            "sourceRoot": "reference-observation:61626dbe540baef4091b77563d23aeb0710a2d384a3ad966dbe75782db90234e"
+          },
+          {
+            "baselineMatched": false,
+            "baselineOutput": true,
+            "baselineReceipt": {
+              "independentProof": false,
+              "inputDigest": "b2a1990deb990e10ff37e9f316b950744686d3ad08aeda90fd7530e5074247e3",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 0,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "ce948f470581436d10c18900dd347d0199ca63d8a9030ca8ffe6821cca798f8f",
+              "stepsThisGrant": 15,
+              "totalNativeWork": 0,
+              "totalSteps": 15,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "candidateMatched": true,
+            "candidateOutput": false,
+            "candidateReceipt": {
+              "independentProof": false,
+              "inputDigest": "b2a1990deb990e10ff37e9f316b950744686d3ad08aeda90fd7530e5074247e3",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 0,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "489b31dfdd34bc2fb957112b56ee4562311dd79d733f22787d3703ca78ad7c9c",
+              "stepsThisGrant": 13,
+              "totalNativeWork": 0,
+              "totalSteps": 13,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "expected": false,
+            "inputDigest": "0418c4e0b319a67ce9b0a483ab86ee6ba197c561f0cb3485796011372ec52e18",
+            "sourceRoot": "reference-observation:786f8a372fe248a266e2cd80fb5a535810ecaf1a1305ca60870d23fa0ccd81af"
+          },
+          {
+            "baselineMatched": true,
+            "baselineOutput": false,
+            "baselineReceipt": {
+              "independentProof": false,
+              "inputDigest": "9ec75638176814bcd788998cca3b45be16741e1f139db91dc3276becb868ecfc",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 0,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "ce948f470581436d10c18900dd347d0199ca63d8a9030ca8ffe6821cca798f8f",
+              "stepsThisGrant": 15,
+              "totalNativeWork": 0,
+              "totalSteps": 15,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "candidateMatched": true,
+            "candidateOutput": false,
+            "candidateReceipt": {
+              "independentProof": false,
+              "inputDigest": "9ec75638176814bcd788998cca3b45be16741e1f139db91dc3276becb868ecfc",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 0,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "489b31dfdd34bc2fb957112b56ee4562311dd79d733f22787d3703ca78ad7c9c",
+              "stepsThisGrant": 13,
+              "totalNativeWork": 0,
+              "totalSteps": 13,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "expected": false,
+            "inputDigest": "1de0f486ed31258db3fe79d2cc74d123bde99b9117436c1e8cec0b152da23576",
+            "sourceRoot": "reference-observation:bd1d08b9875216a08675e8b81dfea96a9e4d328c23b3d1367dcad24352b18470"
+          }
+        ],
+        "afterDigest": "5225c8a9b1f7d63c782e6ef5a91a7eeee568676ebf2c4c929f24e7d07e3e3c4d",
+        "beforeDigest": "7fcf5dd8c6a66dae2daefd0a05a40c357c6e0526c5d4cd7a7cd5045a040e060d",
+        "declaredCaseCount": 4,
+        "learnedContextExpression": "/functions/java_274542c8339cc6a5b271cad0df43d8cebf6e418f0ea1028490c18e8622329a4b/body",
+        "minimalChangedExpression": "/functions/java_274542c8339cc6a5b271cad0df43d8cebf6e418f0ea1028490c18e8622329a4b/body",
+        "sourceRoot": "native-repair-experience:repairdelivery"
+      },
+      {
+        "actualEvidence": [
+          {
+            "baselineMatched": false,
+            "baselineOutput": true,
+            "baselineReceipt": {
+              "independentProof": false,
+              "inputDigest": "3da38238813d2803135cc173f276cd6aab2e50b0311275096abf6bafd9541a72",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 0,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "cd15ed247fb2d86b1d0806d94f6e01db19db35052705173b0b10e582e716e102",
+              "stepsThisGrant": 19,
+              "totalNativeWork": 0,
+              "totalSteps": 19,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "candidateMatched": true,
+            "candidateOutput": false,
+            "candidateReceipt": {
+              "independentProof": false,
+              "inputDigest": "3da38238813d2803135cc173f276cd6aab2e50b0311275096abf6bafd9541a72",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 0,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "97b96a74c64d87c871375a8609ac9e341429a7bc4dbbf51a61019bb804e0c64a",
+              "stepsThisGrant": 17,
+              "totalNativeWork": 0,
+              "totalSteps": 17,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "expected": false,
+            "inputDigest": "f8d860fc75c860bbaa3ffcaaf81d155f63ddae46e7762ad449c1be7f3f7c8421",
+            "sourceRoot": "reference-observation:0c77f343519979d8fef9c149f4b5ca7ed63a182bad7c74ae6b317c63d06e9e37"
+          },
+          {
+            "baselineMatched": false,
+            "baselineOutput": true,
+            "baselineReceipt": {
+              "independentProof": false,
+              "inputDigest": "af202f39377ef23407d3cfbd5ef470ede9e5a4dde5ce278df58af4d09177e74e",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 0,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "cd15ed247fb2d86b1d0806d94f6e01db19db35052705173b0b10e582e716e102",
+              "stepsThisGrant": 17,
+              "totalNativeWork": 0,
+              "totalSteps": 17,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "candidateMatched": true,
+            "candidateOutput": false,
+            "candidateReceipt": {
+              "independentProof": false,
+              "inputDigest": "af202f39377ef23407d3cfbd5ef470ede9e5a4dde5ce278df58af4d09177e74e",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 0,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "97b96a74c64d87c871375a8609ac9e341429a7bc4dbbf51a61019bb804e0c64a",
+              "stepsThisGrant": 19,
+              "totalNativeWork": 0,
+              "totalSteps": 19,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "expected": false,
+            "inputDigest": "14943316caa782d30998b2d8008444e3d6a871552c9e1ae3e2ffed8189a6703b",
+            "sourceRoot": "reference-observation:dbf813ccef7c795f01a381a0e2b4ed43852aac56f28fc0c5a4a84f3524d1e1b5"
+          },
+          {
+            "baselineMatched": true,
+            "baselineOutput": true,
+            "baselineReceipt": {
+              "independentProof": false,
+              "inputDigest": "2df717b206117b0f5622206d2cdf72ac837a72c1d18d600d06dd54f7c3516867",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 0,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "cd15ed247fb2d86b1d0806d94f6e01db19db35052705173b0b10e582e716e102",
+              "stepsThisGrant": 17,
+              "totalNativeWork": 0,
+              "totalSteps": 17,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "candidateMatched": true,
+            "candidateOutput": true,
+            "candidateReceipt": {
+              "independentProof": false,
+              "inputDigest": "2df717b206117b0f5622206d2cdf72ac837a72c1d18d600d06dd54f7c3516867",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 0,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "97b96a74c64d87c871375a8609ac9e341429a7bc4dbbf51a61019bb804e0c64a",
+              "stepsThisGrant": 19,
+              "totalNativeWork": 0,
+              "totalSteps": 19,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "expected": true,
+            "inputDigest": "1461345d5babd8df09e24c40a465260de4833ed9b355b2807ecf1d11f0cd7181",
+            "sourceRoot": "reference-observation:33c890100e0ee44b6ce6b16cd6f1344088fda0bbdffc9d9d81a4dea6b4606dbe"
+          },
+          {
+            "baselineMatched": true,
+            "baselineOutput": true,
+            "baselineReceipt": {
+              "independentProof": false,
+              "inputDigest": "afc1d803b733ffd1abcaafdaa2cbef01809b06754e0904f8a1684aac15a556d0",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 0,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "cd15ed247fb2d86b1d0806d94f6e01db19db35052705173b0b10e582e716e102",
+              "stepsThisGrant": 17,
+              "totalNativeWork": 0,
+              "totalSteps": 17,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "candidateMatched": true,
+            "candidateOutput": true,
+            "candidateReceipt": {
+              "independentProof": false,
+              "inputDigest": "afc1d803b733ffd1abcaafdaa2cbef01809b06754e0904f8a1684aac15a556d0",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 0,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "97b96a74c64d87c871375a8609ac9e341429a7bc4dbbf51a61019bb804e0c64a",
+              "stepsThisGrant": 19,
+              "totalNativeWork": 0,
+              "totalSteps": 19,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "expected": true,
+            "inputDigest": "f7bd4b8cc2a777d54f33d1e30be574005096db35fc672df673122ee32b67d10f",
+            "sourceRoot": "reference-observation:dbb93c58410be43fe7471edea4ee4129e7261bc2caa00bbdb2c1504d9b74e81a"
+          },
+          {
+            "baselineMatched": false,
+            "baselineOutput": true,
+            "baselineReceipt": {
+              "independentProof": false,
+              "inputDigest": "c84f6897eebceacb84eb54aaeb79ef4f4b94a280aed2794863aae40e79e2a9f4",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 0,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "cd15ed247fb2d86b1d0806d94f6e01db19db35052705173b0b10e582e716e102",
+              "stepsThisGrant": 17,
+              "totalNativeWork": 0,
+              "totalSteps": 17,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "candidateMatched": true,
+            "candidateOutput": false,
+            "candidateReceipt": {
+              "independentProof": false,
+              "inputDigest": "c84f6897eebceacb84eb54aaeb79ef4f4b94a280aed2794863aae40e79e2a9f4",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 0,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "97b96a74c64d87c871375a8609ac9e341429a7bc4dbbf51a61019bb804e0c64a",
+              "stepsThisGrant": 19,
+              "totalNativeWork": 0,
+              "totalSteps": 19,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "expected": false,
+            "inputDigest": "be5fca1ef69569c701f618c26e02b43db933c83ad08d30076f7a88b6a0f0a6d4",
+            "sourceRoot": "reference-observation:a3dec4f35d6b9598f459eac3b0a7f18b6b550cfa16469cea1217653becbec392"
+          },
+          {
+            "baselineMatched": false,
+            "baselineOutput": true,
+            "baselineReceipt": {
+              "independentProof": false,
+              "inputDigest": "afa357c50d9310d1be44bbd8a4e889748f40372150412a56b812e25bda8c9002",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 0,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "cd15ed247fb2d86b1d0806d94f6e01db19db35052705173b0b10e582e716e102",
+              "stepsThisGrant": 19,
+              "totalNativeWork": 0,
+              "totalSteps": 19,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "candidateMatched": true,
+            "candidateOutput": false,
+            "candidateReceipt": {
+              "independentProof": false,
+              "inputDigest": "afa357c50d9310d1be44bbd8a4e889748f40372150412a56b812e25bda8c9002",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 0,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "97b96a74c64d87c871375a8609ac9e341429a7bc4dbbf51a61019bb804e0c64a",
+              "stepsThisGrant": 17,
+              "totalNativeWork": 0,
+              "totalSteps": 17,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "expected": false,
+            "inputDigest": "3a8180ff758d6ff55561b5526a58146dbd3f87973661de1f148b819773e46825",
+            "sourceRoot": "reference-observation:e2511ba802f3dd6e8ccca1031263e246c1864ac16929d215dc4d4379f00a7b09"
+          },
+          {
+            "baselineMatched": true,
+            "baselineOutput": false,
+            "baselineReceipt": {
+              "independentProof": false,
+              "inputDigest": "6b2517a0b6d353bfde26fac050da55d25fe4abecbfc5f7d6960b3949bf624ecf",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 0,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "cd15ed247fb2d86b1d0806d94f6e01db19db35052705173b0b10e582e716e102",
+              "stepsThisGrant": 19,
+              "totalNativeWork": 0,
+              "totalSteps": 19,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "candidateMatched": true,
+            "candidateOutput": false,
+            "candidateReceipt": {
+              "independentProof": false,
+              "inputDigest": "6b2517a0b6d353bfde26fac050da55d25fe4abecbfc5f7d6960b3949bf624ecf",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 0,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "97b96a74c64d87c871375a8609ac9e341429a7bc4dbbf51a61019bb804e0c64a",
+              "stepsThisGrant": 17,
+              "totalNativeWork": 0,
+              "totalSteps": 17,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "expected": false,
+            "inputDigest": "d171022ab5e6a6f0584dbcb4f37901a1370c35af90156fe7aa97e71432abec38",
+            "sourceRoot": "reference-observation:977a461f2752994c75afe2d7e27f47d22e36fcbbe6566410bae084b1f8fe1db6"
+          },
+          {
+            "baselineMatched": true,
+            "baselineOutput": false,
+            "baselineReceipt": {
+              "independentProof": false,
+              "inputDigest": "1bbc979802bfc18d08f30310f854c6be33b62e42bd0bbf1b0a0de42dc50ea2c0",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 0,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "cd15ed247fb2d86b1d0806d94f6e01db19db35052705173b0b10e582e716e102",
+              "stepsThisGrant": 19,
+              "totalNativeWork": 0,
+              "totalSteps": 19,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "candidateMatched": true,
+            "candidateOutput": false,
+            "candidateReceipt": {
+              "independentProof": false,
+              "inputDigest": "1bbc979802bfc18d08f30310f854c6be33b62e42bd0bbf1b0a0de42dc50ea2c0",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 0,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "97b96a74c64d87c871375a8609ac9e341429a7bc4dbbf51a61019bb804e0c64a",
+              "stepsThisGrant": 17,
+              "totalNativeWork": 0,
+              "totalSteps": 17,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "expected": false,
+            "inputDigest": "fb96e4d7b0e147948d0e988d394e9d1dd4727487e5ca773e772775da28c8c6bf",
+            "sourceRoot": "reference-observation:cdae2aad96358bc5c81f7373a18716ce694f8fc9fb3ba140edefa460d55d72b5"
+          }
+        ],
+        "afterDigest": "c0d820d59a01e42e874e8023cdae6675b7ad61c70f9b4cf7e50827d753f0f696",
+        "beforeDigest": "3d11110f7bf3c1738f2db1c4e33334d3dd5ce1bea9ed80ee292c0ac06a75377e",
+        "declaredCaseCount": 8,
+        "learnedContextExpression": "/functions/java_a32302b0a8acd8c3b368bae924ef9281ceccae54d45d9d7b32c55655271139da/body",
+        "minimalChangedExpression": "/functions/java_a32302b0a8acd8c3b368bae924ef9281ceccae54d45d9d7b32c55655271139da/body",
+        "sourceRoot": "native-repair-experience:repairarchive"
+      }
+    ]
+  },
+  "actualRepairAcquisitionDigest": "98c1edfe85a1afb1221a9c6817187a516d60c1b3f23ad7da0213863c61d3b335",
+  "nativeAcquisitionReceipt": {
+    "candidateExecutionAuthority": "pure owned native program; no ambient effects",
+    "nativePrimitiveWork": 0,
+    "nativeSteps": 400
+  },
+  "actualNewTargetReferenceIdentity": {
+    "correspondenceBasis": "exact source names with unique remaining declared shapes",
+    "inputProjection": {
+      "schema": "asterion.control.source-input-projection/1",
+      "shape": {
+        "additional": false,
+        "fields": {
+          "cached": {
+            "kind": "boolean"
+          },
+          "handoffReady": {
+            "kind": "boolean"
+          },
+          "manifestValid": {
+            "kind": "boolean"
+          },
+          "trace": {
+            "kind": "boolean"
+          }
+        },
+        "kind": "record"
+      },
+      "sourceLanguage": "java"
+    },
+    "parameterMap": {
+      "cached": "cached",
+      "handoffReady": "handoffReady",
+      "manifestValid": "manifestValid",
+      "trace": "trace"
+    },
+    "referenceProgramDigest": "2486cb037b7c0af7eda6a3ddd4c3c143278204001b08005c6000b1e07cab9de0",
+    "referenceSnapshotDigest": "b0b20ee4d0fad4a85cd16cbb3194d0bca338928eb97055907b217e0a818c1822",
+    "referenceSourceRoot": "independent-reference:repairhandoff",
+    "targetProgramDigest": "9473b96f92d877b14905152efb933e9522e62251cd508193c70a8a244e1e3b75",
+    "targetSnapshotDigest": "56ac05bfd0c951f81ed0a60f91061b23d3451125a10c2179a6804b14c5adf72d",
+    "targetSourceRoot": "native-learned-transfer:repairhandoff"
+  },
+  "actualNewTargetReferenceReceipt": {
+    "actuallyCompared": 16,
+    "blockedInputs": [],
+    "generatedUniqueInputs": 16,
+    "nativePrimitiveWork": 960,
+    "nativeSteps": 632,
+    "notEvaluatedDueToProbeGrant": 0
+  },
+  "actualNewTargetGeneratedCaseCount": 16,
+  "actualNewTargetHeldout": [
+    {
+      "baselineMatched": false,
+      "baselineOutput": true,
+      "baselineReceipt": {
+        "independentProof": false,
+        "inputDigest": "18360ee85b912918bbcbdd598138f957c87860afdcac3785e7a2123d7150e5f0",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 0,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "8b114c05c07170763cbdc20e301455963f1df2cd71d93b40f3ca4dfa9e6c63b8",
+        "stepsThisGrant": 23,
+        "totalNativeWork": 0,
+        "totalSteps": 23,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "candidateMatched": true,
+      "candidateOutput": false,
+      "candidateReceipt": {
+        "independentProof": false,
+        "inputDigest": "18360ee85b912918bbcbdd598138f957c87860afdcac3785e7a2123d7150e5f0",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 0,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "1ede9897f01c45058293e4fc897ddde529ce2b4c34c2031f6c4ec28cbb50f970",
+        "stepsThisGrant": 21,
+        "totalNativeWork": 0,
+        "totalSteps": 21,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "expected": false,
+      "inputDigest": "5e0a97815866a97b6cac4cca72d7ee22fe73400c6ef34c095adc825093a66533",
+      "sourceRoot": "reference-observation:00d161148ad4d10fd89c23b43343dec2589df2b8339d4e78ba2b1082f29be932"
+    },
+    {
+      "baselineMatched": false,
+      "baselineOutput": true,
+      "baselineReceipt": {
+        "independentProof": false,
+        "inputDigest": "1a6b4cd1377f2e6ad4dcd05e8d91bcfe256dbdb23d9ff9b6ae7e2f22040c6844",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 0,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "8b114c05c07170763cbdc20e301455963f1df2cd71d93b40f3ca4dfa9e6c63b8",
+        "stepsThisGrant": 23,
+        "totalNativeWork": 0,
+        "totalSteps": 23,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "candidateMatched": true,
+      "candidateOutput": false,
+      "candidateReceipt": {
+        "independentProof": false,
+        "inputDigest": "1a6b4cd1377f2e6ad4dcd05e8d91bcfe256dbdb23d9ff9b6ae7e2f22040c6844",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 0,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "1ede9897f01c45058293e4fc897ddde529ce2b4c34c2031f6c4ec28cbb50f970",
+        "stepsThisGrant": 21,
+        "totalNativeWork": 0,
+        "totalSteps": 21,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "expected": false,
+      "inputDigest": "aa384c1842c0a46fed18808f3eced6c791fa494938f743a5d8d94907d2b25a35",
+      "sourceRoot": "reference-observation:f92d8cd03a778f67c60d29173ac6ab852fc760b49bc506f5e7154df444d67b50"
+    },
+    {
+      "baselineMatched": false,
+      "baselineOutput": true,
+      "baselineReceipt": {
+        "independentProof": false,
+        "inputDigest": "a14a751fb19b5c507a649a98918e90d447dbe8765d0f877d944c52d0045f7e2e",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 0,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "8b114c05c07170763cbdc20e301455963f1df2cd71d93b40f3ca4dfa9e6c63b8",
+        "stepsThisGrant": 21,
+        "totalNativeWork": 0,
+        "totalSteps": 21,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "candidateMatched": true,
+      "candidateOutput": false,
+      "candidateReceipt": {
+        "independentProof": false,
+        "inputDigest": "a14a751fb19b5c507a649a98918e90d447dbe8765d0f877d944c52d0045f7e2e",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 0,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "1ede9897f01c45058293e4fc897ddde529ce2b4c34c2031f6c4ec28cbb50f970",
+        "stepsThisGrant": 23,
+        "totalNativeWork": 0,
+        "totalSteps": 23,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "expected": false,
+      "inputDigest": "36efeae0b84efd8b97fb2bb8a409d538f669b11e0a0c36a7e9bc923072e993d3",
+      "sourceRoot": "reference-observation:c59d0a85ff9b8c40e97100ca23d0f395171be8448d7f3b1fb1f4b014a1a1ed44"
+    },
+    {
+      "baselineMatched": false,
+      "baselineOutput": true,
+      "baselineReceipt": {
+        "independentProof": false,
+        "inputDigest": "c7af61f426e67a9c3624672725fe199a23f1565238140f61e64a3bcdf3ca7068",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 0,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "8b114c05c07170763cbdc20e301455963f1df2cd71d93b40f3ca4dfa9e6c63b8",
+        "stepsThisGrant": 23,
+        "totalNativeWork": 0,
+        "totalSteps": 23,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "candidateMatched": true,
+      "candidateOutput": false,
+      "candidateReceipt": {
+        "independentProof": false,
+        "inputDigest": "c7af61f426e67a9c3624672725fe199a23f1565238140f61e64a3bcdf3ca7068",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 0,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "1ede9897f01c45058293e4fc897ddde529ce2b4c34c2031f6c4ec28cbb50f970",
+        "stepsThisGrant": 21,
+        "totalNativeWork": 0,
+        "totalSteps": 21,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "expected": false,
+      "inputDigest": "361715b678347122e69924b267acce75a4b995a52a2e6c619aeca71cd4d547de",
+      "sourceRoot": "reference-observation:6ec8cd82f8255af9573d6c3e87cc8ee6918e0c246254f36201249b245974b580"
+    },
+    {
+      "baselineMatched": true,
+      "baselineOutput": true,
+      "baselineReceipt": {
+        "independentProof": false,
+        "inputDigest": "d54586ef3ce6e82467af9953c88c0c74bada2624243f1966ab70ec2f4cb7d991",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 0,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "8b114c05c07170763cbdc20e301455963f1df2cd71d93b40f3ca4dfa9e6c63b8",
+        "stepsThisGrant": 21,
+        "totalNativeWork": 0,
+        "totalSteps": 21,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "candidateMatched": true,
+      "candidateOutput": true,
+      "candidateReceipt": {
+        "independentProof": false,
+        "inputDigest": "d54586ef3ce6e82467af9953c88c0c74bada2624243f1966ab70ec2f4cb7d991",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 0,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "1ede9897f01c45058293e4fc897ddde529ce2b4c34c2031f6c4ec28cbb50f970",
+        "stepsThisGrant": 23,
+        "totalNativeWork": 0,
+        "totalSteps": 23,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "expected": true,
+      "inputDigest": "9792d34327cee99869c19c904b9318e7e5b73ac59809d71e30302e6c56c004a0",
+      "sourceRoot": "reference-observation:bf39d2c65978fac9348e34b806dea32e8307db02f3ae342580b72614404ea664"
+    },
+    {
+      "baselineMatched": true,
+      "baselineOutput": false,
+      "baselineReceipt": {
+        "independentProof": false,
+        "inputDigest": "a859cb23b6a36923a24459cf2fc50a7ef932712a9bf3e3a945e25e144f7f2c29",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 0,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "8b114c05c07170763cbdc20e301455963f1df2cd71d93b40f3ca4dfa9e6c63b8",
+        "stepsThisGrant": 23,
+        "totalNativeWork": 0,
+        "totalSteps": 23,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "candidateMatched": true,
+      "candidateOutput": false,
+      "candidateReceipt": {
+        "independentProof": false,
+        "inputDigest": "a859cb23b6a36923a24459cf2fc50a7ef932712a9bf3e3a945e25e144f7f2c29",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 0,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "1ede9897f01c45058293e4fc897ddde529ce2b4c34c2031f6c4ec28cbb50f970",
+        "stepsThisGrant": 21,
+        "totalNativeWork": 0,
+        "totalSteps": 21,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "expected": false,
+      "inputDigest": "e688b6dc1c551865db0bca06cb7134a9674f071bb7f98713044941ee69fca0ec",
+      "sourceRoot": "reference-observation:232020d2ea83b5fa944172493bc9f4d11e53fe05dfb01415cab2ac3e274c444b"
+    },
+    {
+      "baselineMatched": true,
+      "baselineOutput": true,
+      "baselineReceipt": {
+        "independentProof": false,
+        "inputDigest": "9e311bba85c359d7a5badbda2659677c47b95d08384b54334ba0bc9e49b1c685",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 0,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "8b114c05c07170763cbdc20e301455963f1df2cd71d93b40f3ca4dfa9e6c63b8",
+        "stepsThisGrant": 21,
+        "totalNativeWork": 0,
+        "totalSteps": 21,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "candidateMatched": true,
+      "candidateOutput": true,
+      "candidateReceipt": {
+        "independentProof": false,
+        "inputDigest": "9e311bba85c359d7a5badbda2659677c47b95d08384b54334ba0bc9e49b1c685",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 0,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "1ede9897f01c45058293e4fc897ddde529ce2b4c34c2031f6c4ec28cbb50f970",
+        "stepsThisGrant": 23,
+        "totalNativeWork": 0,
+        "totalSteps": 23,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "expected": true,
+      "inputDigest": "bbe8c5d9483811d21294493f1c4557dc5cb81790e2a2e63e5d4e23fcb7b4aebe",
+      "sourceRoot": "reference-observation:daf4643130fb4a67a7c7cb05928d36952b5192182545640de9373ec6cbefb2ab"
+    },
+    {
+      "baselineMatched": true,
+      "baselineOutput": false,
+      "baselineReceipt": {
+        "independentProof": false,
+        "inputDigest": "8311378dad5fb4db69410d23df1c84c5eaa3a91bdfdba4ffdfa177f7a9ee9ff1",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 0,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "8b114c05c07170763cbdc20e301455963f1df2cd71d93b40f3ca4dfa9e6c63b8",
+        "stepsThisGrant": 23,
+        "totalNativeWork": 0,
+        "totalSteps": 23,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "candidateMatched": true,
+      "candidateOutput": false,
+      "candidateReceipt": {
+        "independentProof": false,
+        "inputDigest": "8311378dad5fb4db69410d23df1c84c5eaa3a91bdfdba4ffdfa177f7a9ee9ff1",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 0,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "1ede9897f01c45058293e4fc897ddde529ce2b4c34c2031f6c4ec28cbb50f970",
+        "stepsThisGrant": 21,
+        "totalNativeWork": 0,
+        "totalSteps": 21,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "expected": false,
+      "inputDigest": "b0f439f7ae8617d1f535e96cfa2a089d8b3c36970f4de259c4e19d5604b3a467",
+      "sourceRoot": "reference-observation:a16fce496933b81bc41868126928aaebb813caa98ff55fa184ef1471747e278b"
+    }
+  ],
+  "actualNewTargetSourceCandidate": {
+    "actualCallerIdentityRelocations": 0,
+    "actualCallerRelinkAlphaEquivalent": true,
+    "actualCallerRelinkExactProgramDigest": true,
+    "actualCallerRelinkedProgramDigest": "49f1b7033407d5e04c25483e411d2ea91efa90ec07c8191f374d976749b3cc75",
+    "afterSha256": "31a9ade6a604ecb8ef8c2f9037a0c8ce3389d84bca56cae73b06aea72ce11787",
+    "beforeSha256": "5c421ccc8bf038081946ddc249cc46813f86a46beb7d73c0e9227a4bebf101c4",
+    "callerSourceReconstructionUsed": false,
+    "currentCallableIdentity": "java_8adf02ee229b27b85d786a5e8add83fc2b1079a636f7545940ec2a0af1d5c05c",
+    "entry": "ready",
+    "generalJavaEngineeringQualified": false,
+    "helperInsertion": null,
+    "importsAdded": false,
+    "interproceduralExactHelperEdit": true,
+    "language": "java",
+    "minimalSourceTokenEdits": true,
+    "nativeAuthoredSource": true,
+    "originalCallableIdentity": "java_8adf02ee229b27b85d786a5e8add83fc2b1079a636f7545940ec2a0af1d5c05c",
+    "originalPublicEntry": {
+      "language": "java",
+      "parameterTypes": [
+        "boolean",
+        "boolean",
+        "boolean",
+        "boolean"
+      ],
+      "path": "repairhandoff/Workflow.java",
+      "symbol": "canHandoff",
+      "type": "repairhandoff.Workflow"
+    },
+    "originalReachedHelper": {
+      "definitionStartByte": 70,
+      "parameterTypes": [
+        "boolean",
+        "boolean",
+        "boolean",
+        "boolean"
+      ],
+      "path": "repairhandoff/Dependency.java",
+      "qualifiedSymbol": "java_8adf02ee229b27b85d786a5e8add83fc2b1079a636f7545940ec2a0af1d5c05c",
+      "returnType": "boolean",
+      "sourceSha256": "5c421ccc8bf038081946ddc249cc46813f86a46beb7d73c0e9227a4bebf101c4",
+      "sourceSymbol": "8102e5fff3605398182a067460400f679ea1bbaff1f989e536dfb34e4762c6a7",
+      "symbol": "ready",
+      "type": "repairhandoff.Dependency"
+    },
+    "patch": {
+      "after": "&&",
+      "before": "||",
+      "endByte": 176,
+      "startByte": 174
+    },
+    "programDigest": "6eebc78568e1ba3d84851693419b2e184a254f0402712bfe273c03694b6f868a",
+    "publicationAuthorized": false,
+    "replacementSource": "package repairhandoff;\npublic class Dependency {public static boolean ready(boolean trace, boolean cached, boolean manifestValid, boolean handoffReady) {return manifestValid && handoffReady;}}\n",
+    "retainedSignature": {
+      "parameters": [
+        {
+          "name": "trace",
+          "type": "boolean"
+        },
+        {
+          "name": "cached",
+          "type": "boolean"
+        },
+        {
+          "name": "manifestValid",
+          "type": "boolean"
+        },
+        {
+          "name": "handoffReady",
+          "type": "boolean"
+        }
+      ],
+      "returnType": "boolean",
+      "symbol": "ready",
+      "type": "repairhandoff.Dependency"
+    },
+    "sourcePath": "repairhandoff/Dependency.java",
+    "sourceTokenPatches": [
+      {
+        "after": "&&",
+        "before": "||",
+        "endByte": 176,
+        "semanticFieldPath": "/functions/java_8adf02ee229b27b85d786a5e8add83fc2b1079a636f7545940ec2a0af1d5c05c/body/op",
+        "startByte": 174
+      }
+    ],
+    "state": "source-proposed",
+    "verificationRequired": [
+      "exact intended program digest after source relinking",
+      "independent behavioral replay",
+      "original downstream source retention"
+    ],
+    "written": false
+  },
+  "actualNewTargetSourceReproduction": [
+    {
+      "actual": false,
+      "expected": false,
+      "inputDigest": "5e0a97815866a97b6cac4cca72d7ee22fe73400c6ef34c095adc825093a66533",
+      "nativeReceipt": {
+        "independentProof": false,
+        "inputDigest": "18360ee85b912918bbcbdd598138f957c87860afdcac3785e7a2123d7150e5f0",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 0,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "1ede9897f01c45058293e4fc897ddde529ce2b4c34c2031f6c4ec28cbb50f970",
+        "stepsThisGrant": 21,
+        "totalNativeWork": 0,
+        "totalSteps": 21,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "passed": true,
+      "sourceRoot": "reference-observation:00d161148ad4d10fd89c23b43343dec2589df2b8339d4e78ba2b1082f29be932"
+    },
+    {
+      "actual": false,
+      "expected": false,
+      "inputDigest": "aa384c1842c0a46fed18808f3eced6c791fa494938f743a5d8d94907d2b25a35",
+      "nativeReceipt": {
+        "independentProof": false,
+        "inputDigest": "1a6b4cd1377f2e6ad4dcd05e8d91bcfe256dbdb23d9ff9b6ae7e2f22040c6844",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 0,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "1ede9897f01c45058293e4fc897ddde529ce2b4c34c2031f6c4ec28cbb50f970",
+        "stepsThisGrant": 21,
+        "totalNativeWork": 0,
+        "totalSteps": 21,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "passed": true,
+      "sourceRoot": "reference-observation:f92d8cd03a778f67c60d29173ac6ab852fc760b49bc506f5e7154df444d67b50"
+    },
+    {
+      "actual": false,
+      "expected": false,
+      "inputDigest": "36efeae0b84efd8b97fb2bb8a409d538f669b11e0a0c36a7e9bc923072e993d3",
+      "nativeReceipt": {
+        "independentProof": false,
+        "inputDigest": "a14a751fb19b5c507a649a98918e90d447dbe8765d0f877d944c52d0045f7e2e",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 0,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "1ede9897f01c45058293e4fc897ddde529ce2b4c34c2031f6c4ec28cbb50f970",
+        "stepsThisGrant": 23,
+        "totalNativeWork": 0,
+        "totalSteps": 23,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "passed": true,
+      "sourceRoot": "reference-observation:c59d0a85ff9b8c40e97100ca23d0f395171be8448d7f3b1fb1f4b014a1a1ed44"
+    },
+    {
+      "actual": false,
+      "expected": false,
+      "inputDigest": "361715b678347122e69924b267acce75a4b995a52a2e6c619aeca71cd4d547de",
+      "nativeReceipt": {
+        "independentProof": false,
+        "inputDigest": "c7af61f426e67a9c3624672725fe199a23f1565238140f61e64a3bcdf3ca7068",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 0,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "1ede9897f01c45058293e4fc897ddde529ce2b4c34c2031f6c4ec28cbb50f970",
+        "stepsThisGrant": 21,
+        "totalNativeWork": 0,
+        "totalSteps": 21,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "passed": true,
+      "sourceRoot": "reference-observation:6ec8cd82f8255af9573d6c3e87cc8ee6918e0c246254f36201249b245974b580"
+    },
+    {
+      "actual": true,
+      "expected": true,
+      "inputDigest": "9792d34327cee99869c19c904b9318e7e5b73ac59809d71e30302e6c56c004a0",
+      "nativeReceipt": {
+        "independentProof": false,
+        "inputDigest": "d54586ef3ce6e82467af9953c88c0c74bada2624243f1966ab70ec2f4cb7d991",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 0,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "1ede9897f01c45058293e4fc897ddde529ce2b4c34c2031f6c4ec28cbb50f970",
+        "stepsThisGrant": 23,
+        "totalNativeWork": 0,
+        "totalSteps": 23,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "passed": true,
+      "sourceRoot": "reference-observation:bf39d2c65978fac9348e34b806dea32e8307db02f3ae342580b72614404ea664"
+    },
+    {
+      "actual": false,
+      "expected": false,
+      "inputDigest": "e688b6dc1c551865db0bca06cb7134a9674f071bb7f98713044941ee69fca0ec",
+      "nativeReceipt": {
+        "independentProof": false,
+        "inputDigest": "a859cb23b6a36923a24459cf2fc50a7ef932712a9bf3e3a945e25e144f7f2c29",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 0,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "1ede9897f01c45058293e4fc897ddde529ce2b4c34c2031f6c4ec28cbb50f970",
+        "stepsThisGrant": 21,
+        "totalNativeWork": 0,
+        "totalSteps": 21,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "passed": true,
+      "sourceRoot": "reference-observation:232020d2ea83b5fa944172493bc9f4d11e53fe05dfb01415cab2ac3e274c444b"
+    },
+    {
+      "actual": true,
+      "expected": true,
+      "inputDigest": "bbe8c5d9483811d21294493f1c4557dc5cb81790e2a2e63e5d4e23fcb7b4aebe",
+      "nativeReceipt": {
+        "independentProof": false,
+        "inputDigest": "9e311bba85c359d7a5badbda2659677c47b95d08384b54334ba0bc9e49b1c685",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 0,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "1ede9897f01c45058293e4fc897ddde529ce2b4c34c2031f6c4ec28cbb50f970",
+        "stepsThisGrant": 23,
+        "totalNativeWork": 0,
+        "totalSteps": 23,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "passed": true,
+      "sourceRoot": "reference-observation:daf4643130fb4a67a7c7cb05928d36952b5192182545640de9373ec6cbefb2ab"
+    },
+    {
+      "actual": false,
+      "expected": false,
+      "inputDigest": "b0f439f7ae8617d1f535e96cfa2a089d8b3c36970f4de259c4e19d5604b3a467",
+      "nativeReceipt": {
+        "independentProof": false,
+        "inputDigest": "8311378dad5fb4db69410d23df1c84c5eaa3a91bdfdba4ffdfa177f7a9ee9ff1",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 0,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "1ede9897f01c45058293e4fc897ddde529ce2b4c34c2031f6c4ec28cbb50f970",
+        "stepsThisGrant": 21,
+        "totalNativeWork": 0,
+        "totalSteps": 21,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "passed": true,
+      "sourceRoot": "reference-observation:a16fce496933b81bc41868126928aaebb813caa98ff55fa184ef1471747e278b"
+    }
+  ],
+  "actualIndependentJvmExecutions": {
+    "baseline": [
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:true",
+      "false:false",
+      "false:false",
+      "true:true",
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:false",
+      "true:true",
+      "false:false",
+      "true:true",
+      "false:false"
+    ],
+    "repaired": [
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "true:true",
+      "false:false",
+      "false:false",
+      "true:true",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "true:true",
+      "false:false",
+      "true:true",
+      "false:false"
+    ]
+  },
+  "actualAssessmentSha256": "b94d1a17883d68c31c796ce69c12ccad7cbf07c2f78ab9aeaaa9a7800c87241c",
+  "limitations": [
+    "Source fixtures are bounded three-file Java projects. General repository diagnosis, arbitrary interface invention, unconstrained structural self-modification and broad communication are not qualified by this mechanism.",
+    "Prior source candidate repaired behavior was established by native generated source-disjoint comparator observations and independent JVM; comparator correctness and actual source owner identity are not authenticated by this native operation.",
+    "Learned candidate exact source identity and independent case scope preserved; no automatic activation, source publication, or device deployment."
+  ],
+  "activationAuthorized": false,
+  "publicationAuthorized": false,
+  "externalEffectsAuthorized": false
+}

@@ -60,6 +60,7 @@ mod transfer_learning;
 mod transfer_portfolio;
 mod transfer_repository;
 mod transfer_reference;
+mod transfer_repair_learning;
 mod event_workspace;
 mod relational_report;
 mod interface_revision;
@@ -291,6 +292,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.transfer.portfolio.propose" => transfer_portfolio::propose(request,cancel),
         "cognition.engineering.transfer.repository" => transfer_repository::propose(request,cancel),
         "cognition.engineering.transfer.reference" => transfer_reference::derive(request,cancel),
+        "cognition.engineering.transfer.learn_repository_repairs" => transfer_repair_learning::learn(request,cancel),
         "cognition.engineering.project.event-workspace" => event_workspace::construct(request,cancel),
         "cognition.engineering.project.relational-report" => relational_report::construct(request,cancel),
         "cognition.engineering.program.application" => program_application::plan(request,cancel),

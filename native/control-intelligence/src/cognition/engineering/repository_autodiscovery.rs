@@ -78,6 +78,7 @@ fn compact_start(s:&mut Value,q:&Value,c:&AtomicBool)->Result<(),String>{
 }
 fn pin(q:&Value)->Result<String,String>{
  let mut identity=json!({"snapshot":required(q,"snapshot")?,"probeObjective":required(q,"probeObjective")?});
+ for key in ["diagnoseOnly","targetedObjectiveProbes"]{if let Some(value)=q.get(key){identity[key]=value.clone();}}
  if let Some(index)=q.get("index"){identity["indexDigest"]=json!(digest("control.source.autodiscovered-repair.reused-index",index)?);}
  digest("control.source.autodiscovered-repair.input",&identity)
 }
@@ -90,10 +91,10 @@ fn best_contract_scores(s:&Value)->BTreeMap<String,(u64,u64)>{
   best.entry(span).and_modify(|v|*v=(*v).max(score)).or_insert(score);
  }}best
 }
-fn prepare_bounds(s:&mut Value,objective:&str)->Result<(),String>{
+fn prepare_bounds(s:&mut Value,objective:&str,diagnostic:bool)->Result<(),String>{
  let priorities=s["sourceImpactInvestigation"]["rankedPriorities"].clone();
  let rows=s["candidates"].as_array_mut().ok_or("E_REVISION: original source role candidates")?;
- for (i,row)in rows.iter_mut().enumerate(){row["originalSourceOrder"]=json!(i);row["roleUpperBounds"]=json!(repository_probe_objective::role_upper_bounds(objective,&row["entry"])?);}
+ for (i,row)in rows.iter_mut().enumerate(){row["originalSourceOrder"]=json!(i);if diagnostic{row["entry"]["diagnosticExceptionalContracts"]=json!(true);}row["roleUpperBounds"]=json!(repository_probe_objective::role_upper_bounds(objective,&row["entry"])?);}
  // Only search order is changed. All equal or potentially better lexical
  // bounds are still submitted for original typed linkage.
  rows.sort_by_key(|row|std::cmp::Reverse((row["roleUpperBounds"].as_array().into_iter().flatten().map(|b|pair(&b["score"])).max().unwrap_or((0,0)),
@@ -147,7 +148,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
     }
     at+=1;s["fileAt"]=json!(at);
    }
-   if at==manifest.len(){prepare_bounds(&mut s,objective)?;s["candidateCount"]=json!(s["candidates"].as_array().unwrap().len());s["phase"]=json!("bind");}
+   if at==manifest.len(){prepare_bounds(&mut s,objective,q["diagnoseOnly"]==true)?;s["candidateCount"]=json!(s["candidates"].as_array().unwrap().len());s["phase"]=json!("bind");}
    return suspended(&s,Value::Null);
   }
   Some("bind")=>{
@@ -237,7 +238,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
    }}
    if spans.is_empty(){
     let evidence=discovery(&s);
-    if let Some(mut plan)=super::repository_behavioral_compiler::propose(q,&evidence,c)?{plan["entryDiscovery"]=evidence;return Ok(plan);}
+    if q["diagnoseOnly"]!=true{if let Some(mut plan)=super::repository_behavioral_compiler::propose(q,&evidence,c)?{plan["entryDiscovery"]=evidence;return Ok(plan);}}
     return finish(&s,"No original source role and typed condition established a covered objective.")
    }
    let mut chosen=BTreeSet::new();let mut ambiguity=vec![];
@@ -247,8 +248,15 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
    s["ambiguity"]=json!(ambiguity);
    if !s["ambiguity"].as_array().unwrap().is_empty(){return finish(&s,"Multiple original source entries have equally supported objective role bindings.")}
    let entries=chosen.iter().map(|&i|s["evaluated"][i]["entry"].clone()).collect::<Vec<_>>();
-   s["selected"]=json!(entries);s["candidates"]=Value::Null;s["phase"]=json!("repair");return suspended(&s,Value::Null)
+   s["selected"]=json!(entries);s["candidates"]=Value::Null;s["phase"]=json!(if q["diagnoseOnly"]==true{"diagnose"}else{"repair"});return suspended(&s,Value::Null)
    }
+  }
+  Some("diagnose")=>{
+   let mut child=json!({"snapshot":q["snapshot"],"entries":s["selected"],"probeObjective":objective,"grant":grant,"targetedObjectiveProbes":q["targetedObjectiveProbes"]==true});
+   if !s["child"].is_null(){child["checkpoint"]=s["child"].clone();}
+   let mut result=super::repository_probes::run(&child,c)?;
+   if result["complete"]==true{result["entryDiscovery"]=discovery(&s);result["ownerSuppliedEntryPoints"]=json!(false);result["diagnoseOnly"]=json!(true);result["originalSnapshotModified"]=json!(false);return Ok(result);}
+   s["child"]=result["checkpoint"].take();let mut blocker=result["blocker"].take();super::include_parent_memory(&mut blocker,held);return suspended(&s,blocker);
   }
   Some("repair")=>{
    // Batch pure retained candidate observations within this physical work

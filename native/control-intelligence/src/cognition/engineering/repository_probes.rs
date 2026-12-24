@@ -6,7 +6,7 @@
 use super::{analysis,digest,repository,required,resident_bytes};
 use crate::cognition::continuation;
 use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
-fn pin(q:&Value)->Result<String,String>{let mut identity=json!({"snapshot":required(q,"snapshot")?,"entries":required(q,"entries")?});if q["probeObjective"].as_str().is_some_and(|s|!s.trim().is_empty()){identity["probeObjective"]=q["probeObjective"].clone();}digest("control.repository.probe.source-input",&identity)}
+fn pin(q:&Value)->Result<String,String>{let mut identity=json!({"snapshot":required(q,"snapshot")?,"entries":required(q,"entries")?});if let Some(value)=q.get("targetedObjectiveProbes"){identity["targetedObjectiveProbes"]=value.clone();}if q["probeObjective"].as_str().is_some_and(|s|!s.trim().is_empty()){identity["probeObjective"]=q["probeObjective"].clone();}digest("control.repository.probe.source-input",&identity)}
 fn suspended(state:&Value,blocker:Value)->Result<Value,String>{Ok(json!({"schema":"asterion.control.original-source-behavior-probes/1","state":"suspended","complete":false,"objectiveComplete":false,
 "checkpoint":{"state":state,"digest":digest("control.repository.probe.cursor",state)?},"blocker":blocker,"progress":{"entry":state["index"],"input":state["at"],"stage":state["phase"],"observedEntries":state["reports"].as_array().map_or(0,Vec::len)},"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
 fn distinct(rows:&mut Vec<Value>,seen:&mut BTreeSet<String>,v:Value){if seen.insert(v.to_string()){rows.push(v);}}
@@ -70,6 +70,15 @@ fn original_literals(program:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{
 pub(super) fn typed_input_samples(projection:&Value,program:&Value,memory:u64,c:&AtomicBool)->Result<Vec<Value>,String>{
  super::source_projection::validate(projection)?;let literals=original_literals(program,c)?;
  samples(&projection["shape"],&literals,memory,0,c)
+}
+/// A diagnostic explicitly targeted at original requirements need not
+/// rebuild the entire pairwise behavioral domain. Construct one typed
+/// seed and let the existing condition solver derive feasible witnesses
+/// and exact boundary points before source execution. This does not claim
+/// unconstrained behavior coverage and is never the default repair dataset.
+fn objective_seed(shape:&Value,literals:&[Value],memory:u64,c:&AtomicBool)->Result<Value,String>{
+ if shape["kind"]=="record"{let mut fields=serde_json::Map::new();for(name,child)in shape["fields"].as_object().ok_or("E_TYPE: objective seed record fields")?{fields.insert(name.clone(),objective_seed(child,literals,memory,c)?);}return Ok(Value::Object(fields));}
+ samples(shape,literals,memory,0,c)?.into_iter().next().ok_or("E_TYPE: empty typed source objective seed".into())
 }
 fn probes(shape:&Value,identity:&Value,literals:&[Value],memory:u64,c:&AtomicBool)->Result<Vec<Value>,String>{
  let raw=samples(shape,literals,memory,0,c)?;let mut rows=vec![];
@@ -256,7 +265,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let mut contracts=0usize;let mut covered=0usize;let mut contradictions=0usize;
   for report in reports{for row in report["objectiveAssessments"].as_array().into_iter().flatten(){contracts+=1;covered+=row["coveredCases"].as_u64().unwrap_or(0)as usize;contradictions+=row["observedContradictions"].as_u64().unwrap_or(0)as usize;}}
   let objective_status=if contradictions>0{"observed-contradiction-to-explicit-objective"}else if covered>0{"conformance-on-covered-explicit-conditions"}else{"intended-behavior-not-established"};
-  return Ok(json!({"explicitObjectiveContractCount":contracts,"objectiveCoveredCases":covered,"objectiveContradictions":contradictions,"objectiveAssessmentStatus":objective_status,"fullObjectiveInterpretationEstablished":false,"schema":"asterion.control.original-source-behavior-probes/1","state":"source-probes-observed","complete":true,"objectiveComplete":false,"sourceEntries":reports,
+  return Ok(json!({"explicitObjectiveContractCount":contracts,"objectiveCoveredCases":covered,"objectiveContradictions":contradictions,"objectiveAssessmentStatus":objective_status,"fullObjectiveInterpretationEstablished":false,"schema":"asterion.control.original-source-behavior-probes/1","state":"source-probes-observed","complete":true,"objectiveComplete":false,"sourceEntries":reports,"targetedObjectiveProbes":q["targetedObjectiveProbes"]==true,"explicitlyDeclaredExceptionalObservations":reports.iter().flat_map(|r|r["cases"].as_array().into_iter().flatten()).filter(|row|super::repository_probe_objective::source_declared_exception(row).is_some()).count(),
    "typeCompatibleCompositionHypotheses":links,"originalComputationObservations":observed,"observedOutputsEstablishIntendedCorrectness":false,"independentlyAuthored":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"ambientCodeExecuted":false,"generalEngineeringQualified":false}));
  }
  let entry=&entries[index];
@@ -280,12 +289,15 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let mut boundaries=vec![];let mut seen=BTreeSet::new();
   for rule in &contracts{for cond in rule["contract"]["conditions"].as_array().into_iter().flatten(){if let Some(value)=cond.get("value"){distinct(&mut boundaries,&mut seen,value.clone());}}}
   let mut sampling_literals=literals.clone();sampling_literals.extend(boundaries.iter().cloned());
-  let mut rows=match probes(&projection["shape"],&ident,&sampling_literals,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{state["current"]=json!({"identity":ident,"projection":projection,"results":[],"probeFailure":error});finish_entry(&mut state,"typed-probe-domain-unavailable")?;return suspended(&state,Value::Null);}};
+  let targeted=q["targetedObjectiveProbes"]==true;
+  let constructed=if targeted{objective_seed(&projection["shape"],&sampling_literals,available,c).and_then(|input|{let id=digest("control.repository.probe.original-input",&json!({"identity":ident,"input":input}))?;Ok(vec![json!({"id":id,"input":input,"partition":"fit","originalProspectivePartition":"objective-seed","independentlyAuthored":false,"observedOriginalSource":true})])})}else{probes(&projection["shape"],&ident,&sampling_literals,available,c)};
+  let mut rows=match constructed{Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{state["current"]=json!({"identity":ident,"projection":projection,"results":[],"probeFailure":error});finish_entry(&mut state,"typed-probe-domain-unavailable")?;return suspended(&state,Value::Null);}};
   if let Err(error)=objective_witnesses(&mut rows,projection,&ident,&contracts,&sampling_literals,available,c){
    if error.starts_with("E_RESOURCE"){return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error}));}
    if error.starts_with("E_CANCELLED"){return suspended(&state,json!({"kind":"interrupted"}));}
    return Err(error);
   }
+  if targeted{rows.retain(|row|contracts.iter().any(|rule|super::repository_probe_objective::covers(rule,&row["input"])));}
   state["current"]=json!({"identity":ident,"projection":projection,"program":linked["program"],"probes":rows,"objectiveContracts":contracts,"sourceScalarLiterals":literals,"objectiveScalarBoundaries":boundaries,"returnProjection":linked["originalEntryBinding"]["returnProjection"],"results":[],"vm":null});state["phase"]=json!("execute");return suspended(&state,Value::Null);
  }
  // Process multiple original cases per native grant, retaining exactly

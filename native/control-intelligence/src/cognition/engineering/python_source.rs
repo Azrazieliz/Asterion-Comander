@@ -137,6 +137,52 @@ fn source_token_sites(source:&str,node:&Value,sites:&mut Vec<TokenSite>,depth:us
     match node{Value::Array(v)=>for n in v{source_token_sites(source,n,sites,depth+1)?;},Value::Object(v)=>for (k,n) in v{if !matches!(k.as_str(),"annotation"|"returns"|"decorator_list"|"type_params"){source_token_sites(source,n,sites,depth+1)?;}},_=>{}}
     Ok(())
 }
+/// Source-proven repair hypotheses take precedence over synthetic native IR
+/// substitutions. Reparse each actual source token spelling, then derive the
+/// exact native scalar changes from the resulting program. This is general
+/// source opportunity discovery, not a requirement-specific repair template.
+/// Returns bounded complete chains, independently executable by the ordinary
+/// repair assessor; omitted opportunities remain in its generic frontier.
+pub(super) fn source_token_frontier(snapshot:&Value,linked:&Value,c:&std::sync::atomic::AtomicBool)->Result<Vec<Vec<Value>>,String>{
+    use std::sync::atomic::Ordering;
+    let binding=&linked["originalEntryBinding"];let Some(entry)=binding["entry"].as_str()else{return Ok(vec![]);};
+    if binding["schema"]!="asterion.control.python-source-binding/1"{return Ok(vec![]);}
+    let path=&binding["sourcePath"];let Some(source)=snapshot["files"].as_array().into_iter().flatten().find(|f|f["path"]==*path).and_then(|f|f["source"].as_str())else{return Ok(vec![]);};
+    if binding["sourceSha256"]!=raw_digest(source){return Err("E_REVISION: original Python source changed before token frontier".into());}
+    let original=&linked["program"];
+    let direct=match import(&json!({"entry":entry,"sourcePath":path,"source":source,"grant":{"memoryBytes":64<<20}})){Ok(v)=>v,Err(_)=>return Ok(vec![])};
+    if direct["binding"]["programDigest"]!=linked["programDigest"]||direct["program"]!=*original{return Ok(vec![]);}
+    let defs=match super::python_syntax::definitions(source,64<<20){Ok(v)=>v,Err(_)=>return Ok(vec![])};
+    let Some(definition)=defs.get(entry)else{return Ok(vec![]);};let mut sites=Vec::new();
+    if source_token_sites(source,&definition["body"],&mut sites,0).is_err(){return Ok(vec![]);}
+    let lo=binding["expressionStartByte"].as_u64().unwrap_or(u64::MAX)as usize;let hi=binding["expressionEndByte"].as_u64().unwrap_or(0)as usize;
+    sites.retain(|v|v.start>=lo&&v.end<=hi);sites.sort();sites.dedup();
+    let alternatives=|token:&str|->&'static[&'static str]{match token{
+        ">"=>&[">=","<","<=","==","!="],">="=>&[">","<=","<","==","!="],"<"=>&["<=",">",">=","==","!="],"<="=>&["<",">=",">","==","!="],
+        "=="=>&["!=",">=","<=",">","<"],"!="=>&["==",">","<",">=","<="],
+        "+"=>&["-","*","//","%"],"-"=>&["+","*","//","%"],"*"=>&["//","+","-","%"],"//"=>&["*","%","+","-"],"%"=>&["//","*","+","-"],
+        "True"=>&["False"],"False"=>&["True"],_=>&[]}};
+    let mut chains=vec![];let mut seen=BTreeSet::new();let mut attempted=0usize;
+    // Examine closest scalar boundaries across all actual sites before
+    // widening the source edit distance. A finite renewable generic frontier
+    // remains intact; this bounded ordering aid is not a completeness claim.
+    'rank: for rank in 0..5 {for site in &sites {
+        if c.load(Ordering::Acquire){return Err("E_CANCELLED: source-proven Python repair frontier".into());}
+        let Some(token)=alternatives(&site.spelling).get(rank)else{continue;};if attempted>=128{break 'rank;}attempted+=1;
+        let mut source_new=source.to_owned();source_new.replace_range(site.start..site.end,token);
+        let changed=match import(&json!({"entry":entry,"sourcePath":path,"source":source_new,"grant":{"memoryBytes":64<<20}})){Ok(v)=>v,Err(_)=>continue};
+        let mut differences=vec![];if !minimal_differences(original,&changed["program"],"",&mut differences)||differences.is_empty(){continue;}
+        let Some(program_id)=changed["binding"]["programDigest"].as_str()else{continue;};if !seen.insert(program_id.to_owned()){continue;}
+        let mut chain=vec![];for diff in differences {
+            let Some((parent,field))=diff.path.rsplit_once('/')else{chain.clear();break;};
+            let Some(before)=original.pointer(&diff.path)else{chain.clear();break;};
+            let Some(after)=changed["program"].pointer(&diff.path)else{chain.clear();break;};
+            chain.push(json!({"path":parent,"field":field,"before":before,"after":after,"sourceNodeOperation":"exact-python-source-token-reparse","sourceTokenWitness":{"sourcePath":path,"startByte":site.start,"endByte":site.end,"before":site.spelling,"after":token,"candidateNativeProgramDigest":program_id,"sourceReparsedWithoutExecution":true},"sourceProgramDerived":true}));
+        }
+        if !chain.is_empty(){chains.push(chain);}
+    }}
+    Ok(chains)
+}
 fn emit_exact_tokens(binding:&Value,source:&str,program:&Value)->Result<Option<Value>,String>{
     let entry=match binding["entry"].as_str(){Some(v)=>v,None=>return Ok(None)};
     let target=binding["sourcePath"].clone();
