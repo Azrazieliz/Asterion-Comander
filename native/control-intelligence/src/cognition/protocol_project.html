@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Learned protocol workspace</title><link rel="stylesheet" href="style.css"></head>
+<body><main id="workspace">
+<header class="hero"><p class="eyebrow">LEARNED LOCAL WORKSPACE</p><h1 id="title"></h1><p id="objective"></p><span id="current-badge"></span></header>
+<p id="notice" role="status" aria-live="polite"></p>
+<div class="content">
+<section class="panel overview" aria-labelledby="overview-title"><h2 id="overview-title">State overview</h2><div id="state-map"></div></section>
+<section class="panel controls" aria-labelledby="controls-title"><h2 id="controls-title">Available events</h2><p id="current-description"></p><div id="actions"></div></section>
+<section class="panel journal" aria-labelledby="journal-title"><div class="panel-heading"><h2 id="journal-title">Activity journal</h2><span id="total"></span></div><div id="history"></div><div class="page-actions"><button id="newer">Newer</button><button id="older">Older</button></div></section>
+</div><footer><button id="reset">Reset local journal</button><p>This workspace executes the inferred local protocol only. Learned output is not authorization for external actions.</p></footer>
+</main><script type="module" src="app.mjs"></script></body></html>

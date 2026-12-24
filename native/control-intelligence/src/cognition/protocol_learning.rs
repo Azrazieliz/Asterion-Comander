@@ -105,17 +105,19 @@ fn emit(graph:&Graph,s:&Cursor,c:&AtomicBool)->Result<Value,String>{
   }
   states.push(json!({"state":names[&at],"transitions":edges}));
  }
- // This is a generated state table acting through a generic interpreter.
- // Input events use exact JSON equality; unknowns never mutate the state.
  let model=json!({"initialState":0,"states":states});
+ let generated=source_backends(&model)?;
+ Ok(json!({"model":model,"modelDigest":digest("control.protocol.model",&model)?,"inferredStates":states.len(),"generatedFiles":generated}))
+}
+fn source_backends(model:&Value)->Result<Vec<Value>,String>{
  let table=serde_json::to_string(&model).map_err(|e|e.to_string())?;
  // Python's JSON decoder and JS use exact source values for the same table.
  let quoted=serde_json::to_string(&table).map_err(|e|e.to_string())?;
  let python=format!("import json\nMODEL=json.loads({quoted})\ndef exact(v):\n    if v is None or type(v) in (str,bool): return True\n    if type(v) is int: return -9007199254740991<=v<=9007199254740991\n    if type(v) is list: return all(exact(x) for x in v)\n    if type(v) is dict: return all(type(k) is str and exact(x) for k,x in v.items())\n    return False\ndef step(state,event):\n    if type(state) is not int or state<0 or state>=len(MODEL['states']):\n        raise ValueError('unknown protocol state')\n    if not exact(event): return {{'state':state,'known':False}}\n    for t in MODEL['states'][state]['transitions']:\n        if json.dumps(t['event'],sort_keys=True,separators=(',',':'),ensure_ascii=False)==json.dumps(event,sort_keys=True,separators=(',',':'),ensure_ascii=False):\n            return {{'state':t['nextState'],'output':t['output'],'known':True}}\n    return {{'state':state,'known':False}}\n");
  let javascript=format!("const MODEL=JSON.parse({quoted});\nfunction exact(v){{if(v===null||typeof v==='string'||typeof v==='boolean')return true;if(typeof v==='number')return Number.isSafeInteger(v);if(Array.isArray(v))return v.every(exact);if(v!==null&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype)return Object.values(v).every(exact);return false;}}\nfunction canonical(v){{if(Array.isArray(v))return '['+v.map(canonical).join(',')+']';if(v!==null&&typeof v==='object')return '{{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}}';return JSON.stringify(v);}}\nexport function step(state,event){{if(!Number.isInteger(state)||state<0||state>=MODEL.states.length)throw Error('unknown protocol state');if(!exact(event))return {{state,known:false}};for(const t of MODEL.states[state].transitions)if(canonical(t.event)===canonical(event))return {{state:t.nextState,output:t.output,known:true}};return {{state,known:false}};}}\n");
- Ok(json!({"model":model,"modelDigest":digest("control.protocol.model",&model)?,"inferredStates":states.len(),"generatedFiles":[
-  {"path":"protocol.py","source":python},{"path":"protocol.mjs","source":javascript}]}))
+ Ok(vec![json!({"path":"protocol.py","source":python}),json!({"path":"protocol.mjs","source":javascript})])
 }
+
 pub(super) fn infer(q:&Value,c:&AtomicBool)->Result<Value,String>{
  check(c)?;
  let mem=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
@@ -168,6 +170,144 @@ pub(super) fn infer(q:&Value,c:&AtomicBool)->Result<Value,String>{
  }
 }
 
+const PROJECT_MACHINE:&str=include_str!("protocol_project_machine.java");
+const PROJECT_ACTIVITY:&str=include_str!("protocol_project_activity.java");
+const PROJECT_HTML:&str=include_str!("protocol_project.html");
+const PROJECT_CSS:&str=include_str!("protocol_project.css");
+const PROJECT_APP:&str=include_str!("protocol_project_app.mjs");
+fn utf8_hex(s:&str)->String{s.as_bytes().iter().map(|b|format!("{b:02x}")).collect()}
+// Java constant-pool UTF-8 entries have a finite intrinsic extent. Generate
+// a concatenation at runtime instead of a single folded literal, preserving
+// arbitrarily larger admitted source models without a template size cutoff.
+fn java_hex_expression(s:&str)->String{
+ let hex=utf8_hex(s);
+ let parts=hex.as_bytes().chunks(16_000).map(|chunk|format!("\"{}\"",std::str::from_utf8(chunk).expect("ASCII hex"))).collect::<Vec<_>>().join(",");
+ format!("String.join(\"\",new String[]{{{parts}}})")
+}
+
+fn xml_text(s:&str)->String{s.replace('&',"&amp;").replace('<',"&lt;").replace('>',"&gt;").replace('"',"&quot;").replace('\'',"&apos;")}
+fn event_label(event:&Value)->String{
+ let original=event.as_str().map(str::to_owned).unwrap_or_else(||event.to_string());
+ let clean=original.replace(['-','_']," ");let mut chars=clean.chars();
+ if let Some(first)=chars.next(){format!("{}{}",first.to_uppercase(),chars.as_str())}else{"Observed event".into()}
+}
+fn project_file(path:&str,source:String)->Value{json!({"path":path,"sha256":asterion_store::persistence::hash(source.as_bytes()),"source":source})}
+/// Compile the inferred mechanism into actual standalone app source. The
+/// generated Java/JS transition programs contain the model, not an externally
+/// supplied implementation. The generic transactional workspace is reusable
+/// infrastructure; only the state graph and structural UI choice are inferred.
+pub(super) fn project(q:&Value,c:&AtomicBool)->Result<Value,String>{project_with_layout(q,c,false)}
+fn project_with_layout(q:&Value,c:&AtomicBool,compact_actions:bool)->Result<Value,String>{
+ check(c)?;
+ let prior=q.get("candidate").ok_or("E_INPUT: inferred original protocol candidate required")?;
+ let title=q["title"].as_str().filter(|v|!v.trim().is_empty()).ok_or("E_INPUT: original project title")?;
+ let objective=q["originalObjective"].as_str().filter(|v|!v.trim().is_empty()).ok_or("E_INPUT: original project objective")?;
+ if prior["schema"]!=SCHEMA||prior["state"]!="candidate"||prior["originalObservedTransitionsReplayed"]!=true||
+   prior["externalEffectsAuthorized"]!=false{return Err("E_EVIDENCE: original inferred pure protocol required".into());}
+ let prior_model=&prior["candidate"];let model=&prior_model["model"];let pin=prior_model["modelDigest"].as_str().ok_or("E_INPUT: inferred protocol digest")?;
+ let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
+ let validation=apply(&json!({"model":model,"modelDigest":pin,"protocolState":0,"event":null,"grant":{"memoryBytes":memory}}),c)?;
+ if validation["state"]=="suspended"{return Ok(validation);}
+ let states=model["states"].as_array().ok_or("E_INVARIANT: inferred protocol states")?;
+ let mut labels=vec![String::new();states.len()];labels[0]="Initial state".into();
+ let mut parents=vec![None;states.len()];
+ let mut visited=BTreeSet::from([0usize]);let mut queue=VecDeque::from([0usize]);let mut transitions=0usize;let mut cross_state=0usize;
+ while let Some(at)=queue.pop_front(){check(c)?;
+  for t in states[at]["transitions"].as_array().unwrap(){
+   let next=t["nextState"].as_u64().unwrap()as usize;transitions+=1;if at!=next{cross_state+=1;}
+   if visited.insert(next){let label=event_label(&t["event"]);labels[next]=format!("After {label}");parents[next]=Some((at,label));queue.push_back(next);}
+  }
+ }
+ if visited.len()!=states.len(){return Err("E_INVARIANT: unreachable inferred project state".into());}
+ // Prefer a state name only when it is actually returned by an unchanged
+ // source observation. Otherwise use the native shortest access path label.
+ for (i,row) in states.iter().enumerate(){
+  let mut observed=BTreeSet::new();
+  for t in row["transitions"].as_array().unwrap(){
+   if t["nextState"]==i{if let Some(name)=t["output"]["status"].as_str().filter(|v|!v.trim().is_empty()){observed.insert(event_label(&json!(name)));}}
+  }
+  if observed.len()==1{labels[i]=observed.into_iter().next().unwrap();}
+ }
+ let mut names=BTreeSet::new();
+ for (i,label) in labels.iter_mut().enumerate(){
+  if names.insert(label.clone()){continue;}
+  let mut path=Vec::new();let mut at=i;
+  while at!=0{let (parent,step)=parents[at].as_ref().ok_or("E_INVARIANT: state label access path")?;path.push(step.clone());at=*parent;}
+  path.reverse();*label=format!("After {}",path.join(" → "));
+  if !names.insert(label.clone()){*label=format!("{label} · state {}",i+1);names.insert(label.clone());}
+ }
+ // Preserve every event. Explicit source rejection is only a UI grouping:
+ // the actual learned transition is still reachable and replayable.
+ let state_actions=states.iter().enumerate().map(|(i,row)|{
+  row["transitions"].as_array().unwrap().iter().map(|t|{
+   let rejected=t["output"]["action"].as_str().is_some_and(|s|s.eq_ignore_ascii_case("reject"))||t["output"]["accepted"]==false;
+   let group=if rejected{"rejected"}else if t["nextState"]!=i{"primary"}else{"observation"};
+   json!({"event":t["event"],"group":group,"nextState":t["nextState"],"observedRejection":rejected})
+  }).collect::<Vec<_>>()
+ }).collect::<Vec<_>>();
+ let product_digest=digest("control.protocol.original-project",&json!({"modelDigest":pin,"title":title,"originalObjective":objective}))?;
+ let palette=["#28527A","#305D54","#58456D","#394F78","#74503A","#37596B"];
+ let accent=palette[usize::from_str_radix(product_digest.get(..2).ok_or("E_INTEGRITY: project digest")?,16).map_err(|_|"E_INTEGRITY: project digest")?%palette.len()];
+ let style=if states.len()<=4{"state-map"}else{"timeline-dashboard"};
+ let plan=json!({"schema":"asterion.control.inferred-protocol-interface-plan/1","title":title,"objective":objective,"modelDigest":pin,"stateLabels":labels,
+  "stateCount":states.len(),"observedTransitions":transitions,"crossStateTransitions":cross_state,"layoutStyle":style,"accent":accent,"compactActions":compact_actions,"stateActions":state_actions,
+  "stateSpecificDirectEventControls":true,"historyPageSize":12,"allHistoryPersisted":true,"localSimulationOnly":true});
+ let model_text=serde_json::to_string(model).map_err(|e|e.to_string())?;
+ let plan_text=serde_json::to_string(&plan).map_err(|e|e.to_string())?;
+ let machine=PROJECT_MACHINE.replace("@@MODEL_DIGEST@@",pin).replace("@@MODEL_EXPR@@",&java_hex_expression(&model_text)).replace("@@PLAN_EXPR@@",&java_hex_expression(&plan_text));
+ let application_id=format!("com.asterion.generated.protocol.p{}",product_digest.get(..12).ok_or("E_INTEGRITY: project digest extent")?);
+ let label=title.replace('\\',"\\\\").replace('\'',"\\'").replace('"',"\\\"").replace('\n',"\\n");
+ let strings=format!(r#"<?xml version="1.0" encoding="utf-8"?><resources><string name="app_name" formatted="false">{}</string></resources>"#,xml_text(&label));
+ let manifest=format!(r#"<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{}" android:versionCode="1" android:versionName="1.0"><uses-sdk android:minSdkVersion="29" android:targetSdkVersion="37"/><application android:label="@string/app_name" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar"><activity android:name="com.asterion.generated.protocol.MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application></manifest>"#,application_id);
+ let mut files=vec![
+  project_file("android/src/com/asterion/generated/protocol/Protocol.java",machine),
+  project_file("android/src/com/asterion/generated/protocol/MainActivity.java",PROJECT_ACTIVITY.into()),
+  project_file("android/AndroidManifest.xml",manifest),project_file("android/res/values/strings.xml",strings),
+  project_file("web/index.html",PROJECT_HTML.into()),project_file("web/style.css",PROJECT_CSS.into()),project_file("web/app.mjs",PROJECT_APP.into()),
+  project_file("web/model.json",model_text),project_file("web/project.json",plan_text)];
+ for f in source_backends(model)?{let path=f["path"].as_str().ok_or("E_INVARIANT: original source backend path")?;let source=f["source"].as_str().ok_or("E_INVARIANT: original source backend")?;
+  files.push(project_file(&format!("web/{path}"),source.to_owned()));}
+ let result=json!({"schema":"asterion.control.inferred-protocol-project-source/1","state":"native-project-source-proposed","complete":true,"objectiveComplete":false,
+  "sourceModelDigest":pin,"originalTraceDigest":prior["originalTraceDigest"],"originalObjective":objective,"applicationId":application_id,"projectDigest":product_digest,
+  "interfacePlan":plan,"generatedFiles":files,"independentlyInferredMechanismReused":true,"manualGenericInfrastructure":"pure state-machine code compiler; transactional SQLite journal; asynchronous local Android activity; browser workspace",
+  "actualCompilationEstablished":false,"actualUserFacingQualityEstablished":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"androidDeviceExecuted":false,"generalEngineeringQualified":false});
+ let need=resident_bytes(&result)?.saturating_mul(3).saturating_add(1<<20);
+ if need>memory{return Ok(json!({"state":"suspended","blocker":{"kind":"memory","minimumMemoryBytes":need}}));}Ok(result)
+}
+/// Recompose the same inferred source project from an actual rendered
+/// layout measurement. Pin every prior generated file and original model;
+/// the revision changes presentation, not any learned transition.
+pub(super) fn project_revise(q:&Value,c:&AtomicBool)->Result<Value,String>{
+ check(c)?;
+ let prior=q.get("priorProject").ok_or("E_INPUT: prior inferred protocol project source")?;
+ let evidence=q.get("renderEvidence").ok_or("E_INPUT: actual prior render evidence")?;
+ let candidate=q.get("candidate").ok_or("E_INPUT: original protocol model candidate")?;
+ if prior["schema"]!="asterion.control.inferred-protocol-project-source/1"||prior["projectDigest"]!=evidence["projectDigest"]||
+  prior["sourceModelDigest"]!=candidate["candidate"]["modelDigest"]||evidence["actualChromiumRendered"]!=true{
+  return Err("E_REVISION: original protocol project or rendered model changed".into());
+ }
+ let files=prior["generatedFiles"].as_array().ok_or("E_REVISION: original generated project files")?;
+ let pins=evidence["sourcePins"].as_object().ok_or("E_REVISION: exact rendered source pins required")?;
+ if pins.len()!=files.len(){return Err("E_REVISION: rendered source extent changed".into());}
+ for file in files{check(c)?;let path=file["path"].as_str().ok_or("E_REVISION: rendered source path")?;let source=file["source"].as_str().ok_or("E_REVISION: rendered source bytes")?;
+  if file["sha256"]!=asterion_store::persistence::hash(source.as_bytes())||pins.get(path)!=Some(&file["sha256"]){return Err("E_REVISION: rendered project file changed".into());}
+ }
+ let mobile=&evidence["mobile"];
+ let height=mobile["viewportHeight"].as_f64().filter(|v|v.is_finite()&&*v>0.).ok_or("E_EVIDENCE: actual rendered viewport")?;
+ let panel=mobile["actionPanelHeight"].as_f64().filter(|v|v.is_finite()&&*v>0.).ok_or("E_EVIDENCE: actual relevant action panel")?;
+ let overview=mobile["overviewTop"].as_f64().filter(|v|v.is_finite()&&*v>=0.).ok_or("E_EVIDENCE: actual state overview position")?;
+ let compact=panel>height*0.65||overview>height;
+ let mut reasons=vec![];
+ if panel>height*0.65{reasons.push(json!({"observedProblem":"action list consumes most of mobile viewport","actualHeight":panel,"viewportHeight":height,"derivedCorrection":"compact direct-event grid with observed rejection grouping"}));}
+ if overview>height{reasons.push(json!({"observedProblem":"state overview below initial viewport","actualTop":overview,"viewportHeight":height,"derivedCorrection":"reduce action surface height without dropping events"}));}
+ let plan=&prior["interfacePlan"];
+ let req=json!({"candidate":candidate,"title":plan["title"],"originalObjective":prior["originalObjective"],"grant":q["grant"]});
+ let mut revised=project_with_layout(&req,c,compact)?;
+ if revised["state"]!="native-project-source-proposed"{return Ok(revised);}
+ if revised["sourceModelDigest"]!=prior["sourceModelDigest"]||revised["projectDigest"]!=prior["projectDigest"]{return Err("E_REVISION: original inferred mechanism changed".into());}
+ revised["renderRevision"]=json!({"actualPriorRenderObserved":true,"renderEvidenceDigest":digest("control.protocol.project-render-evidence",evidence)?,"derivedCorrections":reasons,"priorLayoutStyle":plan["layoutStyle"],"compactActionsDerived":compact,"originalLearnedTransitionsChanged":false,"actualRevisedRenderObserved":false,"professionalInterfaceQualified":false});
+ Ok(revised)
+}
 /// Pure single-event native replay for an inferred model. A model digest
 /// binds its bytes, not any execution authority. No device action is issued.
 pub(super) fn apply(q:&Value,c:&AtomicBool)->Result<Value,String>{
@@ -334,6 +474,19 @@ mod tests{
   assert_eq!(r["state"],"suspended");
   while r["state"]=="suspended"{q["checkpoint"]=r["checkpoint"].clone();r=infer(&q,&c).unwrap();}
   assert_eq!(r["state"],"candidate");assert_eq!(r["candidate"]["inferredStates"],2);assert_eq!(r["originalObservedTransitionsReplayed"],true);
+  let compiled=project(&json!({"candidate":r,"title":"Observed status app","originalObjective":"A local stateful workflow."}),&c).unwrap();
+  assert_eq!(compiled["state"],"native-project-source-proposed");assert_eq!(compiled["interfacePlan"]["stateCount"],2);
+  assert_eq!(compiled["interfacePlan"]["stateSpecificDirectEventControls"],true);assert_eq!(compiled["externalEffectsAuthorized"],false);
+  let files=compiled["generatedFiles"].as_array().unwrap();assert_eq!(files.len(),11);
+  let java=files.iter().find(|f|f["path"]=="android/src/com/asterion/generated/protocol/Protocol.java").unwrap()["source"].as_str().unwrap();
+  assert!(!java.contains("@@MODEL_EXPR@@")&&!java.contains("@@PLAN_EXPR@@"));
+  let pins=files.iter().map(|f|(f["path"].as_str().unwrap().to_owned(),f["sha256"].clone())).collect::<BTreeMap<_,_>>();
+  let revised=project_revise(&json!({"priorProject":compiled,"candidate":r,"renderEvidence":{"projectDigest":compiled["projectDigest"],"actualChromiumRendered":true,"sourcePins":pins,"mobile":{"viewportHeight":800,"actionPanelHeight":700,"overviewTop":950}}}),&c).unwrap();
+  assert_eq!(revised["interfacePlan"]["compactActions"],true);
+  assert_eq!(revised["renderRevision"]["originalLearnedTransitionsChanged"],false);
+  assert_eq!(revised["sourceModelDigest"],compiled["sourceModelDigest"]);
+  assert_eq!(revised["renderRevision"]["actualRevisedRenderObserved"],false);
+  let large=java_hex_expression(&"x".repeat(20_000));assert!(large.matches("\",\"").count()>=2);
   let mut step=json!({"model":r["candidate"]["model"],"modelDigest":r["candidate"]["modelDigest"],"protocolState":0,"event":"start"});
   let next=apply(&step,&c).unwrap();assert_eq!(next["output"],"run");
   step["protocolState"]=next["protocolState"].clone();step["event"]=json!("start");

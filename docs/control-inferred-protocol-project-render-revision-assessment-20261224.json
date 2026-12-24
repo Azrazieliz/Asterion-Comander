@@ -1,0 +1,1514 @@
+{
+  "actualHeldJavaStepsEachRevision": 8056,
+  "actualNativeLearnedTransitionsPreserved": true,
+  "actualRealUnsignedApksInitial": 2,
+  "actualRealUnsignedApksRevised": 2,
+  "actualRevised": {
+    "actualDifferentLayoutCompositions": true,
+    "androidDeviceExecuted": false,
+    "generalEngineeringQualified": false,
+    "professionalInterfaceQualified": false,
+    "realDomainApplicationsQualified": false,
+    "reports": [
+      {
+        "actualAndroid": {
+          "actualAndroidJavaCompiled": true,
+          "actualAndroidResourcesCompiled": true,
+          "actualUnsignedApkAssembled": true,
+          "androidDeviceExecuted": false,
+          "apkBytes": 17002,
+          "apkSha256": "20a7477b50d38e6d716b448985482a932535d6d08ce50e39d202a5e8490bee03",
+          "badging": "package: name='com.asterion.generated.protocol.pfd98d0722036' versionCode='1' versionName='1.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'\nminSdkVersion:'29'\ntargetSdkVersion:'37'\napplication-label:'Document synchronization'\napplication: label='Document synchronization' icon=''\nlaunchable-activity: name='com.asterion.generated.protocol.MainActivity'  label='' icon=''\nfeature-group: label=''\n  uses-feature: name='android.hardware.faketouch'\n  uses-implied-feature: name='android.hardware.faketouch' reason='default feature for all apps'\nmain\nsupports-screens: 'small' 'normal' 'large' 'xlarge'\nsupports-any-density: 'true'\nlocales: '--_--'\ndensities: '160'\n",
+          "permissions": []
+        },
+        "actualBeforeAfterMobile": {
+          "actualRevisedRenderObserved": true,
+          "prior": {
+            "actionPanelHeight": 621.9375,
+            "fullPageHeight": 1491,
+            "minVisibleControlHeight": 44,
+            "overflowPx": 0,
+            "overviewTop": 954.90625,
+            "viewportHeight": 844,
+            "viewportWidth": 390
+          },
+          "revised": {
+            "actionPanelHeight": 390.3125,
+            "fullPageHeight": 1260,
+            "overviewTop": 723.28125
+          }
+        },
+        "actualBrowser": {
+          "actualAndroidDeviceRendered": false,
+          "actualBrowserRendered": true,
+          "actualOriginalCandidateEventsExecuted": true,
+          "layout": {
+            "desktop": {
+              "actionPanelHeight": 608.3125,
+              "buttons": [
+                {
+                  "bottom": 476.171875,
+                  "h": 44,
+                  "top": 432.171875,
+                  "w": 462.578125
+                },
+                {
+                  "bottom": 571.171875,
+                  "h": 44,
+                  "top": 527.171875,
+                  "w": 462.578125
+                },
+                {
+                  "bottom": 694.359375,
+                  "h": 44,
+                  "top": 650.359375,
+                  "w": 462.578125
+                },
+                {
+                  "bottom": 789.359375,
+                  "h": 44,
+                  "top": 745.359375,
+                  "w": 462.578125
+                },
+                {
+                  "bottom": 951.359375,
+                  "h": 44,
+                  "top": 907.359375,
+                  "w": 462.578125
+                },
+                {
+                  "bottom": 1046.359375,
+                  "h": 44,
+                  "top": 1002.359375,
+                  "w": 462.578125
+                },
+                {
+                  "bottom": 1098.109375,
+                  "h": 44,
+                  "top": 1054.109375,
+                  "w": 72.578125
+                },
+                {
+                  "bottom": 1098.109375,
+                  "h": 44,
+                  "top": 1054.109375,
+                  "w": 65.453125
+                },
+                {
+                  "bottom": 1179.109375,
+                  "h": 44,
+                  "top": 1135.109375,
+                  "w": 153.515625
+                }
+              ],
+              "firstActionVisible": true,
+              "fullPageHeight": 1221,
+              "overflow": 0,
+              "overviewTop": 308.046875,
+              "rejectedGroups": 1,
+              "screenshotSha256": "32c8b012360e8225faf2e0de14fd58a89a250320970d4d3b38efafb83c6f81ec",
+              "stateCards": 4,
+              "style": "state-map compact-actions",
+              "title": "Document synchronization"
+            },
+            "mobile": {
+              "actionPanelHeight": 390.3125,
+              "actualCorruptedLocalJournalNotSilentlyOverwritten": true,
+              "actualExplicitReset": true,
+              "actualHeldSourceEvents": 24,
+              "actualPagedHistory": true,
+              "actualReloadPersistence": true,
+              "buttons": [
+                {
+                  "bottom": 482.09375,
+                  "h": 44,
+                  "top": 438.09375,
+                  "w": 147.5
+                },
+                {
+                  "bottom": 482.09375,
+                  "h": 44,
+                  "top": 438.09375,
+                  "w": 147.5
+                },
+                {
+                  "bottom": 596.28125,
+                  "h": 44,
+                  "top": 552.28125,
+                  "w": 147.5
+                },
+                {
+                  "bottom": 596.28125,
+                  "h": 44,
+                  "top": 552.28125,
+                  "w": 147.5
+                },
+                {
+                  "bottom": 749.28125,
+                  "h": 44,
+                  "top": 705.28125,
+                  "w": 147.5
+                },
+                {
+                  "bottom": 749.28125,
+                  "h": 44,
+                  "top": 705.28125,
+                  "w": 147.5
+                },
+                {
+                  "bottom": 1115.78125,
+                  "h": 44,
+                  "top": 1071.78125,
+                  "w": 72.578125
+                },
+                {
+                  "bottom": 1115.78125,
+                  "h": 44,
+                  "top": 1071.78125,
+                  "w": 65.453125
+                },
+                {
+                  "bottom": 1191.78125,
+                  "h": 44,
+                  "top": 1147.78125,
+                  "w": 153.515625
+                }
+              ],
+              "firstActionVisible": true,
+              "fullPageHeight": 1260,
+              "overflow": 0,
+              "overviewTop": 723.28125,
+              "rejectedGroups": 1,
+              "screenshotSha256": "7f5a5b657dfc094cda76aaa02e29ea96820b6b880d9f7aee64cc1d7eb6c23216",
+              "stateCards": 4,
+              "style": "state-map compact-actions",
+              "title": "Document synchronization"
+            }
+          },
+          "onlyLocalRequests": true
+        },
+        "actualDeviceQualified": false,
+        "actualGeneratedJavaHost": {
+          "actualGeneratedJavaCompiled": true,
+          "allPassed": true,
+          "heldSteps": 4024,
+          "heldTraces": 5,
+          "unknownEventPreservedState": true
+        },
+        "actualIndependentlyInferredMechanismReused": true,
+        "actualNativeProjectDigest": "fd98d072203614568f375aaa8d124868efa920d7f344e854f9f52bbe4ee8e317",
+        "domain": "document-sync",
+        "generatedFilePins": {
+          "android/AndroidManifest.xml": "19135038893a5f4dc5d2be381fe560452f3f56524960c1292c17f959e567fec7",
+          "android/res/values/strings.xml": "c02e95be5d322e9e3162a3f8bcd52a240fd0b500b8ca89db19e8244fcc931426",
+          "android/src/com/asterion/generated/protocol/MainActivity.java": "d30049150ee791bef7e9c73513e00ddb46eae3bf4187ff29a33e6c8964fbd42d",
+          "android/src/com/asterion/generated/protocol/Protocol.java": "bbed163556eed940df05ef9e026c92e1bcb8d8a3eff1a12a5d46649f3dc1a276",
+          "web/app.mjs": "b3d1117d8770028c0290d20439d6673f024246d65c683fcdeb351618778655a2",
+          "web/index.html": "ac6eb3f0be0bbe997dbd59d28eb93e2fe2f226e565a37071ee14cc80bb788384",
+          "web/model.json": "38fd6a6b266cd53d968b9cd797e58df0ce60148c9babda087b7354007701a7c6",
+          "web/project.json": "c7fc49f91bc578f3724f497069cb7c1c22897afb61e21d07f0defc5cd589e94b",
+          "web/protocol.mjs": "50106ab91adc9de49d2e1dd608f134a8888195c7c99bf2443d90b179432a5da9",
+          "web/protocol.py": "bd869ed0a53268722629e0cfb730c4faed65da1b476bbf6d67737ac6a19e8800",
+          "web/style.css": "c68f21fa006497223e4623a690bddc90c8bcb8cd6f58a0530f05b4171d4fe331"
+        },
+        "interfacePlan": {
+          "accent": "#305D54",
+          "allHistoryPersisted": true,
+          "compactActions": true,
+          "crossStateTransitions": 8,
+          "historyPageSize": 12,
+          "layoutStyle": "state-map",
+          "localSimulationOnly": true,
+          "modelDigest": "a73c01dc8ed649f17ccb6ac7f8f1a7683ec0ff6bd9f4521bf5b8af5811bd2706",
+          "objective": "Track local and remote changes, reconcile clean/dirty copies, resolve conflicts explicitly and preserve state when invalid operations are attempted.",
+          "observedTransitions": 24,
+          "schema": "asterion.control.inferred-protocol-interface-plan/1",
+          "stateActions": [
+            [
+              {
+                "event": "edit",
+                "group": "primary",
+                "nextState": 1,
+                "observedRejection": false
+              },
+              {
+                "event": "inspect",
+                "group": "observation",
+                "nextState": 0,
+                "observedRejection": false
+              },
+              {
+                "event": "prefer-local",
+                "group": "rejected",
+                "nextState": 0,
+                "observedRejection": true
+              },
+              {
+                "event": "prefer-remote",
+                "group": "rejected",
+                "nextState": 0,
+                "observedRejection": true
+              },
+              {
+                "event": "reconcile",
+                "group": "observation",
+                "nextState": 0,
+                "observedRejection": false
+              },
+              {
+                "event": "remote-change",
+                "group": "primary",
+                "nextState": 2,
+                "observedRejection": false
+              }
+            ],
+            [
+              {
+                "event": "edit",
+                "group": "observation",
+                "nextState": 1,
+                "observedRejection": false
+              },
+              {
+                "event": "inspect",
+                "group": "observation",
+                "nextState": 1,
+                "observedRejection": false
+              },
+              {
+                "event": "prefer-local",
+                "group": "rejected",
+                "nextState": 1,
+                "observedRejection": true
+              },
+              {
+                "event": "prefer-remote",
+                "group": "rejected",
+                "nextState": 1,
+                "observedRejection": true
+              },
+              {
+                "event": "reconcile",
+                "group": "primary",
+                "nextState": 0,
+                "observedRejection": false
+              },
+              {
+                "event": "remote-change",
+                "group": "primary",
+                "nextState": 3,
+                "observedRejection": false
+              }
+            ],
+            [
+              {
+                "event": "edit",
+                "group": "primary",
+                "nextState": 3,
+                "observedRejection": false
+              },
+              {
+                "event": "inspect",
+                "group": "observation",
+                "nextState": 2,
+                "observedRejection": false
+              },
+              {
+                "event": "prefer-local",
+                "group": "rejected",
+                "nextState": 2,
+                "observedRejection": true
+              },
+              {
+                "event": "prefer-remote",
+                "group": "rejected",
+                "nextState": 2,
+                "observedRejection": true
+              },
+              {
+                "event": "reconcile",
+                "group": "primary",
+                "nextState": 0,
+                "observedRejection": false
+              },
+              {
+                "event": "remote-change",
+                "group": "observation",
+                "nextState": 2,
+                "observedRejection": false
+              }
+            ],
+            [
+              {
+                "event": "edit",
+                "group": "observation",
+                "nextState": 3,
+                "observedRejection": false
+              },
+              {
+                "event": "inspect",
+                "group": "observation",
+                "nextState": 3,
+                "observedRejection": false
+              },
+              {
+                "event": "prefer-local",
+                "group": "primary",
+                "nextState": 1,
+                "observedRejection": false
+              },
+              {
+                "event": "prefer-remote",
+                "group": "primary",
+                "nextState": 2,
+                "observedRejection": false
+              },
+              {
+                "event": "reconcile",
+                "group": "observation",
+                "nextState": 3,
+                "observedRejection": false
+              },
+              {
+                "event": "remote-change",
+                "group": "observation",
+                "nextState": 3,
+                "observedRejection": false
+              }
+            ]
+          ],
+          "stateCount": 4,
+          "stateLabels": [
+            "Initial state",
+            "After Edit",
+            "After Remote change",
+            "After Edit \u2192 Remote change"
+          ],
+          "stateSpecificDirectEventControls": true,
+          "title": "Document synchronization"
+        },
+        "manualReusableInfrastructure": "pure state-machine code compiler; transactional SQLite journal; asynchronous local Android activity; browser workspace",
+        "nativeRenderDerivedRevision": {
+          "actualPriorRenderObserved": true,
+          "actualRevisedRenderObserved": false,
+          "compactActionsDerived": true,
+          "derivedCorrections": [
+            {
+              "actualHeight": 621.9375,
+              "derivedCorrection": "compact direct-event grid with observed rejection grouping",
+              "observedProblem": "action list consumes most of mobile viewport",
+              "viewportHeight": 844.0
+            },
+            {
+              "actualTop": 954.90625,
+              "derivedCorrection": "reduce action surface height without dropping events",
+              "observedProblem": "state overview below initial viewport",
+              "viewportHeight": 844.0
+            }
+          ],
+          "originalLearnedTransitionsChanged": false,
+          "priorLayoutStyle": "state-map",
+          "professionalInterfaceQualified": false,
+          "renderEvidenceDigest": "9802d93c1311fc52b971651264b2dad32a5afbf1e8567c54b9550e373e33d0ca"
+        },
+        "realNetworkOrBackgroundEffectsImplemented": false,
+        "sourceModelDigest": "a73c01dc8ed649f17ccb6ac7f8f1a7683ec0ff6bd9f4521bf5b8af5811bd2706"
+      },
+      {
+        "actualAndroid": {
+          "actualAndroidJavaCompiled": true,
+          "actualAndroidResourcesCompiled": true,
+          "actualUnsignedApkAssembled": true,
+          "androidDeviceExecuted": false,
+          "apkBytes": 17405,
+          "apkSha256": "9c03b457acda18ea565342fb4176d759d88d97acb3bdd2b028847c96b77f1975",
+          "badging": "package: name='com.asterion.generated.protocol.p9c50eeda34e7' versionCode='1' versionName='1.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'\nminSdkVersion:'29'\ntargetSdkVersion:'37'\napplication-label:'Background job lifecycle'\napplication: label='Background job lifecycle' icon=''\nlaunchable-activity: name='com.asterion.generated.protocol.MainActivity'  label='' icon=''\nfeature-group: label=''\n  uses-feature: name='android.hardware.faketouch'\n  uses-implied-feature: name='android.hardware.faketouch' reason='default feature for all apps'\nmain\nsupports-screens: 'small' 'normal' 'large' 'xlarge'\nsupports-any-density: 'true'\nlocales: '--_--'\ndensities: '160'\n",
+          "permissions": []
+        },
+        "actualBeforeAfterMobile": {
+          "actualRevisedRenderObserved": true,
+          "prior": {
+            "actionPanelHeight": 917.9375,
+            "fullPageHeight": 1847,
+            "minVisibleControlHeight": 44,
+            "overflowPx": 0,
+            "overviewTop": 1250.90625,
+            "viewportHeight": 844,
+            "viewportWidth": 390
+          },
+          "revised": {
+            "actionPanelHeight": 390.3125,
+            "fullPageHeight": 1320,
+            "overviewTop": 723.28125
+          }
+        },
+        "actualBrowser": {
+          "actualAndroidDeviceRendered": false,
+          "actualBrowserRendered": true,
+          "actualOriginalCandidateEventsExecuted": true,
+          "layout": {
+            "desktop": {
+              "actionPanelHeight": 418.3125,
+              "buttons": [
+                {
+                  "bottom": 631.921875,
+                  "h": 44,
+                  "top": 587.921875,
+                  "w": 489
+                },
+                {
+                  "bottom": 755.109375,
+                  "h": 44,
+                  "top": 711.109375,
+                  "w": 489
+                },
+                {
+                  "bottom": 917.109375,
+                  "h": 44,
+                  "top": 873.109375,
+                  "w": 227.5
+                },
+                {
+                  "bottom": 917.109375,
+                  "h": 44,
+                  "top": 873.109375,
+                  "w": 227.5
+                },
+                {
+                  "bottom": 1015.109375,
+                  "h": 44,
+                  "top": 971.109375,
+                  "w": 227.5
+                },
+                {
+                  "bottom": 1015.109375,
+                  "h": 44,
+                  "top": 971.109375,
+                  "w": 227.5
+                },
+                {
+                  "bottom": 1113.109375,
+                  "h": 44,
+                  "top": 1069.109375,
+                  "w": 227.5
+                },
+                {
+                  "bottom": 1113.109375,
+                  "h": 44,
+                  "top": 1069.109375,
+                  "w": 227.5
+                },
+                {
+                  "bottom": 1211.109375,
+                  "h": 44,
+                  "top": 1167.109375,
+                  "w": 227.5
+                },
+                {
+                  "bottom": 631.546875,
+                  "h": 44,
+                  "top": 587.546875,
+                  "w": 72.578125
+                },
+                {
+                  "bottom": 631.546875,
+                  "h": 44,
+                  "top": 587.546875,
+                  "w": 65.453125
+                },
+                {
+                  "bottom": 942.109375,
+                  "h": 44,
+                  "top": 898.109375,
+                  "w": 153.515625
+                }
+              ],
+              "firstActionVisible": true,
+              "fullPageHeight": 984,
+              "overflow": 0,
+              "overviewTop": 308.046875,
+              "rejectedGroups": 1,
+              "screenshotSha256": "65759568781a330ff479d7827febed6e27751c05a8a1a2064bf54d46e2ab4496",
+              "stateCards": 6,
+              "style": "timeline-dashboard compact-actions",
+              "title": "Background job lifecycle"
+            },
+            "mobile": {
+              "actionPanelHeight": 390.3125,
+              "actualCorruptedLocalJournalNotSilentlyOverwritten": true,
+              "actualExplicitReset": true,
+              "actualHeldSourceEvents": 24,
+              "actualPagedHistory": true,
+              "actualReloadPersistence": true,
+              "buttons": [
+                {
+                  "bottom": 482.09375,
+                  "h": 44,
+                  "top": 438.09375,
+                  "w": 147.5
+                },
+                {
+                  "bottom": 596.28125,
+                  "h": 44,
+                  "top": 552.28125,
+                  "w": 147.5
+                },
+                {
+                  "bottom": 749.28125,
+                  "h": 44,
+                  "top": 705.28125,
+                  "w": 147.5
+                },
+                {
+                  "bottom": 749.28125,
+                  "h": 44,
+                  "top": 705.28125,
+                  "w": 147.5
+                },
+                {
+                  "bottom": 849.28125,
+                  "h": 44,
+                  "top": 805.28125,
+                  "w": 147.5
+                },
+                {
+                  "bottom": 849.28125,
+                  "h": 44,
+                  "top": 805.28125,
+                  "w": 147.5
+                },
+                {
+                  "bottom": 949.28125,
+                  "h": 44,
+                  "top": 905.28125,
+                  "w": 147.5
+                },
+                {
+                  "bottom": 949.28125,
+                  "h": 44,
+                  "top": 905.28125,
+                  "w": 147.5
+                },
+                {
+                  "bottom": 1049.28125,
+                  "h": 44,
+                  "top": 1005.28125,
+                  "w": 147.5
+                },
+                {
+                  "bottom": 1175.78125,
+                  "h": 44,
+                  "top": 1131.78125,
+                  "w": 72.578125
+                },
+                {
+                  "bottom": 1175.78125,
+                  "h": 44,
+                  "top": 1131.78125,
+                  "w": 65.453125
+                },
+                {
+                  "bottom": 1251.78125,
+                  "h": 44,
+                  "top": 1207.78125,
+                  "w": 153.515625
+                }
+              ],
+              "firstActionVisible": true,
+              "fullPageHeight": 1320,
+              "overflow": 0,
+              "overviewTop": 723.28125,
+              "rejectedGroups": 1,
+              "screenshotSha256": "9f3ba7e755a7310a82b12a92ead1e297539d5922e33846fad7cab87cf839535b",
+              "stateCards": 6,
+              "style": "timeline-dashboard compact-actions",
+              "title": "Background job lifecycle"
+            }
+          },
+          "onlyLocalRequests": true
+        },
+        "actualDeviceQualified": false,
+        "actualGeneratedJavaHost": {
+          "actualGeneratedJavaCompiled": true,
+          "allPassed": true,
+          "heldSteps": 4032,
+          "heldTraces": 5,
+          "unknownEventPreservedState": true
+        },
+        "actualIndependentlyInferredMechanismReused": true,
+        "actualNativeProjectDigest": "9c50eeda34e7a0e473b91f75f00b263a4286fb22870b3bfbdd383cc053a099b7",
+        "domain": "background-job",
+        "generatedFilePins": {
+          "android/AndroidManifest.xml": "8429789b068d9eb8a6bf5a030d3bdd0a9ae34bbed0dbe1d55a071c20368c0e00",
+          "android/res/values/strings.xml": "f4f77e5cc90afc9a3b7d2102cfaa41e51c5bb24a32f4702a8bea00bc856878dd",
+          "android/src/com/asterion/generated/protocol/MainActivity.java": "d30049150ee791bef7e9c73513e00ddb46eae3bf4187ff29a33e6c8964fbd42d",
+          "android/src/com/asterion/generated/protocol/Protocol.java": "fe271033facc7b9220c2cfcbee4caf2fda63fdb0747b4519b6b809094fa02753",
+          "web/app.mjs": "b3d1117d8770028c0290d20439d6673f024246d65c683fcdeb351618778655a2",
+          "web/index.html": "ac6eb3f0be0bbe997dbd59d28eb93e2fe2f226e565a37071ee14cc80bb788384",
+          "web/model.json": "3442be2e314d963942e914b3a252f0877234de5930ff027cade4ebcb095dfb37",
+          "web/project.json": "ccabc73edc4bd5f38d2cd56cc10eda39c21780d6d1b06d21cffc86bda70bcaaa",
+          "web/protocol.mjs": "b9ea3e1a59f9016c2bef1809679d558af0cbc8d29c66ce532a802b1e87284f2f",
+          "web/protocol.py": "67c480d2196dae57d5b07227b4a5305348125213745a6f9a8dca809937b84dfd",
+          "web/style.css": "c68f21fa006497223e4623a690bddc90c8bcb8cd6f58a0530f05b4171d4fe331"
+        },
+        "interfacePlan": {
+          "accent": "#28527A",
+          "allHistoryPersisted": true,
+          "compactActions": true,
+          "crossStateTransitions": 12,
+          "historyPageSize": 12,
+          "layoutStyle": "timeline-dashboard",
+          "localSimulationOnly": true,
+          "modelDigest": "c9195df2cb4e2a67e17d32eb7816219b68b4cd8e0799d4630b03ce1cdb5f90ca",
+          "objective": "Persist a background job lifecycle with queueing, launch, pause/resume, retries, successful publication, cancellation and invalid-transition rejection.",
+          "observedTransitions": 54,
+          "schema": "asterion.control.inferred-protocol-interface-plan/1",
+          "stateActions": [
+            [
+              {
+                "event": "cancel",
+                "group": "rejected",
+                "nextState": 0,
+                "observedRejection": true
+              },
+              {
+                "event": "enqueue",
+                "group": "primary",
+                "nextState": 1,
+                "observedRejection": false
+              },
+              {
+                "event": "fail",
+                "group": "rejected",
+                "nextState": 0,
+                "observedRejection": true
+              },
+              {
+                "event": "finish",
+                "group": "rejected",
+                "nextState": 0,
+                "observedRejection": true
+              },
+              {
+                "event": "inspect",
+                "group": "observation",
+                "nextState": 0,
+                "observedRejection": false
+              },
+              {
+                "event": "pause",
+                "group": "rejected",
+                "nextState": 0,
+                "observedRejection": true
+              },
+              {
+                "event": "resume",
+                "group": "rejected",
+                "nextState": 0,
+                "observedRejection": true
+              },
+              {
+                "event": "retry",
+                "group": "rejected",
+                "nextState": 0,
+                "observedRejection": true
+              },
+              {
+                "event": "start",
+                "group": "rejected",
+                "nextState": 0,
+                "observedRejection": true
+              }
+            ],
+            [
+              {
+                "event": "cancel",
+                "group": "primary",
+                "nextState": 0,
+                "observedRejection": false
+              },
+              {
+                "event": "enqueue",
+                "group": "rejected",
+                "nextState": 1,
+                "observedRejection": true
+              },
+              {
+                "event": "fail",
+                "group": "rejected",
+                "nextState": 1,
+                "observedRejection": true
+              },
+              {
+                "event": "finish",
+                "group": "rejected",
+                "nextState": 1,
+                "observedRejection": true
+              },
+              {
+                "event": "inspect",
+                "group": "observation",
+                "nextState": 1,
+                "observedRejection": false
+              },
+              {
+                "event": "pause",
+                "group": "rejected",
+                "nextState": 1,
+                "observedRejection": true
+              },
+              {
+                "event": "resume",
+                "group": "rejected",
+                "nextState": 1,
+                "observedRejection": true
+              },
+              {
+                "event": "retry",
+                "group": "rejected",
+                "nextState": 1,
+                "observedRejection": true
+              },
+              {
+                "event": "start",
+                "group": "primary",
+                "nextState": 2,
+                "observedRejection": false
+              }
+            ],
+            [
+              {
+                "event": "cancel",
+                "group": "primary",
+                "nextState": 0,
+                "observedRejection": false
+              },
+              {
+                "event": "enqueue",
+                "group": "rejected",
+                "nextState": 2,
+                "observedRejection": true
+              },
+              {
+                "event": "fail",
+                "group": "primary",
+                "nextState": 3,
+                "observedRejection": false
+              },
+              {
+                "event": "finish",
+                "group": "primary",
+                "nextState": 4,
+                "observedRejection": false
+              },
+              {
+                "event": "inspect",
+                "group": "observation",
+                "nextState": 2,
+                "observedRejection": false
+              },
+              {
+                "event": "pause",
+                "group": "primary",
+                "nextState": 5,
+                "observedRejection": false
+              },
+              {
+                "event": "resume",
+                "group": "rejected",
+                "nextState": 2,
+                "observedRejection": true
+              },
+              {
+                "event": "retry",
+                "group": "rejected",
+                "nextState": 2,
+                "observedRejection": true
+              },
+              {
+                "event": "start",
+                "group": "rejected",
+                "nextState": 2,
+                "observedRejection": true
+              }
+            ],
+            [
+              {
+                "event": "cancel",
+                "group": "rejected",
+                "nextState": 3,
+                "observedRejection": true
+              },
+              {
+                "event": "enqueue",
+                "group": "primary",
+                "nextState": 1,
+                "observedRejection": false
+              },
+              {
+                "event": "fail",
+                "group": "rejected",
+                "nextState": 3,
+                "observedRejection": true
+              },
+              {
+                "event": "finish",
+                "group": "rejected",
+                "nextState": 3,
+                "observedRejection": true
+              },
+              {
+                "event": "inspect",
+                "group": "observation",
+                "nextState": 3,
+                "observedRejection": false
+              },
+              {
+                "event": "pause",
+                "group": "rejected",
+                "nextState": 3,
+                "observedRejection": true
+              },
+              {
+                "event": "resume",
+                "group": "rejected",
+                "nextState": 3,
+                "observedRejection": true
+              },
+              {
+                "event": "retry",
+                "group": "primary",
+                "nextState": 1,
+                "observedRejection": false
+              },
+              {
+                "event": "start",
+                "group": "rejected",
+                "nextState": 3,
+                "observedRejection": true
+              }
+            ],
+            [
+              {
+                "event": "cancel",
+                "group": "rejected",
+                "nextState": 4,
+                "observedRejection": true
+              },
+              {
+                "event": "enqueue",
+                "group": "primary",
+                "nextState": 1,
+                "observedRejection": false
+              },
+              {
+                "event": "fail",
+                "group": "rejected",
+                "nextState": 4,
+                "observedRejection": true
+              },
+              {
+                "event": "finish",
+                "group": "rejected",
+                "nextState": 4,
+                "observedRejection": true
+              },
+              {
+                "event": "inspect",
+                "group": "observation",
+                "nextState": 4,
+                "observedRejection": false
+              },
+              {
+                "event": "pause",
+                "group": "rejected",
+                "nextState": 4,
+                "observedRejection": true
+              },
+              {
+                "event": "resume",
+                "group": "rejected",
+                "nextState": 4,
+                "observedRejection": true
+              },
+              {
+                "event": "retry",
+                "group": "rejected",
+                "nextState": 4,
+                "observedRejection": true
+              },
+              {
+                "event": "start",
+                "group": "rejected",
+                "nextState": 4,
+                "observedRejection": true
+              }
+            ],
+            [
+              {
+                "event": "cancel",
+                "group": "primary",
+                "nextState": 0,
+                "observedRejection": false
+              },
+              {
+                "event": "enqueue",
+                "group": "rejected",
+                "nextState": 5,
+                "observedRejection": true
+              },
+              {
+                "event": "fail",
+                "group": "rejected",
+                "nextState": 5,
+                "observedRejection": true
+              },
+              {
+                "event": "finish",
+                "group": "rejected",
+                "nextState": 5,
+                "observedRejection": true
+              },
+              {
+                "event": "inspect",
+                "group": "observation",
+                "nextState": 5,
+                "observedRejection": false
+              },
+              {
+                "event": "pause",
+                "group": "rejected",
+                "nextState": 5,
+                "observedRejection": true
+              },
+              {
+                "event": "resume",
+                "group": "primary",
+                "nextState": 2,
+                "observedRejection": false
+              },
+              {
+                "event": "retry",
+                "group": "rejected",
+                "nextState": 5,
+                "observedRejection": true
+              },
+              {
+                "event": "start",
+                "group": "rejected",
+                "nextState": 5,
+                "observedRejection": true
+              }
+            ]
+          ],
+          "stateCount": 6,
+          "stateLabels": [
+            "Initial state",
+            "After Enqueue",
+            "After Start",
+            "After Fail",
+            "After Finish",
+            "After Pause"
+          ],
+          "stateSpecificDirectEventControls": true,
+          "title": "Background job lifecycle"
+        },
+        "manualReusableInfrastructure": "pure state-machine code compiler; transactional SQLite journal; asynchronous local Android activity; browser workspace",
+        "nativeRenderDerivedRevision": {
+          "actualPriorRenderObserved": true,
+          "actualRevisedRenderObserved": false,
+          "compactActionsDerived": true,
+          "derivedCorrections": [
+            {
+              "actualHeight": 917.9375,
+              "derivedCorrection": "compact direct-event grid with observed rejection grouping",
+              "observedProblem": "action list consumes most of mobile viewport",
+              "viewportHeight": 844.0
+            },
+            {
+              "actualTop": 1250.90625,
+              "derivedCorrection": "reduce action surface height without dropping events",
+              "observedProblem": "state overview below initial viewport",
+              "viewportHeight": 844.0
+            }
+          ],
+          "originalLearnedTransitionsChanged": false,
+          "priorLayoutStyle": "timeline-dashboard",
+          "professionalInterfaceQualified": false,
+          "renderEvidenceDigest": "7233c52c623f52762b369a488300bd0cecf63c9e5ea7a6e2b77f0ae4769a24ab"
+        },
+        "realNetworkOrBackgroundEffectsImplemented": false,
+        "sourceModelDigest": "c9195df2cb4e2a67e17d32eb7816219b68b4cd8e0799d4630b03ce1cdb5f90ca"
+      }
+    ],
+    "schema": "asterion.control.native-inferred-protocol-project-assessment/1",
+    "sourceRevision": "8b9e6ef9ac745f2f9ac06ee9e10e4f19777a3a0d"
+  },
+  "initialActual": {
+    "actualDifferentLayoutCompositions": true,
+    "androidDeviceExecuted": false,
+    "generalEngineeringQualified": false,
+    "professionalInterfaceQualified": false,
+    "realDomainApplicationsQualified": false,
+    "reports": [
+      {
+        "actualAndroid": {
+          "actualAndroidJavaCompiled": true,
+          "actualAndroidResourcesCompiled": true,
+          "actualUnsignedApkAssembled": true,
+          "androidDeviceExecuted": false,
+          "apkBytes": 15766,
+          "apkSha256": "e8c84f22408543c29933acdd613f99f390833a1c5525fdd51a9989c6d940df3a",
+          "badging": "package: name='com.asterion.generated.protocol.pfd98d0722036' versionCode='1' versionName='1.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'\nminSdkVersion:'29'\ntargetSdkVersion:'37'\napplication-label:'Document synchronization'\napplication: label='Document synchronization' icon=''\nlaunchable-activity: name='com.asterion.generated.protocol.MainActivity'  label='' icon=''\nfeature-group: label=''\n  uses-feature: name='android.hardware.faketouch'\n  uses-implied-feature: name='android.hardware.faketouch' reason='default feature for all apps'\nmain\nsupports-screens: 'small' 'normal' 'large' 'xlarge'\nsupports-any-density: 'true'\nlocales: '--_--'\ndensities: '160'\n",
+          "permissions": []
+        },
+        "actualBrowser": {
+          "actualAndroidDeviceRendered": false,
+          "actualBrowserRendered": true,
+          "actualOriginalCandidateEventsExecuted": true,
+          "layout": {
+            "desktop": {
+              "buttons": [
+                {
+                  "bottom": 452.984375,
+                  "h": 44,
+                  "top": 408.984375,
+                  "w": 462.578125
+                },
+                {
+                  "bottom": 548.984375,
+                  "h": 44,
+                  "top": 504.984375,
+                  "w": 462.578125
+                },
+                {
+                  "bottom": 644.984375,
+                  "h": 44,
+                  "top": 600.984375,
+                  "w": 462.578125
+                },
+                {
+                  "bottom": 740.984375,
+                  "h": 44,
+                  "top": 696.984375,
+                  "w": 462.578125
+                },
+                {
+                  "bottom": 836.984375,
+                  "h": 44,
+                  "top": 792.984375,
+                  "w": 462.578125
+                },
+                {
+                  "bottom": 932.984375,
+                  "h": 44,
+                  "top": 888.984375,
+                  "w": 462.578125
+                },
+                {
+                  "bottom": 1167.734375,
+                  "h": 44,
+                  "top": 1123.734375,
+                  "w": 72.578125
+                },
+                {
+                  "bottom": 1167.734375,
+                  "h": 44,
+                  "top": 1123.734375,
+                  "w": 65.453125
+                },
+                {
+                  "bottom": 1248.734375,
+                  "h": 44,
+                  "top": 1204.734375,
+                  "w": 153.515625
+                }
+              ],
+              "firstActionVisible": true,
+              "overflow": 0,
+              "screenshotSha256": "a357d323d48bc4ece46465aa3afecbee4c616fd4ba3cd84bec297f6d3d096737",
+              "stateCards": 4,
+              "style": "state-map",
+              "title": "Document synchronization"
+            },
+            "mobile": {
+              "actualExplicitReset": true,
+              "actualHeldSourceEvents": 24,
+              "actualPagedHistory": true,
+              "actualReloadPersistence": true,
+              "buttons": [
+                {
+                  "bottom": 459.90625,
+                  "h": 44,
+                  "top": 415.90625,
+                  "w": 316
+                },
+                {
+                  "bottom": 547.90625,
+                  "h": 44,
+                  "top": 503.90625,
+                  "w": 316
+                },
+                {
+                  "bottom": 635.90625,
+                  "h": 44,
+                  "top": 591.90625,
+                  "w": 316
+                },
+                {
+                  "bottom": 723.90625,
+                  "h": 44,
+                  "top": 679.90625,
+                  "w": 316
+                },
+                {
+                  "bottom": 811.90625,
+                  "h": 44,
+                  "top": 767.90625,
+                  "w": 316
+                },
+                {
+                  "bottom": 899.90625,
+                  "h": 44,
+                  "top": 855.90625,
+                  "w": 316
+                },
+                {
+                  "bottom": 1347.40625,
+                  "h": 44,
+                  "top": 1303.40625,
+                  "w": 72.578125
+                },
+                {
+                  "bottom": 1347.40625,
+                  "h": 44,
+                  "top": 1303.40625,
+                  "w": 65.453125
+                },
+                {
+                  "bottom": 1423.40625,
+                  "h": 44,
+                  "top": 1379.40625,
+                  "w": 153.515625
+                }
+              ],
+              "firstActionVisible": true,
+              "overflow": 0,
+              "screenshotSha256": "96ef72f41bfd7a74539e248bf4e42a17cc0fb9af9daafb7b6a0de766f41a4d9a",
+              "stateCards": 4,
+              "style": "state-map",
+              "title": "Document synchronization"
+            }
+          },
+          "onlyLocalRequests": true
+        },
+        "actualDeviceQualified": false,
+        "actualGeneratedJavaHost": {
+          "actualGeneratedJavaCompiled": true,
+          "allPassed": true,
+          "heldSteps": 4024,
+          "heldTraces": 5,
+          "unknownEventPreservedState": true
+        },
+        "actualIndependentlyInferredMechanismReused": true,
+        "actualNativeProjectDigest": "fd98d072203614568f375aaa8d124868efa920d7f344e854f9f52bbe4ee8e317",
+        "domain": "document-sync",
+        "generatedFilePins": {
+          "android/AndroidManifest.xml": "19135038893a5f4dc5d2be381fe560452f3f56524960c1292c17f959e567fec7",
+          "android/res/values/strings.xml": "c02e95be5d322e9e3162a3f8bcd52a240fd0b500b8ca89db19e8244fcc931426",
+          "android/src/com/asterion/generated/protocol/MainActivity.java": "c1c966bafda7fef594e60a44910e622b1c7dfec7ae00a2aa54a848bfe7a9a773",
+          "android/src/com/asterion/generated/protocol/Protocol.java": "5d24f446e5f6a3ddde88b060336b0f0afb2aba948d14b3024f76b27ae089d8cd",
+          "web/app.mjs": "f0c27cdd5571a253bbdb273cd407e98ceacce96ccda22f5cf4a413b8322bde0c",
+          "web/index.html": "ac6eb3f0be0bbe997dbd59d28eb93e2fe2f226e565a37071ee14cc80bb788384",
+          "web/model.json": "38fd6a6b266cd53d968b9cd797e58df0ce60148c9babda087b7354007701a7c6",
+          "web/project.json": "6fd380bd16022b67318aefaf6ecced95d23d23112527f07b5a53cfcdca75df93",
+          "web/protocol.mjs": "50106ab91adc9de49d2e1dd608f134a8888195c7c99bf2443d90b179432a5da9",
+          "web/protocol.py": "bd869ed0a53268722629e0cfb730c4faed65da1b476bbf6d67737ac6a19e8800",
+          "web/style.css": "cc4a4819fd1fdb187eac5e3f6c86186d149c44817c17c5eefa6ac61923dac80c"
+        },
+        "interfacePlan": {
+          "accent": "#305D54",
+          "allHistoryPersisted": true,
+          "crossStateTransitions": 8,
+          "historyPageSize": 12,
+          "layoutStyle": "state-map",
+          "localSimulationOnly": true,
+          "modelDigest": "a73c01dc8ed649f17ccb6ac7f8f1a7683ec0ff6bd9f4521bf5b8af5811bd2706",
+          "objective": "Track local and remote changes, reconcile clean/dirty copies, resolve conflicts explicitly and preserve state when invalid operations are attempted.",
+          "observedTransitions": 24,
+          "schema": "asterion.control.inferred-protocol-interface-plan/1",
+          "stateCount": 4,
+          "stateLabels": [
+            "Initial state",
+            "After Edit",
+            "After Remote change",
+            "After Remote change \u00b7 state 4"
+          ],
+          "stateSpecificDirectEventControls": true,
+          "title": "Document synchronization"
+        },
+        "manualReusableInfrastructure": "pure state-machine code compiler; transactional SQLite journal; asynchronous local Android activity; browser workspace",
+        "realNetworkOrBackgroundEffectsImplemented": false,
+        "sourceModelDigest": "a73c01dc8ed649f17ccb6ac7f8f1a7683ec0ff6bd9f4521bf5b8af5811bd2706"
+      },
+      {
+        "actualAndroid": {
+          "actualAndroidJavaCompiled": true,
+          "actualAndroidResourcesCompiled": true,
+          "actualUnsignedApkAssembled": true,
+          "androidDeviceExecuted": false,
+          "apkBytes": 15969,
+          "apkSha256": "28e5f390edd9a4e497a68aec18acd283bd36adba461ab2fb99e6964b3db79941",
+          "badging": "package: name='com.asterion.generated.protocol.p9c50eeda34e7' versionCode='1' versionName='1.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'\nminSdkVersion:'29'\ntargetSdkVersion:'37'\napplication-label:'Background job lifecycle'\napplication: label='Background job lifecycle' icon=''\nlaunchable-activity: name='com.asterion.generated.protocol.MainActivity'  label='' icon=''\nfeature-group: label=''\n  uses-feature: name='android.hardware.faketouch'\n  uses-implied-feature: name='android.hardware.faketouch' reason='default feature for all apps'\nmain\nsupports-screens: 'small' 'normal' 'large' 'xlarge'\nsupports-any-density: 'true'\nlocales: '--_--'\ndensities: '160'\n",
+          "permissions": []
+        },
+        "actualBrowser": {
+          "actualAndroidDeviceRendered": false,
+          "actualBrowserRendered": true,
+          "actualOriginalCandidateEventsExecuted": true,
+          "layout": {
+            "desktop": {
+              "buttons": [
+                {
+                  "bottom": 608.734375,
+                  "h": 44,
+                  "top": 564.734375,
+                  "w": 227.5
+                },
+                {
+                  "bottom": 608.734375,
+                  "h": 44,
+                  "top": 564.734375,
+                  "w": 227.5
+                },
+                {
+                  "bottom": 706.734375,
+                  "h": 44,
+                  "top": 662.734375,
+                  "w": 227.5
+                },
+                {
+                  "bottom": 706.734375,
+                  "h": 44,
+                  "top": 662.734375,
+                  "w": 227.5
+                },
+                {
+                  "bottom": 804.734375,
+                  "h": 44,
+                  "top": 760.734375,
+                  "w": 227.5
+                },
+                {
+                  "bottom": 804.734375,
+                  "h": 44,
+                  "top": 760.734375,
+                  "w": 227.5
+                },
+                {
+                  "bottom": 902.734375,
+                  "h": 44,
+                  "top": 858.734375,
+                  "w": 227.5
+                },
+                {
+                  "bottom": 902.734375,
+                  "h": 44,
+                  "top": 858.734375,
+                  "w": 227.5
+                },
+                {
+                  "bottom": 1000.734375,
+                  "h": 44,
+                  "top": 956.734375,
+                  "w": 227.5
+                },
+                {
+                  "bottom": 631.546875,
+                  "h": 44,
+                  "top": 587.546875,
+                  "w": 72.578125
+                },
+                {
+                  "bottom": 631.546875,
+                  "h": 44,
+                  "top": 587.546875,
+                  "w": 65.453125
+                },
+                {
+                  "bottom": 1113.734375,
+                  "h": 44,
+                  "top": 1069.734375,
+                  "w": 153.515625
+                }
+              ],
+              "firstActionVisible": true,
+              "overflow": 0,
+              "screenshotSha256": "f9aba1c85ebb9a58cdf1bff1905e96c807baf1981db28f9e90f525dada07a198",
+              "stateCards": 6,
+              "style": "timeline-dashboard",
+              "title": "Background job lifecycle"
+            },
+            "mobile": {
+              "actualExplicitReset": true,
+              "actualHeldSourceEvents": 24,
+              "actualPagedHistory": true,
+              "actualReloadPersistence": true,
+              "buttons": [
+                {
+                  "bottom": 459.90625,
+                  "h": 44,
+                  "top": 415.90625,
+                  "w": 316
+                },
+                {
+                  "bottom": 551.90625,
+                  "h": 44,
+                  "top": 507.90625,
+                  "w": 316
+                },
+                {
+                  "bottom": 643.90625,
+                  "h": 44,
+                  "top": 599.90625,
+                  "w": 316
+                },
+                {
+                  "bottom": 735.90625,
+                  "h": 44,
+                  "top": 691.90625,
+                  "w": 316
+                },
+                {
+                  "bottom": 827.90625,
+                  "h": 44,
+                  "top": 783.90625,
+                  "w": 316
+                },
+                {
+                  "bottom": 919.90625,
+                  "h": 44,
+                  "top": 875.90625,
+                  "w": 316
+                },
+                {
+                  "bottom": 1011.90625,
+                  "h": 44,
+                  "top": 967.90625,
+                  "w": 316
+                },
+                {
+                  "bottom": 1103.90625,
+                  "h": 44,
+                  "top": 1059.90625,
+                  "w": 316
+                },
+                {
+                  "bottom": 1195.90625,
+                  "h": 44,
+                  "top": 1151.90625,
+                  "w": 316
+                },
+                {
+                  "bottom": 1703.40625,
+                  "h": 44,
+                  "top": 1659.40625,
+                  "w": 72.578125
+                },
+                {
+                  "bottom": 1703.40625,
+                  "h": 44,
+                  "top": 1659.40625,
+                  "w": 65.453125
+                },
+                {
+                  "bottom": 1779.40625,
+                  "h": 44,
+                  "top": 1735.40625,
+                  "w": 153.515625
+                }
+              ],
+              "firstActionVisible": true,
+              "overflow": 0,
+              "screenshotSha256": "00e3a5653c3f2bef98572189d2a76c5de4385eafcf3e9a400fa72fc3c9ae0497",
+              "stateCards": 6,
+              "style": "timeline-dashboard",
+              "title": "Background job lifecycle"
+            }
+          },
+          "onlyLocalRequests": true
+        },
+        "actualDeviceQualified": false,
+        "actualGeneratedJavaHost": {
+          "actualGeneratedJavaCompiled": true,
+          "allPassed": true,
+          "heldSteps": 4032,
+          "heldTraces": 5,
+          "unknownEventPreservedState": true
+        },
+        "actualIndependentlyInferredMechanismReused": true,
+        "actualNativeProjectDigest": "9c50eeda34e7a0e473b91f75f00b263a4286fb22870b3bfbdd383cc053a099b7",
+        "domain": "background-job",
+        "generatedFilePins": {
+          "android/AndroidManifest.xml": "8429789b068d9eb8a6bf5a030d3bdd0a9ae34bbed0dbe1d55a071c20368c0e00",
+          "android/res/values/strings.xml": "f4f77e5cc90afc9a3b7d2102cfaa41e51c5bb24a32f4702a8bea00bc856878dd",
+          "android/src/com/asterion/generated/protocol/MainActivity.java": "c1c966bafda7fef594e60a44910e622b1c7dfec7ae00a2aa54a848bfe7a9a773",
+          "android/src/com/asterion/generated/protocol/Protocol.java": "be544c3da5d4fc10be7e0cce74f94f482bf8fec3ff9b6bb9c706fee7c72008d1",
+          "web/app.mjs": "f0c27cdd5571a253bbdb273cd407e98ceacce96ccda22f5cf4a413b8322bde0c",
+          "web/index.html": "ac6eb3f0be0bbe997dbd59d28eb93e2fe2f226e565a37071ee14cc80bb788384",
+          "web/model.json": "3442be2e314d963942e914b3a252f0877234de5930ff027cade4ebcb095dfb37",
+          "web/project.json": "426d2f2706b2de4bbda73258f06403a5e77ed9ac31c883ed70ce55f4e904d68f",
+          "web/protocol.mjs": "b9ea3e1a59f9016c2bef1809679d558af0cbc8d29c66ce532a802b1e87284f2f",
+          "web/protocol.py": "67c480d2196dae57d5b07227b4a5305348125213745a6f9a8dca809937b84dfd",
+          "web/style.css": "cc4a4819fd1fdb187eac5e3f6c86186d149c44817c17c5eefa6ac61923dac80c"
+        },
+        "interfacePlan": {
+          "accent": "#28527A",
+          "allHistoryPersisted": true,
+          "crossStateTransitions": 12,
+          "historyPageSize": 12,
+          "layoutStyle": "timeline-dashboard",
+          "localSimulationOnly": true,
+          "modelDigest": "c9195df2cb4e2a67e17d32eb7816219b68b4cd8e0799d4630b03ce1cdb5f90ca",
+          "objective": "Persist a background job lifecycle with queueing, launch, pause/resume, retries, successful publication, cancellation and invalid-transition rejection.",
+          "observedTransitions": 54,
+          "schema": "asterion.control.inferred-protocol-interface-plan/1",
+          "stateCount": 6,
+          "stateLabels": [
+            "Initial state",
+            "After Enqueue",
+            "After Start",
+            "After Fail",
+            "After Finish",
+            "After Pause"
+          ],
+          "stateSpecificDirectEventControls": true,
+          "title": "Background job lifecycle"
+        },
+        "manualReusableInfrastructure": "pure state-machine code compiler; transactional SQLite journal; asynchronous local Android activity; browser workspace",
+        "realNetworkOrBackgroundEffectsImplemented": false,
+        "sourceModelDigest": "c9195df2cb4e2a67e17d32eb7816219b68b4cd8e0799d4630b03ce1cdb5f90ca"
+      }
+    ],
+    "schema": "asterion.control.native-inferred-protocol-project-assessment/1",
+    "sourceRevision": "0d7f0d175a887226afe5692308a746b939fb5ec7"
+  },
+  "initialFocusedNativeTests": {
+    "failed": 0,
+    "passed": 2
+  },
+  "initialNativeIdentitySha256": "8333bf72c0a061e21fbe3248013695cd7c0474de022fc6ab024f20a7e6625174",
+  "initialSourceRevision": "0d7f0d175a887226afe5692308a746b939fb5ec7",
+  "initialSourceTree": "55a13b74b93acb91ce20b02fa1ee311d1cd22cee",
+  "nativeActuallyDerivedRenderCorrections": true,
+  "originalSourceBehavior": "Previously verified active state protocol learning from external original event/output observations; candidate state tables reused as actual transition source. Manually implemented general reusable Android SQLite/async and web journal compiler; native derived state labels, observed-event groups, structural layout, and measured compact revision.",
+  "remainingScope": "Local protocol simulations. No real cloud/back-end integration, actual background service, user-owned data, independent Android device presentation, professional UI qualification or complete domain product. Actual host Android source compile and APK assembly do not prove on-device persistence/lifecycle. The revised mobile job UI still leaves some spare column space in one-item groups.",
+  "revisedFocusedNativeTests": {
+    "failed": 0,
+    "passed": 2
+  },
+  "revisedNativeIdentitySha256": "92a35b41bbfd3c4db19a347422557fb598d32fda12f4aaf372c068573af71a6d",
+  "revisedSourceRevision": "8b9e6ef9ac745f2f9ac06ee9e10e4f19777a3a0d",
+  "revisedSourceTree": "069ffb175b49613dc912c4fc30c1f85d273ed692",
+  "schema": "asterion.control.inferred-protocol-project-render-revision-assessment/1"
+}

@@ -45,6 +45,8 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.induction.protocol_apply"{return protocol_learning::apply(request,cancel);}
     if op=="cognition.induction.protocol_refine"{return protocol_learning::refine(request,cancel);}
     if op=="cognition.induction.protocol_probe"{return protocol_learning::probe(request,cancel);}
+    if op=="cognition.induction.protocol_project"{return protocol_learning::project(request,cancel);}
+    if op=="cognition.induction.protocol_project_revise"{return protocol_learning::project_revise(request,cancel);}
     if op.starts_with("cognition.induction."){return induction::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.acquire."){return acquisition::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.science."){return science::execute_cancelable(request,cancel);}
