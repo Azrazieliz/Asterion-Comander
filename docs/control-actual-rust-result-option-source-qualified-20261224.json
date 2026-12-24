@@ -1,0 +1,1550 @@
+{
+  "schema": "asterion.control.actual-rust-sum-control-flow/1",
+  "originalSourcePath": "native/control-intelligence/src/cognition/hybrid_workflow_scheduling.rs",
+  "originalSourceSha256": "6505dba3adb9688103db8ed7664b1ef66fcd41f61109b9cd5d6cd1d60fc8d529",
+  "actualOriginalRustSourceSubsetFileCount": 64,
+  "fixtureSourceCount": 5,
+  "connectedResultPropagationQualified": true,
+  "noOwnerSuppliedInputsOrExpectedOutputs": true,
+  "actualCompiledOriginalHostParityByRole": {
+    "key": [
+      {
+        "sourceGeneratedInput": {
+          "id": {}
+        },
+        "exactCompiledHostOutput": {
+          "error": "E_TYPE: workflow schedule node identity",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {},
+        "exactCompiledHostOutput": {
+          "error": "E_TYPE: workflow schedule node identity",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "id": null
+        },
+        "exactCompiledHostOutput": {
+          "error": "E_TYPE: workflow schedule node identity",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "id": false
+        },
+        "exactCompiledHostOutput": {
+          "error": "E_TYPE: workflow schedule node identity",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "id": true
+        },
+        "exactCompiledHostOutput": {
+          "error": "E_TYPE: workflow schedule node identity",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "id": 0
+        },
+        "exactCompiledHostOutput": {
+          "error": "E_TYPE: workflow schedule node identity",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "id": ""
+        },
+        "exactCompiledHostOutput": {
+          "error": "E_TYPE: workflow schedule node identity",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "id": "value"
+        },
+        "exactCompiledHostOutput": {
+          "value": "value",
+          "variant": "Ok"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "id": "\u03b1\u03b2"
+        },
+        "exactCompiledHostOutput": {
+          "value": "\u03b1\u03b2",
+          "variant": "Ok"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "id": {
+            "probeValue": true
+          }
+        },
+        "exactCompiledHostOutput": {
+          "error": "E_TYPE: workflow schedule node identity",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "id": []
+        },
+        "exactCompiledHostOutput": {
+          "error": "E_TYPE: workflow schedule node identity",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "id": [
+            true
+          ]
+        },
+        "exactCompiledHostOutput": {
+          "error": "E_TYPE: workflow schedule node identity",
+          "variant": "Err"
+        }
+      }
+    ],
+    "workflow_report": [
+      {
+        "sourceGeneratedInput": {
+          "enabled": {},
+          "ready": {}
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "ready": {}
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": null,
+          "ready": {}
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": false,
+          "ready": {}
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": true,
+          "ready": {}
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": 0,
+          "ready": {}
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "",
+          "ready": {}
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "value",
+          "ready": {}
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "\u03b1\u03b2",
+          "ready": {}
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": {
+            "probeValue": true
+          },
+          "ready": {}
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": [],
+          "ready": {}
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": [
+            true
+          ],
+          "ready": {}
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": {}
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": {},
+          "ready": null
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": {},
+          "ready": false
+        },
+        "exactCompiledHostOutput": {
+          "error": "not ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": {},
+          "ready": true
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing enabled",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": {},
+          "ready": 0
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": {},
+          "ready": ""
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": {},
+          "ready": "value"
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": {},
+          "ready": "\u03b1\u03b2"
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": {},
+          "ready": {
+            "probeValue": true
+          }
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": {},
+          "ready": []
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": {},
+          "ready": [
+            true
+          ]
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": null,
+          "ready": null
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": null,
+          "ready": false
+        },
+        "exactCompiledHostOutput": {
+          "error": "not ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": null,
+          "ready": true
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing enabled",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": null,
+          "ready": 0
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": null,
+          "ready": ""
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": null,
+          "ready": "value"
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": null,
+          "ready": "\u03b1\u03b2"
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": null,
+          "ready": {
+            "probeValue": true
+          }
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": null,
+          "ready": []
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": null,
+          "ready": [
+            true
+          ]
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": false,
+          "ready": null
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": false,
+          "ready": false
+        },
+        "exactCompiledHostOutput": {
+          "error": "not ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": false,
+          "ready": true
+        },
+        "exactCompiledHostOutput": {
+          "value": {
+            "allowed": false
+          },
+          "variant": "Ok"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": false,
+          "ready": 0
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": false,
+          "ready": ""
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": false,
+          "ready": "value"
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": false,
+          "ready": "\u03b1\u03b2"
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": false,
+          "ready": {
+            "probeValue": true
+          }
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": false,
+          "ready": []
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": false,
+          "ready": [
+            true
+          ]
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": true,
+          "ready": null
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": true,
+          "ready": false
+        },
+        "exactCompiledHostOutput": {
+          "error": "not ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": true,
+          "ready": true
+        },
+        "exactCompiledHostOutput": {
+          "value": {
+            "allowed": true
+          },
+          "variant": "Ok"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": true,
+          "ready": 0
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": true,
+          "ready": ""
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": true,
+          "ready": "value"
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": true,
+          "ready": "\u03b1\u03b2"
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": true,
+          "ready": {
+            "probeValue": true
+          }
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": true,
+          "ready": []
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": true,
+          "ready": [
+            true
+          ]
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": 0,
+          "ready": null
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": 0,
+          "ready": false
+        },
+        "exactCompiledHostOutput": {
+          "error": "not ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": 0,
+          "ready": true
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing enabled",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": 0,
+          "ready": 0
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": 0,
+          "ready": ""
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": 0,
+          "ready": "value"
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": 0,
+          "ready": "\u03b1\u03b2"
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": 0,
+          "ready": {
+            "probeValue": true
+          }
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": 0,
+          "ready": []
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": 0,
+          "ready": [
+            true
+          ]
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "",
+          "ready": null
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "",
+          "ready": false
+        },
+        "exactCompiledHostOutput": {
+          "error": "not ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "",
+          "ready": true
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing enabled",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "",
+          "ready": 0
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "",
+          "ready": ""
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "",
+          "ready": "value"
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "",
+          "ready": "\u03b1\u03b2"
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "",
+          "ready": {
+            "probeValue": true
+          }
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "",
+          "ready": []
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "",
+          "ready": [
+            true
+          ]
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "value",
+          "ready": null
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "value",
+          "ready": false
+        },
+        "exactCompiledHostOutput": {
+          "error": "not ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "value",
+          "ready": true
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing enabled",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "value",
+          "ready": 0
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "value",
+          "ready": ""
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "value",
+          "ready": "value"
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "value",
+          "ready": "\u03b1\u03b2"
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "value",
+          "ready": {
+            "probeValue": true
+          }
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "value",
+          "ready": []
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "value",
+          "ready": [
+            true
+          ]
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "\u03b1\u03b2",
+          "ready": null
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "\u03b1\u03b2",
+          "ready": false
+        },
+        "exactCompiledHostOutput": {
+          "error": "not ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "\u03b1\u03b2",
+          "ready": true
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing enabled",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "\u03b1\u03b2",
+          "ready": 0
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "\u03b1\u03b2",
+          "ready": ""
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "\u03b1\u03b2",
+          "ready": "value"
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "\u03b1\u03b2",
+          "ready": "\u03b1\u03b2"
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "\u03b1\u03b2",
+          "ready": {
+            "probeValue": true
+          }
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "\u03b1\u03b2",
+          "ready": []
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": "\u03b1\u03b2",
+          "ready": [
+            true
+          ]
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": {
+            "probeValue": true
+          },
+          "ready": null
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": {
+            "probeValue": true
+          },
+          "ready": false
+        },
+        "exactCompiledHostOutput": {
+          "error": "not ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": {
+            "probeValue": true
+          },
+          "ready": true
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing enabled",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": {
+            "probeValue": true
+          },
+          "ready": 0
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": {
+            "probeValue": true
+          },
+          "ready": ""
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": {
+            "probeValue": true
+          },
+          "ready": "value"
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": {
+            "probeValue": true
+          },
+          "ready": "\u03b1\u03b2"
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": {
+            "probeValue": true
+          },
+          "ready": {
+            "probeValue": true
+          }
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": {
+            "probeValue": true
+          },
+          "ready": []
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": {
+            "probeValue": true
+          },
+          "ready": [
+            true
+          ]
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": [],
+          "ready": null
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": [],
+          "ready": false
+        },
+        "exactCompiledHostOutput": {
+          "error": "not ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": [],
+          "ready": true
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing enabled",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": [],
+          "ready": 0
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": [],
+          "ready": ""
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": [],
+          "ready": "value"
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": [],
+          "ready": "\u03b1\u03b2"
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": [],
+          "ready": {
+            "probeValue": true
+          }
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": [],
+          "ready": []
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": [],
+          "ready": [
+            true
+          ]
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": [
+            true
+          ],
+          "ready": null
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": [
+            true
+          ],
+          "ready": false
+        },
+        "exactCompiledHostOutput": {
+          "error": "not ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": [
+            true
+          ],
+          "ready": true
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing enabled",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": [
+            true
+          ],
+          "ready": 0
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": [
+            true
+          ],
+          "ready": ""
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": [
+            true
+          ],
+          "ready": "value"
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": [
+            true
+          ],
+          "ready": "\u03b1\u03b2"
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": [
+            true
+          ],
+          "ready": {
+            "probeValue": true
+          }
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": [
+            true
+          ],
+          "ready": []
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "enabled": [
+            true
+          ],
+          "ready": [
+            true
+          ]
+        },
+        "exactCompiledHostOutput": {
+          "error": "missing ready",
+          "variant": "Err"
+        }
+      }
+    ],
+    "optional_report": [
+      {
+        "sourceGeneratedInput": {
+          "optional": {}
+        },
+        "exactCompiledHostOutput": {
+          "known": false
+        }
+      },
+      {
+        "sourceGeneratedInput": {},
+        "exactCompiledHostOutput": {
+          "known": false
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "optional": null
+        },
+        "exactCompiledHostOutput": {
+          "known": false
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "optional": false
+        },
+        "exactCompiledHostOutput": {
+          "known": true,
+          "value": false
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "optional": true
+        },
+        "exactCompiledHostOutput": {
+          "known": true,
+          "value": true
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "optional": 0
+        },
+        "exactCompiledHostOutput": {
+          "known": false
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "optional": ""
+        },
+        "exactCompiledHostOutput": {
+          "known": false
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "optional": "value"
+        },
+        "exactCompiledHostOutput": {
+          "known": false
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "optional": "\u03b1\u03b2"
+        },
+        "exactCompiledHostOutput": {
+          "known": false
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "optional": {
+            "probeValue": true
+          }
+        },
+        "exactCompiledHostOutput": {
+          "known": false
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "optional": []
+        },
+        "exactCompiledHostOutput": {
+          "known": false
+        }
+      },
+      {
+        "sourceGeneratedInput": {
+          "optional": [
+            true
+          ]
+        },
+        "exactCompiledHostOutput": {
+          "known": false
+        }
+      }
+    ]
+  },
+  "sourceTaggedSumProjection": "Ok/Err exact variant, payload/error; Some/None matches retained absence; static source-owned calls with explicit ? propagation",
+  "independentIntendedCorrectnessEstablished": false,
+  "actualHostCompilation": true
+}

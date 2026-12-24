@@ -2,6 +2,7 @@
 //! Derive variable bindings, join order, recursive positive fixed points and
 //! safe stratified negative dependencies. The emitted algorithm is source IR,
 //! not a graph/domain runtime selected by the application's name.
+#[path="relational_delta_optimizer.rs"] mod relational_delta_optimizer;
 use super::{analysis,digest,program,resident_bytes};
 use serde::{Deserialize,Serialize};use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 #[derive(Clone,Debug,Serialize,Deserialize)]struct Relation{fields:Vec<(String,String)>,input:bool}
@@ -67,13 +68,15 @@ fn letv(name:&str,value:Value,body:Value)->Value{json!({"op":"let","bindings":[{
 fn call(name:&str,args:Vec<Value>)->Value{json!({"op":"call","name":name,"args":args})}
 fn insert_unique(values:Value,item:Value)->Value{iff(cmp("in",item.clone(),values.clone()),values.clone(),append(values,item))}
 fn union(existing:Value,new:Value,item:&str,acc:&str)->Value{fold(new,existing,item,acc,insert_unique(v(acc),v(item)))}
-fn compile_rule(spec:&Spec,rule:&Rule)->Value{
+fn compile_rule(spec:&Spec,rule:&Rule)->Value{compile_rule_delta(spec,rule,None)}
+fn compile_rule_delta(spec:&Spec,rule:&Rule,delta:Option<usize>)->Value{
  let mut bindings=c(json!([{}]));let mut known=BTreeSet::<String>::new();
- for (index,at)in rule.join_order.iter().enumerate(){let atom=&rule.positive[*at];let fields=&spec.relations[&atom.relation].fields;
+ let mut order=rule.join_order.clone();if let Some(delta)=delta{order.retain(|i|*i!=delta);order.insert(0,delta);}
+ for (index,at)in order.iter().enumerate(){let atom=&rule.positive[*at];let fields=&spec.relations[&atom.relation].fields;
   let env=format!("env_{index}");let row=format!("row_{index}");let collected=format!("collected_{index}");let nested=format!("nested_{index}");
   let mut result=known.iter().map(|x|(x.clone(),g(v(&env),x))).collect::<BTreeMap<_,_>>();let mut tests=vec![];
   for (var,(key,_))in atom.args.iter().zip(fields){let value=g(v(&row),key);if let Some(old)=result.get(var){tests.push(cmp("eq",old.clone(),value));}else{result.insert(var.clone(),value);}}
-  let merged=json!({"op":"record","fields":result});let inner=fold(g(v("facts"),&atom.relation),v(&collected),&row,&nested,iff(and(tests),append(v(&nested),merged),v(&nested)));
+  let merged=json!({"op":"record","fields":result});let inner=fold(g(v(if delta==Some(*at){"delta"}else{"facts"}),&atom.relation),v(&collected),&row,&nested,iff(and(tests),append(v(&nested),merged),v(&nested)));
   bindings=fold(bindings,c(json!([])),&env,&collected,inner);known.extend(atom.args.iter().cloned());
  }
  let mut tests=vec![];for(i,atom)in rule.negative.iter().enumerate(){let row=format!("negative_row_{i}");let values=atom.args.iter().zip(&spec.relations[&atom.relation].fields).map(|(name,(key,_))|cmp("eq",g(v("joined"),name),g(v(&row),key))).collect::<Vec<_>>();
@@ -141,9 +144,21 @@ pub(super) fn construct(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let objective=q["objective"].as_str().ok_or("E_TYPE: original inference objective")?;let root=q["sourceRoot"].as_str().ok_or("E_TYPE: original inference source")?;
  let Some(contract)=probe(objective,root)?else{return Ok(json!({"state":"native-relational-fixed-point-unresolved","complete":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}));};
  let spec:Spec=serde_json::from_value(contract["semantics"].clone()).map_err(|e|e.to_string())?;let p=build(&spec)?;let mut grant=q["grant"].clone();let memory=grant["memoryBytes"].as_u64().unwrap_or(128<<20).checked_sub(resident_bytes(q)?.saturating_mul(2)).ok_or("E_RESOURCE: inference source retention")?;grant["memoryBytes"]=json!(memory);
- let mut evaluations=cases(&spec,cancel)?;for row in &mut evaluations{let run=crate::cognition::continuation::run(&p,&row["input"],&grant,cancel)?;if run["state"]!="completed"||canonical_sets(&run["result"])?!=row["expected"]{return Ok(json!({"state":"native-relational-fixed-point-verification-unresolved","complete":false,"contract":contract,"witness":row,"native":run,"publicationAuthorized":false,"externalEffectsAuthorized":false}));}row["actual"]=run["result"].clone();row["matched"]=json!(true);}
- let pin=digest("control.target-source-program",&p)?;let mut files=vec![];for language in ["python","java","javascript"]{let emitted=super::source_backends::emit(&json!({"program":p,"language":language}))?;files.extend(emitted["generatedFiles"].as_array().unwrap().iter().cloned().map(|mut f|{f["language"]=json!(language);f}));}
+ let mut evaluations=cases(&spec,cancel)?;for row in &mut evaluations{let run=crate::cognition::continuation::run(&p,&row["input"],&grant,cancel)?;if run["state"]!="completed"||canonical_sets(&run["result"])?!=row["expected"]{return Ok(json!({"state":"native-relational-fixed-point-verification-unresolved","complete":false,"contract":contract,"witness":row,"native":run,"publicationAuthorized":false,"externalEffectsAuthorized":false}));}row["actual"]=run["result"].clone();row["matched"]=json!(true);row["nativeSteps"]=json!(run["receipt"]["totalSteps"].as_u64().unwrap_or(0));}
+ // Independently validate a derived generic optimization against original
+ // rule semantics before allowing it to replace exact baseline source.
+ let baseline_steps=evaluations.iter().map(|r|r["nativeSteps"].as_u64().unwrap_or(0)).sum::<u64>();
+ let mut optimized_record=json!({"selected":false,"baselineNativeSteps":baseline_steps});let mut selected=p;
+ if let Ok((candidate,mut evidence))=relational_delta_optimizer::build_optimized(&spec){
+  let mut alternative=vec![];let mut complete=true;let mut steps=0u64;for row in &evaluations{
+   let run=match crate::cognition::continuation::run(&candidate,&row["input"],&grant,cancel){Ok(run)=>run,Err(e)=>{if cancel.load(Ordering::Acquire){return Err(e);}complete=false;break;}};
+   if run["state"]!="completed"||canonical_sets(&run["result"]).ok().as_ref()!=Some(&row["expected"]){complete=false;break;}
+   let count=run["receipt"]["totalSteps"].as_u64().unwrap_or(0);steps=steps.saturating_add(count);let mut row=row.clone();row["actual"]=run["result"].clone();row["nativeSteps"]=json!(count);alternative.push(row);
+  }
+  let choose=complete&&steps>0&&baseline_steps>steps;evidence["selected"]=json!(choose);evidence["allOriginalContractCasesMatched"]=json!(complete);evidence["baselineNativeSteps"]=json!(baseline_steps);evidence["optimizedNativeSteps"]=json!(steps);if choose{selected=candidate;evaluations=alternative;}optimized_record=evidence;
+ }
+ let p=selected;let pin=digest("control.target-source-program",&p)?;let mut files=vec![];for language in ["python","java","javascript"]{let emitted=super::source_backends::emit(&json!({"program":p,"language":language}))?;files.extend(emitted["generatedFiles"].as_array().unwrap().iter().cloned().map(|mut f|{f["language"]=json!(language);f}));}
  let source=serde_json::to_string_pretty(&contract).map_err(|e|e.to_string())?;files.push(json!({"path":"relation-inference-contract.json","source":source,"sha256":asterion_store::persistence::hash(source.as_bytes()),"language":"json"}));
- let result=json!({"schema":"asterion.control.native-relational-fixed-point/1","state":"native-relational-fixed-point-source-proposed","originalObjective":objective,"sourceRoot":root,"contract":contract,"program":p,"mechanismDigest":pin,"generatedFiles":files,"prospectiveEvaluation":evaluations,"complete":true,"objectiveComplete":false,"recursiveRuleAlgorithmDerived":true,"originalJoinBindingsAndStrataInferred":true,"domainSpecificGeneratorUsed":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});
+ let result=json!({"schema":"asterion.control.native-relational-fixed-point/1","state":"native-relational-fixed-point-source-proposed","originalObjective":objective,"sourceRoot":root,"contract":contract,"program":p,"mechanismDigest":pin,"generatedFiles":files,"prospectiveEvaluation":evaluations,"complete":true,"objectiveComplete":false,"recursiveRuleAlgorithmDerived":true,"recursiveAlgorithmOptimization":optimized_record,"originalJoinBindingsAndStrataInferred":true,"domainSpecificGeneratorUsed":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});
  if resident_bytes(&result)?.saturating_mul(2)>memory{return Err("E_RESOURCE: recursive relational source retention".into());}Ok(result)
 }

@@ -1,0 +1,7501 @@
+{
+  "caseForms": {
+    "ab": 3,
+    "als": 52,
+    "an": 194,
+    "anstatt": 2,
+    "auf": 195,
+    "aufgrund": 3,
+    "aus": 75,
+    "außer": 1,
+    "außerhalb": 1,
+    "bei": 137,
+    "bis": 44,
+    "bzgl": 1,
+    "dank": 2,
+    "de": 2,
+    "durch": 48,
+    "entlang": 1,
+    "for": 1,
+    "für": 194,
+    "gegen": 33,
+    "gegenüber": 4,
+    "gen": 1,
+    "hinter": 5,
+    "in": 662,
+    "innerhalb": 5,
+    "lang": 2,
+    "laut": 1,
+    "längs": 1,
+    "ma": 1,
+    "mit": 245,
+    "mitsamt": 1,
+    "nach": 109,
+    "nahe": 1,
+    "neben": 9,
+    "ohne": 14,
+    "per": 4,
+    "pro": 6,
+    "seit": 35,
+    "statt": 4,
+    "trotz": 7,
+    "um": 51,
+    "unter": 21,
+    "unweit": 1,
+    "v.": 1,
+    "von": 287,
+    "vor": 54,
+    "wegen": 10,
+    "wie": 6,
+    "willen": 1,
+    "während": 9,
+    "wärend": 1,
+    "zu": 216,
+    "zufolge": 4,
+    "zwischen": 17,
+    "östlich": 1,
+    "über": 59,
+    "üer": 1
+  },
+  "dominantRoleOrder": {
+    "alternatives": 4,
+    "observations": 179,
+    "roles": [
+      "subject",
+      "predicate",
+      "object"
+    ]
+  },
+  "externalModelUsed": false,
+  "finiteTransitiveRoleObservations": 279,
+  "finiteVerbForms": {
+    "absolvieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "absolvierte",
+        "tense": "Past"
+      }
+    ],
+    "abzielen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "abzielt",
+        "tense": "Pres"
+      }
+    ],
+    "achten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "achtet",
+        "tense": "Pres"
+      }
+    ],
+    "anbahnen": [
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "anbahne",
+        "tense": "Pres"
+      }
+    ],
+    "anfangen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "anfängt",
+        "tense": "Pres"
+      }
+    ],
+    "anpacken": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "anpackt",
+        "tense": "Pres"
+      }
+    ],
+    "anrücken": [
+      {
+        "mood": "Sub",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "anrückten",
+        "tense": "Past"
+      }
+    ],
+    "anschließen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "anschließt",
+        "tense": "Pres"
+      }
+    ],
+    "ansehen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "ansah",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "ansahen",
+        "tense": "Past"
+      }
+    ],
+    "anstreben": [
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "anstrebe",
+        "tense": "Pres"
+      }
+    ],
+    "appellieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "appellierte",
+        "tense": "Past"
+      }
+    ],
+    "arbeiten": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 3,
+        "person": "3",
+        "surface": "arbeiten",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "arbeiten",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "arbeitet",
+        "tense": "Pres"
+      }
+    ],
+    "aufführen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "aufführt",
+        "tense": "Pres"
+      }
+    ],
+    "aufgehen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "aufgeht",
+        "tense": "Pres"
+      }
+    ],
+    "aufhalten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "aufhält",
+        "tense": "Pres"
+      }
+    ],
+    "ausbilden": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "ausbildet",
+        "tense": "Pres"
+      }
+    ],
+    "ausfüllen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "ausfüllt",
+        "tense": "Pres"
+      }
+    ],
+    "ausmachen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "ausmachten",
+        "tense": "Past"
+      }
+    ],
+    "aussprechen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "ausspricht",
+        "tense": "Pres"
+      }
+    ],
+    "ausstatten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "ausstattet",
+        "tense": "Pres"
+      }
+    ],
+    "ausstrahlen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "ausstrahlen",
+        "tense": "Pres"
+      }
+    ],
+    "auszahlen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "auszahlt",
+        "tense": "Pres"
+      }
+    ],
+    "bauen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "bauen",
+        "tense": "Pres"
+      }
+    ],
+    "beauftragen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "beauftragen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "beauftragte",
+        "tense": "Past"
+      }
+    ],
+    "bedanken": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "bedanken",
+        "tense": "Pres"
+      }
+    ],
+    "bedauern": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "bedaure",
+        "tense": "Pres"
+      }
+    ],
+    "bedeuten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "bedeutet",
+        "tense": "Pres"
+      }
+    ],
+    "bedienen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "bediente",
+        "tense": "Past"
+      }
+    ],
+    "befassen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "befassen",
+        "tense": "Pres"
+      }
+    ],
+    "befinden": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "befindet",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "befand",
+        "tense": "Past"
+      }
+    ],
+    "befürworten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "befürwortet",
+        "tense": "Pres"
+      }
+    ],
+    "begegnen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "begegnet",
+        "tense": "Pres"
+      }
+    ],
+    "begehren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "begehrt",
+        "tense": "Pres"
+      }
+    ],
+    "beginnen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "beginnt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "begann",
+        "tense": "Past"
+      }
+    ],
+    "begründen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "begründete",
+        "tense": "Past"
+      }
+    ],
+    "begrüßen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "begrüßte",
+        "tense": "Past"
+      }
+    ],
+    "behandeln": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "behandelt",
+        "tense": "Pres"
+      }
+    ],
+    "behaupten": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "behaupten",
+        "tense": "Pres"
+      }
+    ],
+    "beinhalten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "beinhaltet",
+        "tense": "Pres"
+      }
+    ],
+    "beitragen": [
+      {
+        "mood": "Sub",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "beitrügen",
+        "tense": "Past"
+      }
+    ],
+    "bejubele": [
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "bejubele",
+        "tense": "Pres"
+      }
+    ],
+    "beklagen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "beklagt",
+        "tense": "Pres"
+      }
+    ],
+    "bekommen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 10,
+        "person": "3",
+        "surface": "bekommt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 3,
+        "person": "1",
+        "surface": "bekamen",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "3",
+        "surface": "bekamen",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "3",
+        "surface": "bekommen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "bekam",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "bekam",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "bekomme",
+        "tense": "Pres"
+      }
+    ],
+    "bellen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "bellte",
+        "tense": "Past"
+      }
+    ],
+    "bemühen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "3",
+        "surface": "bemühen",
+        "tense": "Pres"
+      }
+    ],
+    "benennen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "benennt",
+        "tense": "Pres"
+      }
+    ],
+    "benutzen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "benutzen",
+        "tense": "Pres"
+      }
+    ],
+    "beobachten": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "beobachten",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "beobachtet",
+        "tense": "Pres"
+      }
+    ],
+    "beraten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "beriet",
+        "tense": "Past"
+      }
+    ],
+    "bereiten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "bereitet",
+        "tense": "Pres"
+      }
+    ],
+    "berichten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 4,
+        "person": "3",
+        "surface": "berichtet",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "berichtete",
+        "tense": "Past"
+      }
+    ],
+    "beschimpfen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "beschimpft",
+        "tense": "Pres"
+      }
+    ],
+    "beschleunigen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "beschleunigt",
+        "tense": "Pres"
+      }
+    ],
+    "beschließen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "beschloß",
+        "tense": "Past"
+      }
+    ],
+    "beschreiben": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "beschreibt",
+        "tense": "Pres"
+      }
+    ],
+    "beschränken": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "beschränkt",
+        "tense": "Pres"
+      }
+    ],
+    "beschuldigen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "beschuldigt",
+        "tense": "Pres"
+      }
+    ],
+    "beschäftigen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "beschäftigt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "beschäftigte",
+        "tense": "Past"
+      }
+    ],
+    "besitzen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 4,
+        "person": "3",
+        "surface": "besitzt",
+        "tense": "Pres"
+      }
+    ],
+    "bestehen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 5,
+        "person": "3",
+        "surface": "besteht",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "bestand",
+        "tense": "Past"
+      }
+    ],
+    "bestellen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "bestellen",
+        "tense": "Pres"
+      }
+    ],
+    "bestreiten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "bestritt",
+        "tense": "Past"
+      }
+    ],
+    "bestätigen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "bestätigte",
+        "tense": "Past"
+      }
+    ],
+    "besuchen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "besuchte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "besucht",
+        "tense": "Pres"
+      }
+    ],
+    "beteiligen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "beteilige",
+        "tense": "Pres"
+      }
+    ],
+    "betonen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "betont",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "betonte",
+        "tense": "Past"
+      }
+    ],
+    "betrachten": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "3",
+        "surface": "betrachten",
+        "tense": "Pres"
+      }
+    ],
+    "betragen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "3",
+        "surface": "betragen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "betrug",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "beträgt",
+        "tense": "Pres"
+      }
+    ],
+    "betreiben": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "betreibt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "betreiben",
+        "tense": "Pres"
+      }
+    ],
+    "betreten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "betritt",
+        "tense": "Pres"
+      }
+    ],
+    "bevorzugen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "bevorzugt",
+        "tense": "Pres"
+      }
+    ],
+    "bewegen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "bewegen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "bewegt",
+        "tense": "Pres"
+      }
+    ],
+    "bewundern": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "bewundern",
+        "tense": "Pres"
+      }
+    ],
+    "bezeichnen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "bezeichnet",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "bezeichnen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "bezeichnete",
+        "tense": "Past"
+      }
+    ],
+    "bezwingen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "bezwangen",
+        "tense": "Past"
+      }
+    ],
+    "bieten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 10,
+        "person": "3",
+        "surface": "bietet",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 3,
+        "person": "3",
+        "surface": "bieten",
+        "tense": "Pres"
+      }
+    ],
+    "bilden": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "bildeten",
+        "tense": "Past"
+      }
+    ],
+    "bitten": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "bitten",
+        "tense": "Pres"
+      }
+    ],
+    "blasen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "bläst",
+        "tense": "Pres"
+      }
+    ],
+    "bleiben": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 6,
+        "person": "3",
+        "surface": "bleibt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 3,
+        "person": "3",
+        "surface": "bleiben",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "blieb",
+        "tense": "Past"
+      },
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "bleibe",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "blieben",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "blieben",
+        "tense": "Past"
+      }
+    ],
+    "blicken": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "blickt",
+        "tense": "Pres"
+      }
+    ],
+    "brauchen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 6,
+        "person": "3",
+        "surface": "braucht",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "brauche",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "brauche",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "brauchen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "brauchen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "brauchte",
+        "tense": "Past"
+      }
+    ],
+    "brechen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "brach",
+        "tense": "Past"
+      }
+    ],
+    "bringen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "brachte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "bringen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Sub",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "brächten",
+        "tense": "Past"
+      }
+    ],
+    "brüsten": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "brüsten",
+        "tense": "Pres"
+      }
+    ],
+    "buchen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "bucht",
+        "tense": "Pres"
+      }
+    ],
+    "charakterisieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "charakterisiert",
+        "tense": "Pres"
+      }
+    ],
+    "darstellen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "darstellen",
+        "tense": "Pres"
+      }
+    ],
+    "datieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "datiert",
+        "tense": "Pres"
+      }
+    ],
+    "dauern": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 4,
+        "person": "3",
+        "surface": "dauert",
+        "tense": "Pres"
+      }
+    ],
+    "deckeln": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "deckelt",
+        "tense": "Pres"
+      }
+    ],
+    "denken": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 4,
+        "person": "1",
+        "surface": "denke",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "1",
+        "surface": "dachte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "denken",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "2",
+        "surface": "denkst",
+        "tense": "Pres"
+      }
+    ],
+    "deuten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "deutete",
+        "tense": "Past"
+      }
+    ],
+    "distanzieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "distanzierte",
+        "tense": "Past"
+      }
+    ],
+    "dokumentieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "dokumentiert",
+        "tense": "Pres"
+      }
+    ],
+    "dozieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "dozierte",
+        "tense": "Past"
+      }
+    ],
+    "drehen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "dreht",
+        "tense": "Pres"
+      }
+    ],
+    "drohen": [
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "drohe",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "droht",
+        "tense": "Pres"
+      }
+    ],
+    "dürfen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "durfte",
+        "tense": "Past"
+      }
+    ],
+    "einbringen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "einbringt",
+        "tense": "Pres"
+      }
+    ],
+    "einquartieren": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "einquartieren",
+        "tense": "Pres"
+      }
+    ],
+    "einsetzen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "einsetzt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "einsetzte",
+        "tense": "Past"
+      }
+    ],
+    "einstellen": [
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "einstelle",
+        "tense": "Pres"
+      }
+    ],
+    "einwickelte": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "einwickelte",
+        "tense": "Past"
+      }
+    ],
+    "empfehlen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "empfehlen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "empfehlen",
+        "tense": "Pres"
+      }
+    ],
+    "empfinden": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "empfand",
+        "tense": "Past"
+      }
+    ],
+    "enden": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "endet",
+        "tense": "Pres"
+      }
+    ],
+    "enstrechen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "enstrechen",
+        "tense": "Pres"
+      }
+    ],
+    "entfernen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "entfernt",
+        "tense": "Pres"
+      }
+    ],
+    "enthalten": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "enthielten",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "enthält",
+        "tense": "Pres"
+      }
+    ],
+    "entlassen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "entließ",
+        "tense": "Past"
+      }
+    ],
+    "entrinnen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "entrinnen",
+        "tense": "Pres"
+      }
+    ],
+    "entscheiden": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "entschied",
+        "tense": "Past"
+      }
+    ],
+    "entsprechen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "entspricht",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "entsprach",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "entsprachen",
+        "tense": "Past"
+      }
+    ],
+    "entstehen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "entstand",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "entstanden",
+        "tense": "Past"
+      }
+    ],
+    "entwickeln": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "entwickeln",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "entwickelt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "entwickelte",
+        "tense": "Past"
+      }
+    ],
+    "entzünden": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "entzündete",
+        "tense": "Past"
+      }
+    ],
+    "erfolgen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "erfolgte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "erfolgt",
+        "tense": "Pres"
+      }
+    ],
+    "erfreuen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "erfreut",
+        "tense": "Pres"
+      }
+    ],
+    "ergreifen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "ergreift",
+        "tense": "Pres"
+      }
+    ],
+    "erhalten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "erhielt",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "erhielten",
+        "tense": "Past"
+      }
+    ],
+    "erhoffen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "erhoffen",
+        "tense": "Pres"
+      }
+    ],
+    "erinnern": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "erinnern",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "erinnert",
+        "tense": "Pres"
+      }
+    ],
+    "erkennen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "erkannte",
+        "tense": "Past"
+      }
+    ],
+    "erklären": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 7,
+        "person": "3",
+        "surface": "erklärte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 5,
+        "person": "3",
+        "surface": "erklärt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "erklärte",
+        "tense": "Past"
+      }
+    ],
+    "erleben": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "erlebt",
+        "tense": "Pres"
+      }
+    ],
+    "erläutern": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "erläutert",
+        "tense": "Pres"
+      }
+    ],
+    "ernten": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "ernten",
+        "tense": "Pres"
+      }
+    ],
+    "erreichen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "erreichte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "erreichen",
+        "tense": "Pres"
+      }
+    ],
+    "erstrecken": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "erstreckt",
+        "tense": "Pres"
+      }
+    ],
+    "erwarten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 5,
+        "person": "3",
+        "surface": "erwartet",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "erwarte",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "erwarten",
+        "tense": "Pres"
+      }
+    ],
+    "erwerben": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "erwerben",
+        "tense": "Pres"
+      }
+    ],
+    "erzählen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "erzählt",
+        "tense": "Pres"
+      }
+    ],
+    "essen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "essen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "2",
+        "surface": "isst",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "ißt",
+        "tense": "Pres"
+      }
+    ],
+    "existieren": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "existieren",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "existiert",
+        "tense": "Pres"
+      }
+    ],
+    "explodieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "explodierte",
+        "tense": "Past"
+      }
+    ],
+    "fahren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "fahre",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "fuhr",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "fährt",
+        "tense": "Pres"
+      }
+    ],
+    "fallen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "fiel",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "fällt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "fallen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "viel",
+        "tense": "Past"
+      }
+    ],
+    "fangen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "fing",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "fingen",
+        "tense": "Past"
+      }
+    ],
+    "fassen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "faßt",
+        "tense": "Pres"
+      }
+    ],
+    "favorisieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "favorisiert",
+        "tense": "Pres"
+      }
+    ],
+    "fehlen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "fehlt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "fehlte",
+        "tense": "Past"
+      }
+    ],
+    "feiern": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "feierte",
+        "tense": "Past"
+      }
+    ],
+    "find": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "find",
+        "tense": "Past"
+      }
+    ],
+    "finden": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 13,
+        "person": "3",
+        "surface": "findet",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 10,
+        "person": "1",
+        "surface": "finde",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 4,
+        "person": "3",
+        "surface": "fand",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 4,
+        "person": "3",
+        "surface": "finden",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 3,
+        "person": "3",
+        "surface": "fanden",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "1",
+        "surface": "fand",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "fanden",
+        "tense": "Past"
+      }
+    ],
+    "fliegen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "fliegen",
+        "tense": "Pres"
+      }
+    ],
+    "fließen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "fließt",
+        "tense": "Pres"
+      }
+    ],
+    "florieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "floriert",
+        "tense": "Pres"
+      }
+    ],
+    "folgen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "folgt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "folgte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "folgten",
+        "tense": "Past"
+      }
+    ],
+    "fordern": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "fordert",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "fordern",
+        "tense": "Pres"
+      }
+    ],
+    "fragen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 4,
+        "person": "3",
+        "surface": "fragte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "fragt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "fragen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "fragte",
+        "tense": "Past"
+      }
+    ],
+    "freuen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "1",
+        "surface": "freue",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "freuen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "freut",
+        "tense": "Pres"
+      }
+    ],
+    "funktionieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "funktioniert",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "funktionierte",
+        "tense": "Past"
+      }
+    ],
+    "fügen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "fügt",
+        "tense": "Pres"
+      }
+    ],
+    "fühlen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 8,
+        "person": "3",
+        "surface": "fühlt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 7,
+        "person": "1",
+        "surface": "fühle",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "1",
+        "surface": "fühlte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "fühlte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "fühlte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "fühlten",
+        "tense": "Past"
+      }
+    ],
+    "führen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 4,
+        "person": "3",
+        "surface": "führt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "3",
+        "surface": "führten",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "führen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "führte",
+        "tense": "Past"
+      }
+    ],
+    "fürchten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "fürchtete",
+        "tense": "Past"
+      }
+    ],
+    "geben": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 39,
+        "person": "3",
+        "surface": "gibt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 15,
+        "person": "3",
+        "surface": "gab",
+        "tense": "Past"
+      },
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "gebe",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "gaben",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "gebe",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "2",
+        "surface": "gebt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Imp",
+        "number": "Plur",
+        "observations": 1,
+        "person": "2",
+        "surface": "gebt",
+        "tense": "_"
+      },
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "gäbe",
+        "tense": "Past"
+      }
+    ],
+    "gedeihen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "gedeihen",
+        "tense": "Pres"
+      }
+    ],
+    "gefallen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 4,
+        "person": "3",
+        "surface": "gefällt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "gefiel",
+        "tense": "Past"
+      }
+    ],
+    "gefährden": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "gefährdet",
+        "tense": "Pres"
+      }
+    ],
+    "gehen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 20,
+        "person": "3",
+        "surface": "geht",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 7,
+        "person": "1",
+        "surface": "gehe",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 5,
+        "person": "3",
+        "surface": "ging",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 4,
+        "person": "1",
+        "surface": "gehen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 4,
+        "person": "3",
+        "surface": "gehen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 3,
+        "person": "3",
+        "surface": "gingen",
+        "tense": "Past"
+      },
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "gehe",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "geh",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "ging",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "gingen",
+        "tense": "Past"
+      }
+    ],
+    "gehören": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 4,
+        "person": "3",
+        "surface": "gehört",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "3",
+        "surface": "gehören",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "gehöre",
+        "tense": "Pres"
+      }
+    ],
+    "gelten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "gilt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "galt",
+        "tense": "Past"
+      }
+    ],
+    "genießen": [
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "genieße",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "genießt",
+        "tense": "Pres"
+      }
+    ],
+    "geraten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "gerät",
+        "tense": "Pres"
+      }
+    ],
+    "geschehen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "geschah",
+        "tense": "Past"
+      }
+    ],
+    "gewinnen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "gewann",
+        "tense": "Past"
+      }
+    ],
+    "gibts": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "gibts",
+        "tense": "Pres"
+      }
+    ],
+    "glauben": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "3",
+        "surface": "glauben",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "glaube",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "glaube",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "glauben",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "glaubt",
+        "tense": "Pres"
+      }
+    ],
+    "gleichen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "gleicht",
+        "tense": "Pres"
+      }
+    ],
+    "graben": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "gruben",
+        "tense": "Past"
+      }
+    ],
+    "greifen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "greifen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "greift",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "griff",
+        "tense": "Past"
+      }
+    ],
+    "grenzen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "grenzt",
+        "tense": "Pres"
+      }
+    ],
+    "gründen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "gründete",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "gründeten",
+        "tense": "Past"
+      }
+    ],
+    "grüßen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "grüsste",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "grüßt",
+        "tense": "Pres"
+      }
+    ],
+    "haben": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 30,
+        "person": "3",
+        "surface": "hat",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 19,
+        "person": "3",
+        "surface": "hatte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 11,
+        "person": "1",
+        "surface": "hatte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 7,
+        "person": "1",
+        "surface": "haben",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 5,
+        "person": "3",
+        "surface": "habe",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 4,
+        "person": "3",
+        "surface": "haben",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "1",
+        "surface": "habe",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 3,
+        "person": "1",
+        "surface": "hatten",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 3,
+        "person": "3",
+        "surface": "hatten",
+        "tense": "Past"
+      },
+      {
+        "mood": "Sub",
+        "number": "Plur",
+        "observations": 3,
+        "person": "3",
+        "surface": "hätten",
+        "tense": "Past"
+      },
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "hätte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "hab",
+        "tense": "Past"
+      },
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "hätte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Sub",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "hätten",
+        "tense": "Past"
+      }
+    ],
+    "halten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "hält",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "1",
+        "surface": "halte",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "halte",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "halten",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "hielten",
+        "tense": "Past"
+      }
+    ],
+    "handeln": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 4,
+        "person": "3",
+        "surface": "handelt",
+        "tense": "Pres"
+      }
+    ],
+    "hassen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "hasst",
+        "tense": "Pres"
+      }
+    ],
+    "heben": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "hebt",
+        "tense": "Pres"
+      }
+    ],
+    "heilen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "heilt",
+        "tense": "Pres"
+      }
+    ],
+    "heißen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 9,
+        "person": "3",
+        "surface": "heißt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "hieß",
+        "tense": "Past"
+      }
+    ],
+    "helfen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "hilft",
+        "tense": "Pres"
+      }
+    ],
+    "herrschen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "herrschte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "herrscht",
+        "tense": "Pres"
+      }
+    ],
+    "hinauswiesen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "hinauswiesen",
+        "tense": "Past"
+      }
+    ],
+    "hinlegen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "hinlegt",
+        "tense": "Pres"
+      }
+    ],
+    "hoffen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "hofft",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "hoffe",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "hoffe",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "hoffen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "hoffen",
+        "tense": "Pres"
+      }
+    ],
+    "holen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "holte",
+        "tense": "Past"
+      }
+    ],
+    "hungern": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "hungere",
+        "tense": "Pres"
+      }
+    ],
+    "hängen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "hängt",
+        "tense": "Pres"
+      }
+    ],
+    "hören": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "hört",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "höre",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "hörte",
+        "tense": "Past"
+      }
+    ],
+    "interessieren": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "interessieren",
+        "tense": "Pres"
+      }
+    ],
+    "kaputtgehen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "kaputtgeht",
+        "tense": "Pres"
+      }
+    ],
+    "kassieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "kassiert",
+        "tense": "Pres"
+      }
+    ],
+    "kaufen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "kaufe",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "kaufen",
+        "tense": "Pres"
+      }
+    ],
+    "kennen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 4,
+        "person": "1",
+        "surface": "kenne",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "1",
+        "surface": "kannte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "3",
+        "surface": "kennen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "kannte",
+        "tense": "Past"
+      }
+    ],
+    "klagen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "klagt",
+        "tense": "Pres"
+      }
+    ],
+    "klettern": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "kletterte",
+        "tense": "Past"
+      }
+    ],
+    "kommen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 19,
+        "person": "3",
+        "surface": "kam",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 17,
+        "person": "3",
+        "surface": "kommt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 10,
+        "person": "1",
+        "surface": "kommen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 6,
+        "person": "1",
+        "surface": "komme",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "1",
+        "surface": "kam",
+        "tense": "Past"
+      },
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "komme",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 3,
+        "person": "3",
+        "surface": "kommen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "kamen",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "kamen",
+        "tense": "Past"
+      }
+    ],
+    "kommentieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "kommentiert",
+        "tense": "Pres"
+      }
+    ],
+    "konvergieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "konvergiert",
+        "tense": "Pres"
+      }
+    ],
+    "konzentrieren": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "konzentrieren",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "konzentrierten",
+        "tense": "Past"
+      }
+    ],
+    "kosen": [
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "koste",
+        "tense": "Pres"
+      }
+    ],
+    "kosten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "kostet",
+        "tense": "Pres"
+      }
+    ],
+    "kriegen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "kriegt",
+        "tense": "Pres"
+      }
+    ],
+    "kristallisieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "kristallisiert",
+        "tense": "Pres"
+      }
+    ],
+    "kämpfen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "kämpfen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "kämpften",
+        "tense": "Past"
+      }
+    ],
+    "können": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "kann",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "können",
+        "tense": "Pres"
+      }
+    ],
+    "kümmern": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "kümmerte",
+        "tense": "Past"
+      }
+    ],
+    "kündigen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 6,
+        "person": "3",
+        "surface": "kündigte",
+        "tense": "Past"
+      }
+    ],
+    "laden": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "lädt",
+        "tense": "Pres"
+      }
+    ],
+    "lahmen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "lahmt",
+        "tense": "Pres"
+      }
+    ],
+    "lassen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 4,
+        "person": "3",
+        "surface": "lässt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "ließ",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "lasse",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "lasse",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "lassen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Imp",
+        "number": "Plur",
+        "observations": 1,
+        "person": "2",
+        "surface": "laßt",
+        "tense": "_"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "läßt",
+        "tense": "Pres"
+      }
+    ],
+    "laufen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 5,
+        "person": "3",
+        "surface": "läuft",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "3",
+        "surface": "laufen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "liefen",
+        "tense": "Past"
+      }
+    ],
+    "lauten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "lautet",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "lautete",
+        "tense": "Past"
+      }
+    ],
+    "laß": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "lass",
+        "tense": "Past"
+      }
+    ],
+    "leben": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "lebt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "3",
+        "surface": "leben",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "lebe",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "lebte",
+        "tense": "Past"
+      }
+    ],
+    "legen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "legte",
+        "tense": "Past"
+      }
+    ],
+    "lehnen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "lehnte",
+        "tense": "Past"
+      }
+    ],
+    "leiden": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "leiden",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "leidet",
+        "tense": "Pres"
+      }
+    ],
+    "leihen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "leiht",
+        "tense": "Pres"
+      }
+    ],
+    "leiten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "leitet",
+        "tense": "Pres"
+      }
+    ],
+    "lernen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "3",
+        "surface": "lernen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "1",
+        "surface": "lernte",
+        "tense": "Past"
+      }
+    ],
+    "lesen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "lies",
+        "tense": "Past"
+      }
+    ],
+    "lieben": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "lieben",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "lieben",
+        "tense": "Pres"
+      }
+    ],
+    "liefern": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "liefert",
+        "tense": "Pres"
+      }
+    ],
+    "liegen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 16,
+        "person": "3",
+        "surface": "liegt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 3,
+        "person": "3",
+        "surface": "liegen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "lag",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "3",
+        "surface": "lagen",
+        "tense": "Past"
+      },
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "liege",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "lag",
+        "tense": "Pres"
+      }
+    ],
+    "loben": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "lobt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "lobte",
+        "tense": "Past"
+      }
+    ],
+    "lohnen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 7,
+        "person": "3",
+        "surface": "lohnt",
+        "tense": "Pres"
+      }
+    ],
+    "lösen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "löst",
+        "tense": "Pres"
+      }
+    ],
+    "machen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 19,
+        "person": "3",
+        "surface": "macht",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 7,
+        "person": "3",
+        "surface": "machen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "machte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "2",
+        "surface": "machst",
+        "tense": "Pres"
+      }
+    ],
+    "mahnen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "mahnt",
+        "tense": "Pres"
+      }
+    ],
+    "mangeln": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "mangelt",
+        "tense": "Pres"
+      }
+    ],
+    "marschieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "marschierte",
+        "tense": "Past"
+      }
+    ],
+    "meiden": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "meiden",
+        "tense": "Pres"
+      }
+    ],
+    "meinen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 7,
+        "person": "3",
+        "surface": "meint",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "meinte",
+        "tense": "Past"
+      }
+    ],
+    "melden": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "meldet",
+        "tense": "Pres"
+      }
+    ],
+    "messen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "messen",
+        "tense": "Pres"
+      }
+    ],
+    "mitbetreiben": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "mitbetreibt",
+        "tense": "Pres"
+      }
+    ],
+    "mitteilen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "mitteilte",
+        "tense": "Past"
+      }
+    ],
+    "mitwirken": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "mitwirkte",
+        "tense": "Past"
+      }
+    ],
+    "mißachten": [
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "mißachte",
+        "tense": "Pres"
+      }
+    ],
+    "monieren": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "monieren",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "monierte",
+        "tense": "Past"
+      }
+    ],
+    "mögen": [
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "möchte",
+        "tense": "Past"
+      }
+    ],
+    "müssen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "muß",
+        "tense": "Pres"
+      }
+    ],
+    "nachfragen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "nachfragte",
+        "tense": "Past"
+      }
+    ],
+    "nehmen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 8,
+        "person": "3",
+        "surface": "nimmt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 5,
+        "person": "3",
+        "surface": "nahm",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "3",
+        "surface": "nahmen",
+        "tense": "Past"
+      },
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "nehme",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "nehmen",
+        "tense": "Pres"
+      }
+    ],
+    "nennen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "nannte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "nannten",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "nennen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "nennt",
+        "tense": "Pres"
+      }
+    ],
+    "nähern": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "nähert",
+        "tense": "Pres"
+      }
+    ],
+    "nützen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "nützt",
+        "tense": "Pres"
+      }
+    ],
+    "operieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "operierte",
+        "tense": "Past"
+      }
+    ],
+    "organisieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "organisiert",
+        "tense": "Pres"
+      }
+    ],
+    "orientieren": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "orientieren",
+        "tense": "Pres"
+      }
+    ],
+    "passen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "passt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "paßt",
+        "tense": "Pres"
+      }
+    ],
+    "pendeln": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "pendeln",
+        "tense": "Pres"
+      }
+    ],
+    "planen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "plane",
+        "tense": "Pres"
+      }
+    ],
+    "platzen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "platzt",
+        "tense": "Pres"
+      }
+    ],
+    "poltern": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "polterte",
+        "tense": "Past"
+      }
+    ],
+    "produzieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "produziert",
+        "tense": "Pres"
+      }
+    ],
+    "profitieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "profitiert",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "profitierte",
+        "tense": "Past"
+      }
+    ],
+    "prophezeien": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "prophezeite",
+        "tense": "Past"
+      }
+    ],
+    "prägen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "prägte",
+        "tense": "Past"
+      }
+    ],
+    "präsentieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "präsentierte",
+        "tense": "Past"
+      }
+    ],
+    "pumpen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "pumpten",
+        "tense": "Past"
+      }
+    ],
+    "qualifizieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "qualifizierte",
+        "tense": "Past"
+      }
+    ],
+    "quellen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "quoll",
+        "tense": "Past"
+      }
+    ],
+    "raten": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "raten",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "raten",
+        "tense": "Pres"
+      }
+    ],
+    "rauskommen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "rauskommt",
+        "tense": "Pres"
+      }
+    ],
+    "reagieren": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "reagieren",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "reagierte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "reagierten",
+        "tense": "Past"
+      }
+    ],
+    "rechtfertigen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "rechtfertigen",
+        "tense": "Pres"
+      }
+    ],
+    "reden": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "3",
+        "surface": "reden",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "redet",
+        "tense": "Pres"
+      }
+    ],
+    "reduzieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "reduziert",
+        "tense": "Pres"
+      }
+    ],
+    "regenerieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "regeneriert",
+        "tense": "Pres"
+      }
+    ],
+    "regieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "regiert",
+        "tense": "Pres"
+      }
+    ],
+    "registrieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "registriert",
+        "tense": "Pres"
+      }
+    ],
+    "reichen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "reichen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "reicht",
+        "tense": "Pres"
+      }
+    ],
+    "reisen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "reiste",
+        "tense": "Past"
+      }
+    ],
+    "reißen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "riß",
+        "tense": "Past"
+      }
+    ],
+    "rennen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "rennen",
+        "tense": "Pres"
+      }
+    ],
+    "repräsentieren": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "repräsentieren",
+        "tense": "Pres"
+      }
+    ],
+    "resignieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "resigniert",
+        "tense": "Pres"
+      }
+    ],
+    "rollen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "rollte",
+        "tense": "Past"
+      }
+    ],
+    "rufen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "rief",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "rief",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "riefen",
+        "tense": "Past"
+      }
+    ],
+    "ruhen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "ruhte",
+        "tense": "Past"
+      }
+    ],
+    "räumen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 4,
+        "person": "3",
+        "surface": "räumte",
+        "tense": "Past"
+      }
+    ],
+    "rücken": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "rückt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "rückte",
+        "tense": "Past"
+      }
+    ],
+    "rühmen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "rühmte",
+        "tense": "Past"
+      }
+    ],
+    "sagen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 32,
+        "person": "3",
+        "surface": "sagte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 20,
+        "person": "3",
+        "surface": "sagt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "sagen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "sagen",
+        "tense": "Pres"
+      }
+    ],
+    "schaden": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "schadet",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Sub",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "schadeten",
+        "tense": "Past"
+      }
+    ],
+    "schaffen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "schaffen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "schafft",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "schuf",
+        "tense": "Past"
+      }
+    ],
+    "schauen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "schauen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "schaut",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Imp",
+        "number": "Plur",
+        "observations": 1,
+        "person": "_",
+        "surface": "schaut",
+        "tense": "_"
+      }
+    ],
+    "scheiden": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "scheiden",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "scheidet",
+        "tense": "Pres"
+      }
+    ],
+    "scheinen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 7,
+        "person": "3",
+        "surface": "scheint",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "scheinen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "schien",
+        "tense": "Past"
+      }
+    ],
+    "scheuen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "scheute",
+        "tense": "Past"
+      }
+    ],
+    "schlafen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "schliefen",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "schläft",
+        "tense": "Pres"
+      }
+    ],
+    "schließen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 5,
+        "person": "3",
+        "surface": "schließt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "schließen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "schloß",
+        "tense": "Past"
+      }
+    ],
+    "schluchzen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "schluchzte",
+        "tense": "Past"
+      }
+    ],
+    "schmecken": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 4,
+        "person": "3",
+        "surface": "schmeckt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "3",
+        "surface": "schmecken",
+        "tense": "Pres"
+      }
+    ],
+    "schmeckts": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "schmeckts",
+        "tense": "Pres"
+      }
+    ],
+    "schmücken": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "schmückt",
+        "tense": "Pres"
+      }
+    ],
+    "schrecken": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "schreckte",
+        "tense": "Past"
+      }
+    ],
+    "schreiben": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "schreibt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "schreiben",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "schrieb",
+        "tense": "Past"
+      }
+    ],
+    "schrumpfen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "schrumpften",
+        "tense": "Past"
+      }
+    ],
+    "schweben": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "schwebt",
+        "tense": "Pres"
+      }
+    ],
+    "schwärmen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "schwärmt",
+        "tense": "Pres"
+      }
+    ],
+    "sehen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 8,
+        "person": "3",
+        "surface": "sieht",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 5,
+        "person": "3",
+        "surface": "sah",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 3,
+        "person": "3",
+        "surface": "sehen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "_",
+        "observations": 1,
+        "person": "2",
+        "surface": "sehen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Imp",
+        "number": "Sing",
+        "observations": 1,
+        "person": "_",
+        "surface": "siehe",
+        "tense": "_"
+      },
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "sähe",
+        "tense": "Past"
+      }
+    ],
+    "sehnen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "sehn",
+        "tense": "Pres"
+      }
+    ],
+    "sein": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 23,
+        "person": "3",
+        "surface": "ist",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 21,
+        "person": "3",
+        "surface": "war",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 18,
+        "person": "1",
+        "surface": "war",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 14,
+        "person": "3",
+        "surface": "sind",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 8,
+        "person": "1",
+        "surface": "waren",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 7,
+        "person": "1",
+        "surface": "bin",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 7,
+        "person": "3",
+        "surface": "waren",
+        "tense": "Past"
+      },
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 6,
+        "person": "3",
+        "surface": "sei",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Sub",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "seien",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "2",
+        "surface": "wart",
+        "tense": "Past"
+      },
+      {
+        "mood": "Sub",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "wären",
+        "tense": "Past"
+      }
+    ],
+    "setzen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "setzte",
+        "tense": "Past"
+      }
+    ],
+    "sichern": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "sichert",
+        "tense": "Pres"
+      }
+    ],
+    "siedeln": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "siedeln",
+        "tense": "Pres"
+      }
+    ],
+    "signalisieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "signalisierte",
+        "tense": "Past"
+      }
+    ],
+    "simulieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "simuliert",
+        "tense": "Pres"
+      }
+    ],
+    "sinken": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "sank",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "sanken",
+        "tense": "Past"
+      }
+    ],
+    "sitzen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "sitzen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "sitzt",
+        "tense": "Pres"
+      }
+    ],
+    "sorgen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "sorgen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "sorgten",
+        "tense": "Past"
+      }
+    ],
+    "spekulieren": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "spekulieren",
+        "tense": "Pres"
+      }
+    ],
+    "spielen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "spielen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "spielte",
+        "tense": "Past"
+      }
+    ],
+    "spotten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "spottet",
+        "tense": "Pres"
+      }
+    ],
+    "sprechen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 4,
+        "person": "3",
+        "surface": "spricht",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "sprach",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "sprechen",
+        "tense": "Pres"
+      }
+    ],
+    "spüren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "spürt",
+        "tense": "Pres"
+      }
+    ],
+    "stammen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "stammen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "stammten",
+        "tense": "Past"
+      }
+    ],
+    "stattfinden": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "stattfinden",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Sub",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "stattfänden",
+        "tense": "Past"
+      }
+    ],
+    "stecken": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "steckt",
+        "tense": "Pres"
+      }
+    ],
+    "stehen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 8,
+        "person": "3",
+        "surface": "steht",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 6,
+        "person": "3",
+        "surface": "stand",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 6,
+        "person": "3",
+        "surface": "stehen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "3",
+        "surface": "standen",
+        "tense": "Past"
+      },
+      {
+        "mood": "Sub",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "stünden",
+        "tense": "Past"
+      }
+    ],
+    "steigen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "stieg",
+        "tense": "Past"
+      }
+    ],
+    "stellen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 5,
+        "person": "3",
+        "surface": "stellt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "stellte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "3",
+        "surface": "stellten",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "stelle",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "stellen",
+        "tense": "Pres"
+      }
+    ],
+    "sterben": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "starb",
+        "tense": "Past"
+      }
+    ],
+    "stimmen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 3,
+        "person": "3",
+        "surface": "stimmen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "stimmt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "stimmte",
+        "tense": "Past"
+      }
+    ],
+    "stinken": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "stank",
+        "tense": "Past"
+      }
+    ],
+    "stoppen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "stoppte",
+        "tense": "Past"
+      }
+    ],
+    "strahlen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "strahlen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "strahlt",
+        "tense": "Pres"
+      }
+    ],
+    "streben": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "strebt",
+        "tense": "Pres"
+      }
+    ],
+    "streiten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "streitet",
+        "tense": "Pres"
+      }
+    ],
+    "studieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "studierte",
+        "tense": "Past"
+      }
+    ],
+    "stürmen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "stürmte",
+        "tense": "Past"
+      }
+    ],
+    "stützen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "stützt",
+        "tense": "Pres"
+      }
+    ],
+    "suchen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "sucht",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "suchen",
+        "tense": "Pres"
+      }
+    ],
+    "symbolisieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "symbolisiert",
+        "tense": "Pres"
+      }
+    ],
+    "säubern": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "säubern",
+        "tense": "Pres"
+      }
+    ],
+    "tanken": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "tanke",
+        "tense": "Pres"
+      }
+    ],
+    "tanzen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "tanzen",
+        "tense": "Pres"
+      }
+    ],
+    "teilen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 7,
+        "person": "3",
+        "surface": "teilte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "teilen",
+        "tense": "Pres"
+      }
+    ],
+    "teilnehmen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "teilnehmen",
+        "tense": "Pres"
+      }
+    ],
+    "tragen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "3",
+        "surface": "tragen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "trägt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "trug",
+        "tense": "Past"
+      }
+    ],
+    "trauen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "traute",
+        "tense": "Past"
+      }
+    ],
+    "treffen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "trifft",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "traf",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "trafen",
+        "tense": "Past"
+      }
+    ],
+    "trennen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "trennte",
+        "tense": "Past"
+      }
+    ],
+    "treten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "trat",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "tritt",
+        "tense": "Pres"
+      }
+    ],
+    "trinken": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "trinken",
+        "tense": "Pres"
+      }
+    ],
+    "tun": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 5,
+        "person": "3",
+        "surface": "tut",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "tat",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "tun",
+        "tense": "Pres"
+      }
+    ],
+    "umfassen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "umfaßt",
+        "tense": "Pres"
+      }
+    ],
+    "umgehen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "umgehen",
+        "tense": "Pres"
+      }
+    ],
+    "unterschreiben": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "unterschreibt",
+        "tense": "Pres"
+      }
+    ],
+    "unterstreichen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "unterstreichen",
+        "tense": "Pres"
+      }
+    ],
+    "unterstützen": [
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "unterstütze",
+        "tense": "Pres"
+      }
+    ],
+    "unterwerfen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "unterwirft",
+        "tense": "Pres"
+      }
+    ],
+    "urteilen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "urteilten",
+        "tense": "Past"
+      }
+    ],
+    "verbieten": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "verbieten",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verbot",
+        "tense": "Past"
+      }
+    ],
+    "verbringen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "verbrachten",
+        "tense": "Past"
+      }
+    ],
+    "verbuchen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verbuchte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "verbuchten",
+        "tense": "Past"
+      }
+    ],
+    "verdanken": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "verdanke",
+        "tense": "Pres"
+      }
+    ],
+    "verdienen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verdient",
+        "tense": "Pres"
+      }
+    ],
+    "verdient": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verdient",
+        "tense": "Pres"
+      }
+    ],
+    "verfassen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verfasste",
+        "tense": "Past"
+      }
+    ],
+    "verfügen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "verfügt",
+        "tense": "Pres"
+      }
+    ],
+    "verfügt": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verfügte",
+        "tense": "Past"
+      }
+    ],
+    "verhaften": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verhaftet",
+        "tense": "Pres"
+      }
+    ],
+    "verhalten": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "verhalten",
+        "tense": "Pres"
+      }
+    ],
+    "verhelfen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verhilft",
+        "tense": "Pres"
+      }
+    ],
+    "verhindern": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "verhinderten",
+        "tense": "Past"
+      }
+    ],
+    "verkaufen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verkauft",
+        "tense": "Pres"
+      }
+    ],
+    "verkünden": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verkündete",
+        "tense": "Past"
+      }
+    ],
+    "verlangen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "verlangen",
+        "tense": "Pres"
+      }
+    ],
+    "verlassen": [
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verlasse",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verließ",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "verließen",
+        "tense": "Past"
+      }
+    ],
+    "verlaufen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verlief",
+        "tense": "Past"
+      }
+    ],
+    "verletzen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verletzte",
+        "tense": "Past"
+      }
+    ],
+    "verlieren": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verliert",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verlor",
+        "tense": "Past"
+      }
+    ],
+    "vermischen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "vermischen",
+        "tense": "Pres"
+      }
+    ],
+    "vermitteln": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "vermittelten",
+        "tense": "Past"
+      }
+    ],
+    "verpflichten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verpflichtet",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verpflichtete",
+        "tense": "Past"
+      }
+    ],
+    "verraten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verrät",
+        "tense": "Pres"
+      }
+    ],
+    "verrinnen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verrinnt",
+        "tense": "Pres"
+      }
+    ],
+    "verschaffen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "verschafften",
+        "tense": "Past"
+      }
+    ],
+    "verschlagen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "verschlug",
+        "tense": "Past"
+      }
+    ],
+    "verschließen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verschließt",
+        "tense": "Pres"
+      }
+    ],
+    "verschwinden": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verschwand",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verschwindet",
+        "tense": "Pres"
+      }
+    ],
+    "versehen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "versah",
+        "tense": "Past"
+      }
+    ],
+    "versichern": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "versichert",
+        "tense": "Pres"
+      }
+    ],
+    "versprechen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "verspricht",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "versprach",
+        "tense": "Past"
+      }
+    ],
+    "verstehen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "versteht",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "verstehe",
+        "tense": "Pres"
+      }
+    ],
+    "verstoßen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "verstoßen",
+        "tense": "Pres"
+      }
+    ],
+    "verstärken": [
+      {
+        "mood": "Sub",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "verstärkten",
+        "tense": "Past"
+      }
+    ],
+    "versuchen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "3",
+        "surface": "versuchen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "versucht",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "2",
+        "surface": "versuchst",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "versuchte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "versuchte",
+        "tense": "Past"
+      }
+    ],
+    "verteilen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verteilt",
+        "tense": "Pres"
+      }
+    ],
+    "vertrauen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "vertraute",
+        "tense": "Past"
+      }
+    ],
+    "vertreten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "vertrat",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "vertraten",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "vertrete",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "vertreten",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "vertritt",
+        "tense": "Pres"
+      }
+    ],
+    "verurteilen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "verurteilte",
+        "tense": "Past"
+      }
+    ],
+    "verweisen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verwies",
+        "tense": "Past"
+      }
+    ],
+    "verwenden": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "verwenden",
+        "tense": "Pres"
+      }
+    ],
+    "verwundern": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "verwunderte",
+        "tense": "Past"
+      }
+    ],
+    "verändern": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "verändern",
+        "tense": "Pres"
+      }
+    ],
+    "vorbeikommen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "3",
+        "surface": "vorbeikommen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "vorbeikommt",
+        "tense": "Pres"
+      }
+    ],
+    "vorfinden": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "vorfindet",
+        "tense": "Pres"
+      }
+    ],
+    "vorliegen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "vorlag",
+        "tense": "Past"
+      }
+    ],
+    "wachen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "wachte",
+        "tense": "Past"
+      }
+    ],
+    "wachsen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "wuchs",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "wachsen",
+        "tense": "Pres"
+      }
+    ],
+    "wandeln": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "wandeln",
+        "tense": "Pres"
+      }
+    ],
+    "warnen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "warnte",
+        "tense": "Past"
+      }
+    ],
+    "warten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "wartet",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "warteten",
+        "tense": "Past"
+      }
+    ],
+    "wechseln": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "wechselte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "wechselten",
+        "tense": "Past"
+      }
+    ],
+    "weichen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "weiche",
+        "tense": "Pres"
+      }
+    ],
+    "weigern": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "weigerte",
+        "tense": "Past"
+      }
+    ],
+    "weis": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "weis",
+        "tense": "Pres"
+      }
+    ],
+    "weisen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "wies",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "weist",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "wiesen",
+        "tense": "Past"
+      }
+    ],
+    "wenden": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "3",
+        "surface": "wenden",
+        "tense": "Pres"
+      }
+    ],
+    "werben": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "wirbt",
+        "tense": "Pres"
+      }
+    ],
+    "werden": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 7,
+        "person": "3",
+        "surface": "wird",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 6,
+        "person": "3",
+        "surface": "wurde",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "werden",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "wurden",
+        "tense": "Past"
+      }
+    ],
+    "werfen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "warf",
+        "tense": "Past"
+      }
+    ],
+    "widersprechen": [
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "widerspreche",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "widerspricht",
+        "tense": "Pres"
+      }
+    ],
+    "widmen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "widmete",
+        "tense": "Past"
+      }
+    ],
+    "wirken": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "wirkte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "wirkt",
+        "tense": "Pres"
+      }
+    ],
+    "wissen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "weiß",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "1",
+        "surface": "weiß",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "weiss",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "wusste",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "wusste",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "wussten",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "wußten",
+        "tense": "Past"
+      }
+    ],
+    "wohnen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "wohnen",
+        "tense": "Pres"
+      }
+    ],
+    "wollen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 5,
+        "person": "3",
+        "surface": "will",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "wollte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "wolle",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "1",
+        "surface": "wollen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "1",
+        "surface": "wollten",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "3",
+        "surface": "wollten",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "will",
+        "tense": "Pres"
+      }
+    ],
+    "wundern": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "wundere",
+        "tense": "Pres"
+      }
+    ],
+    "wählen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "wählte",
+        "tense": "Past"
+      }
+    ],
+    "wünschen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "1",
+        "surface": "wünsche",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "wünscht",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "wünschen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "wünschte",
+        "tense": "Past"
+      }
+    ],
+    "zahlen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "zahlt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "zahlte",
+        "tense": "Past"
+      }
+    ],
+    "zaubern": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "zauberte",
+        "tense": "Past"
+      }
+    ],
+    "zeichnen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "zeichnete",
+        "tense": "Past"
+      }
+    ],
+    "zeigen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "zeigt",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "zeigte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "zeigen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "zeigten",
+        "tense": "Past"
+      }
+    ],
+    "zerstören": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "1",
+        "surface": "zerstören",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "zerstören",
+        "tense": "Pres"
+      }
+    ],
+    "ziehen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 2,
+        "person": "3",
+        "surface": "zogen",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "ziehen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "zog",
+        "tense": "Past"
+      }
+    ],
+    "zieren": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "zieren",
+        "tense": "Pres"
+      }
+    ],
+    "zubereiten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "zubereitet",
+        "tense": "Pres"
+      }
+    ],
+    "zuhören": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "zuhört",
+        "tense": "Pres"
+      }
+    ],
+    "zunehmen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "zunahmen",
+        "tense": "Past"
+      }
+    ],
+    "zusammenwachsen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "zusammenwächst",
+        "tense": "Pres"
+      }
+    ],
+    "zweifeln": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "zweifelte",
+        "tense": "Past"
+      }
+    ],
+    "zählen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "zählte",
+        "tense": "Past"
+      }
+    ],
+    "ähneln": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "ähnelt",
+        "tense": "Pres"
+      }
+    ],
+    "ändern": [
+      {
+        "mood": "Sub",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "ändere",
+        "tense": "Pres"
+      }
+    ],
+    "ärgern": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "ärgere",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "ärgert",
+        "tense": "Pres"
+      }
+    ],
+    "äußern": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "äußerte",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "äußerten",
+        "tense": "Past"
+      }
+    ],
+    "überleben": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "überlebte",
+        "tense": "Past"
+      }
+    ],
+    "überlegen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "1",
+        "surface": "überlege",
+        "tense": "Pres"
+      }
+    ],
+    "übernachten": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "übernachtet",
+        "tense": "Pres"
+      }
+    ],
+    "übernehmen": [
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 3,
+        "person": "3",
+        "surface": "übernahm",
+        "tense": "Past"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 2,
+        "person": "3",
+        "surface": "übernimmt",
+        "tense": "Pres"
+      }
+    ],
+    "überraschen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "überraschten",
+        "tense": "Past"
+      }
+    ],
+    "überzeugen": [
+      {
+        "mood": "Ind",
+        "number": "Plur",
+        "observations": 1,
+        "person": "3",
+        "surface": "überzeugen",
+        "tense": "Pres"
+      },
+      {
+        "mood": "Ind",
+        "number": "Sing",
+        "observations": 1,
+        "person": "3",
+        "surface": "überzeugte",
+        "tense": "Past"
+      }
+    ]
+  },
+  "fitSentences": 2401,
+  "fitSha256": "51aecf331702b2f294d45262500b000ff9d9c1203caf07d3089dfa852feaa6af",
+  "fitTokens": 35505,
+  "generalGenerationQualified": false,
+  "heldoutParametersUpdated": false,
+  "interrogativeForms": {
+    "warum": 8,
+    "was": 68,
+    "welche": 1,
+    "welchem": 2,
+    "welchen": 1,
+    "welcher": 2,
+    "welches": 4,
+    "wem": 1,
+    "wer": 17,
+    "wie": 9,
+    "wo": 17,
+    "wobei": 3,
+    "wodurch": 1,
+    "wonach": 2,
+    "woran": 1,
+    "worauf": 1,
+    "worin": 1,
+    "wovon": 1,
+    "wozu": 1
+  },
+  "interrogativeRoleProfiles": {
+    "was": [
+      {
+        "case": "Nom",
+        "observations": 14,
+        "role": "nsubj"
+      },
+      {
+        "case": "_",
+        "observations": 1,
+        "role": "nsubj"
+      },
+      {
+        "case": "Acc",
+        "observations": 33,
+        "role": "obj"
+      },
+      {
+        "case": "Nom",
+        "observations": 5,
+        "role": "obj"
+      },
+      {
+        "case": "_",
+        "observations": 5,
+        "role": "obj"
+      }
+    ],
+    "welcher": [
+      {
+        "case": "Nom",
+        "observations": 1,
+        "role": "nsubj"
+      }
+    ],
+    "welches": [
+      {
+        "case": "Nom",
+        "observations": 1,
+        "role": "nsubj"
+      },
+      {
+        "case": "Acc",
+        "observations": 2,
+        "role": "obj"
+      }
+    ],
+    "wer": [
+      {
+        "case": "Nom",
+        "observations": 16,
+        "role": "nsubj"
+      }
+    ]
+  },
+  "language": "de",
+  "negativeForms": {
+    "garnicht": 1,
+    "nich": 1,
+    "nicht": 300
+  },
+  "pronounProfiles": {
+    "'s": {
+      "3:Sing": 1
+    },
+    "das": {
+      "_:Sing": 82
+    },
+    "dem": {
+      "_:Sing": 18
+    },
+    "den": {
+      "_:Sing": 9
+    },
+    "denen": {
+      "_:Plur": 6
+    },
+    "der": {
+      "_:Sing": 56
+    },
+    "deren": {
+      "_:Plur": 8,
+      "_:Sing": 3
+    },
+    "dessen": {
+      "_:Sing": 3
+    },
+    "die": {
+      "_:Plur": 54,
+      "_:Sing": 45
+    },
+    "dir": {
+      "2:Sing": 1
+    },
+    "du": {
+      "2:Sing": 5
+    },
+    "er": {
+      "3:Sing": 110
+    },
+    "es": {
+      "3:Sing": 240
+    },
+    "etwas": {
+      "_:Sing": 13
+    },
+    "euch": {
+      "2:Plur": 4
+    },
+    "ich": {
+      "1:Sing": 387
+    },
+    "ihm": {
+      "3:Sing": 11
+    },
+    "ihn": {
+      "3:Sing": 9
+    },
+    "ihnen": {
+      "2:_": 3,
+      "3:Plur": 3
+    },
+    "ihr": {
+      "2:Plur": 3,
+      "3:Sing": 6
+    },
+    "irgendetwas": {
+      "_:Sing": 1
+    },
+    "irgendwas": {
+      "_:Sing": 1
+    },
+    "irgendwem": {
+      "_:Sing": 1
+    },
+    "jemand": {
+      "_:Sing": 4
+    },
+    "jemanden": {
+      "_:Sing": 1
+    },
+    "man": {
+      "_:Sing": 158
+    },
+    "meiner": {
+      "_:Sing": 1
+    },
+    "mich": {
+      "1:Sing": 60
+    },
+    "mir": {
+      "1:Sing": 65
+    },
+    "nichts": {
+      "_:Sing": 16
+    },
+    "niemand": {
+      "_:Sing": 3
+    },
+    "nix": {
+      "_:Sing": 2
+    },
+    "sich": {
+      "3:_": 186
+    },
+    "sie": {
+      "2:_": 11,
+      "3:Plur": 53,
+      "3:Sing": 42
+    },
+    "sowas": {
+      "_:_": 1
+    },
+    "uns": {
+      "1:Plur": 67
+    },
+    "was": {
+      "_:Sing": 66
+    },
+    "wem": {
+      "_:Sing": 1
+    },
+    "wer": {
+      "_:Sing": 17
+    },
+    "wir": {
+      "1:Plur": 175
+    }
+  },
+  "revision": "ff112039e12db003fc72a961be3bc1783a299cbfda12f321b20f4dde6348c134",
+  "roleOrderCounts": {
+    "object predicate subject": 18,
+    "predicate object subject": 8,
+    "predicate subject object": 74,
+    "subject predicate object": 179
+  },
+  "rootTransitivePredicates": {
+    "absolvieren": 2,
+    "achten": 1,
+    "beauftragen": 2,
+    "bedauern": 1,
+    "befürworten": 1,
+    "bekommen": 10,
+    "benutzen": 1,
+    "beobachten": 1,
+    "bereiten": 1,
+    "beschleunigen": 1,
+    "beschließen": 1,
+    "beschäftigen": 1,
+    "besitzen": 2,
+    "bestreiten": 1,
+    "bestätigen": 2,
+    "besuchen": 2,
+    "beteiligen": 1,
+    "betrachten": 1,
+    "betreiben": 3,
+    "bewegen": 1,
+    "bezeichnen": 1,
+    "bezwingen": 1,
+    "bieten": 10,
+    "brauchen": 1,
+    "bringen": 1,
+    "brüsten": 1,
+    "denken": 1,
+    "deuten": 1,
+    "enthalten": 1,
+    "entlassen": 1,
+    "entscheiden": 1,
+    "entzünden": 1,
+    "erfreuen": 1,
+    "erhalten": 2,
+    "erhoffen": 1,
+    "erklären": 1,
+    "erleben": 1,
+    "erreichen": 2,
+    "erwarten": 4,
+    "erwerben": 1,
+    "favorisieren": 1,
+    "feiern": 1,
+    "finden": 9,
+    "fordern": 1,
+    "freuen": 4,
+    "fühlen": 2,
+    "führen": 2,
+    "geben": 24,
+    "gründen": 2,
+    "grüßen": 1,
+    "haben": 34,
+    "halten": 3,
+    "handeln": 2,
+    "heben": 1,
+    "heilen": 1,
+    "kaufen": 1,
+    "kennen": 4,
+    "konzentrieren": 1,
+    "kündigen": 3,
+    "lehnen": 1,
+    "leihen": 1,
+    "leiten": 1,
+    "lernen": 1,
+    "lohnen": 2,
+    "machen": 9,
+    "meiden": 1,
+    "melden": 1,
+    "mißachten": 1,
+    "monieren": 1,
+    "nehmen": 4,
+    "nennen": 1,
+    "operieren": 1,
+    "organisieren": 1,
+    "planen": 1,
+    "präsentieren": 1,
+    "qualifizieren": 1,
+    "rechtfertigen": 1,
+    "registrieren": 1,
+    "repräsentieren": 1,
+    "rufen": 1,
+    "schaffen": 2,
+    "schauen": 1,
+    "scheinen": 1,
+    "schließen": 3,
+    "schreiben": 1,
+    "sehen": 4,
+    "signalisieren": 1,
+    "sprechen": 2,
+    "spüren": 1,
+    "stellen": 5,
+    "stoppen": 1,
+    "strahlen": 1,
+    "streben": 1,
+    "stützen": 1,
+    "tanken": 1,
+    "teilen": 1,
+    "tragen": 2,
+    "treffen": 1,
+    "trennen": 1,
+    "unterstreichen": 1,
+    "verbringen": 1,
+    "verbuchen": 1,
+    "verdanken": 1,
+    "verdienen": 1,
+    "verhalten": 1,
+    "verhindern": 1,
+    "verkaufen": 1,
+    "verlassen": 1,
+    "verlieren": 1,
+    "vermitteln": 1,
+    "verschaffen": 1,
+    "versprechen": 2,
+    "verteilen": 1,
+    "vertreten": 3,
+    "verurteilen": 2,
+    "verändern": 1,
+    "weisen": 2,
+    "wenden": 1,
+    "werfen": 1,
+    "widmen": 1,
+    "wollen": 2,
+    "wünschen": 3,
+    "zahlen": 1,
+    "zeigen": 3,
+    "zerstören": 1,
+    "ziehen": 2,
+    "zieren": 1,
+    "äußern": 3,
+    "übernehmen": 4,
+    "überraschen": 1,
+    "überzeugen": 1
+  },
+  "schema": "asterion.control.multilingual-surface-inventory/1",
+  "source": {
+    "heldoutSentencesFrozenBeforeTraining": 200,
+    "license": "CC-BY-SA-4.0",
+    "originalFitSource": {
+      "completeBytes": 19637803,
+      "completeSha256": "6cb1b600029292fb7bf60531a1d6d7824544791d732c0f7abae8102a2ac337bf",
+      "sentenceOrdinalRange": [
+        0,
+        3000
+      ],
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_German-GSD/f223fbc336bcbf445ccc3a9c05d5833023cb6148/de_gsd-ud-train.conllu"
+    },
+    "originalIndependentSource": {
+      "completeBytes": 1206749,
+      "completeSha256": "595070aa50b706a91dc66f17c296f7a9a25cbc75269f177c27680fb1c21528ab",
+      "sentenceOrdinalRange": [
+        0,
+        200
+      ],
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_German-GSD/f223fbc336bcbf445ccc3a9c05d5833023cb6148/de_gsd-ud-test.conllu"
+    },
+    "source": "Original Universal Dependencies German GSD pinned annotated source",
+    "sourceCommit": "f223fbc336bcbf445ccc3a9c05d5833023cb6148"
+  }
+}

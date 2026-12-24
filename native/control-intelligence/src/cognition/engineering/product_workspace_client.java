@@ -30,13 +30,20 @@ public final class NativeWorkspaceClient {
         if(a instanceof Number&&b instanceof Number)return new BigDecimal(a.toString()).compareTo(new BigDecimal(b.toString()))==0;
         return a.equals(b);
     }
-    private static Object identity(JSONObject row,JSONObject spec)throws Exception{
-        Object id=row.get(spec.getString("identityField"));String kind=spec.getString("identityKind");
-        if("string".equals(kind)&&id instanceof String s&&!s.isEmpty()&&s.length()<=512)return s;
+    private static Object scalarIdentity(Object id,String kind,boolean wholeFact)throws Exception{
+        if("string".equals(kind)&&id instanceof String s&&(wholeFact||!s.isEmpty())&&s.length()<=512)return s;
         if("integer".equals(kind)&&id instanceof Number)return new BigDecimal(id.toString()).longValueExact();
+        if("boolean".equals(kind)&&id instanceof Boolean)return id;
         throw new IllegalArgumentException("Invalid original collection record identity");
     }
-    private static String key(Object id){return (id instanceof String?"s:":"i:")+id;}
+    private static Object identity(JSONObject row,JSONObject spec)throws Exception{
+        String kind=spec.getString("identityKind");
+        if(!"tuple".equals(kind))return scalarIdentity(row.get(spec.getString("identityField")),kind,spec.optBoolean("wholeFactIdentity",false));
+        JSONArray fields=spec.getJSONArray("identityFields"),kinds=spec.getJSONArray("identityKinds"),tuple=new JSONArray();
+        for(int i=0;i<fields.length();i++)tuple.put(scalarIdentity(row.get(fields.getString(i)),kinds.getString(i),true));
+        return tuple;
+    }
+    private static String key(Object id){return (id instanceof JSONArray?"t:":id instanceof String?"s:":id instanceof Boolean?"b:":"i:")+id;}
     private static LinkedHashMap<String,JSONObject> index(JSONArray records,JSONObject spec)throws Exception{
         LinkedHashMap<String,JSONObject> out=new LinkedHashMap<>();for(int i=0;i<records.length();i++){JSONObject row=records.getJSONObject(i);String id=key(identity(row,spec));
             if(out.put(id,row)!=null)throw new IllegalArgumentException("Duplicate original record identity");}return out;

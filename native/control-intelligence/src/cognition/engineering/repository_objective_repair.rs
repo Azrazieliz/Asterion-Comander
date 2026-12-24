@@ -259,6 +259,22 @@ fn guarded_output_mutation(program:&Value,binding:&Value,report:&Value)->Option<
  if after==*before{return None;}
  Some(json!({"path":format!("/functions/{}/body",escape(root)),"field":"$expression","before":before,"after":after,"sourceNodeOperation":"original-objective-guarded-construction","resultType":return_type,"sourceContractIds":guards.iter().map(|r|r.3.clone()).collect::<Vec<_>>(),"guardedFallbackPreservesOriginalComputation":true,"guardOverlapEvidence":"exact equality or integer difference-constraint contradiction or identical consequent","existingOperationSubstitutionOnly":false}))
 }
+/// Extend or restrict an original Boolean predicate only in objectively
+/// contradicted regions, preserving its original behavior everywhere else.
+/// Equality guards use the exact Rust frontend singleton-membership form.
+fn rust_objective_guard(program:&Value,binding:&Value,report:&Value)->Option<Value>{
+ if binding["schema"]!="asterion.control.rust-source-binding/1"||binding["returnProjection"]!="boolean"{return None;}
+ let parameters=binding["originalDeclaredValueSignature"]["parameters"].as_object()?;let rules=report["objectiveAssessments"].as_array()?;let mut selected=vec![];
+ for row in rules.iter().filter(|r|r["observedContradictions"].as_u64().unwrap_or(0)>0){
+  let body=&row["contract"]["contract"];let output=body["expectedOutput"].as_bool()?;let conditions=body["conditions"].as_array()?;if conditions.is_empty(){return None;}
+  for other in rules{let ob=&other["contract"]["contract"];if ob["expectedOutput"].as_bool()!=Some(output)&&!mutually_exclusive(conditions,ob["conditions"].as_array()?){return None;}}
+  let mut guard=None;for term in conditions{if term["operator"]!="eq"{return None;}let p=term["path"].as_array()?.first()?.as_str()?;if term["path"].as_array()?.len()!=1||p.contains('/')||p.contains('~'){return None;}let ty=parameters.get(p)?.as_str()?;let v=term.get("value")?;
+   if !matches!(ty,"Str"|"String")||!v.is_string(){return None;}let eq=json!({"op":"compare","operator":"in","args":[{"op":"input","path":format!("/{p}")},{"op":"array","items":[{"op":"const","value":v}]}]});guard=Some(match guard{None=>eq,Some(previous)=>json!({"op":"and","items":[previous,eq]})});}
+  selected.push((guard?,output,row["contract"]["id"].clone()));
+ }
+ if selected.is_empty(){return None;}let before=&program["body"];let mut after=before.clone();for (guard,expected,_) in &selected{after=if *expected{json!({"op":"or","items":[after,guard]})}else{json!({"op":"if","condition":guard,"then":{"op":"const","value":false},"else":after})};}
+ Some(json!({"path":"/body","field":"$expression","before":before,"after":after,"sourceNodeOperation":"original-objective-contradiction-region-construction","resultType":"boolean","sourceContractIds":selected.iter().map(|r|r.2.clone()).collect::<Vec<_>>(),"guardedFallbackPreservesOriginalComputation":true,"existingOperationSubstitutionOnly":false}))
+}
 fn seed_frontier(program:&Value,binding:&Value,report:&Value,snapshot:&Value,linked:&Value,memory:u64,c:&AtomicBool)->Result<(Vec<Value>,Vec<String>),String>{
  let mut seen=vec![digest("control.objective.repair.program",program)?];let mut candidates=vec![];
  // Exact source-spelling opportunities are re-lowered before joining the
@@ -270,7 +286,7 @@ fn seed_frontier(program:&Value,binding:&Value,report:&Value,snapshot:&Value,lin
   let chain=json!(chain);let changed=materialize(program,&chain)?;let id=digest("control.objective.repair.program",&changed)?;
   if !seen.contains(&id){seen.push(id.clone());candidates.push(json!({"edits":chain,"programDigest":id}));}
  }
- let mut alternatives=variants(program,binding,c)?;if let Some(construction)=composed_output_mutation(program,binding,report){alternatives.push(construction);}
+ let mut alternatives=vec![];if let Some(construction)=rust_objective_guard(program,binding,report){alternatives.push(construction);}alternatives.extend(variants(program,binding,c)?);if let Some(construction)=composed_output_mutation(program,binding,report){alternatives.push(construction);}
  if let Some(construction)=guarded_output_mutation(program,binding,report){alternatives.push(construction);}
  for mutation in alternatives{
   let chain=json!([mutation]);let changed=materialize(program,&chain)?;let id=digest("control.objective.repair.program",&changed)?;
@@ -311,6 +327,7 @@ fn emit_program(snapshot:&Value,entry:&Value,linked:&Value,program:&Value,allow_
     }
    }else{crate::reasoning::source::java_values::emit(binding,source,program,linked,entry)}
   },
+  Some("rust")=>super::rust_source::structural_boolean_patch(snapshot,linked,program),
   Some("python")=>super::python_source::emit(&json!({"binding":binding,"source":source,"program":program})),
   _=>Err("E_UNSUPPORTED: original source reconstruction for this language is not available in objective repair".into())
  }?;
@@ -421,6 +438,10 @@ pub(super) fn alpha_relinked_program(original:&Value,linked:&Value)->Result<Opti
 }
 fn relink_candidate(snapshot:&Value,entry:&Value,original:&Value,program:&Value,mut revised:Value,mut proposal:Value,memory:u64,c:&AtomicBool)->Result<(Value,Value,Value),String>{
  let first=link(&revised,entry,memory,c);
+ if proposal["nativeStructuralBooleanReconstruction"]==true{
+  let linked=first?;let intended=digest("control.engineering.source",program)?;if linked["programDigest"]!=intended{return Err("E_EVIDENCE: structural Rust reconstruction did not independently reproduce frozen semantic expression".into());}
+  proposal["actualCallerRelinkExactProgramDigest"]=json!(true);proposal["actualCallerRelinkedProgramDigest"]=linked["programDigest"].clone();return Ok((revised,proposal,linked));
+ }
  if proposal["interproceduralExactHelperEdit"]==true{
   let linked=first?;let intended=digest("control.engineering.source",program)?;let exact=linked["programDigest"]==intended;
   let alpha=if exact{Some((linked["program"].clone(),0))}else{alpha_relinked_program(original,&linked)?};

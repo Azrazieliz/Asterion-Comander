@@ -1,0 +1,72 @@
+//! Source-native temporal raster reasoning. Separate globally consistent
+//! image translation from localized changed pixels and distinctive local
+//! patch-motion hypotheses. Original frame identities remain explicit;
+//! neither shared physical identity nor human intent is asserted.
+use serde_json::{json,Value};use std::{collections::{BTreeSet,VecDeque},sync::atomic::{AtomicBool,Ordering}};
+use super::engineering::resident_bytes;
+fn check(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native temporal visual reasoning".into())}else{Ok(())}}
+struct Frame{hash:String,w:usize,h:usize,rgb:Vec<[f64;3]>,lum:Vec<f64>,grad:Vec<[f64;2]>}
+fn read(v:&Value,c:&AtomicBool)->Result<Frame,String>{
+ let w=v["width"].as_u64().and_then(|v|usize::try_from(v).ok()).filter(|v|*v>0).ok_or("E_VISUAL_INPUT: frame width")?;let h=v["height"].as_u64().and_then(|v|usize::try_from(v).ok()).filter(|v|*v>0).ok_or("E_VISUAL_INPUT: frame height")?;
+ let raw:Vec<u8>=serde_json::from_value(v["rgb"].clone()).map_err(|_|"E_VISUAL_INPUT: original temporal RGB")?;if w.checked_mul(h).and_then(|n|n.checked_mul(3))!=Some(raw.len()){return Err("E_VISUAL_INPUT: temporal frame extent".into());}
+ let hash=asterion_store::persistence::hash(&raw);let factor=(112.0/w.max(h)as f64).min(1.);let gw=((w as f64*factor).round()as usize).max(1);let gh=((h as f64*factor).round()as usize).max(1);
+ if gw<24||gh<24{return Err("E_VISUAL_INPUT: temporal aspect/extent too small".into());}
+ let mut rgb=vec![[0.;3];gw*gh];for y in 0..gh{check(c)?;let t=y*h/gh;let b=((y+1)*h/gh).max(t+1).min(h);for x in 0..gw{let l=x*w/gw;let r=((x+1)*w/gw).max(l+1).min(w);let mut sum=[0.;3];let n=(b-t)*(r-l);for sy in t..b{for sx in l..r{for k in 0..3{sum[k]+=raw[(sy*w+sx)*3+k]as f64;}}}rgb[y*gw+x]=sum.map(|v|v/n as f64);}}
+ let lum=rgb.iter().map(|x|0.299*x[0]+0.587*x[1]+0.114*x[2]).collect::<Vec<_>>();let mut grad=vec![[0.;2];gw*gh];
+ for y in 1..gh-1{for x in 1..gw-1{let i=y*gw+x;grad[i]=[(lum[i+1]-lum[i-1])*0.5,(lum[i+gw]-lum[i-gw])*0.5];}}
+ Ok(Frame{hash,w:gw,h:gh,rgb,lum,grad})
+}
+#[derive(Clone,Copy)]struct Patch{x:i32,y:i32,dx:i32,dy:i32,cost:f64,margin:f64,texture:f64}
+fn median(mut v:Vec<f64>)->f64{if v.is_empty(){return 0.;}v.sort_by(f64::total_cmp);v[v.len()/2]}
+fn idx(f:&Frame,x:i32,y:i32)->usize{y as usize*f.w+x as usize}
+fn patch_cost(a:&Frame,b:&Frame,x:i32,y:i32,dx:i32,dy:i32)->f64{
+ let mut delta=0.;let mut grad=0.;let mut count=0.;let mut lumas=[0.;25];let mut k=0usize;for oy in (-4..=4).step_by(2){for ox in (-4..=4).step_by(2){let i=idx(a,x+ox,y+oy);let j=idx(b,x+ox+dx,y+oy+dy);let d=a.lum[i]-b.lum[j];lumas[k]=d;k+=1;delta+=d;grad+=(a.grad[i][0]-b.grad[j][0]).abs()+(a.grad[i][1]-b.grad[j][1]).abs();count+=1.;}}
+ let center=delta/count;let norm=lumas[..k].iter().map(|v|(v-center).abs()).sum::<f64>()/count;norm+0.65*grad/count
+}
+fn match_patches(a:&Frame,b:&Frame,radius:i32,work:&mut u64,max:u64,c:&AtomicBool)->Result<(Vec<Patch>,usize,bool),String>{
+ let mut out=vec![];let mut ambiguous=0;let mut exhausted=false;let r=radius;
+ 'outer:for y in (5..a.h as i32-5).step_by(7){for x in (5..a.w as i32-5).step_by(7){check(c)?;
+  let mut texture=0.;for oy in -4..=4{for ox in -4..=4{let g=a.grad[idx(a,x+ox,y+oy)];texture+=g[0].abs()+g[1].abs();}}texture/=81.;if texture<6.{continue;}
+  let mut ranks=vec![];for dy in -r..=r{let sy=y+dy;if sy<5||sy>=b.h as i32-5{continue;}for dx in -r..=r{let sx=x+dx;if sx<5||sx>=b.w as i32-5{continue;}if *work>=max{exhausted=true;break 'outer;}*work+=1;ranks.push((patch_cost(a,b,x,y,dx,dy),dx,dy));}}
+  ranks.sort_by(|a,b|a.0.total_cmp(&b.0).then((a.1.abs()+a.2.abs()).cmp(&(b.1.abs()+b.2.abs()))));let Some(&(cost,dx,dy))=ranks.first()else{continue;};
+  let next=ranks.iter().find(|(_,xx,yy)|(xx-dx).abs()+(yy-dy).abs()>=3).map(|p|p.0).unwrap_or(cost);
+  let margin=next-cost;if margin<1.6||cost>32.{ambiguous+=1;continue;}out.push(Patch{x,y,dx,dy,cost,margin,texture});
+ }}
+ Ok((out,ambiguous,exhausted))
+}
+fn norm_box(l:i32,t:i32,r:i32,b:i32,w:usize,h:usize)->[f64;4]{[(l as f64/w as f64).clamp(0.,1.),(t as f64/h as f64).clamp(0.,1.),(r as f64/w as f64).clamp(0.,1.),(b as f64/h as f64).clamp(0.,1.)]}
+fn patch_global(matches:&[Patch])->Option<(i32,i32,usize)>{if matches.len()<4{return None;}let mut best=None;for p in matches{let group=matches.iter().filter(|q|(p.dx-q.dx).abs()<=1&&(p.dy-q.dy).abs()<=1).collect::<Vec<_>>();if best.is_none_or(|(_,_,n)|group.len()>n){let dx=median(group.iter().map(|q|q.dx as f64).collect()).round()as i32;let dy=median(group.iter().map(|q|q.dy as f64).collect()).round()as i32;best=Some((dx,dy,group.len()));}}
+ best.filter(|(_,_,n)|*n>=4&&*n*100>=matches.len()*58)
+}
+fn components(a:&Frame,b:&Frame,dx:i32,dy:i32,c:&AtomicBool)->Result<(Vec<Value>,u64,u64,u64,f64,f64),String>{
+ let mut residual=vec![None;a.w*a.h];let mut values=vec![];let mut overlap=0u64;for y in 0..a.h as i32{check(c)?;for x in 0..a.w as i32{let sx=x+dx;let sy=y+dy;if sx<0||sy<0||sx>=b.w as i32||sy>=b.h as i32{continue;}let i=idx(a,x,y);let j=idx(b,sx,sy);let d=(0..3).map(|k|(a.rgb[i][k]-b.rgb[j][k]).abs()).sum::<f64>()/3.;values.push(d);residual[i]=Some(d);overlap+=1;}}
+ let mid=median(values.clone());let mad=median(values.iter().map(|x|(x-mid).abs()).collect());let threshold=(mid+mad*5.0).max(18.);let mut marked=residual.iter().map(|d|d.is_some_and(|d|d>threshold)).collect::<Vec<_>>();let changed=marked.iter().filter(|v|**v).count()as u64;let mut comps=vec![];let mut omitted=0u64;
+ for i in 0..marked.len(){check(c)?;if !marked[i]{continue;}marked[i]=false;let mut q=VecDeque::from([i]);let mut left=(i%a.w)as i32;let mut right=left+1;let mut top=(i/a.w)as i32;let mut bottom=top+1;let mut count=0usize;let mut total=0.;
+  while let Some(p)=q.pop_front(){let x=(p%a.w)as i32;let y=(p/a.w)as i32;left=left.min(x);right=right.max(x+1);top=top.min(y);bottom=bottom.max(y+1);count+=1;total+=residual[p].unwrap_or(0.);for oy in -1..=1{for ox in -1..=1{let xx=x+ox;let yy=y+oy;if xx<0||yy<0||xx>=a.w as i32||yy>=a.h as i32{continue;}let j=idx(a,xx,yy);if marked[j]{marked[j]=false;q.push_back(j);}}}}
+  if count<3{omitted+=count as u64;continue;}comps.push(json!({"beforeAlignedBounds":norm_box(left,top,right,bottom,a.w,a.h),"afterAlignedBounds":norm_box(left+dx,top+dy,right+dx,bottom+dy,b.w,b.h),"changedGridCells":count,"meanOriginalRgbDifference":total/count as f64,"relationshipExistsEstablished":false}));
+ }
+ comps.sort_by_key(|x|std::cmp::Reverse(x["changedGridCells"].as_u64().unwrap_or(0)));Ok((comps,changed,overlap,omitted,threshold,mid))
+}
+fn local_tracks(a:&Frame,b:&Frame,matches:&[Patch],global:(i32,i32),c:&AtomicBool)->Result<Vec<Value>,String>{let mut used=BTreeSet::new();let mut out=vec![];
+ for(i,p)in matches.iter().enumerate(){check(c)?;if used.contains(&i)||(p.dx-global.0).abs()+(p.dy-global.1).abs()<3{continue;}let mut q=VecDeque::from([i]);let mut group=vec![];used.insert(i);
+ while let Some(k)=q.pop_front(){let v=matches[k];group.push(v);for(j,u)in matches.iter().enumerate(){if used.contains(&j)||((u.x-v.x).abs()+(u.y-v.y).abs())>20||(u.dx-v.dx).abs()>1||(u.dy-v.dy).abs()>1{continue;}used.insert(j);q.push_back(j);}}
+ if group.len()<2{continue;}let dx=median(group.iter().map(|p|p.dx as f64).collect()).round()as i32;let dy=median(group.iter().map(|p|p.dy as f64).collect()).round()as i32;let l=group.iter().map(|p|p.x-4).min().unwrap();let t=group.iter().map(|p|p.y-4).min().unwrap();let r=group.iter().map(|p|p.x+5).max().unwrap();let bot=group.iter().map(|p|p.y+5).max().unwrap();
+ out.push(json!({"beforeCandidateBounds":norm_box(l,t,r,bot,a.w,a.h),"afterCandidateBounds":norm_box(l+dx,t+dy,r+dx,bot+dy,b.w,b.h),"normalizedResidualMovement":[(dx-global.0)as f64/a.w as f64,(dy-global.1)as f64/a.h as f64],"actualDistinctivePatchCount":group.len(),"actualPatchEvidence":group.iter().map(|p|json!({"beforeCenter":[p.x,p.y],"afterCenter":[p.x+p.dx,p.y+p.dy],"observedAppearanceDifference":p.cost,"runnerUpMargin":p.margin,"sourceTexture":p.texture})).collect::<Vec<_>>(),"physicalObjectIdentityEstablished":false}));
+ }
+ Ok(out)
+}
+pub(super) fn query(q:&Value,c:&AtomicBool)->Result<Value,String>{
+ let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);if resident_bytes(q)?.saturating_mul(2)>memory{return Err("E_RESOURCE: original temporal raster extent".into());}
+ let rows=q["frames"].as_array().filter(|v|v.len()>=2&&v.len()<=8).ok_or("E_VISUAL_INPUT: two to eight explicitly ordered original frames")?;let radius=q["grant"]["patchSearchRadius"].as_u64().unwrap_or(12).clamp(3,18)as i32;let max=q["grant"]["patchComparisons"].as_u64().unwrap_or(600000).clamp(1000,3_000_000);let mut work=0u64;
+ let frames=rows.iter().map(|v|read(v,c)).collect::<Result<Vec<_>,_>>()?;if frames.windows(2).any(|p|p[0].w!=p[1].w||p[0].h!=p[1].h){return Err("E_VISUAL_INPUT: common normalized frame extent required".into());}
+ let mut results=vec![];let mut complete=true;for(i,p)in frames.windows(2).enumerate(){check(c)?;let(a,b)=(&p[0],&p[1]);let(matches,ambiguous,exhausted)=match_patches(a,b,radius,&mut work,max,c)?;let global=patch_global(&matches);let(dx,dy,n)=global.unwrap_or((0,0,0));let(comps,changed,overlap,omitted,threshold,median_difference)=components(a,b,dx,dy,c)?;let tracks=if global.is_some(){local_tracks(a,b,&matches,(dx,dy),c)?}else{vec![]};
+ results.push(json!({"firstOrdinal":i,"secondOrdinal":i+1,"firstRasterSha256":a.hash,"secondRasterSha256":b.hash,"normalizedGridExtent":[a.w,a.h],"globalAlignmentEstablished":global.is_some(),"globalRasterTranslationGrid":[dx,dy],"translationSupportPatches":n,"distinctiveMatchedPatchCount":matches.len(),"ambiguousMatchedPatchCount":ambiguous,"alignmentConditionalOnObservedRasterTexture":true,"changedGridCells":changed,"alignedComparableGridCells":overlap,"uncomparedBorderGridCells":a.w*a.h-overlap as usize,"changeThreshold":threshold,"medianOriginalRgbDifference":median_difference,"globalUniformColorChangeCandidate":median_difference>=18.,"smallChangedGridCellsOmitted":omitted,"localizedChangeComponents":comps,"localMotionHypotheses":tracks,"cameraMovementEstablished":false,"actualTimeOrSpeedEstablished":false,"physicalObjectIdentityEstablished":false,"searchExhausted":exhausted}));if exhausted{complete=false;break;}}
+ let mut answer=format!("I compared {} original preview frames in their supplied order.",frames.len());
+ for row in &results{let pair=row["firstOrdinal"].as_u64().unwrap_or(0)+1;let next=row["secondOrdinal"].as_u64().unwrap_or(0)+1;answer.push_str(&format!("\n• Frames {pair} → {next}: {} of {} comparable raster cells changed above the measured threshold; {} localized change regions. ",row["changedGridCells"],row["alignedComparableGridCells"],row["localizedChangeComponents"].as_array().map(Vec::len).unwrap_or(0)));
+  if row["globalAlignmentEstablished"]==true {answer.push_str(&format!("A consistent image translation was supported by {} distinctive patches; {} remaining localized motion candidates. ",row["translationSupportPatches"],row["localMotionHypotheses"].as_array().map(Vec::len).unwrap_or(0)));}else{answer.push_str("No reliable global alignment was established; differences are same-coordinate raster measurements. ");}
+  if row["globalUniformColorChangeCandidate"]==true{answer.push_str("A broad original-frame color change was detected. ");}
+ }
+ if !complete{answer.push_str("The observation budget ended before every frame pair was compared. ");}
+ answer.push_str("These are source-pixel observations and candidate visual motion, not proof of camera motion, physical identity or real-world events.");
+ Ok(json!({"schema":"asterion.control.original-temporal-visual-evidence/1","state":if complete{"compared"}else{"bounded-incomplete"},"answer":answer,"sourceFrameCount":frames.len(),"sourceFrameHashes":frames.iter().map(|f|&f.hash).collect::<Vec<_>>(),"pairComparisons":results,"actualPatchComparisonWork":work,"patchComparisonGrant":max,"allFramePairsCompared":complete,"semanticWorldEventEstablished":false,"externalModel":false,"externalEffectsAuthorized":false}))
+}

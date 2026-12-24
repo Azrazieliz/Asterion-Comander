@@ -51,7 +51,7 @@ fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool)->Result<Opti
  Ok(Some(c))
 }
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"|"fr"){return Ok(false);}
+ if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"|"fr"|"de"){return Ok(false);}
  let Some(spans)=segments(&s.text)else{return Ok(false);};
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let held=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
  if held>=memory{return Ok(false);}

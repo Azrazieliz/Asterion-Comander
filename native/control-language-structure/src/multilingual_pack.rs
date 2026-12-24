@@ -17,17 +17,23 @@ static JA_PARTS:&[&[u8]]=&[
  include_bytes!("../assets/multilingual-ja-structure-004.gzpart"),include_bytes!("../assets/multilingual-ja-structure-005.gzpart"),
  include_bytes!("../assets/multilingual-ja-structure-006.gzpart"),
 ];
-static FR:OnceLock<Result<Pack>>=OnceLock::new();static JA:OnceLock<Result<Pack>>=OnceLock::new();
+static DE_PARTS:&[&[u8]]=&[
+ include_bytes!("../assets/multilingual-de-structure-000.gzpart"),include_bytes!("../assets/multilingual-de-structure-001.gzpart"),
+ include_bytes!("../assets/multilingual-de-structure-002.gzpart"),include_bytes!("../assets/multilingual-de-structure-003.gzpart"),
+ include_bytes!("../assets/multilingual-de-structure-004.gzpart"),include_bytes!("../assets/multilingual-de-structure-005.gzpart"),
+];
+static FR:OnceLock<Result<Pack>>=OnceLock::new();static JA:OnceLock<Result<Pack>>=OnceLock::new();static DE:OnceLock<Result<Pack>>=OnceLock::new();
 struct Source{language:&'static str,parts:&'static[&'static[u8]],manifest:&'static str,receipt:&'static str,surface:&'static str,segmentation:Option<(&'static str,&'static str)>,cell:&'static OnceLock<Result<Pack>>}
 fn source(language:&str)->Option<Source>{match language{
  "fr"=>Some(Source{language:"fr",parts:FR_PARTS,manifest:include_str!("../assets/multilingual-fr-manifest.json"),receipt:include_str!("../assets/multilingual-fr-source-receipt.json"),surface:include_str!("../assets/multilingual-fr-surface-inventory.json"),segmentation:None,cell:&FR}),
+ "de"=>Some(Source{language:"de",parts:DE_PARTS,manifest:include_str!("../assets/multilingual-de-manifest.json"),receipt:include_str!("../assets/multilingual-de-source-receipt.json"),surface:include_str!("../assets/multilingual-de-surface-inventory.json"),segmentation:None,cell:&DE}),
  "ja"=>Some(Source{language:"ja",parts:JA_PARTS,manifest:include_str!("../assets/multilingual-ja-manifest.json"),receipt:include_str!("../assets/multilingual-ja-source-receipt.json"),surface:include_str!("../assets/multilingual-ja-surface-inventory.json"),segmentation:Some((include_str!("../assets/multilingual-ja-segmentation.json"),include_str!("../assets/multilingual-ja-segmentation-receipt.json"))),cell:&JA}),_=>None}}
 pub struct Pack{pub model:StructureModel,pub surface:Value,pub receipt:Value,pub manifest:Value}
 struct Shards{parts:&'static[&'static[u8]],part:usize,offset:usize}
 impl Read for Shards{fn read(&mut self,out:&mut[u8])->std::io::Result<usize>{if out.is_empty(){return Ok(0);}while let Some(part)=self.parts.get(self.part){if self.offset>=part.len(){self.part+=1;self.offset=0;continue;}let size=out.len().min(part.len()-self.offset);out[..size].copy_from_slice(&part[self.offset..self.offset+size]);self.offset+=size;return Ok(size);}Ok(0)}}
 fn hash(data:&[u8])->String{format!("{:x}",Sha256::digest(data))}
 fn decode(text:&str)->Result<Value>{serde_json::from_str(text).map_err(|e|e.to_string())}
-pub fn available()->Vec<&'static str>{vec!["fr","ja"]}
+pub fn available()->Vec<&'static str>{vec!["fr","ja","de"]}
 pub fn loaded(language:&str)->bool{source(language).is_some_and(|s|s.cell.get().is_some_and(|v|v.is_ok()))}
 pub fn resident_loaded()->u64{available().into_iter().filter_map(|l|source(l)).filter_map(|s|s.cell.get().and_then(|v|v.as_ref().ok())).map(|p|crate::resident_bytes(&p.model)).sum()}
 pub fn required_memory(language:&str)->Result<Option<u64>>{
@@ -60,4 +66,13 @@ pub fn get(language:&str,memory:u64)->Result<Option<&'static Pack>>{
   Ok(Pack{model,surface,receipt,manifest})
  });
  pack.as_ref().map(Some).map_err(Clone::clone)
+}
+
+/// Find candidate acquired languages using original source-attested lexical
+/// forms, before loading a large dependency model. This is only a lexical
+/// proposal; the later full native structural interpretation still qualifies
+/// each clause and ambiguous multilingual proposals stay unresolved.
+pub fn lexical_language_candidates(text:&str)->Vec<&'static str>{
+ let words=text.split(|c:char|!c.is_alphabetic()&&c!='\''&&c!='’').filter(|w|!w.is_empty()).map(str::to_lowercase).collect::<std::collections::BTreeSet<_>>();
+ available().into_iter().filter(|language|source(language).and_then(|s|decode(s.surface).ok()).is_some_and(|profile|profile["finiteVerbForms"].as_object().into_iter().flat_map(|m|m.values()).flat_map(|rows|rows.as_array().into_iter().flatten()).any(|r|r["surface"].as_str().is_some_and(|form|words.contains(form))))).collect()
 }

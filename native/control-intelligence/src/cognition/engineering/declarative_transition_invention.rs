@@ -153,3 +153,7 @@ pub(super) fn construct(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let result=json!({"schema":"asterion.control.native-declarative-transition/1","state":"native-declarative-transition-source-proposed","originalObjective":objective,"sourceRoot":root,"contract":contract,"mechanismDigest":pin,"program":p,"generatedFiles":files,"prospectiveEvaluation":evaluations,"complete":true,"objectiveComplete":false,"originalAlgorithmInferredFromConstraints":true,"algorithmSelection":algorithm_selection,"domainSpecificGeneratorUsed":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});
  if resident_bytes(&result)?.saturating_mul(2)>memory{return Err("E_RESOURCE: declarative transition result retention".into());}Ok(result)
 }
+
+#[path="state_space_planning.rs"] mod state_space_planning;
+pub(super) fn probe_planning(original:&str,root:&str)->Result<Option<Value>,String>{state_space_planning::probe(original,root)}
+pub(super) fn construct_planning(q:&Value,cancel:&AtomicBool)->Result<Value,String>{state_space_planning::construct(q,cancel)}

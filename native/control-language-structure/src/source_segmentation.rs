@@ -75,3 +75,23 @@ pub fn evaluate(profile:&Value,heldout:&Corpus)->Result<Value>{
 
 /// Conservative resident allocation estimate for the actual JSON profile.
 pub fn resident_bytes(profile:&Value)->u64{fn cost(v:&Value)->u64{match v{Value::Object(rows)=>rows.iter().map(|(k,v)|128+k.capacity()as u64+cost(v)).sum::<u64>(),Value::Array(rows)=>64+rows.iter().map(|v|32+cost(v)).sum::<u64>(),Value::String(s)=>32+s.capacity()as u64,_=>32}}cost(profile)}
+
+/// End-to-end frozen raw-text evaluation of the actual structural model,
+/// including acquired segmentation. A token must match an exact original
+/// source span before its tag or dependency can receive credit; both heads
+/// must map to correct original source spans. Gold token boundaries are never
+/// supplied to the model's inference call.
+pub fn evaluate_raw_structure(model:&super::StructureModel,heldout:&Corpus,memory:u64,cancel:&AtomicBool)->Result<Value>{
+ let(mut sentences,mut gold,mut predicted,mut matching,mut tag,mut unlabeled,mut labeled,mut root)=(0usize,0usize,0usize,0usize,0usize,0usize,0usize,0usize);
+ for s in &heldout.sentences{
+  if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native raw structural evaluation".into());}
+  let words=s.words.iter().map(|w|w.form.as_str()).collect::<Vec<_>>();let Some(spans)=aligned(&s.text,&words)else{continue;};
+  let graph=super::analyze(model,&s.text,memory,cancel)?;let rows=graph["tokens"].as_array().ok_or("E_STRUCTURE: native raw token graph")?;
+  let index=spans.iter().copied().enumerate().map(|(i,v)|(v,i+1)).collect::<BTreeMap<_,_>>();let ids=rows.iter().map(|row|{let a=row["byteSpan"][0].as_u64()?as usize;let b=row["byteSpan"][1].as_u64()?as usize;index.get(&(a,b)).copied()}).collect::<Vec<_>>();
+  let expected_root=s.words.iter().position(|w|w.head==0).map(|p|p+1);let actual_root=graph["root"].as_u64().and_then(|n|n.checked_sub(1)).and_then(|n|ids.get(n as usize).copied().flatten());root+=usize::from(expected_root.is_some()&&actual_root==expected_root);
+  gold+=s.words.len();predicted+=rows.len();sentences+=1;
+  for (i,row) in rows.iter().enumerate(){let Some(id)=ids[i]else{continue;};let w=&s.words[id-1];matching+=1;tag+=usize::from(row["partOfSpeech"].as_str()==w.tag.split('|').next());let head=row["head"].as_u64().and_then(|n|if n==0{Some(0)}else{ids.get(n as usize-1).copied().flatten()});if head==Some(w.head){unlabeled+=1;labeled+=usize::from(row["relation"].as_str()==Some(w.relation.as_str()));}}
+ }
+ let precision=matching as f64/predicted.max(1)as f64;let recall=matching as f64/gold.max(1)as f64;
+ Ok(json!({"evaluatedRawSentences":sentences,"goldSpans":gold,"predictedSpans":predicted,"matchedSpans":matching,"boundaryPrecision":precision,"boundaryRecall":recall,"boundaryF1":2.*precision*recall/(precision+recall).max(f64::EPSILON),"posRecall":tag as f64/gold.max(1)as f64,"unlabeledAttachmentRecall":unlabeled as f64/gold.max(1)as f64,"labeledAttachmentRecall":labeled as f64/gold.max(1)as f64,"exactRootRecall":root as f64/sentences.max(1)as f64,"goldTokenBoundariesProvided":false,"originalSpanProjection":true}))
+}

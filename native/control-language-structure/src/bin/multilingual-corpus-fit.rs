@@ -1,7 +1,7 @@
 //! General native structural pack acquisition from original, partitioned
 //! language corpora. The language and source provenance are inputs, not
 //! English-specific weights or prewritten conversational examples.
-use control_language_structure::{read_conllu,train,evaluate,write_gzip,attach_semantic_space,compact,resident_bytes,semantic::learn_space};
+use control_language_structure::{read_conllu,train,evaluate,write_gzip,attach_semantic_space,compact,resident_bytes,semantic::learn_space,source_segmentation,attach_source_segmentation};
 use serde_json::{json,Value};use sha2::{Digest,Sha256};
 use std::{fs,io::{self,Write},sync::atomic::AtomicBool};
 fn hash(bytes:&[u8])->String{format!("{:x}",Sha256::digest(bytes))}
@@ -29,9 +29,17 @@ fn run()->Result<(),String>{
  let known=fit.sentences.iter().chain(&dev.sentences).map(|s|s.source.as_str()).collect::<std::collections::BTreeSet<_>>();
  if test.sentences.iter().any(|s|known.contains(s.source.as_str())){return Err("E_LANGUAGE: heldout sentence identity overlaps source fit".into());}
  let metrics=evaluate(&model,&test,&c)?.summary();
- let space=learn_space(&fit,96,provenance.clone(),&c)?;attach_semantic_space(&mut model,space)?;compact(&mut model)?;
+ let space=learn_space(&fit,96,provenance.clone(),&c)?;attach_semantic_space(&mut model,space)?;
+ let mut segmentation_receipt=Value::Null;let mut raw_metrics=Value::Null;
+ if let Some(profile)=source_segmentation::acquire(&fit)?{
+  let profile_bytes=serde_json::to_vec(&profile).map_err(|e|e.to_string())?;
+  segmentation_receipt=json!({"sourceFitSha256":provenance["fitSha256"],"profileSha256":hash(&profile_bytes),"sourceFitSentences":fit.sentences.len(),"developmentMetrics":source_segmentation::evaluate(&profile,&dev)?,"heldoutMetrics":source_segmentation::evaluate(&profile,&test)?,"goldBoundariesProvidedAtInference":false,"heldoutParametersUpdated":false,"externalModel":false});
+  attach_source_segmentation(&mut model,profile,segmentation_receipt.clone())?;
+  raw_metrics=source_segmentation::evaluate_raw_structure(&model,&test,192<<20,&c)?;
+ }
+ compact(&mut model)?;
  write_gzip(&model,fs::File::create(&args[4]).map_err(|e|e.to_string())?)?;
  let output=fs::read(&args[4]).map_err(|e|e.to_string())?;
- let receipt=json!({"schema":"asterion.control.multilingual-structural-acquisition/1","language":language,"source":provenance,"fitSentences":fit.sentences.len(),"developmentSentences":dev.sentences.len(),"heldoutSentences":test.sentences.len(),"heldoutSha256":hash(held.as_bytes()),"heldoutMetrics":metrics,"heldoutParametersUpdated":false,"nativeModelRevision":model.revision,"candidateSha256":hash(&output),"candidateBytes":output.len(),"residentModelBytes":resident_bytes(&model),"generalLanguageQualified":false,"externalModelUsed":false});
+ let receipt=json!({"schema":"asterion.control.multilingual-structural-acquisition/1","language":language,"source":provenance,"fitSentences":fit.sentences.len(),"developmentSentences":dev.sentences.len(),"heldoutSentences":test.sentences.len(),"heldoutSha256":hash(held.as_bytes()),"heldoutMetrics":metrics,"sourceSegmentationReceipt":segmentation_receipt,"rawStructuralMetrics":raw_metrics,"heldoutParametersUpdated":false,"nativeModelRevision":model.revision,"candidateSha256":hash(&output),"candidateBytes":output.len(),"residentModelBytes":resident_bytes(&model),"generalLanguageQualified":false,"externalModelUsed":false});
  fs::write(&args[5],serde_json::to_vec_pretty(&receipt).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;println!("{receipt}");Ok(())
 }

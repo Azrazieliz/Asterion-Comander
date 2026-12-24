@@ -229,7 +229,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     if compound::active(s)||s.meaning["act"]=="compound-comprehension"||s.meaning["composition"]=="acquired-compound-goal/1"{s.compound=Value::Null;s.meaning=Value::Null;}
     s.pending=None;s.interpretations=Value::Null;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.experiences.clear();
     let history=dialogue::surviving_history(s,&removed);
-    let retained_project_records=["hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","registeredNativeSkillContinuations","nativeComputationSkillCatalog","originalConstructionProjectCatalog","lastOriginalSourceProgram","originalConstructionAcquisition"].iter().filter_map(|&key|s.discourse.get(key).cloned().map(|value|(key,value))).collect::<Vec<_>>();
+    let retained_project_records=["hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","hybridReviewedDrafts","registeredNativeSkillContinuations","nativeComputationSkillCatalog","originalConstructionProjectCatalog","lastOriginalSourceProgram","originalConstructionAcquisition"].iter().filter_map(|&key|s.discourse.get(key).cloned().map(|value|(key,value))).collect::<Vec<_>>();
     s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;if !s.discourse.is_object(){s.discourse=json!({});}for(key,value)in retained_project_records{s.discourse[key]=value;}if history.as_array().is_some_and(|v|!v.is_empty()){s.discourse["groundedDiscourseHistory"]=history;}semantic_choice::clear(s);joint_meaning::clear(s);open_dialogue::clear(s);product_dialogue::clear(s);objective_understanding::clear(s);integration_dialogue::clear(s);s.integration_catalog=Value::Null;s.objective_parent=None;
     original_construction::retract(s,&removed);
     native_skill_dialogue::retract(s,&removed);
@@ -1666,6 +1666,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                     // An explicit owner reading can identify the exact missing
                     // observation for separate review, never authorize fetching.
                     finish_unanswered_context(s)?;
+                }else if dialogue::evidence_inquiry_needed(s){s.phase="investigate".into();s.blocker=Value::Null;
                 }else if let Some(reply)=dialogue::foreign_reply(s,grant,cancel)?{s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if let Some(reply)=dialogue::role_equivalence_reply(s){s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if let Some(reply)=open_dialogue::scope_reply(s,grant,cancel)?{s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
@@ -1752,6 +1753,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             if result["state"]=="blocked"{reject(s,"missing-evidence-search",result);}
             else if result["complete"]==true{
                 s.pending=None;s.answers["evidenceGap"]=acquisition_gap(s,&result["explanations"])?;
+                if dialogue::evidence_inquiry_complete(s,grant,cancel)?{return Ok(());}
                 let queries=atoms(&s.meaning)?;
                 let usable=queries.len()==1&&queries[0].arguments.iter().any(|a|semantic::variables(a).is_empty())&&
                     queries[0].arguments.iter().any(|a|!semantic::variables(a).is_empty())&&!s.knowledge.bases.is_empty();
@@ -2018,6 +2020,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     s.turn=s.turn.checked_add(1).ok_or("E_RESOURCE: exact cognitive continuation counter")?;
     let feedback_budget=limit.saturating_sub(s.total_work-before).min(8192) as usize;
     dialogue::pattern_feedback(&mut s,feedback_budget,cancel);
+    dialogue::evidence_inquiry_feedback(&mut s,feedback_budget,cancel);
     dialogue::conversational_gap(&mut s);
     let mut answer=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
     if !answer.is_empty()&&s.answers["reviewedSourceQuery"].is_object(){
@@ -2103,7 +2106,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if let Some(candidate)=s.discourse.get("originalConstructionAcquisition"){body.entry("originalConstructionAcquisition").or_insert_with(||candidate.clone());}
         // Ordinary conversation must never erase the owned project or its
         // separately acquired source history when the immediate focus changes.
-        for field in ["originalConstructionProjectCatalog","lastOriginalSourceProgram","lastIntegrationObservation","pendingIntegrationIntent","lastIntegrationSkillRun","lastEvidenceObservationKind","nativeComputationSkillCatalog","registeredNativeSkillContinuations","hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","lastHypothetical","lastDiscoveredPatterns","roleEquivalenceLearning","nativeClassTaxonomy"]{if let Some(candidate)=s.discourse.get(field){body.entry(field).or_insert_with(||candidate.clone());}}
+        for field in ["originalConstructionProjectCatalog","lastOriginalSourceProgram","lastIntegrationObservation","pendingIntegrationIntent","lastIntegrationSkillRun","lastEvidenceObservationKind","nativeComputationSkillCatalog","registeredNativeSkillContinuations","hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","hybridReviewedDrafts","lastHypothetical","lastDiscoveredPatterns","roleEquivalenceLearning","nativeClassTaxonomy","activeSourceInvestigation"]{if let Some(candidate)=s.discourse.get(field){body.entry(field).or_insert_with(||candidate.clone());}}
         if let Some(confirmed)=s.discourse.get("confirmedContextualReferences"){
             body.entry("confirmedContextualReferences").or_insert_with(||confirmed.clone());
         }

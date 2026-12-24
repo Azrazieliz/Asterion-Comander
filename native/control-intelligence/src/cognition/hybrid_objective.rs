@@ -20,16 +20,12 @@ fn list_ports(shape:&Value,path:&str,out:&mut Vec<Port>,native:bool){
 fn ports(node:&Value,output:bool)->Vec<Port>{let mut out=vec![];if node["kind"]=="native"{list_ports(&node["capsule"]["body"][if output{"outputShape"}else{"externalInputShape"}],"",&mut out,true);}else if !output{list_ports(&node["descriptor"]["inputSchema"],"",&mut out,false);}out}
 fn matches(phrase:&str,path:&str)->bool{
  if phrase.starts_with('/'){return phrase==path;}
- let p=parts(path).unwrap_or_default();let mut tokens=words(phrase);if tokens.is_empty(){return false;}
- let terminal=canon(&p.last().cloned().unwrap_or_default());let all=canon(&tokens.join(""));
- if all==terminal{return true;}
- if tokens.last().is_some_and(|x|matches!(x.as_str(),"value"|"values")){tokens.pop();if canon(&tokens.join(""))==terminal{return true;}}
- // Ordered source-port segments; omitted intermediate record containers
- // are harmless only when the indicated terminal and qualifiers are unique.
- let mut split=None;for offset in 0..tokens.len(){if canon(&tokens[offset..].join(""))==terminal{split=Some(offset);break;}}
- let Some(offset)=split else{return false;};let prefix=&tokens[..offset];let mut at=0usize;
- for segment in p.iter().take(p.len().saturating_sub(1)){if at<prefix.len()&&canon(segment)==canon(&prefix[at]){at+=1;}}
- at==prefix.len()
+ let p=parts(path).unwrap_or_default();let tokens=words(phrase);if tokens.is_empty(){return false;}
+ let terminal=canon(&p.last().cloned().unwrap_or_default());
+ let qualified=|tokens:&[String]|->bool{if canon(&tokens.join(""))==terminal{return true;}let Some(offset)=(0..tokens.len()).find(|&offset|canon(&tokens[offset..].join(""))==terminal)else{return false;};let prefix=&tokens[..offset];let mut at=0usize;for segment in p.iter().take(p.len().saturating_sub(1)){if at<prefix.len()&&canon(segment)==canon(&prefix[at]){at+=1;}}at==prefix.len()};
+ // A genuine field may itself end in Value or Values. First preserve its full
+ // identity and qualifiers; only then test an optional spoken unit suffix.
+ qualified(&tokens)||tokens.last().is_some_and(|x|matches!(x.as_str(),"value"|"values"))&&qualified(&tokens[..tokens.len()-1])
 }
 fn select(phrase:&str,ports:&[Port],all:bool)->Result<Vec<Port>,String>{let matches=ports.iter().filter(|v|matches(phrase,&v.path)).cloned().collect::<Vec<_>>();if matches.is_empty()||!all&&matches.len()!=1{return Err(format!("E_INPUT: named port {phrase:?} matches {} actual source ports",matches.len()));}Ok(matches)}
 fn value(raw:&str)->Result<Value,String>{
@@ -175,8 +171,21 @@ fn formulate_foreach_goal(q:&Value,cancel:&AtomicBool)->Result<Option<Value>,Str
  let compiled=compile(&json!({"objective":objective,"catalog":q["catalog"],"nodes":nodes,"links":links,"grant":q["grant"]}),cancel)?;
  Ok(Some(json!({"state":compiled["state"],"definition":compiled["definition"],"nativeObjectivePlan":{"originalObjective":objective,"goalDecomposition":"actual output collection drives independent source computation for every admitted item","selectionWitnesses":[witness,json!({"skillName":name,"selection":skill_witness,"originalQuantifier":stages[1],"maximumItems":maximum,"collectionPath":collection_path,"itemPort":from,"nativePort":target.path})],"bindingWitnesses":witnesses,"graphNodeCount":nodes.len(),"graphLinkCount":links.len(),"userSuppliedGraph":false,"noValuesInvented":true},"noConnectorExecuted":true,"externalEffectsAuthorized":false})))
 }
+/// A reviewed action proposal never executes a signed partner. The exact
+/// original payload template and its evidence references are preserved;
+/// later activation requires separate owner payload approval and review.
+fn formulate_reviewed_draft(q:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ let objective=field(q,"objective")?;let stages=clauses(objective);if stages.len()!=2{return Ok(None);}let Some(rest)=stages[1].strip_prefix("prepare a reviewed action draft for ").or_else(||stages[1].strip_prefix("draft a reviewed action for "))else{return Ok(None);};let(target,raw)=split_ci(rest," with payload ").ok_or("E_INPUT: exact original owner payload template required")?;let template:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: original payload template must be an object with optional observed field references")?;
+ let Some((source,inputs,source_witness))=read_for_clause(stages[0],&q["catalog"],&q["grant"],cancel)?else{return Ok(None);};
+ let planned=integration::execute(&json!({"objective":format!("{target} with payload {raw}"),"catalog":q["catalog"],"grant":q["grant"]}),cancel)?;let mut candidates=planned["options"].as_array().cloned().unwrap_or_default();candidates.retain(|v|v["access"]=="reviewed-action");candidates.sort_by(|a,b|b["score"].as_f64().unwrap_or(0.).total_cmp(&a["score"].as_f64().unwrap_or(0.)));
+ let Some(action)=candidates.first()else{return Ok(None);};if candidates.get(1).is_some_and(|v|(v["score"].as_f64().unwrap_or(0.)-action["score"].as_f64().unwrap_or(0.)).abs()<0.1){return Ok(None);}
+ let nodes=json!([{"id":"observe","kind":"read","capability":source["id"],"inputs":inputs,"after":[]},{"id":"draft","kind":"reviewed-proposal","capability":action["capability"],"objective":objective,"payloadTemplate":template,"inputs":{},"after":["observe"]}]);
+ let result=compile(&json!({"objective":objective,"catalog":q["catalog"],"nodes":nodes,"links":[],"grant":q["grant"]}),cancel)?;
+ Ok(Some(json!({"state":result["state"],"definition":result["definition"],"nativeObjectivePlan":{"originalObjective":objective,"goalDecomposition":"actual evidence acquisition plus signer-bound review-only action draft from original payload template","selectionWitnesses":[source_witness,action],"graphNodeCount":2,"graphLinkCount":0,"userSuppliedGraph":false,"noValuesInvented":true,"ownerPayloadApprovalRequired":true,"separateSingleUseActionReviewRequired":true},"noConnectorExecuted":true,"externalEffectsAuthorized":false})))
+}
 pub(super) fn formulate(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  stop(cancel)?;let objective=field(q,"objective")?;let catalog=&q["catalog"];let skills=&q["skills"];
+ if let Some(review)=formulate_reviewed_draft(q,cancel)?{return Ok(review);}
  if let Some(conditional)=formulate_conditional_goal(q,cancel)?{return Ok(conditional);}
  if let Some(foreach)=formulate_foreach_goal(q,cancel)?{return Ok(foreach);}
  if let Some(research)=formulate_research_goal(q,cancel)?{return Ok(research);}

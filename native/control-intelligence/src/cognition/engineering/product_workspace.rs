@@ -23,15 +23,28 @@ fn derive(product:&Value,app:&Value)->Result<Value,String>{
  for (name,spec)in fields{
   if spec["kind"]!="array"||spec["item"]["kind"]!="record"||spec["optional"]==true||spec["nullable"]==true{return Err(format!("E_TYPE: persistent product requires source-declared keyed record collections; {name} has no such shape"));}
   let bindings=external.get(name).and_then(Value::as_array).ok_or("E_EVIDENCE: external source role unavailable")?;
-  let mut declarations=vec![];let mut keys=BTreeSet::new();
+  let mut declarations=vec![];let mut keys=BTreeSet::new();let mut tuple_keys=BTreeSet::<Vec<String>>::new();
   for binding in bindings{let (component,field)=binding.as_str().and_then(|v|v.split_once('.')).ok_or("E_EVIDENCE: source component port")?;
    let original=components.iter().find(|c|c["name"]==component).ok_or("E_EVIDENCE: original source contract")?;
    for key in original_keys(&original["contract"],field){keys.insert(key.clone());declarations.push(json!({"component":component,"field":field,"identity":key,"sourceRoot":original["sourceRoot"]}));}
+   // A relation is a set of typed facts. Its complete tuple is the exact
+   // identity implied by set semantics, unless a cooperating source contract
+   // declares a stronger key. No arbitrary first-field choice.
+   let relation=&original["contract"]["semantics"]["relations"][field];
+   if original["contract"]["outputOrderSemantics"].as_str().is_some_and(|x|x.starts_with("unordered sets"))&&relation["input"]==true{
+    let fields=relation["fields"].as_array().ok_or("E_EVIDENCE: original typed relation fields")?;
+    let fields=fields.iter().map(|f|f[0].as_str().map(str::to_owned).ok_or("E_TYPE: relational fact field")).collect::<Result<Vec<_>,_>>()?;
+    if fields.is_empty(){return Err("E_TYPE: empty relational fact identity".into());}
+    let mut canonical=fields.clone();canonical.sort();tuple_keys.insert(canonical);declarations.push(json!({"component":component,"field":field,"identityFields":fields,"identitySemantics":"whole set fact","sourceRoot":original["sourceRoot"]}));
+   }
   }
-  if keys.len()!=1{return Err(format!("E_EVIDENCE: {name} has missing or ambiguous source-declared record identity"));}
-  let key=keys.into_iter().next().unwrap();let key_shape=&spec["item"]["fields"][&key];let kind=key_shape["kind"].as_str().filter(|k|matches!(*k,"string"|"integer")).ok_or("E_TYPE: source identity scalar")?;
-  if key_shape["optional"]==true||key_shape["nullable"]==true{return Err("E_TYPE: nullable or optional source identity".into());}
-  collections.insert(name.clone(),json!({"identityField":key,"identityKind":kind,"recordShape":spec["item"],"sourceIdentityDeclarations":declarations,"operations":["put","remove","order"]}));empty.insert(name.clone(),json!([]));
+  let keys=keys.into_iter().collect::<Vec<_>>();let (identity,tuple)=match keys.as_slice(){[key] if tuple_keys.iter().all(|fields|fields.contains(key))=>(vec![key.clone()],false),
+   [] if tuple_keys.len()==1=>{let fields=tuple_keys.into_iter().next().unwrap();let tuple=fields.len()>1;(fields,tuple)},
+   _=>return Err(format!("E_EVIDENCE: {name} has missing or incompatible source-declared record identities"))};
+  let kinds=identity.iter().map(|key|{let key_shape=&spec["item"]["fields"][key];let kind=key_shape["kind"].as_str().filter(|k|matches!(*k,"string"|"integer"|"boolean")).ok_or("E_TYPE: source identity scalar")?;
+   if key_shape["optional"]==true||key_shape["nullable"]==true{return Err("E_TYPE: nullable or optional source identity");}Ok(kind)}).collect::<Result<Vec<_>,_>>()?;
+  let mut spec=json!({"identityFields":identity,"identityKinds":kinds,"wholeFactIdentity":keys.is_empty(),"identityKind":if tuple{"tuple"}else{kinds[0]},"recordShape":spec["item"],"sourceIdentityDeclarations":declarations,"operations":["put","remove","order"]});
+  if !tuple{spec["identityField"]=json!(identity[0]);}collections.insert(name.clone(),spec);empty.insert(name.clone(),json!([]));
  }
  if collections.is_empty(){return Err("E_EVIDENCE: no persistent source collections".into());}
  let mut body=json!({"schema":"asterion.control.native-product-workspace-contract/1","originalProgramSource":product["sourceRoot"],"programDigest":product["mechanismDigest"],"collections":collections,"emptyOriginalInput":{"problem":empty},"persistence":"one source-bound durable workspace revision; atomic typed record changes, explicit collection ordering, exact request identities and original computational recomputation","endpoints":[{"method":"GET","path":"/workspace"},{"method":"POST","path":"/workspace/changes"}],"initialData":"empty source-declared collections, no synthetic observations imported as user records","remoteExposureAuthorized":false});

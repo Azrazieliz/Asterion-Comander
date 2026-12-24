@@ -11,7 +11,7 @@ use syn::{spanned::Spanned,visit::{self,Visit},visit_mut::{self,VisitMut},Item,I
 #[derive(Default)]
 struct Metadata{
     imports:BTreeMap<String,BTreeSet<String>>,functions:BTreeMap<String,usize>,ambiguous:BTreeSet<String>,external_modules:BTreeSet<String>,
-    shadow_json:bool,shadow_value:bool,
+    shadow_json:bool,shadow_format:bool,glob_imported:bool,shadow_value:bool,variant_shadows:BTreeSet<String>,
 }
 struct Unit<'a>{path:String,source:&'a str,file:OnceCell<Result<syn::File,String>>,meta:OnceCell<Result<Metadata,String>>}
 impl<'a> Unit<'a>{
@@ -25,14 +25,18 @@ impl<'a> Unit<'a>{
         self.meta.get_or_init(||{let file=self.file(memory,cancel)?;let mut result=Metadata::default();
             let mut module_declarations=BTreeMap::<String,usize>::new();
             for item in &file.items{if let Item::Mod(m)=item{*module_declarations.entry(m.ident.to_string()).or_default()+=1;}}
-            for (index,item) in file.items.iter().enumerate(){match item{
-                Item::Use(u)=>rust_source::uses(&u.tree,"",&mut result.imports),
+            for (index,item) in file.items.iter().enumerate(){
+                let id=match item{Item::Type(x)=>Some(&x.ident),Item::Struct(x)=>Some(&x.ident),Item::Enum(x)=>Some(&x.ident),Item::Const(x)=>Some(&x.ident),Item::Static(x)=>Some(&x.ident),Item::Mod(x)=>Some(&x.ident),Item::Fn(x)=>Some(&x.sig.ident),_=>None};
+                if let Some(id)=id{if ["Ok","Err","Some","None","Result","Option","String","std","core"].contains(&id.to_string().as_str()){result.variant_shadows.insert(id.to_string());}}
+                match item{
+                Item::Use(u)=>{result.glob_imported|=rust_source::use_has_glob(&u.tree);rust_source::uses(&u.tree,"",&mut result.imports);},
                 Item::Fn(f)=>{let name=f.sig.ident.to_string();if result.functions.insert(name.clone(),index).is_some(){result.ambiguous.insert(name);}},
                 Item::Mod(m) if m.ident=="serde_json"=>return Err("E_SCOPE: local module shadows Rust JSON ownership".into()),
                 Item::Mod(m) if m.content.is_none()&&module_declarations.get(&m.ident.to_string())==Some(&1)&&m.attrs.iter().all(|a|
                     ["doc","allow","warn","deny","forbid"].contains(&rust_source::path(a.path()).as_str())||
                     include_tests&&a.path().is_ident("cfg")&&a.parse_args::<syn::Ident>().is_ok_and(|id|id=="test"))=>{result.external_modules.insert(m.ident.to_string());},
                 Item::Macro(m) if m.ident.as_ref().is_some_and(|id|id=="json")=>result.shadow_json=true,
+                Item::Macro(m) if m.ident.as_ref().is_some_and(|id|id=="format")=>result.shadow_format=true,
                 Item::Type(t) if t.ident=="Value"=>result.shadow_value=true,Item::Struct(t) if t.ident=="Value"=>result.shadow_value=true,Item::Enum(t) if t.ident=="Value"=>result.shadow_value=true,
                 _=>{}
             }}
@@ -92,6 +96,14 @@ struct Rewrite<'l,'a>{link:&'l mut Link<'a>,module:String,from:String,locals:BTr
 impl Rewrite<'_,'_>{
     fn normalize_value(&self,id:&str)->bool{self.link.metadata(&self.module).is_ok_and(|m|!m.shadow_value&&rust_source::exact_import(&m.imports,id,"serde_json::Value"))}
     fn normalize_json(&self,id:&str)->bool{id=="serde_json::json"||self.link.metadata(&self.module).is_ok_and(|m|!m.shadow_json&&rust_source::exact_import(&m.imports,id,"serde_json::json"))}
+    fn standard_prelude(&self,first:&str)->bool{self.link.metadata(&self.module).is_ok_and(|m|{
+        if m.glob_imported||m.variant_shadows.contains(first){return false;}if !m.imports.contains_key(first){return true;}
+        match first{"String"=>rust_source::exact_import(&m.imports,first,"std::string::String"),"Result"=>rust_source::exact_import(&m.imports,first,"std::result::Result")||rust_source::exact_import(&m.imports,first,"core::result::Result"),"Option"=>rust_source::exact_import(&m.imports,first,"std::option::Option")||rust_source::exact_import(&m.imports,first,"core::option::Option"),_=>false}
+    })}
+    fn normalize_variant(&self,p:&syn::Path)->Option<syn::Path>{
+        let kind=rust_source::standard_variant(p)?;let id=rust_source::path(p);if !(p.leading_colon.is_some()&&(id.starts_with("std::")||id.starts_with("core::")))&&!self.standard_prelude(id.split("::").next()?){return None;}
+        syn::parse_str(match kind{"Ok"=>"::std::result::Result::Ok","Err"=>"::std::result::Result::Err","Some"=>"::std::option::Option::Some","None"=>"::std::option::Option::None",_=>return None}).ok()
+    }
 }
 impl VisitMut for Rewrite<'_,'_>{
     fn visit_expr_call_mut(&mut self,node:&mut syn::ExprCall){
@@ -99,7 +111,11 @@ impl VisitMut for Rewrite<'_,'_>{
         let Expr::Path(p)=node.func.as_mut()else{self.error=Some("E_UNSUPPORTED: dynamic Rust invocation in source closure".into());return;};
         if p.qself.is_some()||p.path.segments.iter().any(|s|!s.arguments.is_empty())||(p.path.segments.len()==1&&self.locals.contains(&p.path.segments[0].ident.to_string())){
             self.error=Some("E_SCOPE: Rust call requires lexical/type dispatch beyond static source linkage".into());return;}
-        let original=rust_source::path(&p.path);let segments=p.path.segments.iter().map(|s|s.ident.to_string()).collect::<Vec<_>>();
+        let original=rust_source::path(&p.path);
+        if rust_source::standard_variant(&p.path).is_some(){
+            if let Some(exact)=self.normalize_variant(&p.path){p.path=exact;visit_mut::visit_expr_call_mut(self,node);return;}
+        }
+        let segments=p.path.segments.iter().map(|s|s.ident.to_string()).collect::<Vec<_>>();
         match self.link.resolve(&self.module,segments,&mut BTreeSet::new()){
             Ok((module,symbol))=>{let id=qualified(&module,&symbol);self.link.pending.insert((module.clone(),symbol.clone()));
                 self.link.routes.push(json!({"fromModule":self.module,"fromSymbol":self.from,"originalCall":original,"targetModule":module,"targetSymbol":symbol,"qualifiedSymbol":id}));
@@ -110,15 +126,48 @@ impl VisitMut for Rewrite<'_,'_>{
     }
     fn visit_type_path_mut(&mut self,node:&mut syn::TypePath){
         if node.qself.is_none()&&node.path.segments.len()==1&&self.normalize_value(&rust_source::path(&node.path)){node.path=syn::parse_str("::serde_json::Value").unwrap();}
+        if node.qself.is_none()&&node.path.segments.len()==1{let name=rust_source::path(&node.path);if ["Result","Option","String"].contains(&name.as_str()){
+            if !self.standard_prelude(&name){self.error=Some(format!("E_SCOPE: original Rust {name} has a shadowed or imported type identity"));return;}
+            let arguments=std::mem::replace(&mut node.path.segments.last_mut().unwrap().arguments,syn::PathArguments::None);
+            let exact=match name.as_str(){"Result"=>"::std::result::Result","Option"=>"::std::option::Option",_=>"::std::string::String"};
+            node.path=syn::parse_str(exact).unwrap();node.path.segments.last_mut().unwrap().arguments=arguments;
+        }}
         visit_mut::visit_type_path_mut(self,node);
     }
     fn visit_expr_path_mut(&mut self,node:&mut syn::ExprPath){
         let path=rust_source::path(&node.path);
+        if rust_source::standard_variant(&node.path)==Some("None")&&!self.locals.contains(&path){
+            if let Some(exact)=self.normalize_variant(&node.path){node.path=exact;}else{self.error=Some("E_SCOPE: original Rust None variant identity unavailable".into());return;}
+        }
         if let Some(prefix)=path.strip_suffix("::Null"){if self.normalize_value(prefix){node.path=syn::parse_str("::serde_json::Value::Null").unwrap();}}
         visit_mut::visit_expr_path_mut(self,node);
     }
+    fn visit_pat_tuple_struct_mut(&mut self,node:&mut syn::PatTupleStruct){
+        if rust_source::standard_variant(&node.path).is_some(){if let Some(exact)=self.normalize_variant(&node.path){node.path=exact;}else{self.error=Some("E_SCOPE: original Rust sum pattern has unresolved variant identity".into());return;}}
+        visit_mut::visit_pat_tuple_struct_mut(self,node);
+    }
+    fn visit_pat_ident_mut(&mut self,node:&mut syn::PatIdent){
+        // Bare None may be parsed as a lexical pattern rather than a path.
+        // Never reinterpret an actually shadowed name as the standard variant.
+        if node.ident=="None"&&!self.standard_prelude("None"){self.error=Some("E_SCOPE: original Rust None pattern has unresolved identity".into());return;}
+        visit_mut::visit_pat_ident_mut(self,node);
+    }
     fn visit_expr_macro_mut(&mut self,node:&mut syn::ExprMacro){
         if self.error.is_some(){return;}
+        let macro_name=rust_source::path(&node.mac.path);
+        if macro_name=="format"||macro_name=="std::format"{
+            let exact=if macro_name=="std::format"{node.mac.path.leading_colon.is_some()||self.standard_prelude("std")}else{self.link.metadata(&self.module).is_ok_and(|m|!m.shadow_format&&!m.glob_imported&&!m.imports.contains_key("format"))};
+            if !exact{self.error=Some("E_SCOPE: original Rust format macro has unresolved identity".into());return;}
+            node.mac.path=syn::parse_str("::std::format").unwrap();
+            // The original literal format references lexical source captures
+            // by name. Explicit argument expressions are rewritten using the
+            // original owned call resolver, never macro expansion.
+            use syn::parse::Parser;
+            if let Ok(mut args)=syn::punctuated::Punctuated::<Expr,syn::Token![,]>::parse_terminated.parse2(node.mac.tokens.clone()){
+                for expr in &mut args{self.visit_expr_mut(expr);}node.mac.tokens=args.into_token_stream();
+            }else{self.error=Some("E_UNSUPPORTED: original Rust format argument syntax".into());}
+            return;
+        }
         if self.normalize_json(&rust_source::path(&node.mac.path)){
             node.mac.path=syn::parse_str("::serde_json::json").unwrap();
             if let Err(error)=rust_source::rewrite_json_macro(&mut node.mac,self){self.error=Some(error);}

@@ -6,6 +6,7 @@ use crate::cognition::{hybrid_workflow,native_skill};
 const CATALOG:&str="hybridWorkflowCatalog";
 const CURSORS:&str="hybridWorkflowContinuations";
 const PENDING:&str="hybridWorkflowPendingObjective";
+const DRAFTS:&str="hybridReviewedDrafts";
 fn key(s:&str)->bool{!s.is_empty()&&s.len()<=72&&s.chars().all(|c|c.is_ascii_lowercase()||c.is_ascii_digit()||matches!(c,'-'|'_'|':'))}
 fn index(s:&Interaction,name:&str)->Result<Option<Value>,String>{let Some(v)=s.discourse[CATALOG].get(name).cloned()else{return Ok(None)};if v["digest"]!=digest("control.conversation.hybrid-workflow",&v["body"])?{return Err("E_INTEGRITY: retained workflow definition changed".into())}Ok(Some(v))}
 fn remember_pending(s:&mut Interaction,name:&str,result:&Value,root:&str,clarifications:Value)->Result<(),String>{
@@ -15,6 +16,17 @@ fn remember_pending(s:&mut Interaction,name:&str,result:&Value,root:&str,clarifi
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !s.meaning.is_null()||!s.objective_analysis_authorized{return Ok(false);}
  let original=s.text.trim();let lower=original.to_ascii_lowercase();
+ if let Some(rest)=lower.strip_prefix("review hybrid draft "){
+  let Some((name,approval))=rest.split_once(' ')else{return Ok(false);};if !key(name)||approval.len()!=64||!approval.bytes().all(|b|b.is_ascii_hexdigit()){return Ok(false);}
+  let Some(retained)=s.discourse[DRAFTS].get(name).cloned()else{return Ok(false);};let draft=&retained["draft"];let Some(graph)=index(s,name)?else{return Ok(false);};let body=&draft["body"];
+  if draft["digest"]!=approval||draft["digest"]!=digest("control.hybrid-proposal.draft",body)?||retained["workflowDigest"]!=graph["body"]["definition"]["digest"]||draft["state"]!="owner-review-required"||body["providerInvoked"]!=false||body["worldEffectsExecuted"]!=false||body["ownerPayloadApprovalRequired"]!=true||body["separateSingleUseActionReviewRequired"]!=true||body["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: exact retained owner-approved review draft required".into());}
+  let action=&body["signedAction"];let partner=action["partner"].as_str().ok_or("E_TYPE: exact signed partner")?;let action_name=action["action"].as_str().ok_or("E_TYPE: exact signed action")?;
+  let current=s.integration_catalog["descriptors"].as_array().into_iter().flatten().find(|r|r["id"]==format!("partner:{partner}:{action_name}")&&r["access"]=="reviewed-action"&&r["revision"]==body["sourceCapabilityRevision"]&&r["authorityRevision"]==action["expected_authority_revision"]);
+  if current.is_none(){reject(s,"integration-contract-changed",json!("The exact action signer or advertised contract changed. Create a new evidence draft; no action was submitted."));return Ok(true);}
+  let plan=json!({"kind":"signed-action","partner":partner,"action":action_name,"payload":action["payload"],"expected_authority_revision":action["expected_authority_revision"],"reviewDraftDigest":approval});
+  s.meaning=json!({"act":"invoke","arguments":plan,"composition":"owner-approved-exact-hybrid-draft/1","utteranceSource":s.source,"operandSources":[retained["sourceRoot"]],"hostAuthorityGranted":false});s.plan=plan;s.phase="awaiting-action".into();s.blocker=Value::Null;s.answers=json!({"status":"hybrid-draft-owner-payload-approved-for-review","reviewDraftDigest":approval,"providerInvoked":false,"externalEffectsAuthorized":false});return Ok(true);
+ }
+
  if let Some(rest)=lower.strip_prefix("complete hybrid workflow ").or_else(||lower.strip_prefix("continue hybrid workflow ")){
   let Some((name,_))=rest.split_once(" with ")else{return Ok(false);};if !key(name){return Ok(false);}
   let Some(saved)=s.discourse[PENDING].get(name).cloned()else{return Ok(false);};if saved["digest"]!=digest("control.conversation.hybrid-pending",&saved["body"])?{return Err("E_INTEGRITY: partial workflow objective changed".into());}
@@ -79,10 +91,11 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
 }
 fn definition_roots(v:&Value)->impl Iterator<Item=&str>{v["body"]["sourceRoot"].as_str().into_iter().chain(v["body"]["clarificationRoots"].as_array().into_iter().flatten().filter_map(Value::as_str)).chain(v["body"]["definition"]["body"]["nodes"].as_array().into_iter().flatten().filter(|n|matches!(n["kind"].as_str(),Some("native"|"foreach"))).flat_map(|n|n["capsule"]["body"]["creationSource"].as_str().into_iter().chain(n["capsule"]["body"]["stages"].as_array().into_iter().flatten().filter_map(|s|s["sourceRoot"].as_str())).chain(n["capsule"]["body"]["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str))))}
 fn pending_roots(v:&Value)->impl Iterator<Item=&str>{v["body"]["sourceRoot"].as_str().into_iter().chain(v["body"]["clarificationRoots"].as_array().into_iter().flatten().filter_map(Value::as_str)).chain(v["body"]["partial"]["partialGraph"]["nodes"].as_array().into_iter().flatten().filter(|n|matches!(n["kind"].as_str(),Some("native"|"foreach"))).flat_map(|n|n["capsule"]["body"]["creationSource"].as_str().into_iter().chain(n["capsule"]["body"]["stages"].as_array().into_iter().flatten().filter_map(|s|s["sourceRoot"].as_str())).chain(n["capsule"]["body"]["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str))))}
-pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{s.discourse[CATALOG].as_object().into_iter().flat_map(|m|m.values().flat_map(definition_roots)).chain(s.discourse[CURSORS].as_object().into_iter().flat_map(|m|m.values().filter_map(|v|v["sourceRoot"].as_str()))).chain(s.discourse[PENDING].as_object().into_iter().flat_map(|m|m.values().flat_map(pending_roots)))}
+pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{s.discourse[CATALOG].as_object().into_iter().flat_map(|m|m.values().flat_map(definition_roots)).chain(s.discourse[CURSORS].as_object().into_iter().flat_map(|m|m.values().filter_map(|v|v["sourceRoot"].as_str()))).chain(s.discourse[PENDING].as_object().into_iter().flat_map(|m|m.values().flat_map(pending_roots))).chain(s.discourse[DRAFTS].as_object().into_iter().flat_map(|m|m.values().filter_map(|v|v["sourceRoot"].as_str())))}
 pub(super) fn retract(s:&mut Interaction,removed:&BTreeSet<String>){
  if let Some(m)=s.discourse[CATALOG].as_object_mut(){m.retain(|_,v|!definition_roots(v).any(|p|removed.contains(p)));}
  let names=s.discourse[CATALOG].as_object().map(|m|m.keys().cloned().collect::<BTreeSet<_>>()).unwrap_or_default();
  if let Some(m)=s.discourse[CURSORS].as_object_mut(){m.retain(|name,v|names.contains(name)&&!v["sourceRoot"].as_str().is_some_and(|p|removed.contains(p)));}
  if let Some(m)=s.discourse[PENDING].as_object_mut(){m.retain(|_,v|!pending_roots(v).any(|p|removed.contains(p)));}
+ if let Some(m)=s.discourse[DRAFTS].as_object_mut(){m.retain(|name,v|names.contains(name)&&!v["sourceRoot"].as_str().is_some_and(|p|removed.contains(p)));}
 }

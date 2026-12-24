@@ -1,0 +1,1973 @@
+{
+  "schema": "asterion.control.original-temporal-visual-perception-assessment/1",
+  "nativeOriginalRasterEvidence": {
+    "sha256": "7b1521914e243b128343da1e1ec987505a1e2f57784fb22a689987178532910c",
+    "result": {
+      "actualOriginalFrames": 3,
+      "nativeTemporalResult": {
+        "actualPatchComparisonWork": 274052,
+        "allFramePairsCompared": true,
+        "answer": "I compared 3 original preview frames in their supplied order.\n\u2022 Frames 1 \u2192 2: 631 of 9130 comparable raster cells changed above the measured threshold; 22 localized change regions. A consistent image translation was supported by 99 distinctive patches; 1 remaining localized motion candidates. \n\u2022 Frames 2 \u2192 3: 686 of 9130 comparable raster cells changed above the measured threshold; 14 localized change regions. A consistent image translation was supported by 97 distinctive patches; 1 remaining localized motion candidates. These are source-pixel observations and candidate visual motion, not proof of camera motion, physical identity or real-world events.",
+        "externalEffectsAuthorized": false,
+        "externalModel": false,
+        "pairComparisons": [
+          {
+            "actualTimeOrSpeedEstablished": false,
+            "alignedComparableGridCells": 9130,
+            "alignmentConditionalOnObservedRasterTexture": true,
+            "ambiguousMatchedPatchCount": 19,
+            "cameraMovementEstablished": false,
+            "changeThreshold": 18.0,
+            "changedGridCells": 631,
+            "distinctiveMatchedPatchCount": 106,
+            "firstOrdinal": 0,
+            "firstRasterSha256": "124da95620a9c6c8d3840c62a3a1d76d2d0cc1721b6c053d303236f1a8a99dc1",
+            "globalAlignmentEstablished": true,
+            "globalRasterTranslationGrid": [
+              2,
+              1
+            ],
+            "globalUniformColorChangeCandidate": false,
+            "localMotionHypotheses": [
+              {
+                "actualDistinctivePatchCount": 5,
+                "actualPatchEvidence": [
+                  {
+                    "afterCenter": [
+                      31,
+                      24
+                    ],
+                    "beforeCenter": [
+                      19,
+                      19
+                    ],
+                    "observedAppearanceDifference": 27.615118483999993,
+                    "runnerUpMargin": 15.887650568888887,
+                    "sourceTexture": 40.3183684979424
+                  },
+                  {
+                    "afterCenter": [
+                      38,
+                      24
+                    ],
+                    "beforeCenter": [
+                      26,
+                      19
+                    ],
+                    "observedAppearanceDifference": 16.976220735555547,
+                    "runnerUpMargin": 13.95439386,
+                    "sourceTexture": 30.43565600137174
+                  },
+                  {
+                    "afterCenter": [
+                      45,
+                      24
+                    ],
+                    "beforeCenter": [
+                      33,
+                      19
+                    ],
+                    "observedAppearanceDifference": 25.889359729333336,
+                    "runnerUpMargin": 12.126694287111107,
+                    "sourceTexture": 22.784919286694095
+                  },
+                  {
+                    "afterCenter": [
+                      31,
+                      31
+                    ],
+                    "beforeCenter": [
+                      19,
+                      26
+                    ],
+                    "observedAppearanceDifference": 27.752251435333335,
+                    "runnerUpMargin": 21.952070481555552,
+                    "sourceTexture": 36.36804184499313
+                  },
+                  {
+                    "afterCenter": [
+                      38,
+                      31
+                    ],
+                    "beforeCenter": [
+                      26,
+                      26
+                    ],
+                    "observedAppearanceDifference": 17.016391442666674,
+                    "runnerUpMargin": 36.70213542622222,
+                    "sourceTexture": 36.95364735253772
+                  }
+                ],
+                "afterCandidateBounds": [
+                  0.24107142857142858,
+                  0.23809523809523808,
+                  0.44642857142857145,
+                  0.42857142857142855
+                ],
+                "beforeCandidateBounds": [
+                  0.13392857142857142,
+                  0.17857142857142858,
+                  0.3392857142857143,
+                  0.36904761904761907
+                ],
+                "normalizedResidualMovement": [
+                  0.08928571428571429,
+                  0.047619047619047616
+                ],
+                "physicalObjectIdentityEstablished": false
+              }
+            ],
+            "localizedChangeComponents": [
+              {
+                "afterAlignedBounds": [
+                  0.15178571428571427,
+                  0.2261904761904762,
+                  0.4017857142857143,
+                  0.47619047619047616
+                ],
+                "beforeAlignedBounds": [
+                  0.13392857142857142,
+                  0.21428571428571427,
+                  0.38392857142857145,
+                  0.4642857142857143
+                ],
+                "changedGridCells": 453,
+                "meanOriginalRgbDifference": 100.99500858474391,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.29464285714285715,
+                  0.34523809523809523,
+                  0.48214285714285715,
+                  0.5238095238095238
+                ],
+                "beforeAlignedBounds": [
+                  0.2767857142857143,
+                  0.3333333333333333,
+                  0.4642857142857143,
+                  0.5119047619047619
+                ],
+                "changedGridCells": 33,
+                "meanOriginalRgbDifference": 21.177631874298537,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.8035714285714286,
+                  0.6190476190476191,
+                  0.9732142857142857,
+                  0.6309523809523809
+                ],
+                "beforeAlignedBounds": [
+                  0.7857142857142857,
+                  0.6071428571428571,
+                  0.9553571428571429,
+                  0.6190476190476191
+                ],
+                "changedGridCells": 19,
+                "meanOriginalRgbDifference": 21.22222222222223,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.7857142857142857,
+                  0.6428571428571429,
+                  0.7946428571428571,
+                  0.7976190476190477
+                ],
+                "beforeAlignedBounds": [
+                  0.7678571428571429,
+                  0.6309523809523809,
+                  0.7767857142857143,
+                  0.7857142857142857
+                ],
+                "changedGridCells": 13,
+                "meanOriginalRgbDifference": 21.222222222222207,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.4732142857142857,
+                  0.047619047619047616,
+                  0.48214285714285715,
+                  0.19047619047619047
+                ],
+                "beforeAlignedBounds": [
+                  0.45535714285714285,
+                  0.03571428571428571,
+                  0.4642857142857143,
+                  0.17857142857142858
+                ],
+                "changedGridCells": 12,
+                "meanOriginalRgbDifference": 18.22222222222222,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.5267857142857143,
+                  0.047619047619047616,
+                  0.5357142857142857,
+                  0.19047619047619047
+                ],
+                "beforeAlignedBounds": [
+                  0.5089285714285714,
+                  0.03571428571428571,
+                  0.5178571428571429,
+                  0.17857142857142858
+                ],
+                "changedGridCells": 12,
+                "meanOriginalRgbDifference": 18.72222222222222,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.5714285714285714,
+                  0.6547619047619048,
+                  0.5982142857142857,
+                  0.6904761904761905
+                ],
+                "beforeAlignedBounds": [
+                  0.5535714285714286,
+                  0.6428571428571429,
+                  0.5803571428571429,
+                  0.6785714285714286
+                ],
+                "changedGridCells": 6,
+                "meanOriginalRgbDifference": 27.44475308641975,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.8035714285714286,
+                  0.047619047619047616,
+                  0.8392857142857143,
+                  0.07142857142857142
+                ],
+                "beforeAlignedBounds": [
+                  0.7857142857142857,
+                  0.03571428571428571,
+                  0.8214285714285714,
+                  0.05952380952380952
+                ],
+                "changedGridCells": 5,
+                "meanOriginalRgbDifference": 24.259999999999998,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.3125,
+                  0.047619047619047616,
+                  0.33035714285714285,
+                  0.07142857142857142
+                ],
+                "beforeAlignedBounds": [
+                  0.29464285714285715,
+                  0.03571428571428571,
+                  0.3125,
+                  0.05952380952380952
+                ],
+                "changedGridCells": 4,
+                "meanOriginalRgbDifference": 28.649537037037035,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.026785714285714284,
+                  0.34523809523809523,
+                  0.044642857142857144,
+                  0.38095238095238093
+                ],
+                "beforeAlignedBounds": [
+                  0.008928571428571428,
+                  0.3333333333333333,
+                  0.026785714285714284,
+                  0.36904761904761907
+                ],
+                "changedGridCells": 4,
+                "meanOriginalRgbDifference": 26.795740740740744,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.2857142857142857,
+                  0.6547619047619048,
+                  0.30357142857142855,
+                  0.6785714285714286
+                ],
+                "beforeAlignedBounds": [
+                  0.26785714285714285,
+                  0.6428571428571429,
+                  0.2857142857142857,
+                  0.6666666666666666
+                ],
+                "changedGridCells": 4,
+                "meanOriginalRgbDifference": 28.60324074074074,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.3125,
+                  0.6547619047619048,
+                  0.33035714285714285,
+                  0.6904761904761905
+                ],
+                "beforeAlignedBounds": [
+                  0.29464285714285715,
+                  0.6428571428571429,
+                  0.3125,
+                  0.6785714285714286
+                ],
+                "changedGridCells": 4,
+                "meanOriginalRgbDifference": 31.754722222222227,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.8125,
+                  0.6547619047619048,
+                  0.8392857142857143,
+                  0.6904761904761905
+                ],
+                "beforeAlignedBounds": [
+                  0.7946428571428571,
+                  0.6428571428571429,
+                  0.8214285714285714,
+                  0.6785714285714286
+                ],
+                "changedGridCells": 4,
+                "meanOriginalRgbDifference": 21.9837962962963,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.8839285714285714,
+                  0.7380952380952381,
+                  0.8928571428571429,
+                  0.7857142857142857
+                ],
+                "beforeAlignedBounds": [
+                  0.8660714285714286,
+                  0.7261904761904762,
+                  0.875,
+                  0.7738095238095238
+                ],
+                "changedGridCells": 4,
+                "meanOriginalRgbDifference": 19.50000000000001,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.9553571428571429,
+                  0.7380952380952381,
+                  0.9642857142857143,
+                  0.7857142857142857
+                ],
+                "beforeAlignedBounds": [
+                  0.9375,
+                  0.7261904761904762,
+                  0.9464285714285714,
+                  0.7738095238095238
+                ],
+                "changedGridCells": 4,
+                "meanOriginalRgbDifference": 19.50000000000001,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.05357142857142857,
+                  0.35714285714285715,
+                  0.07142857142857142,
+                  0.38095238095238093
+                ],
+                "beforeAlignedBounds": [
+                  0.03571428571428571,
+                  0.34523809523809523,
+                  0.05357142857142857,
+                  0.36904761904761907
+                ],
+                "changedGridCells": 3,
+                "meanOriginalRgbDifference": 19.83592592592593,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.5714285714285714,
+                  0.35714285714285715,
+                  0.5892857142857143,
+                  0.38095238095238093
+                ],
+                "beforeAlignedBounds": [
+                  0.5535714285714286,
+                  0.34523809523809523,
+                  0.5714285714285714,
+                  0.36904761904761907
+                ],
+                "changedGridCells": 3,
+                "meanOriginalRgbDifference": 25.55493827160494,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.4107142857142857,
+                  0.44047619047619047,
+                  0.41964285714285715,
+                  0.47619047619047616
+                ],
+                "beforeAlignedBounds": [
+                  0.39285714285714285,
+                  0.42857142857142855,
+                  0.4017857142857143,
+                  0.4642857142857143
+                ],
+                "changedGridCells": 3,
+                "meanOriginalRgbDifference": 19.333333333333332,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.026785714285714284,
+                  0.6547619047619048,
+                  0.044642857142857144,
+                  0.6785714285714286
+                ],
+                "beforeAlignedBounds": [
+                  0.008928571428571428,
+                  0.6428571428571429,
+                  0.026785714285714284,
+                  0.6666666666666666
+                ],
+                "changedGridCells": 3,
+                "meanOriginalRgbDifference": 30.926543209876552,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.05357142857142857,
+                  0.6547619047619048,
+                  0.07142857142857142,
+                  0.6904761904761905
+                ],
+                "beforeAlignedBounds": [
+                  0.03571428571428571,
+                  0.6428571428571429,
+                  0.05357142857142857,
+                  0.6785714285714286
+                ],
+                "changedGridCells": 3,
+                "meanOriginalRgbDifference": 26.62592592592593,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.8125,
+                  0.75,
+                  0.8303571428571429,
+                  0.7857142857142857
+                ],
+                "beforeAlignedBounds": [
+                  0.7946428571428571,
+                  0.7380952380952381,
+                  0.8125,
+                  0.7738095238095238
+                ],
+                "changedGridCells": 3,
+                "meanOriginalRgbDifference": 19.49999999999999,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.8392857142857143,
+                  0.75,
+                  0.8571428571428571,
+                  0.7857142857142857
+                ],
+                "beforeAlignedBounds": [
+                  0.8214285714285714,
+                  0.7380952380952381,
+                  0.8392857142857143,
+                  0.7738095238095238
+                ],
+                "changedGridCells": 3,
+                "meanOriginalRgbDifference": 19.49999999999999,
+                "relationshipExistsEstablished": false
+              }
+            ],
+            "medianOriginalRgbDifference": 0.0,
+            "normalizedGridExtent": [
+              112,
+              84
+            ],
+            "physicalObjectIdentityEstablished": false,
+            "searchExhausted": false,
+            "secondOrdinal": 1,
+            "secondRasterSha256": "a075ca0187c9186ce7a3928c7468f8c1bc4e698f61a836e59f31339a59a9983f",
+            "smallChangedGridCellsOmitted": 29,
+            "translationSupportPatches": 99,
+            "uncomparedBorderGridCells": 278
+          },
+          {
+            "actualTimeOrSpeedEstablished": false,
+            "alignedComparableGridCells": 9130,
+            "alignmentConditionalOnObservedRasterTexture": true,
+            "ambiguousMatchedPatchCount": 25,
+            "cameraMovementEstablished": false,
+            "changeThreshold": 18.0,
+            "changedGridCells": 686,
+            "distinctiveMatchedPatchCount": 106,
+            "firstOrdinal": 1,
+            "firstRasterSha256": "a075ca0187c9186ce7a3928c7468f8c1bc4e698f61a836e59f31339a59a9983f",
+            "globalAlignmentEstablished": true,
+            "globalRasterTranslationGrid": [
+              2,
+              1
+            ],
+            "globalUniformColorChangeCandidate": false,
+            "localMotionHypotheses": [
+              {
+                "actualDistinctivePatchCount": 3,
+                "actualPatchEvidence": [
+                  {
+                    "afterCenter": [
+                      45,
+                      31
+                    ],
+                    "beforeCenter": [
+                      33,
+                      26
+                    ],
+                    "observedAppearanceDifference": 22.68923963777778,
+                    "runnerUpMargin": 27.43129476777778,
+                    "sourceTexture": 46.72052242112481
+                  },
+                  {
+                    "afterCenter": [
+                      52,
+                      31
+                    ],
+                    "beforeCenter": [
+                      40,
+                      26
+                    ],
+                    "observedAppearanceDifference": 31.590473314444452,
+                    "runnerUpMargin": 15.19294423222221,
+                    "sourceTexture": 39.0570646776406
+                  },
+                  {
+                    "afterCenter": [
+                      45,
+                      38
+                    ],
+                    "beforeCenter": [
+                      33,
+                      33
+                    ],
+                    "observedAppearanceDifference": 20.14285399311111,
+                    "runnerUpMargin": 35.07118786222221,
+                    "sourceTexture": 36.546673374485614
+                  }
+                ],
+                "afterCandidateBounds": [
+                  0.36607142857142855,
+                  0.32142857142857145,
+                  0.5089285714285714,
+                  0.5119047619047619
+                ],
+                "beforeCandidateBounds": [
+                  0.25892857142857145,
+                  0.2619047619047619,
+                  0.4017857142857143,
+                  0.4523809523809524
+                ],
+                "normalizedResidualMovement": [
+                  0.08928571428571429,
+                  0.047619047619047616
+                ],
+                "physicalObjectIdentityEstablished": false
+              }
+            ],
+            "localizedChangeComponents": [
+              {
+                "afterAlignedBounds": [
+                  0.25,
+                  0.2857142857142857,
+                  0.5,
+                  0.5238095238095238
+                ],
+                "beforeAlignedBounds": [
+                  0.23214285714285715,
+                  0.27380952380952384,
+                  0.48214285714285715,
+                  0.5119047619047619
+                ],
+                "changedGridCells": 435,
+                "meanOriginalRgbDifference": 96.8737854406131,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.6785714285714286,
+                  0.5,
+                  0.8928571428571429,
+                  0.5833333333333334
+                ],
+                "beforeAlignedBounds": [
+                  0.6607142857142857,
+                  0.4880952380952381,
+                  0.875,
+                  0.5714285714285714
+                ],
+                "changedGridCells": 166,
+                "meanOriginalRgbDifference": 119.2154462293619,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.8214285714285714,
+                  0.36904761904761907,
+                  0.8928571428571429,
+                  0.39285714285714285
+                ],
+                "beforeAlignedBounds": [
+                  0.8035714285714286,
+                  0.35714285714285715,
+                  0.875,
+                  0.38095238095238093
+                ],
+                "changedGridCells": 11,
+                "meanOriginalRgbDifference": 28.978181818181817,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.5625,
+                  0.6666666666666666,
+                  0.6160714285714286,
+                  0.6904761904761905
+                ],
+                "beforeAlignedBounds": [
+                  0.5446428571428571,
+                  0.6547619047619048,
+                  0.5982142857142857,
+                  0.6785714285714286
+                ],
+                "changedGridCells": 9,
+                "meanOriginalRgbDifference": 24.41028806584362,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.5625,
+                  0.36904761904761907,
+                  0.6160714285714286,
+                  0.39285714285714285
+                ],
+                "beforeAlignedBounds": [
+                  0.5446428571428571,
+                  0.35714285714285715,
+                  0.5982142857142857,
+                  0.38095238095238093
+                ],
+                "changedGridCells": 7,
+                "meanOriginalRgbDifference": 35.2278835978836,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.0625,
+                  0.05952380952380952,
+                  0.08928571428571429,
+                  0.08333333333333333
+                ],
+                "beforeAlignedBounds": [
+                  0.044642857142857144,
+                  0.047619047619047616,
+                  0.07142857142857142,
+                  0.07142857142857142
+                ],
+                "changedGridCells": 5,
+                "meanOriginalRgbDifference": 25.206666666666667,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.32142857142857145,
+                  0.6666666666666666,
+                  0.35714285714285715,
+                  0.6904761904761905
+                ],
+                "beforeAlignedBounds": [
+                  0.30357142857142855,
+                  0.6547619047619048,
+                  0.3392857142857143,
+                  0.6785714285714286
+                ],
+                "changedGridCells": 5,
+                "meanOriginalRgbDifference": 21.976888888888883,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.5892857142857143,
+                  0.05952380952380952,
+                  0.6071428571428571,
+                  0.09523809523809523
+                ],
+                "beforeAlignedBounds": [
+                  0.5714285714285714,
+                  0.047619047619047616,
+                  0.5892857142857143,
+                  0.08333333333333333
+                ],
+                "changedGridCells": 4,
+                "meanOriginalRgbDifference": 25.84583333333333,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.05357142857142857,
+                  0.36904761904761907,
+                  0.08035714285714286,
+                  0.39285714285714285
+                ],
+                "beforeAlignedBounds": [
+                  0.03571428571428571,
+                  0.35714285714285715,
+                  0.0625,
+                  0.38095238095238093
+                ],
+                "changedGridCells": 4,
+                "meanOriginalRgbDifference": 25.90787037037037,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.8214285714285714,
+                  0.6666666666666666,
+                  0.8392857142857143,
+                  0.6904761904761905
+                ],
+                "beforeAlignedBounds": [
+                  0.8035714285714286,
+                  0.6547619047619048,
+                  0.8214285714285714,
+                  0.6785714285714286
+                ],
+                "changedGridCells": 4,
+                "meanOriginalRgbDifference": 27.29999999999999,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.8482142857142857,
+                  0.6666666666666666,
+                  0.875,
+                  0.6904761904761905
+                ],
+                "beforeAlignedBounds": [
+                  0.8303571428571429,
+                  0.6547619047619048,
+                  0.8571428571428571,
+                  0.6785714285714286
+                ],
+                "changedGridCells": 4,
+                "meanOriginalRgbDifference": 27.19629629629629,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.9732142857142857,
+                  0.75,
+                  0.9821428571428571,
+                  0.7976190476190477
+                ],
+                "beforeAlignedBounds": [
+                  0.9553571428571429,
+                  0.7380952380952381,
+                  0.9642857142857143,
+                  0.7857142857142857
+                ],
+                "changedGridCells": 4,
+                "meanOriginalRgbDifference": 19.499999999999982,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.8214285714285714,
+                  0.05952380952380952,
+                  0.8392857142857143,
+                  0.08333333333333333
+                ],
+                "beforeAlignedBounds": [
+                  0.8035714285714286,
+                  0.047619047619047616,
+                  0.8214285714285714,
+                  0.07142857142857142
+                ],
+                "changedGridCells": 3,
+                "meanOriginalRgbDifference": 27.15123456790123,
+                "relationshipExistsEstablished": false
+              },
+              {
+                "afterAlignedBounds": [
+                  0.0625,
+                  0.6666666666666666,
+                  0.08035714285714286,
+                  0.6904761904761905
+                ],
+                "beforeAlignedBounds": [
+                  0.044642857142857144,
+                  0.6547619047619048,
+                  0.0625,
+                  0.6785714285714286
+                ],
+                "changedGridCells": 3,
+                "meanOriginalRgbDifference": 24.59580246913581,
+                "relationshipExistsEstablished": false
+              }
+            ],
+            "medianOriginalRgbDifference": 0.0,
+            "normalizedGridExtent": [
+              112,
+              84
+            ],
+            "physicalObjectIdentityEstablished": false,
+            "searchExhausted": false,
+            "secondOrdinal": 2,
+            "secondRasterSha256": "c7a45158284af4b53070d02fb2476fb776f7b066e6d84195a7e34376dfdaf2d8",
+            "smallChangedGridCellsOmitted": 22,
+            "translationSupportPatches": 97,
+            "uncomparedBorderGridCells": 278
+          }
+        ],
+        "patchComparisonGrant": 1800000,
+        "schema": "asterion.control.original-temporal-visual-evidence/1",
+        "semanticWorldEventEstablished": false,
+        "sourceFrameCount": 3,
+        "sourceFrameHashes": [
+          "124da95620a9c6c8d3840c62a3a1d76d2d0cc1721b6c053d303236f1a8a99dc1",
+          "a075ca0187c9186ce7a3928c7468f8c1bc4e698f61a836e59f31339a59a9983f",
+          "c7a45158284af4b53070d02fb2476fb776f7b066e6d84195a7e34376dfdaf2d8"
+        ],
+        "state": "compared"
+      },
+      "independentUniformChangeNegativeControl": {
+        "actualPatchComparisonWork": 0,
+        "allFramePairsCompared": true,
+        "answer": "I compared 2 original preview frames in their supplied order.\n\u2022 Frames 1 \u2192 2: 0 of 9408 comparable raster cells changed above the measured threshold; 0 localized change regions. No reliable global alignment was established; differences are same-coordinate raster measurements. A broad original-frame color change was detected. These are source-pixel observations and candidate visual motion, not proof of camera motion, physical identity or real-world events.",
+        "externalEffectsAuthorized": false,
+        "externalModel": false,
+        "pairComparisons": [
+          {
+            "actualTimeOrSpeedEstablished": false,
+            "alignedComparableGridCells": 9408,
+            "alignmentConditionalOnObservedRasterTexture": true,
+            "ambiguousMatchedPatchCount": 0,
+            "cameraMovementEstablished": false,
+            "changeThreshold": 60.0,
+            "changedGridCells": 0,
+            "distinctiveMatchedPatchCount": 0,
+            "firstOrdinal": 0,
+            "firstRasterSha256": "bc8a8c0299879afe5925bc98704482be05d4190bb2cddaa9e57708e822f6668d",
+            "globalAlignmentEstablished": false,
+            "globalRasterTranslationGrid": [
+              0,
+              0
+            ],
+            "globalUniformColorChangeCandidate": true,
+            "localMotionHypotheses": [],
+            "localizedChangeComponents": [],
+            "medianOriginalRgbDifference": 60.0,
+            "normalizedGridExtent": [
+              112,
+              84
+            ],
+            "physicalObjectIdentityEstablished": false,
+            "searchExhausted": false,
+            "secondOrdinal": 1,
+            "secondRasterSha256": "9dfc6684565a542b7dfb98c418857fbf9bd25e5232c4d32e7c0921e88d931b0e",
+            "smallChangedGridCellsOmitted": 0,
+            "translationSupportPatches": 0,
+            "uncomparedBorderGridCells": 0
+          }
+        ],
+        "patchComparisonGrant": 1800000,
+        "schema": "asterion.control.original-temporal-visual-evidence/1",
+        "semanticWorldEventEstablished": false,
+        "sourceFrameCount": 2,
+        "sourceFrameHashes": [
+          "bc8a8c0299879afe5925bc98704482be05d4190bb2cddaa9e57708e822f6668d",
+          "9dfc6684565a542b7dfb98c418857fbf9bd25e5232c4d32e7c0921e88d931b0e"
+        ],
+        "state": "compared"
+      },
+      "originalMotionLabelsSuppliedToNative": false,
+      "externalModel": false
+    }
+  },
+  "actualHostElysiumEvidence": {
+    "sha256": "05dfaddfee13e7e9088fba7b231c14070cf9183836929f9732cfe7675673b157",
+    "result": {
+      "physicalAndroidExecution": false,
+      "nativeActualTemporalResult": {
+        "schema": "asterion.control.original-temporal-visual-evidence/1",
+        "semanticWorldEventEstablished": false,
+        "comparedConsentBoundPreviews": true,
+        "originalPreviewExtent": [
+          640,
+          480
+        ],
+        "sourceFrameHashes": [
+          "6288ff7c4d9cf7761f59e661ae10ba3083d8b73116b19256aa05d3b2dc5b1389",
+          "460788aab98875bf82843805dc04b6e3f951e51eec33403c88fccfcc991b4487"
+        ],
+        "pairComparisons": [
+          {
+            "secondOrdinal": 1,
+            "globalAlignmentEstablished": true,
+            "localMotionHypotheses": [
+              {
+                "afterCandidateBounds": [
+                  0.24107142857142858,
+                  0.23809523809523808,
+                  0.44642857142857145,
+                  0.42857142857142855
+                ],
+                "actualDistinctivePatchCount": 4,
+                "actualPatchEvidence": [
+                  {
+                    "afterCenter": [
+                      31,
+                      24
+                    ],
+                    "sourceTexture": 40.23951131687242,
+                    "observedAppearanceDifference": 25.88381841111111,
+                    "runnerUpMargin": 40.28534733333332,
+                    "beforeCenter": [
+                      19,
+                      19
+                    ]
+                  },
+                  {
+                    "afterCenter": [
+                      38,
+                      24
+                    ],
+                    "sourceTexture": 30.416872427983535,
+                    "observedAppearanceDifference": 9.793851033333333,
+                    "runnerUpMargin": 15.558101888888896,
+                    "beforeCenter": [
+                      26,
+                      19
+                    ]
+                  },
+                  {
+                    "afterCenter": [
+                      45,
+                      24
+                    ],
+                    "sourceTexture": 22.882545781892993,
+                    "observedAppearanceDifference": 20.753107072222225,
+                    "runnerUpMargin": 20.82867417777778,
+                    "beforeCenter": [
+                      33,
+                      19
+                    ]
+                  },
+                  {
+                    "afterCenter": [
+                      38,
+                      31
+                    ],
+                    "sourceTexture": 33.552914951989024,
+                    "observedAppearanceDifference": 14.930332155555558,
+                    "runnerUpMargin": 32.33415828888887,
+                    "beforeCenter": [
+                      26,
+                      26
+                    ]
+                  }
+                ],
+                "beforeCandidateBounds": [
+                  0.13392857142857142,
+                  0.17857142857142858,
+                  0.3392857142857143,
+                  0.36904761904761907
+                ],
+                "physicalObjectIdentityEstablished": false,
+                "normalizedResidualMovement": [
+                  0.08928571428571429,
+                  0.047619047619047616
+                ]
+              }
+            ],
+            "alignedComparableGridCells": 9130,
+            "actualTimeOrSpeedEstablished": false,
+            "smallChangedGridCellsOmitted": 12,
+            "searchExhausted": false,
+            "cameraMovementEstablished": false,
+            "localizedChangeComponents": [
+              {
+                "beforeAlignedBounds": [
+                  0.13392857142857142,
+                  0.21428571428571427,
+                  0.38392857142857145,
+                  0.47619047619047616
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.15178571428571427,
+                  0.2261904761904762,
+                  0.4017857142857143,
+                  0.4880952380952381
+                ],
+                "changedGridCells": 459,
+                "meanOriginalRgbDifference": 100.42550229968523
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.26785714285714285,
+                  0.4880952380952381,
+                  0.44642857142857145,
+                  0.5119047619047619
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.2857142857142857,
+                  0.5,
+                  0.4642857142857143,
+                  0.5238095238095238
+                ],
+                "changedGridCells": 40,
+                "meanOriginalRgbDifference": 35.36666666666667
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.5267857142857143,
+                  0.4880952380952381,
+                  0.7053571428571429,
+                  0.5119047619047619
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.5446428571428571,
+                  0.5,
+                  0.7232142857142857,
+                  0.5238095238095238
+                ],
+                "changedGridCells": 40,
+                "meanOriginalRgbDifference": 24.888888888888907
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.008928571428571428,
+                  0.5,
+                  0.1875,
+                  0.5119047619047619
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.026785714285714284,
+                  0.5119047619047619,
+                  0.20535714285714285,
+                  0.5238095238095238
+                ],
+                "changedGridCells": 20,
+                "meanOriginalRgbDifference": 24.79074074074074
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.7857142857142857,
+                  0.5,
+                  0.9642857142857143,
+                  0.5119047619047619
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.8035714285714286,
+                  0.5119047619047619,
+                  0.9821428571428571,
+                  0.5238095238095238
+                ],
+                "changedGridCells": 20,
+                "meanOriginalRgbDifference": 22.127777777777784
+              },
+              {
+                "beforeAlignedBounds": [
+                  0,
+                  0.023809523809523808,
+                  0.008928571428571428,
+                  0.19047619047619047
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.017857142857142856,
+                  0.03571428571428571,
+                  0.026785714285714284,
+                  0.20238095238095238
+                ],
+                "changedGridCells": 14,
+                "meanOriginalRgbDifference": 26.801587301587297
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.10714285714285714,
+                  0.08333333333333333,
+                  0.13392857142857142,
+                  0.17857142857142858
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.125,
+                  0.09523809523809523,
+                  0.15178571428571427,
+                  0.19047619047619047
+                ],
+                "changedGridCells": 14,
+                "meanOriginalRgbDifference": 26.466931216931215
+              },
+              {
+                "beforeAlignedBounds": [
+                  0,
+                  0.32142857142857145,
+                  0.008928571428571428,
+                  0.4880952380952381
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.017857142857142856,
+                  0.3333333333333333,
+                  0.026785714285714284,
+                  0.5
+                ],
+                "changedGridCells": 14,
+                "meanOriginalRgbDifference": 19.55555555555555
+              },
+              {
+                "beforeAlignedBounds": [
+                  0,
+                  0.6309523809523809,
+                  0.008928571428571428,
+                  0.7976190476190477
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.017857142857142856,
+                  0.6428571428571429,
+                  0.026785714285714284,
+                  0.8095238095238095
+                ],
+                "changedGridCells": 14,
+                "meanOriginalRgbDifference": 27.693121693121693
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.10714285714285714,
+                  0.6904761904761905,
+                  0.125,
+                  0.7738095238095238
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.125,
+                  0.7023809523809523,
+                  0.14285714285714285,
+                  0.7857142857142857
+                ],
+                "changedGridCells": 14,
+                "meanOriginalRgbDifference": 27.40608465608465
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.5267857142857143,
+                  0.6428571428571429,
+                  0.5982142857142857,
+                  0.6785714285714286
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.5446428571428571,
+                  0.6547619047619048,
+                  0.6160714285714286,
+                  0.6904761904761905
+                ],
+                "changedGridCells": 13,
+                "meanOriginalRgbDifference": 40.37037037037037
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.7946428571428571,
+                  0.7380952380952381,
+                  0.8303571428571429,
+                  0.7738095238095238
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.8125,
+                  0.75,
+                  0.8482142857142857,
+                  0.7857142857142857
+                ],
+                "changedGridCells": 8,
+                "meanOriginalRgbDifference": 23.967592592592595
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.5357142857142857,
+                  0.3333333333333333,
+                  0.5714285714285714,
+                  0.36904761904761907
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.5535714285714286,
+                  0.34523809523809523,
+                  0.5892857142857143,
+                  0.38095238095238093
+                ],
+                "changedGridCells": 7,
+                "meanOriginalRgbDifference": 32.28835978835979
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.7857142857142857,
+                  0.6428571428571429,
+                  0.8214285714285714,
+                  0.6785714285714286
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.8035714285714286,
+                  0.6547619047619048,
+                  0.8392857142857143,
+                  0.6904761904761905
+                ],
+                "changedGridCells": 7,
+                "meanOriginalRgbDifference": 44.56613756613757
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.29464285714285715,
+                  0.03571428571428571,
+                  0.32142857142857145,
+                  0.07142857142857142
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.3125,
+                  0.047619047619047616,
+                  0.3392857142857143,
+                  0.08333333333333333
+                ],
+                "changedGridCells": 6,
+                "meanOriginalRgbDifference": 42.99382716049382
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.7946428571428571,
+                  0.03571428571428571,
+                  0.8214285714285714,
+                  0.07142857142857142
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.8125,
+                  0.047619047619047616,
+                  0.8392857142857143,
+                  0.08333333333333333
+                ],
+                "changedGridCells": 6,
+                "meanOriginalRgbDifference": 31.1358024691358
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.36607142857142855,
+                  0.10714285714285714,
+                  0.375,
+                  0.17857142857142858
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.38392857142857145,
+                  0.11904761904761904,
+                  0.39285714285714285,
+                  0.19047619047619047
+                ],
+                "changedGridCells": 6,
+                "meanOriginalRgbDifference": 30.25
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.625,
+                  0.10714285714285714,
+                  0.6339285714285714,
+                  0.17857142857142858
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.6428571428571429,
+                  0.11904761904761904,
+                  0.6517857142857143,
+                  0.19047619047619047
+                ],
+                "changedGridCells": 6,
+                "meanOriginalRgbDifference": 24.83950617283951
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.7857142857142857,
+                  0.3333333333333333,
+                  0.8214285714285714,
+                  0.36904761904761907
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.8035714285714286,
+                  0.34523809523809523,
+                  0.8392857142857143,
+                  0.38095238095238093
+                ],
+                "changedGridCells": 6,
+                "meanOriginalRgbDifference": 36.81944444444445
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.41964285714285715,
+                  0.39285714285714285,
+                  0.42857142857142855,
+                  0.4642857142857143
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.4375,
+                  0.40476190476190477,
+                  0.44642857142857145,
+                  0.47619047619047616
+                ],
+                "changedGridCells": 6,
+                "meanOriginalRgbDifference": 19.333333333333332
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.29464285714285715,
+                  0.6428571428571429,
+                  0.3125,
+                  0.6785714285714286
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.3125,
+                  0.6547619047619048,
+                  0.33035714285714285,
+                  0.6904761904761905
+                ],
+                "changedGridCells": 6,
+                "meanOriginalRgbDifference": 48.11728395061729
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.05357142857142857,
+                  0.7023809523809523,
+                  0.0625,
+                  0.7738095238095238
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.07142857142857142,
+                  0.7142857142857143,
+                  0.08035714285714286,
+                  0.7857142857142857
+                ],
+                "changedGridCells": 6,
+                "meanOriginalRgbDifference": 32.55555555555555
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.29464285714285715,
+                  0.7023809523809523,
+                  0.30357142857142855,
+                  0.7738095238095238
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.3125,
+                  0.7142857142857143,
+                  0.32142857142857145,
+                  0.7857142857142857
+                ],
+                "changedGridCells": 6,
+                "meanOriginalRgbDifference": 27.888888888888896
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.6071428571428571,
+                  0.7023809523809523,
+                  0.6160714285714286,
+                  0.7738095238095238
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.625,
+                  0.7142857142857143,
+                  0.6339285714285714,
+                  0.7857142857142857
+                ],
+                "changedGridCells": 6,
+                "meanOriginalRgbDifference": 21.777777777777782
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.625,
+                  0.7023809523809523,
+                  0.6339285714285714,
+                  0.7738095238095238
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.6428571428571429,
+                  0.7142857142857143,
+                  0.6517857142857143,
+                  0.7857142857142857
+                ],
+                "changedGridCells": 6,
+                "meanOriginalRgbDifference": 21.777777777777782
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.044642857142857144,
+                  0.03571428571428571,
+                  0.07142857142857142,
+                  0.07142857142857142
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.0625,
+                  0.047619047619047616,
+                  0.08928571428571429,
+                  0.08333333333333333
+                ],
+                "changedGridCells": 5,
+                "meanOriginalRgbDifference": 24.57037037037037
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.5535714285714286,
+                  0.10714285714285714,
+                  0.5625,
+                  0.16666666666666666
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.5714285714285714,
+                  0.11904761904761904,
+                  0.5803571428571429,
+                  0.17857142857142858
+                ],
+                "changedGridCells": 5,
+                "meanOriginalRgbDifference": 32.85925925925926
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.6071428571428571,
+                  0.10714285714285714,
+                  0.6160714285714286,
+                  0.16666666666666666
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.625,
+                  0.11904761904761904,
+                  0.6339285714285714,
+                  0.17857142857142858
+                ],
+                "changedGridCells": 5,
+                "meanOriginalRgbDifference": 25.55555555555556
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.6785714285714286,
+                  0.11904761904761904,
+                  0.6875,
+                  0.17857142857142858
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.6964285714285714,
+                  0.13095238095238096,
+                  0.7053571428571429,
+                  0.19047619047619047
+                ],
+                "changedGridCells": 5,
+                "meanOriginalRgbDifference": 32.2962962962963
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.05357142857142857,
+                  0.40476190476190477,
+                  0.0625,
+                  0.4642857142857143
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.07142857142857142,
+                  0.4166666666666667,
+                  0.08035714285714286,
+                  0.47619047619047616
+                ],
+                "changedGridCells": 5,
+                "meanOriginalRgbDifference": 21.555555555555554
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.6071428571428571,
+                  0.40476190476190477,
+                  0.6160714285714286,
+                  0.4642857142857143
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.625,
+                  0.4166666666666667,
+                  0.6339285714285714,
+                  0.47619047619047616
+                ],
+                "changedGridCells": 5,
+                "meanOriginalRgbDifference": 19.888888888888896
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.625,
+                  0.40476190476190477,
+                  0.6339285714285714,
+                  0.4642857142857143
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.6428571428571429,
+                  0.4166666666666667,
+                  0.6517857142857143,
+                  0.47619047619047616
+                ],
+                "changedGridCells": 5,
+                "meanOriginalRgbDifference": 19.888888888888896
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.03571428571428571,
+                  0.6428571428571429,
+                  0.05357142857142857,
+                  0.6785714285714286
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.05357142857142857,
+                  0.6547619047619048,
+                  0.07142857142857142,
+                  0.6904761904761905
+                ],
+                "changedGridCells": 5,
+                "meanOriginalRgbDifference": 54.21851851851851
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.0625,
+                  0.6547619047619048,
+                  0.08928571428571429,
+                  0.6785714285714286
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.08035714285714286,
+                  0.6666666666666666,
+                  0.10714285714285714,
+                  0.6904761904761905
+                ],
+                "changedGridCells": 5,
+                "meanOriginalRgbDifference": 33.888888888888886
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.36607142857142855,
+                  0.7142857142857143,
+                  0.375,
+                  0.7738095238095238
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.38392857142857145,
+                  0.7261904761904762,
+                  0.39285714285714285,
+                  0.7857142857142857
+                ],
+                "changedGridCells": 5,
+                "meanOriginalRgbDifference": 27.888888888888875
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.5535714285714286,
+                  0.7142857142857143,
+                  0.5625,
+                  0.7738095238095238
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.5714285714285714,
+                  0.7261904761904762,
+                  0.5803571428571429,
+                  0.7857142857142857
+                ],
+                "changedGridCells": 5,
+                "meanOriginalRgbDifference": 29
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.5535714285714286,
+                  0.03571428571428571,
+                  0.5714285714285714,
+                  0.05952380952380952
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.5714285714285714,
+                  0.047619047619047616,
+                  0.5892857142857143,
+                  0.07142857142857142
+                ],
+                "changedGridCells": 4,
+                "meanOriginalRgbDifference": 37.38888888888889
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.8660714285714286,
+                  0.11904761904761904,
+                  0.875,
+                  0.16666666666666666
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.8839285714285714,
+                  0.13095238095238096,
+                  0.8928571428571429,
+                  0.17857142857142858
+                ],
+                "changedGridCells": 4,
+                "meanOriginalRgbDifference": 29.55555555555556
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.05357142857142857,
+                  0.13095238095238096,
+                  0.0625,
+                  0.17857142857142858
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.07142857142857142,
+                  0.14285714285714285,
+                  0.08035714285714286,
+                  0.19047619047619047
+                ],
+                "changedGridCells": 4,
+                "meanOriginalRgbDifference": 30.56944444444444
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.8035714285714286,
+                  0.13095238095238096,
+                  0.8125,
+                  0.17857142857142858
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.8214285714285714,
+                  0.14285714285714285,
+                  0.8303571428571429,
+                  0.19047619047619047
+                ],
+                "changedGridCells": 4,
+                "meanOriginalRgbDifference": 27.703703703703706
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.03571428571428571,
+                  0.3333333333333333,
+                  0.0625,
+                  0.36904761904761907
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.05357142857142857,
+                  0.34523809523809523,
+                  0.08035714285714286,
+                  0.38095238095238093
+                ],
+                "changedGridCells": 4,
+                "meanOriginalRgbDifference": 32.06018518518518
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.8660714285714286,
+                  0.4166666666666667,
+                  0.875,
+                  0.4642857142857143
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.8839285714285714,
+                  0.42857142857142855,
+                  0.8928571428571429,
+                  0.47619047619047616
+                ],
+                "changedGridCells": 4,
+                "meanOriginalRgbDifference": 19.56481481481481
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.6785714285714286,
+                  0.42857142857142855,
+                  0.6875,
+                  0.47619047619047616
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.6964285714285714,
+                  0.44047619047619047,
+                  0.7053571428571429,
+                  0.4880952380952381
+                ],
+                "changedGridCells": 4,
+                "meanOriginalRgbDifference": 24.22222222222222
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.6785714285714286,
+                  0.7261904761904762,
+                  0.6875,
+                  0.7738095238095238
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.6964285714285714,
+                  0.7380952380952381,
+                  0.7053571428571429,
+                  0.7857142857142857
+                ],
+                "changedGridCells": 4,
+                "meanOriginalRgbDifference": 29
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.8660714285714286,
+                  0.7261904761904762,
+                  0.875,
+                  0.7738095238095238
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.8839285714285714,
+                  0.7380952380952381,
+                  0.8928571428571429,
+                  0.7857142857142857
+                ],
+                "changedGridCells": 4,
+                "meanOriginalRgbDifference": 39.00000000000002
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.9196428571428571,
+                  0.7261904761904762,
+                  0.9285714285714286,
+                  0.7738095238095238
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.9375,
+                  0.7380952380952381,
+                  0.9464285714285714,
+                  0.7857142857142857
+                ],
+                "changedGridCells": 4,
+                "meanOriginalRgbDifference": 19.50000000000001
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.9375,
+                  0.7261904761904762,
+                  0.9464285714285714,
+                  0.7738095238095238
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.9553571428571429,
+                  0.7380952380952381,
+                  0.9642857142857143,
+                  0.7857142857142857
+                ],
+                "changedGridCells": 4,
+                "meanOriginalRgbDifference": 38.99999999999999
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.29464285714285715,
+                  0.13095238095238096,
+                  0.30357142857142855,
+                  0.16666666666666666
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.3125,
+                  0.14285714285714285,
+                  0.32142857142857145,
+                  0.17857142857142858
+                ],
+                "changedGridCells": 3,
+                "meanOriginalRgbDifference": 31.160493827160494
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.9375,
+                  0.14285714285714285,
+                  0.9464285714285714,
+                  0.17857142857142858
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.9553571428571429,
+                  0.15476190476190477,
+                  0.9642857142857143,
+                  0.19047619047619047
+                ],
+                "changedGridCells": 3,
+                "meanOriginalRgbDifference": 26.271604938271608
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.8035714285714286,
+                  0.42857142857142855,
+                  0.8125,
+                  0.4642857142857143
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.8214285714285714,
+                  0.44047619047619047,
+                  0.8303571428571429,
+                  0.47619047619047616
+                ],
+                "changedGridCells": 3,
+                "meanOriginalRgbDifference": 18.777777777777782
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.9375,
+                  0.42857142857142855,
+                  0.9464285714285714,
+                  0.4642857142857143
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.9553571428571429,
+                  0.44047619047619047,
+                  0.9642857142857143,
+                  0.47619047619047616
+                ],
+                "changedGridCells": 3,
+                "meanOriginalRgbDifference": 18.777777777777782
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.5535714285714286,
+                  0.44047619047619047,
+                  0.5625,
+                  0.47619047619047616
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.5714285714285714,
+                  0.4523809523809524,
+                  0.5803571428571429,
+                  0.4880952380952381
+                ],
+                "changedGridCells": 3,
+                "meanOriginalRgbDifference": 24.962962962962962
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.32142857142857145,
+                  0.6547619047619048,
+                  0.3392857142857143,
+                  0.6785714285714286
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.3392857142857143,
+                  0.6666666666666666,
+                  0.35714285714285715,
+                  0.6904761904761905
+                ],
+                "changedGridCells": 3,
+                "meanOriginalRgbDifference": 43.48765432098765
+              },
+              {
+                "beforeAlignedBounds": [
+                  0.8303571428571429,
+                  0.6547619047619048,
+                  0.8571428571428571,
+                  0.6785714285714286
+                ],
+                "relationshipExistsEstablished": false,
+                "afterAlignedBounds": [
+                  0.8482142857142857,
+                  0.6666666666666666,
+                  0.875,
+                  0.6904761904761905
+                ],
+                "changedGridCells": 3,
+                "meanOriginalRgbDifference": 34.34567901234568
+              }
+            ],
+            "changedGridCells": 882,
+            "medianOriginalRgbDifference": 0,
+            "distinctiveMatchedPatchCount": 106,
+            "secondRasterSha256": "460788aab98875bf82843805dc04b6e3f951e51eec33403c88fccfcc991b4487",
+            "uncomparedBorderGridCells": 278,
+            "globalUniformColorChangeCandidate": false,
+            "firstOrdinal": 0,
+            "normalizedGridExtent": [
+              112,
+              84
+            ],
+            "ambiguousMatchedPatchCount": 19,
+            "firstRasterSha256": "6288ff7c4d9cf7761f59e661ae10ba3083d8b73116b19256aa05d3b2dc5b1389",
+            "globalRasterTranslationGrid": [
+              2,
+              1
+            ],
+            "physicalObjectIdentityEstablished": false,
+            "alignmentConditionalOnObservedRasterTexture": true,
+            "changeThreshold": 18,
+            "translationSupportPatches": 101
+          }
+        ],
+        "sourceFrameCount": 2,
+        "externalEffectsAuthorized": false,
+        "answer": "I compared 2 original preview frames in their supplied order.\n\u2022 Frames 1 \u2192 2: 882 of 9130 comparable raster cells changed above the measured threshold; 54 localized change regions. A consistent image translation was supported by 101 distinctive patches; 1 remaining localized motion candidates. These are source-pixel observations and candidate visual motion, not proof of camera motion, physical identity or real-world events.",
+        "patchComparisonGrant": 600000,
+        "sampledPreviewExtent": [
+          320,
+          240
+        ],
+        "externalModel": false,
+        "state": "compared",
+        "actualPatchComparisonWork": 65782,
+        "allFramePairsCompared": true
+      },
+      "sameConsentSession": true,
+      "revokedComparisonRejected": true,
+      "closedLeaseRejected": true
+    }
+  },
+  "physicalAndroidExecuted": false,
+  "generalVideoUnderstandingQualified": false,
+  "externalModel": false
+}

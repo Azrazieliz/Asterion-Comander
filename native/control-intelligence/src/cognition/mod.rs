@@ -26,6 +26,7 @@ mod vision_relation_grounding;
 mod vision_table;
 mod vision_ocr_lexical;
 mod vision_active_perception;
+mod vision_temporal;
 mod vision_raw_encoder;
 pub mod vision_metric;
 pub mod context_reference;
@@ -69,6 +70,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.vision.supervised_rank"{return vision_metric::supervised_rank_query(request,cancel);}
     if op=="cognition.vision.supervised_scene_hypotheses"{return vision::supervised_scene_query(request,cancel);}
     if op=="cognition.vision.metric_rank"{return vision_metric::rank_query(request,cancel);}
+    if op=="cognition.vision.temporal.compare"{return vision_temporal::query(request,cancel);}
     if op=="cognition.vision.active_perception"{return vision_active_perception::query(request,cancel);}
     if op=="cognition.vision.ocr.lexical_candidates"{return vision_ocr_lexical::execute(request,cancel);}
     if op=="cognition.vision.table.reconstruct"{return vision_table::execute(request,cancel);}

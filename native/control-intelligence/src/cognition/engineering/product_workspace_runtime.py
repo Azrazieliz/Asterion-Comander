@@ -61,10 +61,18 @@ class Workspace:
         state=self.state();expected=solve(state['input'])
         return {'programDigest':CONTRACT['programDigest'],'workspaceSchemaDigest':CONTRACT['workspaceSchemaDigest'],'revision':state['revision'],'fusedMatchesStoredResult':canonical(expected)==canonical(state['result'])}
     @staticmethod
-    def key(value,kind):
-        if kind=='string' and type(value) is str and value and len(value)<=512:return value
+    def key(value,kind,whole_fact=False):
+        if kind=='string' and type(value) is str and (whole_fact or value) and len(value)<=512:return value
         if kind=='integer' and type(value) is int and -(2**63)<=value<2**63:return value
+        if kind=='boolean' and type(value) is bool:return value
         raise ValueError('invalid original collection record identity')
+    def identity_key(self,value,spec):
+        if spec['identityKind']!='tuple':return self.key(value,spec['identityKind'],spec.get('wholeFactIdentity',False))
+        if type(value) is not list or len(value)!=len(spec['identityKinds']):raise ValueError('invalid original compound fact identity')
+        return tuple(self.key(v,k,True)for v,k in zip(value,spec['identityKinds']))
+    def record_key(self,row,spec):
+        if spec['identityKind']!='tuple':return self.identity_key(row[spec['identityField']],spec)
+        return self.identity_key([row[f]for f in spec['identityFields']],spec)
     def exact_fields(self,value,shape):
         if value is None:return
         if shape['kind']=='record':
@@ -81,25 +89,25 @@ class Workspace:
             if spec is None or operation not in ('put','remove','order'):raise ValueError('unknown collection or edit operation')
             if operation=='order':
                 if set(edit)!={'operation','collection','identities'} or name in ordering or type(edit['identities']) is not list:raise ValueError('one explicit collection ordering required')
-                ordering[name]=[self.key(v,spec['identityKind'])for v in edit['identities']];continue
+                ordering[name]=[self.identity_key(v,spec)for v in edit['identities']];continue
             expected={'operation','collection','identity','record'} if operation=='put' else {'operation','collection','identity'}
             if set(edit)!=expected:raise ValueError('unexpected record-edit fields')
-            key=self.key(edit['identity'],spec['identityKind']);field=spec['identityField']
+            key=self.identity_key(edit['identity'],spec)
             if (name,key)in seen:raise ValueError('one operation per record identity in each revision')
             seen.add((name,key));rows=logical[name]
-            matches=[i for i,row in enumerate(rows)if self.key(row[field],spec['identityKind'])==key]
+            matches=[i for i,row in enumerate(rows)if self.record_key(row,spec)==key]
             if len(matches)>1:raise ValueError('existing duplicate original identity')
             if operation=='remove':
                 if not matches:raise ValueError('record to remove does not exist')
                 rows.pop(matches[0])
             else:
                 record=edit['record'];self.check(record,spec['recordShape'],f'workspace.{name}');self.exact_fields(record,spec['recordShape'])
-                if self.key(record[field],spec['identityKind'])!=key:raise ValueError('record identity differs from explicit edit identity')
+                if self.record_key(record,spec)!=key:raise ValueError('record identity differs from explicit edit identity')
                 if matches:rows[matches[0]]=record
                 else:rows.append(record)
         for name,ids in ordering.items():
-            spec=self.collections[name];field=spec['identityField'];rows=logical[name]
-            keyed={self.key(row[field],spec['identityKind']):row for row in rows}
+            spec=self.collections[name];rows=logical[name]
+            keyed={self.record_key(row,spec):row for row in rows}
             if len(keyed)!=len(rows) or len(ids)!=len(set(ids)) or set(ids)!=set(keyed):raise ValueError('collection ordering must name each original record exactly once')
             logical[name]=[keyed[i]for i in ids]
         self.check(data,self.shape)

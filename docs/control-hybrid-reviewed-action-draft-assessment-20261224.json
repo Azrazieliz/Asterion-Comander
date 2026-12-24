@@ -1,0 +1,1146 @@
+{
+  "originalOwnerObjective": "Observe paired computer resource health then prepare a reviewed action draft for telemetry notebook add-note with payload {\"body\": \"Actual device health observation\", \"availableBytes\": {\"$observed\": {\"node\": \"observe\", \"path\": \"/memory/availableBytes\"}}}",
+  "userSuppliedGraph": false,
+  "actualDerivedPlan": {
+    "goalDecomposition": "actual evidence acquisition plus signer-bound review-only action draft from original payload template",
+    "graphLinkCount": 0,
+    "graphNodeCount": 2,
+    "noValuesInvented": true,
+    "originalObjective": "Observe paired computer resource health then prepare a reviewed action draft for telemetry notebook add-note with payload {\"body\": \"Actual device health observation\", \"availableBytes\": {\"$observed\": {\"node\": \"observe\", \"path\": \"/memory/availableBytes\"}}}",
+    "ownerPayloadApprovalRequired": true,
+    "selectionWitnesses": [
+      {
+        "access": "local-read",
+        "action": null,
+        "authorityRequired": "existing-host-authorization",
+        "authorityRevision": null,
+        "capability": "device.health",
+        "catalogSpecificity": {
+          "distinctOriginalCatalogTerms": [
+            "computer",
+            "health",
+            "observe",
+            "paired",
+            "resource"
+          ],
+          "score": 0.9295341338931742
+        },
+        "evidence": [
+          {
+            "clause": 1,
+            "directiveMorphology": false,
+            "evidence": [
+              {
+                "basis": "exact-original-form",
+                "contextualConceptEvidence": {
+                  "commonConcepts": [
+                    "n.PERSON"
+                  ],
+                  "descriptorDecisionMargin": 1398,
+                  "objectiveDecisionMargin": 2132
+                },
+                "descriptorTerm": "Observe",
+                "objectiveSpan": [
+                  0,
+                  7
+                ],
+                "role": "predicate",
+                "score": 1.0
+              },
+              {
+                "basis": "exact-original-form",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "parataxis",
+                "descriptorTerm": "paired",
+                "objectiveRole": "parataxis",
+                "objectiveSpan": [
+                  8,
+                  14
+                ],
+                "score": 1.0
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "parataxis",
+                "descriptorTerm": "device",
+                "objectiveRole": "parataxis",
+                "objectiveSpan": [
+                  15,
+                  23
+                ],
+                "score": 0.11730874112746414
+              },
+              {
+                "basis": "exact-original-form",
+                "contextualConceptEvidence": {
+                  "commonConcepts": [
+                    "n.COGNITION"
+                  ],
+                  "descriptorDecisionMargin": 2310,
+                  "objectiveDecisionMargin": 1375
+                },
+                "descriptorRole": "parataxis",
+                "descriptorTerm": "resource",
+                "objectiveRole": "parataxis",
+                "objectiveSpan": [
+                  24,
+                  32
+                ],
+                "score": 1.0
+              },
+              {
+                "basis": "exact-original-form",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "parataxis",
+                "descriptorTerm": "health",
+                "objectiveRole": "parataxis",
+                "objectiveSpan": [
+                  33,
+                  39
+                ],
+                "score": 1.0
+              }
+            ],
+            "matchScore": 0.7436587089091918,
+            "negativeDirectiveConstraint": false,
+            "parent": 0,
+            "predicate": "Observe",
+            "predicateConceptHypothesis": {
+              "alternative": "v.stative",
+              "decisionMargin": 2132,
+              "labels": [
+                "n.PERSON"
+              ]
+            },
+            "primary": true,
+            "relation": "root",
+            "semanticScopeHypothesis": {
+              "construction": [],
+              "sourceRelations": []
+            },
+            "sentence": 0,
+            "sourceSpans": [
+              [
+                0,
+                7
+              ],
+              [
+                8,
+                14
+              ],
+              [
+                15,
+                23
+              ],
+              [
+                24,
+                32
+              ],
+              [
+                33,
+                39
+              ]
+            ]
+          },
+          {
+            "clause": 5,
+            "directiveMorphology": false,
+            "evidence": [
+              {
+                "basis": "exact-original-form",
+                "contextualConceptEvidence": null,
+                "descriptorTerm": "health",
+                "objectiveSpan": [
+                  33,
+                  39
+                ],
+                "role": "predicate",
+                "score": 1.0
+              },
+              {
+                "basis": "exact-original-form",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "amod",
+                "descriptorTerm": "paired",
+                "objectiveRole": "amod",
+                "objectiveSpan": [
+                  8,
+                  14
+                ],
+                "score": 1.0
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "compound",
+                "descriptorTerm": "device",
+                "objectiveRole": "compound",
+                "objectiveSpan": [
+                  15,
+                  23
+                ],
+                "score": 0.11730874112746414
+              },
+              {
+                "basis": "exact-original-form",
+                "contextualConceptEvidence": {
+                  "commonConcepts": [
+                    "n.COGNITION"
+                  ],
+                  "descriptorDecisionMargin": 2310,
+                  "objectiveDecisionMargin": 1375
+                },
+                "descriptorRole": "compound",
+                "descriptorTerm": "resource",
+                "objectiveRole": "compound",
+                "objectiveSpan": [
+                  24,
+                  32
+                ],
+                "score": 1.0
+              }
+            ],
+            "matchScore": 0.7282116118789225,
+            "negativeDirectiveConstraint": false,
+            "parent": 1,
+            "predicate": "health",
+            "predicateConceptHypothesis": null,
+            "primary": false,
+            "relation": "parataxis",
+            "semanticScopeHypothesis": {
+              "construction": [],
+              "sourceRelations": []
+            },
+            "sentence": 0,
+            "sourceSpans": [
+              [
+                8,
+                14
+              ],
+              [
+                15,
+                23
+              ],
+              [
+                24,
+                32
+              ],
+              [
+                33,
+                39
+              ]
+            ]
+          }
+        ],
+        "externalEffectsAuthorized": false,
+        "inputs": {},
+        "missingInputs": [],
+        "partner": null,
+        "provider": "paired-windows-worker",
+        "readyForOwnerReview": true,
+        "revision": "0c728e168c83ab962bbc22a9d8fe608962dfcd5b20a8c1c60bcec033b3517ada",
+        "score": 2.599637557289486,
+        "semanticScore": 0.7405692895031379,
+        "title": "Observe paired device resource health"
+      },
+      {
+        "access": "reviewed-action",
+        "action": "add-note",
+        "authorityRequired": "existing-host-authorization",
+        "authorityRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "capability": "partner:org.fixture.telemetry:add-note",
+        "catalogSpecificity": {
+          "distinctOriginalCatalogTerms": [
+            "add",
+            "note",
+            "notebook",
+            "payload",
+            "telemetry"
+          ],
+          "score": 0.3402874616798217
+        },
+        "evidence": [
+          {
+            "clause": 3,
+            "directiveMorphology": false,
+            "evidence": [
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorTerm": "required",
+                "objectiveSpan": [
+                  19,
+                  22
+                ],
+                "role": "predicate",
+                "score": 0.2982320229812187
+              }
+            ],
+            "matchScore": 0.17297457332910685,
+            "negativeDirectiveConstraint": false,
+            "parent": 1,
+            "predicate": "add",
+            "predicateConceptHypothesis": {
+              "alternative": "v.change",
+              "decisionMargin": 1260,
+              "labels": [
+                "v.stative"
+              ]
+            },
+            "primary": false,
+            "relation": "acl",
+            "semanticScopeHypothesis": {
+              "construction": [],
+              "sourceRelations": []
+            },
+            "sentence": 0,
+            "sourceSpans": [
+              [
+                10,
+                18
+              ],
+              [
+                19,
+                22
+              ]
+            ]
+          },
+          {
+            "clause": 5,
+            "directiveMorphology": false,
+            "evidence": [
+              {
+                "basis": "exact-original-form",
+                "contextualConceptEvidence": null,
+                "descriptorTerm": "note",
+                "objectiveSpan": [
+                  23,
+                  27
+                ],
+                "role": "predicate",
+                "score": 1.0
+              },
+              {
+                "basis": "exact-original-form",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "nmod",
+                "descriptorTerm": "Telemetry",
+                "objectiveRole": "compound",
+                "objectiveSpan": [
+                  0,
+                  9
+                ],
+                "score": 0.87
+              },
+              {
+                "basis": "exact-original-form",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "compound",
+                "descriptorTerm": "add",
+                "objectiveRole": "compound",
+                "objectiveSpan": [
+                  19,
+                  22
+                ],
+                "score": 1.0
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "nmod",
+                "descriptorTerm": "Telemetry",
+                "objectiveRole": "nmod",
+                "objectiveSpan": [
+                  33,
+                  40
+                ],
+                "score": 0.5302079484033674
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "nmod",
+                "descriptorTerm": "Telemetry",
+                "objectiveRole": "nmod",
+                "objectiveSpan": [
+                  43,
+                  47
+                ],
+                "score": 0.24995963407007568
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "appos",
+                "descriptorTerm": "notebook",
+                "objectiveRole": "appos",
+                "objectiveSpan": [
+                  51,
+                  57
+                ],
+                "score": 0.16752406714502008
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "appos",
+                "descriptorTerm": "telemetry",
+                "objectiveRole": "appos",
+                "objectiveSpan": [
+                  58,
+                  64
+                ],
+                "score": 0.15793792287518593
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "appos",
+                "descriptorTerm": "telemetry",
+                "objectiveRole": "appos",
+                "objectiveSpan": [
+                  65,
+                  71
+                ],
+                "score": 0.18469726207113418
+              },
+              {
+                "basis": "subword-similarity",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "compound",
+                "descriptorTerm": "action",
+                "objectiveRole": "appos",
+                "objectiveSpan": [
+                  72,
+                  83
+                ],
+                "score": 0.14541428571428572
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "appos",
+                "descriptorTerm": "telemetry",
+                "objectiveRole": "appos",
+                "objectiveSpan": [
+                  87,
+                  101
+                ],
+                "score": 0.5435850804224504
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "appos",
+                "descriptorTerm": "module",
+                "objectiveRole": "appos",
+                "objectiveSpan": [
+                  104,
+                  105
+                ],
+                "score": 0.053297902967412165
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "appos",
+                "descriptorTerm": "reviewed",
+                "objectiveRole": "appos",
+                "objectiveSpan": [
+                  107,
+                  115
+                ],
+                "score": 0.13793397690237327
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "appos",
+                "descriptorTerm": "module",
+                "objectiveRole": "appos",
+                "objectiveSpan": [
+                  118,
+                  119
+                ],
+                "score": 0.053297902967412165
+              },
+              {
+                "basis": "subword-similarity",
+                "contextualConceptEvidence": {
+                  "commonConcepts": [
+                    "n.COMMUNICATION"
+                  ],
+                  "descriptorDecisionMargin": 199,
+                  "objectiveDecisionMargin": 298
+                },
+                "descriptorRole": "appos",
+                "descriptorTerm": "note",
+                "objectiveRole": "appos",
+                "objectiveSpan": [
+                  120,
+                  124
+                ],
+                "score": 0.17179968000000004
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "appos",
+                "descriptorTerm": "note",
+                "objectiveRole": "appos",
+                "objectiveSpan": [
+                  128,
+                  135
+                ],
+                "score": 0.14209590769397518
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "appos",
+                "descriptorTerm": "telemetry",
+                "objectiveRole": "appos",
+                "objectiveSpan": [
+                  139,
+                  143
+                ],
+                "score": 0.12716902314640055
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "appos",
+                "descriptorTerm": "reviewed",
+                "objectiveRole": "appos",
+                "objectiveSpan": [
+                  148,
+                  154
+                ],
+                "score": 0.14057543378256132
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "appos",
+                "descriptorTerm": "telemetry",
+                "objectiveRole": "appos",
+                "objectiveSpan": [
+                  155,
+                  169
+                ],
+                "score": 0.5435850804224504
+              }
+            ],
+            "matchScore": 0.6444710019295683,
+            "negativeDirectiveConstraint": false,
+            "parent": 0,
+            "predicate": "note",
+            "predicateConceptHypothesis": null,
+            "primary": true,
+            "relation": "root",
+            "semanticScopeHypothesis": {
+              "construction": [],
+              "sourceRelations": [
+                {
+                  "coding": {
+                    "alternative": "p.Ancillary",
+                    "decisionMargin": 388,
+                    "labels": [
+                      "p.Characteristic"
+                    ]
+                  },
+                  "dependencyWitness": "case",
+                  "governorCandidate": 5,
+                  "marker": 6,
+                  "objectCandidate": 7,
+                  "originalSpan": [
+                    28,
+                    32
+                  ],
+                  "scene": {
+                    "alternative": "p.Manner",
+                    "decisionMargin": 441,
+                    "labels": [
+                      "p.Characteristic"
+                    ]
+                  },
+                  "semanticRelationshipEstablished": false
+                }
+              ]
+            },
+            "sentence": 0,
+            "sourceSpans": [
+              [
+                0,
+                9
+              ],
+              [
+                10,
+                18
+              ],
+              [
+                19,
+                22
+              ],
+              [
+                22,
+                23
+              ],
+              [
+                23,
+                27
+              ],
+              [
+                28,
+                32
+              ],
+              [
+                33,
+                40
+              ],
+              [
+                41,
+                42
+              ],
+              [
+                42,
+                43
+              ],
+              [
+                43,
+                47
+              ],
+              [
+                47,
+                48
+              ],
+              [
+                48,
+                49
+              ],
+              [
+                50,
+                51
+              ],
+              [
+                51,
+                57
+              ],
+              [
+                58,
+                64
+              ],
+              [
+                65,
+                71
+              ],
+              [
+                72,
+                83
+              ],
+              [
+                83,
+                84
+              ],
+              [
+                84,
+                85
+              ],
+              [
+                86,
+                87
+              ],
+              [
+                87,
+                101
+              ],
+              [
+                101,
+                102
+              ],
+              [
+                102,
+                103
+              ],
+              [
+                104,
+                105
+              ],
+              [
+                105,
+                106
+              ],
+              [
+                106,
+                107
+              ],
+              [
+                107,
+                115
+              ],
+              [
+                115,
+                116
+              ],
+              [
+                116,
+                117
+              ],
+              [
+                118,
+                119
+              ],
+              [
+                119,
+                120
+              ],
+              [
+                120,
+                124
+              ],
+              [
+                124,
+                125
+              ],
+              [
+                125,
+                126
+              ],
+              [
+                127,
+                128
+              ],
+              [
+                128,
+                135
+              ],
+              [
+                135,
+                136
+              ],
+              [
+                136,
+                137
+              ],
+              [
+                138,
+                139
+              ],
+              [
+                139,
+                143
+              ],
+              [
+                143,
+                144
+              ],
+              [
+                144,
+                145
+              ],
+              [
+                146,
+                147
+              ],
+              [
+                147,
+                148
+              ],
+              [
+                148,
+                154
+              ],
+              [
+                154,
+                155
+              ],
+              [
+                155,
+                169
+              ],
+              [
+                169,
+                170
+              ],
+              [
+                170,
+                171
+              ],
+              [
+                171,
+                172
+              ],
+              [
+                172,
+                173
+              ]
+            ]
+          },
+          {
+            "clause": 10,
+            "directiveMorphology": false,
+            "evidence": [
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorTerm": "Telemetry",
+                "objectiveSpan": [
+                  43,
+                  47
+                ],
+                "role": "predicate",
+                "score": 0.24995963407007568
+              }
+            ],
+            "matchScore": 0.1449765877606439,
+            "negativeDirectiveConstraint": false,
+            "parent": 7,
+            "predicate": "body",
+            "predicateConceptHypothesis": {
+              "alternative": "n.TIME",
+              "decisionMargin": 536,
+              "labels": [
+                "n.PERSON"
+              ]
+            },
+            "primary": false,
+            "relation": "parataxis",
+            "semanticScopeHypothesis": {
+              "construction": [],
+              "sourceRelations": []
+            },
+            "sentence": 0,
+            "sourceSpans": [
+              [
+                41,
+                42
+              ],
+              [
+                42,
+                43
+              ],
+              [
+                43,
+                47
+              ],
+              [
+                47,
+                48
+              ]
+            ]
+          },
+          {
+            "clause": 27,
+            "directiveMorphology": false,
+            "evidence": [
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": {
+                  "commonConcepts": [
+                    "v.cognition"
+                  ],
+                  "descriptorDecisionMargin": 1294,
+                  "objectiveDecisionMargin": 552
+                },
+                "descriptorTerm": "required",
+                "objectiveSpan": [
+                  107,
+                  115
+                ],
+                "role": "predicate",
+                "score": 0.20331491177222516
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorRole": "nsubj:pass",
+                "descriptorTerm": "payload",
+                "objectiveRole": "nsubj:pass",
+                "objectiveSpan": [
+                  87,
+                  101
+                ],
+                "score": 0.5086026557793345
+              }
+            ],
+            "matchScore": 0.31373467130293436,
+            "negativeDirectiveConstraint": false,
+            "parent": 17,
+            "predicate": "observed",
+            "predicateConceptHypothesis": {
+              "alternative": "v.communication",
+              "decisionMargin": 552,
+              "labels": [
+                "v.cognition"
+              ]
+            },
+            "primary": false,
+            "relation": "parataxis",
+            "semanticScopeHypothesis": {
+              "construction": [],
+              "sourceRelations": []
+            },
+            "sentence": 0,
+            "sourceSpans": [
+              [
+                84,
+                85
+              ],
+              [
+                86,
+                87
+              ],
+              [
+                87,
+                101
+              ],
+              [
+                101,
+                102
+              ],
+              [
+                102,
+                103
+              ],
+              [
+                104,
+                105
+              ],
+              [
+                105,
+                106
+              ],
+              [
+                106,
+                107
+              ],
+              [
+                107,
+                115
+              ],
+              [
+                115,
+                116
+              ]
+            ]
+          },
+          {
+            "clause": 36,
+            "directiveMorphology": false,
+            "evidence": [
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorTerm": "existing",
+                "objectiveSpan": [
+                  128,
+                  135
+                ],
+                "role": "predicate",
+                "score": 0.17466075904677378
+              },
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": {
+                  "commonConcepts": [
+                    "n.COMMUNICATION"
+                  ],
+                  "descriptorDecisionMargin": 4498,
+                  "objectiveDecisionMargin": 298
+                },
+                "descriptorRole": "obj",
+                "descriptorTerm": "review",
+                "objectiveRole": "compound",
+                "objectiveSpan": [
+                  120,
+                  124
+                ],
+                "score": 0.10753567617818598
+              }
+            ],
+            "matchScore": 0.1125944862458383,
+            "negativeDirectiveConstraint": false,
+            "parent": 17,
+            "predicate": "observe",
+            "predicateConceptHypothesis": null,
+            "primary": false,
+            "relation": "parataxis",
+            "semanticScopeHypothesis": {
+              "construction": [],
+              "sourceRelations": []
+            },
+            "sentence": 0,
+            "sourceSpans": [
+              [
+                116,
+                117
+              ],
+              [
+                118,
+                119
+              ],
+              [
+                119,
+                120
+              ],
+              [
+                120,
+                124
+              ],
+              [
+                124,
+                125
+              ],
+              [
+                125,
+                126
+              ],
+              [
+                127,
+                128
+              ],
+              [
+                128,
+                135
+              ],
+              [
+                135,
+                136
+              ]
+            ]
+          },
+          {
+            "clause": 40,
+            "directiveMorphology": false,
+            "evidence": [
+              {
+                "basis": "learned-original-context",
+                "contextualConceptEvidence": null,
+                "descriptorTerm": "Telemetry",
+                "objectiveSpan": [
+                  139,
+                  143
+                ],
+                "role": "predicate",
+                "score": 0.12716902314640055
+              }
+            ],
+            "matchScore": 0.07375803342491231,
+            "negativeDirectiveConstraint": false,
+            "parent": 17,
+            "predicate": "path",
+            "predicateConceptHypothesis": {
+              "alternative": "n.COMMUNICATION",
+              "decisionMargin": 1844,
+              "labels": [
+                "n.PERSON"
+              ]
+            },
+            "primary": false,
+            "relation": "parataxis",
+            "semanticScopeHypothesis": {
+              "construction": [],
+              "sourceRelations": []
+            },
+            "sentence": 0,
+            "sourceSpans": [
+              [
+                136,
+                137
+              ],
+              [
+                138,
+                139
+              ],
+              [
+                139,
+                143
+              ],
+              [
+                143,
+                144
+              ]
+            ]
+          }
+        ],
+        "externalEffectsAuthorized": false,
+        "inputs": {
+          "payload": {
+            "availableBytes": {
+              "$observed": {
+                "node": "observe",
+                "path": "/memory/availableBytes"
+              }
+            },
+            "body": "Actual device health observation"
+          }
+        },
+        "missingInputs": [],
+        "partner": "org.fixture.telemetry",
+        "provider": "signed-android-partner",
+        "readyForOwnerReview": true,
+        "revision": "71834f24491fbc0f92a7beadcec9800f959f3f58acddbb96152a9130f51de272",
+        "score": 1.0578996300020556,
+        "semanticScore": 0.37732470664241213,
+        "title": "Telemetry notebook add note"
+      }
+    ],
+    "separateSingleUseActionReviewRequired": true,
+    "userSuppliedGraph": false
+  },
+  "actualWorkerObservationSha256": "45ebd3aca25a9aef530d508fe787df3a1b37da3b02186997a4b1cf7e3278ca6f",
+  "actualReviewDraft": {
+    "body": {
+      "actualEvidenceDerived": true,
+      "argumentWitnesses": [
+        {
+          "actualValueDigest": "9908bbb54ce5d65df2a6cb925fa6a072e61b70b4d1327eebb54ea66a414fadc8",
+          "proposalArgumentPath": "/availableBytes",
+          "sourceNode": "observe",
+          "sourceOutputDigest": "3c0bf0e6ffe4c129a85006c8fa9d45f7740bc9b813948954cd055d991c182407",
+          "sourcePath": "/memory/availableBytes"
+        }
+      ],
+      "externalEffectsAuthorized": false,
+      "originalObjective": "Observe paired computer resource health then prepare a reviewed action draft for telemetry notebook add-note with payload {\"body\": \"Actual device health observation\", \"availableBytes\": {\"$observed\": {\"node\": \"observe\", \"path\": \"/memory/availableBytes\"}}}",
+      "originalPayloadTemplate": {
+        "availableBytes": {
+          "$observed": {
+            "node": "observe",
+            "path": "/memory/availableBytes"
+          }
+        },
+        "body": "Actual device health observation"
+      },
+      "ownerPayloadApprovalRequired": true,
+      "providerInvoked": false,
+      "schema": "asterion.control.hybrid-reviewed-action-draft/1",
+      "separateSingleUseActionReviewRequired": true,
+      "signedAction": {
+        "action": "add-note",
+        "expected_authority_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "partner": "org.fixture.telemetry",
+        "payload": {
+          "availableBytes": 4689375232,
+          "body": "Actual device health observation"
+        }
+      },
+      "sourceCapabilityRevision": "71834f24491fbc0f92a7beadcec9800f959f3f58acddbb96152a9130f51de272",
+      "state": "owner-review-required",
+      "worldEffectsExecuted": false
+    },
+    "digest": "8ebcf8235f61a76357ef5b641f2bc5a2cabbe30ac9dc05b917ca4346bd7dd925",
+    "externalEffectsAuthorized": false,
+    "schema": "asterion.control.hybrid-reviewed-action-proposal/1",
+    "state": "owner-review-required"
+  },
+  "actualSourceValueMatches": true,
+  "providerInvoked": false,
+  "laterExplicitDigestApprovedOnlyReview": true,
+  "changedSignerRejected": true,
+  "signedPartnerAdvertisementFixtureOnly": true,
+  "physicalAndroidExecution": false,
+  "actualProductionChatPresentationVerifiedFromNativeExecution": true,
+  "alteredProviderInvokedClaimRejectedByPresentation": true
+}

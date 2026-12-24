@@ -1,0 +1,1375 @@
+{
+  "schema": "asterion.control.actual-native-rust-dynamic-result-source-diagnosis/1",
+  "actualOriginalSourceFiles": 64,
+  "nativeNoOwnerInputsOrExpectedOutputs": true,
+  "actualExactOriginalRustcHostCompilation": true,
+  "sourceDistinctOriginalRoles": {
+    "hybrid_workflow": {
+      "sourcePath": "native/control-intelligence/src/cognition/hybrid_workflow.rs",
+      "sourceSha256": "55d9c743c5333833080b660d398f33ffab52686379e37ca74f07148ca78787c6",
+      "sourceDerivedStructureEvidence": {
+        "generatedWitnessCount": 53,
+        "memoryLimited": false,
+        "ownedCallObserved": false,
+        "recursiveCallObserved": false,
+        "sourceObservedAccesses": [
+          {
+            "observations": [
+              "object-access",
+              "object-iteration",
+              "type:object"
+            ],
+            "path": [
+              "v"
+            ]
+          }
+        ],
+        "sourceObservedDynamicAccesses": [
+          {
+            "containerPath": [
+              "v"
+            ],
+            "keyInputPath": [
+              "k"
+            ],
+            "observations": [
+              "dynamic-field-access",
+              "dynamic-membership-presence",
+              "type:string"
+            ]
+          }
+        ],
+        "sourceStructureDoesNotEstablishIntendedRequirements": true,
+        "syntheticContainerFieldsAreNotSourceRequirements": true
+      },
+      "nativeGeneratedHostComparedCases": [
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": null
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow ",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {}
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow ",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {
+              "other": "value"
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow ",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {
+              "": null
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow ",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {
+              "": false
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow ",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {
+              "": true
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow ",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {
+              "": 0
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow ",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {
+              "": ""
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow ",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {
+              "": "value"
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "value": "value",
+            "variant": "Ok"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {
+              "": "\u03b1\u03b2"
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "value": "\u03b1\u03b2",
+            "variant": "Ok"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {
+              "": {}
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow ",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {
+              "": {
+                "probeValue": true
+              }
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow ",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {
+              "": []
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow ",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {
+              "": [
+                true
+              ]
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow ",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {}
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow value",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {
+              "other": "value"
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow value",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {
+              "value": null
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow value",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {
+              "value": false
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow value",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {
+              "value": true
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow value",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {
+              "value": 0
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow value",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {
+              "value": ""
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow value",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {
+              "value": "value"
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "value": "value",
+            "variant": "Ok"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {
+              "value": "\u03b1\u03b2"
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "value": "\u03b1\u03b2",
+            "variant": "Ok"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {
+              "value": {}
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow value",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {
+              "value": {
+                "probeValue": true
+              }
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow value",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {
+              "value": []
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow value",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {
+              "value": [
+                true
+              ]
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow value",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {}
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow \u03b1\u03b2",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {
+              "other": "value"
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow \u03b1\u03b2",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {
+              "\u03b1\u03b2": null
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow \u03b1\u03b2",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {
+              "\u03b1\u03b2": false
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow \u03b1\u03b2",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {
+              "\u03b1\u03b2": true
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow \u03b1\u03b2",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {
+              "\u03b1\u03b2": 0
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow \u03b1\u03b2",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {
+              "\u03b1\u03b2": ""
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow \u03b1\u03b2",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {
+              "\u03b1\u03b2": "value"
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "value": "value",
+            "variant": "Ok"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {
+              "\u03b1\u03b2": "\u03b1\u03b2"
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "value": "\u03b1\u03b2",
+            "variant": "Ok"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {
+              "\u03b1\u03b2": {}
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow \u03b1\u03b2",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {
+              "\u03b1\u03b2": {
+                "probeValue": true
+              }
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow \u03b1\u03b2",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {
+              "\u03b1\u03b2": []
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow \u03b1\u03b2",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {
+              "\u03b1\u03b2": [
+                true
+              ]
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow \u03b1\u03b2",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {}
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow $probe",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {
+              "other": "value"
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow $probe",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {
+              "$probe": null
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow $probe",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {
+              "$probe": false
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow $probe",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {
+              "$probe": true
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow $probe",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {
+              "$probe": 0
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow $probe",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {
+              "$probe": ""
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow $probe",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {
+              "$probe": "value"
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "value": "value",
+            "variant": "Ok"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {
+              "$probe": "\u03b1\u03b2"
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "value": "\u03b1\u03b2",
+            "variant": "Ok"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {
+              "$probe": {}
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow $probe",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {
+              "$probe": {
+                "probeValue": true
+              }
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow $probe",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {
+              "$probe": []
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow $probe",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {
+              "$probe": [
+                true
+              ]
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: hybrid workflow $probe",
+            "variant": "Err"
+          }
+        }
+      ]
+    },
+    "native_skill_observation": {
+      "sourcePath": "native/control-intelligence/src/cognition/native_skill_observation.rs",
+      "sourceSha256": "b2f9e3443dd763ff4e37485a59a85fdaba37dd2a4509326fe7a36f8d60915096",
+      "sourceDerivedStructureEvidence": {
+        "generatedWitnessCount": 53,
+        "memoryLimited": false,
+        "ownedCallObserved": false,
+        "recursiveCallObserved": false,
+        "sourceObservedAccesses": [
+          {
+            "observations": [
+              "object-access",
+              "object-iteration",
+              "type:object"
+            ],
+            "path": [
+              "v"
+            ]
+          }
+        ],
+        "sourceObservedDynamicAccesses": [
+          {
+            "containerPath": [
+              "v"
+            ],
+            "keyInputPath": [
+              "k"
+            ],
+            "observations": [
+              "dynamic-field-access",
+              "dynamic-membership-presence",
+              "type:string"
+            ]
+          }
+        ],
+        "sourceStructureDoesNotEstablishIntendedRequirements": true,
+        "syntheticContainerFieldsAreNotSourceRequirements": true
+      },
+      "nativeGeneratedHostComparedCases": [
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": null
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing ",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {}
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing ",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {
+              "other": "value"
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing ",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {
+              "": null
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing ",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {
+              "": false
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing ",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {
+              "": true
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing ",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {
+              "": 0
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing ",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {
+              "": ""
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing ",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {
+              "": "value"
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "value": "value",
+            "variant": "Ok"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {
+              "": "\u03b1\u03b2"
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "value": "\u03b1\u03b2",
+            "variant": "Ok"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {
+              "": {}
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing ",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {
+              "": {
+                "probeValue": true
+              }
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing ",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {
+              "": []
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing ",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "",
+            "v": {
+              "": [
+                true
+              ]
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing ",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {}
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing value",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {
+              "other": "value"
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing value",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {
+              "value": null
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing value",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {
+              "value": false
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing value",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {
+              "value": true
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing value",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {
+              "value": 0
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing value",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {
+              "value": ""
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing value",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {
+              "value": "value"
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "value": "value",
+            "variant": "Ok"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {
+              "value": "\u03b1\u03b2"
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "value": "\u03b1\u03b2",
+            "variant": "Ok"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {
+              "value": {}
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing value",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {
+              "value": {
+                "probeValue": true
+              }
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing value",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {
+              "value": []
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing value",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "value",
+            "v": {
+              "value": [
+                true
+              ]
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing value",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {}
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing \u03b1\u03b2",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {
+              "other": "value"
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing \u03b1\u03b2",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {
+              "\u03b1\u03b2": null
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing \u03b1\u03b2",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {
+              "\u03b1\u03b2": false
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing \u03b1\u03b2",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {
+              "\u03b1\u03b2": true
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing \u03b1\u03b2",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {
+              "\u03b1\u03b2": 0
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing \u03b1\u03b2",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {
+              "\u03b1\u03b2": ""
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing \u03b1\u03b2",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {
+              "\u03b1\u03b2": "value"
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "value": "value",
+            "variant": "Ok"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {
+              "\u03b1\u03b2": "\u03b1\u03b2"
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "value": "\u03b1\u03b2",
+            "variant": "Ok"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {
+              "\u03b1\u03b2": {}
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing \u03b1\u03b2",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {
+              "\u03b1\u03b2": {
+                "probeValue": true
+              }
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing \u03b1\u03b2",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {
+              "\u03b1\u03b2": []
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing \u03b1\u03b2",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "\u03b1\u03b2",
+            "v": {
+              "\u03b1\u03b2": [
+                true
+              ]
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing \u03b1\u03b2",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {}
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing $probe",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {
+              "other": "value"
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing $probe",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {
+              "$probe": null
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing $probe",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {
+              "$probe": false
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing $probe",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {
+              "$probe": true
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing $probe",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {
+              "$probe": 0
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing $probe",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {
+              "$probe": ""
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing $probe",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {
+              "$probe": "value"
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "value": "value",
+            "variant": "Ok"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {
+              "$probe": "\u03b1\u03b2"
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "value": "\u03b1\u03b2",
+            "variant": "Ok"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {
+              "$probe": {}
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing $probe",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {
+              "$probe": {
+                "probeValue": true
+              }
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing $probe",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {
+              "$probe": []
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing $probe",
+            "variant": "Err"
+          }
+        },
+        {
+          "nativeGeneratedInput": {
+            "k": "$probe",
+            "v": {
+              "$probe": [
+                true
+              ]
+            }
+          },
+          "compiledOriginalHostOutcome": {
+            "error": "E_TYPE: observation skill bridge missing $probe",
+            "variant": "Err"
+          }
+        }
+      ]
+    }
+  },
+  "intendedCorrectnessEstablished": false
+}

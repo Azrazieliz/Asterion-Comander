@@ -265,6 +265,10 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
    }
    if broad{
     let best=s["evaluated"].as_array().into_iter().flatten().filter(|r|r["status"]=="source-behavior-role-candidate").map(|r|pair(&r["sourceBehaviorRoleScore"])).max();
+    let best_lexical=s["evaluated"].as_array().into_iter().flatten().map(|r|pair(&r["sourceBehaviorRoleScore"])).max();
+    if best_lexical.is_some_and(|lexical|best.is_none_or(|linked|lexical>linked)){
+      return finish(&s,"The best original natural role could not be linked; a less relevant callable is not substituted.");
+    }
     let entries=s["evaluated"].as_array().into_iter().flatten().filter(|r|r["status"]=="source-behavior-role-candidate"&&Some(pair(&r["sourceBehaviorRoleScore"]))==best).map(|r|r["entry"].clone()).collect::<Vec<_>>();
     if entries.len()!=1{s["ambiguity"]=json!(entries);return finish(&s,"Broad read-only observation could not uniquely bind an original source role.");}
     s["selected"]=json!(entries);s["candidates"]=Value::Null;s["phase"]=json!("diagnose");return suspended(&s,Value::Null);

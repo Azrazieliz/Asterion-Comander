@@ -65,6 +65,33 @@ fn derive(s:&Interaction,text:&str,language:&str,pack:&control_language_structur
  }
  out
 }
+/// A second independently acquired construction resolves a raw interrogative
+/// whose case/role is uniquely attested but whose dependency lattice mislabels
+/// the remaining nominal. It is query-only, with exact finite lexical and
+/// root transitivity evidence; no ambiguous source fact is asserted.
+fn interrogative_role_projection(s:&Interaction,text:&str,language:&str,pack:&control_language_structure::multilingual_pack::Pack,graphs:&[&Value])->Vec<Value>{
+ if !text.trim_end().ends_with('?'){return vec![];}let Some(space)=&pack.model.semantic else{return vec![];};let mut out=vec![];
+ for (rank,graph) in graphs.iter().enumerate(){let Some(nodes)=graph["tokens"].as_array()else{continue;};let semantic=nodes.iter().filter(|n|n["partOfSpeech"]!="PUNCT").collect::<Vec<_>>();let [first,verb,last]=semantic.as_slice()else{continue;};
+  if verb["head"]!=0||verb["partOfSpeech"]!="VERB"||!matches!(first["partOfSpeech"].as_str(),Some("PRON"|"DET"|"ADV"|"NOUN"|"PROPN"))||!matches!(last["partOfSpeech"].as_str(),Some("PRON"|"DET"|"ADV"|"NOUN"|"PROPN")){continue;}
+  let first_form=first["surface"].as_str().unwrap_or("").to_lowercase();let last_form=last["surface"].as_str().unwrap_or("").to_lowercase();
+  let profile=|form:&str|pack.surface["interrogativeRoleProfiles"][form].as_array().cloned().unwrap_or_default();let left=profile(&first_form);let right=profile(&last_form);
+  let (wh,other,profiles,wh_first)=match(left.is_empty(),right.is_empty()){(false,true)=>(*first,*last,left,true),(true,false)=>(*last,*first,right,false),_=>continue};
+  let roles=profiles.iter().filter_map(|r|r["role"].as_str()).collect::<BTreeSet<_>>();if roles.len()!=1{continue;}let role=*roles.first().unwrap_or(&"");if !matches!(role,"nsubj"|"obj"){continue;}
+  if profiles.iter().map(|r|r["observations"].as_u64().unwrap_or(0)).sum::<u64>()<2||profiles.iter().any(|r|r["case"]=="_"){continue;}
+  // The actual original trained order also corroborates the proposed roles;
+  // do not infer a subject/object reversal from word order alone.
+  let dominant=pack.surface["dominantRoleOrder"]["roles"].as_array().map(|v|v.iter().filter_map(Value::as_str).collect::<Vec<_>>()).unwrap_or_default();
+  let source_order=if wh_first&&role=="nsubj"||!wh_first&&role=="obj"{vec!["subject","predicate","object"]}else{vec!["object","predicate","subject"]};if source_order!=dominant{continue;}
+  let Some(oid)=other["id"].as_u64()else{continue;};let excluded=BTreeSet::new();let Some((term,span,_))=term(s,nodes,oid,text,&excluded,false,if role=="nsubj"{1}else{0},&pack.surface)else{continue;};if !term.is_string(){continue;}
+  let surface=verb["surface"].as_str().unwrap_or("").to_lowercase();
+  for lemma in space.lemmas(&surface){let transitive=pack.surface["rootTransitivePredicates"][&lemma].as_u64().unwrap_or(0);if transitive==0{continue;}
+   let finite=pack.surface["finiteVerbForms"][&lemma].as_array().into_iter().flatten().filter(|r|r["surface"]==surface&&r["tense"]=="Pres"&&r["mood"]=="Ind").cloned().collect::<Vec<_>>();if finite.is_empty(){continue;}
+   let variable=json!({"var":"answer"});let (a,b,ap,bp)=if role=="nsubj"{(variable,term.clone(),wh["byteSpan"].clone(),span.clone())}else{(term.clone(),variable,span.clone(),wh["byteSpan"].clone())};let atom=Atom{predicate:format!("{language}:{lemma}"),arguments:vec![a,b],negative:false};if atom.validate(false).is_err(){continue;}
+   let evidence=json!({"language":language,"nativeModelRevision":pack.model.revision,"sourceFitSha256":pack.surface["fitSha256"],"surfaceInventoryRevision":pack.surface["revision"],"sourceObservedForm":surface,"sourceLemma":lemma,"sourceTransitiveRootObservations":transitive,"sourceInterrogativeRoleCaseProfiles":profiles,"formProfiles":finite,"sourceRoleOrder":pack.surface["dominantRoleOrder"],"sourcePredicateSpan":verb["byteSpan"],"sourceSubjectSpan":ap,"sourceObjectSpan":bp,"structureRank":rank,"sourceCaseRoleProjection":true,"completeSourceCoverage":true,"queryOnly":true,"generalLanguageQualified":false,"externalModel":false});out.push(json!({"meaning":{"act":"query","atoms":[atom],"composition":SCHEMA,"foreignRoleShape":evidence},"sourceEvidence":evidence}));
+  }
+ }
+ out
+}
 pub(super) fn read(s:&Interaction,text:&str,language:&str,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let newly_loaded=!control_language_structure::multilingual_pack::loaded(language);let pack=match control_language_structure::multilingual_pack::get(language,memory){Ok(Some(p))=>p,Ok(None)=>return Ok(None),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
  let available=if newly_loaded{memory.saturating_sub(pack.manifest["residentBytes"].as_u64().unwrap_or(0))}else{memory};
@@ -72,6 +99,7 @@ pub(super) fn read(s:&Interaction,text:&str,language:&str,grant:&Value,cancel:&A
  let lattice=control_language_structure::joint_structure::analyze_hypotheses(&pack.model,text,6,8,available/4,cancel)?;
  let mut rows=derive(s,text,language,pack,&graph,0);
  for (i,p) in lattice["hypotheses"].as_array().into_iter().flatten().enumerate(){rows.extend(derive(s,text,language,pack,&p["graph"],i+1));}
+ if rows.is_empty(){let graphs=std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).collect::<Vec<_>>();rows=interrogative_role_projection(s,text,language,pack,&graphs);}
  // An independently recovered interrogative role is not a literal
  // previously unknown proper name just because another lattice hypothesis
  // mislabels the same surface span. Preserve an actual known namesake as
@@ -89,29 +117,29 @@ pub(super) fn read(s:&Interaction,text:&str,language:&str,grant:&Value,cancel:&A
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}
  let language=s.language.split(['-','_']).next().unwrap_or("");
- let selected=if language=="fr"{"fr"}else if matches!(s.language.as_str(),"auto"|"en")&&s.text.chars().any(|c|matches!(c,'é'|'è'|'ê'|'ë'|'à'|'â'|'î'|'ï'|'ô'|'ù'|'û'|'ç'|'É'|'À')){"fr"}else{return Ok(false);};
+ let selected=if matches!(language,"fr"|"de"){language}else if matches!(s.language.as_str(),"auto"|"en")&&s.text.chars().any(|c|matches!(c,'é'|'è'|'ê'|'ë'|'à'|'â'|'î'|'ï'|'ô'|'ù'|'û'|'ç'|'É'|'À')){"fr"}else{return Ok(false);};
  let Some(row)=read(s,&s.text,selected,grant,cancel)?else{return Ok(false);};
  s.meaning=row["meaning"].clone();s.interpretations=json!([{"meaning":s.meaning,"originalForeignStructure":row,"originalUtteranceSource":s.source,"externalEffectsAuthorized":false}]);
  s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language=selected.into();experience(s,"language.native-multilingual-role-composition",1,Some(true),Value::Null);Ok(true)
 }
 pub(super) fn lexical_context(atom:&Atom,text:&str,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
- let Some(rest)=atom.predicate.strip_prefix("fr:")else{return Ok(Value::Null);};let lemma=if let Some(v)=rest.strip_prefix("preposition:"){v.split(':').next().unwrap_or(v)}else{rest};
- let pack=match control_language_structure::multilingual_pack::get("fr",memory){Ok(Some(p))=>p,Ok(None)=>return Ok(Value::Null),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(Value::Null),Err(e)=>return Err(e)};
+ let Some((language,rest))=atom.predicate.split_once(':').filter(|(l,_)|matches!(*l,"fr"|"de"))else{return Ok(Value::Null);};let lemma=if let Some(v)=rest.strip_prefix("preposition:"){v.split(':').next().unwrap_or(v)}else{rest};
+ let pack=match control_language_structure::multilingual_pack::get(language,memory){Ok(Some(p))=>p,Ok(None)=>return Ok(Value::Null),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(Value::Null),Err(e)=>return Err(e)};
  let Some(space)=&pack.model.semantic else{return Ok(Value::Null);};
  let forms=pack.surface["finiteVerbForms"][lemma].clone();let rep=space.representation(lemma);
  let form=text.split(|c:char|!c.is_alphabetic()).find(|w|space.lemmas(w).iter().any(|v|v==lemma));if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: multilingual lexical context".into());}
- Ok(json!({"language":"fr","lexicalLemma":lemma,"observedSourceForm":form,"originalFiniteFormProfiles":forms,"nativeModelRevision":pack.model.revision,"sourceFitSha256":pack.surface["fitSha256"],"sourceRepresentationRevision":space.revision,"distributionalRepresentation":rep,"sourceCorpusEvidenceNotBilingualTruth":true,"externalModel":false}))
+ Ok(json!({"language":language,"lexicalLemma":lemma,"observedSourceForm":form,"originalFiniteFormProfiles":forms,"nativeModelRevision":pack.model.revision,"sourceFitSha256":pack.surface["fitSha256"],"sourceRepresentationRevision":space.revision,"distributionalRepresentation":rep,"sourceCorpusEvidenceNotBilingualTruth":true,"externalModel":false}))
 }
 fn render(s:&Interaction,atom:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
- if atom.negative||atom.arguments.len()!=2{return Ok(None);}let Some(lemma)=atom.predicate.strip_prefix("fr:").filter(|v|!v.contains(':'))else{return Ok(None);};
+ if atom.negative||atom.arguments.len()!=2{return Ok(None);}let Some((language,lemma))=atom.predicate.split_once(':').filter(|(l,v)|matches!(*l,"fr"|"de")&&!v.contains(':'))else{return Ok(None);};
  let (Some(a),Some(b))=(atom.arguments[0].as_str(),atom.arguments[1].as_str())else{return Ok(None);};
- let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let Some(pack)=control_language_structure::multilingual_pack::get("fr",memory)?else{return Ok(None);};
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let Some(pack)=control_language_structure::multilingual_pack::get(language,memory)?else{return Ok(None);};
  let subject=scoped_subject_label(s,a);let object=scoped_subject_label(s,b);
  let forms=control_language_structure::multilingual_surface::present_forms(&pack.surface,lemma,"3","Sing");
  let mut candidates=vec![];
  for form in forms{
   let Some(text)=control_language_structure::multilingual_surface::ordered_clause(&pack.surface,&subject,&form,&object)else{continue;};
-  let Some(row)=read(s,&text,"fr",grant,cancel)?else{continue;};
+  let Some(row)=read(s,&text,language,grant,cancel)?else{continue;};
   if row["meaning"]["atoms"]!=json!([atom]){continue;}
   let count=row["sourceEvidence"]["sourceAttestedCount"].as_u64().unwrap_or(0);
   candidates.push((count,text,row["sourceEvidence"].clone()));
@@ -120,13 +148,13 @@ fn render(s:&Interaction,atom:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Opt
  Ok(candidates.into_iter().next().map(|(_,text,replay)|json!({"text":text,"realizer":"native-corpus-multilingual-role-replay/1","meaning":{"act":"assert","atoms":[atom]},"sourceSurfaceEvidence":replay,"exactSemanticReplay":true,"externalModel":false})))
 }
 pub(super) fn reply(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{
- if s.language!="fr"||s.meaning["composition"]!=SCHEMA||s.answers["closureComplete"]!=true{return Ok(None);}
- let status=s.answers["status"].as_str().unwrap_or("");
- if s.meaning["act"]=="assert"&&status=="supported"{return Ok(Some(format!("J’ai retenu votre déclaration : {}",s.text)));}
+ if !matches!(s.language.as_str(),"fr"|"de")||s.meaning["composition"]!=SCHEMA||s.answers["closureComplete"]!=true{return Ok(None);}
+ let status=s.answers["status"].as_str().unwrap_or("");let german=s.language=="de";
+ if s.meaning["act"]=="assert"&&status=="supported"{return Ok(Some(if german{format!("Ich habe Ihre Aussage festgehalten: {}",s.text)}else{format!("J’ai retenu votre déclaration : {}",s.text)}));}
  if s.meaning["act"]!="query"{return Ok(None);}
- if status=="unknown"{return Ok(Some("Je ne dispose pas d’éléments suffisants pour établir cette relation.".into()));}
- if status=="refuted"{return Ok(Some("Les éléments dont je dispose contredisent cette relation.".into()));}
- if status=="inconsistent"{return Ok(Some("Les informations disponibles se contredisent.".into()));}
+ if status=="unknown"{return Ok(Some(if german{"Mir fehlen ausreichende Belege für diese Beziehung."}else{"Je ne dispose pas d’éléments suffisants pour établir cette relation."}.into()));}
+ if status=="refuted"{return Ok(Some(if german{"Die verfügbaren Belege widersprechen dieser Beziehung."}else{"Les éléments dont je dispose contredisent cette relation."}.into()));}
+ if status=="inconsistent"{return Ok(Some(if german{"Die verfügbaren Informationen widersprechen sich."}else{"Les informations disponibles se contredisent."}.into()));}
  if status!="supported"{return Ok(None);}
  let original=if let Some(rows)=s.meaning["roleEquivalenceTransfer"].as_array(){rows.first().map(|r|r["originalAtom"].clone()).unwrap_or(Value::Null)}else{s.meaning["atoms"][0].clone()};
  let Ok(query)=decode::<Atom>(&original,"foreign response projection")else{return Ok(None);};
@@ -142,5 +170,5 @@ pub(super) fn reply(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
   let text=realized.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join(" ");
   s.answers["foreignSurfaceRealization"]=json!(realized);return Ok(Some(text));
  }
- Ok(Some(if names.is_empty(){"Oui, d’après les informations établies.".into()}else{format!("{}.",names.into_iter().collect::<Vec<_>>().join(", "))}))
+ Ok(Some(if names.is_empty(){if german{"Ja, nach den vorliegenden Belegen.".into()}else{"Oui, d’après les informations établies.".into()}}else{format!("{}.",names.into_iter().collect::<Vec<_>>().join(", "))}))
 }

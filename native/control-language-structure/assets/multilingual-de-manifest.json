@@ -1,0 +1,55 @@
+{
+  "schema": "asterion.control.multilingual-embedded-pack/1",
+  "language": "de",
+  "revision": "cdeebcc7e093145a958d91ffbc2e402cd72401c1e06ec745fff8f8d531676be5",
+  "gzipSha256": "6dd45019da7dbfa56ec9a8c84de813da0f8ac362393feb75acf3a494ef5dac2e",
+  "gzipBytes": 12263659,
+  "decodedBytes": 33501261,
+  "residentBytes": 21060519,
+  "fitSha256": "51aecf331702b2f294d45262500b000ff9d9c1203caf07d3089dfa852feaa6af",
+  "surfaceRevision": "ff112039e12db003fc72a961be3bc1783a299cbfda12f321b20f4dde6348c134",
+  "parts": [
+    {
+      "name": "multilingual-de-structure-000.gzpart",
+      "sha256": "a428baa0df5b61016dcd0b53044aa4c2293dbce2e74768120d4ad81faf7b9a70",
+      "bytes": 2097152
+    },
+    {
+      "name": "multilingual-de-structure-001.gzpart",
+      "sha256": "2c97e1538706ca4ced3e81650b224ed60fb30aa458e8babec992c538ee276b0c",
+      "bytes": 2097152
+    },
+    {
+      "name": "multilingual-de-structure-002.gzpart",
+      "sha256": "a9c6ab423c0d745a10b12c3fbfd5e69ebdafed236734479e952268ddc214e3f6",
+      "bytes": 2097152
+    },
+    {
+      "name": "multilingual-de-structure-003.gzpart",
+      "sha256": "ae16648b2897f36bb6113e876e8ad59419043fc307f9abf0108099350ade02e7",
+      "bytes": 2097152
+    },
+    {
+      "name": "multilingual-de-structure-004.gzpart",
+      "sha256": "939defcac0db2750e76fec361807fc36e19ae1b9f0f0991d075591120728466e",
+      "bytes": 2097152
+    },
+    {
+      "name": "multilingual-de-structure-005.gzpart",
+      "sha256": "911e932f72c73afcb2f10998af78eb5138880d5682a17050231c84ce0f8bdf02",
+      "bytes": 1777899
+    }
+  ],
+  "heldoutMetrics": {
+    "exactSentenceFraction": 0.18,
+    "incomplete": 0,
+    "las": 0.6956673654786862,
+    "rootAccuracy": 0.745,
+    "sentences": 200,
+    "tagAccuracy": 0.9234800838574424,
+    "uas": 0.7557651991614256,
+    "words": 2862
+  },
+  "generalLanguageQualified": false,
+  "externalModelUsed": false
+}

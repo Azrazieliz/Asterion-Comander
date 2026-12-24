@@ -584,7 +584,7 @@ public final class ElysiumOverlayService extends Service {
         question.setHint("What would you like to understand about this image?");
         question.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         android.app.AlertDialog dialog=translationDialog().setTitle("Ask Elysium about the visual screen")
-            .setMessage("Uses the frozen, consented screen preview and Control’s local image understanding. Nothing is saved or sent; no action is performed.")
+            .setMessage("Uses the frozen, consented screen preview and Control’s local image understanding. An explicit comparison with the current screen uses one later preview only within the same active consent session. Nothing is saved or sent; no action is performed.")
             .setView(question).setNegativeButton("Cancel",null).setPositiveButton("Ask",(d,i)->{
                 String prompt=question.getText().toString().strip();if(!prompt.isEmpty())reasonVisualScreen(ticket,lease,prompt);
             }).create();
@@ -607,7 +607,7 @@ public final class ElysiumOverlayService extends Service {
                 ScreenTranslationResult ready=screenTranslationReturn.get();
                 if(ready==null||ready.ticket()!=ticket||!screenTranslationReturn.compareAndSet(ready,null)||ticket!=screenTranslationEpoch.get()||!lease.current())return;
                 android.app.AlertDialog result=translationDialog().setTitle("About the visual screen")
-                    .setMessage((ready.text()==null?"The local native engine could not establish a visual answer.":ready.text())+"\n\nBased on the original screen preview, not a new screenshot or verified real-world fact. No action was performed.")
+                    .setMessage((ready.text()==null?"The local native engine could not establish a visual answer.":ready.text())+(ElysiumScreenUnderstanding.temporalObjective(question)?"\n\nBased on the frozen and later consented screen previews, not verified real-world events. No action was performed.":"\n\nBased on the original screen preview, not a new screenshot or verified real-world fact. No action was performed."))
                     .setPositiveButton("Done",null).create();
                 if(!showVisualDialog(result,ticket,lease))retireScreenTranslation();
             });

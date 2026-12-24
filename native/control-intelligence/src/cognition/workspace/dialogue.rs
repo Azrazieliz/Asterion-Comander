@@ -1119,3 +1119,8 @@ mod taxonomy_learning;
 pub(super) fn taxonomy_prepare(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{taxonomy_learning::prepare(s,grant,cancel)}
 
 mod pattern_refinement;
+
+mod evidence_dialogue;
+pub(super) fn evidence_inquiry_needed(s:&Interaction)->bool{evidence_dialogue::should_investigate(s)}
+pub(super) fn evidence_inquiry_complete(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{evidence_dialogue::complete(s,grant,cancel)}
+pub(super) fn evidence_inquiry_feedback(s:&mut Interaction,budget:usize,cancel:&AtomicBool){if let Err(detail)=evidence_dialogue::observe(s,budget,cancel){if s.answers.is_object(){s.answers["conversationalEvidenceFeedbackError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}

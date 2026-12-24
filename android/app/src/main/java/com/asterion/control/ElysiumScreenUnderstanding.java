@@ -21,7 +21,7 @@ final class ElysiumScreenUnderstanding {
     interface Engine {JSONObject ask(JSONObject request,BooleanSupplier cancelled)throws Exception;}
     static final class Lease implements AutoCloseable {
         private final Context app;
-        private final long captureSession,generation;
+        private final long captureSession,generation,frozenElapsed;
         private final ControlScreenContext.Session capture;
         private final int originalWidth,originalHeight,expectedWidth,expectedHeight;
         private final String frameIdentity;
@@ -29,7 +29,7 @@ final class ElysiumScreenUnderstanding {
         private volatile boolean closed;
         private JSONObject reviewed;
         private Lease(Context app,CaptureService.Frame frame,ControlScreenContext.Session capture,long captureSession){
-            this.app=app.getApplicationContext();this.capture=capture;this.captureSession=captureSession;generation=frame.generation;
+            this.app=app.getApplicationContext();this.capture=capture;this.captureSession=captureSession;generation=frame.generation;frozenElapsed=frame.capturedElapsedMs;
             originalWidth=frame.nativeWidth;originalHeight=frame.nativeHeight;expectedWidth=frame.width;expectedHeight=frame.height;
             frameIdentity=UUID.randomUUID().toString();encoded=frame.jpeg.clone();
         }
@@ -80,9 +80,16 @@ final class ElysiumScreenUnderstanding {
                 check(cancelled);return source;
             }finally{Arrays.fill(jpeg,(byte)0);if(rgb!=null)Arrays.fill(rgb,(byte)0);if(row!=null)Arrays.fill(row,0);if(bitmap!=null)bitmap.recycle();}
         }
+        private JSONObject compareCurrent(BooleanSupplier cancelled)throws Exception{
+            check(cancelled);CaptureService.Frame current=CaptureService.currentFrame(ControlScreenContext.FRESH_MS);
+            if(current==null||current.capturedElapsedMs<=frozenElapsed||current.generation!=generation||CaptureService.observationSession(current)!=capture||CaptureService.activeSession()!=captureSession||current.width!=expectedWidth||current.height!=expectedHeight||current.jpeg==null||current.jpeg.length==0||current.jpeg.length>4*1024*1024)throw new InterruptedException("elysium_temporal_preview_unavailable");
+            byte[] first=copyFrame(cancelled),second=current.jpeg.clone();
+            try{check(cancelled);return ControlVisualTemporalEvidence.compare(first,second,expectedWidth,expectedHeight,()->cancelled.getAsBoolean()||!current());}
+            finally{Arrays.fill(first,(byte)0);Arrays.fill(second,(byte)0);}
+        }
         JSONObject ask(String question,BooleanSupplier cancelled,Engine engine)throws Exception{
             if(question==null||question.isBlank()||question.length()>6000)throw new IllegalArgumentException("elysium_screen_question");
-            check(cancelled);JSONObject source;
+            check(cancelled);if(temporalObjective(question))return compareCurrent(cancelled);JSONObject source;
             synchronized(this){source=reviewed;}
             // Analyze the actual frozen pixels, not the current dialog,
             // not accessibility text, and never an unseen full-resolution frame.
@@ -97,6 +104,10 @@ final class ElysiumScreenUnderstanding {
             if(result==null||"awaiting-action".equals(result.opt("state")))return null;
             return result;
         }
+    }
+    static boolean temporalObjective(String question){
+        String q=question==null?"":question.toLowerCase(java.util.Locale.ROOT);
+        return (q.contains("changed")||q.contains("moved")||q.contains("compare"))&&(q.contains("screen")||q.contains("preview"))&&(q.contains("since")||q.contains("previous")||q.contains("current"));
     }
     static Lease capture(Context app){
         CaptureService.Frame frame=CaptureService.currentFrame(ControlScreenContext.FRESH_MS);

@@ -1,0 +1,36 @@
+{
+  "schema": "asterion.control.actual-rust-learned-callable-assessment/1",
+  "actualNativeBuild": "build16",
+  "sourceMechanism": "native learned transfer rule from two independently linked original Rust source revisions; exact acquired conditional decision algorithm",
+  "actualCandidateCount": 2,
+  "uniqueSelectionCount": 1,
+  "candidateSetFrozenBeforeSelection": true,
+  "candidateFrozenBeforeHeldout": true,
+  "actualNewDeclaration": {
+    "module": "crate::policy",
+    "nativeName": "controlLearnedNative_f4272e57c175fa6f50b80d1b",
+    "parameterTypes": [
+      "bool",
+      "bool",
+      "bool",
+      "bool"
+    ],
+    "path": "src/policy.rs",
+    "returnType": "bool",
+    "symbol": "control_learned_f4272e57c175fa6f",
+    "visibility": "private module"
+  },
+  "originalReachedSignatures": 3,
+  "actualReachedSignatures": 4,
+  "allOriginalPlusExactlyNewSignatureLinked": true,
+  "exactNativeSemanticClosure": true,
+  "actualIndependentRustcCases": 32,
+  "originalPublicWorkflows": 2,
+  "actualHostExecutionEstablished": true,
+  "developmentImplementedGenericMechanism": true,
+  "previouslyAbsentNativeGeneratedSourceDeclaration": true,
+  "actualDeviceExecutionEstablished": false,
+  "activationAuthorized": false,
+  "publicationAuthorized": false,
+  "limitations": "admitted typed immutable Copy captures and pure Boolean control grammar, not arbitrary Rust source invention or compiler-dependent behavior"
+}

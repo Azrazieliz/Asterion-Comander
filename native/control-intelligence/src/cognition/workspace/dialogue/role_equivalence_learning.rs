@@ -10,7 +10,9 @@ fn clause(s:&Interaction,text:&str,grant:&Value,cancel:&AtomicBool)->Result<Opti
  let q=json!({"text":text,"sourceId":s.source,"language":"en","model":s.model,"knowledge":s.knowledge,"discourse":s.discourse,"nativeLearning":s.learning,"objectiveAnalysisAuthorized":false});
  let mut child=open(&q,cancel)?;
  let likely_foreign=text.chars().any(|c|matches!(c,'é'|'è'|'ê'|'ë'|'à'|'â'|'î'|'ï'|'ô'|'ù'|'û'|'ç'|'É'|'À'));
- if likely_foreign{if let Some(row)=super::foreign_roles::read(s,text,"fr",grant,cancel)?{child.meaning=row["meaning"].clone();child.interpretations=json!([row]);}}
+ let mut candidates=control_language_structure::multilingual_pack::lexical_language_candidates(text);if likely_foreign&&!candidates.contains(&"fr"){candidates.push("fr");}
+ let mut foreign=vec![];for language in candidates{if let Some(row)=super::foreign_roles::read(s,text,language,grant,cancel)?{foreign.push(row);}}
+ if foreign.len()==1{let row=foreign.pop().unwrap();child.meaning=row["meaning"].clone();child.interpretations=json!([row]);}else if foreign.len()>1{return Ok(None);}
  if child.meaning.is_null()&&!open_dialogue::structural_priority(&mut child,grant,cancel)?{
   if let Ok(meaning)=compose(&child,text,0){child.meaning=meaning;}
   else{
@@ -18,7 +20,7 @@ fn clause(s:&Interaction,text:&str,grant:&Value,cancel:&AtomicBool)->Result<Opti
    if let Some(row)=document_open_reading(text,&s.source,&s.model,Some(&known),false,memory,cancel)?{child.meaning=row["meaning"].clone();child.interpretations=row["sourceRoleEvidence"].clone();}
   }
  }
- if child.meaning.is_null(){if let Some(row)=super::foreign_roles::read(s,text,"fr",grant,cancel)?{child.meaning=row["meaning"].clone();child.interpretations=json!([row]);}}
+ 
  if child.meaning["act"]!="assert"||child.meaning.get("supersedesFact").is_some(){return Ok(None);}
  let Ok(rows)=atoms(&child.meaning)else{return Ok(None);};let [atom]=rows.as_slice()else{return Ok(None);};
  if atom.validate(true).is_err()||atom.arguments.len()<2||atom.arguments.len()>4||atom.arguments.iter().any(|v|!v.is_string()){return Ok(None);}
@@ -26,7 +28,7 @@ fn clause(s:&Interaction,text:&str,grant:&Value,cancel:&AtomicBool)->Result<Opti
 }
 fn lexical_lemma(atom:&Atom)->&str{if let Some(rest)=atom.predicate.strip_prefix("preposition:"){rest.split(':').next().unwrap_or(&atom.predicate)}else{&atom.predicate}}
 fn contextual(atom:&Atom,text:&str,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
- if atom.predicate.starts_with("fr:"){return super::foreign_roles::lexical_context(atom,text,memory,cancel);}
+ if atom.predicate.starts_with("fr:")||atom.predicate.starts_with("de:"){return super::foreign_roles::lexical_context(atom,text,memory,cancel);}
  let lemma=lexical_lemma(atom);let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(Value::Null),Err(e)=>return Err(e)};
  let baseline=control_language_structure::analyze(model,text,memory,cancel)?;
  let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,text,6,8,memory/4,cancel)?;
@@ -149,6 +151,30 @@ fn contextual_top(evidence:&Value)->Option<&str>{
  if row["matchedContextFeatures"].as_u64().unwrap_or(0)==0{return None;}
  row["synset"].as_str()
 }
+fn witnessed_target(s:&Interaction,atom:&Atom)->bool{
+ let matches=|observed:&Atom|{if observed.predicate!=atom.predicate||observed.arguments.len()!=atom.arguments.len(){return false;}let mut probe=atom.clone();probe.negative=observed.negative;semantic::unify_atom(&probe,observed,&mut Bindings::new()).unwrap_or(false)};
+ s.knowledge.bases.iter().any(|f|f.valid.contains(s.time)&&!f.epistemic.conditional()&&matches(&f.atom))||s.knowledge.beliefs.iter().flatten().any(|f|f.valid.contains(s.time)&&!f.epistemic.conditional()&&matches(&f.atom))
+}
+fn validated_entry(catalog:&Value,entry:&Value)->bool{
+ if entry["status"]!="source-disjoint-validated-role-equivalence"{return false;}
+ if let Some(parent)=entry["inverseOf"].as_object(){let Some(f)=parent.get("family").and_then(Value::as_str)else{return false;};let Some(v)=parent.get("variant").and_then(Value::as_str)else{return false;};if catalog["entries"][f]["variants"][v]["status"]!="source-disjoint-validated-role-equivalence"{return false;}}
+ let Some(fit)=entry["fit"].as_array().filter(|v|v.len()>=2)else{return false;};let Some(held)=entry["heldout"].as_array().filter(|v|!v.is_empty())else{return false;};let roots=fit.iter().chain(held).filter_map(|r|r["source"].as_str().filter(|v|registered_utterance(v))).collect::<BTreeSet<_>>();roots.len()==fit.len()+held.len()
+}
+/// Compose independently validated semantic-role mappings as a bounded graph.
+/// Each edge must retain its own original fit/heldout proof; only actual
+/// matching source facts justify the resulting read-only query projection.
+fn independent_transfer_path(s:&Interaction,catalog:&Value,original:&Atom,cancel:&AtomicBool)->Option<(Atom,Vec<Value>)>{
+ let mut agenda=std::collections::VecDeque::from([(original.clone(),Vec::<Value>::new(),BTreeSet::<String>::from([original.key()]))]);let mut target_depth=None;let mut targets=BTreeMap::<String,(Atom,Vec<Value>)>::new();let mut expanded=0;
+ while let Some((atom,path,visited))=agenda.pop_front(){if cancel.load(Ordering::Acquire)||expanded>=64{return None;}expanded+=1;if target_depth.is_some_and(|d|path.len()>=d)||path.len()>=4{continue;}
+  let variants=catalog["entries"][key(&atom)]["variants"].as_object().into_iter().flat_map(|m|m.values());
+  for entry in variants{if !validated_entry(catalog,entry){continue;}let Some(target)=transformed(&atom,&entry["mapping"])else{continue;};let k=target.key();if visited.contains(&k){continue;}
+   let mut route=path.clone();route.push(json!({"inputAtom":atom,"outputAtom":target,"mapping":entry["mapping"],"fitSources":entry["fit"].as_array().into_iter().flatten().map(|r|r["source"].clone()).collect::<Vec<_>>(),"heldoutSources":entry["heldout"].as_array().into_iter().flatten().map(|r|r["source"].clone()).collect::<Vec<_>>(),"sourceDisjointValidated":true}));
+   if witnessed_target(s,&target){if target_depth.is_none_or(|d|route.len()<=d){target_depth=Some(route.len());targets.entry(k).or_insert((target,route));}continue;}
+   let mut next=visited.clone();next.insert(k);agenda.push_back((target,route,next));
+  }
+ }
+ if targets.len()==1{targets.into_values().next()}else{None}
+}
 pub(super) fn apply(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if s.meaning["act"]!="query"||s.meaning.get("roleEquivalenceTransfer").is_some(){return Ok(false);}
  let catalog=&s.discourse[FIELD];if catalog["schema"]!=SCHEMA{return Ok(false);}
@@ -158,9 +184,9 @@ pub(super) fn apply(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
   // Existing direct or contrary evidence for original wording wins.
   let original_matches=|observed:&Atom|{if observed.predicate!=atom.predicate{return false;}let mut matched=atom.clone();matched.negative=observed.negative;semantic::unify_atom(&matched,observed,&mut Bindings::new()).unwrap_or(false)};
   if s.knowledge.bases.iter().any(|f|f.valid.contains(s.time)&&!f.epistemic.conditional()&&original_matches(&f.atom))||s.knowledge.beliefs.iter().flatten().any(|f|f.valid.contains(s.time)&&!f.epistemic.conditional()&&original_matches(&f.atom)){continue;}
-  let family=&catalog["entries"][key(atom)];let Some(variants)=family["variants"].as_object()else{continue;};
+  let family=&catalog["entries"][key(atom)];let variants=family["variants"].as_object().into_iter().flat_map(|m|m.values());
   let mut candidates=vec![];
-  for entry in variants.values(){
+  for entry in variants{
    if entry["status"]!="source-disjoint-validated-role-equivalence"{continue;}
    if let Some(parent)=entry["inverseOf"].as_object(){let Some(f)=parent.get("family").and_then(Value::as_str)else{continue;};let Some(v)=parent.get("variant").and_then(Value::as_str)else{continue;};if catalog["entries"][f]["variants"][v]["status"]!="source-disjoint-validated-role-equivalence"{continue;}}
    let fit=entry["fit"].as_array().filter(|v|v.len()>=2);let held=entry["heldout"].as_array().filter(|v|!v.is_empty());
@@ -168,11 +194,15 @@ pub(super) fn apply(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
    let roots=fit.iter().chain(held).filter_map(|r|r["source"].as_str().filter(|v|registered_utterance(v))).collect::<BTreeSet<_>>();
    if roots.len()!=fit.len()+held.len(){continue;}
    let Some(target)=transformed(atom,&entry["mapping"])else{continue;};
-   if !s.knowledge.bases.iter().any(|f|f.atom.predicate==target.predicate&&f.valid.contains(s.time)){continue;}
+   if !witnessed_target(s,&target){continue;}
    let senses=fit.iter().chain(held).filter_map(|pair|contextual_top(&pair["sourceCorpusSenseEvidence"])).map(str::to_owned).collect::<BTreeSet<_>>();
    candidates.push((target,entry,fit,held,senses));
   }
-  if candidates.is_empty(){continue;}
+  if candidates.is_empty(){
+   if let Some((target,path))=independent_transfer_path(s,catalog,atom,cancel){if path.len()>=2{
+    let query_context=contextual(atom,&s.text,memory,cancel)?;receipts.push(json!({"originalAtom":atom,"transformedAtom":target,"mappingPath":path,"mappingPathLength":path.len(),"queryCorpusContext":query_context,"explicitOwnerEquivalence":true,"sourceDisjointValidated":true,"worldFactsAsserted":false,"originalSourceWitnessRequired":true}));*atom=target;
+   }}continue;
+  }
   let query_context=contextual(atom,&s.text,memory,cancel)?;
   let current=contextual_top(&query_context);
   // Corpus contextual rankings can distinguish competing independently
@@ -200,7 +230,7 @@ pub(super) fn roots(s:&Interaction)->BTreeSet<String>{
 }
 
 pub(super) fn reply(s:&Interaction)->Option<String>{
- if s.language=="fr"||s.meaning["act"]!="query"||!s.meaning["roleEquivalenceTransfer"].is_array()||s.answers["closureComplete"]!=true{return None;}
+ if matches!(s.language.as_str(),"fr"|"de")||s.meaning["act"]!="query"||!s.meaning["roleEquivalenceTransfer"].is_array()||s.answers["closureComplete"]!=true{return None;}
  match s.answers["status"].as_str()?{
   "unknown"=>Some("I couldn't establish that relationship using the learned equivalent wording.".into()),
   "refuted"=>Some("The evidence contradicts that relationship under the learned equivalent wording.".into()),

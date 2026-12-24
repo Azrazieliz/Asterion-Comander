@@ -78,8 +78,12 @@ for i,objective in enumerate(objectives):
     subprocess.run([javac,'--release','17','-cp',jar,src,test],check=True,cwd=dest)
     run=subprocess.run([java,'-cp',str(dest)+':'+str(jar),'Independent'],input=''.join(json.dumps(r['input'])+'\n'for r in rows),text=True,capture_output=True,check=True)
     for row,line in zip(rows,run.stdout.splitlines(),strict=True):row['actualJava']=canonical(json.loads(line));assert row['actualJava']==row['independentlyAuthoredGraphOracleExpected']
-    reports.append({'nativeContract':candidate['contract'],'actualIndependentCases':rows,'nativeProspectives':len(candidate['prospectiveEvaluation'])})
+    reports.append({'nativeContract':candidate['contract'],'actualIndependentCases':rows,'nativeProspectives':len(candidate['prospectiveEvaluation']),'recursiveAlgorithmOptimization':candidate.get('recursiveAlgorithmOptimization')})
 bad='Build a relational inference algorithm. Input relation nodes with id string. Derived relation left with id string. Derived relation right with id string. Rule left(a) when nodes(a) and not right(a). Rule right(a) when nodes(a) and not left(a). Return left, right.'
 d=native(bad);assert d['ok'] and d['result']['complete']==False,d
 report={'actualIndependentOriginalRecursiveObjectives':len(reports),'actualOriginalAlgorithmNotProvided':True,'actualNativeProspectiveCases':sum(r['nativeProspectives']for r in reports),'actualIndependentExternalGraphCases':sum(len(r['actualIndependentCases'])for r in reports),'actualSafeNegationStratification':True,'actualMutuallyRecursivePositiveRelations':True,'actualNegativeCycleRejected':True,'actualPythonAndJavaCompiledAndExecuted':True,'reports':reports,'externalEffectsAuthorized':False}
+optimizations=[r['recursiveAlgorithmOptimization']for r in reports if r['recursiveAlgorithmOptimization']is not None]
+if optimizations:
+    assert all(r['selected'] and r['allOriginalContractCasesMatched'] and r['optimizedNativeSteps']<r['baselineNativeSteps']for r in optimizations)
+    report.update(actualAutomaticSemiNaiveSelected=True,actualOptimizationProofs=optimizations,nativeBaselineSteps=sum(r['baselineNativeSteps']for r in optimizations),nativeOptimizedSteps=sum(r['optimizedNativeSteps']for r in optimizations))
 (out/'assessment.json').write_text(json.dumps(report,indent=2));print(json.dumps({k:v for k,v in report.items()if not isinstance(v,(list,dict))}),flush=True)

@@ -54,6 +54,7 @@ final class ControlHybridWork {
             .put("checkpoint",cp).put("progress",new JSONObject().put("completedNodes",body.optInt("next")).put("phase",nativeState.optString("state")).put("actualReadReceiptRetained",cp.optJSONObject("admittedRead")!=null))
             .put("externalEffectsAuthorized",false);
         if(blocker!=null)result.put("blocker",new JSONObject().put("kind","paired-read-unavailable").put("detail",blocker));
+        else if(nativeState.optJSONObject("blocker")!=null)result.put("blocker",nativeState.getJSONObject("blocker"));
         return result;
     }
     static JSONObject quantum(Context app,JSONObject request,ControlNativeCognition.Kernel invoke)throws Exception{
@@ -100,6 +101,7 @@ final class ControlHybridWork {
         if(complete){
             JSONObject values=result.getJSONObject("outputs"),report=null;for(java.util.Iterator<String> it=values.keys();it.hasNext();){JSONObject v=values.optJSONObject(it.next());if(v!=null&&"asterion.control.source-evidence-document/1".equals(v.opt("schema"))&&"native-document-created".equals(v.opt("state"))&&Boolean.FALSE.equals(v.opt("publicationAuthorized"))){if(report!=null)throw new SecurityException("ambiguous_work_document_candidate");report=v;}}
             if(report!=null)output.put("candidate",new JSONObject(report.toString()).put("sourceRoot",request.getString("ownerSource"))).put("publicationAuthorized",false);
+            JSONObject draft=ControlHybridDrafts.extracted(result);if(draft!=null)output.put("reviewDraft",draft).put("ownerPayloadApprovalRequired",true).put("providerInvoked",false).put("reviewPreview","Draft only; exact payload retained for owner inspection. No action has run. The Work task does not grant or transfer action authority.");
         }
         return output;
     }

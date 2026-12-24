@@ -1,0 +1,1555 @@
+{
+  "schema": "asterion.control.full-owner-specification-gap-review/1",
+  "originalSpecificationsUnchanged": true,
+  "sourcePins": {
+    "docs/control-native-intelligence/REQUIREMENTS.json": "b5afcdc862a616e55a3b949363c50af29156355c168c0ebba27c423036e0b971",
+    "docs/control-native-intelligence/OWNER_REQUIREMENTS.md": "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+    "docs/control-native-intelligence/DESIGN_CLARIFICATIONS.json": "7c7f5d883988a06b5a2e6dc68f996012301555e763c8190999688b40757dfe68",
+    "docs/CONTROL_OPEN_DEFECTS_AND_ACCEPTANCE_20261208.md": "c8a4ec637c5faab0eefba74bf9df468a981b0cab2a5725e961a4349e75634897",
+    "docs/ASTERION_CONTROL_FROZEN_SPEC_AUDIT_20261106.md": "4e3a32ae31db484a982021fb28adbf207333f80583b950f9a646bc104ed00b41",
+    "docs/CONTROL_V6_FULL_IMPLEMENTATION_ROADMAP_20261119.md": "705616f718b8267bb7787eebcef3ba13ad175a11db443540a24598091d60bd9c"
+  },
+  "requirements": [
+    {
+      "id": "CI-001",
+      "title": "Complete reconstruction",
+      "area": "Unified native architecture and operational identity",
+      "remainingQualification": "Native kernel, shared cognition and source-bound Work exist; operational self-knowledge candidate in progress. Full frontier equivalence, unified actual runtime identity and philosophical/operational distinction need integrated acceptance.",
+      "laneOwnership": "Root, tool, language",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-002",
+      "title": "Continuously moving frontier target",
+      "area": "Unified native architecture and operational identity",
+      "remainingQualification": "Native kernel, shared cognition and source-bound Work exist; operational self-knowledge candidate in progress. Full frontier equivalence, unified actual runtime identity and philosophical/operational distinction need integrated acceptance.",
+      "laneOwnership": "Root, tool, language",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-003",
+      "title": "Native and independently functioning",
+      "area": "Unified native architecture and operational identity",
+      "remainingQualification": "Native kernel, shared cognition and source-bound Work exist; operational self-knowledge candidate in progress. Full frontier equivalence, unified actual runtime identity and philosophical/operational distinction need integrated acceptance.",
+      "laneOwnership": "Root, tool, language",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-004",
+      "title": "Unified intelligence with a persistent identity",
+      "area": "Unified native architecture and operational identity",
+      "remainingQualification": "Native kernel, shared cognition and source-bound Work exist; operational self-knowledge candidate in progress. Full frontier equivalence, unified actual runtime identity and philosophical/operational distinction need integrated acceptance.",
+      "laneOwnership": "Root, tool, language",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-005",
+      "title": "Comprehensive operational self-knowledge",
+      "area": "Unified native architecture and operational identity",
+      "remainingQualification": "Native kernel, shared cognition and source-bound Work exist; operational self-knowledge candidate in progress. Full frontier equivalence, unified actual runtime identity and philosophical/operational distinction need integrated acceptance.",
+      "laneOwnership": "Root, tool, language",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-006",
+      "title": "Owner philosophy and operational distinction",
+      "area": "Unified native architecture and operational identity",
+      "remainingQualification": "Native kernel, shared cognition and source-bound Work exist; operational self-knowledge candidate in progress. Full frontier equivalence, unified actual runtime identity and philosophical/operational distinction need integrated acceptance.",
+      "laneOwnership": "Root, tool, language",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-007",
+      "title": "General intelligence",
+      "area": "General intelligence and multimodal science",
+      "remainingQualification": "Independent symbolic/causal inference, relational planning, original source acquisition, targeted multilingual and raster-temporal perception are scoped host successes; broad semantic generalization, open-ended language, calculus/statistical/scientific experimentation, full document/audio/video/3D understanding remain unqualified.",
+      "laneOwnership": "Language, software, root",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-008",
+      "title": "Default reasoning behavior",
+      "area": "General intelligence and multimodal science",
+      "remainingQualification": "Independent symbolic/causal inference, relational planning, original source acquisition, targeted multilingual and raster-temporal perception are scoped host successes; broad semantic generalization, open-ended language, calculus/statistical/scientific experimentation, full document/audio/video/3D understanding remain unqualified.",
+      "laneOwnership": "Language, software, root",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-009",
+      "title": "Engineering, programming and science priority",
+      "area": "General intelligence and multimodal science",
+      "remainingQualification": "Independent symbolic/causal inference, relational planning, original source acquisition, targeted multilingual and raster-temporal perception are scoped host successes; broad semantic generalization, open-ended language, calculus/statistical/scientific experimentation, full document/audio/video/3D understanding remain unqualified.",
+      "laneOwnership": "Language, software, root",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-010",
+      "title": "Mathematical and scientific reasoning",
+      "area": "General intelligence and multimodal science",
+      "remainingQualification": "Independent symbolic/causal inference, relational planning, original source acquisition, targeted multilingual and raster-temporal perception are scoped host successes; broad semantic generalization, open-ended language, calculus/statistical/scientific experimentation, full document/audio/video/3D understanding remain unqualified.",
+      "laneOwnership": "Language, software, root",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-011",
+      "title": "Research and autonomous acquisition",
+      "area": "General intelligence and multimodal science",
+      "remainingQualification": "Independent symbolic/causal inference, relational planning, original source acquisition, targeted multilingual and raster-temporal perception are scoped host successes; broad semantic generalization, open-ended language, calculus/statistical/scientific experimentation, full document/audio/video/3D understanding remain unqualified.",
+      "laneOwnership": "Language, software, root",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-012",
+      "title": "Multilingual and creative competence",
+      "area": "General intelligence and multimodal science",
+      "remainingQualification": "Independent symbolic/causal inference, relational planning, original source acquisition, targeted multilingual and raster-temporal perception are scoped host successes; broad semantic generalization, open-ended language, calculus/statistical/scientific experimentation, full document/audio/video/3D understanding remain unqualified.",
+      "laneOwnership": "Language, software, root",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-013",
+      "title": "Multimodal perception",
+      "area": "General intelligence and multimodal science",
+      "remainingQualification": "Independent symbolic/causal inference, relational planning, original source acquisition, targeted multilingual and raster-temporal perception are scoped host successes; broad semantic generalization, open-ended language, calculus/statistical/scientific experimentation, full document/audio/video/3D understanding remain unqualified.",
+      "laneOwnership": "Language, software, root",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-014",
+      "title": "Project-scale cognition",
+      "area": "Memory, Nexus, Knowledge and integrity",
+      "remainingQualification": "Retained source provenance and Work recovery exist. Million-scale retrieval, full deletion closure and backup lifecycle, full authorized Nexus catalog/original/metadata/ratings and scoped writes, actual typed Knowledge/Executable Library integration remain open.",
+      "laneOwnership": "Tool, self-improvement",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-015",
+      "title": "Intelligent memory, not indiscriminate accumulation",
+      "area": "Memory, Nexus, Knowledge and integrity",
+      "remainingQualification": "Retained source provenance and Work recovery exist. Million-scale retrieval, full deletion closure and backup lifecycle, full authorized Nexus catalog/original/metadata/ratings and scoped writes, actual typed Knowledge/Executable Library integration remain open.",
+      "laneOwnership": "Tool, self-improvement",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-016",
+      "title": "Deletion semantics",
+      "area": "Memory, Nexus, Knowledge and integrity",
+      "remainingQualification": "Retained source provenance and Work recovery exist. Million-scale retrieval, full deletion closure and backup lifecycle, full authorized Nexus catalog/original/metadata/ratings and scoped writes, actual typed Knowledge/Executable Library integration remain open.",
+      "laneOwnership": "Tool, self-improvement",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-017",
+      "title": "Full authorized Nexus access",
+      "area": "Memory, Nexus, Knowledge and integrity",
+      "remainingQualification": "Retained source provenance and Work recovery exist. Million-scale retrieval, full deletion closure and backup lifecycle, full authorized Nexus catalog/original/metadata/ratings and scoped writes, actual typed Knowledge/Executable Library integration remain open.",
+      "laneOwnership": "Tool, self-improvement",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-018",
+      "title": "Reusable native knowledge",
+      "area": "Memory, Nexus, Knowledge and integrity",
+      "remainingQualification": "Retained source provenance and Work recovery exist. Million-scale retrieval, full deletion closure and backup lifecycle, full authorized Nexus catalog/original/metadata/ratings and scoped writes, actual typed Knowledge/Executable Library integration remain open.",
+      "laneOwnership": "Tool, self-improvement",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-019",
+      "title": "Storage and data integrity",
+      "area": "Memory, Nexus, Knowledge and integrity",
+      "remainingQualification": "Retained source provenance and Work recovery exist. Million-scale retrieval, full deletion closure and backup lifecycle, full authorized Nexus catalog/original/metadata/ratings and scoped writes, actual typed Knowledge/Executable Library integration remain open.",
+      "laneOwnership": "Tool, self-improvement",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-020",
+      "title": "Genuine self-evolution from the beginning",
+      "area": "Self-evolution, acquisition and owner adaptation",
+      "remainingQualification": "Native exact source repair, actual isolated original source checks and learned callable reuse qualified in scope. Autonomous defect discovery, multi-file structural evolution, successor regression/rollback/qualification, independent frontier comparison, proactive initiatives and durable multimodal preference learning remain open.",
+      "laneOwnership": "Self-improvement, language",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-021",
+      "title": "Autonomous engineering cycle",
+      "area": "Self-evolution, acquisition and owner adaptation",
+      "remainingQualification": "Native exact source repair, actual isolated original source checks and learned callable reuse qualified in scope. Autonomous defect discovery, multi-file structural evolution, successor regression/rollback/qualification, independent frontier comparison, proactive initiatives and durable multimodal preference learning remain open.",
+      "laneOwnership": "Self-improvement, language",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-022",
+      "title": "Governed succession and recovery",
+      "area": "Self-evolution, acquisition and owner adaptation",
+      "remainingQualification": "Native exact source repair, actual isolated original source checks and learned callable reuse qualified in scope. Autonomous defect discovery, multi-file structural evolution, successor regression/rollback/qualification, independent frontier comparison, proactive initiatives and durable multimodal preference learning remain open.",
+      "laneOwnership": "Self-improvement, language",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-023",
+      "title": "Beyond fixed neural training",
+      "area": "Self-evolution, acquisition and owner adaptation",
+      "remainingQualification": "Native exact source repair, actual isolated original source checks and learned callable reuse qualified in scope. Autonomous defect discovery, multi-file structural evolution, successor regression/rollback/qualification, independent frontier comparison, proactive initiatives and durable multimodal preference learning remain open.",
+      "laneOwnership": "Self-improvement, language",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-024",
+      "title": "Proactive initiative",
+      "area": "Self-evolution, acquisition and owner adaptation",
+      "remainingQualification": "Native exact source repair, actual isolated original source checks and learned callable reuse qualified in scope. Autonomous defect discovery, multi-file structural evolution, successor regression/rollback/qualification, independent frontier comparison, proactive initiatives and durable multimodal preference learning remain open.",
+      "laneOwnership": "Self-improvement, language",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-025",
+      "title": "Competitive evolution",
+      "area": "Self-evolution, acquisition and owner adaptation",
+      "remainingQualification": "Native exact source repair, actual isolated original source checks and learned callable reuse qualified in scope. Autonomous defect discovery, multi-file structural evolution, successor regression/rollback/qualification, independent frontier comparison, proactive initiatives and durable multimodal preference learning remain open.",
+      "laneOwnership": "Self-improvement, language",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-026",
+      "title": "Author adaptation",
+      "area": "Self-evolution, acquisition and owner adaptation",
+      "remainingQualification": "Native exact source repair, actual isolated original source checks and learned callable reuse qualified in scope. Autonomous defect discovery, multi-file structural evolution, successor regression/rollback/qualification, independent frontier comparison, proactive initiatives and durable multimodal preference learning remain open.",
+      "laneOwnership": "Self-improvement, language",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-027",
+      "title": "Central head of ecosystem",
+      "area": "Ecosystem, tools, independent workers and artifacts",
+      "remainingQualification": "Native actual source-bound research/report outputs, Work and device read receipts exist. Native dynamic agent decomposition, persistent true multi-worker execution, real Rust/Kotlin/JS retained source-to-isolated compile/verify pipeline, authorized source-free compatibility analysis, genuine spreadsheet/presentation/media/interactive outputs and live ecosystem integrations remain open.",
+      "laneOwnership": "Repository, tool, software",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-028",
+      "title": "Genuine tool intelligence",
+      "area": "Ecosystem, tools, independent workers and artifacts",
+      "remainingQualification": "Native actual source-bound research/report outputs, Work and device read receipts exist. Native dynamic agent decomposition, persistent true multi-worker execution, real Rust/Kotlin/JS retained source-to-isolated compile/verify pipeline, authorized source-free compatibility analysis, genuine spreadsheet/presentation/media/interactive outputs and live ecosystem integrations remain open.",
+      "laneOwnership": "Repository, tool, software",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-029",
+      "title": "Dynamic autonomous agents and parallel working lanes",
+      "area": "Ecosystem, tools, independent workers and artifacts",
+      "remainingQualification": "Native actual source-bound research/report outputs, Work and device read receipts exist. Native dynamic agent decomposition, persistent true multi-worker execution, real Rust/Kotlin/JS retained source-to-isolated compile/verify pipeline, authorized source-free compatibility analysis, genuine spreadsheet/presentation/media/interactive outputs and live ecosystem integrations remain open.",
+      "laneOwnership": "Repository, tool, software",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-030",
+      "title": "Persistent tasks without artificial duration ceilings",
+      "area": "Ecosystem, tools, independent workers and artifacts",
+      "remainingQualification": "Native actual source-bound research/report outputs, Work and device read receipts exist. Native dynamic agent decomposition, persistent true multi-worker execution, real Rust/Kotlin/JS retained source-to-isolated compile/verify pipeline, authorized source-free compatibility analysis, genuine spreadsheet/presentation/media/interactive outputs and live ecosystem integrations remain open.",
+      "laneOwnership": "Repository, tool, software",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-031",
+      "title": "Independent development and verification",
+      "area": "Ecosystem, tools, independent workers and artifacts",
+      "remainingQualification": "Native actual source-bound research/report outputs, Work and device read receipts exist. Native dynamic agent decomposition, persistent true multi-worker execution, real Rust/Kotlin/JS retained source-to-isolated compile/verify pipeline, authorized source-free compatibility analysis, genuine spreadsheet/presentation/media/interactive outputs and live ecosystem integrations remain open.",
+      "laneOwnership": "Repository, tool, software",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-032",
+      "title": "Authorized reverse engineering and compatibility",
+      "area": "Ecosystem, tools, independent workers and artifacts",
+      "remainingQualification": "Native actual source-bound research/report outputs, Work and device read receipts exist. Native dynamic agent decomposition, persistent true multi-worker execution, real Rust/Kotlin/JS retained source-to-isolated compile/verify pipeline, authorized source-free compatibility analysis, genuine spreadsheet/presentation/media/interactive outputs and live ecosystem integrations remain open.",
+      "laneOwnership": "Repository, tool, software",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-033",
+      "title": "Complete assistant-product functionality",
+      "area": "Ecosystem, tools, independent workers and artifacts",
+      "remainingQualification": "Native actual source-bound research/report outputs, Work and device read receipts exist. Native dynamic agent decomposition, persistent true multi-worker execution, real Rust/Kotlin/JS retained source-to-isolated compile/verify pipeline, authorized source-free compatibility analysis, genuine spreadsheet/presentation/media/interactive outputs and live ecosystem integrations remain open.",
+      "laneOwnership": "Repository, tool, software",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-034",
+      "title": "Existing service boundaries",
+      "area": "Ecosystem, tools, independent workers and artifacts",
+      "remainingQualification": "Native actual source-bound research/report outputs, Work and device read receipts exist. Native dynamic agent decomposition, persistent true multi-worker execution, real Rust/Kotlin/JS retained source-to-isolated compile/verify pipeline, authorized source-free compatibility analysis, genuine spreadsheet/presentation/media/interactive outputs and live ecosystem integrations remain open.",
+      "laneOwnership": "Repository, tool, software",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-035",
+      "title": "Identity and purpose",
+      "area": "Elysium unified embodiment, affect, voice and activities",
+      "remainingQualification": "Shared native cognition and consented temporal visual host execution exist; actual expressive personality, open affect continuity, touch/screen/camera/physical presence, native speech/barge-in, multi-manifestation, immersive environment and motion/device qualification remain open.",
+      "laneOwnership": "Language, root, tool",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-036",
+      "title": "Own personality",
+      "area": "Elysium unified embodiment, affect, voice and activities",
+      "remainingQualification": "Shared native cognition and consented temporal visual host execution exist; actual expressive personality, open affect continuity, touch/screen/camera/physical presence, native speech/barge-in, multi-manifestation, immersive environment and motion/device qualification remain open.",
+      "laneOwnership": "Language, root, tool",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-037",
+      "title": "Computational affect and emotional continuity",
+      "area": "Elysium unified embodiment, affect, voice and activities",
+      "remainingQualification": "Shared native cognition and consented temporal visual host execution exist; actual expressive personality, open affect continuity, touch/screen/camera/physical presence, native speech/barge-in, multi-manifestation, immersive environment and motion/device qualification remain open.",
+      "laneOwnership": "Language, root, tool",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-038",
+      "title": "Touch and direct physical interaction",
+      "area": "Elysium unified embodiment, affect, voice and activities",
+      "remainingQualification": "Shared native cognition and consented temporal visual host execution exist; actual expressive personality, open affect continuity, touch/screen/camera/physical presence, native speech/barge-in, multi-manifestation, immersive environment and motion/device qualification remain open.",
+      "laneOwnership": "Language, root, tool",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-039",
+      "title": "Perception-grounded behavior",
+      "area": "Elysium unified embodiment, affect, voice and activities",
+      "remainingQualification": "Shared native cognition and consented temporal visual host execution exist; actual expressive personality, open affect continuity, touch/screen/camera/physical presence, native speech/barge-in, multi-manifestation, immersive environment and motion/device qualification remain open.",
+      "laneOwnership": "Language, root, tool",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-040",
+      "title": "Replace the voice interface",
+      "area": "Elysium unified embodiment, affect, voice and activities",
+      "remainingQualification": "Shared native cognition and consented temporal visual host execution exist; actual expressive personality, open affect continuity, touch/screen/camera/physical presence, native speech/barge-in, multi-manifestation, immersive environment and motion/device qualification remain open.",
+      "laneOwnership": "Language, root, tool",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-041",
+      "title": "Native embodiment",
+      "area": "Elysium unified embodiment, affect, voice and activities",
+      "remainingQualification": "Shared native cognition and consented temporal visual host execution exist; actual expressive personality, open affect continuity, touch/screen/camera/physical presence, native speech/barge-in, multi-manifestation, immersive environment and motion/device qualification remain open.",
+      "laneOwnership": "Language, root, tool",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-042",
+      "title": "Independent presence and initiative",
+      "area": "Elysium unified embodiment, affect, voice and activities",
+      "remainingQualification": "Shared native cognition and consented temporal visual host execution exist; actual expressive personality, open affect continuity, touch/screen/camera/physical presence, native speech/barge-in, multi-manifestation, immersive environment and motion/device qualification remain open.",
+      "laneOwnership": "Language, root, tool",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-043",
+      "title": "Embodiment acceptance",
+      "area": "Elysium unified embodiment, affect, voice and activities",
+      "remainingQualification": "Shared native cognition and consented temporal visual host execution exist; actual expressive personality, open affect continuity, touch/screen/camera/physical presence, native speech/barge-in, multi-manifestation, immersive environment and motion/device qualification remain open.",
+      "laneOwnership": "Language, root, tool",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-044",
+      "title": "Full premium UI rework",
+      "area": "Complete app presentation, workspace and acceptance",
+      "remainingQualification": "Additional product source/host implementations exist but user reported broken Chat and crowded/obsolete commands. Professional simplified owner UI, reliable Chat/Work routing, original gesture and browser/privacy fixes, actual user experience remain open.",
+      "laneOwnership": "Root, repository, software",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-045",
+      "title": "Autonomous workspace",
+      "area": "Complete app presentation, workspace and acceptance",
+      "remainingQualification": "Additional product source/host implementations exist but user reported broken Chat and crowded/obsolete commands. Professional simplified owner UI, reliable Chat/Work routing, original gesture and browser/privacy fixes, actual user experience remain open.",
+      "laneOwnership": "Root, repository, software",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-046",
+      "title": "Owner interaction boundary",
+      "area": "Complete app presentation, workspace and acceptance",
+      "remainingQualification": "Additional product source/host implementations exist but user reported broken Chat and crowded/obsolete commands. Professional simplified owner UI, reliable Chat/Work routing, original gesture and browser/privacy fixes, actual user experience remain open.",
+      "laneOwnership": "Root, repository, software",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-047",
+      "title": "Quality before time",
+      "area": "Complete app presentation, workspace and acceptance",
+      "remainingQualification": "Additional product source/host implementations exist but user reported broken Chat and crowded/obsolete commands. Professional simplified owner UI, reliable Chat/Work routing, original gesture and browser/privacy fixes, actual user experience remain open.",
+      "laneOwnership": "Root, repository, software",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-048",
+      "title": "Functional interface acceptance",
+      "area": "Complete app presentation, workspace and acceptance",
+      "remainingQualification": "Additional product source/host implementations exist but user reported broken Chat and crowded/obsolete commands. Professional simplified owner UI, reliable Chat/Work routing, original gesture and browser/privacy fixes, actual user experience remain open.",
+      "laneOwnership": "Root, repository, software",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-049",
+      "title": "Samsung first, phone-native intelligence",
+      "area": "Phone-native hardware and release",
+      "remainingQualification": "Native source/JNI/host compilation and previous standalone compute evidence do not establish end-to-end Snapdragon acceleration, device thermal/memory/battery, offline competence, exact signed packaging or Samsung acceptance. No interim installation.",
+      "laneOwnership": "Root",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-050",
+      "title": "Heterogeneous compute and memory",
+      "area": "Phone-native hardware and release",
+      "remainingQualification": "Native source/JNI/host compilation and previous standalone compute evidence do not establish end-to-end Snapdragon acceleration, device thermal/memory/battery, offline competence, exact signed packaging or Samsung acceptance. No interim installation.",
+      "laneOwnership": "Root",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-051",
+      "title": "Health-aware background computation",
+      "area": "Phone-native hardware and release",
+      "remainingQualification": "Native source/JNI/host compilation and previous standalone compute evidence do not establish end-to-end Snapdragon acceleration, device thermal/memory/battery, offline competence, exact signed packaging or Samsung acceptance. No interim installation.",
+      "laneOwnership": "Root",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-052",
+      "title": "Benchmark grounding",
+      "area": "Phone-native hardware and release",
+      "remainingQualification": "Native source/JNI/host compilation and previous standalone compute evidence do not establish end-to-end Snapdragon acceleration, device thermal/memory/battery, offline competence, exact signed packaging or Samsung acceptance. No interim installation.",
+      "laneOwnership": "Root",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-053",
+      "title": "Dependency, build and deployment integrity",
+      "area": "Phone-native hardware and release",
+      "remainingQualification": "Native source/JNI/host compilation and previous standalone compute evidence do not establish end-to-end Snapdragon acceleration, device thermal/memory/battery, offline competence, exact signed packaging or Samsung acceptance. No interim installation.",
+      "laneOwnership": "Root",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-054",
+      "title": "Replace fixed-volume conventional-model evaluation",
+      "area": "Independent qualification and honest completion",
+      "remainingQualification": "Scope-specific original source and independent external host tests demonstrate real progress. Broad frontier qualification, actual owner repository delivery, independently qualified self-successor, complete product and device acceptance remain open.",
+      "laneOwnership": "All lanes",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-055",
+      "title": "Comparative and continuous evidence",
+      "area": "Independent qualification and honest completion",
+      "remainingQualification": "Scope-specific original source and independent external host tests demonstrate real progress. Broad frontier qualification, actual owner repository delivery, independently qualified self-successor, complete product and device acceptance remain open.",
+      "laneOwnership": "All lanes",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-056",
+      "title": "Real engineering acceptance",
+      "area": "Independent qualification and honest completion",
+      "remainingQualification": "Scope-specific original source and independent external host tests demonstrate real progress. Broad frontier qualification, actual owner repository delivery, independently qualified self-successor, complete product and device acceptance remain open.",
+      "laneOwnership": "All lanes",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-057",
+      "title": "Native evolution acceptance",
+      "area": "Independent qualification and honest completion",
+      "remainingQualification": "Scope-specific original source and independent external host tests demonstrate real progress. Broad frontier qualification, actual owner repository delivery, independently qualified self-successor, complete product and device acceptance remain open.",
+      "laneOwnership": "All lanes",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-058",
+      "title": "Full product acceptance",
+      "area": "Independent qualification and honest completion",
+      "remainingQualification": "Scope-specific original source and independent external host tests demonstrate real progress. Broad frontier qualification, actual owner repository delivery, independently qualified self-successor, complete product and device acceptance remain open.",
+      "laneOwnership": "All lanes",
+      "finalProductQualified": false
+    },
+    {
+      "id": "CI-059",
+      "title": "Honest delivery and continuation",
+      "area": "Independent qualification and honest completion",
+      "remainingQualification": "Scope-specific original source and independent external host tests demonstrate real progress. Broad frontier qualification, actual owner repository delivery, independently qualified self-successor, complete product and device acceptance remain open.",
+      "laneOwnership": "All lanes",
+      "finalProductQualified": false
+    }
+  ],
+  "designDecisions": [
+    {
+      "id": "Q01",
+      "topic": "Identity during character switching",
+      "appliesTo": [
+        "CI-004",
+        "CI-035",
+        "CI-036",
+        "CI-041",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q02",
+      "topic": "Selectable Character Knowledge",
+      "appliesTo": [
+        "CI-017",
+        "CI-018",
+        "CI-027",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C06",
+        "C10",
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q03",
+      "topic": "Original appearance",
+      "appliesTo": [
+        "CI-035",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q04",
+      "topic": "Embodiment materialization",
+      "appliesTo": [
+        "CI-013",
+        "CI-018",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C07",
+        "C11",
+        "C13"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q05",
+      "topic": "Incomplete rigs or expressive models",
+      "appliesTo": [
+        "CI-018",
+        "CI-041",
+        "CI-043"
+      ],
+      "workPackages": [
+        "C11",
+        "C14"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q06",
+      "topic": "Clothing, equipment and canonical variations",
+      "appliesTo": [
+        "CI-035",
+        "CI-041",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q07",
+      "topic": "Embodiment switching",
+      "appliesTo": [
+        "CI-024",
+        "CI-035",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C09",
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q08",
+      "topic": "Self-developed character variations",
+      "appliesTo": [
+        "CI-018",
+        "CI-024",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C05",
+        "C08",
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q09",
+      "topic": "Normal screen presence",
+      "appliesTo": [
+        "CI-038",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C11",
+        "C12"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q10",
+      "topic": "Visual treatment",
+      "appliesTo": [
+        "CI-041",
+        "CI-042",
+        "CI-044"
+      ],
+      "workPackages": [
+        "C11",
+        "C12"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q11",
+      "topic": "Movement vocabulary",
+      "appliesTo": [
+        "CI-038",
+        "CI-041",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q12",
+      "topic": "Drag interaction",
+      "appliesTo": [
+        "CI-038",
+        "CI-039",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C07",
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q13",
+      "topic": "Interaction with visible UI",
+      "appliesTo": [
+        "CI-013",
+        "CI-028",
+        "CI-038",
+        "CI-039"
+      ],
+      "workPackages": [
+        "C07",
+        "C10",
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q14",
+      "topic": "Avatar size",
+      "appliesTo": [
+        "CI-038",
+        "CI-042",
+        "CI-044"
+      ],
+      "workPackages": [
+        "C11",
+        "C12",
+        "C13"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q15",
+      "topic": "Dedicated virtual environment",
+      "appliesTo": [
+        "CI-024",
+        "CI-033",
+        "CI-035",
+        "CI-041",
+        "CI-044"
+      ],
+      "workPackages": [
+        "C03",
+        "C08",
+        "C11",
+        "C12"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q16",
+      "topic": "Ambient animation",
+      "appliesTo": [
+        "CI-037",
+        "CI-041",
+        "CI-042",
+        "CI-051"
+      ],
+      "workPackages": [
+        "C11",
+        "C13"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q17",
+      "topic": "Initial temperament",
+      "appliesTo": [
+        "CI-004",
+        "CI-026",
+        "CI-036",
+        "CI-037"
+      ],
+      "workPackages": [
+        "C03",
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q18",
+      "topic": "Personality evolution",
+      "appliesTo": [
+        "CI-023",
+        "CI-026",
+        "CI-036"
+      ],
+      "workPackages": [
+        "C03",
+        "C05",
+        "C08",
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q19",
+      "topic": "Emotional complexity",
+      "appliesTo": [
+        "CI-020",
+        "CI-036",
+        "CI-037"
+      ],
+      "workPackages": [
+        "C03",
+        "C08",
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q20",
+      "topic": "Uncertainty, frustration and failure",
+      "appliesTo": [
+        "CI-008",
+        "CI-030",
+        "CI-037",
+        "CI-059"
+      ],
+      "workPackages": [
+        "C02",
+        "C03",
+        "C08",
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q21",
+      "topic": "Disagreement",
+      "appliesTo": [
+        "CI-007",
+        "CI-008",
+        "CI-026",
+        "CI-036"
+      ],
+      "workPackages": [
+        "C02",
+        "C03",
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q22",
+      "topic": "Humor and spontaneous conversation",
+      "appliesTo": [
+        "CI-024",
+        "CI-036",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C07",
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q23",
+      "topic": "Interpersonal role",
+      "appliesTo": [
+        "CI-001",
+        "CI-035",
+        "CI-036",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C11",
+        "C12"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q24",
+      "topic": "Interests and preferences",
+      "appliesTo": [
+        "CI-024",
+        "CI-026",
+        "CI-036"
+      ],
+      "workPackages": [
+        "C03",
+        "C05",
+        "C08"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q25",
+      "topic": "Voice during character switching",
+      "appliesTo": [
+        "CI-012",
+        "CI-018",
+        "CI-040",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C07",
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q26",
+      "topic": "Vocal expression",
+      "appliesTo": [
+        "CI-037",
+        "CI-040",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C03",
+        "C07",
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q27",
+      "topic": "Voice activation",
+      "appliesTo": [
+        "CI-040",
+        "CI-042",
+        "CI-049"
+      ],
+      "workPackages": [
+        "C07",
+        "C11",
+        "C13"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q28",
+      "topic": "Continuous dialogue",
+      "appliesTo": [
+        "CI-012",
+        "CI-040",
+        "CI-043"
+      ],
+      "workPackages": [
+        "C07",
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q29",
+      "topic": "Voice versus text",
+      "appliesTo": [
+        "CI-033",
+        "CI-040",
+        "CI-044"
+      ],
+      "workPackages": [
+        "C07",
+        "C11",
+        "C12"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q30",
+      "topic": "Technical explanations",
+      "appliesTo": [
+        "CI-008",
+        "CI-040",
+        "CI-046"
+      ],
+      "workPackages": [
+        "C02",
+        "C07",
+        "C11",
+        "C12"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q31",
+      "topic": "Multilingual voice identity",
+      "appliesTo": [
+        "CI-012",
+        "CI-040",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C07",
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q32",
+      "topic": "Proactive speech",
+      "appliesTo": [
+        "CI-024",
+        "CI-040",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C09",
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q33",
+      "topic": "Screen observation",
+      "appliesTo": [
+        "CI-013",
+        "CI-039",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C07",
+        "C11",
+        "C13"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q34",
+      "topic": "Camera authorization",
+      "appliesTo": [
+        "CI-006",
+        "CI-013",
+        "CI-039",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C07",
+        "C10",
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q35",
+      "topic": "Observation retention",
+      "appliesTo": [
+        "CI-013",
+        "CI-015",
+        "CI-016",
+        "CI-039"
+      ],
+      "workPackages": [
+        "C06",
+        "C07",
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q36",
+      "topic": "Page translation",
+      "appliesTo": [
+        "CI-012",
+        "CI-013",
+        "CI-039",
+        "CI-044"
+      ],
+      "workPackages": [
+        "C07",
+        "C11",
+        "C12"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q37",
+      "topic": "Proactive screen assistance",
+      "appliesTo": [
+        "CI-024",
+        "CI-039",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C07",
+        "C09",
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q38",
+      "topic": "Gaming, media and reading",
+      "appliesTo": [
+        "CI-036",
+        "CI-038",
+        "CI-039",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C07",
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q39",
+      "topic": "Cross-application awareness",
+      "appliesTo": [
+        "CI-005",
+        "CI-013",
+        "CI-014",
+        "CI-039",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C06",
+        "C07",
+        "C10",
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q40",
+      "topic": "Physical-environment interaction",
+      "appliesTo": [
+        "CI-005",
+        "CI-013",
+        "CI-039"
+      ],
+      "workPackages": [
+        "C03",
+        "C07",
+        "C11"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q41",
+      "topic": "Idle computational priorities",
+      "appliesTo": [
+        "CI-008",
+        "CI-020",
+        "CI-024",
+        "CI-030",
+        "CI-051"
+      ],
+      "workPackages": [
+        "C02",
+        "C08",
+        "C09",
+        "C13"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q42",
+      "topic": "Independent creation",
+      "appliesTo": [
+        "CI-024",
+        "CI-031",
+        "CI-033"
+      ],
+      "workPackages": [
+        "C04",
+        "C08",
+        "C09",
+        "C10"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q43",
+      "topic": "Research allocation",
+      "appliesTo": [
+        "CI-009",
+        "CI-011",
+        "CI-020",
+        "CI-025"
+      ],
+      "workPackages": [
+        "C04",
+        "C05",
+        "C08"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q44",
+      "topic": "Underspecified problems",
+      "appliesTo": [
+        "CI-007",
+        "CI-008",
+        "CI-031",
+        "CI-046"
+      ],
+      "workPackages": [
+        "C02",
+        "C04",
+        "C09",
+        "C12"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q45",
+      "topic": "Objective management",
+      "appliesTo": [
+        "CI-024",
+        "CI-029",
+        "CI-030"
+      ],
+      "workPackages": [
+        "C09",
+        "C13"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q46",
+      "topic": "Distinct cognitive-worker presences",
+      "appliesTo": [
+        "CI-004",
+        "CI-029",
+        "CI-035",
+        "CI-038",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C03",
+        "C09",
+        "C11",
+        "C12"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q47",
+      "topic": "Self-authored revision activation",
+      "appliesTo": [
+        "CI-006",
+        "CI-020",
+        "CI-021",
+        "CI-022",
+        "CI-055",
+        "CI-057"
+      ],
+      "workPackages": [
+        "C08",
+        "C14",
+        "C15"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q48",
+      "topic": "Unsuccessful investigations",
+      "appliesTo": [
+        "CI-008",
+        "CI-021",
+        "CI-030",
+        "CI-031",
+        "CI-059"
+      ],
+      "workPackages": [
+        "C02",
+        "C04",
+        "C05",
+        "C08",
+        "C09"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q49",
+      "topic": "Landing screen",
+      "appliesTo": [
+        "CI-035",
+        "CI-044",
+        "CI-046"
+      ],
+      "workPackages": [
+        "C11",
+        "C12"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q50",
+      "topic": "Application visual identity",
+      "appliesTo": [
+        "CI-041",
+        "CI-044",
+        "CI-048"
+      ],
+      "workPackages": [
+        "C11",
+        "C12"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q51",
+      "topic": "Work visualization",
+      "appliesTo": [
+        "CI-029",
+        "CI-045",
+        "CI-046"
+      ],
+      "workPackages": [
+        "C09",
+        "C12"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q52",
+      "topic": "Separate reusable Knowledge retention",
+      "appliesTo": [
+        "CI-015",
+        "CI-016",
+        "CI-018"
+      ],
+      "workPackages": [
+        "C05",
+        "C06",
+        "C12"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q53",
+      "topic": "Memory management",
+      "appliesTo": [
+        "CI-014",
+        "CI-015",
+        "CI-016",
+        "CI-044"
+      ],
+      "workPackages": [
+        "C06",
+        "C12"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q54",
+      "topic": "Artifact location",
+      "appliesTo": [
+        "CI-017",
+        "CI-018",
+        "CI-019",
+        "CI-033"
+      ],
+      "workPackages": [
+        "C06",
+        "C10",
+        "C12"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q55",
+      "topic": "Artifact presentation",
+      "appliesTo": [
+        "CI-033",
+        "CI-044",
+        "CI-045",
+        "CI-046"
+      ],
+      "workPackages": [
+        "C04",
+        "C12"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q56",
+      "topic": "Advanced tools",
+      "appliesTo": [
+        "CI-033",
+        "CI-044",
+        "CI-046"
+      ],
+      "workPackages": [
+        "C04",
+        "C10",
+        "C12"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q57",
+      "topic": "First major practical demonstration",
+      "appliesTo": [
+        "CI-031",
+        "CI-054",
+        "CI-056"
+      ],
+      "workPackages": [
+        "C04",
+        "C14"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q58",
+      "topic": "First major evolution demonstration",
+      "appliesTo": [
+        "CI-020",
+        "CI-021",
+        "CI-022",
+        "CI-055",
+        "CI-057"
+      ],
+      "workPackages": [
+        "C08",
+        "C14"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q59",
+      "topic": "First complete embodiment priority",
+      "appliesTo": [
+        "CI-018",
+        "CI-035",
+        "CI-041",
+        "CI-043"
+      ],
+      "workPackages": [
+        "C11",
+        "C14"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q60",
+      "topic": "Embodiment acceptance",
+      "appliesTo": [
+        "CI-037",
+        "CI-039",
+        "CI-040",
+        "CI-041",
+        "CI-043",
+        "CI-048",
+        "CI-054"
+      ],
+      "workPackages": [
+        "C07",
+        "C11",
+        "C12",
+        "C14"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q61",
+      "topic": "Resource profiles",
+      "appliesTo": [
+        "CI-008",
+        "CI-047",
+        "CI-049",
+        "CI-050",
+        "CI-051"
+      ],
+      "workPackages": [
+        "C02",
+        "C12",
+        "C13"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q62",
+      "topic": "Incomplete application exposure",
+      "appliesTo": [
+        "CI-001",
+        "CI-043",
+        "CI-048",
+        "CI-053",
+        "CI-058",
+        "CI-059"
+      ],
+      "workPackages": [
+        "C12",
+        "C14",
+        "C15"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q63",
+      "topic": "Installation and rollout",
+      "appliesTo": [
+        "CI-022",
+        "CI-053",
+        "CI-058",
+        "CI-059"
+      ],
+      "workPackages": [
+        "C14",
+        "C15"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    },
+    {
+      "id": "Q64",
+      "topic": "Pro effort allocation",
+      "appliesTo": [
+        "CI-020",
+        "CI-031",
+        "CI-054",
+        "CI-056",
+        "CI-057",
+        "CI-059"
+      ],
+      "workPackages": [
+        "C02",
+        "C04",
+        "C05",
+        "C08",
+        "C14",
+        "C15"
+      ],
+      "superseded": false,
+      "fullAcceptanceEstablished": false
+    }
+  ],
+  "scopeNotes": [
+    "The original 59 CI requirements, 64 design decisions and preexisting frozen Control obligations remain binding. Review groups are remaining architectural/acceptance gaps, not assertions that every individual listed function is absent.",
+    "Current priority is transformative native competence and substantive independent engineering. User explicitly deferred installation until complete release. The current branch is not product-qualified.",
+    "Exact original app defect and acceptance ledger remains authoritative; no original requirement was deleted, rewritten or downgraded."
+  ]
+}

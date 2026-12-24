@@ -1,0 +1,63 @@
+{
+  "candidateBytes": 12263659,
+  "candidateSha256": "6dd45019da7dbfa56ec9a8c84de813da0f8ac362393feb75acf3a494ef5dac2e",
+  "developmentSentences": 599,
+  "externalModelUsed": false,
+  "fitSentences": 2401,
+  "generalLanguageQualified": false,
+  "heldoutMetrics": {
+    "exactSentenceFraction": 0.18,
+    "incomplete": 0,
+    "las": 0.6956673654786862,
+    "rootAccuracy": 0.745,
+    "sentences": 200,
+    "tagAccuracy": 0.9234800838574424,
+    "uas": 0.7557651991614256,
+    "words": 2862
+  },
+  "heldoutParametersUpdated": false,
+  "heldoutSentences": 200,
+  "heldoutSha256": "5fe2609665c3cca5b17881e0e4158c510d966a370701d49fdb14f370f8fa42b7",
+  "language": "de",
+  "nativeModelRevision": "cdeebcc7e093145a958d91ffbc2e402cd72401c1e06ec745fff8f8d531676be5",
+  "residentModelBytes": 21060519,
+  "schema": "asterion.control.multilingual-structural-acquisition/1",
+  "source": {
+    "developmentSha256": "2d66b856da2ae203c4fdf75c575842838e547707cee5a0ddde573f7c6d43e867",
+    "externalModelUsed": false,
+    "fitSha256": "51aecf331702b2f294d45262500b000ff9d9c1203caf07d3089dfa852feaa6af",
+    "heldoutSentencesFrozenBeforeTraining": 200,
+    "license": "CC-BY-SA-4.0",
+    "method": "native sparse contextual structure learner and source-conditioned distributional lexeme representation",
+    "originalDevelopmentByteRange": [
+      2583074,
+      3458426
+    ],
+    "originalFitByteRange": [
+      0,
+      2583074
+    ],
+    "originalFitSource": {
+      "completeBytes": 19637803,
+      "completeSha256": "6cb1b600029292fb7bf60531a1d6d7824544791d732c0f7abae8102a2ac337bf",
+      "sentenceOrdinalRange": [
+        0,
+        3000
+      ],
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_German-GSD/f223fbc336bcbf445ccc3a9c05d5833023cb6148/de_gsd-ud-train.conllu"
+    },
+    "originalIndependentSource": {
+      "completeBytes": 1206749,
+      "completeSha256": "595070aa50b706a91dc66f17c296f7a9a25cbc75269f177c27680fb1c21528ab",
+      "sentenceOrdinalRange": [
+        0,
+        200
+      ],
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_German-GSD/f223fbc336bcbf445ccc3a9c05d5833023cb6148/de_gsd-ud-test.conllu"
+    },
+    "originalSourceSha256": "465ba3b1382a90c2e52c2d1b3453631322cb354ab5aa13cd5711fb4c8fed7bb0",
+    "source": "Original Universal Dependencies German GSD pinned annotated source",
+    "sourceCommit": "f223fbc336bcbf445ccc3a9c05d5833023cb6148",
+    "sourceLanguage": "de"
+  }
+}
