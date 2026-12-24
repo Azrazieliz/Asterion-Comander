@@ -143,13 +143,14 @@ final class UpdateManager {
     });
   }
 
+  private static void copyNetworkComponent(InputStream in,OutputStream out)throws Exception{byte[] buffer=new byte[64*1024];long bytes=0;for(int n;(n=in.read(buffer))!=-1;){bytes+=n;if(bytes>64L*1024*1024)throw new IllegalStateException("network component too large");out.write(buffer,0,n);}}
   static boolean bundledNetworkComponent(Activity owner){try(InputStream in=owner.getAssets().open("asterion-network-component.apk")){return in.read()!=-1;}catch(Exception missing){return false;}}
   static void installBundledNetworkComponent(Activity owner,Feedback feedback){
     if(!installAllowed(owner,feedback))return;
     IO.execute(()->{java.io.File stage=null;Uri uri=null;
       try{
         stage=java.io.File.createTempFile("network-component-",".apk",owner.getCacheDir());
-        try(InputStream in=owner.getAssets().open("asterion-network-component.apk");OutputStream out=new java.io.FileOutputStream(stage)){in.transferTo(out);}
+        try(InputStream in=owner.getAssets().open("asterion-network-component.apk");OutputStream out=new java.io.FileOutputStream(stage)){copyNetworkComponent(in,out);}
         var pm=owner.getPackageManager();int signing=android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES;
         var candidate=pm.getPackageArchiveInfo(stage.getAbsolutePath(),signing);var current=pm.getPackageInfo(owner.getPackageName(),signing);
         if(candidate==null||!ControlTorRouteService.COMPANION.equals(candidate.packageName)||candidate.signingInfo==null||current.signingInfo==null)throw new SecurityException("invalid network component package");
@@ -157,7 +158,7 @@ final class UpdateManager {
         if(a==null||b==null||!new java.util.HashSet<>(java.util.Arrays.asList(a)).equals(new java.util.HashSet<>(java.util.Arrays.asList(b))))throw new SecurityException("network component signer mismatch");
         ContentValues pending=new ContentValues();pending.put(MediaStore.Downloads.DISPLAY_NAME,"Asterion-network-component.apk");pending.put(MediaStore.Downloads.MIME_TYPE,APK_TYPE);pending.put(MediaStore.Downloads.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/Asterion");pending.put(MediaStore.Downloads.IS_PENDING,1);
         uri=owner.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,pending);if(uri==null)throw new IllegalStateException("installer staging unavailable");
-        try(InputStream in=new java.io.FileInputStream(stage);OutputStream out=owner.getContentResolver().openOutputStream(uri)){if(out==null)throw new IllegalStateException("download staging unavailable");in.transferTo(out);}
+        try(InputStream in=new java.io.FileInputStream(stage);OutputStream out=owner.getContentResolver().openOutputStream(uri)){if(out==null)throw new IllegalStateException("download staging unavailable");copyNetworkComponent(in,out);}
         ContentValues done=new ContentValues();done.put(MediaStore.Downloads.IS_PENDING,0);owner.getContentResolver().update(uri,done,null,null);Uri ready=uri;
         UI.post(()->requestInstall(owner,ready,feedback));
       }catch(Exception invalid){if(uri!=null)try{owner.getContentResolver().delete(uri,null,null);}catch(Exception ignored){}post(feedback,"Network component installation unavailable: "+invalid.getClass().getSimpleName());}

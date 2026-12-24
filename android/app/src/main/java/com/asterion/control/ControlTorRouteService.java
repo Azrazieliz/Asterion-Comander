@@ -24,7 +24,8 @@ import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
+import java.io.FileOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import hev.htproxy.TProxyService;
@@ -113,7 +114,7 @@ public final class ControlTorRouteService extends VpnService {
                 .addDnsServer("198.18.0.2").addDisallowedApplication(COMPANION).setBlocking(false).establish();
             if(tun==null)throw new IllegalStateException("Android route unavailable");
             String cfg="tunnel:\n  name: tun0\n  mtu: 1500\n  ipv4: 198.18.0.1\n  ipv6: 'fd71:6173:7465:7269::1'\nsocks5:\n  address: 127.0.0.1\n  port: "+port+"\n  udp: 'udp'\nmapdns:\n  address: 198.18.0.2\n  port: 53\n  network: 100.64.0.0\n  netmask: 255.192.0.0\n  cache-size: 10000\nmisc:\n  log-level: error\n  connect-timeout: 15000\n";
-            java.io.File file=new java.io.File(getFilesDir(),"account-free-route.yml");Files.writeString(file.toPath(),cfg,StandardCharsets.UTF_8);
+            java.io.File file=new java.io.File(getFilesDir(),"account-free-route.yml");try(FileOutputStream stream=new FileOutputStream(file)){stream.write(cfg.getBytes(StandardCharsets.UTF_8));stream.getFD().sync();}
             if(!TProxyService.TProxyStartService(file.getAbsolutePath(),tun.getFd()))throw new IllegalStateException("native route did not start");
             state("checking","Android routing established; checking the public exit.",true,false,"","",false);ui.postDelayed(()->verifyRoutedExit(null),1500);
         }catch(Exception|LinkageError failure){fail("Account-free route could not start; no unverified connection is marked protected.");}
@@ -131,7 +132,7 @@ public final class ControlTorRouteService extends VpnService {
     }
     private static String body(String address,Proxy proxy)throws Exception{
         HttpURLConnection c=(HttpURLConnection)new URL(address).openConnection(proxy);c.setInstanceFollowRedirects(false);c.setConnectTimeout(20000);c.setReadTimeout(20000);c.setUseCaches(false);
-        try{if(c.getResponseCode()!=200)throw new IllegalStateException("verification response unavailable");try(InputStream in=c.getInputStream()){byte[] raw=in.readNBytes(8192);return new String(raw,StandardCharsets.UTF_8);}}finally{c.disconnect();}
+        try{if(c.getResponseCode()!=200)throw new IllegalStateException("verification response unavailable");try(InputStream in=c.getInputStream()){ByteArrayOutputStream raw=new ByteArrayOutputStream();byte[] buffer=new byte[2048];for(int count;(count=in.read(buffer))!=-1;){if(raw.size()+count>8192)throw new IllegalStateException("verification response too large");raw.write(buffer,0,count);}return new String(raw.toByteArray(),StandardCharsets.UTF_8);}}finally{c.disconnect();}
     }
     private static JSONObject torCheck(Proxy proxy)throws Exception{return new JSONObject(body(TorProofPolicy.CHECK_URL,proxy));}
     private static String[] trace(Proxy proxy)throws Exception{return VpnEvidencePolicy.traceObservation(body("https://www.cloudflare.com/cdn-cgi/trace",proxy));}

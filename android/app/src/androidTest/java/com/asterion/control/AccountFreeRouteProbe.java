@@ -27,7 +27,7 @@ public final class AccountFreeRouteProbe extends Instrumentation {
     @Override public void onCreate(Bundle arguments){super.onCreate(arguments);start();}
     private static String body(String address)throws Exception{
         HttpURLConnection c=(HttpURLConnection)new URL(address).openConnection(Proxy.NO_PROXY);c.setInstanceFollowRedirects(false);c.setConnectTimeout(25000);c.setReadTimeout(25000);c.setUseCaches(false);
-        try{if(c.getResponseCode()!=200)throw new IllegalStateException("public endpoint response unavailable");try(InputStream in=c.getInputStream()){return new String(in.readNBytes(8192),StandardCharsets.UTF_8);}}
+        try{if(c.getResponseCode()!=200)throw new IllegalStateException("public endpoint response unavailable");try(InputStream in=c.getInputStream()){java.io.ByteArrayOutputStream raw=new java.io.ByteArrayOutputStream();byte[] buffer=new byte[2048];for(int count;(count=in.read(buffer))!=-1;){if(raw.size()+count>8192)throw new IllegalStateException("public response too large");raw.write(buffer,0,count);}return new String(raw.toByteArray(),StandardCharsets.UTF_8);}}
         finally{c.disconnect();}
     }
     private static boolean clickNode(AccessibilityNodeInfo root,String label){if(root==null)return false;
@@ -70,7 +70,7 @@ public final class AccountFreeRouteProbe extends Instrumentation {
         finally{
             try{getTargetContext().startService(new Intent(getTargetContext(),ControlTorRouteService.class).setAction(ControlTorRouteService.ACTION_DISABLE));}catch(Exception ignored){}
             if(activity!=null){try{runOnMainSync(()->activity.finish());}catch(Exception ignored){}}
-            try{java.nio.file.Files.writeString(new java.io.File(getTargetContext().getFilesDir(),"account-free-route-result.json").toPath(),result.toString(2));}catch(Exception ignored){}
+            try(java.io.FileOutputStream stream=new java.io.FileOutputStream(new java.io.File(getTargetContext().getFilesDir(),"account-free-route-result.json"))){stream.write(result.toString(2).getBytes(StandardCharsets.UTF_8));}catch(Throwable ignored){}
             receipt.putString("account_free_route",result.toString());finish(code,receipt);
         }
     }
