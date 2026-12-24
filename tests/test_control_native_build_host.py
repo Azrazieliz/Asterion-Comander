@@ -120,6 +120,33 @@ class NativeBuildHostTest(unittest.TestCase):
             verify(previous + [(render, 12), (cancel, "UND")])
         self.assertEqual(verify(previous + [(render, 12), (cancel, 12)]), [])
 
+    def test_windows_host_linker_uses_msvc_not_shell_path(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = pathlib.Path(scratch)
+            msvc = root / "MSVC"
+            actual = msvc / "bin/Hostx64/x64/link.exe"
+            actual.parent.mkdir(parents=True)
+            actual.touch()
+            env = {"VCToolsInstallDir": str(msvc), "MSYS2_ENV_CONV_EXCL": "ANDROID_NDK_HOME"}
+            with patch.object(native.shutil, "which", return_value="/usr/bin/link"):
+                native.bind_windows_rust_host_linker(env, "AMD64")
+            key = "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER"
+            self.assertEqual(env[key], actual.resolve().as_posix())
+            self.assertEqual(env["MSYS2_ENV_CONV_EXCL"], f"ANDROID_NDK_HOME;{key}")
+            native.bind_windows_rust_host_linker(env, "AMD64")
+            self.assertEqual(env["MSYS2_ENV_CONV_EXCL"], f"ANDROID_NDK_HOME;{key}")
+            with self.assertRaisesRegex(ValueError, "MSVC host linker"):
+                native.bind_windows_rust_host_linker({key: "/usr/bin/link"}, "AMD64")
+            with self.assertRaisesRegex(ValueError, "MSVC host linker"):
+                native.bind_windows_rust_host_linker({}, "AMD64")
+            arm = msvc / "bin/Hostarm64/arm64/link.exe"
+            arm.parent.mkdir(parents=True)
+            arm.touch()
+            arm_env = {"VCToolsInstallDir": str(msvc), "MSYS2_ENV_CONV_EXCL": "*"}
+            native.bind_windows_rust_host_linker(arm_env, "ARM64")
+            self.assertEqual(arm_env["CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER"], arm.resolve().as_posix())
+            self.assertEqual(arm_env["MSYS2_ENV_CONV_EXCL"], "*")
+
     def test_windows_uses_installed_ndk_tag_and_preserves_license_gate(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = pathlib.Path(scratch)
@@ -127,6 +154,10 @@ class NativeBuildHostTest(unittest.TestCase):
             binary_dir = ndk / "toolchains/llvm/prebuilt/windows-x86_64/bin"
             binary_dir.mkdir(parents=True)
             (binary_dir / "llvm-readelf.exe").touch()
+            msvc = root / "MSVC"
+            linker = msvc / "bin/Hostx64/x64/link.exe"
+            linker.parent.mkdir(parents=True)
+            linker.touch()
             captured = []
 
             def stop_before_running(args, env):
@@ -141,7 +172,7 @@ class NativeBuildHostTest(unittest.TestCase):
                 patch.object(native, "verify_foundation", return_value={}),
                 patch.object(native, "source_inventory", return_value=[]),
                 patch.object(native, "run", side_effect=stop_before_running),
-                patch.dict(os.environ, {"ANDROID_NDK_HOME": str(ndk)}, clear=True),
+                patch.dict(os.environ, {"ANDROID_NDK_HOME": str(ndk), "VCToolsInstallDir": str(msvc)}, clear=True),
             ):
                 with self.assertRaisesRegex(ValueError, "requires acknowledgment"):
                     native.build(root / "output", ["arm64-v8a"])
@@ -152,6 +183,7 @@ class NativeBuildHostTest(unittest.TestCase):
                     native.build(root / "output", ["arm64-v8a"])
                 args, env = captured[0]
                 self.assertEqual(env["ANDROID_NDK_HOST"], "windows-x86_64")
+                self.assertEqual(env["CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER"], linker.resolve().as_posix())
                 self.assertEqual(args[0], "bash")
                 self.assertEqual(args[-1], "arm64-v8a")
                 self.assertFalse((root / "output").exists())
@@ -163,6 +195,10 @@ class NativeBuildHostTest(unittest.TestCase):
             binary_dir = ndk / "toolchains/llvm/prebuilt/windows-fixture/bin"
             binary_dir.mkdir(parents=True)
             (binary_dir / "llvm-readelf.exe").touch()
+            msvc = root / "MSVC"
+            linker = msvc / "bin/Hostx64/x64/link.exe"
+            linker.parent.mkdir(parents=True)
+            linker.touch()
             captured = []
 
             def stop_before_running(args, env):
@@ -177,6 +213,7 @@ class NativeBuildHostTest(unittest.TestCase):
 
             with (
                 patch("platform.system", return_value="Windows"),
+                patch("platform.machine", return_value="AMD64"),
                 patch.object(native.shutil, "which", side_effect=lambda command: command),
                 patch.object(native, "verify_foundation", return_value={}),
                 patch.object(native, "source_inventory", return_value=[]),
@@ -184,6 +221,7 @@ class NativeBuildHostTest(unittest.TestCase):
                 patch.dict(os.environ, {
                     "ANDROID_NDK_HOME": str(ndk),
                     "ANDROID_NDK_HOST": "windows-fixture",
+                    "VCToolsInstallDir": str(msvc),
                     "ASTERION_QAIRT_LOCAL_LICENSE_ACK": "1",
                 }, clear=True),
             ):
@@ -191,6 +229,7 @@ class NativeBuildHostTest(unittest.TestCase):
                     native.build(root / "output", ["arm64-v8a"])
                 args, env = captured[0]
                 self.assertEqual(args[0], "cargo")
+                self.assertEqual(env["CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER"], linker.resolve().as_posix())
                 self.assertEqual(env["CC_aarch64_linux_android"], str(binary_dir / "aarch64-linux-android29-clang.cmd"))
                 self.assertEqual(env["CXX_aarch64_linux_android"], str(binary_dir / "aarch64-linux-android29-clang++.cmd"))
                 self.assertEqual(env["AR_aarch64_linux_android"], str(binary_dir / "llvm-ar.exe"))

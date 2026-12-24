@@ -18,6 +18,35 @@ from control_cellular_asset import CELLULAR_ASSET, read_cellular_asset
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 def run(args,env):subprocess.run([str(x) for x in args],cwd=ROOT,env=env,check=True)
 
+def bind_windows_rust_host_linker(env, machine):
+    """Keep host build scripts on the installed MSVC linker under Git Bash.
+
+    Cargo compiles host build scripts even for an Android target. Git Bash
+    prepends GNU utilities, including an incompatible executable named link.
+    Bind the *host* target independently from the NDK target.
+    """
+    architecture = machine.lower()
+    if architecture in ("amd64", "x86_64"):
+        triple, host, target = "X86_64", "Hostx64", "x64"
+    elif architecture in ("arm64", "aarch64"):
+        triple, host, target = "AARCH64", "Hostarm64", "arm64"
+    else:
+        raise ValueError(f"Unsupported Windows Rust MSVC host architecture: {machine}")
+    key = f"CARGO_TARGET_{triple}_PC_WINDOWS_MSVC_LINKER"
+    explicit = env.get(key)
+    installed = env.get("VCToolsInstallDir")
+    linker = pathlib.Path(explicit) if explicit else (
+        pathlib.Path(installed) / "bin" / host / target / "link.exe" if installed else None
+    )
+    if (linker is None or not linker.is_absolute() or
+            linker.name.lower() not in ("link.exe", "lld-link.exe") or not linker.is_file()):
+        raise ValueError("Installed MSVC host linker required; initialize the Visual Studio "
+                         f"developer environment or set {key} to its absolute executable path")
+    env[key] = linker.resolve().as_posix()
+    excluded = [part for part in env.get("MSYS2_ENV_CONV_EXCL", "").split(";") if part]
+    if "*" not in excluded and key not in excluded:
+        env["MSYS2_ENV_CONV_EXCL"] = ";".join([*excluded, key])
+
 def cargo_stage_environments(env, stage, *, phone=False, offline=False):
     """Share the caller's registry cache, not intermediate or output trees."""
     base = dict(env)
@@ -85,6 +114,7 @@ def build(output,abis,*,offline=False,cellular_endpoint=None):
     if not shutil.which("cargo") or not shutil.which("rustc"):raise ValueError("Installed Rust compiler and Cargo required")
     if not shutil.which("javac") or not shutil.which("jar"):raise ValueError("Installed JDK with javac and jar required for WP09 host SDK")
     if env.get("ASTERION_QAIRT_LOCAL_LICENSE_ACK")!="1":raise ValueError("Existing WP09 QAIRT build requires acknowledgment for the local licensed SDK")
+    if windows:bind_windows_rust_host_linker(env,platform.machine())
     if phone and abis!=["arm64-v8a"]:raise ValueError("Phone builds must target the actual arm64-v8a ABI")
     if phone:
         if windows or not env.get("PREFIX"):raise ValueError("Phone profile requires a local Android host with PREFIX")

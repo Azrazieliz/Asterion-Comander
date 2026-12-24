@@ -10,7 +10,7 @@ use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 #[derive(Clone,Serialize,Deserialize)]
 struct Term{production:usize,children:Vec<usize>,kind:String,cost:usize,values:Vec<Value>}
 #[derive(Serialize,Deserialize)]
-struct Cursor{schema:String,grammar_digest:String,fit_digest:String,cost:usize,production:usize,partition:usize,positions:Vec<usize>,terms:Vec<Term>,seen:BTreeSet<String>,attempted:u64,#[serde(default)] record_seeds:BTreeSet<String>}
+struct Cursor{schema:String,grammar_digest:String,fit_digest:String,cost:usize,production:usize,partition:usize,positions:Vec<usize>,terms:Vec<Term>,seen:BTreeSet<String>,attempted:u64,#[serde(default)] record_seeds:BTreeSet<String>,#[serde(default)] arithmetic_seeds:BTreeSet<String>}
 fn substitute(value:&Value,holes:&BTreeMap<String,Value>)->Result<Value,String>{
     if let Some((id,_))=grammar::hole(value){return holes.get(id).cloned().ok_or("E_SCOPE: primitive composition hole".into());}
     if value["op"]=="const"{return Ok(value.clone());}
@@ -94,16 +94,61 @@ fn record_seed(s:&mut Cursor,grammar:&Grammar,target:&[Value])->Result<Option<Va
         }
     }Ok(None)
 }
+fn inverse_right(operation:&str,left:i64,target:i64)->Option<i64>{match operation{
+    "add"=>target.checked_sub(left),"sub"=>left.checked_sub(target),
+    "mul" if left!=0&&target.checked_rem(left)==Some(0)=>target.checked_div(left),_=>None
+}}
+fn integer_vector(rows:&[Value])->Option<Vec<i64>>{rows.iter().map(Value::as_i64).collect()}
+/// Bidirectional exact fit-vector composition. Given an existing source
+/// term, invert a source-acquired integer production against the target to
+/// index the possible second operand. This avoids enumerating the entire
+/// operand Cartesian product. It is a priority proposal only: actual
+/// native program replay and independent qualification are unchanged.
+fn arithmetic_seed(s:&mut Cursor,grammar:&Grammar,target:&[Value])->Result<Option<Value>,String>{
+    let Some(target_vector)=integer_vector(target)else{return Ok(None);};
+    let mut index:BTreeMap<Vec<i64>,Vec<usize>>=BTreeMap::new();
+    for (i,t) in s.terms.iter().enumerate(){if let Some(values)=integer_vector(&t.values){index.entry(values).or_default().push(i);}}
+    for rows in index.values_mut(){rows.sort_by_key(|&i|(s.terms[i].cost,i));}
+    let mut best:Option<(usize,usize,usize,usize,String)>=None;
+    for (production,p) in grammar.productions.iter().enumerate(){
+        if p.template["op"]!="integer"||!p.requires.is_empty()||!analysis::compatible(&grammar.start,&p.result_type){continue;}
+        let Some(op)=p.template["operator"].as_str().filter(|v|matches!(*v,"add"|"sub"|"mul"))else{continue;};
+        let Some(args)=p.template["args"].as_array().filter(|v|v.len()==2)else{continue;};
+        let (Some((left_id,left_kind)),Some((right_id,right_kind)))=(grammar::hole(&args[0]),grammar::hole(&args[1]))else{continue;};
+        if left_id==right_id{continue;}
+        for (left,term) in s.terms.iter().enumerate(){
+            if !analysis::compatible(left_kind,&term.kind){continue;}
+            let Some(values)=integer_vector(&term.values).filter(|v|v.len()==target_vector.len())else{continue;};
+            let Some(needed)=values.iter().zip(&target_vector).map(|(&l,&t)|inverse_right(op,l,t)).collect::<Option<Vec<_>>>()else{continue;};
+            let Some(rights)=index.get(&needed)else{continue;};
+            for &right in rights{
+                if !analysis::compatible(right_kind,&s.terms[right].kind){continue;}
+                let children=if left_id<right_id{vec![left,right]}else{vec![right,left]};
+                let signature=digest("control.product.arithmetic-inverse-fit-seed",&json!({"production":p.id,"children":children}))?;
+                if s.arithmetic_seeds.contains(&signature){continue;}
+                let cost=1usize.saturating_add(term.cost).saturating_add(s.terms[right].cost);
+                let candidate=(cost,production,children[0],children[1],signature);
+                if best.as_ref().is_none_or(|old|&candidate<old){best=Some(candidate);}
+            }
+        }
+    }
+    let Some((cost,production,a,b,signature))=best else{return Ok(None);};
+    s.arithmetic_seeds.insert(signature);
+    s.terms.push(Term{production,children:vec![a,b],kind:grammar.productions[production].result_type.clone(),cost,values:target.to_vec()});
+    let mut derivation=vec![];let body=reify(s.terms.len()-1,&s.terms,grammar,0,&mut derivation)?;s.terms.pop();
+    Ok(Some(json!({"state":"seed","checkpoint":seal(s)?,"body":body,"derivation":derivation,"cost":cost,"attempted":s.attempted,"onlyOriginalFitUsed":true,"independentAssessmentEstablished":false,"priorityMechanism":"source-acquired-exact-integer-fit-vector-inversion"})))
+}
 fn seal(state:&Cursor)->Result<Value,String>{let v=encode(state)?;Ok(json!({"state":v,"digest":digest("control.product.primitive-fit-schedule",&v)?}))}
 pub(super) fn resume(grammar_value:&Value,fit_value:&Value,checkpoint:Option<&Value>,grant:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let grammar=Grammar::read(grammar_value)?;let fit=observations(fit_value,true)?;let grammar_digest=digest("control.product.primitive-fit-grammar",grammar_value)?;let fit_digest=digest("control.product.primitive-fit-observations",fit_value)?;
     let mut s=if let Some(cp)=checkpoint{if cp["digest"]!=digest("control.product.primitive-fit-schedule",&cp["state"])?{return Err("E_INTEGRITY: primitive fit scheduling cursor".into());}
         let s:Cursor=serde_json::from_value(cp["state"].clone()).map_err(|e|format!("E_CHECKPOINT: primitive fit scheduling: {e}"))?;
         if s.schema!="asterion.control.primitive-fit-schedule/1"||s.grammar_digest!=grammar_digest||s.fit_digest!=fit_digest{return Err("E_REVISION: primitive fit schedule input changed".into());}s
-    }else{Cursor{schema:"asterion.control.primitive-fit-schedule/1".into(),grammar_digest,fit_digest,cost:1,production:0,partition:0,positions:vec![],terms:vec![],seen:BTreeSet::new(),attempted:0,record_seeds:BTreeSet::new()}};
+    }else{Cursor{schema:"asterion.control.primitive-fit-schedule/1".into(),grammar_digest,fit_digest,cost:1,production:0,partition:0,positions:vec![],terms:vec![],seen:BTreeSet::new(),attempted:0,record_seeds:BTreeSet::new(),arithmetic_seeds:BTreeSet::new()}};
     fn contains_array(v:&Value)->bool{match v{Value::Array(_)=>true,Value::Object(rows)=>rows.values().any(contains_array),_=>false}}
     let collection_values=fit.iter().any(|r|contains_array(&r.input)||contains_array(&r.output));
     let target=fit.iter().map(|row|row.output.clone()).collect::<Vec<_>>();let work=grant["steps"].as_u64().unwrap_or(4096).min(512);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut used=0u64;
+    if let Some(seed)=arithmetic_seed(&mut s,&grammar,&target)?{return Ok(seed);}
     if let Some(seed)=record_seed(&mut s,&grammar,&target)?{return Ok(seed);}
     // These are only limits on a cheap *priority proposal*, never on the
     // complete search or on the product's permitted behavior.
@@ -136,6 +181,18 @@ pub(super) fn resume(grammar_value:&Value,fit_value:&Value,checkpoint:Option<&Va
             return Ok(json!({"state":"seed","checkpoint":seal(&s)?,"body":body,"derivation":derivation,"cost":cost,"attempted":s.attempted,"onlyOriginalFitUsed":true,"independentAssessmentEstablished":false}));}
         if let Some(seed)=record_seed(&mut s,&grammar,&target)?{return Ok(seed);}
     }
+    if let Some(seed)=arithmetic_seed(&mut s,&grammar,&target)?{return Ok(seed);}
     if s.cost>7||s.attempted>=8192{return Ok(json!({"state":"fallback","attempted":s.attempted}));}
     Ok(json!({"state":"suspended","checkpoint":seal(&s)?,"attempted":s.attempted,"cost":s.cost}))
+}
+
+#[cfg(test)]
+mod inverse_tests{
+ use super::*;
+ #[test]fn exact_inverse_rejects_overflow_and_nonsingular_products(){
+    assert_eq!(inverse_right("add",-4,7),Some(11));assert_eq!(inverse_right("sub",9,-2),Some(11));
+    assert_eq!(inverse_right("mul",-3,12),Some(-4));assert_eq!(inverse_right("mul",3,10),None);
+    assert_eq!(inverse_right("mul",0,0),None);assert_eq!(inverse_right("mul",-1,i64::MIN),None);
+    assert_eq!(inverse_right("add",-1,i64::MAX),None);
+ }
 }
