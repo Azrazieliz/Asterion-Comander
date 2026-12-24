@@ -125,6 +125,16 @@ public final class ControlScreenContextTest {
                     &&"[192,320,256,384]".equals(region.getJSONArray("native_bounds").toString()),"Native bounds");
                 break;
             }
+            case "new_clock_same_raster":{
+                BufferedImage still=pattern(0x555555,20,20,70,30,0x33cc55);
+                publish(still,1200,7);visible();int dumps=access.dumps;
+                publish(still,1600,7);
+                JSONObject pixels=visible().getJSONObject("pixels");
+                require(BitmapFactory.decodes==1&&pixels.getLong("elapsed_ms")==1600&&
+                    !pixels.getBoolean("same_observation")&&pixels.getBoolean("identical_encoded_bytes")&&
+                    pixels.getJSONArray("changed_regions").length()==0&&access.dumps>dumps,
+                    "Repeated raster reused stale semantic evidence or lost observation time");break;
+            }
             case "no_redecode":
                 visible();require(visible().getJSONObject("pixels").getBoolean("same_observation")
                     &&BitmapFactory.decodes==1,"Unchanged publication decoded twice");break;

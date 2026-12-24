@@ -64,6 +64,7 @@ final class ControlScreenTranslationJniTest {
             !change.getJSONObject("answers").getJSONObject("layout").getBoolean("pixelAlignmentVerified"),"Inferred false pixel alignment");
         spatial.retire();
         require(!spatial.hasContext(),"Layout outlived grant");
+        ControlViewportHost.verify(pin,conversational);
         boolean bounded=false;
         try{ControlScreenTranslation.ask(regions.get(0),"What does Nexus use?",pin,()->false,(request,stop)->{
             require("What does Nexus use?".equals(request.opt("text"))&&

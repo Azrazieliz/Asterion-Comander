@@ -9,6 +9,8 @@ pub(super) const KIND: &str = "transient-screen-layout";
 struct Scene {
     nodes: Vec<Node>,
     truncated: bool,
+    #[serde(default)]
+    literal: bool,
     changed: Option<Vec<[i32; 4]>>,
     extent: [i32; 2],
 }
@@ -94,6 +96,19 @@ fn uncertain(reason: &str) -> Finding {
     Finding {ids:vec![],anchors:vec![],operation:"clarify",message:reason.to_owned()}
 }
 fn locate(scene: &Scene, question: &str, focus: Option<usize>, cancel: &AtomicBool) -> Result<Finding,String> {
+    if scene.literal {
+        let ids:Vec<usize>=scene.nodes.iter().enumerate().filter(|(_,n)|n.text==question).map(|(i,_)|i).collect();
+        let message=if ids.is_empty() {
+            "The exact label was absent from the sampled regions.".to_string()
+        } else {
+            let places=ids.iter().take(12).map(|i|{
+                let [x,y,r,d]=scene.nodes[*i].bounds;
+                format!("({x}, {y})–({r}, {d})")
+            }).collect::<Vec<_>>().join(", ");
+            format!("{} at {places}",quoted(question))
+        };
+        return Ok(Finding{ids,anchors:vec![],operation:"literal",message});
+    }
     let q = words(question);
     let has = |w: &str| q.iter().any(|s| s==w);
     if q.is_empty() || q.len()>256 || ["except","not","don't","dont","never","pas","sauf","without","unless"].iter().any(|w|has(w))

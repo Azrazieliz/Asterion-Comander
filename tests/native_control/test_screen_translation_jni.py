@@ -26,7 +26,8 @@ class CaptureService {static final class Frame {long generation=42;}
 }
 """)
     from cognitive_host_sources import presentation_sources
-    files=presentation_sources(tmp_path)+[SRC/"ElysiumInitiative.java",SRC/"ControlScreenTranslation.java"]
+    files=presentation_sources(tmp_path)+[SRC/"ElysiumInitiative.java",SRC/"ControlScreenTranslation.java",
+        SRC/"ControlScreenSearch.java",ROOT/"tests/native_control/ControlViewportHost.java"]
     files.extend([fixture,ROOT/"tests/native_control/ControlScreenTranslationJniTest.java"])
     compiled=subprocess.run([javac,"--release","17","-encoding","UTF-8","-cp",jar,"-d",str(tmp_path),*map(str,files)],
                    capture_output=True,text=True,timeout=60)
@@ -35,4 +36,5 @@ class CaptureService {static final class Frame {long generation=42;}
                            "-cp",str(tmp_path)+os.pathsep+jar,"com.asterion.control.ControlScreenTranslationJniTest"],
                           capture_output=True,text=True,timeout=120)
     assert result.returncode==0,result.stderr
+    print(result.stdout)
     assert "Actual native screen text translation and revocation boundary passed" in result.stdout
