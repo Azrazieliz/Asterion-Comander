@@ -81,6 +81,17 @@ struct JointTriple{
  subject_source_class:String,subject_label:String,object_source_class:String,object_label:String,
  relation:String,enrolled_triple_relative_score:f64,relative_log_score:f64,fit_pair_count:u64,
 }
+impl Ord for JointTriple{
+ fn cmp(&self,other:&Self)->std::cmp::Ordering{
+  other.relative_log_score.total_cmp(&self.relative_log_score)
+   .then_with(||self.subject_source_class.cmp(&other.subject_source_class))
+   .then_with(||self.object_source_class.cmp(&other.object_source_class))
+   .then_with(||self.relation.cmp(&other.relation))
+ }
+}
+impl PartialOrd for JointTriple{fn partial_cmp(&self,other:&Self)->Option<std::cmp::Ordering>{Some(self.cmp(other))}}
+impl PartialEq for JointTriple{fn eq(&self,other:&Self)->bool{self.cmp(other)==std::cmp::Ordering::Equal}}
+impl Eq for JointTriple{}
 fn joint_region_relationships(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
  if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: joint visual region relationship".into());}
  let b1:[f64;4]=serde_json::from_value(request["subjectBox"].clone()).map_err(|_|"E_VISUAL_INPUT: subject box")?;
@@ -97,10 +108,14 @@ fn joint_region_relationships(request:&Value,cancel:&AtomicBool)->Result<Value,S
  let (object,evidence2)=super::vision_narrative::region_evidence(&rgb2,region_memory,cancel)?;
  let bank=embedded(relation_memory)?;
  let count=subject.len().checked_mul(object.len()).and_then(|n|n.checked_mul(bank.model.global.len())).ok_or("E_RESOURCE: joint visual candidate extent")?;
- if working_memory<(count as u64).saturating_mul(1024).saturating_add(2<<20){return Err("E_RESOURCE: joint visual hypothesis working memory".into());}
+ let retained=count.min(limit);
+ // Score every enrolled triple, retaining only the explicitly requested
+ // presentation extent. Full rank output is still available with admitted
+ // memory; a compact presentation never prunes source hypotheses.
+ if working_memory<(retained as u64).saturating_mul(1024).saturating_add(2<<20){return Err("E_RESOURCE: joint visual hypothesis working memory".into());}
  let top=|rows:&[(String,String,f64)]|rows.iter().enumerate().max_by(|a,b|a.1.2.total_cmp(&b.1.2).then_with(||b.0.cmp(&a.0))).map(|(i,_)|i).ok_or("E_INTEGRITY: empty region bank");
  let (best1,best2)=(top(&subject)?,top(&object)?);
- let mut triples=Vec::with_capacity(count);let mut baseline=None;
+ let mut triples=std::collections::BinaryHeap::<JointTriple>::with_capacity(retained);let mut baseline=None;let mut total_relative_mass=0.0;
  for (i,(id1,name1,log1)) in subject.iter().enumerate(){for (j,(id2,name2,log2)) in object.iter().enumerate(){
   if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: joint visual region relationship".into());}
   // The enrolled object hypotheses must be represented by the relation
@@ -112,16 +127,22 @@ fn joint_region_relationships(request:&Value,cancel:&AtomicBool)->Result<Value,S
   let normalizer=rows.iter().map(|r|(r["score"].as_f64().unwrap()-max).exp()).sum::<f64>().ln()+max;
   for (k,row) in rows.iter().enumerate(){
    let score=log1+log2+row["score"].as_f64().ok_or("E_INTEGRITY: relation score")?-normalizer;
-   let candidate=JointTriple{subject_source_class:id1.clone(),subject_label:name1.clone(),object_source_class:id2.clone(),object_label:name2.clone(),relation:row["relation"].as_str().ok_or("E_INTEGRITY: relation name")?.into(),enrolled_triple_relative_score:score.exp(),relative_log_score:score,fit_pair_count:row["fitPairCount"].as_u64().unwrap_or(0)};
-   if i==best1&&j==best2&&k==0{baseline=Some(candidate.clone());}
-   triples.push(candidate);
+   let mass=score.exp();total_relative_mass+=mass;
+   let relation=row["relation"].as_str().ok_or("E_INTEGRITY: relation name")?;
+   let outranks_worst=triples.peek().is_none_or(|a|score.total_cmp(&a.relative_log_score)
+    .then_with(||a.subject_source_class.cmp(id1)).then_with(||a.object_source_class.cmp(id2))
+    .then_with(||a.relation.as_str().cmp(relation))==std::cmp::Ordering::Greater);
+   let candidate=||JointTriple{subject_source_class:id1.clone(),subject_label:name1.clone(),object_source_class:id2.clone(),object_label:name2.clone(),relation:relation.into(),enrolled_triple_relative_score:mass,relative_log_score:score,fit_pair_count:row["fitPairCount"].as_u64().unwrap_or(0)};
+   if i==best1&&j==best2&&k==0{baseline=Some(candidate());}
+   if triples.len()<retained||outranks_worst{
+    if triples.len()==retained{triples.pop();}
+    triples.push(candidate());
+   }
   }
  }}
- triples.sort_by(|a,b|b.relative_log_score.total_cmp(&a.relative_log_score).then_with(||a.subject_source_class.cmp(&b.subject_source_class)).then_with(||a.object_source_class.cmp(&b.object_source_class)).then_with(||a.relation.cmp(&b.relation)));
- let total_relative_mass=triples.iter().map(|t|t.enrolled_triple_relative_score).sum::<f64>();
- triples.truncate(limit);
+ let triples=triples.into_sorted_vec();
  Ok(json!({"schema":"asterion.control.owned-joint-region-relationship-hypotheses/1","state":"ranked",
-  "classPairsScored":subject.len()*object.len(),"tripleCandidatesScored":count,"rankedTripleHypotheses":triples,
+  "classPairsScored":subject.len()*object.len(),"tripleCandidatesScored":count,"rankedTripleHypotheses":triples,"fullCandidateSpaceScored":true,"retainedPresentationExtent":retained,
   "independentTopClassThenRelationBaseline":baseline,"totalEnrolledRelativeMass":total_relative_mass,
   "subjectRegionEvidence":evidence1,"objectRegionEvidence":evidence2,"suppliedNormalizedBoxes":[b1,b2],
   "relationModelSha256":bank.manifest["modelSha256"],"originalSourceRoot":SOURCE_ROOT,
@@ -158,6 +179,12 @@ mod joint_tests{
   assert_eq!(r["verifiedSceneTruthEstablished"],false);
   assert_eq!(r["externalModel"],false);
   assert!(r["rankedTripleHypotheses"][0]["enrolledTripleRelativeScore"].as_f64().unwrap()>=r["rankedTripleHypotheses"][1]["enrolledTripleRelativeScore"].as_f64().unwrap());
+  let mut full=q.clone();full["rankLimit"]=json!(5850);
+  let all=execute_cancelable(&full,&c).unwrap();
+  assert_eq!(all["rankedTripleHypotheses"].as_array().unwrap().len(),5850);
+  assert_eq!(r["rankedTripleHypotheses"].as_array().unwrap(),&all["rankedTripleHypotheses"].as_array().unwrap()[..3]);
+  assert_eq!(r["totalEnrolledRelativeMass"],all["totalEnrolledRelativeMass"]);
+  assert_eq!(r["fullCandidateSpaceScored"],true);
   let mut invalid=q.clone();invalid["objectBox"]=json!([0.6,0.2,0.3,0.4]);
   assert!(execute_cancelable(&invalid,&c).is_err());
   invalid=q.clone();invalid["grant"]["memoryBytes"]=json!(1024);

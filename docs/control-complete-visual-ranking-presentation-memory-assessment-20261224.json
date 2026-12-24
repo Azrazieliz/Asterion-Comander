@@ -1,0 +1,26 @@
+{
+  "actualNativeAll5850TriplesScored": true,
+  "actualNativeFocusedTests": {
+    "failed": 0,
+    "filtered": 212,
+    "passed": 1
+  },
+  "actualNativeFullAndCompactRankingExact": true,
+  "actualOriginalHeldRowsExact": 672,
+  "actualOriginalHeldRowsSha256": "8772ab8f96b11d31e6f5ba081726a3932dedd0f2c5c517ef48dc4460275da377",
+  "deviceQualified": false,
+  "fullResultRequestUnderCompactGrantRefusedPhysicalAdmission": true,
+  "generalVisualQualified": false,
+  "interpretation": "All 5,850 original enrolled triples still scored, exact 672 held ranked rows preserved. Output heap stores only the requested extent, with all candidates evaluated. Minimum admitted integer MiB grant on the actual original held probe fell 24 to 18; full-result request still requires its physical allocation. Not a measured real peak-memory or scene-understanding improvement.",
+  "minimumObservedIntegerMiBGrantForTenRankedCandidates": {
+    "heap": 18,
+    "previous": 24
+  },
+  "nativeIdentityReceiptSha256": "cf0cf346084816af876413312b9f0268e9e7a17549b7147aea66fa7cc3d5af3b",
+  "noHiddenCandidatePruning": true,
+  "notAMeasuredPeakMemoryClaim": true,
+  "previousSourceRevision": "b92c80de5b6ed0dfa97c083a7df4613c5ed91a4c",
+  "schema": "asterion.control.complete-visual-ranking-presentation-memory-assessment/1",
+  "sourceRevision": "90a20359bb0107b80371c6b743395b1fb83f1a1f",
+  "sourceTree": "37aa50fde854445fa6b5a50c6a0e115cf04d4fc3"
+}

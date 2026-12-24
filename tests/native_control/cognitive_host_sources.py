@@ -12,7 +12,7 @@ SRC = Path(__file__).resolve().parents[2] / "android/app/src/main/java/com/aster
 
 def task_sources():
     return [SRC / f"{name}.java" for name in (
-        "ControlAttentionPolicy", "ControlCognitiveTasks","AssistantMemorySearch","ProjectSourceIndex","ProjectSourceText","ControlTaskIdentity", "ControlNativeCognition", "ControlCorpusAcquisition","ControlRepositoryAcquisition","ControlLanguageTrial","ControlProjectKnowledge",
+        "ControlAttentionPolicy", "ControlCognitiveTasks","AssistantMemorySearch","ProjectSourceIndex","ProjectSourceText","ControlTaskIdentity", "ControlNativeCognition", "ControlCorpusAcquisition","ControlRepositoryAcquisition","ControlRepositoryFocus","NativeControlKernel","ControlLanguageTrial","ControlProjectKnowledge",
         "ControlCognitiveStore", "ControlAffect", "ControlDocumentAcquisition", "ControlWorkEvidence",
         "ControlRepositoryEvidence", "ControlReviewedLocalWork", "ControlReviewedWorkflowLearning", "SourceStructureLookup", "DocumentLookup", "DocumentEvidence",
     )]
