@@ -1,0 +1,737 @@
+{
+  "actualOriginalAssessments": {
+    "channel-anli-test-regression": {
+      "actualNativeAssessment": true,
+      "externalModel": false,
+      "generalLanguageQualified": false,
+      "heldParametersUpdated": false,
+      "metrics": {
+        "accuracy": 0.273125,
+        "confusionMatrixOriginalRowsPredictedColumns": [
+          [
+            284,
+            669,
+            117
+          ],
+          [
+            400,
+            518,
+            150
+          ],
+          [
+            475,
+            515,
+            72
+          ]
+        ],
+        "correct": 874,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.27274529916963847,
+        "meanCrossEntropy": 1.4173683443397749,
+        "rows": 3200
+      },
+      "modelFileSha256": "f2a26d3f23d2c49df77a20a78ca7f044d8b63a0021b1f38d2e7a3b3726b21a4c",
+      "originalHeldSourceSha256": "5773d3ee4ed26f891b154bebe7480c2465a46e56cf65d1b2770c21b0cf7bfac3",
+      "sourcePremiseGroups": 2854
+    },
+    "channel-fresh-assessment": {
+      "actualNativeAssessment": true,
+      "externalModel": false,
+      "generalLanguageQualified": false,
+      "heldParametersUpdated": false,
+      "metrics": {
+        "accuracy": 0.4924,
+        "confusionMatrixOriginalRowsPredictedColumns": [
+          [
+            829,
+            701,
+            125
+          ],
+          [
+            497,
+            1477,
+            198
+          ],
+          [
+            528,
+            489,
+            156
+          ]
+        ],
+        "correct": 2462,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.4379723626609555,
+        "meanCrossEntropy": 1.0949882272540592,
+        "rows": 5000
+      },
+      "modelFileSha256": "f2a26d3f23d2c49df77a20a78ca7f044d8b63a0021b1f38d2e7a3b3726b21a4c",
+      "originalHeldSourceSha256": "83e07d51d67c61862ae8572db155f4482c6d08fa81eff0ff5be22741ccc01d9c",
+      "sourcePremiseGroups": 311
+    },
+    "channel-matched-regression": {
+      "actualNativeAssessment": true,
+      "externalModel": false,
+      "generalLanguageQualified": false,
+      "heldParametersUpdated": false,
+      "metrics": {
+        "accuracy": 0.5860417727967396,
+        "confusionMatrixOriginalRowsPredictedColumns": [
+          [
+            1923,
+            1251,
+            305
+          ],
+          [
+            403,
+            2409,
+            311
+          ],
+          [
+            482,
+            1311,
+            1420
+          ]
+        ],
+        "correct": 5752,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.5886910934783068,
+        "meanCrossEntropy": 0.8931168888208646,
+        "rows": 9815
+      },
+      "modelFileSha256": "f2a26d3f23d2c49df77a20a78ca7f044d8b63a0021b1f38d2e7a3b3726b21a4c",
+      "originalHeldSourceSha256": "a8f74662367eaa55bf2f193972173885965e5585fb8f0217d1aa4ad473a3e3bc",
+      "sourcePremiseGroups": 3334
+    },
+    "channel-technical-regression": {
+      "actualNativeAssessment": true,
+      "externalModel": false,
+      "generalLanguageQualified": false,
+      "heldParametersUpdated": false,
+      "metrics": {
+        "accuracy": 0.6666666666666666,
+        "confusionMatrixOriginalRowsPredictedColumns": [
+          [
+            8,
+            2,
+            4
+          ],
+          [
+            3,
+            10,
+            1
+          ],
+          [
+            3,
+            1,
+            10
+          ]
+        ],
+        "correct": 28,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.6666666666666666,
+        "meanCrossEntropy": 0.8912272726939547,
+        "rows": 42
+      },
+      "modelFileSha256": "f2a26d3f23d2c49df77a20a78ca7f044d8b63a0021b1f38d2e7a3b3726b21a4c",
+      "originalHeldSourceSha256": "993d262fab92cf164f1c8aca01b1fc071a5237ceebca2f89a6519bc573c236fb",
+      "sourcePremiseGroups": 42
+    },
+    "incumbent-fresh-assessment": {
+      "actualNativeAssessment": true,
+      "externalModel": false,
+      "generalLanguageQualified": false,
+      "heldParametersUpdated": false,
+      "metrics": {
+        "accuracy": 0.459,
+        "confusionMatrixOriginalRowsPredictedColumns": [
+          [
+            644,
+            860,
+            151
+          ],
+          [
+            415,
+            1510,
+            247
+          ],
+          [
+            360,
+            672,
+            141
+          ]
+        ],
+        "correct": 2295,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.4015134190073521,
+        "meanCrossEntropy": 1.1224233617649413,
+        "rows": 5000
+      },
+      "modelFileSha256": "3b4f01ba64de5217149c6058eb40ed7c761073f728f0e3728f906fe78b759dbe",
+      "originalHeldSourceSha256": "83e07d51d67c61862ae8572db155f4482c6d08fa81eff0ff5be22741ccc01d9c",
+      "sourcePremiseGroups": 311
+    },
+    "pooling-anli-test-regression": {
+      "actualNativeAssessment": true,
+      "externalModel": false,
+      "generalLanguageQualified": false,
+      "heldParametersUpdated": false,
+      "metrics": {
+        "accuracy": 0.271875,
+        "confusionMatrixOriginalRowsPredictedColumns": [
+          [
+            349,
+            519,
+            202
+          ],
+          [
+            442,
+            392,
+            234
+          ],
+          [
+            533,
+            400,
+            129
+          ]
+        ],
+        "correct": 870,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.2715594497848702,
+        "meanCrossEntropy": 1.4081762396808335,
+        "rows": 3200
+      },
+      "modelFileSha256": "23ef658585bde4a044bd9f5a0e2b41b4f9f9cad214d6dd915dae590244d427cc",
+      "originalHeldSourceSha256": "5773d3ee4ed26f891b154bebe7480c2465a46e56cf65d1b2770c21b0cf7bfac3",
+      "sourcePremiseGroups": 2854
+    },
+    "pooling-fresh-assessment": {
+      "actualNativeAssessment": true,
+      "externalModel": false,
+      "generalLanguageQualified": false,
+      "heldParametersUpdated": false,
+      "metrics": {
+        "accuracy": 0.4648,
+        "confusionMatrixOriginalRowsPredictedColumns": [
+          [
+            910,
+            522,
+            223
+          ],
+          [
+            617,
+            1165,
+            390
+          ],
+          [
+            610,
+            314,
+            249
+          ]
+        ],
+        "correct": 2324,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.4328323882661431,
+        "meanCrossEntropy": 1.1422097605665213,
+        "rows": 5000
+      },
+      "modelFileSha256": "23ef658585bde4a044bd9f5a0e2b41b4f9f9cad214d6dd915dae590244d427cc",
+      "originalHeldSourceSha256": "83e07d51d67c61862ae8572db155f4482c6d08fa81eff0ff5be22741ccc01d9c",
+      "sourcePremiseGroups": 311
+    },
+    "pooling-matched-regression": {
+      "actualNativeAssessment": true,
+      "externalModel": false,
+      "generalLanguageQualified": false,
+      "heldParametersUpdated": false,
+      "metrics": {
+        "accuracy": 0.5986754966887418,
+        "confusionMatrixOriginalRowsPredictedColumns": [
+          [
+            2128,
+            1000,
+            351
+          ],
+          [
+            558,
+            2073,
+            492
+          ],
+          [
+            607,
+            931,
+            1675
+          ]
+        ],
+        "correct": 5876,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.5989248271245619,
+        "meanCrossEntropy": 0.88897320362725,
+        "rows": 9815
+      },
+      "modelFileSha256": "23ef658585bde4a044bd9f5a0e2b41b4f9f9cad214d6dd915dae590244d427cc",
+      "originalHeldSourceSha256": "a8f74662367eaa55bf2f193972173885965e5585fb8f0217d1aa4ad473a3e3bc",
+      "sourcePremiseGroups": 3334
+    },
+    "pooling-technical-regression": {
+      "actualNativeAssessment": true,
+      "externalModel": false,
+      "generalLanguageQualified": false,
+      "heldParametersUpdated": false,
+      "metrics": {
+        "accuracy": 0.5714285714285714,
+        "confusionMatrixOriginalRowsPredictedColumns": [
+          [
+            9,
+            2,
+            3
+          ],
+          [
+            3,
+            9,
+            2
+          ],
+          [
+            7,
+            1,
+            6
+          ]
+        ],
+        "correct": 24,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.5714285714285715,
+        "meanCrossEntropy": 1.0969504316204362,
+        "rows": 42
+      },
+      "modelFileSha256": "23ef658585bde4a044bd9f5a0e2b41b4f9f9cad214d6dd915dae590244d427cc",
+      "originalHeldSourceSha256": "993d262fab92cf164f1c8aca01b1fc071a5237ceebca2f89a6519bc573c236fb",
+      "sourcePremiseGroups": 42
+    }
+  },
+  "candidateActivated": false,
+  "candidateFits": {
+    "channel": {
+      "actualFit": {
+        "actualNativeFit": true,
+        "architecture": "separate learned token, directional neighbor and character channels; global directional residual products and differences; two directed differentiable attention distributions and nonlinear relation classifier",
+        "candidateActivated": false,
+        "externalModel": false,
+        "heldOpened": false,
+        "heldParametersUpdated": false,
+        "nativeTrials": [
+          {
+            "actualTrainingRows": 264000,
+            "epoch": 1,
+            "matchBias": 4.6523942947387695,
+            "onlineMeanCrossEntropy": 0.9678824728057918,
+            "selection": {
+              "accuracy": 0.5842267275236175,
+              "confusionMatrixOriginalRowsPredictedColumns": [
+                [
+                  4637,
+                  1549,
+                  143
+                ],
+                [
+                  1591,
+                  4359,
+                  285
+                ],
+                [
+                  1581,
+                  2685,
+                  2012
+                ]
+              ],
+              "correct": 11008,
+              "labels": [
+                "entailment",
+                "neutral",
+                "contradiction"
+              ],
+              "macroAccuracy": 0.5840871004770299,
+              "meanCrossEntropy": 0.9104196391412791,
+              "rows": 18842
+            }
+          },
+          {
+            "actualTrainingRows": 264000,
+            "epoch": 2,
+            "matchBias": 5.707984924316406,
+            "onlineMeanCrossEntropy": 0.8394441214739473,
+            "selection": {
+              "accuracy": 0.6342744931535931,
+              "confusionMatrixOriginalRowsPredictedColumns": [
+                [
+                  3864,
+                  1874,
+                  591
+                ],
+                [
+                  730,
+                  4854,
+                  651
+                ],
+                [
+                  660,
+                  2385,
+                  3233
+                ]
+              ],
+              "correct": 11951,
+              "labels": [
+                "entailment",
+                "neutral",
+                "contradiction"
+              ],
+              "macroAccuracy": 0.63466811031161,
+              "meanCrossEntropy": 0.8135849835438631,
+              "rows": 18842
+            }
+          },
+          {
+            "actualTrainingRows": 264000,
+            "epoch": 3,
+            "matchBias": 6.102057456970215,
+            "onlineMeanCrossEntropy": 0.7826140346994621,
+            "selection": {
+              "accuracy": 0.6451544422035878,
+              "confusionMatrixOriginalRowsPredictedColumns": [
+                [
+                  4062,
+                  1916,
+                  351
+                ],
+                [
+                  778,
+                  4887,
+                  570
+                ],
+                [
+                  701,
+                  2370,
+                  3207
+                ]
+              ],
+              "correct": 12156,
+              "labels": [
+                "entailment",
+                "neutral",
+                "contradiction"
+              ],
+              "macroAccuracy": 0.6454800500741493,
+              "meanCrossEntropy": 0.7932529388126808,
+              "rows": 18842
+            }
+          },
+          {
+            "actualTrainingRows": 264000,
+            "epoch": 4,
+            "matchBias": 6.323203086853027,
+            "onlineMeanCrossEntropy": 0.7434526578133391,
+            "selection": {
+              "accuracy": 0.654707568198705,
+              "confusionMatrixOriginalRowsPredictedColumns": [
+                [
+                  4122,
+                  1783,
+                  424
+                ],
+                [
+                  786,
+                  4790,
+                  659
+                ],
+                [
+                  701,
+                  2153,
+                  3424
+                ]
+              ],
+              "correct": 12336,
+              "labels": [
+                "entailment",
+                "neutral",
+                "contradiction"
+              ],
+              "macroAccuracy": 0.6549760437972013,
+              "meanCrossEntropy": 0.7738553261967929,
+              "rows": 18842
+            }
+          }
+        ],
+        "parameterCount": 665092,
+        "schema": "asterion.control.owned-channel-alignment-fit/1"
+      },
+      "frozenModelSha256": "f2a26d3f23d2c49df77a20a78ca7f044d8b63a0021b1f38d2e7a3b3726b21a4c",
+      "selectedEpoch": 4,
+      "selectionRows": 18842,
+      "trainingRows": 264000
+    },
+    "pooling": {
+      "actualFit": {
+        "activationAuthorized": false,
+        "actualNativeFit": true,
+        "externalModel": false,
+        "generalLanguageQualified": false,
+        "heldOpened": false,
+        "heldParametersUpdated": false,
+        "nativeEpochTrials": [
+          {
+            "actualNativeTrainingRows": 264000,
+            "epoch": 1,
+            "learningRate": 0.03500000014901161,
+            "onlineMeanCrossEntropy": 0.9751369593441924,
+            "selection": {
+              "accuracy": 0.5741959452287443,
+              "confusionMatrixOriginalRowsPredictedColumns": [
+                [
+                  3614,
+                  2447,
+                  268
+                ],
+                [
+                  756,
+                  5147,
+                  332
+                ],
+                [
+                  907,
+                  3313,
+                  2058
+                ]
+              ],
+              "correct": 10819,
+              "labels": [
+                "entailment",
+                "neutral",
+                "contradiction"
+              ],
+              "macroAccuracy": 0.574778295397987,
+              "meanCrossEntropy": 0.90677364135412,
+              "rows": 18842
+            }
+          },
+          {
+            "actualNativeTrainingRows": 264000,
+            "epoch": 2,
+            "learningRate": 0.023333333432674408,
+            "onlineMeanCrossEntropy": 0.8517014120584944,
+            "selection": {
+              "accuracy": 0.6320985033435941,
+              "confusionMatrixOriginalRowsPredictedColumns": [
+                [
+                  4244,
+                  1030,
+                  1055
+                ],
+                [
+                  1175,
+                  3464,
+                  1596
+                ],
+                [
+                  975,
+                  1101,
+                  4202
+                ]
+              ],
+              "correct": 11910,
+              "labels": [
+                "entailment",
+                "neutral",
+                "contradiction"
+              ],
+              "macroAccuracy": 0.6318196287349792,
+              "meanCrossEntropy": 0.8265776525960379,
+              "rows": 18842
+            }
+          },
+          {
+            "actualNativeTrainingRows": 264000,
+            "epoch": 3,
+            "learningRate": 0.017500000074505806,
+            "onlineMeanCrossEntropy": 0.7887772366937482,
+            "selection": {
+              "accuracy": 0.6246152213140855,
+              "confusionMatrixOriginalRowsPredictedColumns": [
+                [
+                  4152,
+                  831,
+                  1346
+                ],
+                [
+                  1029,
+                  2820,
+                  2386
+                ],
+                [
+                  748,
+                  733,
+                  4797
+                ]
+              ],
+              "correct": 11769,
+              "labels": [
+                "entailment",
+                "neutral",
+                "contradiction"
+              ],
+              "macroAccuracy": 0.6241367132647627,
+              "meanCrossEntropy": 0.8240380736510823,
+              "rows": 18842
+            }
+          },
+          {
+            "actualNativeTrainingRows": 264000,
+            "epoch": 4,
+            "learningRate": 0.014000000432133675,
+            "onlineMeanCrossEntropy": 0.7370316304334867,
+            "selection": {
+              "accuracy": 0.6543360577433394,
+              "confusionMatrixOriginalRowsPredictedColumns": [
+                [
+                  4430,
+                  1229,
+                  670
+                ],
+                [
+                  1159,
+                  3941,
+                  1135
+                ],
+                [
+                  924,
+                  1396,
+                  3958
+                ]
+              ],
+              "correct": 12329,
+              "labels": [
+                "entailment",
+                "neutral",
+                "contradiction"
+              ],
+              "macroAccuracy": 0.6541617143351567,
+              "meanCrossEntropy": 0.7894079101870403,
+              "rows": 18842
+            }
+          }
+        ],
+        "parameterCount": 604227,
+        "physicalMemoryEstimate": 316338052,
+        "schema": "asterion.control.owned-neural-pair-fit/1",
+        "selectionCriterion": "macro original selection accuracy, first epoch on exact ties",
+        "selectionRows": 18842,
+        "trainingRows": 264000
+      },
+      "frozenModelSha256": "23ef658585bde4a044bd9f5a0e2b41b4f9f9cad214d6dd915dae590244d427cc",
+      "selectedEpoch": 4,
+      "selectionRows": 18842,
+      "trainingRows": 264000
+    }
+  },
+  "conclusion": "More diverse original training improved native matched cross-genre, technical and fresh local-research adversarial source for channel model, but original separate adversarial test regressed. Neither candidate established a globally dominating replacement; native candidate arbitration and further evidence required.",
+  "freshIndependentSource": {
+    "candidateModelSha256": {
+      "channel": "f2a26d3f23d2c49df77a20a78ca7f044d8b63a0021b1f38d2e7a3b3726b21a4c",
+      "pooling": "23ef658585bde4a044bd9f5a0e2b41b4f9f9cad214d6dd915dae590244d427cc"
+    },
+    "eligibleOriginalRows": 20421,
+    "excludedExactPriorPremiseRows": 25039,
+    "freshRows": 5000,
+    "freshSha256": "83e07d51d67c61862ae8572db155f4482c6d08fa81eff0ff5be22741ccc01d9c",
+    "heldOpenedAfterSelectionFrozen": true,
+    "originalParquetSha256": "209f4a15bf77224c62ffbde5f150fda928a7e2f5175366f4cacc3c7588aab13d",
+    "priorPremiseGroups": 204462,
+    "sourceTrainingPartitionUsedOnlyForIndependentResearchEvaluation": true
+  },
+  "heldParametersUpdated": false,
+  "originalSourceReceipt": {
+    "actualFitGroups": 82285,
+    "actualFitRows": 120000,
+    "actualSelectionGroups": 7012,
+    "actualSelectionRows": 9000,
+    "excludedPriorPremiseRows": 356,
+    "genreLabelCounts": {
+      "fiction/contradiction/fit": 8000,
+      "fiction/contradiction/selection": 600,
+      "fiction/entailment/fit": 8000,
+      "fiction/entailment/selection": 600,
+      "fiction/neutral/fit": 8000,
+      "fiction/neutral/selection": 600,
+      "government/contradiction/fit": 8000,
+      "government/contradiction/selection": 600,
+      "government/entailment/fit": 8000,
+      "government/entailment/selection": 600,
+      "government/neutral/fit": 8000,
+      "government/neutral/selection": 600,
+      "slate/contradiction/fit": 8000,
+      "slate/contradiction/selection": 600,
+      "slate/entailment/fit": 8000,
+      "slate/entailment/selection": 600,
+      "slate/neutral/fit": 8000,
+      "slate/neutral/selection": 600,
+      "telephone/contradiction/fit": 8000,
+      "telephone/contradiction/selection": 600,
+      "telephone/entailment/fit": 8000,
+      "telephone/entailment/selection": 600,
+      "telephone/neutral/fit": 8000,
+      "telephone/neutral/selection": 600,
+      "travel/contradiction/fit": 8000,
+      "travel/contradiction/selection": 600,
+      "travel/entailment/fit": 8000,
+      "travel/entailment/selection": 600,
+      "travel/neutral/fit": 8000,
+      "travel/neutral/selection": 600
+    },
+    "heldOpened": false,
+    "originalFitGroupsDisjoint": true,
+    "originalParquetSha256": "1c1de03640b168e410aabfca19e7cc2f3dfcd7f0e126e935674e56fb102c4529",
+    "originalPublisher": "https://cims.nyu.edu/~sbowman/multinli/",
+    "originalRows": 392702,
+    "priorGroupCount": 115165,
+    "sourceFiles": {
+      "mixed-selection.jsonl": "137302cf7a66242b7fa3978dba1a086e2872b3f789304333b4bfadceb496ed0e",
+      "multinli-fit.jsonl": "b94eb3d3503e16bfeb53fe0fdede7d378a45862e2def27b4d7b7375728dc0fda",
+      "multinli-selection.jsonl": "9a1a6db5d0a474450c0e2e0ce5318c8ae49b3e7398d46fd126ba2734c331b156",
+      "snli-fit.jsonl": "069c27f4efc9ace57cd288b55283d31dc7e7a053a24d0209baadd5375c340fb0"
+    }
+  },
+  "schema": "asterion.control.native-multi-genre-transfer-assessment/1"
+}
