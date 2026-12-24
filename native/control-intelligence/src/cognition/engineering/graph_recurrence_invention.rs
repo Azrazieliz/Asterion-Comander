@@ -81,6 +81,8 @@ fn file(path:&str,source:String,kind:&str)->Value{json!({"path":path,"source":so
 fn graph_interface(contract:&Value,fingerprint:&str)->Result<Value,String>{
  let config=json!({"digest":fingerprint,"entity":contract["entity"],"localField":contract["localField"],"dependencyField":contract["dependencyField"],"resultField":contract["resultField"],"arithmetic":contract["arithmetic"],"aggregate":contract["aggregate"],"emptyAggregate":contract["emptyAggregate"].as_i64().ok_or("E_TYPE: graph interface empty aggregate")?.to_string()});
  let package=format!("com.asterion.generated.graph.g{}",&fingerprint[..12]);
+ let entity=config["entity"].as_str().ok_or("E_TYPE: graph workspace entity")?;
+ let label=format!("{} graph",entity.replace('&',"&amp;").replace('<',"&lt;").replace('\"',"&quot;"));
  let mut assets=vec![
   file("graph_contract.js",format!("const GRAPH_CONTRACT = Object.freeze({});\n",serde_json::to_string(&config).map_err(|e|e.to_string())?),"javascript"),
   file("graph_workspace.html",include_str!("graph_workspace.html").into(),"html"),
@@ -89,7 +91,7 @@ fn graph_interface(contract:&Value,fingerprint:&str)->Result<Value,String>{
   file("graph_workspace_worker.js",include_str!("graph_workspace_worker.js").into(),"javascript")
  ];
  let mut android=vec![
-  file("AndroidManifest.xml",format!(r#"<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{package}"><uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/><application android:label="Dependency graph" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar"><activity android:name=".GraphActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application></manifest>"#),"xml"),
+  file("AndroidManifest.xml",format!(r#"<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{package}" android:versionCode="1" android:versionName="1.0"><uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/><application android:label="{label}" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar"><activity android:name=".GraphActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application></manifest>"#),"xml"),
   file(&format!("src/{}/GraphActivity.java",package.replace('.',"/")),include_str!("graph_workspace_activity.java").replace("__PACKAGE__",&package),"java")
  ];
  for asset in &mut assets{android.push(file(&format!("assets/{}",asset["path"].as_str().unwrap()),asset["source"].as_str().unwrap().into(),asset["language"].as_str().unwrap()));}
