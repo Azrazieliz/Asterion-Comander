@@ -247,15 +247,68 @@ fn objective_witnesses(rows:&mut Vec<Value>,projection:&Value,identity:&Value,co
  }
  Ok(())
 }
+/// A relative requirement is evaluated against independently observed
+/// original source executions, not a guessed expected literal. Pair only
+/// inputs whose exact typed reference transformation is representable.
+fn allocate_reference_pairs(rows:&mut Vec<Value>,projection:&Value,identity:&Value,contracts:&[Value],memory:u64,c:&AtomicBool)->Result<(),String>{
+ let relative=contracts.iter().filter(|r|r["contract"].get("expectedReferenceObservation").is_some()).collect::<Vec<_>>();if relative.is_empty(){return Ok(());}
+ let mut ids=rows.iter().enumerate().filter_map(|(i,r)|Some((r["id"].as_str()?.to_owned(),i))).collect::<BTreeMap<_,_>>();let base_count=rows.len();
+ for i in 0..base_count{
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: source-relative original witness pairing".into());}
+  let input=rows[i]["input"].clone();let mut pairs=vec![];let mut excluded=vec![];
+  for rule in &relative{
+   if !super::repository_probe_objective::covers(rule,&input){continue;}
+   let transformed=super::repository_probe_objective::reference_input(rule,&input);
+   let Some(reference)=transformed else{excluded.push(json!({"contractId":rule["id"],"reason":"original reference arithmetic outside represented input domain"}));continue;};
+   if reference==input||!super::source_projection::matches(projection,&reference)?{excluded.push(json!({"contractId":rule["id"],"reason":"original reference input outside qualified source witness projection"}));continue;}
+   let id=digest("control.repository.probe.original-input",&json!({"identity":identity,"input":reference}))?;
+   if !ids.contains_key(&id){
+    let j=rows.len();rows.push(json!({"id":id,"input":reference,"partition":"fit","originalProspectivePartition":"source-relative-original-reference","observedOriginalSource":true,"independentlyAuthored":false,"sourceRelativeReferenceInput":true}));ids.insert(id.clone(),j);
+   }
+   pairs.push(json!({"contractId":rule["id"],"referenceProbeId":id,"referenceInput":reference,"originalReferenceTransform":rule["contract"]["expectedReferenceObservation"],"allOtherInputFieldsPreserved":true}));
+  }
+  if !pairs.is_empty(){rows[i]["sourceRelativeReferenceRequirements"]=json!(pairs);}
+  if !excluded.is_empty(){rows[i]["sourceRelativeReferenceExcluded"]=json!(excluded);}
+  if i%16==0{check_mem(&json!(rows),memory)?;}
+ }check_mem(&json!(rows),memory)?;Ok(())
+}
+/// Freeze paired reference outcomes from the original source before any
+/// candidate is generated. A generic native failure is not an output or a
+/// reliable behavioral comparison, and cannot be counted as conformance.
+fn evaluate_reference_pairs(results:&mut Value)->Result<(usize,usize,usize),String>{
+ let rows=results.as_array_mut().ok_or("E_CHECKPOINT: source-relative original observations")?;
+ if !rows.iter().any(|r|r.get("sourceRelativeReferenceRequirements").is_some()||r.get("sourceRelativeReferenceExcluded").is_some()){return Ok((0,0,0));}
+ let reference_ids=rows.iter().flat_map(|r|r["sourceRelativeReferenceRequirements"].as_array().into_iter().flatten()).filter_map(|pair|pair["referenceProbeId"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+ let observations=rows.iter().filter_map(|r|{let id=r["id"].as_str()?;reference_ids.contains(id).then(||(id.to_owned(),json!({"state":r["state"],"output":r["output"],"nativeExecutionReceipt":r["nativeExecutionReceipt"]})))}).collect::<BTreeMap<_,_>>();
+ let mut qualified=0usize;let mut excluded=0usize;let mut unqualified=0usize;
+ for row in rows{
+  excluded+=row["sourceRelativeReferenceExcluded"].as_array().map_or(0,Vec::len);
+  let requirements=row["sourceRelativeReferenceRequirements"].as_array().cloned().unwrap_or_default();
+  for pair in requirements{
+   let reference=pair["referenceProbeId"].as_str().and_then(|id|observations.get(id));
+   let known_target=row["state"]=="observed-completion"||super::repository_probe_objective::source_declared_exception(row).is_some();
+   let Some(reference)=reference.filter(|r|r["state"]=="observed-completion"&&known_target)else{
+    if row["sourceRelativeReferenceUnqualified"].is_null(){row["sourceRelativeReferenceUnqualified"]=json!([]);}
+    row["sourceRelativeReferenceUnqualified"].as_array_mut().unwrap().push(json!({"contractId":pair["contractId"],"referenceProbeId":pair["referenceProbeId"],"reason":"native original source comparison outcome unavailable or unqualified"}));unqualified+=1;continue;
+   };
+   let matched=row["state"]=="observed-completion"&&row["output"]==reference["output"];
+   let assessment=json!({"contractId":pair["contractId"],"expected":reference["output"],"observed":row["output"],"matched":matched,"sourceRequirementDerived":true,"sourceRelativeOriginalReferenceObservation":true,"referenceProbeId":pair["referenceProbeId"],"referenceInput":pair["referenceInput"],"referenceOriginalExecutionReceipt":reference["nativeExecutionReceipt"],"independentOfCurrentNativeObjectiveGeneration":false});
+   if row["objectiveAssessment"].is_null(){row["objectiveAssessment"]=json!([]);}
+   row["objectiveAssessment"].as_array_mut().ok_or("E_CHECKPOINT: source-relative objective assessment")?.push(assessment);qualified+=1;
+  }
+ }Ok((qualified,excluded,unqualified))
+}
 fn source_identity(linked:&Value,entry:&Value)->Value{json!({"entry":entry,"snapshotDigest":linked["snapshotDigest"],"closureDigest":linked["closureDigest"],"programDigest":linked["programDigest"],"sourceClosure":linked["sourceClosure"]})}
 fn finish_entry(state:&mut Value,status:&str)->Result<(),String>{
- let current=state["current"].take();let mut assessments=vec![];
+ let mut current=state["current"].take();let mut assessments=vec![];
+ let (relative_pairs,relative_excluded,relative_unqualified)=evaluate_reference_pairs(&mut current["results"])?;
+ let status=if relative_unqualified>0&&status=="observed"{"source-relative-reference-incomplete"}else{status};
  if let Some(contracts)=current["objectiveContracts"].as_array(){for contract in contracts{
   let id=&contract["id"];let mut covered=0usize;let mut violations=0usize;
   for row in current["results"].as_array().into_iter().flatten(){for eval in row["objectiveAssessment"].as_array().into_iter().flatten(){if eval["contractId"]==*id{covered+=1;if eval["matched"]==false{violations+=1;}}}}
   assessments.push(json!({"contract":contract,"coveredCases":covered,"observedContradictions":violations,"allCoveredCasesMatched":covered>0&&violations==0,"fullIntendedCorrectnessEstablished":false}));
  }}
- let report=json!({"objectiveAssessments":assessments,"entry":current["identity"]["entry"],"identity":current["identity"],"inputProjection":current["projection"],"nominalOriginalInputProjection":current["nominalProjection"],"sourceAccessWitnessAuthority":current["sourceAccessWitnessAuthority"],"repositoryAuthoredExtraction":current["repositoryAuthoredExtraction"],"status":status,"cases":current["results"],"probeFailure":current["probeFailure"],"sourceScalarLiterals":current["sourceScalarLiterals"],"objectiveScalarBoundaries":current["objectiveScalarBoundaries"],"caseOrigin":"typed original input domain and linked source scalar boundary probes executed against exact source, not expected original requirements","independentlyAuthored":false});
+ let report=json!({"objectiveAssessments":assessments,"entry":current["identity"]["entry"],"identity":current["identity"],"inputProjection":current["projection"],"nominalOriginalInputProjection":current["nominalProjection"],"sourceAccessWitnessAuthority":current["sourceAccessWitnessAuthority"],"repositoryAuthoredExtraction":current["repositoryAuthoredExtraction"],"sourceRelativePairedObservations":relative_pairs,"sourceRelativeExcludedOutsideReferenceDomain":relative_excluded,"sourceRelativeUnqualifiedReferenceObservations":relative_unqualified,"status":status,"cases":current["results"],"probeFailure":current["probeFailure"],"sourceScalarLiterals":current["sourceScalarLiterals"],"objectiveScalarBoundaries":current["objectiveScalarBoundaries"],"caseOrigin":"typed original input domain and linked source scalar boundary probes executed against exact source, not expected original requirements","independentlyAuthored":false});
  state["reports"].as_array_mut().ok_or("E_CHECKPOINT: source probe reports")?.push(report);
  let index=state["index"].as_u64().unwrap_or(0);state["index"]=json!(index+1);state["at"]=json!(0);state["phase"]=json!("link");Ok(())
 }
@@ -292,7 +345,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let authored=reports.iter().flat_map(|r|r["cases"].as_array().into_iter().flatten()).filter(|row|row["repositoryAuthoredEvidence"].is_object()).collect::<Vec<_>>();
   let authored_matched=authored.iter().filter(|row|row["repositoryAuthoredAssessment"]["matched"]==true).count();
   let authored_contradictions=authored.iter().filter(|row|row["repositoryAuthoredAssessment"]["matched"]==false).count();
-  return Ok(json!({"repositoryAuthoredEvidenceCaseCount":authored.len(),"repositoryAuthoredEvidenceMatched":authored_matched,"repositoryAuthoredEvidenceContradictions":authored_contradictions,"repositoryAuthoredEvidenceUnqualified":authored.len().saturating_sub(authored_matched+authored_contradictions),"repositoryAuthoredEvidenceProfile":"original static Python literal fixtures and assertions; author identity and complete host test execution not established","repositoryAuthoredEvidenceRequested":q["includeRepositoryAuthoredEvidence"]==true,"explicitObjectiveContractCount":contracts,"objectiveCoveredCases":covered,"objectiveContradictions":contradictions,"objectiveAssessmentStatus":objective_status,"fullObjectiveInterpretationEstablished":false,"schema":"asterion.control.original-source-behavior-probes/1","state":"source-probes-observed","complete":true,"objectiveComplete":false,"sourceEntries":reports,"targetedObjectiveProbes":q["targetedObjectiveProbes"]==true,"explicitlyDeclaredExceptionalObservations":reports.iter().flat_map(|r|r["cases"].as_array().into_iter().flatten()).filter(|row|super::repository_probe_objective::source_declared_exception(row).is_some()).count(),
+  return Ok(json!({"repositoryAuthoredEvidenceCaseCount":authored.len(),"repositoryAuthoredEvidenceMatched":authored_matched,"repositoryAuthoredEvidenceContradictions":authored_contradictions,"repositoryAuthoredEvidenceUnqualified":authored.len().saturating_sub(authored_matched+authored_contradictions),"repositoryAuthoredEvidenceProfile":"original static Python literal fixtures and assertions; author identity and complete host test execution not established","repositoryAuthoredEvidenceRequested":q["includeRepositoryAuthoredEvidence"]==true,"sourceRelativePairedObservations":reports.iter().map(|r|r["sourceRelativePairedObservations"].as_u64().unwrap_or(0)).sum::<u64>(),"sourceRelativeExcludedOutsideReferenceDomain":reports.iter().map(|r|r["sourceRelativeExcludedOutsideReferenceDomain"].as_u64().unwrap_or(0)).sum::<u64>(),"sourceRelativeUnqualifiedReferenceObservations":reports.iter().map(|r|r["sourceRelativeUnqualifiedReferenceObservations"].as_u64().unwrap_or(0)).sum::<u64>(),"explicitObjectiveContractCount":contracts,"objectiveCoveredCases":covered,"objectiveContradictions":contradictions,"objectiveAssessmentStatus":objective_status,"fullObjectiveInterpretationEstablished":false,"schema":"asterion.control.original-source-behavior-probes/1","state":"source-probes-observed","complete":true,"objectiveComplete":false,"sourceEntries":reports,"targetedObjectiveProbes":q["targetedObjectiveProbes"]==true,"explicitlyDeclaredExceptionalObservations":reports.iter().flat_map(|r|r["cases"].as_array().into_iter().flatten()).filter(|row|super::repository_probe_objective::source_declared_exception(row).is_some()).count(),
    "typeCompatibleCompositionHypotheses":links,"originalComputationObservations":observed,"observedOutputsEstablishIntendedCorrectness":false,"independentlyAuthored":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"ambientCodeExecuted":false,"generalEngineeringQualified":false}));
  }
  let entry=&entries[index];
@@ -326,6 +379,11 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
    return Err(error);
   }
   if targeted{rows.retain(|row|contracts.iter().any(|rule|super::repository_probe_objective::covers(rule,&row["input"])));}
+  if let Err(error)=allocate_reference_pairs(&mut rows,projection,&ident,&contracts,available,c){
+   if error.starts_with("E_RESOURCE"){return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error}));}
+   if error.starts_with("E_CANCELLED"){return suspended(&state,json!({"kind":"interrupted"}));}
+   return Err(error);
+  }
   let mut authored_extraction=Value::Null;
   if q["includeRepositoryAuthoredEvidence"]==true{
    let (authored,report)=match super::repository_authored_evidence::discover(&q["snapshot"],entry,&linked["originalEntryBinding"],available,c){

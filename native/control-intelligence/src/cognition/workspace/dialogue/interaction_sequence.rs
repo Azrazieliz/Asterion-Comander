@@ -1,0 +1,127 @@
+//! Native conversation-level composition rather than isolated question
+//! patterns. Independent original sentence spans are admitted as ordinary
+//! speech acts, then sequentially evaluated against the evolving, owned
+//! knowledge/discourse. A statement can establish the referent used by a
+//! later question in the same natural turn. Computational goals and calls
+//! are deliberately not admitted through this ordinary conversation path.
+use super::*;
+const SCHEMA:&str="asterion.control.conversational-sequence/1";
+#[derive(Clone,Serialize,Deserialize)]
+struct Span{start:usize,end:usize,text:String}
+#[derive(Clone,Serialize,Deserialize)]
+struct Cursor{spans:Vec<Span>,position:usize,child:Option<Value>,results:Vec<Value>,source:String}
+fn segments(source:&str)->Option<Vec<Span>>{
+ let mut result=vec![];let mut pos=0;let mut quoted=false;let mut nesting=0usize;
+ for (i,c) in source.char_indices(){
+  match c{'"'=>quoted=!quoted,'('| '['|'{' if !quoted=>nesting=nesting.saturating_add(1),')'|']'|'}' if !quoted=>nesting=nesting.saturating_sub(1),_=>{}}
+  if quoted||nesting>0||!matches!(c,'.'|'?'|'!'){continue;}
+  let end=i+c.len_utf8();
+  if source.get(end..)?.chars().next().is_some_and(|c|!c.is_whitespace()){continue;}
+  let raw=source.get(pos..end)?;let text=raw.trim();let start=pos+raw.len()-raw.trim_start().len();
+  if text.is_empty(){return None;}result.push(Span{start,end,text:text.into()});pos=end;
+ }
+ if quoted||nesting!=0||!source.get(pos..)?.trim().is_empty(){return None;}
+ if !(2..=8).contains(&result.len()){return None;}Some(result)
+}
+fn allowed(act:&Value)->bool{
+ matches!(act.as_str(),Some("assert"|"query"|"rule"|"count-query"|"alternative-query"|"counterfactual-query"|"topic-summary"|"pattern-discovery"|"source-social-act"))
+}
+fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool)->Result<Option<Interaction>,String>{
+ let q=json!({"text":span.text,"sourceId":s.source,"language":s.language,"model":s.model,"knowledge":s.knowledge,"discourse":s.discourse,"nativeLearning":s.learning,"selfModel":s.experiences,"time":s.time,"objectiveAnalysisAuthorized":false});
+ let mut c=open(&q,cancel)?;
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+ // Reuse all native independent language routes; no manual relation or
+ // question answer is supplied to the child. Admission is checked before
+ // any semantic state update or evaluation step.
+ let acquired=scenario_first(&mut c,grant,cancel)?||topic_first(&mut c)?||pattern_first(&mut c)?||
+  open_dialogue::rule_first(&mut c,grant,cancel)?||open_dialogue::structural_priority(&mut c,grant,cancel)?||
+  open_dialogue::elliptical_query(&mut c)?||interpret(&mut c,cancel)?;
+ if !acquired&&c.meaning.is_null(){
+  let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
+  let graph=control_language_structure::analyze(model,&c.text,memory,cancel)?;
+  let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&c.text,6,8,memory/4,cancel)?;
+  let _=open_dialogue::recover(&mut c,model,&graph,&lattice,memory,cancel)?;
+ }
+ if c.meaning.is_null(){let _=social_act::recover(&mut c,memory,cancel)?;}
+ if !allowed(&c.meaning["act"])||!matches!(c.phase.as_str(),"interpret"|"done"){return Ok(None);}
+ // Child admissions are exact span readings; every durable assertion uses
+ // the original owner's utterance identity, so deleting that utterance
+ // withdraws all its dependent clauses together.
+ c.interpretations=json!([{"meaning":c.meaning,"originalInterpretations":c.interpretations,"originalOwnerSource":s.source,"originalUtteranceByteSpan":[span.start,span.end],"externalEffectsAuthorized":false}]);
+ Ok(Some(c))
+}
+pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"){return Ok(false);}
+ let Some(spans)=segments(&s.text)else{return Ok(false);};
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let held=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
+ if held>=memory{return Ok(false);}
+ let mut child_grant=grant.clone();child_grant["memoryBytes"]=json!(memory-held);
+ let Some(first)=child(s,&spans[0],&child_grant,cancel)?else{return Ok(false);};
+ let first_work=first.total_work;
+ let cursor=Cursor{spans,position:0,child:Some(seal(&first)?),results:vec![],source:s.source.clone()};
+ s.meaning=json!({"act":"conversation-sequence","composition":SCHEMA,"clauseCount":cursor.spans.len(),"originalUtteranceSource":s.source,"externalEffectsAuthorized":false});
+ s.interpretations=json!([{"meaning":s.meaning,"originalSentenceSpans":cursor.spans,"sequentialDiscourseComposition":true}]);
+ s.pending=Some(encode(&cursor)?);s.phase="conversation-sequence".into();s.blocker=Value::Null;
+ experience(s,"language.conversation-sequence-admission",first_work.max(1),Some(true),Value::Null);Ok(true)
+}
+fn merge_context(s:&mut Interaction,result:&Value)->Result<(),String>{
+ let context=&result["context"];
+ let knowledge=decode::<ReasonState>(&context["knowledge"],"conversation child owned context")?;knowledge.validate_resume()?;
+ if context["modelRevision"]!=s.model["revision"]{return Err("E_REVISION: conversation child language model changed without a transferable source revision".into());}
+ let learning=decode(&context["nativeLearning"],"conversation child native learning")?;
+ let experiences=decode::<BTreeMap<String,CapabilityExperience>>(&context["selfModel"],"conversation child capability observations")?;
+ for (name,child) in experiences{
+  let retained=s.experiences.entry(name).or_default();
+  if child.invocations>retained.invocations{retained.last_gap=child.last_gap;}
+  retained.invocations=retained.invocations.max(child.invocations);retained.work=retained.work.max(child.work);
+  retained.resolved=retained.resolved.max(child.resolved);retained.unresolved=retained.unresolved.max(child.unresolved);
+  retained.dependencies.extend(child.dependencies);
+ }
+ s.knowledge=knowledge;s.discourse=context["discourse"].clone();s.learning=learning;Ok(())
+}
+fn finish(s:&mut Interaction,cursor:Cursor)->Result<(),String>{
+ let mut replies=vec![];let mut all=true;
+ for row in &cursor.results{
+  if row["answered"]!=true{all=false;}
+  if let Some(text)=row["answer"].as_str().filter(|v|!v.is_empty()){replies.push(text.to_owned());}
+  else{replies.push(format!("I couldn't establish a complete reading of: {}",row["originalText"].as_str().unwrap_or("the remaining sentence")));}
+ }
+ s.responses.push(json!({"text":replies.join("\n")}));
+ s.answers=json!({"status":"conversation-sequence-complete","clauses":cursor.results,"allAnswered":all,"clauseCount":cursor.spans.len(),"sequentialContextRetained":true,"externalEffectsAuthorized":false});
+ s.meaning["sequentialContextRetained"]=json!(true);s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(())
+}
+pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
+ let mut cursor=decode::<Cursor>(s.pending.as_ref().ok_or("E_STATE: conversation sequence checkpoint")?,"conversation sequence cursor")?;
+ if cursor.source!=s.source||cursor.position>cursor.spans.len()||cursor.results.len()!=cursor.position||cursor.spans.iter().any(|span|s.text.get(span.start..span.end)!=Some(span.text.as_str())){return Err("E_INTEGRITY: original conversation sequence source changed".into());}
+ if cursor.position==cursor.spans.len(){return finish(s,cursor);}
+ let span=&cursor.spans[cursor.position];
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let held=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
+ if held>=memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(());}
+ let mut child_grant=grant.clone();child_grant["memoryBytes"]=json!(memory-held);
+ if cursor.child.is_none(){
+  let acquired=child(s,span,&child_grant,cancel)?;
+  if let Some(child)=acquired{
+   experience(s,"language.conversation-sequence-clause",child.total_work.max(1),Some(true),Value::Null);cursor.child=Some(seal(&child)?);
+   s.pending=Some(encode(&cursor)?);s.blocker=Value::Null;return Ok(());
+  }else{
+   cursor.results.push(json!({"originalText":span.text,"sourceSpan":[span.start,span.end],"answered":false,"state":"unresolved","externalEffectsAuthorized":false}));cursor.position+=1;
+   s.pending=Some(encode(&cursor)?);s.blocker=Value::Null;experience(s,"language.conversation-sequence-clause",1,Some(false),Value::Null);return Ok(());
+  }
+ }
+ let cp=cursor.child.as_ref().ok_or("E_STATE: conversation child checkpoint")?;
+ let child_state=open(&json!({"checkpoint":cp}),cancel)?;
+ if !allowed(&child_state.meaning["act"])||child_state.source!=s.source||child_state.text!=span.text{return Err("E_INTEGRITY: inadmissible conversation child".into());}
+ let result=super::super::execute_cancelable(&json!({"checkpoint":cp,"grant":child_grant}),cancel)?;
+ let used=result["progress"]["workThisGrant"].as_u64().unwrap_or(0);
+ experience(s,"language.conversation-sequence-evaluation",used.max(1),None,Value::Null);
+ if matches!(result["state"].as_str(),Some("suspended"|"in_progress")){
+  cursor.child=Some(result["checkpoint"].clone());s.pending=Some(encode(&cursor)?);s.blocker=result["blocked"].clone();
+  if s.blocker.is_null(){s.blocker=json!({"kind":"renewable-work-grant"});}return Ok(());
+ }
+ let accepted=allowed(&result["meaning"]["act"])&&result["state"]!="awaiting-action";
+ let factual_admitted=matches!(result["meaning"]["act"].as_str(),Some("assert"|"rule"))&&(result["answers"]["closureComplete"]==true||result["answers"]["status"]=="attributed-rule-retained");
+ if accepted&&(result["state"]=="answered"||factual_admitted){merge_context(s,&result)?;}
+ cursor.results.push(json!({"originalText":span.text,"sourceSpan":[span.start,span.end],"meaning":result["meaning"],"answer":result["answer"],"answerReceipt":result["answers"],"answered":accepted&&result["state"]=="answered","state":result["state"],"externalEffectsAuthorized":false}));
+ cursor.position+=1;cursor.child=None;s.pending=Some(encode(&cursor)?);s.blocker=Value::Null;
+ if cursor.position==cursor.spans.len(){finish(s,cursor)?;}Ok(())
+}

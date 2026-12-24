@@ -75,14 +75,14 @@ final class ControlIntegrationServices {
         try{
             Cached old=cached;String lower=original.toLowerCase(Locale.ROOT);
             boolean relevant=lower.matches("(?s).*\\b(skill[s]?|plug[- ]?in[s]?|connector[s]?|integrations?|laborator(y|ies)|labs?|crawl(er|ers|ing)?|research|experiment[s]?|sources?|website[s]?|capabilities)\\b.*")
-                ||lower.startsWith("integration ")||lower.startsWith("confirm integration")||lower.startsWith("build hybrid workflow ")||lower.startsWith("create hybrid workflow ")||lower.startsWith("complete hybrid workflow ")||lower.startsWith("continue hybrid workflow ");
+                ||lower.startsWith("integration ")||lower.startsWith("confirm integration")||lower.startsWith("build hybrid workflow ")||lower.startsWith("create hybrid workflow ");
             if(old==null&&!relevant)return null;
             if((lower.startsWith("integration ")||lower.startsWith("confirm integration"))&&recentCombined!=null&&pairing(app).equals(recentCombinedPairing)&&System.currentTimeMillis()-recentCombinedTime<60000)
                 return new JSONObject(recentCombined.toString());
             JSONObject worker=null;
             if(WindowsReverseRpc.currentSession()!=null||ControlPrivateVpn.pairedLanStillValid(app))try{worker=catalog(app,false);}catch(Exception unavailable){}
             JSONArray partners=new JSONArray();
-            boolean connectors=lower.matches("(?s).*\\b(plug[- ]?in[s]?|connector[s]?|integrations?|specialist[s]?|apps?)\\b.*")||lower.startsWith("integration ")||lower.startsWith("confirm integration")||lower.startsWith("build hybrid workflow ")||lower.startsWith("create hybrid workflow ")||lower.startsWith("complete hybrid workflow ")||lower.startsWith("continue hybrid workflow ");
+            boolean connectors=lower.matches("(?s).*\\b(plug[- ]?in[s]?|connector[s]?|integrations?|specialist[s]?|apps?)\\b.*")||lower.startsWith("integration ")||lower.startsWith("confirm integration")||lower.startsWith("build hybrid workflow ")||lower.startsWith("create hybrid workflow ");
             if(connectors)try{
                 JSONArray apps=AppBridge.list(app).getJSONArray("apps");
                 for(int i=0;i<apps.length();i++){JSONObject entry=apps.getJSONObject(i);if(!entry.optBoolean("approved"))continue;

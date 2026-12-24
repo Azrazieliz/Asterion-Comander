@@ -1,0 +1,78 @@
+{
+  "scope": "Original independently rendered 7-row 4-column report, production OCR candidate and source evidence, actual native ordinary Chat. No expected cell values sent to native.",
+  "rasterSha256": "39221b1ea0a6268e6d00db08e1545660633f412cd08b81eb8fdb9be0c6274f7a",
+  "sourceRoot": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde",
+  "columns": [
+    {
+      "alignment": "left",
+      "anchorX": 42.0,
+      "headerCandidate": "TEAM",
+      "headerFullyAdmitted": true,
+      "index": 0,
+      "supportedRowBands": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ]
+    },
+    {
+      "alignment": "right",
+      "anchorX": 468.0,
+      "headerCandidate": "DONE",
+      "headerFullyAdmitted": false,
+      "index": 1,
+      "supportedRowBands": [
+        0,
+        1,
+        2,
+        4,
+        5,
+        6
+      ]
+    },
+    {
+      "alignment": "left",
+      "anchorX": 686.0,
+      "headerCandidate": "OPEN",
+      "headerFullyAdmitted": false,
+      "index": 2,
+      "supportedRowBands": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "alignment": "right",
+      "anchorX": 988.0,
+      "headerCandidate": "SCORE",
+      "headerFullyAdmitted": false,
+      "index": 3,
+      "supportedRowBands": [
+        0,
+        2,
+        3,
+        5,
+        6
+      ]
+    }
+  ],
+  "rows": 7,
+  "occupiedCells": 24,
+  "sourceExactCellWitnesses": true,
+  "documentTruthEstablished": false,
+  "arithmeticResult": {
+    "column": 1,
+    "operation": "sum",
+    "reason": "some rows have missing or unqualified numerical OCR candidates",
+    "state": "unresolved"
+  },
+  "externalModel": false,
+  "qualification": "Structure reconstructed; incomplete actual OCR prevented arithmetic. Next original pixel re-observation candidate pending."
+}

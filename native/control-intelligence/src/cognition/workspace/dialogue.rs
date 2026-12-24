@@ -1095,3 +1095,12 @@ pub(super) fn pattern_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)
 
 mod discourse_dependencies;
 pub(super) fn discourse_roots(s:&Interaction)->BTreeSet<String>{discourse_dependencies::roots(s)}
+
+mod pattern_feedback;
+pub(super) fn pattern_feedback(s:&mut Interaction,budget:usize,cancel:&AtomicBool){
+ if let Err(detail)=pattern_feedback::observe(s,budget,cancel){if s.answers.is_object(){s.answers["patternLearningFeedbackError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}
+}
+
+mod interaction_sequence;
+pub(super) fn sequence_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{interaction_sequence::begin(s,grant,cancel)}
+pub(super) fn sequence_advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{interaction_sequence::advance(s,grant,cancel)}

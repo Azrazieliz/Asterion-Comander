@@ -571,3 +571,24 @@ pub(crate) fn contracts(source:&str,path:&str,entry:&Value,binding:&Value,memory
   assert_eq!(relink["program"],changed);
  }
 }
+/// Materialize a newly invented owned callable inside an existing original
+/// Java class, using the generic value emitter rather than a domain template.
+/// The supplied declaration is a native function with actual captured lexical
+/// parameters; its type and expression are inferred by existing Java emission.
+/// The synthetic registry is only rendering context, never a linkage receipt.
+/// The repository engine must independently re-link the actual original bytes
+/// and verify every old plus exactly the expected new declaration signature.
+pub(crate) fn emit_invented_callable(binding:&Value,source:&str,program:&Value,original:&Value,entry:&Value,declaration:&Value)->Result<Value,String>{
+ let native=nonempty(declaration,"nativeName")?;let source_name=nonempty(declaration,"sourceName")?;
+ if !source_name.chars().all(|c|c.is_ascii_alphanumeric()||c=='_')||source_name.chars().next().is_none_or(|c|!c.is_ascii_alphabetic()&&c!='_')||source.contains(source_name.as_str()){return Err("E_SCOPE: invented Java callable source identity unavailable".into());}
+ let function=program["functions"].get(&native).ok_or("E_SCOPE: invented native callable absent")?;if original["program"]["functions"].get(&native).is_some(){return Err("E_SCOPE: invented Java declaration already exists".into());}
+ let rows=declaration["parameters"].as_array().ok_or("E_SCOPE: invented Java lexical captures")?;let names=function["parameters"].as_array().filter(|v|v.len()==rows.len()).ok_or("E_SCOPE: invented callable parameter correspondence")?;
+ let mut env=BTreeMap::new();let mut params=vec![];let mut types=vec![];
+ for (row,n) in rows.iter().zip(names){let name=nonempty(row,"name")?;if *n!=name||!name.chars().all(|c|c.is_ascii_alphanumeric()||c=='_')||name.chars().next().is_none_or(|c|!c.is_ascii_alphabetic()&&c!='_'){return Err("E_SCOPE: invented Java parameter identity".into());}let ty=row["type"].as_str().and_then(Ty::parse).ok_or("E_UNSUPPORTED: invented Java parameter type")?;if env.insert(name.clone(),Rendered{ty,text:name.clone()}).is_some(){return Err("E_SCOPE: duplicate invented Java parameter".into());}params.push(format!("{} {name}",ty.name()));types.push(ty.name());}
+ let empty_inputs=BTreeMap::new();let mut expression_emitter=Emitter{program,original,inputs:empty_inputs,stack:BTreeSet::new(),serial:0,prefix:"asterionLearnedExpression".into(),target:entry};let expression=expression_emitter.expr(&function["body"],&env,0)?;let return_type=expression.ty.name();
+ let new_signature=json!({"path":binding["sourcePath"],"type":binding["type"],"symbol":source_name,"parameterTypes":types,"returnType":return_type,"nativeName":native,"visibility":"private static"});
+ let mut rendering_registry=original.clone();rendering_registry["program"]["functions"][&native]=function.clone();rendering_registry["resolvedSymbols"].as_array_mut().ok_or("E_SCOPE: original Java callable registry")?.push(json!({"path":binding["sourcePath"],"type":binding["type"],"symbol":source_name,"parameterTypes":types,"returnType":return_type,"qualifiedSymbol":native}));
+ let emitted=emit(binding,source,program,&rendering_registry,entry)?;let start=emitted["patch"]["startByte"].as_u64().ok_or("E_SOURCE: emitted original Java body start")? as usize;let end=emitted["patch"]["endByte"].as_u64().ok_or("E_SOURCE: emitted original Java body end")? as usize;let text=emitted["patch"]["after"].as_str().ok_or("E_SOURCE: emitted original Java body")?;
+ let inserted=format!("\n    private static {return_type} {source_name}({}) {{\n        return {};\n    }}\n",params.join(", "),expression.text);let replacement=format!("{}{}{}{}",&source[..start],text,inserted,&source[end..]);
+ Ok(json!({"state":"source-proposed","schema":"asterion.control.invented-java-source-callable/1","language":"java","sourcePath":binding["sourcePath"],"entry":binding["entry"],"beforeSha256":emitted["beforeSha256"],"afterSha256":asterion_store::persistence::hash(replacement.as_bytes()),"replacementSource":replacement,"patch":{"startByte":start,"endByte":end,"before":&source[start..end],"after":format!("{text}{inserted}")},"helperInsertion":{"originalInsertionByte":end,"newDeclaration":new_signature,"insertedSource":inserted},"retainedSignature":binding["signature"],"nativeAuthoredSource":true,"nativeInventedCallable":true,"renderingRegistryWasSynthetic":true,"written":false,"publicationAuthorized":false,"verificationRequired":["independently link all original and exactly the new source declaration","prove intended native callable structure after actual source relinking","independent behavioral replay"]}))
+}

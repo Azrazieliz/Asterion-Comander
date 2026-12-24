@@ -67,6 +67,9 @@ mod network_application;
 mod constrained_scheduler;
 mod integrated_product;
 mod product_decomposition;
+mod semantic_port_projection;
+mod product_workspace;
+mod transfer_callable;
 mod output_visual_plan;
 mod transfer_joint;
 mod source_alias_proof;
@@ -312,6 +315,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.source.lexical_equivalence" => source_alias_proof::run(request,cancel),
         "cognition.engineering.project.constrained-scheduler" => constrained_scheduler::construct(request,cancel),
         "cognition.engineering.transfer.compose" => transfer_composition::propose(request,cancel),
+        "cognition.engineering.transfer.invent_callable" => transfer_callable::propose(request,cancel),
         "cognition.engineering.transfer.learn_joint" => transfer_joint::learn(request,cancel),
         "cognition.engineering.transfer.learn_joint_source_pairs" => transfer_joint::learn_source_pairs(request,cancel),
         "cognition.engineering.transfer.learn_joint_repository_repairs" => transfer_joint::learn_repository(request,cancel),

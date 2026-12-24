@@ -1,0 +1,1079 @@
+{
+  "originalOwnerObjective": "Inspect an exact reusable skill native:objective-0 definition version and revision identity then use native skill portable-chain with all dependency values set to [2,3] and all local set to zero using returned version as step1 stage1 local then discover reusable skills using step2 stage3 as the limit",
+  "userSuppliedGraph": false,
+  "actualNativeObjectivePlan": {
+    "bindingWitnesses": [
+      {
+        "inputPath": "/step1/problem/stage1/dependencyValues",
+        "node": "step2",
+        "originalAssignment": "dependency values set to [2,3]",
+        "value": [
+          2,
+          3
+        ]
+      },
+      {
+        "inputPath": "/step1/problem/stage2/dependencyValues",
+        "node": "step2",
+        "originalAssignment": "dependency values set to [2,3]",
+        "value": [
+          2,
+          3
+        ]
+      },
+      {
+        "inputPath": "/step1/problem/stage3/dependencyValues",
+        "node": "step2",
+        "originalAssignment": "dependency values set to [2,3]",
+        "value": [
+          2,
+          3
+        ]
+      },
+      {
+        "inputPath": "/step2/problem/stage1/dependencyValues",
+        "node": "step2",
+        "originalAssignment": "dependency values set to [2,3]",
+        "value": [
+          2,
+          3
+        ]
+      },
+      {
+        "inputPath": "/step2/problem/stage2/dependencyValues",
+        "node": "step2",
+        "originalAssignment": "dependency values set to [2,3]",
+        "value": [
+          2,
+          3
+        ]
+      },
+      {
+        "inputPath": "/step2/problem/stage3/dependencyValues",
+        "node": "step2",
+        "originalAssignment": "dependency values set to [2,3]",
+        "value": [
+          2,
+          3
+        ]
+      },
+      {
+        "inputPath": "/step1/problem/stage1/local",
+        "node": "step2",
+        "originalAssignment": "local set to zero",
+        "value": 0
+      },
+      {
+        "inputPath": "/step1/problem/stage2/local",
+        "node": "step2",
+        "originalAssignment": "local set to zero",
+        "value": 0
+      },
+      {
+        "inputPath": "/step1/problem/stage3/local",
+        "node": "step2",
+        "originalAssignment": "local set to zero",
+        "value": 0
+      },
+      {
+        "inputPath": "/step2/problem/stage2/local",
+        "node": "step2",
+        "originalAssignment": "local set to zero",
+        "value": 0
+      },
+      {
+        "inputPath": "/step2/problem/stage3/local",
+        "node": "step2",
+        "originalAssignment": "local set to zero",
+        "value": 0
+      },
+      {
+        "inputPath": "/step1/problem/stage1/local",
+        "node": "step2",
+        "originalDependency": "returned version as step1 stage1 local",
+        "producerNode": "step1",
+        "producerPath": "/version",
+        "requiresActualObservation": true
+      },
+      {
+        "inputPath": "/limit",
+        "node": "step3",
+        "originalDependency": "step2 stage3 as the limit",
+        "producerNode": "step2",
+        "producerPath": "/step2/stage3",
+        "requiresActualObservation": false
+      }
+    ],
+    "graphLinkCount": 2,
+    "graphNodeCount": 3,
+    "nativeSelectedOperationCount": 3,
+    "noValuesInvented": true,
+    "originalObjective": "Inspect an exact reusable skill native:objective-0 definition version and revision identity then use native skill portable-chain with all dependency values set to [2,3] and all local set to zero using returned version as step1 stage1 local then discover reusable skills using step2 stage3 as the limit",
+    "selectionWitnesses": [
+      {
+        "clause": "Inspect an exact reusable skill native:objective-0 definition version and revision identity",
+        "selection": "native-semantic-live-catalog",
+        "sourceCapabilitySelection": {
+          "access": "local-read",
+          "action": null,
+          "authorityRequired": "existing-host-authorization",
+          "authorityRevision": null,
+          "capability": "skills.inspect",
+          "catalogSpecificity": {
+            "distinctOriginalCatalogTerms": [
+              "definition",
+              "exact",
+              "identity",
+              "inspect",
+              "reusable",
+              "revision",
+              "skill",
+              "version"
+            ],
+            "score": 0.697432461856292
+          },
+          "evidence": [
+            {
+              "clause": 6,
+              "directiveMorphology": false,
+              "evidence": [
+                {
+                  "basis": "learned-original-context",
+                  "contextualConceptEvidence": null,
+                  "descriptorTerm": "Read",
+                  "objectiveSpan": [
+                    32,
+                    38
+                  ],
+                  "role": "predicate",
+                  "score": 0.05873668991670677
+                },
+                {
+                  "basis": "learned-original-context",
+                  "contextualConceptEvidence": null,
+                  "descriptorRole": "obj",
+                  "descriptorTerm": "revision",
+                  "objectiveRole": "obl",
+                  "objectiveSpan": [
+                    11,
+                    16
+                  ],
+                  "score": 0.13946322910001382
+                },
+                {
+                  "basis": "learned-original-context",
+                  "contextualConceptEvidence": null,
+                  "descriptorRole": "conj",
+                  "descriptorTerm": "it",
+                  "objectiveRole": "obl",
+                  "objectiveSpan": [
+                    17,
+                    25
+                  ],
+                  "score": 0.2900325567772214
+                },
+                {
+                  "basis": "exact-original-form",
+                  "contextualConceptEvidence": {
+                    "commonConcepts": [
+                      "n.COGNITION"
+                    ],
+                    "descriptorDecisionMargin": 1879,
+                    "objectiveDecisionMargin": 1927
+                  },
+                  "descriptorRole": "obj",
+                  "descriptorTerm": "skill",
+                  "objectiveRole": "obl",
+                  "objectiveSpan": [
+                    26,
+                    31
+                  ],
+                  "score": 0.87
+                },
+                {
+                  "basis": "learned-original-context",
+                  "contextualConceptEvidence": null,
+                  "descriptorRole": "conj",
+                  "descriptorTerm": "execute",
+                  "objectiveRole": "conj",
+                  "objectiveSpan": [
+                    39,
+                    48
+                  ],
+                  "score": 0.1433244527649937
+                },
+                {
+                  "basis": "learned-original-context",
+                  "contextualConceptEvidence": null,
+                  "descriptorRole": "obj",
+                  "descriptorTerm": "state",
+                  "objectiveRole": "conj",
+                  "objectiveSpan": [
+                    49,
+                    50
+                  ],
+                  "score": 0.1654092425425387
+                },
+                {
+                  "basis": "exact-original-form",
+                  "contextualConceptEvidence": null,
+                  "descriptorRole": "obj",
+                  "descriptorTerm": "definition",
+                  "objectiveRole": "conj",
+                  "objectiveSpan": [
+                    51,
+                    61
+                  ],
+                  "score": 0.87
+                },
+                {
+                  "basis": "exact-original-form",
+                  "contextualConceptEvidence": null,
+                  "descriptorRole": "obj",
+                  "descriptorTerm": "version",
+                  "objectiveRole": "conj",
+                  "objectiveSpan": [
+                    62,
+                    69
+                  ],
+                  "score": 0.87
+                },
+                {
+                  "basis": "exact-original-form",
+                  "contextualConceptEvidence": null,
+                  "descriptorRole": "obj",
+                  "descriptorTerm": "revision",
+                  "objectiveRole": "conj",
+                  "objectiveSpan": [
+                    74,
+                    82
+                  ],
+                  "score": 0.87
+                },
+                {
+                  "basis": "exact-original-form",
+                  "contextualConceptEvidence": null,
+                  "descriptorRole": "obj",
+                  "descriptorTerm": "identity",
+                  "objectiveRole": "conj",
+                  "objectiveSpan": [
+                    83,
+                    91
+                  ],
+                  "score": 0.87
+                }
+              ],
+              "matchScore": 0.15279263471266785,
+              "negativeDirectiveConstraint": false,
+              "parent": 0,
+              "predicate": "native",
+              "predicateConceptHypothesis": null,
+              "primary": true,
+              "relation": "root",
+              "semanticScopeHypothesis": {
+                "construction": [],
+                "sourceRelations": []
+              },
+              "sentence": 0,
+              "sourceSpans": [
+                [
+                  0,
+                  7
+                ],
+                [
+                  8,
+                  10
+                ],
+                [
+                  11,
+                  16
+                ],
+                [
+                  17,
+                  25
+                ],
+                [
+                  26,
+                  31
+                ],
+                [
+                  32,
+                  38
+                ],
+                [
+                  38,
+                  39
+                ],
+                [
+                  39,
+                  48
+                ],
+                [
+                  48,
+                  49
+                ],
+                [
+                  49,
+                  50
+                ],
+                [
+                  51,
+                  61
+                ],
+                [
+                  62,
+                  69
+                ],
+                [
+                  70,
+                  73
+                ],
+                [
+                  74,
+                  82
+                ],
+                [
+                  83,
+                  91
+                ]
+              ]
+            },
+            {
+              "clause": 8,
+              "directiveMorphology": false,
+              "evidence": [
+                {
+                  "basis": "learned-original-context",
+                  "contextualConceptEvidence": null,
+                  "descriptorTerm": "Read",
+                  "objectiveSpan": [
+                    39,
+                    48
+                  ],
+                  "role": "predicate",
+                  "score": 0.02476942279924509
+                },
+                {
+                  "basis": "learned-original-context",
+                  "contextualConceptEvidence": null,
+                  "descriptorRole": "obj",
+                  "descriptorTerm": "state",
+                  "objectiveRole": "parataxis",
+                  "objectiveSpan": [
+                    49,
+                    50
+                  ],
+                  "score": 0.1654092425425387
+                },
+                {
+                  "basis": "exact-original-form",
+                  "contextualConceptEvidence": null,
+                  "descriptorRole": "obj",
+                  "descriptorTerm": "definition",
+                  "objectiveRole": "parataxis",
+                  "objectiveSpan": [
+                    51,
+                    61
+                  ],
+                  "score": 0.87
+                },
+                {
+                  "basis": "exact-original-form",
+                  "contextualConceptEvidence": null,
+                  "descriptorRole": "obj",
+                  "descriptorTerm": "version",
+                  "objectiveRole": "parataxis",
+                  "objectiveSpan": [
+                    62,
+                    69
+                  ],
+                  "score": 0.87
+                },
+                {
+                  "basis": "exact-original-form",
+                  "contextualConceptEvidence": null,
+                  "descriptorRole": "obj",
+                  "descriptorTerm": "revision",
+                  "objectiveRole": "parataxis",
+                  "objectiveSpan": [
+                    74,
+                    82
+                  ],
+                  "score": 0.87
+                },
+                {
+                  "basis": "exact-original-form",
+                  "contextualConceptEvidence": null,
+                  "descriptorRole": "obj",
+                  "descriptorTerm": "identity",
+                  "objectiveRole": "parataxis",
+                  "objectiveSpan": [
+                    83,
+                    91
+                  ],
+                  "score": 0.87
+                }
+              ],
+              "matchScore": 0.1674734534103488,
+              "negativeDirectiveConstraint": false,
+              "parent": 6,
+              "predicate": "objective",
+              "predicateConceptHypothesis": null,
+              "primary": true,
+              "relation": "conj",
+              "semanticScopeHypothesis": {
+                "construction": [],
+                "sourceRelations": []
+              },
+              "sentence": 0,
+              "sourceSpans": [
+                [
+                  38,
+                  39
+                ],
+                [
+                  39,
+                  48
+                ],
+                [
+                  48,
+                  49
+                ],
+                [
+                  49,
+                  50
+                ],
+                [
+                  51,
+                  61
+                ],
+                [
+                  62,
+                  69
+                ],
+                [
+                  70,
+                  73
+                ],
+                [
+                  74,
+                  82
+                ],
+                [
+                  83,
+                  91
+                ]
+              ]
+            },
+            {
+              "clause": 12,
+              "directiveMorphology": false,
+              "evidence": [
+                {
+                  "basis": "exact-original-form",
+                  "contextualConceptEvidence": null,
+                  "descriptorTerm": "version",
+                  "objectiveSpan": [
+                    62,
+                    69
+                  ],
+                  "role": "predicate",
+                  "score": 1.0
+                }
+              ],
+              "matchScore": 0.58,
+              "negativeDirectiveConstraint": false,
+              "parent": 8,
+              "predicate": "version",
+              "predicateConceptHypothesis": null,
+              "primary": false,
+              "relation": "parataxis",
+              "semanticScopeHypothesis": {
+                "construction": [],
+                "sourceRelations": []
+              },
+              "sentence": 0,
+              "sourceSpans": [
+                [
+                  48,
+                  49
+                ],
+                [
+                  49,
+                  50
+                ],
+                [
+                  51,
+                  61
+                ],
+                [
+                  62,
+                  69
+                ],
+                [
+                  70,
+                  73
+                ],
+                [
+                  74,
+                  82
+                ],
+                [
+                  83,
+                  91
+                ]
+              ]
+            },
+            {
+              "clause": 15,
+              "directiveMorphology": false,
+              "evidence": [
+                {
+                  "basis": "exact-original-form",
+                  "contextualConceptEvidence": null,
+                  "descriptorTerm": "identity",
+                  "objectiveSpan": [
+                    83,
+                    91
+                  ],
+                  "role": "predicate",
+                  "score": 1.0
+                },
+                {
+                  "basis": "exact-original-form",
+                  "contextualConceptEvidence": null,
+                  "descriptorRole": "compound",
+                  "descriptorTerm": "revision",
+                  "objectiveRole": "compound",
+                  "objectiveSpan": [
+                    74,
+                    82
+                  ],
+                  "score": 1.0
+                }
+              ],
+              "matchScore": 0.7899999999999999,
+              "negativeDirectiveConstraint": false,
+              "parent": 12,
+              "predicate": "identity",
+              "predicateConceptHypothesis": null,
+              "primary": true,
+              "relation": "conj",
+              "semanticScopeHypothesis": {
+                "construction": [],
+                "sourceRelations": []
+              },
+              "sentence": 0,
+              "sourceSpans": [
+                [
+                  70,
+                  73
+                ],
+                [
+                  74,
+                  82
+                ],
+                [
+                  83,
+                  91
+                ]
+              ]
+            }
+          ],
+          "externalEffectsAuthorized": false,
+          "inputs": {
+            "skill_id": "native:objective-0"
+          },
+          "missingInputs": [],
+          "partner": null,
+          "provider": "paired-windows-worker",
+          "readyForOwnerReview": true,
+          "revision": "c47052a2966a52d585bf8e3ac8013c44f47e7f1555422c920fd08a24bf155a5f",
+          "score": 1.7811006431350507,
+          "semanticScore": 0.38623571942246665,
+          "title": "Inspect an exact reusable skill"
+        }
+      },
+      {
+        "capsuleDigest": "9a533019cda937d24c82712e9eee1ec655976e37ee88e87356c769fa1bcc11d1",
+        "clause": "use native skill portable-chain with all dependency values set to [2,3] and all local set to zero using returned version as step1 stage1 local",
+        "nativeSkillName": "portable-chain",
+        "selection": "retained-executable-skill-identity"
+      },
+      {
+        "clause": "discover reusable skills using step2 stage3 as the limit",
+        "selection": "native-semantic-live-catalog",
+        "sourceCapabilitySelection": {
+          "access": "local-read",
+          "action": null,
+          "authorityRequired": "existing-host-authorization",
+          "authorityRevision": null,
+          "capability": "skills.catalog",
+          "catalogSpecificity": {
+            "distinctOriginalCatalogTerms": [
+              "discover",
+              "reusable",
+              "skill",
+              "skills"
+            ],
+            "score": 1.0
+          },
+          "evidence": [
+            {
+              "clause": 3,
+              "directiveMorphology": false,
+              "evidence": [
+                {
+                  "basis": "exact-original-form",
+                  "contextualConceptEvidence": {
+                    "commonConcepts": [
+                      "n.TIME"
+                    ],
+                    "descriptorDecisionMargin": 637,
+                    "objectiveDecisionMargin": 542
+                  },
+                  "descriptorTerm": "skills",
+                  "objectiveSpan": [
+                    18,
+                    24
+                  ],
+                  "role": "predicate",
+                  "score": 1.0
+                },
+                {
+                  "basis": "exact-original-form",
+                  "contextualConceptEvidence": null,
+                  "descriptorRole": "amod",
+                  "descriptorTerm": "reusable",
+                  "objectiveRole": "amod",
+                  "objectiveSpan": [
+                    9,
+                    17
+                  ],
+                  "score": 1.0
+                }
+              ],
+              "matchScore": 0.7899999999999999,
+              "negativeDirectiveConstraint": false,
+              "parent": 0,
+              "predicate": "skills",
+              "predicateConceptHypothesis": {
+                "alternative": "n.COGNITION",
+                "decisionMargin": 542,
+                "labels": [
+                  "n.TIME"
+                ]
+              },
+              "primary": true,
+              "relation": "root",
+              "semanticScopeHypothesis": {
+                "construction": [],
+                "sourceRelations": []
+              },
+              "sentence": 0,
+              "sourceSpans": [
+                [
+                  0,
+                  8
+                ],
+                [
+                  9,
+                  17
+                ],
+                [
+                  18,
+                  24
+                ]
+              ]
+            }
+          ],
+          "externalEffectsAuthorized": false,
+          "inputs": {},
+          "missingInputs": [],
+          "partner": null,
+          "provider": "paired-windows-worker",
+          "readyForOwnerReview": true,
+          "revision": "148e6643e5c9b4911a65d9080d563197ed937fd430594c33605b47a6f08a1ba3",
+          "score": 2.79,
+          "semanticScore": 0.7899999999999999,
+          "title": "Discover reusable skills"
+        }
+      }
+    ],
+    "sourceContractsUsed": true,
+    "userSuppliedGraph": false
+  },
+  "actualDerivedLinks": [
+    {
+      "fromNode": "step1",
+      "fromPath": "/version",
+      "toNode": "step2",
+      "toPath": "/step1/problem/stage1/local"
+    },
+    {
+      "fromNode": "step2",
+      "fromPath": "/step2/stage3",
+      "toNode": "step3",
+      "toPath": "/limit"
+    }
+  ],
+  "actualDerivedOperationIdentities": [
+    "skills.inspect",
+    "9a533019cda937d24c82712e9eee1ec655976e37ee88e87356c769fa1bcc11d1",
+    "skills.catalog"
+  ],
+  "independentExpected": {
+    "step1": {
+      "stage1": 7,
+      "stage2": 10,
+      "stage3": 5
+    },
+    "step2": {
+      "stage1": 8,
+      "stage2": 13,
+      "stage3": 18
+    }
+  },
+  "actualWorkerReads": [
+    {
+      "request": {
+        "capability": "skills.inspect",
+        "revision": "c47052a2966a52d585bf8e3ac8013c44f47e7f1555422c920fd08a24bf155a5f",
+        "request_id": "hybrid-51ec2e846d23c9840e1ae156b34c733f84e147bd",
+        "inputs": {
+          "skill_id": "native:objective-0"
+        }
+      },
+      "receipt": {
+        "schema": "asterion.control.integration-observation/1",
+        "requestId": "hybrid-51ec2e846d23c9840e1ae156b34c733f84e147bd",
+        "capability": "skills.inspect",
+        "revision": "c47052a2966a52d585bf8e3ac8013c44f47e7f1555422c920fd08a24bf155a5f",
+        "access": "local-read",
+        "payload": {
+          "ok": true,
+          "id": "native:objective-0",
+          "version": 2,
+          "sha256": "6bb795225525fdb8b652c24dc621d15f2aba391f9167343384435905568864b9",
+          "definition": {
+            "artifactSha256": "0e77b298e61a0a99612927e099a033dd0a2556332c86da805d121338799d6204",
+            "description": "Actual revision two",
+            "externalEffectsAuthorized": false,
+            "kind": "native-computation-capsule",
+            "linkCount": 1,
+            "nativeCapsuleDigest": "9a533019cda937d24c82712e9eee1ec655976e37ee88e87356c769fa1bcc11d1",
+            "nativeSemanticValidationEstablishedByWorker": false,
+            "schema_version": 3,
+            "stageCount": 2,
+            "stageProgramDigests": [
+              "cd498065191cc930b1fc6ebffa7526d6b4cc438c759020b125f694cb878ea8d2",
+              "2ba8f6eb7d0ea4face52253f9bc12f44d69ee1050331daa55e6c6969a6deda56"
+            ]
+          },
+          "state": "draft",
+          "created_ms": 1798137263069,
+          "approved_ms": 0,
+          "executions": 0,
+          "manual_execution_contract": "exact_version_approval_v1"
+        },
+        "payloadJson": "{\"approved_ms\":0,\"created_ms\":1798137263069,\"definition\":{\"artifactSha256\":\"0e77b298e61a0a99612927e099a033dd0a2556332c86da805d121338799d6204\",\"description\":\"Actual revision two\",\"externalEffectsAuthorized\":false,\"kind\":\"native-computation-capsule\",\"linkCount\":1,\"nativeCapsuleDigest\":\"9a533019cda937d24c82712e9eee1ec655976e37ee88e87356c769fa1bcc11d1\",\"nativeSemanticValidationEstablishedByWorker\":false,\"schema_version\":3,\"stageCount\":2,\"stageProgramDigests\":[\"cd498065191cc930b1fc6ebffa7526d6b4cc438c759020b125f694cb878ea8d2\",\"2ba8f6eb7d0ea4face52253f9bc12f44d69ee1050331daa55e6c6969a6deda56\"]},\"executions\":0,\"id\":\"native:objective-0\",\"manual_execution_contract\":\"exact_version_approval_v1\",\"ok\":true,\"sha256\":\"6bb795225525fdb8b652c24dc621d15f2aba391f9167343384435905568864b9\",\"state\":\"draft\",\"version\":2}",
+        "payloadSha256": "76fc459047ec23206fc14ef8cbedf87be1518a910a5266039efd7b8e3ac1bbbd",
+        "observedOnly": true,
+        "generalTruthEstablished": false,
+        "externalEffectsAuthorized": false
+      }
+    },
+    {
+      "request": {
+        "capability": "skills.catalog",
+        "revision": "148e6643e5c9b4911a65d9080d563197ed937fd430594c33605b47a6f08a1ba3",
+        "request_id": "hybrid-83bca9eddeacdda50bda72451625d7dcda27bd82",
+        "inputs": {
+          "limit": 18
+        }
+      },
+      "receipt": {
+        "schema": "asterion.control.integration-observation/1",
+        "requestId": "hybrid-83bca9eddeacdda50bda72451625d7dcda27bd82",
+        "capability": "skills.catalog",
+        "revision": "148e6643e5c9b4911a65d9080d563197ed937fd430594c33605b47a6f08a1ba3",
+        "access": "local-read",
+        "payload": {
+          "ok": true,
+          "items": [
+            {
+              "id": "native:objective-0",
+              "version": 2,
+              "sha256": "6bb795225525fdb8b652c24dc621d15f2aba391f9167343384435905568864b9",
+              "state": "draft",
+              "created_ms": 1798137263069,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:objective-24",
+              "version": 1,
+              "sha256": "18cbdd1ca965ffed30eab5f8c87c62ccfbef0d868dc0e1360985d1ebdfd424bf",
+              "state": "draft",
+              "created_ms": 1798137263068,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:objective-23",
+              "version": 1,
+              "sha256": "4873df8d164c474b16610aed1a3cfe9aa8492c849a43627037d7503e11ad8a51",
+              "state": "draft",
+              "created_ms": 1798137263065,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:objective-22",
+              "version": 1,
+              "sha256": "9fb2f9d5cb51b5e3232a68a1d23946abcf668de5edb5dcc1893c62236618e30a",
+              "state": "draft",
+              "created_ms": 1798137263063,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:objective-21",
+              "version": 1,
+              "sha256": "a475bd0c8d8923ef40025262adac01afd74d718bf442d8ac36683763b1a569ee",
+              "state": "draft",
+              "created_ms": 1798137263060,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:objective-20",
+              "version": 1,
+              "sha256": "6a1bd5cb1627f8469719f88b4f360a0da73d699c07c6e36dca8493ec8d967da3",
+              "state": "draft",
+              "created_ms": 1798137263057,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:objective-19",
+              "version": 1,
+              "sha256": "073c9d6f122a4146f6dd4dcd7476823b65bfc2e793f472b8191b439bbf412565",
+              "state": "draft",
+              "created_ms": 1798137263055,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:objective-18",
+              "version": 1,
+              "sha256": "a897dd5a8817f91392ab0f22f4e274b7a2d7d16e5b595dea770f5031f29f00d3",
+              "state": "draft",
+              "created_ms": 1798137263052,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:objective-17",
+              "version": 1,
+              "sha256": "dfefe41a052ae495b293eb0e4311cf749d2cf2bad32e3a1da91e30cc56139b1c",
+              "state": "draft",
+              "created_ms": 1798137263050,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:objective-16",
+              "version": 1,
+              "sha256": "bcfa6481cb6dbd1ab56b4241f2a079b1aae049a663da676d2204c29c8a22276e",
+              "state": "draft",
+              "created_ms": 1798137263049,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:objective-15",
+              "version": 1,
+              "sha256": "3951dbfb2274381f2b49fd92cb4fe0cb926286fd25a7e3a1a8be412e48b91e94",
+              "state": "draft",
+              "created_ms": 1798137263047,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:objective-14",
+              "version": 1,
+              "sha256": "f48fa99190953b72e72de1918f175417727c8a92abd0286c7d5dcd611cecafa7",
+              "state": "draft",
+              "created_ms": 1798137263045,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:objective-13",
+              "version": 1,
+              "sha256": "433a65838b4092ba12984497257d6d15f0207a15472002d035e494c574edd863",
+              "state": "draft",
+              "created_ms": 1798137263039,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:objective-12",
+              "version": 1,
+              "sha256": "967ebf36199f887286004ddeade5cfcf10814e677d5738ca84001a3d28df5c0e",
+              "state": "draft",
+              "created_ms": 1798137263034,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:objective-11",
+              "version": 1,
+              "sha256": "f846614d192380df11f04737f504bde6530ae39b3956fda65871f0b20dd82e5c",
+              "state": "draft",
+              "created_ms": 1798137263023,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:objective-10",
+              "version": 1,
+              "sha256": "ea331120f6748caeccf75ea7493c1f75755ea7ce777905e2e30822c906e1c352",
+              "state": "draft",
+              "created_ms": 1798137263016,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:objective-9",
+              "version": 1,
+              "sha256": "cc74acb0675482261f470abb528902296373e15eededc2ee487783c55d8a54bd",
+              "state": "draft",
+              "created_ms": 1798137263010,
+              "approved_ms": 0,
+              "executions": 0
+            },
+            {
+              "id": "native:objective-8",
+              "version": 1,
+              "sha256": "bb80c5a37db6a0a8e78053e0a91d017f6163e199378ba9b3cba9f19b784a072a",
+              "state": "draft",
+              "created_ms": 1798137263004,
+              "approved_ms": 0,
+              "executions": 0
+            }
+          ]
+        },
+        "payloadJson": "{\"items\":[{\"approved_ms\":0,\"created_ms\":1798137263069,\"executions\":0,\"id\":\"native:objective-0\",\"sha256\":\"6bb795225525fdb8b652c24dc621d15f2aba391f9167343384435905568864b9\",\"state\":\"draft\",\"version\":2},{\"approved_ms\":0,\"created_ms\":1798137263068,\"executions\":0,\"id\":\"native:objective-24\",\"sha256\":\"18cbdd1ca965ffed30eab5f8c87c62ccfbef0d868dc0e1360985d1ebdfd424bf\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798137263065,\"executions\":0,\"id\":\"native:objective-23\",\"sha256\":\"4873df8d164c474b16610aed1a3cfe9aa8492c849a43627037d7503e11ad8a51\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798137263063,\"executions\":0,\"id\":\"native:objective-22\",\"sha256\":\"9fb2f9d5cb51b5e3232a68a1d23946abcf668de5edb5dcc1893c62236618e30a\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798137263060,\"executions\":0,\"id\":\"native:objective-21\",\"sha256\":\"a475bd0c8d8923ef40025262adac01afd74d718bf442d8ac36683763b1a569ee\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798137263057,\"executions\":0,\"id\":\"native:objective-20\",\"sha256\":\"6a1bd5cb1627f8469719f88b4f360a0da73d699c07c6e36dca8493ec8d967da3\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798137263055,\"executions\":0,\"id\":\"native:objective-19\",\"sha256\":\"073c9d6f122a4146f6dd4dcd7476823b65bfc2e793f472b8191b439bbf412565\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798137263052,\"executions\":0,\"id\":\"native:objective-18\",\"sha256\":\"a897dd5a8817f91392ab0f22f4e274b7a2d7d16e5b595dea770f5031f29f00d3\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798137263050,\"executions\":0,\"id\":\"native:objective-17\",\"sha256\":\"dfefe41a052ae495b293eb0e4311cf749d2cf2bad32e3a1da91e30cc56139b1c\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798137263049,\"executions\":0,\"id\":\"native:objective-16\",\"sha256\":\"bcfa6481cb6dbd1ab56b4241f2a079b1aae049a663da676d2204c29c8a22276e\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798137263047,\"executions\":0,\"id\":\"native:objective-15\",\"sha256\":\"3951dbfb2274381f2b49fd92cb4fe0cb926286fd25a7e3a1a8be412e48b91e94\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798137263045,\"executions\":0,\"id\":\"native:objective-14\",\"sha256\":\"f48fa99190953b72e72de1918f175417727c8a92abd0286c7d5dcd611cecafa7\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798137263039,\"executions\":0,\"id\":\"native:objective-13\",\"sha256\":\"433a65838b4092ba12984497257d6d15f0207a15472002d035e494c574edd863\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798137263034,\"executions\":0,\"id\":\"native:objective-12\",\"sha256\":\"967ebf36199f887286004ddeade5cfcf10814e677d5738ca84001a3d28df5c0e\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798137263023,\"executions\":0,\"id\":\"native:objective-11\",\"sha256\":\"f846614d192380df11f04737f504bde6530ae39b3956fda65871f0b20dd82e5c\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798137263016,\"executions\":0,\"id\":\"native:objective-10\",\"sha256\":\"ea331120f6748caeccf75ea7493c1f75755ea7ce777905e2e30822c906e1c352\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798137263010,\"executions\":0,\"id\":\"native:objective-9\",\"sha256\":\"cc74acb0675482261f470abb528902296373e15eededc2ee487783c55d8a54bd\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798137263004,\"executions\":0,\"id\":\"native:objective-8\",\"sha256\":\"bb80c5a37db6a0a8e78053e0a91d017f6163e199378ba9b3cba9f19b784a072a\",\"state\":\"draft\",\"version\":1}],\"ok\":true}",
+        "payloadSha256": "6f710e4c57abaef19bd2282c9680c09704f520b3d77f00c8ad48e880bea3f09c",
+        "observedOnly": true,
+        "generalTruthEstablished": false,
+        "externalEffectsAuthorized": false
+      }
+    }
+  ],
+  "actualNativeExecutionReceipt": {
+    "inputDigest": "8adf79dd54cb42b9a4da367a367fb9d097e191e24bffbef6ae68d29f90ea0d57",
+    "kind": "native",
+    "node": "step2",
+    "outputDigest": "03464bee074e879705409aa7eb8ab14156501367d7c21bfadd5ec743d56457ab",
+    "receipt": {
+      "executionEstablished": true,
+      "externalEffectsAuthorized": false,
+      "externalInputDigest": "3d8bfc00a7e78ccc840075bd20cedca5d9451ee22bd6e20f87e052d88f9e6905",
+      "independentQualificationEstablished": false,
+      "publicationAuthorized": false,
+      "requestId": "hybrid-6bb6d366389673ceb50579a6f41af3d4d13bcd08",
+      "results": {
+        "step1": {
+          "stage1": 7,
+          "stage2": 10,
+          "stage3": 5
+        },
+        "step2": {
+          "stage1": 8,
+          "stage2": 13,
+          "stage3": 18
+        }
+      },
+      "schema": "asterion.control.native-computation-skill-execution/1",
+      "skillDigest": "9a533019cda937d24c82712e9eee1ec655976e37ee88e87356c769fa1bcc11d1",
+      "stageReceipts": [
+        {
+          "actualNativeExecutionReceipt": {
+            "independentProof": false,
+            "inputDigest": "060efd87f464ec7447c7d2067b41d45b9744991a82fd0b1a6b543487c1044b3c",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 368,
+            "remainingFrames": 0,
+            "revision": 6,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "a79e58b6f9e1f256fd5bb38be687fb99695d05a8224277b079a5010f35661471",
+            "stepsThisGrant": 15,
+            "totalNativeWork": 4017,
+            "totalSteps": 170,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "inputDigest": "f04bb532e9503e97137e8ec81194eca662efec3381151a57d7a86efcdbd87b55",
+          "outputDigest": "bbebf3f50e366925b70884ec7224a94a754527d161656c897666c65b142feb5f",
+          "programDigest": "cd498065191cc930b1fc6ebffa7526d6b4cc438c759020b125f694cb878ea8d2",
+          "sourceRoot": "utterance:f34cdb0a23df13d3c52f876454ea57beb86bbda7a2b099a4730490091380b5da",
+          "stageId": "step1"
+        },
+        {
+          "actualNativeExecutionReceipt": {
+            "independentProof": false,
+            "inputDigest": "88fa2279ea7c34cbb0263e1a67f89f040e095c2f744a72399cc79598b9cb3f4e",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 460,
+            "remainingFrames": 0,
+            "revision": 6,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "a1118f5773ebe307f64e6d25e3cb02ff8ba2905b3fcfd20c39ca8a2db5545a86",
+            "stepsThisGrant": 30,
+            "totalNativeWork": 4017,
+            "totalSteps": 170,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "inputDigest": "28db7fbe7d8c80c42c7e7ad211ffee04e2c20158e896044d2038d1517072e8da",
+          "outputDigest": "b25a9b3b265ec4967c548716c9429c109ad01a82ec31837fe10483fe61f92508",
+          "programDigest": "2ba8f6eb7d0ea4face52253f9bc12f44d69ee1050331daa55e6c6969a6deda56",
+          "sourceRoot": "utterance:84ce4c83f45d7e0f2394f08982fbc18d8492df41f128a276223997f260e708eb",
+          "stageId": "step2"
+        }
+      ],
+      "state": "completed",
+      "stepsThisGrant": 30,
+      "totalSteps": 340
+    },
+    "resultBindings": [
+      {
+        "actualPath": "/version",
+        "additionalInvocationAuthorized": false,
+        "bindingOrigin": "exact-observed-output-path",
+        "bindingPolicy": "exact-path",
+        "consumerNode": "step2",
+        "consumerPath": "/step1/problem/stage1/local",
+        "expectedPath": "/version",
+        "nativeProgramChanged": false,
+        "producerCapabilityRevision": "c47052a2966a52d585bf8e3ac8013c44f47e7f1555422c920fd08a24bf155a5f",
+        "producerNode": "step1",
+        "producerOutputDigest": "a9060cf85112d6c35e36633cbbb2dd773d6d650c60d984dbcde48fb0c8eda296",
+        "semanticEquivalenceIndependentlyEstablished": false,
+        "valueDigest": "7477577771a18df41c817c4bcc9df4d86b97c5774a81ae33c029de86b8550b97"
+      }
+    ]
+  },
+  "actualFinalItemCount": 18,
+  "objectivePureGraphAndReadOnly": true,
+  "physicalAndroidExecution": false,
+  "externalEffectsAuthorized": false,
+  "actualHostAssessmentSha256": "9805a1884efd690ec974791f1e3e174a85f6a696a9b3c13e3f1db8d66124a386",
+  "limits": [
+    "One actual ordinary natural objective derived live service identities, typed retained native computation, ordered edges and values; owner explicitly named retained skill and specified values/target semantics in natural words.",
+    "Actual worker and native kernel independent execution; no physical Android, production owner data, external effect or generic unrestricted natural task competence claimed."
+  ]
+}

@@ -96,6 +96,10 @@ fn expected(row:&Value)->Result<Option<(Value,bool)>,String>{
   if rows.iter().any(|r|r["expected"]!=first){return Err("E_OBJECTIVE: explicit source requirements conflict on a generated input".into());}
   return Ok(Some((first,true)));
  }
+ // An explicitly source-relative target with an unrepresentable or
+ // unobserved reference does not establish a preservation expectation.
+ // Do not transform missing behavioral evidence into a fabricated value.
+ if row.get("sourceRelativeReferenceExcluded").is_some()||row.get("sourceRelativeReferenceUnqualified").is_some(){return Ok(None);}
  if row["state"]=="observed-completion"{Ok(Some((row["output"].clone(),false)))}else{Ok(None)}
 }
 fn apply(program:&mut Value,mutation:&Value)->Result<(),String>{

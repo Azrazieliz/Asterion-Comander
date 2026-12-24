@@ -1,0 +1,285 @@
+{
+  "capability": "Learn multi-branch algorithm from cross-project original source evidence and invent previously absent reusable source callable in unfamiliar original repository",
+  "verification": "Actual shared build9 native control-kernel; independently compiled original Java/candidate/reference and two original public production callers",
+  "acquiredRuleDigest": "18f5ce19282a3c1fe71b59cf25b20febf056c34e6538435f4b52f6c366722940",
+  "acquiredGeneralizedLexicalHoles": 3,
+  "actualNativeState": "learned-invented-callable-source-proposed",
+  "actualInventedDeclaration": {
+    "acquiredRuleDigest": "18f5ce19282a3c1fe71b59cf25b20febf056c34e6538435f4b52f6c366722940",
+    "nativeName": "controlLearnedNative_e0093551a1db4e6cfecf0c60",
+    "newDeclarationPreviouslyAbsent": true,
+    "newFunction": {
+      "body": {
+        "condition": {
+          "op": "not",
+          "value": {
+            "name": "controlCapture_e0093551_0",
+            "op": "var"
+          }
+        },
+        "else": {
+          "condition": {
+            "op": "not",
+            "value": {
+              "name": "controlCapture_e0093551_1",
+              "op": "var"
+            }
+          },
+          "else": {
+            "condition": {
+              "name": "controlCapture_e0093551_2",
+              "op": "var"
+            },
+            "else": {
+              "op": "const",
+              "value": "standard"
+            },
+            "op": "if",
+            "then": {
+              "op": "const",
+              "value": "rush"
+            }
+          },
+          "op": "if",
+          "then": {
+            "op": "const",
+            "value": "review"
+          }
+        },
+        "op": "if",
+        "then": {
+          "op": "const",
+          "value": "blocked"
+        }
+      },
+      "parameters": [
+        "controlCapture_e0093551_0",
+        "controlCapture_e0093551_1",
+        "controlCapture_e0093551_2"
+      ]
+    },
+    "ownerCallableIdentity": "java_99dbdac229eacb95c202592ebab72540cc6307bca929fb43d891b143ad8885a9",
+    "parameters": [
+      {
+        "name": "controlCapture_e0093551_0",
+        "originalParameter": "arg1",
+        "originalParameterIndex": 1,
+        "type": "boolean"
+      },
+      {
+        "name": "controlCapture_e0093551_1",
+        "originalParameter": "arg2",
+        "originalParameterIndex": 2,
+        "type": "boolean"
+      },
+      {
+        "name": "controlCapture_e0093551_2",
+        "originalParameter": "arg3",
+        "originalParameterIndex": 3,
+        "type": "boolean"
+      }
+    ],
+    "selectedExpressionPath": "/functions/java_99dbdac229eacb95c202592ebab72540cc6307bca929fb43d891b143ad8885a9/body",
+    "sourceLexicalCaptureDerived": true,
+    "sourceName": "controlLearned_e0093551a1db4e6c",
+    "sourceOwner": {
+      "definitionStartByte": 69,
+      "parameterTypes": [
+        "boolean",
+        "boolean",
+        "boolean",
+        "boolean"
+      ],
+      "path": "inventpublication/Policy.java",
+      "qualifiedSymbol": "java_99dbdac229eacb95c202592ebab72540cc6307bca929fb43d891b143ad8885a9",
+      "returnType": "String",
+      "sourceSha256": "443fffce5cd5efed666e8bd7605b787529936450ab3d57362e94a5026c5d3b9e",
+      "sourceSymbol": "0b9d39595b0bac0fda5bdeb8f7aeaea985b203bfa9feaf8c423a4ea885227319",
+      "symbol": "decide",
+      "type": "inventpublication.Policy"
+    }
+  },
+  "candidateCount": 2,
+  "candidateSetFrozenBeforeSelection": true,
+  "uniqueCandidateFrozenBeforeHeldout": true,
+  "actualReferenceReceipt": {
+    "actuallyCompared": 32,
+    "blockedInputs": [],
+    "generatedUniqueInputs": 32,
+    "nativePrimitiveWork": 0,
+    "nativeSteps": 1728,
+    "notEvaluatedDueToProbeGrant": 0
+  },
+  "actualInventedSourcePatch": {
+    "afterSha256": "b25feba764faa636110d825e1f3caddf4de02faf02b2a184da6a883cdcbb7e53",
+    "beforeSha256": "443fffce5cd5efed666e8bd7605b787529936450ab3d57362e94a5026c5d3b9e",
+    "entry": "decide",
+    "helperInsertion": {
+      "insertedSource": "\n    private static String controlLearned_e0093551a1db4e6c(boolean controlCapture_e0093551_0, boolean controlCapture_e0093551_1, boolean controlCapture_e0093551_2) {\n        return (!(controlCapture_e0093551_0) ? \"blocked\" : (!(controlCapture_e0093551_1) ? \"review\" : (controlCapture_e0093551_2 ? \"rush\" : \"standard\")));\n    }\n",
+      "newDeclaration": {
+        "nativeName": "controlLearnedNative_e0093551a1db4e6cfecf0c60",
+        "parameterTypes": [
+          "boolean",
+          "boolean",
+          "boolean"
+        ],
+        "path": "inventpublication/Policy.java",
+        "returnType": "String",
+        "symbol": "controlLearned_e0093551a1db4e6c",
+        "type": "inventpublication.Policy",
+        "visibility": "private static"
+      },
+      "originalInsertionByte": 242
+    },
+    "language": "java",
+    "nativeAuthoredSource": true,
+    "nativeInventedCallable": true,
+    "patch": {
+      "after": "{\n    final boolean aaaaaaaaaasterionValue1 = trace;\n    final boolean aaaaaaaaaasterionValue2 = verified;\n    final boolean aaaaaaaaaasterionValue3 = consent;\n    final boolean aaaaaaaaaasterionValue4 = urgent;\n    return inventpublication.Policy.controlLearned_e0093551a1db4e6c(aaaaaaaaaasterionValue2, aaaaaaaaaasterionValue3, aaaaaaaaaasterionValue4);\n}\n    private static String controlLearned_e0093551a1db4e6c(boolean controlCapture_e0093551_0, boolean controlCapture_e0093551_1, boolean controlCapture_e0093551_2) {\n        return (!(controlCapture_e0093551_0) ? \"blocked\" : (!(controlCapture_e0093551_1) ? \"review\" : (controlCapture_e0093551_2 ? \"rush\" : \"standard\")));\n    }\n",
+      "before": "{if(verified || consent){if(urgent){return \"rush\";}else{return \"standard\";}}else{return \"blocked\";}}",
+      "endByte": 242,
+      "startByte": 142
+    },
+    "publicationAuthorized": false,
+    "renderingRegistryWasSynthetic": true,
+    "replacementSource": "package inventpublication; public class Policy {public static String decide(boolean trace, boolean verified, boolean consent, boolean urgent) {\n    final boolean aaaaaaaaaasterionValue1 = trace;\n    final boolean aaaaaaaaaasterionValue2 = verified;\n    final boolean aaaaaaaaaasterionValue3 = consent;\n    final boolean aaaaaaaaaasterionValue4 = urgent;\n    return inventpublication.Policy.controlLearned_e0093551a1db4e6c(aaaaaaaaaasterionValue2, aaaaaaaaaasterionValue3, aaaaaaaaaasterionValue4);\n}\n    private static String controlLearned_e0093551a1db4e6c(boolean controlCapture_e0093551_0, boolean controlCapture_e0093551_1, boolean controlCapture_e0093551_2) {\n        return (!(controlCapture_e0093551_0) ? \"blocked\" : (!(controlCapture_e0093551_1) ? \"review\" : (controlCapture_e0093551_2 ? \"rush\" : \"standard\")));\n    }\n}\n",
+    "retainedSignature": {
+      "parameters": [
+        {
+          "name": "trace",
+          "type": "boolean"
+        },
+        {
+          "name": "verified",
+          "type": "boolean"
+        },
+        {
+          "name": "consent",
+          "type": "boolean"
+        },
+        {
+          "name": "urgent",
+          "type": "boolean"
+        }
+      ],
+      "returnType": "String",
+      "symbol": "decide",
+      "type": "inventpublication.Policy"
+    },
+    "schema": "asterion.control.invented-java-source-callable/1",
+    "sourcePath": "inventpublication/Policy.java",
+    "state": "source-proposed",
+    "verificationRequired": [
+      "independently link all original and exactly the new source declaration",
+      "prove intended native callable structure after actual source relinking",
+      "independent behavioral replay"
+    ],
+    "written": false
+  },
+  "originalSourceDeclarationCount": 3,
+  "actualSourceDeclarationCount": 4,
+  "allOriginalPlusExactlyNewSignatureIndependentlyLinked": true,
+  "exactStructuralCorrespondence": false,
+  "actualLexicalAliasProof": {
+    "activationAuthorized": false,
+    "canonicalEquality": true,
+    "executionResourceReceiptsEquivalent": false,
+    "left": {
+      "canonicalLexicalVariables": 18,
+      "removedBoundVariableAliases": 0,
+      "retainedEvaluatedBindings": 0
+    },
+    "leftCanonicalDigest": "54e62ecde1dd3a53a9fe4b048abbf688b2a4d440913304e0072f58abdcefb652",
+    "leftOriginalDigest": "ce5ecce05041626aa0f55b5bcd2e7cb832848c079af365c91effe15ec1be47be",
+    "proofScope": "immutable lexical alpha-renaming and removal of already-bound variable aliases only, preserving every non-alias initializer, all calls and exact operation/control structure",
+    "publicationAuthorized": false,
+    "right": {
+      "canonicalLexicalVariables": 22,
+      "removedBoundVariableAliases": 4,
+      "retainedEvaluatedBindings": 0
+    },
+    "rightCanonicalDigest": "54e62ecde1dd3a53a9fe4b048abbf688b2a4d440913304e0072f58abdcefb652",
+    "rightOriginalDigest": "b20112c0bf8a30a5f972aa93d0ae2ffc1702ce78843a8650330c2735285ec4c7",
+    "schema": "asterion.control.immutable-lexical-source-equivalence/1",
+    "state": "lexical-source-equivalent"
+  },
+  "actualSourceReproductionPassed": true,
+  "actualIndependentJvmComparison": {
+    "baseline": [
+      "rush:blocked:rush:blocked",
+      "standard:blocked:standard:blocked",
+      "standard:review:standard:review",
+      "rush:review:rush:review",
+      "rush:rush:rush:blocked",
+      "rush:rush:rush:review",
+      "rush:rush:rush:review",
+      "rush:rush:rush:rush",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "standard:standard:standard:standard",
+      "standard:standard:standard:blocked",
+      "standard:standard:standard:blocked",
+      "standard:standard:standard:review",
+      "rush:blocked:rush:blocked",
+      "standard:blocked:standard:blocked",
+      "standard:review:standard:review",
+      "rush:review:rush:review",
+      "rush:rush:rush:rush",
+      "rush:rush:rush:blocked",
+      "rush:rush:rush:rush",
+      "rush:rush:rush:rush",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "standard:standard:standard:standard",
+      "standard:standard:standard:review",
+      "standard:standard:standard:standard",
+      "standard:standard:standard:standard"
+    ],
+    "repaired": [
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "review:review:review:review",
+      "review:review:review:review",
+      "rush:rush:blocked:blocked",
+      "rush:rush:review:review",
+      "rush:rush:review:review",
+      "rush:rush:rush:rush",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "standard:standard:standard:standard",
+      "standard:standard:blocked:blocked",
+      "standard:standard:blocked:blocked",
+      "standard:standard:review:review",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "review:review:review:review",
+      "review:review:review:review",
+      "rush:rush:rush:rush",
+      "rush:rush:blocked:blocked",
+      "rush:rush:rush:rush",
+      "rush:rush:rush:rush",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "standard:standard:standard:standard",
+      "standard:standard:review:review",
+      "standard:standard:standard:standard",
+      "standard:standard:standard:standard"
+    ]
+  },
+  "nativeConstructionReceipt": {
+    "candidateExecutionAuthority": "pure owned native program; no ambient effects",
+    "nativePrimitiveWork": 1880,
+    "nativeSteps": 3928
+  },
+  "activationAuthorized": false,
+  "publicationAuthorized": false,
+  "limitations": "New reusable private static Java declaration synthesized from acquired multi-branch structural algorithm; captures existing immutable method parameters, no arbitrary external effects or unrelated declaration changes. Original corrected training source externally supplied; independent comparator externally supplied and inputs native-generated. Not a qualification of arbitrary algorithm invention, Android apps or frontier general intelligence."
+}

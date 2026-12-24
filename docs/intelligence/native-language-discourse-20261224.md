@@ -126,3 +126,28 @@ The mechanism selected the fit and validation entity partitions internally befor
 After the independent contrary statement "Lyra does not support Orion.", the next pattern inquiry re-examined the same candidate and marked it refuted using the actual contradictory source witness. The native graph scan evaluated six relational composition candidates across 19 eligible source facts and 50 paths, with 516 work units and no omitted fact, path or candidate rows. The complete independent discovery/falsification harness passed.
 
 This is a demonstrated, bounded native mechanism for inventing and independently evaluating relationship hypotheses from existing knowledge rather than requiring hand-authored rule programs. It does not imply unrestricted scientific reasoning, causal identification, autonomous model architecture invention, or frontier-level learning.
+
+## Build 9 — sequential multi-act conversation and automatic learning feedback, full PASS
+
+The native runtime now admits independent original sentence spans as ordinary conversation and evaluates them sequentially against the developing owned knowledge/discourse. It does not merely concatenate unrelated answers or require each fact/question as a separate user turn.
+
+Actual original turn:
+
+> Atlas is a device. Mira owns Atlas. Who owns that device?
+
+Control retained the first two independently interpreted statements, then resolved the typed demonstrative using the acquired class and mention evidence. It returned the ownership answer. Both newly acquired facts retained the original single utterance source identity.
+
+Actual next original turn:
+
+> Paris is a city. Atlas serves Paris. Paris hosts Orion. Who owns the device that serves the city that hosts Orion?
+
+Control acquired three additional independent source statements in sequence and applied the previously implemented five-atom nested query to the combined earlier and current facts, returning Mira. Every sentence span was retained exactly. On withdrawal of the first multi-act utterance source, both of its dependent facts were removed while the three unrelated later statements survived. The resulting ownership question returned an honest unknown text rather than an empty reply. Full native host sequence harness passed.
+
+Automatic hypothesis feedback also passed. After source-disjoint pattern discovery, the ordinary subsequent statement "Lyra does not support Orion." produced:
+
+> Lyra does not support Orion.
+> That observation also contradicts an earlier inferred pattern, so I have marked the pattern as refuted.
+
+The new fact automatically triggered native premise unification and the retained hypothesis received an exact contradictory source witness before any second discovery request. The subsequent formal discovery corroborated the refutation. No candidate relationship rule was activated or promoted to an observed fact. This demonstrates active application and revision of learned hypotheses during ordinary subsequent conversation.
+
+These remain bounded native source/meaning mechanisms; neither test establishes complete conversational understanding, general self-improvement across all domains, Android device execution, or frontier intelligence.

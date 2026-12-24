@@ -109,19 +109,23 @@ pub(super) fn derive(objective:&str,entry:&Value,projection:&Value)->Result<Vec<
 }
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum LogicalScope{Positive,Necessary,Equivalent,Unless}
-struct SourceScope{condition_start:usize,condition_end:usize,expected_start:usize,expected_end:usize,native_role:Option<Value>,logical_scope:LogicalScope,source_exception:Option<Value>}
+struct SourceScope{condition_start:usize,condition_end:usize,expected_start:usize,expected_end:usize,native_role:Option<Value>,logical_scope:LogicalScope,source_exception:Option<Value>,reference_behavior:bool}
 /// Exceptional requirements are admitted only for explicit read-only source
 /// diagnosis. A bare arbitrary native failure is not a match for a deliberate
 /// source-declared reject/raise, and repair fitting is not silently changed.
-fn expected_scope(w:&[Token],at:usize,end:usize,entry:&Value)->Option<(usize,Option<Value>)>{
+fn expected_scope(w:&[Token],at:usize,end:usize,entry:&Value)->Option<(usize,Option<Value>,bool)>{
  let verb=w.get(at)?.word.as_str();
- if matches!(verb,"return"|"returns")&&at+1<end{return Some((at+1,None));}
+ if matches!(verb,"return"|"returns")&&at+1<end{return Some((at+1,None,false));}
+ // A source-relative requirement specifies an exact neighboring original
+ // input relation, not a guessed literal expected output. This can preserve
+ // unrelated guards the original objective never enumerated.
+ if w.get(at..at+5).is_some_and(|v|v.iter().map(|t|t.word.as_str()).eq(["behave","the","same","as","when"]))&&at+5<end{return Some((at+5,None,true));}
  if entry["diagnosticExceptionalContracts"]!=true{return None;}
- if matches!(verb,"reject"|"rejects")&&at+1==end{return Some((end,Some(json!({"kind":"source-declared-exception"}))));}
+ if matches!(verb,"reject"|"rejects")&&at+1==end{return Some((end,Some(json!({"kind":"source-declared-exception"})),false));}
  if matches!(verb,"raise"|"raises")&&at+1<end{
   let constructor=&w[at+1].word;let mut expected=json!({"kind":"source-declared-exception","constructor":constructor});
   if at+2!=end{if at+4!=end||w[at+2].word!="status"{return None;}expected["status"]=literal(&w[at+3]).filter(Value::is_i64)?;}
-  return Some((end,Some(expected)));
+  return Some((end,Some(expected),false));
  }None
 }
 fn inferred_role(role:&[Token],entry:&Value)->Option<Value>{
@@ -142,8 +146,9 @@ fn source_scope(w:&[Token],symbol:&str,entry:&Value,original:&str)->Option<Sourc
    (j,Some(inferred_role(&w[..j],entry)?))
   };
   let mut j=at;if w.get(j).is_some_and(|t|matches!(t.word.as_str(),"must"|"should"|"shall")){j+=1;}
-  let (expected_start,source_exception)=expected_scope(w,j,w.len(),entry)?;
-  return Some(SourceScope{condition_start:w.len(),condition_end:w.len(),expected_start,expected_end:w.len(),native_role,logical_scope:LogicalScope::Positive,source_exception});
+  let (expected_start,source_exception,reference_behavior)=expected_scope(w,j,w.len(),entry)?;
+  if reference_behavior{return None;}
+  return Some(SourceScope{condition_start:w.len(),condition_end:w.len(),expected_start,expected_end:w.len(),native_role,logical_scope:LogicalScope::Positive,source_exception,reference_behavior});
  };
  let mut native_role=None;
  let (mut condition_start,condition_end,mut result_end,at)=if let Some(at)=direct{
@@ -177,9 +182,9 @@ fn source_scope(w:&[Token],symbol:&str,entry:&Value,original:&str)->Option<Sourc
   }
  }
  let mut j=at;if w.get(j).is_some_and(|t|matches!(t.word.as_str(),"must"|"should"|"shall")){j+=1;}
- let (expected_start,source_exception)=expected_scope(w,j,result_end,entry)?;
- if condition_start>=condition_end||source_exception.is_some()&&logical_scope!=LogicalScope::Positive{return None;}
- Some(SourceScope{condition_start,condition_end,expected_start,expected_end:result_end,native_role,logical_scope,source_exception})
+ let (expected_start,source_exception,reference_behavior)=expected_scope(w,j,result_end,entry)?;
+ if condition_start>=condition_end||(source_exception.is_some()||reference_behavior)&&logical_scope!=LogicalScope::Positive{return None;}
+ Some(SourceScope{condition_start,condition_end,expected_start,expected_end:result_end,native_role,logical_scope,source_exception,reference_behavior})
 }
 pub(super) fn role_score(role:&Value)->(u64,u64){
  if role.is_null(){(1_000_001,0)}else{let matched=role["matchedTokens"].as_u64().unwrap_or(0);let total=role["roleTokenCount"].as_u64().unwrap_or(1).max(1);(matched.saturating_mul(1_000_000)/total,matched)}
@@ -219,11 +224,36 @@ fn output_expression(w:&[Token],start:usize,end:usize,projection:&Value)->Option
  let last=output_atom(w,begin,end,projection)?;if last["shape"]["kind"]!="string"{return None;}parts.push(last);
  Some(json!({"op":"concat","parts":parts,"shape":{"kind":"string"},"sourceSpan":[w[start].start,w[end-1].end]}))
 }
+fn reference_transform(w:&[Token],start:usize,end:usize,projection:&Value)->Option<Value>{
+ // Match only exact typed arithmetic displacement of a named input field
+ // from another named original field. Preserve every other input byte.
+ // "available is one more than required" is an explicit relation, not a
+ // manually authored output or hidden business-specific template.
+ for i in start+1..end{
+  if w[i].word!="is"||i+4>=end{continue;}
+  let (target,ty)=match_field(w,start,i,projection)?;if ty["kind"]!="integer"{return None;}
+  let amount=literal(&w[i+1])?.as_i64()?;if amount<=0{return None;}
+  let direction=match w[i+2].word.as_str(){"more"|"greater"=>1i64,"less"=>-1i64,_=>return None};
+  if w[i+3].word!="than"{return None;}
+  let (base,base_ty)=match_field(w,i+4,end,projection)?;if base_ty["kind"]!="integer"||base==target{return None;}
+  let delta=amount.checked_mul(direction)?;
+  return Some(json!({"op":"integer-input-displacement","targetPath":target,"basePath":base,"delta":delta,"allOtherInputFieldsPreserved":true,"referenceIsOriginalSourceObservation":true,"originalReferenceSourceSpan":[w[start].start,w[end-1].end]}));
+ }None
+}
+pub(super) fn reference_input(rule:&Value,input:&Value)->Option<Value>{
+ let transform=rule["contract"].get("expectedReferenceObservation")?;
+ if transform["op"]!="integer-input-displacement"{return None;}
+ let base=at_path(input,&transform["basePath"])?.as_i64()?;
+ let value=base.checked_add(transform["delta"].as_i64()?)?;
+ let path=transform["targetPath"].as_array()?;let mut result=input.clone();let mut node=&mut result;
+ for key in path{node=node.get_mut(key.as_str()?)?;}*node=json!(value);Some(result)
+}
 fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Value,original:&str)->Result<Vec<Value>,String>{
  let mut w=tokens(clause);for t in &mut w{t.start+=offset;t.end+=offset;}
- let Some(SourceScope{condition_start,condition_end,expected_start,expected_end,native_role,logical_scope,source_exception})=source_scope(&w,symbol,entry,original)else{return Ok(vec![]);};
- let literal_result=if source_exception.is_none()&&expected_end==expected_start+1{literal(&w[expected_start])}else{None};
- let relation=if source_exception.is_none()&&literal_result.is_none(){
+ let Some(SourceScope{condition_start,condition_end,expected_start,expected_end,native_role,logical_scope,source_exception,reference_behavior})=source_scope(&w,symbol,entry,original)else{return Ok(vec![]);};
+ let reference=if reference_behavior{let Some(r)=reference_transform(&w,expected_start,expected_end,projection)else{return Ok(vec![]);};Some(r)}else{None};
+ let literal_result=if source_exception.is_none()&&reference.is_none()&&expected_end==expected_start+1{literal(&w[expected_start])}else{None};
+ let relation=if source_exception.is_none()&&reference.is_none()&&literal_result.is_none(){
   let Some(expression)=output_expression(&w,expected_start,expected_end,projection)else{return Ok(vec![]);};Some(expression)
  }else{None};
  let expected=literal_result.unwrap_or(Value::Null);
@@ -231,6 +261,10 @@ fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Valu
  let mut conditions=vec![];let mut begin=condition_start;
  for i in condition_start..condition_end{if w[i].word=="and"{let Some(c)=parse_condition(&w,begin,i,projection)else{return Ok(vec![]);};conditions.push(c);begin=i+1;}}
  if begin<condition_end{let Some(c)=parse_condition(&w,begin,condition_end,projection)else{return Ok(vec![]);};conditions.push(c);}
+ // The reference displacement is a distinct source input, not a
+ // tautological self-comparison. Require a target equality guard on the
+ // same exact typed paths; unrelated constraints remain unconstrained.
+ if let Some(r)=&reference{if !conditions.iter().any(|c|c["operator"]=="eq"&&c["path"]==r["targetPath"]&&c["valueExpression"]["path"]==r["basePath"]){return Ok(vec![]);}}
  let a=w[0].start;let b=w.last().unwrap().end;let source=original.get(a..b).ok_or("E_SOURCE: conditional objective span")?;
  let root=asterion_store::persistence::hash(original.as_bytes());
  let mut forms=vec![];
@@ -259,6 +293,7 @@ fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Valu
   let mut body=json!({"sourceObjectiveSha256":root,"sourceSpan":[a,b],"originalRequirement":source,"entry":entry,"conditions":conditions,"expectedOutput":expected,"expectedOutputOrigin":origin,"independentlyAuthoredTestCases":false});
   if let Some(expression)=&relation{body.as_object_mut().unwrap().remove("expectedOutput");body["expectedOutputExpression"]=expression.clone();body["expectedOutputOrigin"]=json!(if expression["op"]=="concat"{"explicit original typed output composition"}else{"explicit original input field relation"});}
   if let Some(exception)=&source_exception{body.as_object_mut().unwrap().remove("expectedOutput");body["expectedSourceException"]=exception.clone();body["expectedOutputOrigin"]=json!("explicit original source-declared exceptional outcome requirement");}
+  if let Some(reference)=&reference{body.as_object_mut().unwrap().remove("expectedOutput");body["expectedReferenceObservation"]=reference.clone();body["expectedOutputOrigin"]=json!("explicit original source-relative behavioral requirement; output established only by paired exact original computation");}
   if let Some(role)=&native_role{body["inferredSourceRole"]=role.clone();}
   if logical_scope!=LogicalScope::Positive{
    body["logicalScope"]=json!(match logical_scope{LogicalScope::Necessary=>"necessary-not-sufficient",LogicalScope::Equivalent=>"biconditional",LogicalScope::Unless=>"unless-negated-condition",LogicalScope::Positive=>"sufficient"});
@@ -272,6 +307,7 @@ fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Valu
 pub(super) fn expected_matches_shape(rule:&Value,shape:&Value)->bool{
  let body=&rule["contract"];
  if body.get("expectedSourceException").is_some(){return body["entry"]["diagnosticExceptionalContracts"]==true;}
+ if body.get("expectedReferenceObservation").is_some(){return true;}
  if let Some(expression)=body.get("expectedOutputExpression"){
   matches!(expression["op"].as_str(),Some("input-field"|"concat"|"literal"))&&expression["shape"]==*shape
  }else{source_projection::matches_value_shape(shape,&body["expectedOutput"]).unwrap_or(false)}

@@ -11,6 +11,25 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  if !s.meaning.is_null()||!s.objective_analysis_authorized{return Ok(false);}
  let original=s.text.trim();let lower=original.to_ascii_lowercase();
  if let Some(rest)=lower.strip_prefix("build hybrid workflow ").or_else(||lower.strip_prefix("create hybrid workflow ")){
+  if let Some((name,_))=rest.split_once(" to "){
+   // A natural objective can itself contain “with”; only a name before
+   // the first delimiter is recognized. No user-supplied graph is needed.
+   if key(name){
+    let objective=&original[lower.len()-rest.len()+rest.find(" to ").unwrap()+4..];
+    let result=hybrid_workflow::formulate(&json!({"objective":objective,"catalog":s.integration_catalog,"skills":s.discourse["nativeComputationSkillCatalog"],"grant":grant}),cancel)?;
+    s.meaning=json!({"act":"construct-hybrid-native-workflow","composition":"owner-source-hybrid-workflow/1","utteranceSource":s.source,"hostAuthorityGranted":false});
+    if result["state"]!="hybrid-workflow-constructed"{
+     let missing=result["missingInputs"].as_array().into_iter().flatten().map(|v|format!("{} {}",v["node"].as_str().unwrap_or(""),v["inputPath"].as_str().unwrap_or(""))).collect::<Vec<_>>();let unresolved=result["unresolvedClauses"].as_array().into_iter().flatten().filter_map(|v|v["reason"].as_str()).collect::<Vec<_>>();
+     s.answers=json!({"status":"hybrid-workflow-unresolved","candidate":result,"externalEffectsAuthorized":false});
+     s.responses.push(json!({"text":format!("I could not complete the task graph from the original objective without inventing values. Missing input ports: {}. Unresolved clauses: {}. No connector was invoked.",missing.join(", "),unresolved.join("; "))}));s.phase="done".into();s.blocker=Value::Null;return Ok(true)
+    }
+    let body=json!({"definition":result["definition"],"sourceRoot":s.source});let record=json!({"digest":digest("control.conversation.hybrid-workflow",&body)?,"body":body});
+    if let Some(existing)=index(s,name)?{if existing["body"]["definition"]!=record["body"]["definition"]{return Err("E_REVISION: a distinct hybrid workflow already has this name".into());}}
+    if !s.discourse.is_object(){s.discourse=json!({});}if !s.discourse[CATALOG].is_object(){s.discourse[CATALOG]=json!({});}s.discourse[CATALOG][name]=record;
+    s.answers=json!({"status":"hybrid-workflow-constructed","candidate":result,"name":name,"externalEffectsAuthorized":false});
+    s.responses.push(json!({"text":format!("I derived and retained hybrid workflow {name} from the original objective and current executable source contracts: {} operations and {} result bindings. No connector has executed. Run hybrid workflow {name} to request the current authorized host execution.",result["nativeObjectivePlan"]["graphNodeCount"],result["nativeObjectivePlan"]["graphLinkCount"])}));s.phase="done".into();s.blocker=Value::Null;return Ok(true)
+   }
+  }
   let Some((name,_))=rest.split_once(" with ")else{return Ok(false);};if !key(name){return Ok(false);}
   let raw=&original[lower.len()-rest.len()+rest.find(" with ").unwrap()+6..];let q:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: hybrid workflow objective and graph JSON")?;
   let mut ns=q["nodes"].as_array().cloned().ok_or("E_TYPE: hybrid workflow node list")?;

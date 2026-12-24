@@ -1,0 +1,203 @@
+{
+  "schema": "asterion.control.photo-relation-learning-assessment/1",
+  "originalPhotoCounts": {
+    "fit": 144,
+    "selection": 47,
+    "held": 55
+  },
+  "actualAnnotatedPairCounts": {
+    "fit": 365,
+    "selection": 161,
+    "held": 116
+  },
+  "fitSelectionSourcePartitionDisjoint": true,
+  "heldSourcePartitionDisjoint": true,
+  "modelFrozenBeforeHeldAcquisition": true,
+  "modelDigest": "72c0a834e3260cecb42484c7b8455995795a9ca0616d795338d49639ae52dfb3",
+  "selectionMetrics": {
+    "classCounts": {
+      "at": [
+        19,
+        19,
+        19,
+        19,
+        19
+      ],
+      "contain": [
+        9,
+        9,
+        9,
+        9,
+        9
+      ],
+      "dance": [
+        13,
+        12,
+        13,
+        9,
+        13
+      ],
+      "holds": [
+        21,
+        7,
+        21,
+        7,
+        21
+      ],
+      "hug": [
+        14,
+        13,
+        14,
+        12,
+        14
+      ],
+      "inside_of": [
+        9,
+        7,
+        9,
+        8,
+        9
+      ],
+      "interacts_with": [
+        7,
+        4,
+        7,
+        5,
+        7
+      ],
+      "kiss": [
+        10,
+        10,
+        10,
+        6,
+        10
+      ],
+      "on": [
+        8,
+        8,
+        8,
+        6,
+        8
+      ],
+      "plays": [
+        6,
+        4,
+        6,
+        6,
+        6
+      ],
+      "ride": [
+        15,
+        9,
+        15,
+        9,
+        15
+      ],
+      "wears": [
+        30,
+        30,
+        30,
+        30,
+        30
+      ]
+    },
+    "learnedMacroTop1": 0.8167378917378917,
+    "learnedMacroTop3": 1.0,
+    "learnedMicroTop1": 0.8198757763975155,
+    "priorMacroTop1": 0.786329873829874,
+    "priorMacroTop3": 1.0,
+    "priorMicroTop1": 0.782608695652174,
+    "relationClasses": 12,
+    "rows": 161
+  },
+  "heldAssessment": {
+    "actualHeldMetrics": {
+      "classCounts": {
+        "at": [
+          18,
+          18,
+          18,
+          18,
+          18
+        ],
+        "contain": [
+          8,
+          8,
+          8,
+          8,
+          8
+        ],
+        "holds": [
+          12,
+          6,
+          12,
+          4,
+          11
+        ],
+        "inside_of": [
+          12,
+          10,
+          12,
+          12,
+          12
+        ],
+        "interacts_with": [
+          8,
+          8,
+          8,
+          8,
+          8
+        ],
+        "on": [
+          7,
+          6,
+          7,
+          7,
+          7
+        ],
+        "plays": [
+          13,
+          6,
+          10,
+          7,
+          10
+        ],
+        "ride": [
+          15,
+          7,
+          15,
+          6,
+          15
+        ],
+        "wears": [
+          23,
+          22,
+          23,
+          22,
+          23
+        ]
+      },
+      "learnedMacroTop1": 0.7861336730901949,
+      "learnedMacroTop3": 0.9743589743589745,
+      "learnedMicroTop1": 0.7844827586206896,
+      "priorMacroTop1": 0.8031462901028119,
+      "priorMacroTop3": 0.9650997150997149,
+      "priorMicroTop1": 0.7931034482758621,
+      "relationClasses": 9,
+      "rows": 116
+    },
+    "candidateActivated": false,
+    "conditionalOnSuppliedObjectPair": true,
+    "externalModel": false,
+    "generalVisualQualified": false,
+    "heldParametersUpdated": false,
+    "modelDigest": "72c0a834e3260cecb42484c7b8455995795a9ca0616d795338d49639ae52dfb3",
+    "relationshipExistsEstablished": false,
+    "state": "assessed"
+  },
+  "candidateFileSha256": "8d0f476a281d397e136f271c76ec193647e27d34c7b7148b3c306cc87fd680cf",
+  "sourceManifestSha256": "88df31ff6f96358b138113a56d708d7aacd3a5608b86f1e9d9d20df0c6ee3236",
+  "scope": "Conditional relation ranking given original source object class and normalized pair boxes. Not object detection, unknown relation recognition, existence verification, or general visual intelligence. Prior geometry/class ranking tested on same enrolled held pair labels. Nine original relationship classes present in held, twelve enrolled in fit.",
+  "activationDecision": "Do not activate automatically: mixed held results, learned top1 slightly worse, top3 slightly better. No held-set tuning.",
+  "externalModel": false
+}
