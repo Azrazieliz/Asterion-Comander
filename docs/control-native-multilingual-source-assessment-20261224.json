@@ -1,0 +1,38 @@
+{
+  "schema": "asterion.control.native-multilingual-assessment/1",
+  "originalProgramArtifactSha256": "1f6900cb1347d33a1abc0b1d47287763fc1a5e20a8c521c958031eced4bb3756",
+  "scope": "Same native whole-project conditional synthesized from ordinary natural language, lowered through four newly implemented generic backends; compiled and executed against eight independently authored three-stage project cases per language. Runtime lowerings manually implemented. This is not arbitrary language or application qualification.",
+  "casesPerLanguage": 8,
+  "actualCompiledTargets": 4,
+  "actualIndependentExecutions": 32,
+  "results": [
+    {
+      "language": "go",
+      "sourceSha256": "ecfcb8783d507be3c9a638a40e2a92719b3b9b6666e2588dfa3757dd2cca6414",
+      "actualCompiled": true,
+      "actualIndependentExecuted": 8,
+      "independentHarnessSha256": "fec58e662db3eba97be87859e8a9cc1af352cf8360ce6b3c8c1d2915a79b032e"
+    },
+    {
+      "language": "rust",
+      "sourceSha256": "4160e21d3408b2311fc5aaa7476eb0a36dc0e253b238b60435fa861e7236bb9c",
+      "actualCompiled": true,
+      "actualIndependentExecuted": 8,
+      "independentHarnessSha256": "8a54a8e13330c801fa3c32b587a9180e0b636c093a510ed62905e4ef19a6c24c"
+    },
+    {
+      "language": "cpp",
+      "sourceSha256": "3f7ad6b2f429462bb804d52c7013753fbb76b91390030e9b65a57dcf382a9d90",
+      "actualCompiled": true,
+      "actualIndependentExecuted": 8,
+      "independentHarnessSha256": "b69772bdc4eeb65d0332bc19c7d083b067d441ca29d5e22f9419810ce3a4a471"
+    },
+    {
+      "language": "kotlin",
+      "sourceSha256": "f8a7abe25efe20daccf8478b8b2b9089c64fd885fcc2ff07b5b86ae14ec1cc88",
+      "actualCompiled": true,
+      "actualIndependentExecuted": 8,
+      "independentHarnessSha256": "f24fd9fa0422e089b33a3c7baa27acb887d3d8ff80c2612041deef5cde2f3034"
+    }
+  ]
+}

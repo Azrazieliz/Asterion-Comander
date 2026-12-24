@@ -44,6 +44,11 @@ mod conditional_project;
 mod mechanism_owned_predicate;
 mod mechanism_semantic_expression;
 mod mechanism_java;
+mod mechanism_go;
+mod mechanism_cpp;
+mod mechanism_kotlin;
+mod mechanism_rust;
+mod source_backends;
 mod mechanism_javascript;
 mod interface_invention;
 mod interface_revision;
@@ -249,6 +254,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.repository.objective_repair" => repository_objective_repair::run(request,cancel),
         "cognition.engineering.mechanism.invent" | "cognition.engineering.mechanism.invent_from_source" => mechanism_invention::invent(request,cancel),
         "cognition.engineering.mechanism.compose" => mechanism_graph::construct(request,cancel),
+        "cognition.engineering.mechanism.emit" => source_backends::emit(request),
         "cognition.engineering.behavioral.agenda" => behavioral_agenda::run(request,cancel),
         "cognition.engineering.behavioral.target_seed" => behavioral_agenda::target_seed(request,cancel),
         "cognition.engineering.behavioral.conditional_seed" => behavioral_agenda::conditional_seed(request,cancel),
