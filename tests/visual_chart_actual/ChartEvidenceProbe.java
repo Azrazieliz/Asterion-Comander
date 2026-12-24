@@ -29,7 +29,8 @@ public class ChartEvidenceProbe{
   var charts=ControlVisualChartAnalysis.inspect(w,h,rgb,measured,pane,()->false);
   if(charts.size()!=1||charts.get(0).marks().size()!=4)throw new AssertionError("actual bar geometry "+charts);
   var learned=ControlVisualLayoutModel.load(Files.newInputStream(Path.of("android/app/src/main/assets/models/control-layout-model.json.gz")),128L<<20,()->false).inspect(w,h,rgb,measured,recognition,()->false);
-  var layout=new ControlVisualLayoutModel.Result(pane,charts,List.of(),learned.revision(),"explicit-source-panel",1,learned.fit(),learned.calibration(),learned.held(),learned.heldAdmitted(),learned.heldCorrect(),learned.heldWrong(),true);
+  System.out.println("Actual learned candidates: "+learned.candidates()+"; charts: "+learned.charts());
+  var layout=learned;if(layout.charts().size()!=1||layout.charts().get(0).marks().size()!=4||!layout.candidates().get(0).evidenceKind().equals("learned-source-trained-classifier"))throw new AssertionError("automatic chart layout "+layout);
   recognition=ControlVisualTextLines.refineChartAxes(w,h,rgb,layout,recognition,ignored->glyph,()->false);
   Files.writeString(out.resolve("evidence.json"),ControlImageEvidence.source(pin(rgb),w,h,w,h,measured,recognition,null,layout).toString());
   System.out.println("Actual measured bars: "+charts+"\nActual OCR source candidates: "+recognition.lines());

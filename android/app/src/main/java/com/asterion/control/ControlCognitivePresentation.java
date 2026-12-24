@@ -503,6 +503,14 @@ public final class ControlCognitivePresentation {
             String proposal=reviewableProposal(result,answers);
             if(proposal!=null)return new Reply(proposal,"completed");
             message="I couldn’t match the proposed details to the signed action. Nothing was submitted. Ask for the action again.";
+        }else if("research-claim-comparison-completed".equals(status)){
+            JSONObject meaning=result.optJSONObject("meaning"),grounding=result.optJSONObject("grounding");JSONArray rows=answers==null?null:answers.optJSONArray("sourceRows"),coverage=answers==null?null:answers.optJSONArray("coverage"),operands=meaning==null?null:meaning.optJSONArray("operandSources");
+            boolean verified=meaning!=null&&grounding!=null&&"native-research-claim-comparison".equals(meaning.opt("act"))&&"original-crawler-document-comparison/1".equals(meaning.opt("composition"))&&
+                "asterion.control.research-claim-comparison/1".equals(answers.opt("schema"))&&rows!=null&&rows.length()>=2&&coverage!=null&&coverage.length()==rows.length()&&operands!=null&&operands.length()==rows.length()&&
+                answers.optJSONArray("claims")!=null&&answers.optJSONArray("agreements")!=null&&answers.optJSONArray("oppositions")!=null&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))&&Boolean.FALSE.equals(answers.opt("sourceTruthIndependentlyEstablished"))&&Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"));
+            if(verified)for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i),c=coverage.optJSONObject(i);verified&=row!=null&&c!=null&&operands.optString(i).equals(row.optString("sourceRoot"))&&c.optString("sourceRoot").equals(row.optString("sourceRoot"));}
+            if(verified&&"answered".equals(result.opt("state"))&&result.opt("answer") instanceof String text&&!text.isBlank())return new Reply(inertAnswer(text),"completed");
+            message="The exact research source comparison could not be verified.";
         }else if("owned-program-executed".equals(status)||"owned-program-execution-unresolved".equals(status)){
             JSONObject meaning=result.optJSONObject("meaning"),receipt=answers==null?null:answers.optJSONObject("nativeExecutionReceipt"),grounding=result.optJSONObject("grounding");
             boolean complete="owned-program-executed".equals(status);

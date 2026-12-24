@@ -1,0 +1,38 @@
+{
+  "schema": "asterion.control.automatic-chart-qualification/1",
+  "originalChartSha256": "5432ab68cea45e0a23b4d27aa420d861e3329b365b9cc34665efaf5d46b73336",
+  "actualEvidenceSha256": "311f3a8d41f75e7dbadef87b79039c0a30a43867e6e7e2e9d028cbd5a6958268",
+  "actualLearnedPanel": "bar_chart",
+  "actualClassifierConfidence": 0.9920047602297237,
+  "actualClassifierMargin": 0.9845362998835295,
+  "actualPanelBounds": [
+    0,
+    0,
+    830,
+    480
+  ],
+  "explicitPanelSupplied": false,
+  "actualMeanAnswer": "The mean of the 4 estimated bar values is approximately 77.5 chart units. Axis-reading uncertainty is estimated at approximately \u00b12.8 units; OCR and chart interpretation remain hypotheses.",
+  "nativeAxisWitnesses": [
+    {
+      "candidateText": "100",
+      "centerY": 140.0,
+      "parsedValue": 100.0,
+      "sourceOcrLine": "reviewed-image:c613d047c3f850061d4ad5a19e4db97aa285a50dc83c4dd4ee61246a21130ea6:ocr-line:2"
+    },
+    {
+      "candidateText": "60",
+      "centerY": 300.0,
+      "parsedValue": 60.0,
+      "sourceOcrLine": "reviewed-image:c613d047c3f850061d4ad5a19e4db97aa285a50dc83c4dd4ee61246a21130ea6:ocr-line:3"
+    },
+    {
+      "candidateText": "40",
+      "centerY": 380.0,
+      "parsedValue": 40.0,
+      "sourceOcrLine": "reviewed-image:c613d047c3f850061d4ad5a19e4db97aa285a50dc83c4dd4ee61246a21130ea6:ocr-line:4"
+    }
+  ],
+  "actualJavaChatPresentation": true,
+  "scope": "Same original independently rendered bar chart as previous chart assessment, now actual learned panel recognition and actual chart extraction end-to-end. Category labels still partial; host, not physical handset."
+}

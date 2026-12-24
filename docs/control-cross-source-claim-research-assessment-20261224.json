@@ -1,0 +1,310 @@
+{
+  "schema": "asterion.control.cross-source-claim-research-assessment/1",
+  "originalObjective": "Compare the claims from these research sources. Where do they agree or disagree?",
+  "scope": "Independent authored HTML source fixtures, actual static crawler fetch/extract and multi-source research code with isolated fixture HTTP transport; real hashed worker receipt, native source acquisition, exact claim graph comparison, actual ordinary Chat presentation. No claims of actual remote internet fetch or external factual truth.",
+  "sourceReceiptSha256": "d76c2a22515b95748a61d8271b6dd99fb677ef06fdf7e2aa80c2c1f87db6cf96",
+  "actualAnswer": "I interpreted 6 attributed claims from 3 captured sources.\nShared claims:\n\u2022 use (orion, memory) \u2014 https://example.com/report-c, https://example.net/report-b, https://example.org/report-a\nOpposing claims:\n\u2022 own (mira, a radio) \u2014 affirmed by https://example.org/report-a; denied by https://example.net/report-b.\n0 source passages remain unresolved; 1 requested sources failed to capture. The comparison is conditional on captured sources, not proof of truth.",
+  "actualSourceCount": 3,
+  "failedSources": [
+    {
+      "reason": "Remote HTTP status 404; not classified as geographic blocking",
+      "sourceReceipt": "d76c2a22515b95748a61d8271b6dd99fb677ef06fdf7e2aa80c2c1f87db6cf96",
+      "url": "https://example.edu/missing"
+    }
+  ],
+  "sourceCoverage": [
+    {
+      "admittedClaims": 2,
+      "segments": 2,
+      "sourceRoot": "crawler-source:e4e75b6bbd47e25c7eab609b0a1b4dc8a9ae740042e8e78c1fc948dd0e8bc41c",
+      "unresolved": 0,
+      "url": "https://example.com/report-c"
+    },
+    {
+      "admittedClaims": 2,
+      "segments": 2,
+      "sourceRoot": "crawler-source:23b5ff7d8dc2c6f6c9e2d04b056a69fb0d7842de28abcf25bb208c7ec3a68426",
+      "unresolved": 0,
+      "url": "https://example.net/report-b"
+    },
+    {
+      "admittedClaims": 2,
+      "segments": 2,
+      "sourceRoot": "crawler-source:795bd2b1e3bb57902431059c8f1874ceec00a623bd9bd66bbc2b25c4ad0d1e13",
+      "unresolved": 0,
+      "url": "https://example.org/report-a"
+    }
+  ],
+  "sourceClaims": [
+    {
+      "atom": {
+        "arguments": [
+          "orion",
+          "memory"
+        ],
+        "negative": false,
+        "predicate": "use"
+      },
+      "citation": "S3",
+      "factId": "a876dc7a7a819f1ce30ce24446b30f236fe5d87ff8965600ed96f1b533d504d0:fact:0",
+      "originalSpan": "Orion uses memory.",
+      "sourceReceiptSha256": "d76c2a22515b95748a61d8271b6dd99fb677ef06fdf7e2aa80c2c1f87db6cf96",
+      "sourceRoot": "crawler-source:e4e75b6bbd47e25c7eab609b0a1b4dc8a9ae740042e8e78c1fc948dd0e8bc41c",
+      "sourceSpan": [
+        0,
+        18
+      ],
+      "sourceTextSha256": "25c66666aca18622e3d0beb7520bd105f8220079c0e6358a728976f1ee1144a4",
+      "url": "https://example.com/report-c"
+    },
+    {
+      "atom": {
+        "arguments": [
+          "ada",
+          "a parcel"
+        ],
+        "negative": false,
+        "predicate": "own"
+      },
+      "citation": "S3",
+      "factId": "e179c90776916eba3ee41b2ea3b8646922fdcfd99b2dc9ddfcf28da0d165bcfa:fact:0",
+      "originalSpan": "Ada owns a parcel.",
+      "sourceReceiptSha256": "d76c2a22515b95748a61d8271b6dd99fb677ef06fdf7e2aa80c2c1f87db6cf96",
+      "sourceRoot": "crawler-source:e4e75b6bbd47e25c7eab609b0a1b4dc8a9ae740042e8e78c1fc948dd0e8bc41c",
+      "sourceSpan": [
+        19,
+        37
+      ],
+      "sourceTextSha256": "25c66666aca18622e3d0beb7520bd105f8220079c0e6358a728976f1ee1144a4",
+      "url": "https://example.com/report-c"
+    },
+    {
+      "atom": {
+        "arguments": [
+          "orion",
+          "memory"
+        ],
+        "negative": false,
+        "predicate": "use"
+      },
+      "citation": "S2",
+      "factId": "7298356c2f6f997f2b0f84df813479f02edd4d2dccfe73cbc80530d9bb1686e2:fact:0",
+      "originalSpan": "Orion uses memory.",
+      "sourceReceiptSha256": "d76c2a22515b95748a61d8271b6dd99fb677ef06fdf7e2aa80c2c1f87db6cf96",
+      "sourceRoot": "crawler-source:23b5ff7d8dc2c6f6c9e2d04b056a69fb0d7842de28abcf25bb208c7ec3a68426",
+      "sourceSpan": [
+        0,
+        18
+      ],
+      "sourceTextSha256": "c0f2422df240f96e20d4e0ab7f649bc915c91710521206ad4ebd2a2343714fcf",
+      "url": "https://example.net/report-b"
+    },
+    {
+      "atom": {
+        "arguments": [
+          "mira",
+          "a radio"
+        ],
+        "negative": true,
+        "predicate": "own"
+      },
+      "citation": "S2",
+      "factId": "05f3ca49812085ba740470b5dc7e94b754f3f2984e43742f53283935059e4811:fact:0",
+      "originalSpan": "Mira does not own a radio.",
+      "sourceReceiptSha256": "d76c2a22515b95748a61d8271b6dd99fb677ef06fdf7e2aa80c2c1f87db6cf96",
+      "sourceRoot": "crawler-source:23b5ff7d8dc2c6f6c9e2d04b056a69fb0d7842de28abcf25bb208c7ec3a68426",
+      "sourceSpan": [
+        19,
+        45
+      ],
+      "sourceTextSha256": "c0f2422df240f96e20d4e0ab7f649bc915c91710521206ad4ebd2a2343714fcf",
+      "url": "https://example.net/report-b"
+    },
+    {
+      "atom": {
+        "arguments": [
+          "orion",
+          "memory"
+        ],
+        "negative": false,
+        "predicate": "use"
+      },
+      "citation": "S1",
+      "factId": "c4639d6c9756c602c9f452e42c27a6facd54878f9a98f41a1db5bf6f53f9a8b5:fact:0",
+      "originalSpan": "Orion uses memory.",
+      "sourceReceiptSha256": "d76c2a22515b95748a61d8271b6dd99fb677ef06fdf7e2aa80c2c1f87db6cf96",
+      "sourceRoot": "crawler-source:795bd2b1e3bb57902431059c8f1874ceec00a623bd9bd66bbc2b25c4ad0d1e13",
+      "sourceSpan": [
+        0,
+        18
+      ],
+      "sourceTextSha256": "042b7bae9d101eb4fff2be532ee0bca229166799418b3c3284dccf114e982a90",
+      "url": "https://example.org/report-a"
+    },
+    {
+      "atom": {
+        "arguments": [
+          "mira",
+          "a radio"
+        ],
+        "negative": false,
+        "predicate": "own"
+      },
+      "citation": "S1",
+      "factId": "ed99de19921487e1706854184cea7a9f09a7841db8146869a8a88b50b93fbf0f:fact:0",
+      "originalSpan": "Mira owns a radio.",
+      "sourceReceiptSha256": "d76c2a22515b95748a61d8271b6dd99fb677ef06fdf7e2aa80c2c1f87db6cf96",
+      "sourceRoot": "crawler-source:795bd2b1e3bb57902431059c8f1874ceec00a623bd9bd66bbc2b25c4ad0d1e13",
+      "sourceSpan": [
+        19,
+        37
+      ],
+      "sourceTextSha256": "042b7bae9d101eb4fff2be532ee0bca229166799418b3c3284dccf114e982a90",
+      "url": "https://example.org/report-a"
+    }
+  ],
+  "agreements": [
+    {
+      "atom": {
+        "arguments": [
+          "orion",
+          "memory"
+        ],
+        "negative": false,
+        "predicate": "use"
+      },
+      "witnesses": [
+        {
+          "atom": {
+            "arguments": [
+              "orion",
+              "memory"
+            ],
+            "negative": false,
+            "predicate": "use"
+          },
+          "citation": "S3",
+          "factId": "a876dc7a7a819f1ce30ce24446b30f236fe5d87ff8965600ed96f1b533d504d0:fact:0",
+          "originalSpan": "Orion uses memory.",
+          "sourceReceiptSha256": "d76c2a22515b95748a61d8271b6dd99fb677ef06fdf7e2aa80c2c1f87db6cf96",
+          "sourceRoot": "crawler-source:e4e75b6bbd47e25c7eab609b0a1b4dc8a9ae740042e8e78c1fc948dd0e8bc41c",
+          "sourceSpan": [
+            0,
+            18
+          ],
+          "sourceTextSha256": "25c66666aca18622e3d0beb7520bd105f8220079c0e6358a728976f1ee1144a4",
+          "url": "https://example.com/report-c"
+        },
+        {
+          "atom": {
+            "arguments": [
+              "orion",
+              "memory"
+            ],
+            "negative": false,
+            "predicate": "use"
+          },
+          "citation": "S2",
+          "factId": "7298356c2f6f997f2b0f84df813479f02edd4d2dccfe73cbc80530d9bb1686e2:fact:0",
+          "originalSpan": "Orion uses memory.",
+          "sourceReceiptSha256": "d76c2a22515b95748a61d8271b6dd99fb677ef06fdf7e2aa80c2c1f87db6cf96",
+          "sourceRoot": "crawler-source:23b5ff7d8dc2c6f6c9e2d04b056a69fb0d7842de28abcf25bb208c7ec3a68426",
+          "sourceSpan": [
+            0,
+            18
+          ],
+          "sourceTextSha256": "c0f2422df240f96e20d4e0ab7f649bc915c91710521206ad4ebd2a2343714fcf",
+          "url": "https://example.net/report-b"
+        },
+        {
+          "atom": {
+            "arguments": [
+              "orion",
+              "memory"
+            ],
+            "negative": false,
+            "predicate": "use"
+          },
+          "citation": "S1",
+          "factId": "c4639d6c9756c602c9f452e42c27a6facd54878f9a98f41a1db5bf6f53f9a8b5:fact:0",
+          "originalSpan": "Orion uses memory.",
+          "sourceReceiptSha256": "d76c2a22515b95748a61d8271b6dd99fb677ef06fdf7e2aa80c2c1f87db6cf96",
+          "sourceRoot": "crawler-source:795bd2b1e3bb57902431059c8f1874ceec00a623bd9bd66bbc2b25c4ad0d1e13",
+          "sourceSpan": [
+            0,
+            18
+          ],
+          "sourceTextSha256": "042b7bae9d101eb4fff2be532ee0bca229166799418b3c3284dccf114e982a90",
+          "url": "https://example.org/report-a"
+        }
+      ]
+    }
+  ],
+  "oppositions": [
+    {
+      "affirmedBy": [
+        {
+          "atom": {
+            "arguments": [
+              "mira",
+              "a radio"
+            ],
+            "negative": false,
+            "predicate": "own"
+          },
+          "citation": "S1",
+          "factId": "ed99de19921487e1706854184cea7a9f09a7841db8146869a8a88b50b93fbf0f:fact:0",
+          "originalSpan": "Mira owns a radio.",
+          "sourceReceiptSha256": "d76c2a22515b95748a61d8271b6dd99fb677ef06fdf7e2aa80c2c1f87db6cf96",
+          "sourceRoot": "crawler-source:795bd2b1e3bb57902431059c8f1874ceec00a623bd9bd66bbc2b25c4ad0d1e13",
+          "sourceSpan": [
+            19,
+            37
+          ],
+          "sourceTextSha256": "042b7bae9d101eb4fff2be532ee0bca229166799418b3c3284dccf114e982a90",
+          "url": "https://example.org/report-a"
+        }
+      ],
+      "atom": {
+        "arguments": [
+          "mira",
+          "a radio"
+        ],
+        "negative": false,
+        "predicate": "own"
+      },
+      "deniedBy": [
+        {
+          "atom": {
+            "arguments": [
+              "mira",
+              "a radio"
+            ],
+            "negative": true,
+            "predicate": "own"
+          },
+          "citation": "S2",
+          "factId": "05f3ca49812085ba740470b5dc7e94b754f3f2984e43742f53283935059e4811:fact:0",
+          "originalSpan": "Mira does not own a radio.",
+          "sourceReceiptSha256": "d76c2a22515b95748a61d8271b6dd99fb677ef06fdf7e2aa80c2c1f87db6cf96",
+          "sourceRoot": "crawler-source:23b5ff7d8dc2c6f6c9e2d04b056a69fb0d7842de28abcf25bb208c7ec3a68426",
+          "sourceSpan": [
+            19,
+            45
+          ],
+          "sourceTextSha256": "c0f2422df240f96e20d4e0ab7f649bc915c91710521206ad4ebd2a2343714fcf",
+          "url": "https://example.net/report-b"
+        }
+      ]
+    }
+  ],
+  "actualNativeState": "answered",
+  "actualProductionJavaPresentation": true,
+  "androidJavaSourcesCompiled": 240,
+  "limitations": [
+    "Compares identical admitted predicate/argument claims and polarity; broad paraphrase/narrative discrepancy and credibility assessment remain unqualified.",
+    "Captured source claims are not independently validated facts.",
+    "No physical handset execution."
+  ],
+  "externalEffectsAuthorized": false
+}
